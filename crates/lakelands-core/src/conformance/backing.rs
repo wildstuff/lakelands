@@ -356,12 +356,27 @@ pub fn vocabulary(
     Arc::new(Vocabulary {
         types,
         withheld: withheld.iter().map(|t| (*t).to_owned()).collect(),
+        marks: BTreeMap::new(),
+    })
+}
+
+/// A host's system vocabulary that adds no type and marks the store's own
+/// type `ty` with `annotations`.
+pub fn marking(
+    ty: &str,
+    annotations: lakelands_api::ontology::Annotations,
+) -> Arc<dyn lakelands_api::seam::SystemVocabulary> {
+    Arc::new(Vocabulary {
+        types: Vec::new(),
+        withheld: BTreeSet::new(),
+        marks: [(ty.to_owned(), annotations)].into(),
     })
 }
 
 struct Vocabulary {
     types: Vec<lakelands_api::ontology::TypeDecl>,
     withheld: BTreeSet<String>,
+    marks: BTreeMap<String, lakelands_api::ontology::Annotations>,
 }
 
 impl lakelands_api::seam::SystemVocabulary for Vocabulary {
@@ -371,6 +386,10 @@ impl lakelands_api::seam::SystemVocabulary for Vocabulary {
 
     fn may_hold(&self, _: &lakelands_api::LakeId, ty: &lakelands_api::TypeName) -> bool {
         !self.withheld.contains(ty.as_str())
+    }
+
+    fn annotations(&self, ty: &lakelands_api::TypeName) -> lakelands_api::ontology::Annotations {
+        self.marks.get(ty.as_str()).cloned().unwrap_or_default()
     }
 }
 

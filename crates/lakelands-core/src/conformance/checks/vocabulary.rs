@@ -54,6 +54,12 @@ check!(
     reopens
 );
 
+check!(
+    OWN_TYPE_MARKED = a_vocabulary_marks_the_settings_type_and_describe_hands_the_mark_back,
+    "003, extended (lakelands#1854), and seams, SystemVocabulary: a host vocabulary may annotate the store's own `sys.setting` without declaring it: a writer's open declares the type again with the annotation, the settings it holds read the same, and `describe_type` hands the annotation back after the lake is opened again; the next writer's open with the same vocabulary declares nothing again, one that marks nothing takes the annotation off, and one whose annotation key no door takes is refused at the writer's open as a door refuses it",
+    reopens
+);
+
 fn reopened(vocabulary: &str, e: lakelands_api::Error) -> Failure {
     Failure::new(format!(
         "opening the lake again with a vocabulary {vocabulary} failed: {e} ({e:?})"
@@ -790,6 +796,82 @@ async fn a_host_external_verb_on_its_own_system_type_is_admitted(
         "an external verb on `{ON}` runs its executor and answers its output: `deploy` \
          {low:?}, `tally` {tally:?}; `archive` ran {ran} time(s) before its accept and \
          answered {accepted:?} after it"
+    );
+    Ok(())
+}
+
+async fn a_vocabulary_marks_the_settings_type_and_describe_hands_the_mark_back(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    use lakelands_api::seam::SETTING_TYPE;
+    let with = |vocabulary| Seams {
+        backings: backing::backings(),
+        vocabulary: Some(vocabulary),
+        ..Seams::default()
+    };
+    let mark =
+        |key: &str| backing::marking(SETTING_TYPE, [(key.into(), json!("restricted"))].into());
+    let marks = |store: Store| async move {
+        let told = Lake::of(store.as_ref()).describe_type(SETTING_TYPE).await;
+        (store, told.map(|t| (t.annotations, t.lifecycle.version)))
+    };
+    Lake::of(store.as_ref())
+        .upsert(SETTING_TYPE, "acme.limit", json!({"value": 3}))
+        .await?;
+    let (store, before) = marks(store).await;
+    let (_, held) = before?;
+    let store = reopen(store, with(mark("acme.access")))
+        .await
+        .map_err(|e| reopened("marking `sys.setting`", e))?;
+    let store = reopen(store, with(mark("acme.access")))
+        .await
+        .map_err(|e| reopened("marking `sys.setting` again", e))?;
+    let head = store.head().await.must("reading the head")?;
+    let (store, told) = marks(store).await;
+    let (annotations, version) = told?;
+    ensure!(
+        annotations.get("acme.access") == Some(&json!("restricted")) && version == held + 1,
+        "a host vocabulary marks `{SETTING_TYPE}` with `acme.access`; after two writer's opens \
+         `describe_type` hands back {annotations:?} at version {version}, not the mark at version \
+         {}",
+        held + 1
+    );
+    let kept = Lake::of(store.as_ref())
+        .read(SETTING_TYPE, "acme.limit")
+        .await?;
+    ensure!(
+        kept.fields.get("value") == Some(&json!(3)),
+        "the setting `acme.limit` was written before the mark; it reads {kept:?}"
+    );
+    let store = reopen(store, with(mark("acme.access")))
+        .await
+        .map_err(|e| reopened("marking `sys.setting` once more", e))?;
+    let again = store.head().await.must("reading the head")?;
+    ensure!(
+        again == head.next(),
+        "a lake that holds `{SETTING_TYPE}` as the vocabulary marks it is not declared again: \
+         the head was {head}, and after the next writer's open, which takes the lease (one \
+         event), it is {again}"
+    );
+    let wrong = reopen(store.clone(), with(mark("access"))).await.err();
+    ensure!(
+        matches!(
+            wrong.as_ref().and_then(invalid_case),
+            Some(Case::AnnotationKeyForm)
+        ),
+        "a writer's open whose vocabulary marks `{SETTING_TYPE}` with a key no door takes, \
+         `access`, is refused as a door refuses it, `annotation_key_form`; it answered {wrong:?}"
+    );
+    let store = reopen(store, with(backing::vocabulary(Vec::new(), &[])))
+        .await
+        .map_err(|e| reopened("that marks nothing", e))?;
+    let (_, told) = marks(store).await;
+    let (annotations, _) = told?;
+    ensure!(
+        annotations.is_empty(),
+        "a writer's open whose vocabulary no longer marks `{SETTING_TYPE}` takes the mark off; \
+         `describe_type` hands back {annotations:?}"
     );
     Ok(())
 }

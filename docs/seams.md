@@ -1921,6 +1921,13 @@ serve`, whose vocabulary gives the target lakes of its mirror
 connections the host type `sys.mirror`, the state of each connection and
 source type (`docs/decisions/042-water-crosses-only-as-a-mirror.md`).
 
+`annotations(type)`, a default method that marks nothing, gives the
+host's annotations on one of the store's own types, `sys.setting` or
+`sys.aging_rule`: a host marks them without declaring them. A writer's
+open lays them on the type's declaration, declares it again where the
+lake holds it with other annotations, and refuses ones a door would
+refuse; `describe_type` hands them back (003, extended).
+
 `types()` carries type declarations only. A host whose vocabulary also
 needs value types, verbs, triggers or functions applies them itself,
 after open, on the writer, through `declare` or `apply`. A verb names
