@@ -232,10 +232,21 @@ pub struct TypeGrants {
     /// over a set of its records (a view over it, an aggregate, a count)
     /// is refused rather than answered from the admitted part; a read of
     /// the admitted records themselves is answered. Nothing where the type
-    /// is not narrowed (`006 § A grant may admit a set of values, and refuse
+    /// is not narrowed (`109 § A grant may admit a set of values, and refuse
     /// a part read as the whole`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub whole_sets_only: bool,
+    /// Where `only` or `only_any` narrows this type, its admitted records
+    /// are read by key (`get`) or as an unfiltered `find` listing, and
+    /// nothing else: a filtered `find`, a pattern over the type, a search,
+    /// its `describe_type`, and a walk that starts at, ends at or passes
+    /// through it are refused, naming the narrowing, as is every read
+    /// `whole_sets_only` refuses. Nothing where the type is not narrowed.
+    /// Held through a type's renames where the grant under any name holds
+    /// it (`109 § A grant may admit a set of values, and refuse a part read
+    /// as the whole`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub key_or_listing_only: bool,
 }
 
 /// A hiding: on a record whose `field` holds one of `values`, compared as
@@ -447,6 +458,7 @@ impl Grants {
                 unite_any(&mut own.only_any, f.clone(), v);
             }
             own.whole_sets_only |= others.iter().any(|t| t.whole_sets_only);
+            own.key_or_listing_only |= others.iter().any(|t| t.key_or_listing_only);
             (own.hide_where).extend(others.iter().flat_map(|t| t.hide_where.iter().cloned()));
             own.dates_by_hidden_valid_time &= others.iter().all(|t| t.dates_by_hidden_valid_time);
             own

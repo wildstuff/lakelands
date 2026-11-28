@@ -1348,6 +1348,10 @@
    "type": "t"
   },
   {
+   "code": "key_or_listing_only",
+   "type": "t"
+  },
+  {
    "code": "order_at_read",
    "field": "f",
    "type": "t"

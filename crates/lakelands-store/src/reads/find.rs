@@ -85,6 +85,11 @@ impl<'a> Reader<'a> {
         if find.aggregate.is_some() || find.total || find.retired {
             self.sight.check_whole_set(ty)?;
         }
+        // A filter selects among the records, refused under
+        // `key_or_listing_only` (109).
+        if find.filter.is_some() {
+            self.sight.check_key_or_listing(ty)?;
+        }
         let params = self.bind_params(&decl, &find.params)?;
         for o in &find.order_by {
             if let Some((field, case)) = o.misfit() {

@@ -806,8 +806,28 @@ impl Sight<'_> {
     /// count, an aggregate, a view) where its principal's grant admits only
     /// some of them and holds `whole_sets_only` there, so a part is never
     /// answered as the whole; of a view, so of every type it reads, as deep
-    /// as it goes. The refusal names the type so narrowed.
+    /// as it goes. `key_or_listing_only` holds it too. The refusal names the
+    /// type so narrowed.
     pub fn check_whole_set(&self, ty: &TypeName) -> Result<(), Error> {
+        self.check_narrowed(ty, |t| t.whole_sets_only || t.key_or_listing_only)
+    }
+
+    /// Refuse a read of `ty` that selects among its records, a filtered
+    /// `find`, a pattern over it, a search or its description, or walks
+    /// to, from or through it, where its principal's grant admits only some
+    /// of them and holds `key_or_listing_only` there: such a holder reads
+    /// its records by key or as an unfiltered listing, and a set computed
+    /// over them is refused as [`Self::check_whole_set`] refuses it. Of a
+    /// view and a link type as that does.
+    pub fn check_key_or_listing(&self, ty: &TypeName) -> Result<(), Error> {
+        self.check_narrowed(ty, |t| t.key_or_listing_only)
+    }
+
+    /// Refuse a read of `ty`, of a type a view of it reads, as deep as it
+    /// goes, or of an end a link type's grant holds, where its principal's
+    /// grant narrows the type and holds what `holds` asks of it, naming the
+    /// type: as `key_or_listing_only` where its grant holds that.
+    fn check_narrowed(&self, ty: &TypeName, holds: fn(&TypeGrants) -> bool) -> Result<(), Error> {
         let (who, mut seen) = (self.who(), BTreeSet::new());
         let mut next = vec![ty.clone()];
         while let Some(ty) = next.pop() {
@@ -825,9 +845,12 @@ impl Sight<'_> {
                 let held = held_ends(who, d, find).into_iter();
                 held.map(|(_, end)| end.clone()).collect()
             });
-            let whole = who.grants.types.get(&ty).is_none_or(|t| !t.whole_sets_only);
-            if !whole && (!own_only(who, &ty).is_empty() || !ends.is_empty()) {
-                return Err(Error::invalid(Case::WholeSetNeeded { ty }));
+            let grant = who.grants.types.get(&ty).filter(|t| holds(t));
+            if let Some(t) = grant.filter(|_| !own_only(who, &ty).is_empty() || !ends.is_empty()) {
+                return Err(Error::invalid(match t.key_or_listing_only {
+                    true => Case::KeyOrListingOnly { ty },
+                    false => Case::WholeSetNeeded { ty },
+                }));
             }
             next.extend(ends);
             if let Some(v) = decl.and_then(|d| d.view.as_deref()) {

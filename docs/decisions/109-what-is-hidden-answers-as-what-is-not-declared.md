@@ -312,6 +312,27 @@ can be mistaken for one over the whole, an agent told "the total is 35"
 reporting it as the team's, the host says so on the grant, and the
 store refuses rather than answering a part as though it were the whole.
 
+A grant that narrows a type may hold `key_or_listing_only` there,
+which says more: the holder reads its admitted records by key, with
+`get`, or as an unfiltered `find` listing, and selects among them no
+other way. A filtered `find`, a pattern that starts at the type, a
+search of it, its `describe_type`, and a walk that starts at, ends at or
+passes through it refuse, naming the type and the narrowing, as does
+every read `whole_sets_only` refuses, which the setting implies. On a
+type the grant does not narrow it changes nothing (lakelands#1843).
+
+**Why a host asks for it.** A filter, a ranked search and a walk each
+answer by comparing the admitted records with one another or with the
+records around them; what comes back, and in which order, carries
+something of the records that are not admitted, a neighbour's link, the
+place of a hit, the shape of a description that counts what the type
+holds. A host whose agents may know a record exists only when they
+hold its key, or may only list what is theirs, says so on the grant, and
+the store answers what it can answer without that comparison and
+refuses the rest by name, so the agent asks for the read it may make
+instead of taking an empty answer for the truth. Off by default for the
+reason `whole_sets_only` is: hosts rely on filtering their own records.
+
 #### `only` keeps the reference it names
 
 A reference to a type its principal is not shown is a field it may not
@@ -758,3 +779,5 @@ Of a field hidden on the records a condition selects:
 - These rules were stated in 006 and changed there from its first version;
   lakelands#1768 moved them here word for word. Their history, oldest
   first, is that record's (`006 § How it came to be`).
+- lakelands#1843 added `key_or_listing_only`, the narrowed type read by
+  key or listing alone.
