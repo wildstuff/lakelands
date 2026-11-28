@@ -58,6 +58,11 @@ check!(
     "113: the catalog a principal receives names no tool that judges"
 );
 
+check!(
+    JUDGE_READS_EARLIER_CANDIDATES = a_judge_reads_the_earlier_candidates_as_the_window_does,
+    "113, 059, extended (lakelands#1849): a candidate is judged against the earlier candidates of its own call as the ingest window judges a delivery's second record against its first: of two readings of one meter, the second lower, the judge breaks the second by `never_lower` as the ingest refuses it, and not the first; the first alone, or the two sent the other way round, break nothing; a candidate that breaks a rule is not read, so a third above the second and below the first breaks too"
+);
+
 /// `slip`, under `constraints`: `id` and `n` its source's, `secret`
 /// authored, `next` a link to another slip.
 fn slip(constraints: Value) -> Value {
@@ -526,5 +531,70 @@ async fn a_judge_is_no_tool(store: Store) -> Held {
         .map(|t| t.name.clone())
         .collect();
     ensure!(judging.is_empty(), "no tool judges: {judging:?}");
+    Ok(())
+}
+
+async fn a_judge_reads_the_earlier_candidates_as_the_window_does(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let rule =
+        "preceding(stand, datum, zaehler) is null or stand >= preceding(stand, datum, zaehler)";
+    l.declare_json(
+        json!({"declare": "type", "name": "reading", "key": ["zaehler", "datum"],
+        "fields": [{"name": "zaehler", "type": {"kind": "text"}, "authority": "source"},
+                   {"name": "datum", "type": {"kind": "date"}, "authority": "source"},
+                   {"name": "stand", "type": {"kind": "number"}, "authority": "source"}],
+        "constraints": [{"name": "never_lower", "holds": rule}]}),
+    )
+    .await?;
+    let reading = |datum: &str, stand: i64| {
+        let fields = json!({"zaehler": "WZ-1", "datum": datum, "stand": stand});
+        source_record("reading", &format!("WZ-1:{datum}"), fields)
+    };
+    let (first, second) = (reading("2026-01-01", 400), reading("2026-01-11", 300));
+    let judge = |rs: Vec<SourceRecord>| {
+        let subject = Subject::Candidates(rs);
+        let j = Judge {
+            subject,
+            rules: declared(),
+            at: ReadAt::default(),
+        };
+        async { (l.cat.judge(&l.own, &"reading".into(), j).await).map(|r| r.data) }
+    };
+    let two = judge(vec![first.clone(), second.clone()])
+        .await
+        .must("a judge of two")?;
+    let alone = judge(vec![first.clone()])
+        .await
+        .must("a judge of the first")?;
+    let back = judge(vec![second.clone(), first.clone()])
+        .await
+        .must("a judge the other way")?;
+    // A broken one is not read: the third is judged against the first.
+    let third = reading("2026-01-21", 350);
+    let past = (vec![first.clone(), second.clone(), third]).into_iter();
+    let past = judge(past.collect()).await.must("a judge of three")?;
+    let fed = l.ingest("meter", vec![first, second]).await;
+    let refused = matches!(reason(&fed), Some(Refusal::Constraint(c))
+        if matches!(&c.case, Case::ConstraintBroken { constraint, .. } if constraint.as_str() == "never_lower"));
+    let index = |r: &JudgeReport| {
+        let broke = r.records.iter().filter(|j| !j.refusals.is_empty());
+        broke.map(|j| j.index).collect::<Vec<_>>()
+    };
+    let second_broke = two
+        .records
+        .get(1)
+        .is_some_and(|j| j.refusals == reason(&fed).cloned().into_iter().collect::<Vec<_>>());
+    ensure!(
+        refused && index(&two) == [1] && second_broke,
+        "the second reading, lower, is refused `never_lower` by the ingest and broken by the judge, the first not: {fed:?}, {two:?}"
+    );
+    ensure!(
+        index(&alone).is_empty() && index(&back).is_empty(),
+        "the first alone, and the two the other way round, break nothing: {alone:?}, {back:?}"
+    );
+    ensure!(
+        index(&past) == [1, 2],
+        "a third reading above the broken second and below the first is judged against the first: {past:?}"
+    );
     Ok(())
 }

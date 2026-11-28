@@ -153,13 +153,24 @@ forms.**
   it is refused whole `invalid`, not judged over a record.
 - A candidate is judged as the ingest window judges it. The write's
   scope supplies the record before it, `preceding()` resolved from the
-  stored series, `now()` at the window's clock, and `retired()` and
+  stored series and the earlier candidates of the same call, `now()` at
+  the window's clock, and `retired()` and
   `created()` as the write leaves them
   (`store/src/writes/record.rs:524-533`), so none of the five is
   `TheWriteAlone` for a candidate. The caveat 059 states of the
   preflight applies unchanged: a rule reading the clock may judge an
   instant before the write's, so a candidate is judged as the window
   judges it, not as the write will.
+- The candidates of one call are judged in the order sent, as the window
+  judges a delivery's records in turn: a `preceding()` reads, beside the
+  stored series, the record each earlier candidate would leave, where it
+  breaks nothing, by the same order the window's own lookup uses
+  (`store/src/writes.rs`, `Pending::in_series`). Nothing else of an
+  earlier candidate is read — a later candidate at the same key, a set,
+  a uniqueness, a count across an edge are each judged against the head
+  alone — so a judge of a delivery names the second of two readings
+  lower than the first, as the ingest refuses it, and otherwise says of
+  each what it says of it sent alone.
 - A conjunct the evaluator cannot evaluate is `unjudged`
   `Unevaluable { index, case }`, naming the record and its case, and
   never a breaker. The walk's own judge writes
@@ -468,3 +479,7 @@ on one type's records, and a judge acts on none.
   (one clock rule for both forms), the refusal-worded answer where a
   rule is judged whole, and its bound. `judge` joined the generic doors
   of 014.
+- lakelands#1849: a judge of two readings of one meter, the second lower,
+  reported nothing while the ingest refused the second. Each candidate
+  was judged alone; a `preceding()` now reads the earlier candidates of
+  the call.
