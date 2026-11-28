@@ -428,6 +428,7 @@ pub const ALL: &[Check] = &[
     before_declared::BEFORE_DECLARED,
     authored_reads::AUTHOR_READS,
     renamed_grants::GRANT_FOLLOWS,
+    renamed_grants::EARLIER_UNNAMED,
     authored_reads::HIDDEN_TYPE,
     masking::NONE_HIDES,
     masking::VALID_AT_PROBES,

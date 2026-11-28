@@ -29,6 +29,16 @@ what is shared is what the lake declares, before any rule of who is
 shown what. A principal's grants, its renames followed and its `only`
 are applied per read.
 
+A type's `default` is reached only after that: a grant by name is first
+carried through the type's renames to the names borne at the position
+read, and a grant on a new name never reaches back to widen an old one.
+So the `default` is the access, as of an earlier position, for every
+name the head declaration does not carry, a dropped field's and a
+renamed field's old one, and it touches no name the head reads by. A
+host that keeps such names from a reader as of before gives the type
+`default: None` and grants each head field by name; one that opens an
+old name grants that name.
+
 #### A grant that is not understood stops the root
 
 A grant exists to narrow what a principal may do, so a part of one that
@@ -556,3 +566,7 @@ answer that leaks nothing.
 - At lakelands#1768 the rules of a read, a probe, a write, a call, a
   listing and an acceptance moved to records of their own (104 to 109),
   word for word; this record keeps the decision and the table above.
+
+- A type's `default` was confirmed to be the access, as of an earlier
+  position, for a name the head no longer carries, and never at the
+  head, so a host need not add a term for it (lakelands#1853).
