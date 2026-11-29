@@ -1292,7 +1292,27 @@ check!(
 
 check!(
     PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land,
-    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown; a purge naming no type is judged by its rows alone; the value form's report id is the host's"
+    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's"
+);
+
+check!(
+    PREFLIGHT_READS = a_value_preflight_answers_only_one_that_reads_what_it_reaches,
+    "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing"
+);
+
+check!(
+    PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes,
+    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where the purge takes a record of one, is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
+);
+
+check!(
+    PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered, as it is one not shown the type naming no type; asking appends nothing"
+);
+
+check!(
+    VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder,
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; asking appends nothing"
 );
 
 check!(
@@ -2164,17 +2184,12 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
 
 async fn a_principals_preflight_answers_where_its_write_would_land(store: Store) -> Held {
     use super::only::{holder, not_granted};
+    use StorageKind::{Number, Text};
     use lakelands_api::ontology::RetiredBy;
     use lakelands_api::write::Selection;
     let l = Lake::of(store.as_ref());
-    l.declare(type_decl(
-        "memo",
-        vec![
-            sourced("owner", StorageKind::Text),
-            sourced("n", StorageKind::Number),
-        ],
-    ))
-    .await?;
+    let fields = vec![sourced("owner", Text), sourced("n", Number)];
+    l.declare(type_decl("memo", fields)).await?;
     // `note` names a `memo` by `on`: the host's `n1` still refers to `m1`.
     let on = json!({"name": "on", "type": {"kind": "reference", "target": "memo"}});
     let about = json!({"name": "about", "target": "memo", "via": "on"});
@@ -2183,15 +2198,11 @@ async fn a_principals_preflight_answers_where_its_write_would_land(store: Store)
     // `badge` is retired only by its verbs, so a take-back that would
     // retire a record of it is refused everyone; one that keeps the
     // record asks only to write it.
+    let fields = vec![sourced("owner", Text), sourced("tag", Text)];
+    let badge = type_decl("badge", fields);
     l.declare(TypeDecl {
         retired_by: RetiredBy::Verbs,
-        ..type_decl(
-            "badge",
-            vec![
-                sourced("owner", StorageKind::Text),
-                sourced("tag", StorageKind::Text),
-            ],
-        )
+        ..badge
     })
     .await?;
     // `live` brought `m1` and holds it; `gone` brought `m2`, which the
@@ -2209,23 +2220,20 @@ async fn a_principals_preflight_answers_where_its_write_would_land(store: Store)
     };
     type Row = (&'static str, &'static str, Value);
     let memo_row = |key| ("memo", key, json!({"owner": "ada", "n": 1}));
-    delivered("live", "live-1", memo_row("m1"))
-        .await
-        .must("delivering `m1`")?;
-    delivered("gone", "gone-1", memo_row("m2"))
-        .await
-        .must("delivering `m2`")?;
-    l.retire("memo", "m2").await?;
-    l.upsert("note", "n1", json!({"on": "m1"})).await?;
     // `other` brought `b1`, and `kin` wrote its `tag` after: `kin`'s
     // take-back keeps `b1`, which `other` still holds, and takes the tag.
     let badge_row = |tag| ("badge", "b1", json!({"owner": "ada", "tag": tag}));
-    delivered("other", "other-1", badge_row("red"))
-        .await
-        .must("delivering `b1`")?;
-    delivered("kin", "kin-1", badge_row("blue"))
-        .await
-        .must("writing `b1`'s tag")?;
+    for (source, id, row) in [
+        ("live", "live-1", memo_row("m1")),
+        ("gone", "gone-1", memo_row("m2")),
+        ("other", "other-1", badge_row("red")),
+        ("kin", "kin-1", badge_row("blue")),
+    ] {
+        let got = delivered(source, id, row).await;
+        got.must(&format!("delivering `{id}`"))?;
+    }
+    l.retire("memo", "m2").await?;
+    l.upsert("note", "n1", json!({"on": "m1"})).await?;
     let before = store.head().await.must("reading the head")?;
     let s = store.as_ref();
     let memo = |grant: Value| json!({"default": "write", "types": {"memo": grant}});
@@ -2234,46 +2242,36 @@ async fn a_principals_preflight_answers_where_its_write_would_land(store: Store)
     // holds a `writes_only` that cannot be applied, and so may write no
     // record of it; one scoped to another owner may write `memo`, but not
     // `m1`, so it is refused only where `m1` is taken.
+    let only = |to: Value| memo(json!({"writes_only": to}));
     let table = [
         ("writer", json!({"default": "write"}), [true, true]),
         ("reader", json!({"default": "read"}), [false, false]),
-        (
-            "unjoined",
-            memo(json!({"writes_only": {"n": "1"}})),
-            [false, false],
-        ),
-        (
-            "another",
-            memo(json!({"writes_only": {"owner": "bob"}})),
-            [false, true],
-        ),
+        ("unjoined", only(json!({"n": "1"})), [false; 2]),
+        ("another", only(json!({"owner": "bob"})), [false, true]),
     ];
     let asks = [
         ("live", "live-1", "a selection that takes `m1`"),
         ("gone", "gone-1", "one that takes nothing"),
     ];
+    let memo_ty = TypeName::from("memo");
     for (id, grant, lands) in table {
         let who = holder(s, id, grant);
         for ((source, delivery, what), lands) in asks.into_iter().zip(lands) {
             let source = SourceId::from(source);
             let values = Selection::Delivery(DeliveryId::from(delivery));
             let got = l.cat.remove_values_preflight(&who, &source, &values).await;
-            let purge = l
-                .cat
-                .purge_preflight(&who, &source, Some(&"memo".into()))
-                .await;
+            let purge = l.cat.purge_preflight(&who, &source, Some(&memo_ty));
+            let purge = purge.await;
             let asked = |form: &str| format!("`{id}` asking the {form} preflight of {what}");
             if lands {
                 let got = got.must(&asked("value"))?;
                 purge.must(&asked("purge"))?;
                 let host = store.remove_values_preflight(&source, &values).await;
                 let host = host.must(&format!("the host asking the value preflight of {what}"))?;
+                let same = got.report_id == host.report_id;
                 ensure!(
-                    got.report_id == host.report_id,
-                    "`{id}`'s value preflight of {what} names the report the host's names: \
-                     `{}` was expected and it named `{}`",
-                    host.report_id,
-                    got.report_id
+                    same,
+                    "`{id}`'s value preflight of {what} is the host's: {got:?}"
                 );
             } else {
                 not_granted(&asked("value"), got)?;
@@ -2293,21 +2291,12 @@ async fn a_principals_preflight_answers_where_its_write_would_land(store: Store)
 async fn untyped(l: &Lake, s: &dyn LakeStore) -> Held {
     use super::only::{holder, not_granted};
     let reader = holder(s, "reader", json!({"default": "read"}));
-    let gone = SourceId::from("gone");
-    let got = l.cat.purge_preflight(&reader, &gone, None).await;
+    let got = l.cat.purge_preflight(&reader, &"gone".into(), None).await;
     let got = got.must("`reader` asking the untyped purge preflight of one that takes nothing")?;
-    ensure!(
-        got.retired == 0,
-        "`reader`'s untyped purge preflight of one that takes nothing retires nothing: \
-         it retired {}",
-        got.retired
-    );
-    let live = SourceId::from("live");
-    let got = l.cat.purge_preflight(&reader, &live, None).await;
-    not_granted(
-        "`reader` asking the untyped purge preflight of one that takes `m1`",
-        got,
-    )
+    ensure!(got.retired == 0, "it retires nothing: {got:?}");
+    let got = l.cat.purge_preflight(&reader, &"live".into(), None).await;
+    let what = "`reader` asking the untyped purge preflight of one that takes `m1`";
+    not_granted(what, got)
 }
 
 /// A take-back that retires `m1`: the host's report names `n1`'s reference
@@ -2324,19 +2313,12 @@ async fn unseen_references(l: &Lake, s: &dyn LakeStore) -> Held {
     };
     let host = s.remove_values_preflight(&live, &values).await;
     let host = refs(&host.must("the host asking the value preflight of `live-1`")?);
-    ensure!(
-        host == ["note about"],
-        "the host's value preflight of `live-1` names `n1`'s reference into `m1`: it named {host:?}"
-    );
+    ensure!(host == ["note about"], "the host names `n1`: {host:?}");
     let grant = json!({"default": "write", "types": {"note": {"default": "none"}}});
     let unseen = holder(s, "unseen", grant);
     let got = l.cat.remove_values_preflight(&unseen, &live, &values).await;
     let got = refs(&got.must("`unseen` asking the value preflight of `live-1`")?);
-    ensure!(
-        got.is_empty(),
-        "`unseen`'s value preflight of `live-1` names no reference from a type it is not shown: \
-         it named {got:?}"
-    );
+    ensure!(got.is_empty(), "`unseen` is named `note`: {got:?}");
     Ok(())
 }
 
@@ -2356,10 +2338,7 @@ async fn kept_and_narrowed(l: &Lake, s: &dyn LakeStore) -> Held {
     };
     let host = s.remove_values_preflight(&kin, &values).await;
     let host = host.must("the host asking the value preflight of `kin-1`")?;
-    ensure!(
-        named(&host),
-        "the host's value preflight of `kin-1` keeps `b1` and takes `badge.tag`: it answered {host:?}"
-    );
+    ensure!(named(&host), "the host takes `badge.tag`: {host:?}");
     let badge = |grant: Value| json!({"default": "write", "types": {"badge": grant}});
     let writer = holder(s, "writer", json!({"default": "write"}));
     let got = l.cat.remove_values_preflight(&writer, &kin, &values).await;
@@ -2368,16 +2347,10 @@ async fn kept_and_narrowed(l: &Lake, s: &dyn LakeStore) -> Held {
         named(&got) && got.report_id == host.report_id,
         "`writer`'s value preflight of `kin-1` is the host's: it answered {got:?}"
     );
-    let another = holder(
-        s,
-        "another",
-        badge(json!({"writes_only": {"owner": "bob"}})),
-    );
+    let grant = badge(json!({"writes_only": {"owner": "bob"}}));
+    let another = holder(s, "another", grant);
     let got = l.cat.remove_values_preflight(&another, &kin, &values).await;
-    not_granted(
-        "`another` asking the value preflight of one that keeps `b1`",
-        got,
-    )?;
+    not_granted("`another` asking the value preflight of `kin-1`", got)?;
     let blind = holder(s, "blind", badge(json!({"fields": {"tag": "write_only"}})));
     let got = l.cat.remove_values_preflight(&blind, &kin, &values).await;
     let got = got.must("`blind` asking the value preflight of one that keeps `b1`")?;
@@ -2386,4 +2359,122 @@ async fn kept_and_narrowed(l: &Lake, s: &dyn LakeStore) -> Held {
         "`blind`'s value preflight of `kin-1` names no field it does not read: it answered {got:?}"
     );
     Ok(())
+}
+
+/// A lake with `m1` of `memo` brought in from `s`, and `g1` of `gone`,
+/// since retired and its type withdrawn, so that `s`'s selection reaches a
+/// type no sight judges; `blind` who may write `memo` but not read it,
+/// `writer` who reads and writes it, and its head.
+async fn write_only_memo(store: &Store) -> Result<(Lake, [Principal; 2], Position), Failure> {
+    let l = Lake::of(store.as_ref());
+    for (ty, key) in [("gone", "g1"), ("memo", "m1")] {
+        let n = vec![sourced("n", StorageKind::Number)];
+        l.declare(type_decl(ty, n)).await?;
+        feed_one(&l, "s", ty, key, json!({"n": 1})).await?;
+    }
+    l.retire("gone", "g1").await?;
+    let withdraw = json!({"declare": "withdraw", "kind": "type", "name": "gone"});
+    l.declare_json(withdraw).await?;
+    let grant = json!({"default": "write", "types": {"memo": {"default": "write_only"}}});
+    let blind = super::only::holder(store.as_ref(), "blind", grant);
+    let writer = super::only::holder(store.as_ref(), "writer", json!({"default": "write"}));
+    let head = store.head().await.must("reading the head")?;
+    Ok((l, [blind, writer], head))
+}
+
+async fn a_value_preflight_answers_only_one_that_reads_what_it_reaches(store: Store) -> Held {
+    let (l, [blind, writer], before) = write_only_memo(&store).await?;
+    let (s, all) = (SourceId::from("s"), everything());
+    let got = l.cat.find(&blind, &"memo".into(), Default::default()).await;
+    super::only::not_found("`blind`'s `find` of a `memo`", got)?;
+    let got = l.cat.remove_values_preflight(&blind, &s, &all).await;
+    super::only::not_found("`blind`'s value preflight of `s`", got)?;
+    let got = l.cat.remove_values_preflight(&writer, &s, &all).await;
+    let got = got.must("`writer` asking the value preflight of `s`")?;
+    let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
+    ensure!(n == 1, "`writer`'s value preflight retires `m1`: {got:?}");
+    head_unmoved(store.as_ref(), before, "a principal's value preflight").await
+}
+
+/// A holder of the `claim` records `u` holds, with `whole_sets_only` where
+/// `whole`.
+fn part(s: &dyn LakeStore, id: &str, whole: bool) -> Principal {
+    let grant = json!({"only": {"holder": "u"}, "whole_sets_only": whole});
+    let grant = json!({"default": "write", "types": {"claim": grant}});
+    super::only::holder(s, id, grant)
+}
+
+/// A lake of `claim`, where `s1` brought `c1`, held by `v`, `s3` brought
+/// `c3`, held by `u`, and `s2` brought nothing; and its head.
+async fn claims(store: &Store) -> Result<(Lake, Position), Failure> {
+    let l = Lake::of(store.as_ref());
+    let holder = vec![sourced("holder", StorageKind::Text)];
+    l.declare(type_decl("claim", holder)).await?;
+    feed_one(&l, "s1", "claim", "c1", json!({"holder": "v"})).await?;
+    feed_one(&l, "s3", "claim", "c3", json!({"holder": "u"})).await?;
+    Ok((l, store.head().await.must("reading the head")?))
+}
+
+async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: Store) -> Held {
+    let (l, before) = claims(&store).await?;
+    let (s, claim) = (store.as_ref(), TypeName::from("claim"));
+    let u = part(s, "u", true);
+    for (source, ty, what) in [
+        ("s2", Some(&claim), "of `s2` from `claim`, taking nothing"),
+        ("s1", Some(&claim), "of `s1` from `claim`, which takes `c1`"),
+        ("s2", None, "of `s2`, naming no type"),
+    ] {
+        let got = l.cat.purge_preflight(&u, &source.into(), ty).await;
+        let what = format!("`u`'s purge preflight {what}");
+        refused_as!(&what, got, Case::WholeSetNeeded { ty } if *ty == claim)?;
+    }
+    let (w, s2) = (part(s, "w", false), "s2".into());
+    let got = l.cat.purge_preflight(&w, &s2, Some(&claim)).await;
+    let got = got.must("`w` asking the purge preflight of `s2` from `claim`")?;
+    ensure!(got.retired == 0, "it retires nothing: {got:?}");
+    // One not shown `claim` is not told of it by a refusal.
+    let grant = json!({"default": "none", "only": {"holder": "u"}, "whole_sets_only": true});
+    let grant = json!({"default": "write", "types": {"claim": grant}});
+    let hidden = super::only::holder(s, "hidden", grant);
+    let got = l.cat.purge_preflight(&hidden, &s2, None).await;
+    got.must("`hidden` asking the purge preflight of `s2`, naming no type")?;
+    head_unmoved(s, before, "a principal's purge preflight").await
+}
+
+async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: Store) -> Held {
+    let (l, before) = claims(&store).await?;
+    let (s, all) = (store.as_ref(), everything());
+    let u = part(s, "u", true);
+    for source in ["s1", "s3"].map(SourceId::from) {
+        let got = l.cat.remove_values_preflight(&u, &source, &all).await;
+        let what = format!("`u`'s value preflight of `{source}`");
+        refused_as!(&what, got, Case::WholeSetNeeded { ty } if ty.as_str() == "claim")?;
+    }
+    let (w, s3) = (part(s, "w", false), "s3".into());
+    let got = l.cat.remove_values_preflight(&w, &s3, &all).await;
+    let got = got.must("`w` asking the value preflight of `s3`")?;
+    let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
+    ensure!(n == 1, "`w`'s value preflight retires `c3`: {got:?}");
+    head_unmoved(s, before, "a principal's value preflight").await
+}
+
+async fn a_purge_preflight_answers_only_one_that_reads_what_it_takes(store: Store) -> Held {
+    let (l, [blind, writer], before) = write_only_memo(&store).await?;
+    let (memo, s) = (TypeName::from("memo"), SourceId::from("s"));
+    for (source, ty, what) in [
+        ("s", Some(&memo), "of `s` from `memo`"),
+        ("s", None, "of `s`, naming no type"),
+        (
+            "t",
+            Some(&memo),
+            "of `t`, which brought nothing, from `memo`",
+        ),
+    ] {
+        let got = l.cat.purge_preflight(&blind, &source.into(), ty).await;
+        super::only::not_found(&format!("`blind`'s purge preflight {what}"), got)?;
+    }
+    let got = l.cat.purge_preflight(&writer, &s, Some(&memo)).await;
+    let got = got.must("`writer`'s purge preflight of `s` from `memo`")?;
+    ensure!(got.retired == 1, "`writer`'s purge retires `m1`: {got:?}");
+    head_unmoved(store.as_ref(), before, "a principal's purge preflight").await
 }
