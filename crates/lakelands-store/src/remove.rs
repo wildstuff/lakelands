@@ -987,8 +987,10 @@ pub(crate) fn whole_from(
 /// reaches, before a row is counted, so a type closed to `who` is refused
 /// though the selection holds nothing live of it; then by every record it
 /// takes from. A type the selection reaches that `who` may not read is
-/// not found, as `find` answers it; the report names only what `who` reads,
-/// and its id is the host's (092, 116).
+/// not found, as `find` answers it; one whose grant admits a part of a
+/// type it is shown and holds `whole_sets_only` there is refused, before
+/// a row is taken, as a purge naming no type is. The report names only
+/// what `who` reads, and its id is the host's (092, 116).
 pub fn preflight(
     lake: &Lake,
     source: &SourceId,
@@ -1000,6 +1002,10 @@ pub fn preflight(
     let view = lake.engine.view(None)?;
     let w = lake.reading(view.as_ref())?;
     let ontology = Ontology::at(view.as_ref())?;
+    let sees = who.map(|p| Sight::held(p, &ontology));
+    if let Some(s) = &sees {
+        crate::purge::whole_sets(s, &ontology, None)?;
+    }
     let all = acts(lake, view.as_ref())?;
     let at = view.position().map_or(Position::GENESIS, Position::next);
     let g = Gathered::gather(
@@ -1009,7 +1015,6 @@ pub fn preflight(
         (source, selection),
         (at, &all),
     )?;
-    let sees = who.map(|p| Sight::held(p, &ontology));
     let reads = who.map(|p| crate::purge::read_sight(p, &ontology));
     if let (Some(s), Some(r)) = (&sees, &reads) {
         reachable(s, &ontology, &g)?;

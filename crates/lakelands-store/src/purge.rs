@@ -674,9 +674,10 @@ fn closes(
 /// report counts what the source brought into the type whoever holds it,
 /// a count over the set it is refused (`Sight::check_whole_set`). The
 /// named type, or every type a purge naming none would search that `s` is
-/// shown; the grant alone decides, so the refusal says nothing of the
-/// rows (116).
-fn whole_sets(s: &Sight<'_>, ontology: &Ontology, ty: Option<&TypeName>) -> Result<()> {
+/// shown, as a removal's selection names none; the grant alone decides,
+/// so the refusal says nothing of the rows. The one rule both
+/// principal-asked preflights judge whole sets by (116).
+pub(crate) fn whole_sets(s: &Sight<'_>, ontology: &Ontology, ty: Option<&TypeName>) -> Result<()> {
     let Some(t) = ty else {
         let scope = scope_of(ontology, None)?;
         let mut shown = scope.iter().filter(|t| s.ty(t).is_ok());
