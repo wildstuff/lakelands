@@ -1270,6 +1270,7 @@ pub const ALL: &[Check] = &[
     purge::PREFLIGHT_ASKED,
     purge::PREFLIGHT_RIGHT_FIRST,
     purge::PREFLIGHT_READS,
+    purge::PREFLIGHT_WRITE_ONLY,
     purge::PREFLIGHT_WHOLE_SETS,
     purge::ONE_TYPE,
     purge::CO_OWNED_IN_TYPE,

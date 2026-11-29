@@ -1301,6 +1301,11 @@ check!(
 );
 
 check!(
+    PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes,
+    "092 and 116 (lakelands#1858): a principal's `purge_preflight` naming a type it may write but not read, or naming no type where the purge takes a record of one, is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
+);
+
+check!(
     PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
     "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; asking appends nothing"
 );
@@ -2398,49 +2403,31 @@ async fn kept_and_narrowed(l: &Lake, s: &dyn LakeStore) -> Held {
     Ok(())
 }
 
-async fn a_value_preflight_answers_only_one_that_reads_what_it_reaches(store: Store) -> Held {
-    use super::only::{holder, not_found};
-    use lakelands_api::write::Selection;
+/// A lake with `m1` of `memo` brought in from `s`, `blind` who may write
+/// `memo` but not read it, `writer` who reads and writes it, and its head.
+async fn write_only_memo(store: &Store) -> Result<(Lake, [Principal; 2], Position), Failure> {
     let l = Lake::of(store.as_ref());
-    let memo = vec![
-        sourced("owner", StorageKind::Text),
-        sourced("n", StorageKind::Number),
-    ];
-    l.declare(type_decl("memo", memo)).await?;
-    let opts = IngestOpts {
-        delivery: Some(DeliveryId::from("s-1")),
-        ..IngestOpts::default()
-    };
-    let rows = ["m1", "m2"].map(|key| source_record("memo", key, json!({"owner": "ada", "n": 1})));
-    let source = SourceId::from("s");
-    ingest_all_with(l.cat.as_ref(), &l.own, &source, opts, rows.to_vec())
-        .await
-        .must("delivering `m1` and `m2`")?;
-    let before = store.head().await.must("reading the head")?;
-    let s = store.as_ref();
-    let values = Selection::Delivery(DeliveryId::from("s-1"));
+    let n = vec![sourced("n", StorageKind::Number)];
+    l.declare(type_decl("memo", n)).await?;
+    feed_one(&l, "s", "memo", "m1", json!({"n": 1})).await?;
     let grant = json!({"default": "write", "types": {"memo": {"default": "write_only"}}});
-    let blind = holder(s, "blind", grant);
-    not_found(
-        "`blind`'s `find` of `memo`, which it may write but not read",
-        l.cat.find(&blind, &"memo".into(), Default::default()).await,
-    )?;
-    not_found(
-        "`blind` asking the value preflight of `s-1`, which reaches only `memo`",
-        l.cat
-            .remove_values_preflight(&blind, &source, &values)
-            .await,
-    )?;
-    let writer = holder(s, "writer", json!({"default": "write"}));
-    let got = l
-        .cat
-        .remove_values_preflight(&writer, &source, &values)
-        .await;
-    let got = got.must("`writer` asking the value preflight of `s-1`")?;
-    ensure!(
-        got.retired.iter().map(|r| r.retired).sum::<u32>() == 2,
-        "`writer`'s value preflight of `s-1` retires `m1` and `m2`: it answered {got:?}"
-    );
+    let blind = super::only::holder(store.as_ref(), "blind", grant);
+    let writer = super::only::holder(store.as_ref(), "writer", json!({"default": "write"}));
+    let head = store.head().await.must("reading the head")?;
+    Ok((l, [blind, writer], head))
+}
+
+async fn a_value_preflight_answers_only_one_that_reads_what_it_reaches(store: Store) -> Held {
+    let (l, [blind, writer], before) = write_only_memo(&store).await?;
+    let (s, all) = (SourceId::from("s"), everything());
+    let got = l.cat.find(&blind, &"memo".into(), Default::default()).await;
+    super::only::not_found("`blind`'s `find` of a `memo`", got)?;
+    let got = l.cat.remove_values_preflight(&blind, &s, &all).await;
+    super::only::not_found("`blind`'s value preflight of `s`", got)?;
+    let got = l.cat.remove_values_preflight(&writer, &s, &all).await;
+    let got = got.must("`writer` asking the value preflight of `s`")?;
+    let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
+    ensure!(n == 1, "`writer`'s value preflight retires `m1`: {got:?}");
     head_unmoved(store.as_ref(), before, "a principal's value preflight").await
 }
 
@@ -2460,11 +2447,7 @@ async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     };
     let u = holder(s, "u", part(true));
     for (source, ty, what) in [
-        (
-            "s2",
-            Some(&claim),
-            "of `s2` from `claim`, which takes nothing",
-        ),
+        ("s2", Some(&claim), "of `s2` from `claim`, taking nothing"),
         ("s1", Some(&claim), "of `s1` from `claim`, which takes `c1`"),
         ("s2", None, "of `s2`, naming no type"),
     ] {
@@ -2480,7 +2463,20 @@ async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     let got = got.must("`w` asking the purge preflight of `s2` from `claim`")?;
     ensure!(
         got.retired == 0,
-        "`w`'s purge preflight of `s2` from `claim` retires nothing: it answered {got:?}"
+        "`w`'s purge preflight retires nothing: {got:?}"
     );
+    head_unmoved(store.as_ref(), before, "a principal's purge preflight").await
+}
+
+async fn a_purge_preflight_answers_only_one_that_reads_what_it_takes(store: Store) -> Held {
+    let (l, [blind, writer], before) = write_only_memo(&store).await?;
+    let (memo, s) = (TypeName::from("memo"), SourceId::from("s"));
+    for (ty, what) in [(Some(&memo), "from `memo`"), (None, "naming no type")] {
+        let got = l.cat.purge_preflight(&blind, &s, ty).await;
+        super::only::not_found(&format!("`blind`'s purge preflight of `s` {what}"), got)?;
+    }
+    let got = l.cat.purge_preflight(&writer, &s, Some(&memo)).await;
+    let got = got.must("`writer`'s purge preflight of `s` from `memo`")?;
+    ensure!(got.retired == 1, "`writer`'s purge retires `m1`: {got:?}");
     head_unmoved(store.as_ref(), before, "a principal's purge preflight").await
 }

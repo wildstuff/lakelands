@@ -685,13 +685,40 @@ fn whole_sets(s: &Sight<'_>, ontology: &Ontology, ty: Option<&TypeName>) -> Resu
     s.check_whole_set(t)
 }
 
+/// The sight a principal-asked preflight reads by: `who`'s read sight, as
+/// `find`'s. A preflight's report is a read of what its act takes, so it
+/// is narrowed by this sight, and [`readable`] refuses what it reaches
+/// that `who` may not read (092, 116).
+pub(crate) fn read_sight<'o>(who: &Principal, ontology: &'o Ontology) -> Sight<'o> {
+    Sight::reading(who.clone(), &[], None, ontology)
+}
+
+/// Refuse, before a row is counted, a preflight whose act reaches a type
+/// the principal of `r`, its [`read_sight`], may not read, as `find`
+/// refuses it: not found. A type that principal may only write is neither
+/// counted nor named to it. The one rule both principal-asked preflights,
+/// a purge's and a removal's, judge their reach by (092, 116).
+pub(crate) fn readable<'t>(
+    r: &Sight<'_>,
+    ontology: &Ontology,
+    reached: impl IntoIterator<Item = &'t TypeName>,
+) -> Result<()> {
+    for ty in reached.into_iter().collect::<BTreeSet<_>>() {
+        if ontology.ty(ty).is_ok() {
+            r.ty(ty)?;
+        }
+    }
+    Ok(())
+}
+
 /// What [`start`] would do, appending nothing: under the `report_id` a
 /// purge may repeat, with what its retirements would set off across an
 /// edge, past the ceiling too, so a host learns before the act that it
 /// must narrow a set or open the lake with a higher `max_set_changes`.
 /// Asked by `who`, it is refused where `who` may not retire a record the
-/// purge takes, as its retire would be, and names only what `who` is
-/// shown (116).
+/// purge takes, as its retire would be, and where the purge reaches a type
+/// `who` may not read, as [`readable`] refuses it; it names only what
+/// `who` reads (092, 116).
 pub fn preflight(
     lake: &Lake,
     source: &SourceId,
@@ -701,6 +728,7 @@ pub fn preflight(
     let view = lake.engine.view(None)?;
     let w = lake.reading(view.as_ref())?;
     let sees = who.map(|p| Sight::held(p, &w.ontology));
+    let reads = who.map(|p| read_sight(p, &w.ontology));
     // The right comes before the rows: a type named and closed to `who` is
     // refused though the purge would take nothing of it. A purge naming no
     // type names none before its rows, so only the records it takes are
@@ -709,7 +737,8 @@ pub fn preflight(
         let decl = s.ty(t)?;
         writes::retires(s, Door::Authored, &w.ontology, decl).map_err(|_| Error::not_granted())?;
     }
-    if let Some(s) = &sees {
+    if let (Some(s), Some(r)) = (&sees, &reads) {
+        readable(r, &w.ontology, ty)?;
         whole_sets(s, &w.ontology, ty)?;
     }
     let window = Window::Whole;
@@ -724,11 +753,14 @@ pub fn preflight(
         let at = (s, Door::Authored, &w.ontology);
         writes::judge_retire(at, decl, &r.key, reach).map_err(|_| Error::not_granted())?;
     }
+    if let Some(r) = &reads {
+        readable(r, &w.ontology, out.taken.iter().map(|t| &t.ty))?;
+    }
     judged(&out, (source, ty), &window)?;
     let mut report = report(
         view.as_ref(),
         &w.ontology,
-        (source, ty, sees.as_ref()),
+        (source, ty, reads.as_ref()),
         &out.taken,
         out.unsearched,
     )?;

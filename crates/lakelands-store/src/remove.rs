@@ -1010,10 +1010,10 @@ pub fn preflight(
         (at, &all),
     )?;
     let sees = who.map(|p| Sight::held(p, &ontology));
-    let reads = who.map(|p| Sight::reading(p.clone(), &[], None, &ontology));
+    let reads = who.map(|p| crate::purge::read_sight(p, &ontology));
     if let (Some(s), Some(r)) = (&sees, &reads) {
         reachable(s, &ontology, &g)?;
-        readable(r, &ontology, &g)?;
+        crate::purge::readable(r, &ontology, reach(&g))?;
     }
     let judged = Judged::of(lake, view.as_ref(), &ontology, &g)?;
     if let Some(s) = &sees {
@@ -1054,8 +1054,7 @@ pub fn preflight(
 /// removal retires, in [`takes_from`]. A selection names no type, so one it
 /// is not shown is not granted, never missing.
 fn reachable(s: &Sight<'_>, ontology: &Ontology, g: &Gathered) -> Result<()> {
-    let reached = (g.reached.iter().map(|(ty, _)| ty)).chain(g.fields.keys().map(|(ty, _)| ty));
-    for ty in reached.collect::<BTreeSet<_>>() {
+    for ty in reach(g).collect::<BTreeSet<_>>() {
         if ontology.ty(ty).is_err() {
             continue;
         }
@@ -1072,19 +1071,10 @@ fn reachable(s: &Sight<'_>, ontology: &Ontology, g: &Gathered) -> Result<()> {
     Ok(())
 }
 
-/// Refuse, before a row is counted, a removal asked by the principal of
-/// `r`, its read sight, that reaches a type it may not read, as `find`
-/// refuses it: not found. Its report is a read of what the removal takes,
-/// so a type its principal may only write is not counted or named to it
-/// (092, 116).
-fn readable(r: &Sight<'_>, ontology: &Ontology, g: &Gathered) -> Result<()> {
-    let reached = (g.reached.iter().map(|(ty, _)| ty)).chain(g.fields.keys().map(|(ty, _)| ty));
-    for ty in reached.collect::<BTreeSet<_>>() {
-        if ontology.ty(ty).is_ok() {
-            r.ty(ty)?;
-        }
-    }
-    Ok(())
+/// The types `g` reaches: of the records it reached and the values it
+/// takes.
+fn reach(g: &Gathered) -> impl Iterator<Item = &TypeName> {
+    (g.reached.iter().map(|(ty, _)| ty)).chain(g.fields.keys().map(|(ty, _)| ty))
 }
 
 /// Refuse a removal asked by the principal of `s` where a record it takes
