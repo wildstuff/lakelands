@@ -1292,7 +1292,7 @@ check!(
 
 check!(
     PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land,
-    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown; a purge naming no type is judged by its rows alone; the value form's report id is the host's"
+    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's"
 );
 
 check!(
@@ -1302,7 +1302,7 @@ check!(
 
 check!(
     PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes,
-    "092 and 116 (lakelands#1858): a principal's `purge_preflight` naming a type it may write but not read, or naming no type where the purge takes a record of one, is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
+    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where the purge takes a record of one, is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
 );
 
 check!(
@@ -1312,7 +1312,7 @@ check!(
 
 check!(
     VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1858): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; asking appends nothing"
 );
 
 check!(
@@ -2291,8 +2291,7 @@ async fn a_principals_preflight_answers_where_its_write_would_land(store: Store)
 async fn untyped(l: &Lake, s: &dyn LakeStore) -> Held {
     use super::only::{holder, not_granted};
     let reader = holder(s, "reader", json!({"default": "read"}));
-    let gone = SourceId::from("gone");
-    let got = l.cat.purge_preflight(&reader, &gone, None).await;
+    let got = l.cat.purge_preflight(&reader, &"gone".into(), None).await;
     let got = got.must("`reader` asking the untyped purge preflight of one that takes nothing")?;
     ensure!(got.retired == 0, "it retires nothing: {got:?}");
     let got = l.cat.purge_preflight(&reader, &"live".into(), None).await;
@@ -2314,19 +2313,12 @@ async fn unseen_references(l: &Lake, s: &dyn LakeStore) -> Held {
     };
     let host = s.remove_values_preflight(&live, &values).await;
     let host = refs(&host.must("the host asking the value preflight of `live-1`")?);
-    ensure!(
-        host == ["note about"],
-        "the host's value preflight of `live-1` names `n1`'s reference into `m1`: it named {host:?}"
-    );
+    ensure!(host == ["note about"], "the host names `n1`: {host:?}");
     let grant = json!({"default": "write", "types": {"note": {"default": "none"}}});
     let unseen = holder(s, "unseen", grant);
     let got = l.cat.remove_values_preflight(&unseen, &live, &values).await;
     let got = refs(&got.must("`unseen` asking the value preflight of `live-1`")?);
-    ensure!(
-        got.is_empty(),
-        "`unseen`'s value preflight of `live-1` names no reference from a type it is not shown: \
-         it named {got:?}"
-    );
+    ensure!(got.is_empty(), "`unseen` is named `note`: {got:?}");
     Ok(())
 }
 
@@ -2346,10 +2338,7 @@ async fn kept_and_narrowed(l: &Lake, s: &dyn LakeStore) -> Held {
     };
     let host = s.remove_values_preflight(&kin, &values).await;
     let host = host.must("the host asking the value preflight of `kin-1`")?;
-    ensure!(
-        named(&host),
-        "the host's value preflight of `kin-1` keeps `b1` and takes `badge.tag`: it answered {host:?}"
-    );
+    ensure!(named(&host), "the host takes `badge.tag`: {host:?}");
     let badge = |grant: Value| json!({"default": "write", "types": {"badge": grant}});
     let writer = holder(s, "writer", json!({"default": "write"}));
     let got = l.cat.remove_values_preflight(&writer, &kin, &values).await;
@@ -2472,9 +2461,17 @@ async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
 async fn a_purge_preflight_answers_only_one_that_reads_what_it_takes(store: Store) -> Held {
     let (l, [blind, writer], before) = write_only_memo(&store).await?;
     let (memo, s) = (TypeName::from("memo"), SourceId::from("s"));
-    for (ty, what) in [(Some(&memo), "from `memo`"), (None, "naming no type")] {
-        let got = l.cat.purge_preflight(&blind, &s, ty).await;
-        super::only::not_found(&format!("`blind`'s purge preflight of `s` {what}"), got)?;
+    for (source, ty, what) in [
+        ("s", Some(&memo), "of `s` from `memo`"),
+        ("s", None, "of `s`, naming no type"),
+        (
+            "t",
+            Some(&memo),
+            "of `t`, which brought nothing, from `memo`",
+        ),
+    ] {
+        let got = l.cat.purge_preflight(&blind, &source.into(), ty).await;
+        super::only::not_found(&format!("`blind`'s purge preflight {what}"), got)?;
     }
     let got = l.cat.purge_preflight(&writer, &s, Some(&memo)).await;
     let got = got.must("`writer`'s purge preflight of `s` from `memo`")?;
