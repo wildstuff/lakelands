@@ -374,6 +374,16 @@ pub trait SystemVocabulary: Send + Sync {
 
     /// Whether a lake may hold a `sys.` type.
     fn may_hold(&self, lake: &LakeId, ty: &TypeName) -> bool;
+
+    /// The host's annotations on one of the store's own types a lake
+    /// holds, [`SETTING_TYPE`] or [`AGING_RULE_TYPE`], which the host may
+    /// mark but not declare: each writer's open declares the type again
+    /// with them where the lake holds it with others, and `describe`
+    /// hands them back as it does a host type's. The default marks none.
+    fn annotations(&self, ty: &TypeName) -> crate::ontology::Annotations {
+        let _ = ty;
+        crate::ontology::Annotations::new()
+    }
 }
 
 /// A source's data key: 32 bytes for AES-256-GCM-SIV, wiped when dropped,

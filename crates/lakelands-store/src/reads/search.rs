@@ -12,6 +12,7 @@ impl<'a> Reader<'a> {
     /// (024): one refused calls nothing, and names no model.
     pub fn searched<'s>(&self, s: &'s Search) -> Result<Searched<'s>> {
         let decl = self.named_type(&s.ty)?.clone();
+        self.sight.check_key_or_listing(&decl.name)?;
         // A view's records are computed on read and no index holds them, so
         // a search could only answer nothing (018).
         if decl.view.is_some() {

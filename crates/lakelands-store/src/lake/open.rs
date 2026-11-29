@@ -382,6 +382,13 @@ impl Turn<'_> {
         // declared on every open for writing, so a host type added after
         // the lake was created reaches it too.
         let mut types = vec![setting_type(), aging_rule_type()];
+        // The host may mark the store's own types, never reshape them:
+        // its annotations ride their declaration, judged as a door's.
+        if let Some(v) = &self.seams.vocabulary {
+            for t in &mut types {
+                t.annotations = v.annotations(&t.name);
+            }
+        }
         let held = self.vocabulary();
         // Every vocabulary type is checked before anything is appended,
         // held already or not: a process whose vocabulary collides with
@@ -411,9 +418,18 @@ impl Turn<'_> {
                 !t.fields.iter().all(has)
             })
         };
+        let marked = |t: &lakelands_api::ontology::TypeDecl| {
+            let held = w.ontology.types.get(&t.name);
+            held.is_some_and(|h| h.decl.annotations != t.annotations)
+        };
+        for t in types.iter().filter(|t| own(t) && !t.annotations.is_empty()) {
+            if let Some(fault) = Declaration::Type(t.clone()).annotation_fault() {
+                return Err(fault.into());
+            }
+        }
         types.retain(|t| {
             !w.ontology.types.contains_key(&t.name)
-                || (own(t) && older(t))
+                || (own(t) && (older(t) || marked(t)))
                 || again.contains(&t.name)
         });
         // No door leaves a lake with a problem among its tools' names,

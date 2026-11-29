@@ -89,6 +89,21 @@ judges no change as a door does, so it applies none of them, and none
 in part. Whether a host may declare a migration with its vocabulary is
 not decided here.
 
+### A host marks the store's own types
+
+A host may annotate `sys.setting` and `sys.aging_rule`, which it may
+not declare: its vocabulary names the annotations it lays on each, and
+a writer's open declares the type again with them where the lake holds
+it with others, in the append that takes the lease, judging them as a
+door judges annotations. `describe` hands them back as it does a host
+type's. A mark is data about the type (a host's rule that only some
+callers read its settings, say) and belongs in the lake beside the type
+it marks, not in a file of the host's beside the lake. The fields, key
+and members stay the store's: a vocabulary that marks a type changes
+nothing a record holds, and one that marks it no longer takes the
+annotations off at the next writer's open. A reader's open reads the
+type as the lake holds it.
+
 ## Why
 
 A roster of reserved names has to be kept in step with every place that
@@ -143,3 +158,7 @@ says. So the open refuses it whole rather than applying what it can.
   other change to a held type is refused at the open. Before, the open
   declared only the types the lake did not hold, so a field a host's
   release added never reached its earlier lakes (lakelands#1293).
+- A host may annotate the store's own types through its vocabulary;
+  before, `sys.setting` could carry no host mark, since a vocabulary
+  naming it is refused and no door declares it, so a host kept such a
+  mark in a second store beside the lake (lakelands#1854).

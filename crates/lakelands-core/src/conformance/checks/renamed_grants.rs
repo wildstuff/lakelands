@@ -481,3 +481,55 @@ async fn a_grant_holds_a_field_under_every_name_it_has_borne(store: Store, given
     refused_alike("an ingest of `w`", &fed, nosuch, ("nosuch", "w"))?;
     Ok(())
 }
+
+check!(
+    EARLIER_UNNAMED = a_type_default_of_none_refuses_as_of_before_only_the_names_the_head_lacks,
+    "006, extended (lakelands#1853): a type's `default` is consulted only after a grant by name has been carried through the type's renames to the names borne at the position read, and a grant on a new name does not reach back to widen the old one; so a principal given `default: None` with every field of the head declaration granted by name is answered at the head what a principal open to the type is, at every door, and as of an earlier position is kept, at every door, from each name the head does not carry, a dropped field's and a renamed field's old one: the type's `default` is the access, as of before, for a name the head does not carry, and a host opens an old name by granting it by name"
+);
+
+async fn a_type_default_of_none_refuses_as_of_before_only_the_names_the_head_lacks(
+    store: Store,
+) -> Held {
+    let (s, l) = (store.as_ref(), Lake::of(store.as_ref()));
+    let mut first = account(&["a", "c", "holder", "gone"]);
+    first["declare"] = json!("type");
+    l.declare_json(first).await?;
+    let record = json!({"a": "1", "c": "c", "holder": "secret", "gone": "secret"});
+    l.upsert("account", "1", record).await?;
+    let before = s.head().await.must("reading the head")?;
+    migrate(&l, &["a", "c", "owner"], &[("holder", "owner")]).await?;
+
+    let (none, read) = (Access::None, Access::Read);
+    let open = held(s, read, &[]);
+    let headed = held(s, none, &[("a", read), ("c", read), ("owner", read)]);
+    let mut red = Vec::new();
+    for field in ["owner", "holder"] {
+        let (wide, narrow) = (
+            shown(s, &open, field, None).await,
+            shown(s, &headed, field, None).await,
+        );
+        if wide != narrow {
+            red.push(format!("`{field}` at the head: {narrow:?}, not {wide:?}"));
+        }
+    }
+    if fields(s, &headed, "account").await != fields(s, &open, "account").await {
+        red.push("`get` at the head names other fields".into());
+    }
+    for field in ["holder", "gone"] {
+        let at = Some(before);
+        let (wide, narrow) = (
+            shown(s, &open, field, at).await,
+            shown(s, &headed, field, at).await,
+        );
+        if wide.is_empty() || !narrow.is_empty() {
+            red.push(format!("`{field}` as of before: {narrow:?}, open {wide:?}"));
+        }
+    }
+    ensure!(
+        red.is_empty(),
+        "a principal with `default: None` on `account` and each head field granted is answered \
+         as one open to it at the head, and as of before is kept from the old name of a \
+         renamed field and from a dropped field: {red:?}"
+    );
+    Ok(())
+}

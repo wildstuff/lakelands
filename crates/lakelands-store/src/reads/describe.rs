@@ -66,6 +66,8 @@ impl<'a> Reader<'a> {
     ) -> Result<(TypeDescription, Answered)> {
         let missing = Missing::Type { name: ty.clone() };
         let mut t = (self.sight.describe_type(ty)).ok_or(Error::NotFound { missing })?;
+        // Its description tells what its records hold as a set (109).
+        self.sight.check_key_or_listing(&t.name)?;
         let mut answered = Answered::default();
         self.name_sorted(&mut t, &mut answered)?;
         self.renamed_since(asked, std::slice::from_mut(&mut t))?;

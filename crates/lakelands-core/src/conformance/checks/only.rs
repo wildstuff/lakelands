@@ -2212,3 +2212,97 @@ async fn a_grant_holding_whole_sets_only_refuses_a_part_as_the_whole(store: Stor
     ensure!(over.iter().all(|s| *s == refused), "dave's {over:?}");
     finds(&l, &carol, "claim | a sum of every record | {\"aggregate\": {\"measures\": [{\"name\": \"s\", \"func\": \"sum\", \"field\": \"amount\"}]}} | s=35", Position::GENESIS).await
 }
+
+check!(
+    KEY_OR_LISTING_ONLY =
+        a_grant_holding_key_or_listing_only_admits_a_narrowed_type_by_key_or_listing,
+    "109 (lakelands#1843): a grant that admits only some records of a type, by `only` or `only_any`, and holds `key_or_listing_only` there answers a `get` of an admitted record and an unfiltered `find` of the admitted records, and refuses a filtered `find`, a pattern that starts at the type, a search of it, its `describe_type`, and a walk that starts at, ends at or passes through it, as well as a count, saying the grant narrows the type and admits its records only by key or as a listing; without it the same reads answer the admitted part, and on a type it does not narrow it changes nothing"
+);
+
+/// The reads of `claim` and over `on_trip` whose answers
+/// `key_or_listing_only` decides, each a pattern or a door's name.
+async fn selecting(l: &Lake, who: &Principal) -> Vec<String> {
+    let walk = |start: Value, walk: &str, ty: Option<&str>| {
+        let mut step = json!({"relation": "on_trip", "walk": walk});
+        if let Some(ty) = ty {
+            step["type"] = json!(ty);
+        }
+        json!({"start": start, "steps": [step]})
+    };
+    let patterns = [
+        json!({"start": {"type": "claim"}, "steps": []}),
+        json!({"start": {"type": "claim", "where": "amount > 1"}, "steps": []}),
+        walk(json!({"type": "trip", "key": "t1"}), "in", None),
+        walk(json!({"type": "trip", "key": "t1"}), "in", Some("claim")),
+        walk(json!({"type": "claim", "key": "c1"}), "out", None),
+        // Two hops from `t1` back to trips, meeting `claim` on the way.
+        json!({"start": {"type": "trip", "key": "t1"}, "steps": [{"relation": "on_trip",
+            "walk": "both", "type": "trip", "as": "back", "depth": {"min": 2, "max": 2}}]}),
+    ];
+    let mut answers = Vec::new();
+    for p in patterns {
+        answers.push(said(l.cat.query(who, de(p)).await));
+    }
+    let lexical = de(json!({"type": "claim", "mode": "lexical", "text": "taxi"}));
+    answers.push(said(l.cat.search(who, lexical).await));
+    let ty = "claim".into();
+    answers.push(said(
+        l.cat.describe_type(who, &ty, Default::default()).await,
+    ));
+    answers
+}
+
+async fn a_grant_holding_key_or_listing_only_admits_a_narrowed_type_by_key_or_listing(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    claims(&l, false).await?;
+    let refused = "refused: your grant narrows `claim` to some of its records and admits them \
+                   only by key or as an unfiltered listing";
+    let rows = format!(
+        "claim | every record | {{}} | c1 c3\n\
+         claim | a filter | {{\"where\": \"amount > 1\"}} | {refused}\n\
+         claim | a count | {{\"aggregate\": {{\"measures\": [{{\"name\": \"n\", \"func\": \"count\"}}]}}}} | {refused}\n"
+    );
+    for grant in [
+        json!({"only": {"owner": "alice"}, "key_or_listing_only": true}),
+        json!({"only_any": {"owner": ["alice"]}, "key_or_listing_only": true}),
+    ] {
+        let who = json!({"default": "read", "types": {"claim": grant}});
+        let alice = holder(store.as_ref(), "alice", who);
+        finds(&l, &alice, &rows, Position::GENESIS).await?;
+        get(&l, &alice, "claim", "c1", None)
+            .await
+            .must("alice's `get` of `c1`")?;
+        not_found(
+            "bob's `c2` to alice",
+            get(&l, &alice, "claim", "c2", None).await,
+        )?;
+        let answers = selecting(&l, &alice).await;
+        ensure!(
+            answers.iter().all(|s| s == refused),
+            "under {grant} the selecting reads of `claim` answer {answers:?}"
+        );
+    }
+    // Without the setting the admitted part is answered; on a type the
+    // grant does not narrow the setting changes nothing.
+    let answers = selecting(&l, &alice(store.as_ref(), json!({}))).await;
+    ensure!(
+        answers.iter().all(|s| s == "applied"),
+        "without the setting alice's reads answer {answers:?}"
+    );
+    let unnarrowed = json!({"default": "read", "types": {"claim": {"key_or_listing_only": true}}});
+    let carol = holder(store.as_ref(), "carol", unnarrowed);
+    let answers = selecting(&l, &carol).await;
+    ensure!(
+        answers.iter().all(|s| s == "applied"),
+        "on a type it does not narrow carol's reads answer {answers:?}"
+    );
+    finds(
+        &l,
+        &carol,
+        "claim | a filter | {\"where\": \"amount > 1\"} | c1 c2 c3",
+        Position::GENESIS,
+    )
+    .await
+}

@@ -13,6 +13,13 @@ impl<'a> Reader<'a> {
             return self.untyped(p);
         };
         let start_decl = self.named_type(&start_ty)?.clone();
+        // A pattern selects among its start's records, and walks from,
+        // to and through the types it reaches: under `key_or_listing_only`
+        // each is refused (109).
+        self.sight.check_key_or_listing(&start_decl.name)?;
+        if let Some((to, _)) = &p.to {
+            self.sight.check_key_or_listing(to)?;
+        }
         if p.start.rerank.is_some() && p.start.search.is_none() {
             return Err(Error::invalid_at(
                 &"rerank".into(),
@@ -239,13 +246,17 @@ impl<'a> Reader<'a> {
             // valid time, so a step of a hop or more probes every type it
             // can meet (024, lakelands#831): from the declarations, since a
             // refusal that waited for a record would say one was reached.
+            let met = self.met(step, (!lenient).then_some(&here), &reach[i]);
             if self.valid_at.is_some() && step.depth.max > 0 {
-                for t in self.met(step, (!lenient).then_some(&here), &reach[i]) {
-                    self.visible_type(&t)?;
+                for t in &met {
+                    self.visible_type(t)?;
                 }
             }
             let reached = reached.or_else(|| step.ty.clone()).unwrap_or(here);
             self.visible_type(&reached)?;
+            for t in all.iter().chain(&met).chain([&reached]) {
+                self.sight.check_key_or_listing(t)?;
+            }
             // A view with parameters is bound only by a read that names it
             // (018): a step that arrives at one other than the start has no
             // values to read it with, so the pattern is refused before any

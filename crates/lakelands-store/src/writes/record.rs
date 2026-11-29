@@ -692,7 +692,11 @@ impl Decide<'_> {
             limit: u32::try_from(held).unwrap_or(u32::MAX).saturating_add(1),
             ..crate::lake::every(false)
         };
-        let unheld = |r: &StoredRecord| !self.pending.holds(&decl.name, &r.key) && fits(r);
+        // An earlier candidate's record shadows the head's at its key.
+        let p = &self.pending;
+        let unheld = |r: &StoredRecord| {
+            !p.holds(&decl.name, &r.key) && !p.left_earlier(&decl.name, &r.key) && fits(r)
+        };
         let found =
             crate::reads::at_or_below(self.at.view(), &decl.name, (by, here), scan, unheld)?;
         if let Some(r) = found {

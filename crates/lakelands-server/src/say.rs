@@ -104,6 +104,9 @@ fn advice(case: &Case) -> Option<String> {
         Case::BodyTooLarge => "send a smaller body; many records go through ingest",
         Case::ExportNotEmpty => "export into an empty or new directory",
         Case::BackupOtherLog { .. } => "back up into a new directory, or this lake's own backup",
+        Case::KeyOrListingOnly { .. } => {
+            "read the records you are admitted by key or list them without a filter, or ask the lake's owner for a grant that admits every record of the type or does not hold `key_or_listing_only`"
+        }
         Case::WholeSetNeeded { .. } => {
             "read the records you are admitted one by one, or ask the lake's owner for a grant that admits every record of the type or does not hold `whole_sets_only`"
         }

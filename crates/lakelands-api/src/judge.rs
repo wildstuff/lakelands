@@ -37,8 +37,13 @@ pub enum Subject {
     /// Stored records of the type, by key; a key it does not hold is
     /// refused `not_found`.
     Keys(Vec<RecordKey>),
-    /// Records not stored, judged as the ingest window judges them; each
-    /// is of the call's type.
+    /// Records not stored, judged as the ingest window judges them, in
+    /// the order sent: a `preceding` reads, beside the head's records,
+    /// the earlier candidates the window would store, those that break no
+    /// rule refusing at ingest, asked or not, as the window reads a
+    /// delivery's earlier records; where one rewrites a stored record, it
+    /// is read in its place. Nothing else of an earlier candidate is read:
+    /// each is otherwise judged alone. Each is of the call's type.
     Candidates(Vec<SourceRecord>),
 }
 

@@ -1206,8 +1206,9 @@ impl Stream for Receiver {
 mod tests;
 
 /// `judge` of candidates of `ty`: each judged as this window would judge
-/// it, alone, against what the lake holds at its head, and nothing
-/// appended (`docs/decisions/113-a-judge-answers-what-rules-say-of-records.md`).
+/// it, against what the lake holds at its head and, in a series a
+/// `preceding` reads, the earlier candidates the window would admit
+/// (lakelands#1849), and nothing appended (`docs/decisions/113-a-judge-answers-what-rules-say-of-records.md`).
 /// A refusal that stops its write before its rules is the record's
 /// answer; past them every rule is judged, the write's own parts too,
 /// and a refusal after them is the record's where no rule broke.
@@ -1241,17 +1242,23 @@ pub(crate) fn judge_candidates(
         .collect();
     let mut judging = crate::reads::Judging::of(rules);
     let once = BTreeSet::new();
+    d.pending = Default::default();
     for (i, r) in records.iter().enumerate() {
-        // Each alone: what an earlier candidate would write is not read.
-        d.pending = Default::default();
         let at = (i as u32, ty, &r.key);
-        let (mut reached, mut broke) = (false, false);
+        let (mut reached, mut broke, mut stops, mut left) = (false, false, false, None);
         let hold: &mut Hold<'_> = &mut |d, decl, live, after, sent| {
+            left = Some(after.clone());
             let (chosen, preceding) = d.judged(decl, &planned, (live, after, sent))?;
             let scope = d.scope(live, after, &preceding);
             let chosen = |rule: &crate::reads::Rule| chosen.iter().any(|c| c.decl == rule.decl);
             broke = judging.judge(at, &scope, false, chosen);
             reached = true;
+            // Whether the window would store it is judged by every rule
+            // that refuses at ingest, asked or not, as the window judges.
+            stops = match d.constraints_hold(decl, live, after, sent) {
+                Err(Error::Refused { .. }) => true,
+                answer => answer.map(|()| false)?,
+            };
             Ok(())
         };
         // INTERIM: lakelands#1670 — a candidate is judged for its own
@@ -1263,12 +1270,20 @@ pub(crate) fn judge_candidates(
             Error::Refused { reason, .. } => Ok(reason),
             e => Err(e),
         };
+        // The window stores a record that breaks no rule refusing at
+        // ingest: it stays in the series a later candidate reads.
+        let admitted = wrote.is_ok() && !stops;
         match (reached, wrote) {
             (false, Ok(_)) => judging.stopped(i as u32, &r.key, None),
             (false, Err(e)) => judging.stopped(i as u32, &r.key, Some(refused(e)?)),
             (true, Err(e)) if !broke => judging.after(refused(e)?),
             (true, _) => {}
         }
+        // Each judged alone, but for what the earlier ones the window
+        // would admit leave in a series it reads: the record it would
+        // leave at its key, where no rule that refuses at ingest broke.
+        let left = left.filter(|_| admitted);
+        d.pending = std::mem::take(&mut d.pending).next_candidate(left);
     }
     let position = view.position().unwrap_or(Position::GENESIS);
     Ok((position, judging.report))

@@ -1583,6 +1583,14 @@ catalog! {
             #[serde(rename = "type")]
             ty: TypeName,
         } => "this read needs every record of `{ty}`; you may read only some of them",
+        /// A read that selects among the records of a type (a filtered
+        /// `find`, a pattern, a search, its description) or walks to, from
+        /// or through it, where the reader's grant admits only some of its
+        /// records and holds `key_or_listing_only` on it.
+        KeyOrListingOnly {
+            #[serde(rename = "type")]
+            ty: TypeName,
+        } => "your grant narrows `{ty}` to some of its records and admits them only by key or as an unfiltered listing",
         /// An order by a field computed at the read.
         OrderAtRead { field: FieldName, #[serde(rename = "type")] ty: TypeName } => "`order_by` names `{field}` of `{ty}`, which is computed at the read; order by a stored field it is computed from",
         /// An order by a value or a time that names no field.

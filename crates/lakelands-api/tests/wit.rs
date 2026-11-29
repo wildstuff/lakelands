@@ -1120,6 +1120,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                         hide_where: vec![hidden_where()],
                         dates_by_hidden_valid_time: true,
                         whole_sets_only: true,
+                        key_or_listing_only: true,
                     },
                 )]
                 .into(),
@@ -1142,6 +1143,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     hide_where: vec![hidden_where()],
                     dates_by_hidden_valid_time: true,
                     whole_sets_only: true,
+                    key_or_listing_only: true,
                 }),
                 &[],
                 &["type"],

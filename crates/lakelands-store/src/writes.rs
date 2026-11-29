@@ -584,6 +584,11 @@ pub struct Pending {
     calls: Option<BTreeMap<(TypeName, RecordKey), Vec<ProposalId>>>,
     /// What it holds of the views its sets of views read.
     viewed: Option<Box<viewed::Viewed>>,
+    /// Of a judge of candidates, what the earlier candidates of its call
+    /// would have left at their keys: read as a series' records alone,
+    /// so that a candidate is judged after them as the ingest window
+    /// judges a delivery's records in turn (lakelands#1849).
+    earlier: BTreeMap<(TypeName, RecordKey), StoredRecord>,
 }
 
 /// Of each type and series, its `by` and then its matched fields, the
@@ -626,8 +631,28 @@ impl Pending {
             });
         let values: Vec<String> = values.iter().map(Value::to_string).collect();
         let keys = index.get(&values).into_iter().flatten();
-        keys.filter_map(|k| self.records.get(&(ty.clone(), k.clone())))
-            .collect()
+        let own = keys.filter_map(|k| self.records.get(&(ty.clone(), k.clone())));
+        let from = (ty.clone(), RecordKey::from(""));
+        let earlier = (self.earlier.range(from..))
+            .take_while(|((t, _), _)| t == ty)
+            .filter(|(_, r)| matched(r, series).is_some_and(|m| m == values))
+            .map(|(_, r)| r);
+        own.chain(earlier).collect()
+    }
+
+    /// What a judge of candidates holds before its next: nothing this
+    /// one planned but `left`, the record it would leave at its key where
+    /// the window would admit it, read in a series beside the earlier
+    /// candidates' ([`Self::in_series`]).
+    pub(crate) fn next_candidate(self, left: Option<StoredRecord>) -> Pending {
+        let mut earlier = self.earlier;
+        if let Some(r) = left {
+            earlier.insert((r.ty.clone(), r.key.clone()), r);
+        }
+        Pending {
+            earlier,
+            ..Default::default()
+        }
     }
 
     /// This append leaves `r` at its type and key, or, where `None`, none:
@@ -663,6 +688,13 @@ impl Pending {
     /// Whether this append has written the record of `ty` at `key`.
     pub(crate) fn holds(&self, ty: &TypeName, key: &RecordKey) -> bool {
         self.records.contains_key(&(ty.clone(), key.clone()))
+    }
+
+    /// Of a judge of candidates, whether an earlier candidate of its call
+    /// leaves the record of `ty` at `key`: the head's record there is
+    /// shadowed, read only as that candidate left it.
+    pub(crate) fn left_earlier(&self, ty: &TypeName, key: &RecordKey) -> bool {
+        self.earlier.contains_key(&(ty.clone(), key.clone()))
     }
 
     /// A record as this append leaves it, or as the projection holds it.
