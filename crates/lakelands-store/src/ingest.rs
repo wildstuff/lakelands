@@ -1245,13 +1245,13 @@ pub(crate) fn judge_candidates(
     d.pending = Default::default();
     for (i, r) in records.iter().enumerate() {
         let at = (i as u32, ty, &r.key);
-        let (mut reached, mut broke, mut left) = (false, false, None);
+        let (mut reached, mut broke, mut stops, mut left) = (false, false, false, None);
         let hold: &mut Hold<'_> = &mut |d, decl, live, after, sent| {
             left = Some(after.clone());
             let (chosen, preceding) = d.judged(decl, &planned, (live, after, sent))?;
             let scope = d.scope(live, after, &preceding);
             let chosen = |rule: &crate::reads::Rule| chosen.iter().any(|c| c.decl == rule.decl);
-            broke = judging.judge(at, &scope, false, chosen);
+            (broke, stops) = judging.judge(at, &scope, false, chosen);
             reached = true;
             Ok(())
         };
@@ -1264,7 +1264,9 @@ pub(crate) fn judge_candidates(
             Error::Refused { reason, .. } => Ok(reason),
             e => Err(e),
         };
-        let admitted = wrote.is_ok() && !broke;
+        // The window stores a record that breaks only rules admitted at
+        // ingest: it stays in the series a later candidate reads.
+        let admitted = wrote.is_ok() && !stops;
         match (reached, wrote) {
             (false, Ok(_)) => judging.stopped(i as u32, &r.key, None),
             (false, Err(e)) => judging.stopped(i as u32, &r.key, Some(refused(e)?)),
@@ -1273,7 +1275,7 @@ pub(crate) fn judge_candidates(
         }
         // Each judged alone, but for what the earlier ones the window
         // would admit leave in a series it reads: the record it would
-        // leave at its key, where it broke nothing.
+        // leave at its key, where no rule that refuses at ingest broke.
         let left = left.filter(|_| admitted);
         d.pending = std::mem::take(&mut d.pending).next_candidate(left);
     }

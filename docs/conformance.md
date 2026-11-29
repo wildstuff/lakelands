@@ -540,6 +540,8 @@ belongs in the suite, not beside one engine:
 - `a_judge_judges_one_type` — 113: a key the named type does not hold is refused `not_found`; a rule the type does not declare is refused `not_found`; a candidate of another type is refused whole `invalid` with `CandidateOfAnotherType`, nothing judged
 - `a_judge_is_no_tool` — 113: the catalog a principal receives names no tool that judges
 - `a_judge_reads_the_earlier_candidates_as_the_window_does` — 113, 059, extended (lakelands#1849): a candidate is judged against the earlier candidates of its own call as the ingest window judges a delivery's second record against its first: of two readings of one meter, the second lower, the judge breaks the second by `never_lower` as the ingest refuses it, and not the first; the first alone, or the two sent the other way round, break nothing; a candidate that breaks a rule is not read, so a third above the second and below the first breaks too
+- `a_judge_reads_an_earlier_candidate_the_window_admits` — 113, 059, extended (lakelands#1849): an earlier candidate that breaks only a rule admitted at ingest stays in the series a later candidate is judged against, as the ingest window stores it: under `never_lower` with `at_ingest: admit`, readings 400, 300 and 350 are all stored by the ingest, and the judge breaks the second alone, the third read against the second
+- `a_judge_reads_the_head_past_what_an_earlier_candidate_moves` — 113, 059, extended (lakelands#1849): where an earlier candidate rewrites a record the head holds, a later candidate reads it as the candidate left it, not as the head holds it: a reading moved back to before a later one, higher, breaks the later as the ingest refuses it
 
 **before declared**
 

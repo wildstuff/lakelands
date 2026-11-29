@@ -690,6 +690,13 @@ impl Pending {
         self.records.contains_key(&(ty.clone(), key.clone()))
     }
 
+    /// Of a judge of candidates, whether an earlier candidate of its call
+    /// leaves the record of `ty` at `key`: the head's record there is
+    /// shadowed, read only as that candidate left it.
+    pub(crate) fn left_earlier(&self, ty: &TypeName, key: &RecordKey) -> bool {
+        self.earlier.contains_key(&(ty.clone(), key.clone()))
+    }
+
     /// A record as this append leaves it, or as the projection holds it.
     pub fn record(
         &self,

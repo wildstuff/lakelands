@@ -63,6 +63,17 @@ check!(
     "113, 059, extended (lakelands#1849): a candidate is judged against the earlier candidates of its own call as the ingest window judges a delivery's second record against its first: of two readings of one meter, the second lower, the judge breaks the second by `never_lower` as the ingest refuses it, and not the first; the first alone, or the two sent the other way round, break nothing; a candidate that breaks a rule is not read, so a third above the second and below the first breaks too"
 );
 
+check!(
+    JUDGE_READS_WHAT_THE_WINDOW_ADMITS = a_judge_reads_an_earlier_candidate_the_window_admits,
+    "113, 059, extended (lakelands#1849): an earlier candidate that breaks only a rule admitted at ingest stays in the series a later candidate is judged against, as the ingest window stores it: under `never_lower` with `at_ingest: admit`, readings 400, 300 and 350 are all stored by the ingest, and the judge breaks the second alone, the third read against the second"
+);
+
+check!(
+    JUDGE_READS_THE_HEAD_PAST_AN_EARLIER_CANDIDATE =
+        a_judge_reads_the_head_past_what_an_earlier_candidate_moves,
+    "113, 059, extended (lakelands#1849): where an earlier candidate rewrites a record the head holds, a later candidate reads it as the candidate left it, not as the head holds it: a reading moved back to before a later one, higher, breaks the later as the ingest refuses it"
+);
+
 /// `slip`, under `constraints`: `id` and `n` its source's, `secret`
 /// authored, `next` a link to another slip.
 fn slip(constraints: Value) -> Value {
@@ -595,6 +606,108 @@ async fn a_judge_reads_the_earlier_candidates_as_the_window_does(store: Store) -
     ensure!(
         index(&past) == [1, 2],
         "a third reading above the broken second and below the first is judged against the first: {past:?}"
+    );
+    Ok(())
+}
+
+/// The rule of the series checks: a meter's reading never falls below the
+/// one before it by date.
+const NEVER_LOWER: &str =
+    "preceding(stand, datum, zaehler) is null or stand >= preceding(stand, datum, zaehler)";
+
+/// Which of `rs`, candidates of `ty`, a judge of the declared rules breaks.
+async fn breakers(l: &Lake, ty: &str, rs: Vec<SourceRecord>) -> Result<Vec<u32>, Failure> {
+    let j = Judge {
+        subject: Subject::Candidates(rs),
+        rules: declared(),
+        at: ReadAt::default(),
+    };
+    let r = (l.cat.judge(&l.own, &ty.into(), j).await).must("a judge of candidates")?;
+    let broke = r.data.records.iter().filter(|j| !j.refusals.is_empty());
+    Ok(broke.map(|j| j.index).collect())
+}
+
+async fn a_judge_reads_an_earlier_candidate_the_window_admits(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(
+        json!({"declare": "type", "name": "reading", "key": ["zaehler", "datum"],
+        "fields": [{"name": "zaehler", "type": {"kind": "text"}, "authority": "source"},
+                   {"name": "datum", "type": {"kind": "date"}, "authority": "source"},
+                   {"name": "stand", "type": {"kind": "number"}, "authority": "source"}],
+        "constraints": [{"name": "never_lower", "holds": NEVER_LOWER, "at_ingest": "admit"}]}),
+    )
+    .await?;
+    let reading = |datum: &str, stand: i64| {
+        let fields = json!({"zaehler": "WZ-1", "datum": datum, "stand": stand});
+        source_record("reading", &format!("WZ-1:{datum}"), fields)
+    };
+    let three = vec![
+        reading("2026-01-01", 400),
+        reading("2026-01-11", 300),
+        reading("2026-01-21", 350),
+    ];
+    let judged = breakers(&l, "reading", three.clone()).await?;
+    l.ingest("meter", three)
+        .await
+        .must("the ingest admits all three")?;
+    let mut stored = Vec::new();
+    for datum in ["2026-01-01", "2026-01-11", "2026-01-21"] {
+        let key = format!("WZ-1:{datum}");
+        let r = l.read("reading", &key).await?;
+        stored.push(r.fields.get("stand").cloned());
+    }
+    ensure!(
+        stored == [Some(json!(400)), Some(json!(300)), Some(json!(350))],
+        "the ingest stores all three readings under a rule it admits: {stored:?}"
+    );
+    ensure!(
+        judged == [1],
+        "the second reading breaks `never_lower` and the third, above the stored second, does not: {judged:?}"
+    );
+    Ok(())
+}
+
+async fn a_judge_reads_the_head_past_what_an_earlier_candidate_moves(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    // Keyed apart from the series, so a record can move within it.
+    l.declare_json(json!({"declare": "type", "name": "reading", "key": ["id"],
+        "fields": [{"name": "id", "type": {"kind": "text"}, "authority": "source"},
+                   {"name": "zaehler", "type": {"kind": "text"}, "authority": "source"},
+                   {"name": "datum", "type": {"kind": "date"}, "authority": "source"},
+                   {"name": "stand", "type": {"kind": "number"}, "authority": "source"}],
+        "constraints": [{"name": "never_lower", "holds": NEVER_LOWER}]}))
+        .await?;
+    let reading = |id: &str, datum: &str, stand: i64| {
+        let fields = json!({"id": id, "zaehler": "WZ-1", "datum": datum, "stand": stand});
+        source_record("reading", id, fields)
+    };
+    l.ingest("meter", vec![reading("a", "2026-01-11", 100)])
+        .await
+        .must("the head's reading")?;
+    // `a` moved back to the first, higher; `b` after it, below it.
+    let two = vec![
+        reading("a", "2026-01-01", 400),
+        reading("b", "2026-01-21", 300),
+    ];
+    let judged = breakers(&l, "reading", two.clone()).await?;
+    let fed = l.ingest("meter", two).await;
+    let refused = matches!(reason(&fed), Some(Refusal::Constraint(c))
+        if matches!(&c.case, Case::ConstraintBroken { constraint, key, .. }
+            if constraint.as_str() == "never_lower" && key.as_str() == "b"));
+    ensure!(
+        refused && judged == [1],
+        "`b` reads `a` as the earlier candidate moved it, so it breaks `never_lower` as the ingest refuses it, not the head's `a`: {fed:?}, {judged:?}"
+    );
+    // `a` moved twice: the second reads only itself, not the first's `a`.
+    let twice = vec![
+        reading("a", "2026-01-01", 400),
+        reading("a", "2026-01-21", 300),
+    ];
+    let judged = breakers(&l, "reading", twice.clone()).await?;
+    let fed = l.ingest("meter", twice).await;
+    ensure!(
+        fed.is_ok() && judged.is_empty(),
+        "a candidate rewriting an earlier one's key replaces it in the series, as the ingest admits it: {fed:?}, {judged:?}"
     );
     Ok(())
 }

@@ -163,9 +163,12 @@ forms.**
   judges it, not as the write will.
 - The candidates of one call are judged in the order sent, as the window
   judges a delivery's records in turn: a `preceding()` reads, beside the
-  stored series, the record each earlier candidate would leave, where it
-  breaks nothing, by the same order the window's own lookup uses
-  (`store/src/writes.rs`, `Pending::in_series`). Nothing else of an
+  stored series, the record each earlier candidate would leave, where
+  the window would store it: where it breaks no rule, or only rules
+  admitted at ingest (`at_ingest: admit`). It is read by the same order
+  the window's own lookup uses (`store/src/writes.rs`,
+  `Pending::in_series`), and in place of the stored record at its key,
+  so a reading an earlier candidate moves is read where it moved to. Nothing else of an
   earlier candidate is read — a later candidate at the same key, a set,
   a uniqueness, a count across an edge are each judged against the head
   alone — so a judge of a delivery names the second of two readings
