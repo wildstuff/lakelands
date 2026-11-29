@@ -163,22 +163,25 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.29.0`.** Lakelands `0.29.0` is the `lakelands` CLI, its
+> **Status: `0.30.0`.** Lakelands `0.30.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1154 checks through the doors and 108 through the
+> conformance suite (1165 checks through the doors and 108 through the
 > engine seam), with 117 decision records and the event log at format
 > version 24, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.28.0` held (the numbers are issues), a caller bound to a
-> principal asks what taking a selection of a source's values back would
-> take through the server's REST door at `POST …/purge/<source>/values`,
-> and the client's `RemoteCatalog` and `ForwardingCatalog` ask it over
-> it (lakelands#1848, an API and WIT change a host makes); the right is
-> judged before a row is counted, so an empty selection on a type closed
-> to the caller is refused, not answered, and the purge preflight does
-> the same (lakelands#1846).
-> The log format is 24: a lake of `0.24.0` through `0.28.0` is read as it
+> Beside what `0.29.0` held (the numbers are issues), a type's grant may
+> hold `key_or_listing_only`, so a holder whose grant narrows the type
+> reads its records by key or as an unfiltered listing only, and a
+> filtered find, a pattern, a search, its description and a walk through
+> it are refused (lakelands#1843, an API and WIT change a host makes); the
+> host's vocabulary may mark the store's own types (lakelands#1854); a
+> judge over candidates reads the earlier candidates of the same call as
+> the ingest window would store them (lakelands#1849); a grant carried
+> through renames never widens a type's old name (lakelands#1853); and
+> both purge preflights judge a principal by what it reads and by whole
+> sets, refusing before a row is counted (lakelands#1856, lakelands#1857).
+> The log format is 24: a lake of `0.24.0` through `0.29.0` is read as it
 > was, and a lake of `0.23.0` is carried up as above; nothing is ingested
 > again. The lakes `0.23.0` and `0.24.0` made through their doors stay
 > kept, never edited, under `docs/log-format/lakes/`.
@@ -305,7 +308,10 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.29.0` built what the status block above lists. `0.28.0`
+milestones. `0.30.0` built what the status block above lists. `0.29.0`
+built a principal's value take-back preflight over REST and its client
+method, and judging the right before a row is counted in both preflights
+(lakelands#1848, lakelands#1846). `0.28.0`
 built a caller's vector coverage and purge preflight doors and the client
 methods that ask them, a repeated proposal's refusal, a scope rule at the
 declaring doors, and a rename ending an idempotency key's reach
