@@ -69,6 +69,11 @@ check!(
 );
 
 check!(
+    JUDGE_READS_PAST_A_RULE_NOT_ASKED = a_judge_reads_past_what_a_rule_not_asked_refuses,
+    "113, 059, extended (lakelands#1849): whether an earlier candidate stays in the series is judged by every rule that refuses at ingest, not only those asked: a reading above the meter's cap, which the ingest refuses, is not read by the one after it, though only `never_lower` is asked"
+);
+
+check!(
     JUDGE_READS_THE_HEAD_PAST_AN_EARLIER_CANDIDATE =
         a_judge_reads_the_head_past_what_an_earlier_candidate_moves,
     "113, 059, extended (lakelands#1849): where an earlier candidate rewrites a record the head holds, a later candidate reads it as the candidate left it, not as the head holds it: a reading moved back to before a later one, higher, breaks the later as the ingest refuses it"
@@ -615,11 +620,16 @@ async fn a_judge_reads_the_earlier_candidates_as_the_window_does(store: Store) -
 const NEVER_LOWER: &str =
     "preceding(stand, datum, zaehler) is null or stand >= preceding(stand, datum, zaehler)";
 
-/// Which of `rs`, candidates of `ty`, a judge of the declared rules breaks.
-async fn breakers(l: &Lake, ty: &str, rs: Vec<SourceRecord>) -> Result<Vec<u32>, Failure> {
+/// Which of `rs`, candidates of `ty`, a judge of `rules` breaks.
+async fn breakers(
+    l: &Lake,
+    ty: &str,
+    rs: Vec<SourceRecord>,
+    rules: Rules,
+) -> Result<Vec<u32>, Failure> {
     let j = Judge {
         subject: Subject::Candidates(rs),
-        rules: declared(),
+        rules,
         at: ReadAt::default(),
     };
     let r = (l.cat.judge(&l.own, &ty.into(), j).await).must("a judge of candidates")?;
@@ -646,7 +656,7 @@ async fn a_judge_reads_an_earlier_candidate_the_window_admits(store: Store) -> H
         reading("2026-01-11", 300),
         reading("2026-01-21", 350),
     ];
-    let judged = breakers(&l, "reading", three.clone()).await?;
+    let judged = breakers(&l, "reading", three.clone(), declared()).await?;
     l.ingest("meter", three)
         .await
         .must("the ingest admits all three")?;
@@ -689,7 +699,7 @@ async fn a_judge_reads_the_head_past_what_an_earlier_candidate_moves(store: Stor
         reading("a", "2026-01-01", 400),
         reading("b", "2026-01-21", 300),
     ];
-    let judged = breakers(&l, "reading", two.clone()).await?;
+    let judged = breakers(&l, "reading", two.clone(), declared()).await?;
     let fed = l.ingest("meter", two).await;
     let refused = matches!(reason(&fed), Some(Refusal::Constraint(c))
         if matches!(&c.case, Case::ConstraintBroken { constraint, key, .. }
@@ -703,11 +713,37 @@ async fn a_judge_reads_the_head_past_what_an_earlier_candidate_moves(store: Stor
         reading("a", "2026-01-01", 400),
         reading("a", "2026-01-21", 300),
     ];
-    let judged = breakers(&l, "reading", twice.clone()).await?;
+    let judged = breakers(&l, "reading", twice.clone(), declared()).await?;
     let fed = l.ingest("meter", twice).await;
     ensure!(
         fed.is_ok() && judged.is_empty(),
         "a candidate rewriting an earlier one's key replaces it in the series, as the ingest admits it: {fed:?}, {judged:?}"
+    );
+    Ok(())
+}
+
+async fn a_judge_reads_past_what_a_rule_not_asked_refuses(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(
+        json!({"declare": "type", "name": "reading", "key": ["zaehler", "datum"],
+        "fields": [{"name": "zaehler", "type": {"kind": "text"}, "authority": "source"},
+                   {"name": "datum", "type": {"kind": "date"}, "authority": "source"},
+                   {"name": "stand", "type": {"kind": "number"}, "authority": "source"}],
+        "constraints": [{"name": "never_lower", "holds": NEVER_LOWER},
+                        {"name": "capped", "holds": "stand <= 1000"}]}),
+    )
+    .await?;
+    let reading = |datum: &str, stand: i64| {
+        let fields = json!({"zaehler": "WZ-1", "datum": datum, "stand": stand});
+        source_record("reading", &format!("WZ-1:{datum}"), fields)
+    };
+    let two = || vec![reading("2026-01-01", 2000), reading("2026-01-11", 300)];
+    let names = Some(vec!["never_lower".into()]);
+    let asked = breakers(&l, "reading", two(), Rules::Declared { names }).await?;
+    let all = breakers(&l, "reading", two(), declared()).await?;
+    ensure!(
+        asked.is_empty() && all == [0],
+        "the capped first reading, which the ingest refuses, is not read by the second, asked `never_lower` alone or every rule: {asked:?}, {all:?}"
     );
     Ok(())
 }

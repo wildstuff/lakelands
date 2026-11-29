@@ -1251,8 +1251,14 @@ pub(crate) fn judge_candidates(
             let (chosen, preceding) = d.judged(decl, &planned, (live, after, sent))?;
             let scope = d.scope(live, after, &preceding);
             let chosen = |rule: &crate::reads::Rule| chosen.iter().any(|c| c.decl == rule.decl);
-            (broke, stops) = judging.judge(at, &scope, false, chosen);
+            broke = judging.judge(at, &scope, false, chosen);
             reached = true;
+            // Whether the window would store it is judged by every rule
+            // that refuses at ingest, asked or not, as the window judges.
+            stops = match d.constraints_hold(decl, live, after, sent) {
+                Err(Error::Refused { .. }) => true,
+                answer => answer.map(|()| false)?,
+            };
             Ok(())
         };
         // INTERIM: lakelands#1670 — a candidate is judged for its own
@@ -1264,7 +1270,7 @@ pub(crate) fn judge_candidates(
             Error::Refused { reason, .. } => Ok(reason),
             e => Err(e),
         };
-        // The window stores a record that breaks only rules admitted at
+        // The window stores a record that breaks no rule refusing at
         // ingest: it stays in the series a later candidate reads.
         let admitted = wrote.is_ok() && !stops;
         match (reached, wrote) {

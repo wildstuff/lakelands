@@ -106,17 +106,15 @@ impl Judging {
     /// (`stored`) a
     /// conjunct only its write decided is named, not judged; one the
     /// evaluator does not answer is named with the record, never read as
-    /// a pass. A rule is named once per reason. Answers whether a rule
-    /// broke, and whether one of them refuses at ingest, so that the
-    /// window would not have stored the record.
+    /// a pass. A rule is named once per reason.
     pub(crate) fn judge(
         &mut self,
         (index, ty, key): (u32, &TypeName, &RecordKey),
         scope: &dyn Scope,
         stored: bool,
         chosen: impl Fn(&Rule) -> bool,
-    ) -> (bool, bool) {
-        let (mut refusals, mut refuses) = (Vec::new(), false);
+    ) -> bool {
+        let mut refusals = Vec::new();
         for rule in self.rules.iter().filter(|r| chosen(r)) {
             let mut broke = false;
             for part in rule.holds.conjuncts() {
@@ -138,7 +136,6 @@ impl Judging {
                 }
             }
             if broke {
-                refuses |= rule.decl.at_ingest.refuses();
                 refusals.push(rule.broken(ty, key));
             }
         }
@@ -149,7 +146,7 @@ impl Judging {
             key,
             refusals,
         });
-        (broke, refuses)
+        broke
     }
 
     /// The record at `index` answered without its rules: by the refusal

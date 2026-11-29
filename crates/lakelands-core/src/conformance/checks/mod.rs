@@ -428,6 +428,7 @@ pub const ALL: &[Check] = &[
     judge::JUDGE_READS_EARLIER_CANDIDATES,
     judge::JUDGE_READS_WHAT_THE_WINDOW_ADMITS,
     judge::JUDGE_READS_THE_HEAD_PAST_AN_EARLIER_CANDIDATE,
+    judge::JUDGE_READS_PAST_A_RULE_NOT_ASKED,
     before_declared::BEFORE_DECLARED,
     authored_reads::AUTHOR_READS,
     renamed_grants::GRANT_FOLLOWS,

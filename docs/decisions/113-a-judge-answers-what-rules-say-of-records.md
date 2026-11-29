@@ -165,7 +165,9 @@ forms.**
   judges a delivery's records in turn: a `preceding()` reads, beside the
   stored series, the record each earlier candidate would leave, where
   the window would store it: where it breaks no rule, or only rules
-  admitted at ingest (`at_ingest: admit`). It is read by the same order
+  admitted at ingest (`at_ingest: admit`). That is judged by every rule
+  of the type that refuses at ingest, as the window judges it, not by
+  the rules the call asks for alone. It is read by the same order
   the window's own lookup uses (`store/src/writes.rs`,
   `Pending::in_series`), and in place of the stored record at its key,
   so a reading an earlier candidate moves is read where it moved to. Nothing else of an
