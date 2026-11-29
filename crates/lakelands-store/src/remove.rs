@@ -986,8 +986,9 @@ pub(crate) fn whole_from(
 /// `who` taking the same values would be: first by the types the selection
 /// reaches, before a row is counted, so a type closed to `who` is refused
 /// though the selection holds nothing live of it; then by every record it
-/// takes from. It names only what `who` is shown, and its id is the host's
-/// (116).
+/// takes from. A type the selection reaches that `who` may not read is
+/// not found, as `find` answers it; the report names only what `who` reads,
+/// and its id is the host's (092, 116).
 pub fn preflight(
     lake: &Lake,
     source: &SourceId,
@@ -1009,8 +1010,10 @@ pub fn preflight(
         (at, &all),
     )?;
     let sees = who.map(|p| Sight::held(p, &ontology));
-    if let Some(s) = &sees {
+    let reads = who.map(|p| Sight::reading(p.clone(), &[], None, &ontology));
+    if let (Some(s), Some(r)) = (&sees, &reads) {
         reachable(s, &ontology, &g)?;
+        readable(r, &ontology, &g)?;
     }
     let judged = Judged::of(lake, view.as_ref(), &ontology, &g)?;
     if let Some(s) = &sees {
@@ -1031,12 +1034,12 @@ pub fn preflight(
         quarantined,
         view.position(),
     )?;
-    if let Some(s) = &sees {
+    if let Some(r) = &reads {
         let retire: Vec<StoredRecord> = judged.retirable().map(|h| h.r.clone()).collect();
-        let at = (source, None, Some(s));
+        let at = (source, None, Some(r));
         let refs = crate::purge::report(view.as_ref(), &ontology, at, &retire, Vec::new())?;
         report.references = refs.references;
-        narrowed(&mut report, s);
+        narrowed(&mut report, r);
     }
     let through = view.position().unwrap_or(Position::GENESIS);
     report.report_id = token(source, selection, through, &judged.made);
@@ -1065,6 +1068,21 @@ fn reachable(s: &Sight<'_>, ontology: &Ontology, g: &Gathered) -> Result<()> {
             .filter(|(t, _)| t == ty)
             .filter_map(|(_, f)| decl.field(f));
         writes::granted(taken.all(|f| s.field_access(decl, f).writes()))?;
+    }
+    Ok(())
+}
+
+/// Refuse, before a row is counted, a removal asked by the principal of
+/// `r`, its read sight, that reaches a type it may not read, as `find`
+/// refuses it: not found. Its report is a read of what the removal takes,
+/// so a type its principal may only write is not counted or named to it
+/// (092, 116).
+fn readable(r: &Sight<'_>, ontology: &Ontology, g: &Gathered) -> Result<()> {
+    let reached = (g.reached.iter().map(|(ty, _)| ty)).chain(g.fields.keys().map(|(ty, _)| ty));
+    for ty in reached.collect::<BTreeSet<_>>() {
+        if ontology.ty(ty).is_ok() {
+            r.ty(ty)?;
+        }
     }
     Ok(())
 }
@@ -1102,8 +1120,8 @@ fn takes_from(
     Ok(())
 }
 
-/// `report` as the principal of `s` is shown it: only the types it is
-/// shown and the fields it reads (116).
+/// `report` as the principal of `s`, its read sight, is shown it: only
+/// the types it reads and the fields it reads (092, 116).
 fn narrowed(report: &mut RemoveReport, s: &Sight<'_>) {
     let shown = |ty: &TypeName| s.ty(ty).is_ok();
     let read = |ty: &TypeName, f: &FieldName| shown(ty) && s.reads(ty, f);

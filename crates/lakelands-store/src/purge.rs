@@ -669,6 +669,22 @@ fn closes(
     crate::quarantine::act_closes(view, (source, ty), why, &mut |_| Ok(true))
 }
 
+/// Refuse, before a row is taken, a preflight asked by the principal of
+/// `s` of a type its grant narrows and answers only as a whole set: the
+/// report counts what the source brought into the type whoever holds it,
+/// a count over the set it is refused (`Sight::check_whole_set`). The
+/// named type, or every type a purge naming none would search that `s` is
+/// shown; the grant alone decides, so the refusal says nothing of the
+/// rows (116).
+fn whole_sets(s: &Sight<'_>, ontology: &Ontology, ty: Option<&TypeName>) -> Result<()> {
+    let Some(t) = ty else {
+        let scope = scope_of(ontology, None)?;
+        let mut shown = scope.iter().filter(|t| s.ty(t).is_ok());
+        return shown.try_for_each(|t| s.check_whole_set(t));
+    };
+    s.check_whole_set(t)
+}
+
 /// What [`start`] would do, appending nothing: under the `report_id` a
 /// purge may repeat, with what its retirements would set off across an
 /// edge, past the ceiling too, so a host learns before the act that it
@@ -692,6 +708,9 @@ pub fn preflight(
     if let (Some(s), Some(t)) = (&sees, ty) {
         let decl = s.ty(t)?;
         writes::retires(s, Door::Authored, &w.ontology, decl).map_err(|_| Error::not_granted())?;
+    }
+    if let Some(s) = &sees {
+        whole_sets(s, &w.ontology, ty)?;
     }
     let window = Window::Whole;
     let out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;
