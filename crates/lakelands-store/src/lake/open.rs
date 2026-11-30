@@ -396,8 +396,9 @@ impl Turn<'_> {
                             ty: name.clone(),
                             field,
                         };
-                        return Err(Error::invalid(case)
-                            .within(lakelands_api::error::Place::Type { name }));
+                        return Err(
+                            Error::invalid(case).within(lakelands_api::error::Place::Type { name })
+                        );
                     };
                     f.annotations = marks;
                 }
