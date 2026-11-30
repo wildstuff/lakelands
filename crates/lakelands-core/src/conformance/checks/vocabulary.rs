@@ -60,6 +60,28 @@ check!(
     reopens
 );
 
+check!(
+    OWN_FIELD_MARKED = a_vocabulary_marks_a_field_of_the_settings_type_and_describe_hands_it_back,
+    "003, extended (lakelands#1863), and seams, SystemVocabulary: a host vocabulary may annotate a field of the store's own `sys.setting` without declaring it: a writer's open declares the type again, in its version after the one held, with the annotation on that field alone, the settings it holds read the same, and `describe_type` hands the annotation back on the field; the next writer's open with the same vocabulary declares nothing again, one whose field annotation key no door takes is refused at the writer's open as a door refuses it, and one that marks nothing takes the annotation off",
+    reopens
+);
+
+check!(
+    OWN_FIELD_UNDECLARED = a_vocabulary_marking_a_field_the_settings_type_lacks_is_refused_at_open,
+    "003, extended (lakelands#1863), and seams, SystemVocabulary: a host vocabulary that annotates a field `sys.setting` does not declare, `unit`, is refused at the writer's open as invalid, `unknown_field`, naming the type and the field; nothing is appended, and the lake holds the type as before",
+    reopens
+);
+
+/// The suite's backings beside a host's vocabulary.
+fn with(vocabulary: Arc<dyn lakelands_api::seam::SystemVocabulary>) -> Seams {
+    let vocabulary = Some(vocabulary);
+    Seams {
+        backings: backing::backings(),
+        vocabulary,
+        ..Seams::default()
+    }
+}
+
 fn reopened(vocabulary: &str, e: lakelands_api::Error) -> Failure {
     Failure::new(format!(
         "opening the lake again with a vocabulary {vocabulary} failed: {e} ({e:?})"
@@ -80,11 +102,6 @@ async fn a_host_type_is_declared_when_a_writer_opens_the_lake(
     let note = || type_decl("sys.host_note", vec![field("text", StorageKind::Text)]);
     let tag = || type_decl("sys.host_tag", vec![field("label", StorageKind::Text)]);
     let hidden = || type_decl("sys.host_hidden", vec![field("x", StorageKind::Text)]);
-    let with = |vocabulary| Seams {
-        backings: backing::backings(),
-        vocabulary: Some(vocabulary),
-        ..Seams::default()
-    };
     ensure!(
         !holds(store.as_ref(), "sys.host_note").await,
         "a lake opened with no host vocabulary already holds `sys.host_note`"
@@ -805,11 +822,6 @@ async fn a_vocabulary_marks_the_settings_type_and_describe_hands_the_mark_back(
     reopen: Reopen,
 ) -> Held {
     use lakelands_api::seam::SETTING_TYPE;
-    let with = |vocabulary| Seams {
-        backings: backing::backings(),
-        vocabulary: Some(vocabulary),
-        ..Seams::default()
-    };
     let mark =
         |key: &str| backing::marking(SETTING_TYPE, [(key.into(), json!("restricted"))].into());
     let marks = |store: Store| async move {
@@ -872,6 +884,141 @@ async fn a_vocabulary_marks_the_settings_type_and_describe_hands_the_mark_back(
         annotations.is_empty(),
         "a writer's open whose vocabulary no longer marks `{SETTING_TYPE}` takes the mark off; \
          `describe_type` hands back {annotations:?}"
+    );
+    Ok(())
+}
+
+async fn a_vocabulary_marks_a_field_of_the_settings_type_and_describe_hands_it_back(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    use lakelands_api::seam::SETTING_TYPE;
+    let mark = |key: &str| {
+        let marks = [(key.into(), json!("on_prem_only"))].into();
+        backing::field_marking(SETTING_TYPE, "value", marks)
+    };
+    let fields = |store: Store| async move {
+        let told = Lake::of(store.as_ref()).describe_type(SETTING_TYPE).await;
+        let told = told.map(|t| {
+            let marks: Vec<_> = t
+                .fields
+                .into_iter()
+                .filter(|f| !f.annotations.is_empty())
+                .map(|f| (f.name.to_string(), f.annotations))
+                .collect();
+            (marks, t.lifecycle.version)
+        });
+        (store, told)
+    };
+    Lake::of(store.as_ref())
+        .upsert(SETTING_TYPE, "acme.limit", json!({"value": 3}))
+        .await?;
+    let (store, before) = fields(store).await;
+    let (_, held) = before?;
+    let store = reopen(store, with(mark("acme.llm_scope")))
+        .await
+        .map_err(|e| reopened("marking `sys.setting`.`value`", e))?;
+    let head = store.head().await.must("reading the head")?;
+    let (store, told) = fields(store).await;
+    let (marks, version) = told?;
+    let expected = vec![(
+        "value".to_owned(),
+        [("acme.llm_scope".into(), json!("on_prem_only"))].into(),
+    )];
+    ensure!(
+        marks == expected && version == held + 1,
+        "a host vocabulary marks `{SETTING_TYPE}`.`value` with `acme.llm_scope`; after the \
+         writer's open `describe_type` hands back the marked fields {marks:?} at version \
+         {version}, not {expected:?} at version {}",
+        held + 1
+    );
+    let kept = Lake::of(store.as_ref())
+        .read(SETTING_TYPE, "acme.limit")
+        .await?;
+    ensure!(
+        kept.fields.get("value") == Some(&json!(3)),
+        "the setting `acme.limit` was written before the field mark; it reads {kept:?}"
+    );
+    let store = reopen(store, with(mark("acme.llm_scope")))
+        .await
+        .map_err(|e| reopened("marking `sys.setting`.`value` again", e))?;
+    let again = store.head().await.must("reading the head")?;
+    ensure!(
+        again == head.next(),
+        "a lake that holds `{SETTING_TYPE}` with the field marked as the vocabulary marks it is \
+         not declared again: the head was {head}, and after the next writer's open, which takes \
+         the lease (one event), it is {again}"
+    );
+    let wrong = reopen(store.clone(), with(mark("bad key"))).await.err();
+    ensure!(
+        matches!(
+            wrong.as_ref().and_then(invalid_case),
+            Some(Case::AnnotationKeyForm)
+        ),
+        "a writer's open whose vocabulary marks `{SETTING_TYPE}`.`value` with a key no door \
+         takes, `bad key`, is refused as a door refuses it, `annotation_key_form`; it answered \
+         {wrong:?}"
+    );
+    let store = reopen(store, with(backing::vocabulary(Vec::new(), &[])))
+        .await
+        .map_err(|e| reopened("that marks nothing", e))?;
+    let (_, told) = fields(store).await;
+    let (marks, _) = told?;
+    ensure!(
+        marks.is_empty(),
+        "a writer's open whose vocabulary no longer marks `{SETTING_TYPE}`.`value` takes the \
+         mark off; `describe_type` hands back the marked fields {marks:?}"
+    );
+    Ok(())
+}
+
+async fn a_vocabulary_marking_a_field_the_settings_type_lacks_is_refused_at_open(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    use lakelands_api::seam::SETTING_TYPE;
+    let told = |store: Store| async move {
+        let t = Lake::of(store.as_ref()).describe_type(SETTING_TYPE).await;
+        (store, t)
+    };
+    Lake::of(store.as_ref())
+        .upsert(SETTING_TYPE, "acme.limit", json!({"value": 3}))
+        .await?;
+    let head = store.head().await.must("reading the head")?;
+    let (store, before) = told(store).await;
+    let before = before?;
+    let marks = [("acme.unit".into(), json!("ms"))].into();
+    let wrong = reopen(
+        store.clone(),
+        with(backing::field_marking(SETTING_TYPE, "unit", marks)),
+    )
+    .await
+    .err();
+    ensure!(
+        matches!(
+            wrong.as_ref().and_then(invalid_case),
+            Some(Case::UnknownField { ty, field })
+                if ty.as_str() == SETTING_TYPE && field.as_str() == "unit"
+        ),
+        "a writer's open whose vocabulary marks `{SETTING_TYPE}`.`unit`, a field the type does \
+         not declare, is refused as invalid, `unknown_field`, naming the type and the field; it \
+         answered {wrong:?}"
+    );
+    let store = reopen(store, with(backing::vocabulary(Vec::new(), &[])))
+        .await
+        .map_err(|e| reopened("that marks nothing", e))?;
+    let after = store.head().await.must("reading the head")?;
+    ensure!(
+        after == head.next(),
+        "a refused writer's open appends nothing: the head was {head}, and after the next \
+         writer's open, which takes the lease (one event), it is {after}"
+    );
+    let (_, now) = told(store).await;
+    let now = now?;
+    ensure!(
+        now == before,
+        "a refused writer's open leaves `{SETTING_TYPE}` as the lake held it: `describe_type` \
+         handed back {before:?} and now {now:?}"
     );
     Ok(())
 }

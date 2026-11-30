@@ -384,6 +384,18 @@ pub trait SystemVocabulary: Send + Sync {
         let _ = ty;
         crate::ontology::Annotations::new()
     }
+
+    /// The host's annotations on the fields of one of the store's own
+    /// types, [`SETTING_TYPE`] or [`AGING_RULE_TYPE`], keyed by field name.
+    /// A writer's open lays each map on the field it names and refuses a
+    /// name the type does not declare. The default marks no field.
+    fn field_annotations(
+        &self,
+        ty: &TypeName,
+    ) -> BTreeMap<crate::id::FieldName, crate::ontology::Annotations> {
+        let _ = ty;
+        BTreeMap::new()
+    }
 }
 
 /// A source's data key: 32 bytes for AES-256-GCM-SIV, wiped when dropped,

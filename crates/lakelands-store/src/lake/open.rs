@@ -387,6 +387,20 @@ impl Turn<'_> {
         if let Some(v) = &self.seams.vocabulary {
             for t in &mut types {
                 t.annotations = v.annotations(&t.name);
+                // A field mark names a field the type declares, or the
+                // open is refused before anything is appended.
+                for (field, marks) in v.field_annotations(&t.name) {
+                    let Some(f) = t.fields.iter_mut().find(|f| f.name == field) else {
+                        let name = t.name.clone();
+                        let case = lakelands_api::error::Case::UnknownField {
+                            ty: name.clone(),
+                            field,
+                        };
+                        return Err(Error::invalid(case)
+                            .within(lakelands_api::error::Place::Type { name }));
+                    };
+                    f.annotations = marks;
+                }
             }
         }
         let held = self.vocabulary();
@@ -420,9 +434,11 @@ impl Turn<'_> {
         };
         let marked = |t: &lakelands_api::ontology::TypeDecl| {
             let held = w.ontology.types.get(&t.name);
-            held.is_some_and(|h| h.decl.annotations != t.annotations)
+            held.is_some_and(|h| {
+                crate::declare::annotations(&h.decl) != crate::declare::annotations(t)
+            })
         };
-        for t in types.iter().filter(|t| own(t) && !t.annotations.is_empty()) {
+        for t in types.iter().filter(|t| own(t)) {
             if let Some(fault) = Declaration::Type(t.clone()).annotation_fault() {
                 return Err(fault.into());
             }

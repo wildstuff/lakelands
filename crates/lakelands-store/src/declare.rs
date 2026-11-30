@@ -1373,7 +1373,7 @@ fn otherwise(
 
 /// Every annotation map `t` holds: its own, its fields', its relations'
 /// and their fields'.
-fn annotations(t: &TypeDecl) -> Vec<&lakelands_api::ontology::Annotations> {
+pub(crate) fn annotations(t: &TypeDecl) -> Vec<&lakelands_api::ontology::Annotations> {
     let mut all = vec![&t.annotations];
     all.extend(t.fields.iter().map(|f| &f.annotations));
     for r in &t.relations {
