@@ -1198,6 +1198,8 @@ pub const ALL: &[Check] = &[
     vocabulary::HOST_TYPE_GAINS_A_FIELD,
     vocabulary::HOST_TYPE_RESHAPED_REFUSES_OPEN,
     vocabulary::OWN_TYPE_MARKED,
+    vocabulary::OWN_FIELD_MARKED,
+    vocabulary::OWN_FIELD_UNDECLARED,
     backings::FAILURE_RETRIED,
     embeddings::EMBED_SEARCH_OTHER_BACKEND,
     embeddings::EMBED_SEARCH_JUDGED_FIRST,

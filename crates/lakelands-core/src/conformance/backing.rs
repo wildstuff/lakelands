@@ -357,6 +357,7 @@ pub fn vocabulary(
         types,
         withheld: withheld.iter().map(|t| (*t).to_owned()).collect(),
         marks: BTreeMap::new(),
+        field_marks: BTreeMap::new(),
     })
 }
 
@@ -370,6 +371,22 @@ pub fn marking(
         types: Vec::new(),
         withheld: BTreeSet::new(),
         marks: [(ty.to_owned(), annotations)].into(),
+        field_marks: BTreeMap::new(),
+    })
+}
+
+/// A host's system vocabulary that adds no type and marks the field
+/// `field` of the store's own type `ty` with `annotations`.
+pub fn field_marking(
+    ty: &str,
+    field: &str,
+    annotations: lakelands_api::ontology::Annotations,
+) -> Arc<dyn lakelands_api::seam::SystemVocabulary> {
+    Arc::new(Vocabulary {
+        types: Vec::new(),
+        withheld: BTreeSet::new(),
+        marks: BTreeMap::new(),
+        field_marks: [(ty.to_owned(), [(field.into(), annotations)].into())].into(),
     })
 }
 
@@ -377,6 +394,8 @@ struct Vocabulary {
     types: Vec<lakelands_api::ontology::TypeDecl>,
     withheld: BTreeSet<String>,
     marks: BTreeMap<String, lakelands_api::ontology::Annotations>,
+    field_marks:
+        BTreeMap<String, BTreeMap<lakelands_api::FieldName, lakelands_api::ontology::Annotations>>,
 }
 
 impl lakelands_api::seam::SystemVocabulary for Vocabulary {
@@ -390,6 +409,16 @@ impl lakelands_api::seam::SystemVocabulary for Vocabulary {
 
     fn annotations(&self, ty: &lakelands_api::TypeName) -> lakelands_api::ontology::Annotations {
         self.marks.get(ty.as_str()).cloned().unwrap_or_default()
+    }
+
+    fn field_annotations(
+        &self,
+        ty: &lakelands_api::TypeName,
+    ) -> BTreeMap<lakelands_api::FieldName, lakelands_api::ontology::Annotations> {
+        self.field_marks
+            .get(ty.as_str())
+            .cloned()
+            .unwrap_or_default()
     }
 }
 

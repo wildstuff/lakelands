@@ -104,6 +104,21 @@ nothing a record holds, and one that marks it no longer takes the
 annotations off at the next writer's open. A reader's open reads the
 type as the lake holds it.
 
+The host may mark a field of these types as well, a map per field name
+beside the type's own map: a mark that bears on one field (where a
+setting's value may be sent, say) sits on that field, where `describe`
+hands it back only to a principal who reads it. The writer's open lays
+each map on the field it names and refuses, as invalid `unknown_field`,
+a name the type does not declare, before anything is appended: a mark
+on a field the store does not have would describe nothing, and the host
+learns of it at once rather than from a lake that silently lacks it.
+The host may not add a field this way. What a host might want to say per
+setting beyond a mark (its value's type, its unit, its description, its
+group) is already said once, in the lake's settings declaration, and
+who may change a setting is a grant on its group; fields on
+`sys.setting` for these would be a second list beside that one, and a
+record could contradict its own declaration.
+
 ## Why
 
 A roster of reserved names has to be kept in step with every place that
@@ -162,3 +177,7 @@ says. So the open refuses it whole rather than applying what it can.
   before, `sys.setting` could carry no host mark, since a vocabulary
   naming it is refused and no door declares it, so a host kept such a
   mark in a second store beside the lake (lakelands#1854).
+- A host may annotate the fields of the store's own types through its
+  vocabulary, and a mark on a field the type lacks refuses the writer's
+  open; before, a host could mark `sys.setting` only as a whole, so a
+  rule about its values alone had no field to sit on (lakelands#1863).

@@ -1928,6 +1928,14 @@ open lays them on the type's declaration, declares it again where the
 lake holds it with other annotations, and refuses ones a door would
 refuse; `describe_type` hands them back (003, extended).
 
+`field_annotations(type)`, a default method that marks no field, gives
+the host's annotations on the fields of one of those types, keyed by
+field name. A writer's open lays each map on the field it names, under
+the same rules as the type's own marks, and refuses a name the type does
+not declare as `unknown_field` before anything is appended;
+`describe_type` hands each back on its field to a principal who reads
+the field (003, extended).
+
 `types()` carries type declarations only. A host whose vocabulary also
 needs value types, verbs, triggers or functions applies them itself,
 after open, on the writer, through `declare` or `apply`. A verb names
