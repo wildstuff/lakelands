@@ -761,7 +761,7 @@ impl LakeStore for ForwardingLake {
         self.local.bind_rerank(backend)
     }
 
-    async fn relay_own_marks(
+    async fn lay_own_marks_again(
         &self,
         _: Arc<dyn lakelands_api::seam::SystemVocabulary>,
     ) -> Result<Option<Position>> {

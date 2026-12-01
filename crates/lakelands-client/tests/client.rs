@@ -629,9 +629,9 @@ async fn every_host_operation_is_unbound_naming_it() {
             remote.vector_coverage(&ty).await.map(|_| ()),
         ),
         (
-            "relay_own_marks",
+            "lay_own_marks_again",
             remote
-                .relay_own_marks(lakelands_core::conformance::backing::marking(
+                .lay_own_marks_again(lakelands_core::conformance::backing::marking(
                     "sys.setting",
                     [("acme.llm_scope".into(), serde_json::json!("cloud"))].into(),
                 ))

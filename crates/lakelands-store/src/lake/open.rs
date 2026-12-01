@@ -397,6 +397,9 @@ impl Turn<'_> {
                 again.insert(t.name.clone());
             }
         }
+        // The store's own types' marks are judged after the host's types
+        // are: a collision with the store's names is the refusal first.
+        own_faults(&types)?;
         let hosts: BTreeSet<_> = held.iter().map(|t| t.name.clone()).collect();
         types.extend(held);
         let own = |t: &TypeDecl| [SETTING_TYPE, AGING_RULE_TYPE].contains(&t.name.as_str());
@@ -470,7 +473,7 @@ impl Turn<'_> {
     /// types keep going through `declare`, which still refuses a
     /// reserved name. A later open lays the marks of the vocabulary it
     /// is given.
-    pub fn relay_own_marks(
+    pub fn lay_own_marks_again(
         &self,
         vocabulary: &dyn lakelands_api::seam::SystemVocabulary,
     ) -> Result<Option<Position>> {
@@ -479,6 +482,7 @@ impl Turn<'_> {
             return Err(read_only());
         }
         let mut types = own_types(Some(vocabulary))?;
+        own_faults(&types)?;
         types.retain(|t| own_again(&w.ontology, t));
         if types.is_empty() {
             return Ok(None);
@@ -495,9 +499,9 @@ impl Turn<'_> {
 
 /// The store's own types, each with the marks `vocabulary` gives it,
 /// where one is bound: the host may mark them, never reshape them, and
-/// its annotations ride their declaration, judged as a door's. A field
-/// mark names a field the type declares, and a key is a key, or nothing
-/// is laid. The writer's open and [`Turn::relay_own_marks`] lay them
+/// its annotations ride their declaration, judged as a door's
+/// ([`own_faults`]). A field mark names a field the type declares, or
+/// nothing is laid. The writer's open and [`Turn::lay_own_marks_again`] lay them
 /// here alone, so the rule is one.
 fn own_types(
     vocabulary: Option<&dyn lakelands_api::seam::SystemVocabulary>,
@@ -519,11 +523,21 @@ fn own_types(
             };
             f.annotations = marks;
         }
+    }
+    Ok(types)
+}
+
+/// The first annotation of `types` no door takes, as a door refuses it.
+/// The writer's open judges it after the host's types, and
+/// [`Turn::lay_own_marks_again`] after [`own_types`], before anything is
+/// appended.
+fn own_faults(types: &[TypeDecl]) -> Result<()> {
+    for t in types {
         if let Some(fault) = Declaration::Type(t.clone()).annotation_fault() {
             return Err(fault.into());
         }
     }
-    Ok(types)
+    Ok(())
 }
 
 /// Whether the store's own type `t` is declared again over `ontology`:

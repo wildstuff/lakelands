@@ -27,7 +27,7 @@ check!(
 
 check!(
     RESERVED_NAME_REFUSES_OPEN = a_vocabulary_naming_a_reserved_type_refuses_the_writers_open,
-    "003, 035 and seams, SystemVocabulary: a host vocabulary naming a type under sys.link. or one of the store's own four (sys.source, sys.provenance, sys.setting, sys.aging_rule) is refused at the writer's open as invalid, naming the type as reserved; nothing is appended, and the lake never holds it",
+    "003, 035 and seams, SystemVocabulary: a host vocabulary naming a type under sys.link. or one of the store's own four (sys.source, sys.provenance, sys.setting, sys.aging_rule) is refused at the writer's open as invalid, naming the type as reserved, before the marks it lays on the store's own types are judged; nothing is appended, and the lake never holds it",
     reopens
 );
 
@@ -76,7 +76,7 @@ check!(
 );
 
 check!(
-    OWN_MARKS_RELAID = a_writer_lays_the_settings_types_marks_again_without_a_reopen,
+    OWN_MARKS_LAID_AGAIN = a_writer_lays_the_settings_types_marks_again_without_a_reopen,
     "003, extended (lakelands#1868), and seams, SystemVocabulary: an open writer lays the marks of a fresh vocabulary on the store's own `sys.setting` without a reopen, by the rule its open lays them: the type is declared again at a position after the head, `describe_type` hands back the new field mark at once and the old one as of before; the same marks again append nothing, a mark on a field the type lacks or with a key no door takes is refused as the open refuses it, appending nothing, and a `declare` of `sys.setting` stays refused `reserved`",
     reopens
 );
@@ -443,23 +443,25 @@ async fn a_vocabulary_naming_a_reserved_type_refuses_the_writers_open(
         vocabulary,
         ..Seams::default()
     };
+    use lakelands_api::seam::SETTING_TYPE;
     let mut store = store;
     for name in ["sys.source", "sys.link.invoice.approver"] {
         let before = store.head().await.must("reading the head")?;
         let taken = || type_decl(name, vec![field("x", StorageKind::Text)]);
-        let answer = reopen(
-            store.clone(),
-            with(Some(backing::vocabulary(vec![taken()], &[]))),
-        )
-        .await;
+        // A key no door takes on `sys.setting` beside it: the collision
+        // is the refusal, whatever else the host got wrong.
+        let marks = [("access".into(), json!("x"))].into();
+        let vocabulary = backing::marking_beside(vec![taken()], SETTING_TYPE, marks);
+        let answer = reopen(store.clone(), with(Some(vocabulary))).await;
         match answer {
             Err(e)
                 if matches!(invalid_case(&e), Some(Case::VocabularyReserved { ty, .. })
                 if ty == name) => {}
             Err(e) => {
                 return Err(Failure::new(format!(
-                    "a vocabulary naming `{name}` is refused at the writer's open as invalid, \
-                     naming the type as reserved; it answered {e} ({e:?})"
+                    "a vocabulary naming `{name}`, and marking `{SETTING_TYPE}` with a key no \
+                     door takes, is refused at the writer's open as invalid, naming the type as \
+                     reserved; it answered {e} ({e:?})"
                 )));
             }
             Ok(_) => {
@@ -1061,15 +1063,15 @@ async fn a_writer_lays_the_settings_types_marks_again_without_a_reopen(
         .await?;
     let (a, held) = marked(l.describe_type(SETTING_TYPE).await?);
     let then = store.head().await.must("reading the head")?;
-    let relaid = store
-        .relay_own_marks(mark("acme.llm_scope", "value", "cloud"))
+    let laid_again = store
+        .lay_own_marks_again(mark("acme.llm_scope", "value", "cloud"))
         .await
         .must("laying the cloud mark on `sys.setting`.`value` again")?;
     let now = store.head().await.must("reading the head")?;
     ensure!(
-        a == field("on_prem_only") && relaid == Some(now) && now > then,
+        a == field("on_prem_only") && laid_again == Some(now) && now > then,
         "an open writer lays a changed mark at a position past the head {then}: it answered \
-         {relaid:?}, the head is {now}, and the open had laid {a:?}"
+         {laid_again:?}, the head is {now}, and the open had laid {a:?}"
     );
     let (b, version) = marked(l.describe_type(SETTING_TYPE).await?);
     ensure!(
@@ -1093,7 +1095,7 @@ async fn a_writer_lays_the_settings_types_marks_again_without_a_reopen(
          mark the open laid, {a:?}; it handed back {before:?}"
     );
     let same = store
-        .relay_own_marks(mark("acme.llm_scope", "value", "cloud"))
+        .lay_own_marks_again(mark("acme.llm_scope", "value", "cloud"))
         .await
         .must("laying the same mark again")?;
     head_unmoved(store.as_ref(), now, "laying the same mark again").await?;
@@ -1103,8 +1105,10 @@ async fn a_writer_lays_the_settings_types_marks_again_without_a_reopen(
          {same:?}"
     );
     let what = "marking `sys.setting`.`unit`, a field the type lacks";
-    let relaid = store.relay_own_marks(mark("acme.unit", "unit", "ms")).await;
-    let wrong = refused_unmoved(store.as_ref(), now, what, relaid).await?;
+    let laid_again = store
+        .lay_own_marks_again(mark("acme.unit", "unit", "ms"))
+        .await;
+    let wrong = refused_unmoved(store.as_ref(), now, what, laid_again).await?;
     ensure!(
         matches!(
             invalid_case(&wrong),
@@ -1114,8 +1118,10 @@ async fn a_writer_lays_the_settings_types_marks_again_without_a_reopen(
         "{what} is refused as the open refuses it, `unknown_field`; it answered {wrong:?}"
     );
     let what = "marking `sys.setting`.`value` with a key no door takes";
-    let relaid = store.relay_own_marks(mark("bad key", "value", "x")).await;
-    let wrong = refused_unmoved(store.as_ref(), now, what, relaid).await?;
+    let laid_again = store
+        .lay_own_marks_again(mark("bad key", "value", "x"))
+        .await;
+    let wrong = refused_unmoved(store.as_ref(), now, what, laid_again).await?;
     ensure!(
         matches!(invalid_case(&wrong), Some(Case::AnnotationKeyForm)),
         "{what} is refused as a door refuses it, `annotation_key_form`; it answered {wrong:?}"
@@ -1127,7 +1133,7 @@ async fn a_writer_lays_the_settings_types_marks_again_without_a_reopen(
     let wrong = refused_unmoved(store.as_ref(), now, what, declared).await?;
     ensure!(
         reason(&wrong) == Some(&Refusal::Reserved),
-        "{what} stays refused `reserved` beside the writer's re-lay; it answered {wrong:?}"
+        "{what} stays refused `reserved` beside the writer's laying again; it answered {wrong:?}"
     );
     Ok(())
 }

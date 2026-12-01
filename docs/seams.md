@@ -1936,7 +1936,7 @@ not declare as `unknown_field` before anything is appended;
 `describe_type` hands each back on its field to a principal who reads
 the field (003, extended).
 
-`relay_own_marks(vocabulary)` on the writer's handle lays both again
+`lay_own_marks_again(vocabulary)` on the writer's handle lays both again
 from a fresh vocabulary without a reopen, under the open's rule and by
 its code: the types whose marks changed are declared again in one
 append and its last position is answered, so a read as of an earlier

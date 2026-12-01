@@ -129,7 +129,7 @@ async fn a_second_writer_is_refused_at_once_and_a_reader_opens_beside_it() {
 
 /// Only the writer's handle compacts: a handle opened read-only, and a
 /// writer that gave its lease up, refuse it as unavailable, as they refuse
-/// a checkpoint and a re-lay of the store's own types' marks; the writer's
+/// a checkpoint and a laying again of the store's own types' marks; the writer's
 /// compact appends nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_only_handle_refuses_compact_and_the_writer_compacts_in_place() {
@@ -154,8 +154,8 @@ async fn a_read_only_handle_refuses_compact_and_the_writer_compacts_in_place() {
             ("compact", store.compact().await.map(|_| ())),
             ("checkpoint", store.checkpoint().await.map(|_| ())),
             (
-                "relay_own_marks",
-                store.relay_own_marks(marks()).await.map(|_| ()),
+                "lay_own_marks_again",
+                store.lay_own_marks_again(marks()).await.map(|_| ()),
             ),
         ] {
             match answer {

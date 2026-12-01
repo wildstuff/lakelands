@@ -378,7 +378,7 @@ pub trait SystemVocabulary: Send + Sync {
     /// The host's annotations on one of the store's own types a lake
     /// holds, [`SETTING_TYPE`] or [`AGING_RULE_TYPE`], which the host may
     /// mark but not declare: each writer's open, and the writer's
-    /// `relay_own_marks`, declares the type again with them where the
+    /// `lay_own_marks_again`, declares the type again with them where the
     /// lake holds it with others, and `describe`
     /// hands them back as it does a host type's. The default marks none.
     fn annotations(&self, ty: &TypeName) -> crate::ontology::Annotations {
@@ -388,7 +388,7 @@ pub trait SystemVocabulary: Send + Sync {
 
     /// The host's annotations on the fields of one of the store's own
     /// types, [`SETTING_TYPE`] or [`AGING_RULE_TYPE`], keyed by field name.
-    /// A writer's open, and the writer's `relay_own_marks`, lays each map
+    /// A writer's open, and the writer's `lay_own_marks_again`, lays each map
     /// on the field it names and refuses a name the type does not
     /// declare. The default marks no field.
     fn field_annotations(

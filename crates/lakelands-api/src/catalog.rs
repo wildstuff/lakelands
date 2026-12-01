@@ -902,13 +902,13 @@ pub trait LakeStore: Send + Sync {
     /// `bind_embed`, it is the host's alone; a remote handle answers it
     /// `Unbound` as a host operation
     /// (`docs/decisions/003-reservation-by-namespace.md`, extended).
-    async fn relay_own_marks(
+    async fn lay_own_marks_again(
         &self,
         vocabulary: Arc<dyn crate::seam::SystemVocabulary>,
     ) -> Result<Option<crate::Position>> {
         let _ = vocabulary;
         Err(crate::Error::unbound(crate::error::Seam::Operation {
-            op: "relay_own_marks".to_owned(),
+            op: "lay_own_marks_again".to_owned(),
         }))
     }
 

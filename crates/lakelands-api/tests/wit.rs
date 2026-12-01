@@ -212,7 +212,7 @@ fn every_door_of_the_crate_is_a_function_of_the_wit_and_no_other() {
     // A door that binds a seam, or is handed one, is the host's: the host
     // binds the seams, as at `open`, and nothing a guest holds can be one.
     let mut store = trait_methods(catalog_rs, "LakeStore");
-    let host = ["bind_embed", "bind_rerank", "relay_own_marks"];
+    let host = ["bind_embed", "bind_rerank", "lay_own_marks_again"];
     store.retain(|door| !host.contains(&door.as_str()));
     assert_eq!(
         fns("lake_store"),

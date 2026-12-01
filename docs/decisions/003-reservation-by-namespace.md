@@ -120,7 +120,7 @@ who may change a setting is a grant on its group; fields on
 record could contradict its own declaration.
 
 A writer that stays open lays these marks again from a fresh
-vocabulary, through `relay_own_marks` on its handle, without a reopen:
+vocabulary, through `lay_own_marks_again` on its handle, without a reopen:
 a host whose marks change while it holds the lake (one held for the
 life of a daemon, say) would otherwise have to close the lake to say so.
 It is the open's rule, run by the same code: the types whose marks
@@ -132,7 +132,7 @@ is refused before anything is appended. It lays marks only: it adds
 no type to the lake and takes none from it, which stays the open's, and
 a `declare` of a `sys.` type stays refused `reserved`. The marks it lays
 last until the next writer's open, which lays its own vocabulary's; a
-host that re-lays hands that open the same vocabulary. A reader's
+host that lays them again hands that open the same vocabulary. A reader's
 handle, and a writer that gave its lease up, refuse it as unavailable.
 
 ## Why
