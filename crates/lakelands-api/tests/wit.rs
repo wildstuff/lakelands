@@ -209,14 +209,15 @@ fn every_door_of_the_crate_is_a_function_of_the_wit_and_no_other() {
         catalog, doors,
         "the catalog's doors: the `catalog` resource with `query` and `schema`, against `Catalog`"
     );
-    // A door that binds a seam is the host's: the host binds the seams,
-    // as at `open`, and nothing a guest holds can be one.
+    // A door that binds a seam, or is handed one, is the host's: the host
+    // binds the seams, as at `open`, and nothing a guest holds can be one.
     let mut store = trait_methods(catalog_rs, "LakeStore");
-    store.retain(|door| !["bind_embed", "bind_rerank"].contains(&door.as_str()));
+    let host = ["bind_embed", "bind_rerank", "relay_own_marks"];
+    store.retain(|door| !host.contains(&door.as_str()));
     assert_eq!(
         fns("lake_store"),
         store,
-        "the `lake-store` resource against `LakeStore`, less the doors that bind a seam"
+        "the `lake-store` resource against `LakeStore`, less the doors that bind or take a seam"
     );
     assert_eq!(
         fns("change_feed"),

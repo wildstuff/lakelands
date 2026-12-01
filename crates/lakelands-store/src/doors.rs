@@ -1732,6 +1732,13 @@ impl LakeStore for Store {
         exec::write(&self.lake, |t| t.checkpoint()).await
     }
 
+    async fn relay_own_marks(
+        &self,
+        vocabulary: Arc<dyn lakelands_api::seam::SystemVocabulary>,
+    ) -> Result<Option<Position>> {
+        exec::write(&self.lake, move |t| t.relay_own_marks(&*vocabulary)).await
+    }
+
     async fn close(&self) -> Result<()> {
         exec::write(&self.lake, |t| t.close()).await
     }

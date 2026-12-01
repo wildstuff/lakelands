@@ -129,13 +129,18 @@ async fn a_second_writer_is_refused_at_once_and_a_reader_opens_beside_it() {
 
 /// Only the writer's handle compacts: a handle opened read-only, and a
 /// writer that gave its lease up, refuse it as unavailable, as they refuse
-/// a checkpoint; the writer's compact appends nothing.
+/// a checkpoint and a re-lay of the store's own types' marks; the writer's
+/// compact appends nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_only_handle_refuses_compact_and_the_writer_compacts_in_place() {
     let lake = name();
     let writer = open(&lake, OpenMode::Create).await.unwrap();
     let reader = open(&lake, OpenMode::Read).await.unwrap();
     let head = writer.head().await.unwrap();
+    let marks = || {
+        let marks = [("acme.llm_scope".into(), json!("cloud"))].into();
+        lakelands_core::conformance::backing::marking("sys.setting", marks)
+    };
     for (who, store) in [("a reader", &reader), ("a writer", &writer)] {
         if who == "a writer" {
             let report = writer.compact().await.unwrap();
@@ -148,6 +153,10 @@ async fn a_read_only_handle_refuses_compact_and_the_writer_compacts_in_place() {
         for (op, answer) in [
             ("compact", store.compact().await.map(|_| ())),
             ("checkpoint", store.checkpoint().await.map(|_| ())),
+            (
+                "relay_own_marks",
+                store.relay_own_marks(marks()).await.map(|_| ()),
+            ),
         ] {
             match answer {
                 Err(Error::Unavailable { situation }) => {

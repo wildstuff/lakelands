@@ -381,29 +381,8 @@ impl Turn<'_> {
         // The system types this lake may hold and does not hold yet are
         // declared on every open for writing, so a host type added after
         // the lake was created reaches it too.
-        let mut types = vec![setting_type(), aging_rule_type()];
-        // The host may mark the store's own types, never reshape them:
-        // its annotations ride their declaration, judged as a door's.
-        if let Some(v) = &self.seams.vocabulary {
-            for t in &mut types {
-                t.annotations = v.annotations(&t.name);
-                // A field mark names a field the type declares, or the
-                // open is refused before anything is appended.
-                for (field, marks) in v.field_annotations(&t.name) {
-                    let Some(f) = t.fields.iter_mut().find(|f| f.name == field) else {
-                        let name = t.name.clone();
-                        let case = lakelands_api::error::Case::UnknownField {
-                            ty: name.clone(),
-                            field,
-                        };
-                        return Err(
-                            Error::invalid(case).within(lakelands_api::error::Place::Type { name })
-                        );
-                    };
-                    f.annotations = marks;
-                }
-            }
-        }
+        let vocabulary = self.seams.vocabulary.as_deref();
+        let mut types = own_types(vocabulary)?;
         let held = self.vocabulary();
         // Every vocabulary type is checked before anything is appended,
         // held already or not: a process whose vocabulary collides with
@@ -418,36 +397,14 @@ impl Turn<'_> {
                 again.insert(t.name.clone());
             }
         }
-        let vocabulary: BTreeSet<_> = held.iter().map(|t| t.name.clone()).collect();
+        let hosts: BTreeSet<_> = held.iter().map(|t| t.name.clone()).collect();
         types.extend(held);
-        // The store's own types are declared again where the lake holds
-        // an older form, one without a field they have since gained: a
-        // field added, which reshapes no record (063, extended).
-        let own = |t: &lakelands_api::ontology::TypeDecl| {
-            [SETTING_TYPE, AGING_RULE_TYPE].contains(&t.name.as_str())
-        };
-        let older = |t: &lakelands_api::ontology::TypeDecl| {
-            let held = w.ontology.types.get(&t.name);
-            held.is_some_and(|h| {
-                let has = |f: &lakelands_api::ontology::FieldDecl| h.decl.has_field(&f.name);
-                !t.fields.iter().all(has)
-            })
-        };
-        let marked = |t: &lakelands_api::ontology::TypeDecl| {
-            let held = w.ontology.types.get(&t.name);
-            held.is_some_and(|h| {
-                crate::declare::annotations(&h.decl) != crate::declare::annotations(t)
-            })
-        };
-        for t in types.iter().filter(|t| own(t)) {
-            if let Some(fault) = Declaration::Type(t.clone()).annotation_fault() {
-                return Err(fault.into());
-            }
-        }
+        let own = |t: &TypeDecl| [SETTING_TYPE, AGING_RULE_TYPE].contains(&t.name.as_str());
         types.retain(|t| {
-            !w.ontology.types.contains_key(&t.name)
-                || (own(t) && (older(t) || marked(t)))
-                || again.contains(&t.name)
+            if own(t) {
+                return own_again(&w.ontology, t);
+            }
+            !w.ontology.types.contains_key(&t.name) || again.contains(&t.name)
         });
         // No door leaves a lake with a problem among its tools' names,
         // and this is one (027, extended): each type is judged beside
@@ -458,7 +415,7 @@ impl Turn<'_> {
             // A host's type not held yet passes a declaration's checks,
             // beside the types before it; one held is not judged again.
             if let Declaration::Type(t) = &d
-                && vocabulary.contains(&t.name)
+                && hosts.contains(&t.name)
                 && !w.ontology.types.contains_key(&t.name)
             {
                 let name = t.name.clone();
@@ -471,22 +428,7 @@ impl Turn<'_> {
         let grouped = types.iter().any(|t| t.name.as_str() == SETTING_TYPE)
             && w.ontology.types.contains_key(&TypeName::from(SETTING_TYPE));
         for t in types {
-            let hash = shape::schema_hash(&t).map_err(|e| {
-                let _ = e;
-                let flaw = Flaw::NoSchemaHash { ty: t.name.clone() };
-                damaged(Part::Projection, None, flaw)
-            })?;
-            let declaration = Declaration::Type(t);
-            let version = w.ontology.next_version(&declaration);
-            drafts.push(Draft::system(
-                now,
-                EventBody::Declared {
-                    declaration,
-                    schema_hash: Some(hash),
-                    version,
-                    with_the_set: false,
-                },
-            ));
+            drafts.push(declared(&w.ontology, now, t)?);
         }
         // The settings the lake held before `sys.setting` had a
         // `group` are stamped in the same append, so no record stands
@@ -515,4 +457,104 @@ impl Turn<'_> {
         self.seal_by_size();
         Ok(())
     }
+
+    /// Lay the marks `vocabulary` gives the store's own types again, on
+    /// the writer, without an open: each one whose marks differ from
+    /// those the lake holds is declared again, as the writer's open
+    /// declares it, in one append, and the position of the last answers
+    /// it. Nothing changed appends nothing and answers `None`. A mark
+    /// that names a field the type does not declare, or a key that is no
+    /// key, refuses it before anything is appended (003, extended).
+    ///
+    /// The marks of the store's own types are all it lays: the host's
+    /// types keep going through `declare`, which still refuses a
+    /// reserved name. A later open lays the marks of the vocabulary it
+    /// is given.
+    pub fn relay_own_marks(
+        &self,
+        vocabulary: &dyn lakelands_api::seam::SystemVocabulary,
+    ) -> Result<Option<Position>> {
+        let mut w = self.for_write()?;
+        if w.lease.is_none() {
+            return Err(read_only());
+        }
+        let mut types = own_types(Some(vocabulary))?;
+        types.retain(|t| own_again(&w.ontology, t));
+        if types.is_empty() {
+            return Ok(None);
+        }
+        let now = self.clock(&mut w);
+        let drafts = types.into_iter().map(|t| declared(&w.ontology, now, t));
+        let drafts = drafts.collect::<Result<Vec<_>>>()?;
+        let landed = self.append(&mut w, drafts)?;
+        drop(w);
+        self.seal_by_size();
+        Ok(landed.last().map(|e| e.position))
+    }
+}
+
+/// The store's own types, each with the marks `vocabulary` gives it,
+/// where one is bound: the host may mark them, never reshape them, and
+/// its annotations ride their declaration, judged as a door's. A field
+/// mark names a field the type declares, and a key is a key, or nothing
+/// is laid. The writer's open and [`Turn::relay_own_marks`] lay them
+/// here alone, so the rule is one.
+fn own_types(
+    vocabulary: Option<&dyn lakelands_api::seam::SystemVocabulary>,
+) -> Result<Vec<TypeDecl>> {
+    let mut types = vec![setting_type(), aging_rule_type()];
+    let Some(v) = vocabulary else {
+        return Ok(types);
+    };
+    for t in &mut types {
+        t.annotations = v.annotations(&t.name);
+        for (field, marks) in v.field_annotations(&t.name) {
+            let Some(f) = t.fields.iter_mut().find(|f| f.name == field) else {
+                let name = t.name.clone();
+                let case = lakelands_api::error::Case::UnknownField {
+                    ty: name.clone(),
+                    field,
+                };
+                return Err(Error::invalid(case).within(lakelands_api::error::Place::Type { name }));
+            };
+            f.annotations = marks;
+        }
+        if let Some(fault) = Declaration::Type(t.clone()).annotation_fault() {
+            return Err(fault.into());
+        }
+    }
+    Ok(types)
+}
+
+/// Whether the store's own type `t` is declared again over `ontology`:
+/// the lake does not hold it, holds an older form, one without a field
+/// it has since gained (a field added, which reshapes no record: 063,
+/// extended), or holds it with other marks.
+fn own_again(ontology: &Ontology, t: &TypeDecl) -> bool {
+    let Some(held) = ontology.types.get(&t.name) else {
+        return true;
+    };
+    let older = !t.fields.iter().all(|f| held.decl.has_field(&f.name));
+    older || crate::declare::annotations(&held.decl) != crate::declare::annotations(t)
+}
+
+/// The draft that declares `t` at the version after the one `ontology`
+/// holds, with its schema's hash.
+fn declared(ontology: &Ontology, now: Timestamp, t: TypeDecl) -> Result<Draft> {
+    let hash = shape::schema_hash(&t).map_err(|e| {
+        let _ = e;
+        let flaw = Flaw::NoSchemaHash { ty: t.name.clone() };
+        damaged(Part::Projection, None, flaw)
+    })?;
+    let declaration = Declaration::Type(t);
+    let version = ontology.next_version(&declaration);
+    Ok(Draft::system(
+        now,
+        EventBody::Declared {
+            declaration,
+            schema_hash: Some(hash),
+            version,
+            with_the_set: false,
+        },
+    ))
 }

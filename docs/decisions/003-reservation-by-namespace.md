@@ -119,6 +119,22 @@ who may change a setting is a grant on its group; fields on
 `sys.setting` for these would be a second list beside that one, and a
 record could contradict its own declaration.
 
+A writer that stays open lays these marks again from a fresh
+vocabulary, through `relay_own_marks` on its handle, without a reopen:
+a host whose marks change while it holds the lake (one held for the
+life of a daemon, say) would otherwise have to close the lake to say so.
+It is the open's rule, run by the same code: the types whose marks
+differ from those the lake holds are declared again in one append, at a
+position, so a read as of an earlier position still sees the old
+marks; marks the lake already holds append nothing and answer no
+position; a field the type does not declare, or a key that is not one,
+is refused before anything is appended. It lays marks only: it adds
+no type to the lake and takes none from it, which stays the open's, and
+a `declare` of a `sys.` type stays refused `reserved`. The marks it lays
+last until the next writer's open, which lays its own vocabulary's; a
+host that re-lays hands that open the same vocabulary. A reader's
+handle, and a writer that gave its lease up, refuse it as unavailable.
+
 ## Why
 
 A roster of reserved names has to be kept in step with every place that
