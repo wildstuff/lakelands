@@ -91,7 +91,9 @@ declaration names no verb; a verb's `set` names a field, not the part of
 its write that is the move. The declaration is therefore the operator's
 assertion that no other verb writes the field, and `authority: verb`
 makes that structural — no door but the type's verbs writes such a
-field. The sixth row below pins the coarse answer, so the limit is part
+field. On a `shared` field it is not structural: a source writes it too,
+and its write is the source's own, so the assertion is the operator's
+alone there. The seventh row below pins the coarse answer, so the limit is part
 of the contract rather than left to be found: a verb's write that is not
 the move co-owns nothing too.
 
@@ -154,11 +156,20 @@ Four refusals, in the shape of `initial`'s validator
   field, and `field_type` is given no type for them.
 - `StateMoveInView` — "a view's records are computed, and none is taken".
 - `StateMoveKey` — "a key's field is given by the record's key".
-- `StateMoveNotAuthored` — "only a field whose authority is `authored` or
-  `verb`, and that no step derives, declares one". The predicate is
-  `initial`'s exactly (`declare.rs:527`):
-  `matches!(f.authority, Authority::Authored | Authority::Verb) &&
-  f.derived.is_none()`. It says what the authority is, not who writes: an
+- `StateMoveNotAuthored` — "only a field whose authority is `authored`,
+  `shared` or `verb`, and that no step derives, declares one". The
+  predicate is `initial`'s with `shared` added (`declare.rs:527`):
+  `matches!(f.authority, Authority::Authored | Authority::Shared |
+  Authority::Verb) && f.derived.is_none()`. `shared` is let in because a
+  host model has a field both a source feeds and a verb writes (an
+  invoice's `status`, from the export and from a verb that marks it paid):
+  the verb's write must be the move's, so a purge of the feed takes the
+  record, while the source's next write still wins ("later wins"), which
+  admitting the source to an `authored` field would refuse as `wrong_door`.
+  It is safe because on a `shared` field a source's later write is the
+  source's own and the take-back takes it as such, and a move's write is
+  no one's: `no_owner` reads `state_move` and the provenance, never the
+  authority. It says what the authority is, not who writes: an
   `authored` field a source is admitted to write still passes
   (`Door::admits`, `crates/lakelands-core/src/rights.rs:1358`), so the
   sentence does not claim no source writes it.
@@ -175,6 +186,9 @@ It is allowed:
 - beside `authority: verb`: coherent, and no coarser there than the
   operator already made it — no door but the type's verbs writes such a
   field, and declaring it the move's says every such write is the move's;
+- beside `authority: shared`, where that is coarser: a source writes the
+  field too, and the declaration says only the verbs' writes are the
+  move's, the source's being its own;
 - on a field that names a record, and on the field a relation's `via`
   names. `initial` is refused there because its value is written when the
   record is made, where it cannot be checked against a record that does not
@@ -247,7 +261,7 @@ and this record changes what that predicate reads.
 
 ### The conformance rows
 
-Six rows, in the suite, so they run on every engine; each asserts that its
+Seven rows, in the suite, so they run on every engine; each asserts that its
 preflight answers as the act does, and the acts answer as each other:
 
 - `STATE_MOVE_DECLARED`, in `checks/purge.rs` beside `INITIAL_NO_OWNER`:
@@ -267,6 +281,9 @@ preflight answers as the act does, and the acts answer as each other:
   one that holds an author's, and its preflight agrees.
 - `STATE_MOVE_FORGOTTEN`, in `checks/forgotten.rs`: `forget_source` retires
   the record the move touched, and its preflight agrees.
+- `STATE_MOVE_SHARED`, in `checks/purge.rs`: on a `shared` field a verb
+  marks a fed record, a redelivery writes over the mark, and the source's
+  purge takes the record and names no `PurgeMoved`.
 - `STATE_MOVE_OTHER_VERB_WRITE`, in `checks/purge.rs`: a second verb of
   the type sets the `state_move` field outside the state change, and the
   record still goes with its source — the marker reads the procedure, not
@@ -310,7 +327,7 @@ it.
 | Part | Lines |
 |---|---|
 | unit tests in `tests.rs` files: serde shape, `shape_alone`, the wire, the check, the hash, the predicate | 130 |
-| the six rows and their registration in `checks/mod.rs` | 500 |
+| the six rows planned here and their registration in `checks/mod.rs` (the seventh, `STATE_MOVE_SHARED`, was added later by lakelands#1874 and is outside this estimate) | 500 |
 | **specification** | **630** |
 
 That is 625 over the base before the cuts, and the second row the build
@@ -318,7 +335,7 @@ is likely to need is **specification 203 000 → 204 000** — measured and
 recorded there, not here. A row in the tree costs between 54 and 204
 lines, measured over `checks/purge.rs` (1 794 lines, 33 rows),
 `checks/forgotten.rs` (2 043, 10), `checks/removed.rs` (2 541, 20) and
-`checks/erasable.rs` (1 015, 6); the six rows share one fixture — the
+`checks/erasable.rs` (1 015, 6); the six planned rows share one fixture — the
 invoice's type, its source and its verbs, declared once — so they cost
 about 500 rather than six times the average.
 
