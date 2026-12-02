@@ -720,7 +720,8 @@ check!(
 );
 
 check!(
-    STATE_MOVE_SHARED = a_verbs_move_on_a_shared_field_goes_with_the_purge_and_a_redelivery_writes_over_it,
+    STATE_MOVE_SHARED =
+        a_verbs_move_on_a_shared_field_goes_with_the_purge_and_a_redelivery_writes_over_it,
     "114: `state_move` stands on a `shared` field, which a source feeds and a verb writes: the verb's mark makes no owner, so the source's purge takes the record and names nothing in `moved`, and a redelivery of the source writes over the mark"
 );
 
@@ -855,7 +856,14 @@ async fn a_verbs_move_on_a_shared_field_goes_with_the_purge_and_a_redelivery_wri
         "risk": "low", "effect": "write",
         "set": [{"field": "status", "value": "'paid'"}]}))
         .await?;
-    feed_one(&l, "billing", "bill", "b1", json!({"amount": 1, "status": "open"})).await?;
+    feed_one(
+        &l,
+        "billing",
+        "bill",
+        "b1",
+        json!({"amount": 1, "status": "open"}),
+    )
+    .await?;
     call(&l, "settle", "b1").await?;
     let marked = l.read("bill", "b1").await?;
     feed_one(&l, "billing", "bill", "b1", json!({"status": "open"})).await?;

@@ -586,8 +586,7 @@ fn state_move(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<(
             if !matches!(
                 f.authority,
                 Authority::Authored | Authority::Shared | Authority::Verb
-            )
-                || f.derived.is_some() =>
+            ) || f.derived.is_some() =>
         {
             Case::StateMoveNotAuthored
         }
