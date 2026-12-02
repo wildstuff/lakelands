@@ -375,6 +375,21 @@ pub fn marking(
     })
 }
 
+/// A host's system vocabulary that adds `types` and marks the store's own
+/// type `ty` with `annotations`.
+pub fn marking_beside(
+    types: Vec<lakelands_api::ontology::TypeDecl>,
+    ty: &str,
+    annotations: lakelands_api::ontology::Annotations,
+) -> Arc<dyn lakelands_api::seam::SystemVocabulary> {
+    Arc::new(Vocabulary {
+        types,
+        withheld: BTreeSet::new(),
+        marks: [(ty.to_owned(), annotations)].into(),
+        field_marks: BTreeMap::new(),
+    })
+}
+
 /// A host's system vocabulary that adds no type and marks the field
 /// `field` of the store's own type `ty` with `annotations`.
 pub fn field_marking(

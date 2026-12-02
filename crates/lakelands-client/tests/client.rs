@@ -628,6 +628,16 @@ async fn every_host_operation_is_unbound_naming_it() {
             "vector_coverage",
             remote.vector_coverage(&ty).await.map(|_| ()),
         ),
+        (
+            "lay_own_marks_again",
+            remote
+                .lay_own_marks_again(lakelands_core::conformance::backing::marking(
+                    "sys.setting",
+                    [("acme.llm_scope".into(), serde_json::json!("cloud"))].into(),
+                ))
+                .await
+                .map(|_| ()),
+        ),
     ];
     for (op, answer) in answers {
         match answer {

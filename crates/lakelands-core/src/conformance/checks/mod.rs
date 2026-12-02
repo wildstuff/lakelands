@@ -1200,6 +1200,7 @@ pub const ALL: &[Check] = &[
     vocabulary::OWN_TYPE_MARKED,
     vocabulary::OWN_FIELD_MARKED,
     vocabulary::OWN_FIELD_UNDECLARED,
+    vocabulary::OWN_MARKS_LAID_AGAIN,
     backings::FAILURE_RETRIED,
     embeddings::EMBED_SEARCH_OTHER_BACKEND,
     embeddings::EMBED_SEARCH_JUDGED_FIRST,

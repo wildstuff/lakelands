@@ -606,7 +606,7 @@ async fn a_writers_own_remote_refusal_is_the_calls_answer() {
     held.release().await;
 }
 
-/// The six host operations that need the lease are `ReadOnly` through
+/// The seven host operations that need the lease are `ReadOnly` through
 /// the handle, whatever they would have done, the purge's record to
 /// retire among them, and nothing is appended.
 #[tokio::test(flavor = "multi_thread")]
@@ -665,6 +665,15 @@ async fn the_host_operations_that_need_the_lease_are_read_only() {
             handle.unrestrict(&invoice, &k).await.map(|_| ()),
         ),
         ("age", handle.age(today).await.map(|_| ())),
+        (
+            "lay_own_marks_again",
+            (handle.lay_own_marks_again(lakelands_core::conformance::backing::marking(
+                "sys.setting",
+                [("acme.llm_scope".into(), json!("cloud"))].into(),
+            )))
+            .await
+            .map(|_| ()),
+        ),
     ];
     for (op, answer) in answers {
         assert!(

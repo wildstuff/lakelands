@@ -892,6 +892,26 @@ pub trait LakeStore: Send + Sync {
         }))
     }
 
+    /// Lay the marks `vocabulary` gives the store's own `sys.` types
+    /// again, on the writer, without a reopen, as the writer's open lays
+    /// them. Each one whose marks changed is declared again, at a
+    /// position, which this answers; a read as of an earlier position
+    /// sees the marks before it. Unchanged marks append nothing and
+    /// answer `None`. Only the store's own types are laid: the caller's
+    /// go through `declare`, which refuses a reserved name. Like
+    /// `bind_embed`, it is the host's alone; a remote handle answers it
+    /// `Unbound` as a host operation
+    /// (`docs/decisions/003-reservation-by-namespace.md`, extended).
+    async fn lay_own_marks_again(
+        &self,
+        vocabulary: Arc<dyn crate::seam::SystemVocabulary>,
+    ) -> Result<Option<crate::Position>> {
+        let _ = vocabulary;
+        Err(crate::Error::unbound(crate::error::Seam::Operation {
+            op: "lay_own_marks_again".to_owned(),
+        }))
+    }
+
     /// Release the lease and flush. The lake is closed when the last
     /// handle is dropped; this makes it explicit.
     async fn close(&self) -> Result<()>;
