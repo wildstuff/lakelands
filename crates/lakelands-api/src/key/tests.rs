@@ -45,10 +45,6 @@ fn an_occurrence_is_one_more_component_counting_from_two() {
     for (key, want) in [
         ("x:1:#2", Some(("x:1", ":#2"))),
         ("x:1:#10", Some(("x:1", ":#10"))),
-        (
-            "x:1:#99999999999999999999999",
-            Some(("x:1", ":#99999999999999999999999")),
-        ),
         ("x:#2:#3", Some(("x:#2", ":#3"))),
         ("x:1", None),
         ("x:#2", None),

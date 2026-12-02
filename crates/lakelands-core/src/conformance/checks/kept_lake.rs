@@ -1,47 +1,17 @@
-//! The kept lakes (record 054): the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; the lake of format 23 is carried up to format 24 by the writer's open that appends its first event of format 24 (lakelands#1824).
+//! The kept lakes (record 054): the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
 use crate::conformance::ImportedLake;
 use crate::conformance::fixture::{doors, get_at, owner};
 use crate::conformance::prelude::*;
+use lakelands_api::event::LOG_FORMAT_VERSION;
 
 check!(
-    LAKE_24_READ = the_lake_of_format_24_is_read_as_it_answered,
-    "054, 115: the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`), in format 24, imported on this engine with the file keyring's file it ships, keeps its log, verifies, and answers as `answers.json` keeps the answers: its head and the position and kind of every event, every live record of each type it names with its fields, a person whose values an erasure took whole, a person with one field erased, and an invoice whose state-move fields a verb moved, each with its provenance; a writer's open carries nothing up and leaves every event in format 24; and a rebuild of its log answers its records so again",
+    LAKE_24_READ = the_lake_of_format_24_is_read_and_carried_up,
+    "054, 115: the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`), in format 24, imported on this engine with the file keyring's file it ships, keeps its log, verifies, and answers as `answers.json` keeps the answers: its head and the position and kind of every event, every live record of each type it names with its fields, a person whose values an erasure took whole, a person with one field erased, and an invoice whose state-move fields a verb moved, each with its provenance; a writer's open carries it up to format 25 and says it carried it up from 24: the `lease_taken` it appends is the lake's first event of format 25, every event before it keeps format 24, the lake verifies, and it describes itself to its owner as it did imported; a second writer's open carries nothing up; and a rebuild of its log answers its records and describes the lake so again",
     given
 );
 
-async fn the_lake_of_format_24_is_read_as_it_answered(_store: Store, given: Given) -> Held {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/lakes/24");
-    let said = std::fs::read(dir.join("answers.json")).map_err(no)?;
-    let answers: Value = serde_json::from_slice(&said).map_err(no)?;
-    let lake = lakelands_api::LakeId::from("kept24");
-    let keys = super::erasable::Keys::from_file(&dir.join("keys/kept24.keys.json"), &lake)?;
-    let seams = super::erasable::with(&std::sync::Arc::new(keys));
-    let imported = (given.import)(dir, lake, None, seams.clone()).await;
-    let ImportedLake { store, writer, .. } = imported.map_err(no)?;
-    store.verify(None, None).await.must("verifying the lake")?;
-    answered(store.as_ref(), &answers, "imported", true).await?;
-    let store = writer(store, seams).await.map_err(no)?;
-    let carried = store.upgraded_at_open();
-    ensure!(
-        carried.is_none(),
-        "a writer's open carried the format-24 lake up, from {carried:?}"
-    );
-    let formats: Vec<_> = log_events(store.as_ref())
-        .await?
-        .iter()
-        .map(|e| e.v)
-        .collect();
-    ensure!(
-        formats.iter().all(|v| *v == 24),
-        "after the writer's open, the log is of formats {formats:?}"
-    );
-    store
-        .verify(None, None)
-        .await
-        .must("verifying the lake written to")?;
-    store.rebuild().await.must("rebuilding the lake")?;
-    answered(store.as_ref(), &answers, "rebuilt", false).await?;
-    Ok(())
+async fn the_lake_of_format_24_is_read_and_carried_up(_store: Store, given: Given) -> Held {
+    read_and_carried_up(given, 24).await
 }
 
 fn no<T: std::fmt::Display>(e: T) -> Failure {
@@ -98,16 +68,24 @@ async fn answered(store: &dyn LakeStore, kept: &Value, then: &str, log: bool) ->
 
 check!(
     LAKE_23_READ = the_lake_of_format_23_is_read_and_carried_up,
-    "054, 115: the lake v0.23.0 made through its doors (`docs/log-format/lakes/23/`), in format 23, imported on this engine with the file keyring's file it ships, keeps its log, verifies, and answers as `answers.json` keeps the answers: its head and the position and kind of every event, every live record of each type it names with its fields, its stranded mark and its cut named, and a person a removal left holding a source's value with another's erased, with its provenance; a writer's open carries it up to format 24 and says it carried it up from 23: the `lease_taken` it appends is the lake's first event of format 24, every event before it keeps format 23, the lake verifies, and it describes itself to its owner as it did imported, every type with its doc and fields, every declaration and every setting with its value; a second writer's open carries nothing up; and a rebuild of its log answers its records and describes the lake so again",
+    "054, 115: the lake v0.23.0 made through its doors (`docs/log-format/lakes/23/`), in format 23, imported on this engine with the file keyring's file it ships, keeps its log, verifies, and answers as `answers.json` keeps the answers: its head and the position and kind of every event, every live record of each type it names with its fields, its stranded mark and its cut named, and a person a removal left holding a source's value with another's erased, with its provenance; a writer's open carries it up to format 25 and says it carried it up from 23: the `lease_taken` it appends is the lake's first event of format 25, every event before it keeps format 23, the lake verifies, and it describes itself to its owner as it did imported, every type with its doc and fields, every declaration and every setting with its value; a second writer's open carries nothing up; and a rebuild of its log answers its records and describes the lake so again",
     given
 );
 
 async fn the_lake_of_format_23_is_read_and_carried_up(_store: Store, given: Given) -> Held {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/lakes/23");
+    read_and_carried_up(given, 23).await
+}
+
+/// The kept lake of format `kept`: imported, read as it answered, carried up
+/// to this release's format by a writer's open, and answering so after.
+async fn read_and_carried_up(given: Given, kept: u32) -> Held {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../docs/log-format/lakes/{kept}"));
     let said = std::fs::read(dir.join("answers.json")).map_err(no)?;
     let answers: Value = serde_json::from_slice(&said).map_err(no)?;
-    let lake = lakelands_api::LakeId::from("kept23");
-    let keys = super::erasable::Keys::from_file(&dir.join("keys/kept23.keys.json"), &lake)?;
+    let lake = lakelands_api::LakeId::from(format!("kept{kept}"));
+    let keys =
+        super::erasable::Keys::from_file(&dir.join(format!("keys/{lake}.keys.json")), &lake)?;
     let seams = super::erasable::with(&std::sync::Arc::new(keys));
     let imported = (given.import)(dir, lake, None, seams.clone()).await;
     let ImportedLake { store, writer, .. } = imported.map_err(no)?;
@@ -120,8 +98,8 @@ async fn the_lake_of_format_23_is_read_and_carried_up(_store: Store, given: Give
         store.head().await.must("the head")?,
     );
     ensure!(
-        from == Some(23),
-        "the writer's open says it carried the lake up from {from:?}, not 23"
+        from == Some(kept),
+        "the writer's open says it carried the lake up from {from:?}, not {kept}"
     );
     let formats: Vec<_> = log_events(store.as_ref())
         .await?
@@ -130,8 +108,8 @@ async fn the_lake_of_format_23_is_read_and_carried_up(_store: Store, given: Give
         .collect();
     let tip = formats.last().cloned();
     ensure!(
-        tip == Some((24, "lease_taken"))
-            && formats[..formats.len() - 1].iter().all(|(v, _)| *v == 23),
+        tip == Some((LOG_FORMAT_VERSION, "lease_taken"))
+            && formats[..formats.len() - 1].iter().all(|(v, _)| *v == kept),
         "after the writer's open, through {head}, the log is of formats {formats:?}"
     );
     store

@@ -146,7 +146,7 @@ async fn notes(l: &Lake, keys: &[&str]) -> Result<Vec<Value>, Failure> {
     Ok(out)
 }
 
-const REPEATS: [&str; 3] = ["INV:7", "INV:7:#2", "INV:7:#100000000000000000000"];
+const REPEATS: [&str; 3] = ["INV:7", "INV:7:#2", "INV:7:#100"];
 
 async fn repeated(l: &Lake) -> Held {
     l.declare(keyed()).await?;

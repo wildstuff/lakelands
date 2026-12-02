@@ -1563,7 +1563,7 @@ fn the_negative_vector_in_another_format_is_refused_at_its_position() {
 }
 
 /// The mixed vector `carried-up`: the kept format 23 lake, which a
-/// writer's open carried up by appending its first format-24 event
+/// writer's open carried up by appending its first format-25 event
 /// (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
 /// The release reads both formats, so `export::verify` walks it through
 /// position 8, and `verify.py` checks an archive of a carried-up lake as
