@@ -91,7 +91,9 @@ declaration names no verb; a verb's `set` names a field, not the part of
 its write that is the move. The declaration is therefore the operator's
 assertion that no other verb writes the field, and `authority: verb`
 makes that structural — no door but the type's verbs writes such a
-field. The sixth row below pins the coarse answer, so the limit is part
+field. On a `shared` field it is not structural: a source writes it too,
+and its write is the source's own, so the assertion is the operator's
+alone there. The sixth row below pins the coarse answer, so the limit is part
 of the contract rather than left to be found: a verb's write that is not
 the move co-owns nothing too.
 
@@ -184,6 +186,9 @@ It is allowed:
 - beside `authority: verb`: coherent, and no coarser there than the
   operator already made it — no door but the type's verbs writes such a
   field, and declaring it the move's says every such write is the move's;
+- beside `authority: shared`, where that is coarser: a source writes the
+  field too, and the declaration says only the verbs' writes are the
+  move's, the source's being its own;
 - on a field that names a record, and on the field a relation's `via`
   names. `initial` is refused there because its value is written when the
   record is made, where it cannot be checked against a record that does not

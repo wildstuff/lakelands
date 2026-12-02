@@ -421,7 +421,7 @@ What a refusal is about.
 | `state_move_not_of_type` | — | only a field of a type's own moves with its state | `state_move` on a field of no type. |
 | `state_move_in_view` | — | a view's records are computed, and none is taken | `state_move` on a view's field. |
 | `state_move_key` | — | a key's field is the record's key, which no state move writes | `state_move` on a key's field. |
-| `state_move_not_authored` | — | only a field whose authority is `authored`, `shared` or `verb`, and that no step derives, declares one | `state_move` on a field neither its authors nor its verbs write. |
+| `state_move_not_authored` | — | only a field whose authority is `authored`, `shared` or `verb`, and that no step derives, declares one | `state_move` on a field no author, no verb and no shared source writes. |
 | `inverse_twice` | `inverse` (RelationName), `target` (TypeName) | `{inverse}` is already the inverse of a relation onto `{target}`; an inverse names one relation | An inverse two relations name onto one target. |
 | `json_named_as_type` | — | a json field may not carry the name of a type | A `json` field named as a type. |
 | `key_unkeyable` | `field` (FieldName) | it is keyed by `{field}`, whose kind has no string form for a key; a key field is text, a reference, a decimal, a number, a boolean, a date-time or a date | A type keyed by a field no key may be. |
