@@ -395,9 +395,10 @@ pub fn text_lookups(
 
 /// The field of a type whose key is that one text field. A record's key
 /// is then its value made a key component (`lakelands_api::key`), which
-/// reads back into the value, so the head state at that key is the only
-/// one that can hold a text there: the exact-text index keeps no rows for
-/// it, and a lookup by it reads that head by key ([`key_lookup`]).
+/// reads back into the value, alone or before an occurrence, so the head
+/// states at that key and at its [`occurrences`] are the only ones that can
+/// hold a text there: the exact-text index keeps no rows for it, and a
+/// lookup by it reads those heads by key ([`key_lookup`]).
 pub fn text_key(decl: &TypeDecl) -> Option<&FieldName> {
     let [key] = decl.key.as_slice() else {
         return None;
@@ -409,8 +410,9 @@ pub fn text_key(decl: &TypeDecl) -> Option<&FieldName> {
 /// The keys a scan of a declared type reads when it must hold exactly a
 /// text ([`text_lookups`]: an `=` of the filter, `equal`, or one of the
 /// texts a match's `equal_any` asks for) in the type's [`text_key`]: those
-/// the texts make, in key order. The engine reads their states at its
-/// position and the rulebook admits, orders and cuts them ([`scan`]).
+/// the texts make, in key order. The engine reads the states at them and at
+/// their [`occurrences`] at its position, and the rulebook admits, orders
+/// and cuts them ([`scan`]).
 pub fn key_lookup(decl: Option<&TypeDecl>, scan: &Scan) -> Option<BTreeSet<String>> {
     let key = text_key(decl?)?;
     let kind = |f: &FieldName| (f == key).then_some(StorageKind::Text);
@@ -420,6 +422,17 @@ pub fn key_lookup(decl: Option<&TypeDecl>, scan: &Scan) -> Option<BTreeSet<Strin
         made.filter_map(|t| lakelands_api::key::key_component(&t))
             .collect(),
     )
+}
+
+/// The interval of the keys that are `key` and an occurrence
+/// (`lakelands_api::key::occurrence`): those starting `key:#`, `$` being
+/// the byte after `#`. `key` is one a text key makes, so no other record's
+/// key starts so: a `:` of a text is written `%3A`.
+pub fn occurrences(key: &str) -> KeyRange {
+    KeyRange {
+        from: Some(format!("{key}:#").into()),
+        until: Some(format!("{key}:$").into()),
+    }
 }
 
 /// The fields of `ty` its exact lookup keeps rows for, of the lake's
