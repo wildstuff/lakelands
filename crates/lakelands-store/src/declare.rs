@@ -574,8 +574,8 @@ fn erasable(o: &Ontology, owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>)
     Err(Error::invalid_at(&f.name, at(&on, why)))
 }
 
-/// `state_move` stands on a type's own field, no key, that its authors or
-/// its verbs write and no step derives
+/// `state_move` stands on a type's own field, no key, that its authors, its
+/// verbs or (`shared`) a source and its verbs write, and no step derives
 /// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
 fn state_move(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<()> {
     let why = match of {
@@ -583,7 +583,10 @@ fn state_move(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<(
         None => Case::StateMoveNotOfType,
         Some(t) if t.view.is_some() => Case::StateMoveInView,
         Some(_)
-            if !matches!(f.authority, Authority::Authored | Authority::Verb)
+            if !matches!(
+                f.authority,
+                Authority::Authored | Authority::Shared | Authority::Verb
+            )
                 || f.derived.is_some() =>
         {
             Case::StateMoveNotAuthored

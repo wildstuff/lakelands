@@ -720,6 +720,11 @@ check!(
 );
 
 check!(
+    STATE_MOVE_SHARED = a_verbs_move_on_a_shared_field_goes_with_the_purge_and_a_redelivery_writes_over_it,
+    "114: `state_move` stands on a `shared` field, which a source feeds and a verb writes: the verb's mark makes no owner, so the source's purge takes the record and names nothing in `moved`, and a redelivery of the source writes over the mark"
+);
+
+check!(
     STATE_MOVE_OTHER_VERB_WRITE = any_verbs_write_of_a_state_move_field_makes_no_owner,
     "114: the marker is the write's procedure, not the move: a second verb that sets a `state_move` field outside the state change makes no owner either, so the record goes with its source's purge, which names nothing, as its preflight does"
 );
@@ -813,6 +818,7 @@ async fn state_move_is_declared_on_an_authored_field_of_a_types_own(store: Store
     l.declare_json(json!({"declare": "type", "name": "t", "fields": [
         {"name": "g", "type": text, "initial": "x", "state_move": true},
         {"name": "v", "type": text, "authority": "verb", "state_move": true},
+        {"name": "s", "type": text, "authority": "shared", "state_move": true},
         {"name": "p", "type": {"kind": "reference", "target": "partner"}, "state_move": true}]}))
         .await?;
     let mut seen = Vec::new();
@@ -832,6 +838,46 @@ async fn state_move_is_declared_on_an_authored_field_of_a_types_own(store: Store
             && seen[2].2 == both,
         "`describe` answers `state_move`, and adding or dropping it steps the version and \
          leaves the schema hash; declared, dropped and declared again: {seen:?}"
+    );
+    Ok(())
+}
+
+async fn a_verbs_move_on_a_shared_field_goes_with_the_purge_and_a_redelivery_writes_over_it(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(json!({"declare": "type", "name": "bill", "fields": [
+        {"name": "amount", "type": {"kind": "number"}, "authority": "source"},
+        {"name": "status", "type": {"kind": "text"}, "authority": "shared",
+         "state_move": true}]}))
+        .await?;
+    l.declare_json(json!({"declare": "verb", "name": "settle", "on": "bill",
+        "risk": "low", "effect": "write",
+        "set": [{"field": "status", "value": "'paid'"}]}))
+        .await?;
+    feed_one(&l, "billing", "bill", "b1", json!({"amount": 1, "status": "open"})).await?;
+    call(&l, "settle", "b1").await?;
+    let marked = l.read("bill", "b1").await?;
+    feed_one(&l, "billing", "bill", "b1", json!({"status": "open"})).await?;
+    let again = l.read("bill", "b1").await?;
+    ensure!(
+        marked.fields.get("status") == Some(&json!("paid"))
+            && again.fields.get("status") == Some(&json!("open")),
+        "the verb marks `b1` paid and the source's redelivery writes over it (later wins on \
+         `shared`); it read {:?} and then {:?}",
+        marked.fields,
+        again.fields
+    );
+    call(&l, "settle", "b1").await?;
+    let billing = SourceId::from("billing");
+    let before = store.purge_preflight(&billing, None).await;
+    let before = before.must("the preflight")?;
+    let report = purge(store.as_ref(), "billing").await?;
+    let live = live(&l, "bill", "b1").await?;
+    ensure!(
+        report.retired == 1 && report.moved.is_empty() && before.moved.is_empty() && !live,
+        "the bill a verb marked on a `shared` field goes with `billing`, and neither the purge \
+         nor its preflight names a move: {report:?} after {before:?}; `b1` live {live}"
     );
     Ok(())
 }

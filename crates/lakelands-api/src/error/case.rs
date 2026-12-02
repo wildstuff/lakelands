@@ -1126,7 +1126,7 @@ catalog! {
         /// `state_move` on a key's field.
         StateMoveKey => "a key's field is the record's key, which no state move writes",
         /// `state_move` on a field neither its authors nor its verbs write.
-        StateMoveNotAuthored => "only a field whose authority is `authored` or `verb`, and that no step derives, declares one",
+        StateMoveNotAuthored => "only a field whose authority is `authored`, `shared` or `verb`, and that no step derives, declares one",
         /// An inverse two relations name onto one target.
         InverseTwice { inverse: RelationName, target: TypeName } => "`{inverse}` is already the inverse of a relation onto `{target}`; an inverse names one relation",
         /// A `json` field named as a type.

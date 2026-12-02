@@ -1257,6 +1257,7 @@ pub const ALL: &[Check] = &[
     purge::STATE_MOVE_DECLARED,
     purge::STATE_MOVE_PURGED,
     purge::STATE_MOVE_HAND_EDIT,
+    purge::STATE_MOVE_SHARED,
     purge::STATE_MOVE_OTHER_VERB_WRITE,
     purge::SHARED_SINCE,
     purge::PREFLIGHT,

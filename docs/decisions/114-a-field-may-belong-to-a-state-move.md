@@ -154,11 +154,20 @@ Four refusals, in the shape of `initial`'s validator
   field, and `field_type` is given no type for them.
 - `StateMoveInView` — "a view's records are computed, and none is taken".
 - `StateMoveKey` — "a key's field is given by the record's key".
-- `StateMoveNotAuthored` — "only a field whose authority is `authored` or
-  `verb`, and that no step derives, declares one". The predicate is
-  `initial`'s exactly (`declare.rs:527`):
-  `matches!(f.authority, Authority::Authored | Authority::Verb) &&
-  f.derived.is_none()`. It says what the authority is, not who writes: an
+- `StateMoveNotAuthored` — "only a field whose authority is `authored`,
+  `shared` or `verb`, and that no step derives, declares one". The
+  predicate is `initial`'s with `shared` added (`declare.rs:527`):
+  `matches!(f.authority, Authority::Authored | Authority::Shared |
+  Authority::Verb) && f.derived.is_none()`. `shared` is let in because a
+  host model has a field both a source feeds and a verb writes (an
+  invoice's `status`, from the export and from a verb that marks it paid):
+  the verb's write must be the move's, so a purge of the feed takes the
+  record, while the source's next write still wins ("later wins"), which
+  admitting the source to an `authored` field would refuse as `wrong_door`.
+  It is safe because on a `shared` field a source's later write is the
+  source's own and the take-back takes it as such, and a move's write is
+  no one's: `no_owner` reads `state_move` and the provenance, never the
+  authority. It says what the authority is, not who writes: an
   `authored` field a source is admitted to write still passes
   (`Door::admits`, `crates/lakelands-core/src/rights.rs:1358`), so the
   sentence does not claim no source writes it.
@@ -247,7 +256,7 @@ and this record changes what that predicate reads.
 
 ### The conformance rows
 
-Six rows, in the suite, so they run on every engine; each asserts that its
+Seven rows, in the suite, so they run on every engine; each asserts that its
 preflight answers as the act does, and the acts answer as each other:
 
 - `STATE_MOVE_DECLARED`, in `checks/purge.rs` beside `INITIAL_NO_OWNER`:
@@ -267,6 +276,9 @@ preflight answers as the act does, and the acts answer as each other:
   one that holds an author's, and its preflight agrees.
 - `STATE_MOVE_FORGOTTEN`, in `checks/forgotten.rs`: `forget_source` retires
   the record the move touched, and its preflight agrees.
+- `STATE_MOVE_SHARED`, in `checks/purge.rs`: on a `shared` field a verb
+  marks a fed record, a redelivery writes over the mark, and the source's
+  purge takes the record and names no `PurgeMoved`.
 - `STATE_MOVE_OTHER_VERB_WRITE`, in `checks/purge.rs`: a second verb of
   the type sets the `state_move` field outside the state change, and the
   record still goes with its source — the marker reads the procedure, not
