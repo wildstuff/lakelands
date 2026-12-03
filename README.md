@@ -166,9 +166,9 @@ terrain Lakelands is built for, and where it is not the right tool.
 > **Status: `0.32.0`.** Lakelands `0.32.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1167 checks through the doors and 108 through the
+> conformance suite (1173 checks through the doors and 108 through the
 > engine seam), with 117 decision records and the event log at format
-> version 24, installable from the release. Its budgets: see
+> version 25, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
 > Beside what `0.31.0` held (the numbers are issues), a declaration may
 > put `state_move` on a `shared` field, one a source feeds and a verb
@@ -176,11 +176,12 @@ terrain Lakelands is built for, and where it is not the right tool.
 > and an open writer lays the marks of the store's own types again
 > without a reopen, through a new operation on its handle
 > (lakelands#1868, an engine-seam change a host that implements the
-> seam makes).
-> The log format is 24: a lake of `0.24.0` through `0.31.0` is read as it
-> was, and a lake of `0.23.0` is carried up as above; nothing is ingested
-> again. The lakes `0.23.0` and `0.24.0` made through their doors stay
-> kept, never edited, under `docs/log-format/lakes/`.
+> seam makes), and a keyed record may carry an occurrence `#<n>`, so
+> records with equal key field values are kept apart (lakelands#1873).
+> The log format is 25: a lake of `0.23.0` through `0.31.0` is read as it
+> was and carried up by a writer's open; nothing is ingested again. The
+> lakes `0.23.0` and `0.24.0` made through their doors stay kept, never
+> edited, under `docs/log-format/lakes/`.
 
 ## Try it
 
