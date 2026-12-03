@@ -17,6 +17,11 @@ check!(
 );
 
 check!(
+    OCCURRENCE = a_rekey_carries_a_records_occurrence_to_its_new_key,
+    "027 and the log format: a re-key keeps the occurrence a record's key ends in, on its own new key and on every key made of it"
+);
+
+check!(
     COLLISION = two_records_that_would_take_one_new_key_refuse_the_rekey,
     "027: a re-key under which two records would take one key is not lossless, names the key, and is refused, appending nothing"
 );
@@ -151,6 +156,37 @@ async fn a_rekey_that_removes_a_relation_is_refused(store: Store) -> Held {
         "removed and then re-keyed, `owner`'s link is live at neither key: `1:x` {old:?}, \
          `DE1:x` {new:?}, {links} live"
     );
+    Ok(())
+}
+
+async fn a_rekey_carries_a_records_occurrence_to_its_new_key(store: Store) -> Held {
+    let l = lake(store.as_ref(), IBANS).await?;
+    // Account 1 again, and the entry again under each of the two.
+    l.upsert(
+        "account",
+        "1:#2",
+        json!({"number": "1", "iban": "DE1", "holder": "twin", "meta": {}}),
+    )
+    .await?;
+    for (key, account) in [("1:1:#2", "1"), ("1%3A#2:1", "1:#2")] {
+        let fields = json!({"account": account, "seq": 1, "memo": key});
+        l.upsert("entry", key, fields).await?;
+    }
+    apply(store.as_ref()).await?;
+    for (ty, key, field, want) in [
+        ("account", "DE1", "holder", "holder 1"),
+        ("account", "DE1:#2", "holder", "twin"),
+        ("entry", "DE1:1", "memo", "m"),
+        ("entry", "DE1:1:#2", "memo", "1:1:#2"),
+        ("entry", "DE1%3A#2:1", "memo", "1%3A#2:1"),
+    ] {
+        let r = found(&l, ty, key, None).await?;
+        let got = r.as_ref().and_then(|r| value(r, field));
+        ensure!(
+            got == Some(&json!(want)),
+            "after the re-key `{ty}` `{key}` must hold {field} = {want}; it is {r:?}"
+        );
+    }
     Ok(())
 }
 

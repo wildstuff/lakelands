@@ -361,10 +361,7 @@ impl ProjectionView for MemView {
             if scan.range.is_none()
                 && let Some(keys) = engines::key_lookup(decl, scan)
             {
-                let records: Vec<StoredRecord> = keys
-                    .iter()
-                    .filter_map(|k| p.record_of(ty, &RecordKey::from(k.as_str()), at))
-                    .collect();
+                let records = p.records_of_texts(ty, &keys, at);
                 return engines::count_of(decl, &records, scan);
             }
             // At the head, a count that must hold a token the exact lookup
@@ -405,10 +402,7 @@ impl ProjectionView for MemView {
             if scan.range.is_none()
                 && let Some(keys) = engines::key_lookup(decl, scan)
             {
-                let records: Vec<StoredRecord> = keys
-                    .iter()
-                    .filter_map(|k| p.record_of(ty, &RecordKey::from(k.as_str()), at))
-                    .collect();
+                let records = p.records_of_texts(ty, &keys, at);
                 return engines::scan(decl, &records, scan);
             }
             let head = at.is_some() && at == p.folded;

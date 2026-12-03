@@ -1487,6 +1487,23 @@ impl Projection {
         h.at(at).map(|h| h.record(&self.bases))
     }
 
+    /// The states at `at` of the records of `ty` at the `keys` its text key
+    /// makes and at their occurrences ([`engines::occurrences`]).
+    pub(crate) fn records_of_texts(
+        &self,
+        ty: &TypeName,
+        keys: &BTreeSet<String>,
+        at: Option<Position>,
+    ) -> Vec<StoredRecord> {
+        let mut out = Vec::new();
+        for key in keys {
+            out.extend(self.record_of(ty, &RecordKey::from(key.as_str()), at));
+            let repeats = engines::occurrences(key);
+            out.extend(self.records_after(ty, at, None, Some(&repeats), u32::MAX));
+        }
+        out
+    }
+
     /// Every record of `ty` in its state at `at`, in key order, whatever
     /// its flags.
     pub(crate) fn records_at<'a>(

@@ -24,13 +24,15 @@ use crate::write::{Declaration, Migration, ProposedWrite};
 /// [`OLDEST_LOG_FORMAT`] or after this one is refused by name, with the
 /// numbers, and nothing of it is read (`docs/log-format.md` §6,
 /// `docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
-pub const LOG_FORMAT_VERSION: u32 = 24;
+pub const LOG_FORMAT_VERSION: u32 = 25;
 
 /// The oldest log format this release reads: 23, whose events are format
-/// 24's without `values_erased` and without a `values_removed` of a
-/// `record` or a `quarantined` selection, so each reads as it was written.
-/// A writer's open of a lake of format 23 carries it up: its `lease_taken`
-/// is the lake's first event of format 24 (lakelands#1824).
+/// 25's without `values_erased`, without a `values_removed` of a `record`
+/// or a `quarantined` selection and without a key that ends in an
+/// occurrence (format 24 adds the first two, 25 the last), so each reads
+/// as it was written. A writer's open of a lake of an older format than
+/// this release writes carries it up: its `lease_taken` is the lake's
+/// first event of this format (lakelands#1824).
 pub const OLDEST_LOG_FORMAT: u32 = 23;
 
 /// A SHA-256 digest, as 64 lower-case hexadecimal digits.
