@@ -187,6 +187,9 @@ impl Lake {
             _ => why,
         });
         lake.catch_up()?;
+        // Every key the log sealed with that the key store gives is proven
+        // once, so a key store that gives other bytes fails the open.
+        lake.keys.prove_all(&*lake.engine.view(None)?)?;
         // A reader is refused a lake that holds a type of its vocabulary
         // in an older form, as one written in an older format is: only a
         // writer's open declares it again.

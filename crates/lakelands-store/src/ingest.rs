@@ -113,6 +113,7 @@ fn window(
 ) -> Result<(Committed, Vec<QuarantineId>)> {
     crate::writes::check_context(lake, &context, who)?;
     let mut w = lake.for_write()?;
+    lake.keys.window();
     // Under the writer, so through every rename the lake has folded, and
     // with its references as the head's types show them (024, extended).
     let who = (lake

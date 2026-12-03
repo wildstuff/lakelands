@@ -1045,6 +1045,8 @@ catalog! {
         KeyMissing { source: SourceId, key: KeyId } => "the key store does not give the key `{key}` of the source `{source}`, and no act forgot that source; a lost key is never read as an erasure",
         /// A sealed value that does not open under the key its event names.
         Unsealable { position: Position } => "a sealed value of the event at position {position} does not open under the key it names: the key store gives another key under that id, or the event was changed",
+        /// A key of a source that the key store gives with other bytes than the ones that sealed the source's values; nothing was read under it and nothing appended.
+        KeyOther { source: SourceId, key: KeyId, position: Position } => "the key store gives another key under `{key}` of the source `{source}` than the one that sealed the event at position {position}; nothing was opened or sealed under it and nothing appended: give the lake the key store that holds the key it sealed with",
         /// The write was decided while the projection was behind the log; nothing was appended.
         DecidedBehind => "this write was decided while the lake's projection was behind its log; nothing was appended",
         /// What was appended from a position is in the log and not folded yet.

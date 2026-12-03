@@ -205,6 +205,23 @@ impl Keys {
         Keys(Mutex::new(crate::lock(&self.0).clone()), apart)
     }
 
+    /// Gives `id` of `source`, a version or a key apart, as `bytes`, or
+    /// as none, the way a key store restored from another backup does.
+    pub(super) fn give(
+        &self,
+        (lake, source): (&LakeId, &SourceId),
+        id: &KeyId,
+        bytes: Option<[u8; 32]>,
+    ) {
+        for held in [&self.0, &self.1] {
+            let mut held = crate::lock(held);
+            let versions = held.entry((lake.clone(), source.clone())).or_default();
+            for (_, k) in versions.iter_mut().filter(|(i, _)| i == id) {
+                *k = bytes;
+            }
+        }
+    }
+
     /// The keys of deliveries sealed apart of `source` it holds, none
     /// destroyed.
     pub(super) fn apart(&self, lake: &LakeId, source: &SourceId) -> Vec<KeyId> {
