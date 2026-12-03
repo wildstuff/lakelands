@@ -1,10 +1,11 @@
 # The log format
 
-**Format version 24.** Reviewed so that a verifier can be written from
-this document alone (lakelands#14). A release reads and writes one
-format version, this one: every event of a lake carries it, from
-position 0, and a lake written in another is refused by name and never
-read in part (§6).
+**Format version 25.** Reviewed so that a verifier can be written from
+this document alone (lakelands#14). A release writes one format version,
+this one, and reads the formats from 23 to it: a new lake carries this
+one from position 0, a lake of an older of them is carried up by a
+writer's open, and a lake of any other format is refused by name and
+never read in part (§6).
 
 A lake's event log is its truth (`docs/decisions/001-the-log-is-the-truth.md`).
 This document specifies the log so that a lake can be read, verified and
@@ -88,7 +89,7 @@ one JSON object followed by one line feed (`0x0A`). The lines are a
 restored exactly
 (`docs/decisions/083-a-log-stores-what-an-append-shares-once-and-seals-a-records-values-in-one-box.md`):
 
-- **A frame** is a line `{"events": n, "frame": F, "v": 24}`, `n` at
+- **A frame** is a line `{"events": n, "frame": F, "v": 25}`, `n` at
   least 1, followed by the lines of the n events it covers, all in its
   segment. `F` holds members that all n events hold with equal values:
   top-level ones other than `v`, `id`, `hash`, `position`, `prev`,
@@ -380,7 +381,7 @@ is taken as given. So a wrong key store fails at the open or the write,
 not at a later rebuild. A key apart is not proven yet: other bytes under
 one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/24/` holds
+each sealed member, or of its box. `docs/log-format/vectors/25/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -395,7 +396,7 @@ that would pass either, and stores each run as one block. A block is two
 parts, one after the other in its segment:
 
 ```text
-{"block":{"end":E,"events":n,"first":F,"hash":H,"prev":P,"raw":r,"stored":z},"v":24}\n
+{"block":{"end":E,"events":n,"first":F,"hash":H,"prev":P,"raw":r,"stored":z},"v":25}\n
 <z bytes: the zlib stream (RFC 1950) of the block's r bytes of lines>\n
 ```
 
@@ -627,6 +628,20 @@ the key fields, or both; when both are given they must agree, or the
 write is refused. A type with no key fields takes the writer's key as it
 is. No key holds `0x00` (§3).
 
+For a type that declares key fields, the key may end in one more
+component, `#<n>`: the n-th record with those key field values. `n` is a
+decimal integer of at least 2 with no leading zero. Since a `:` inside a
+component is written `%3A`, a key of one component more than the type has
+key fields reads one way. `K-102:2026-10-02:1200` and
+`K-102:2026-10-02:1200:#2` are two records with the same key fields. A key
+agrees with its key fields where its first components are the fields' and
+either nothing follows or one such component does; `#1`, `#0`, `#02`,
+`#x`, two such components, and any other further component are refused. A
+writer that gives the key fields alone gets the key without one, and a
+record created by a key with one takes its key fields from the components
+before it. A link type's key takes none. A type with no key fields takes a
+key that ends so as it takes any other.
+
 **Re-keying.** A `migrated` event whose `rekeyed` lists
 `{ "type", "from", "to" }` moves each listed record: from that event's
 position on, the record is at `to`, with its fields, its `version` and
@@ -637,7 +652,8 @@ version 1. Every `reference` value, in any record, that names a listed
 `from` of its target type names the `to` from that position on. The list
 covers every type the migration re-keys: the migrated type, and every
 type whose key fields reference a re-keyed type, link types among them;
-it is explicit, so a reader applies it without making keys again.
+it is explicit, so a reader applies it without making keys again. A
+record's `#<n>` is carried to its new key.
 
 **Link records.** A relation declared with neither `via` nor `derived`
 is carried by **link records**: ordinary records of a **link type** the store derives from
@@ -1224,8 +1240,14 @@ nothing and carry nothing up.
 Nothing else changes, so an event of format 23 reads as format 24 reads
 it: format 23 wrote no `values_erased` and no `values_removed` of a
 `record` or a `quarantined` selection. A lake of format 23 is read, and
-carried up to 24 by a writer's open (lakelands#1824); a lake of a format
+carried up by a writer's open (lakelands#1824); a lake of a format
 before 23 is refused as `log_format`.
+
+**Format 25** adds the `#<n>` component of a key (§2.3, "The key",
+lakelands#1872). Nothing else changes, and every key of format 23 or 24
+means what it meant, so an event of either reads as format 25 reads it.
+Lakes of formats 23 and 24 are read, and carried up to 25 by a writer's
+open.
 
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
@@ -1525,7 +1547,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/24/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/25/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration

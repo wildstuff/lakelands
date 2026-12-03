@@ -828,7 +828,8 @@ impl Call<'_> {
             }
             let fields = convert(&before, m, r)?;
             if !m.to.key.is_empty() {
-                let key = lakelands_core::log::record_key(&m.to, &fields);
+                let made = lakelands_core::log::record_key(&m.to, &fields);
+                let key = made.map(|k| lakelands_api::key::carried(&before, &r.key, k));
                 keyed.push((r.key.clone(), key));
             }
             match now.filter(|_| !sets.is_empty()) {

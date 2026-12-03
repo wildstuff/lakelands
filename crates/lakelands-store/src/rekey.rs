@@ -209,7 +209,9 @@ pub fn plan(
         let mut keyed = Vec::new();
         crate::lake::walk(view, &name, true, |r| {
             let fields = rewritten(&decl, &r.fields, &plan.moves);
-            keyed.push((r.key, lakelands_core::log::record_key(&decl, &fields)));
+            let made = lakelands_core::log::record_key(&decl, &fields);
+            let key = made.map(|k| lakelands_api::key::carried(&decl, &r.key, k));
+            keyed.push((r.key, key));
             Ok(())
         })?;
         tally(&name, keyed, &mut plan, seen)?;
