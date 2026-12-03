@@ -370,13 +370,15 @@ same way, and a key the key store stops giving between two ingest
 windows refuses the next window before it appends. A key the key store
 gives with other bytes than the ones that sealed is refused as
 `key_other`, naming the source, the version and a position: every
-version the log names is proven at the writer's open, and a key asked
-again at an ingest window is proven before it seals, by opening the
-first value the version sealed (or, where that value was sealed apart
-under a key since destroyed, the next one whose key apart stands). A
-version none of whose values can be opened any more is taken as given.
-So a wrong key store fails at the open or the write, not at a later
-rebuild. A verifier without the
+version the log names is proven at the writer's open (a projection laid
+out before the list of the sources that sealed is rebuilt by that open
+first), and a key asked again at an ingest window is proven before it
+seals, by opening the first value the version sealed (or, where that
+value was sealed apart under a key since destroyed, the next one whose
+key apart stands). A version none of whose values can be opened any more
+is taken as given. So a wrong key store fails at the open or the write,
+not at a later rebuild. A key apart is not proven yet: other bytes under
+one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
 each sealed member, or of its box. `docs/log-format/vectors/24/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined

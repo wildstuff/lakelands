@@ -349,6 +349,8 @@ impl Keys {
         let Some((i, list)) =
             list.and_then(|l| Some((l.firsts.iter().position(|f| &f.0 == id)?, l)))
         else {
+            // INTERIM: lakelands#1883 — a key apart is never in `firsts`,
+            // so it is taken unproven here and fails only at its value.
             return Ok(());
         };
         let (mut at, until) = (list.firsts[i].1, list.firsts.get(i + 1).map(|(_, p)| *p));
