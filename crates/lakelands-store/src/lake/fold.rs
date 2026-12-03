@@ -695,6 +695,20 @@ impl Lake {
                     .entry(at)
                     .or_default()
                     .push((e.position, list));
+                // And the sources that sealed (`crate::sealing::SEALERS`).
+                let at = (
+                    crate::sealing::USED.to_owned(),
+                    crate::sealing::sealers_at(),
+                );
+                let was = match staged.outputs.get(&at).and_then(|l| l.last()) {
+                    Some((_, v)) => Some(v.clone()),
+                    None => view.output(crate::sealing::USED, &at.1)?.map(|(_, v)| v),
+                };
+                if let Some(list) = crate::sealing::sealer(was.as_ref(), source) {
+                    projection.put_output(&at.0, &at.1, &list, e.position)?;
+                    let staged = staged.outputs.entry(at).or_default();
+                    staged.push((e.position, list));
+                }
             }
         }
         // A name of the kept form, and a seam that begins `sys:`, are the

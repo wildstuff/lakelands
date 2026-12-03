@@ -67,6 +67,9 @@ struct Held {
     /// names them: none seals again, though the key store has not yet
     /// destroyed it.
     doomed: BTreeSet<(SourceId, KeyId)>,
+    /// The sources whose sealing key was asked of the key store again
+    /// since the last ingest window began ([`Keys::window`]).
+    asked: BTreeSet<SourceId>,
 }
 
 /// The list [`USED`] keeps for a source, read once: as kept, and each
@@ -220,8 +223,43 @@ impl Keys {
                 id
             }
         };
-        let key = self.key(source, &id)?;
+        let key = self.asked(source, &id)?;
         Ok((id, key))
+    }
+
+    /// Begin an ingest window: each source's sealing key is asked of the
+    /// key store again before the window seals ([`Self::sealing`]).
+    pub fn window(&self) {
+        lock(&self.held).asked.clear();
+    }
+
+    /// `source`'s key `id` to seal with, asked again once a window: one
+    /// no longer given is dropped and refused as `key_missing`, other
+    /// bytes are proven ([`Self::prove`]) and held in place of the old.
+    fn asked(&self, source: &SourceId, id: &KeyId) -> Result<DataKey> {
+        let at = (source.clone(), id.clone());
+        let held = {
+            let held = lock(&self.held);
+            if held.asked.contains(source)
+                && let Some(k) = held.by.get(&at)
+            {
+                return Ok(k.clone());
+            }
+            held.by.get(&at).cloned()
+        };
+        let Some(given) = self.store()?.key(&self.lake, source, id)? else {
+            let mut held = lock(&self.held);
+            held.by.remove(&at);
+            held.sealing.remove(source);
+            let (source, key) = (source.clone(), id.clone());
+            return Err(Error::unavailable(Situation::KeyMissing { source, key }));
+        };
+        if held.as_ref().is_none_or(|k| k.0 != given.0) {
+            self.prove(source, id, &given)?;
+            lock(&self.held).by.insert(at, given);
+        }
+        lock(&self.held).asked.insert(source.clone());
+        self.key(source, id)
     }
 
     /// A new key of `source` outside its versions, for the delivery an
@@ -283,7 +321,7 @@ impl Keys {
 
     /// The key of `source` of version `id`, or `None` where the key store
     /// gives none: destroyed, which only a forgetting in the log makes an
-    /// erasure ([`FORGOTTEN`]).
+    /// erasure ([`FORGOTTEN`]). It is held once proven ([`Self::prove`]).
     pub fn opened(&self, source: &SourceId, id: &KeyId) -> Result<Option<DataKey>> {
         let at = (source.clone(), id.clone());
         if let Some(k) = lock(&self.held).by.get(&at) {
@@ -292,8 +330,97 @@ impl Keys {
         let Some(k) = self.store()?.key(&self.lake, source, id)? else {
             return Ok(None);
         };
+        self.prove(source, id, &k)?;
         lock(&self.held).by.insert(at, k.clone());
         Ok(Some(k))
+    }
+
+    /// Prove `key`, given as `source`'s version `id`: it must open the
+    /// first value `id` sealed ([`USED`]) with its apart keys, or, where
+    /// one of those is destroyed, the next value whose apart keys stand,
+    /// up to the next version's first use; else it is `key_other`. A
+    /// version with no value left to open has nothing to open wrongly and
+    /// is taken; the apart keys that opened are held, proven with it.
+    fn prove(&self, source: &SourceId, id: &KeyId, key_of: &DataKey) -> Result<()> {
+        let Some(log) = &self.log else {
+            return Ok(());
+        };
+        let list = self.listed(&*log.view(None)?, source)?;
+        let Some((i, list)) =
+            list.and_then(|l| Some((l.firsts.iter().position(|f| &f.0 == id)?, l)))
+        else {
+            return Ok(());
+        };
+        let (mut at, until) = (list.firsts[i].1, list.firsts.get(i + 1).map(|(_, p)| *p));
+        // Without a value sealed apart the first value proves: one read.
+        let page = if list.apart.contains(id) {
+            PROOF_PAGE
+        } else {
+            1
+        };
+        loop {
+            let read = log.read(at, page)?;
+            let Some(last) = read.last() else {
+                return Ok(());
+            };
+            at = last.position.next();
+            for stored in &read {
+                if until.is_some_and(|u| stored.position >= u) {
+                    return Ok(());
+                }
+                let e = crate::log::open(stored)?;
+                let mut e = lifted(&e).unwrap_or(e);
+                let sealed = e.sealed.clone().filter(|s| &s.key == id);
+                let Some(sealed) = sealed.filter(|_| e.source.as_ref() == Some(source)) else {
+                    continue;
+                };
+                let mut apart = Vec::with_capacity(sealed.apart.len());
+                for a in &sealed.apart {
+                    match self.store()?.key(&self.lake, source, a)? {
+                        Some(k) => apart.push(k),
+                        None => break,
+                    }
+                }
+                if apart.len() < sealed.apart.len() {
+                    continue;
+                }
+                let (source, key, position) = (source.clone(), id.clone(), e.position);
+                if open(&mut e, &cipher(&compose(key_of, &apart))).is_err() {
+                    let other = Situation::KeyOther {
+                        source,
+                        key,
+                        position,
+                    };
+                    return Err(Error::unavailable(other));
+                }
+                let mut held = lock(&self.held);
+                for (a, k) in sealed.apart.iter().zip(apart) {
+                    held.by.entry((source.clone(), a.clone())).or_insert(k);
+                }
+                return Ok(());
+            }
+            if until.is_some_and(|u| at >= u) || page == 1 {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Prove every version the key store gives of every source that
+    /// sealed ([`SEALERS`]): a wrong key store fails the open.
+    pub fn prove_all(&self, view: &dyn ProjectionView) -> Result<()> {
+        if self.store.is_none() {
+            return Ok(());
+        }
+        let sources = view.output(USED, &sealers_at())?.map(|(_, v)| v);
+        for source in sealers(sources.as_ref()) {
+            let Some(list) = self.listed(view, &source)? else {
+                continue;
+            };
+            for (id, _) in &list.firsts {
+                self.opened(&source, id)?;
+            }
+        }
+        Ok(())
     }
 
     /// The list [`USED`] keeps for `source` as `view` holds it, read from
@@ -619,6 +746,35 @@ pub const USED: &str = "sys:sealed";
 /// The input [`USED`] keeps `source`'s versions under.
 pub fn used_by(source: &SourceId) -> Digest {
     crate::backed::digest(&Value::from(source.as_str()))
+}
+
+/// The events one read of [`Keys::prove`] takes past a first use.
+const PROOF_PAGE: u32 = 256;
+
+/// What [`USED`] keeps under [`sealers_at`]: the sources that sealed a
+/// value, sorted, each once ([`Keys::prove_all`]).
+pub const SEALERS: &str = "sealers";
+
+/// The input of [`SEALERS`]: never a source's, the digest of a string.
+pub fn sealers_at() -> Digest {
+    crate::backed::digest(&serde_json::json!({ SEALERS: true }))
+}
+
+/// The sources the list [`SEALERS`] names.
+pub fn sealers(list: Option<&Value>) -> Vec<SourceId> {
+    let all = list.and_then(Value::as_array).into_iter().flatten();
+    all.filter_map(|s| Some(SourceId::from(s.as_str()?)))
+        .collect()
+}
+
+/// [`SEALERS`] once `source` seals, `list` as it was; none if unchanged.
+pub fn sealer(list: Option<&Value>, source: &SourceId) -> Option<Value> {
+    let mut all = sealers(list);
+    let Err(i) = all.binary_search(source) else {
+        return None;
+    };
+    all.insert(i, source.clone());
+    Some(all.iter().map(|s| Value::from(s.as_str())).collect())
 }
 
 /// The keys outside its source's versions that each ingest a delivery

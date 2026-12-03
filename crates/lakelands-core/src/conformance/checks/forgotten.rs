@@ -77,6 +77,18 @@ fn crashed() -> Error {
     Error::unavailable(lakelands_api::error::Situation::Busy { lake })
 }
 
+impl Faulty {
+    /// The stop after the keys are destroyed: the rebuild's first read of
+    /// the key store, a key or a source's versions, fails.
+    fn late(&self) -> lakelands_api::Result<()> {
+        let late = self.after_destroy_fails.load(Ordering::SeqCst);
+        if late && self.destroyed.load(Ordering::SeqCst) {
+            return Err(crashed());
+        }
+        Ok(())
+    }
+}
+
 impl KeyStore for Faulty {
     fn create(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
         self.keys.create(lake, source)
@@ -87,10 +99,7 @@ impl KeyStore for Faulty {
         source: &SourceId,
         id: &KeyId,
     ) -> lakelands_api::Result<Option<DataKey>> {
-        let late = self.after_destroy_fails.load(Ordering::SeqCst);
-        if late && self.destroyed.load(Ordering::SeqCst) && source.as_str() == "erp" {
-            return Err(crashed());
-        }
+        self.late()?;
         self.keys.key(lake, source, id)
     }
     fn destroy(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<()> {
@@ -113,6 +122,7 @@ impl KeyStore for Faulty {
         Ok(())
     }
     fn ids(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<Vec<KeyId>> {
+        self.late()?;
         self.keys.ids(lake, source)
     }
     fn destroys_versions(&self) -> bool {
@@ -567,7 +577,7 @@ async fn a_forgetting_a_crash_stopped_is_finished_by_the_next_writers_open(
         .must("ingesting from crm2")?;
     let eve_at = store.head().await.must("reading the head")?;
     // `crm` stops after its event, `crm2` after its keys are destroyed,
-    // where the rebuild asks for erp's key.
+    // where the rebuild reads the key store.
     for (source, stop, flag) in [
         ("crm", "after its event", &faulty.destroy_fails),
         (

@@ -77,6 +77,7 @@ mod kept_heads;
 mod kept_lake;
 mod kept_sets;
 mod kept_triggers;
+mod key_proven;
 mod key_versions;
 mod keys;
 mod landing;
@@ -835,6 +836,7 @@ pub const ALL: &[Check] = &[
     erasable::KEY_MISSING,
     erasable::SEALED_OUTPUT,
     erasable::FIRST_SEALED,
+    key_proven::KEY_OTHER,
     key_versions::VERSION_DESTROYED,
     key_versions::KEY_PERIOD,
     key_versions::KEY_PERIOD_TOLD,
