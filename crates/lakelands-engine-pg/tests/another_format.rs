@@ -219,9 +219,9 @@ fn a_lake_of_another_release_is_refused_for_its_format_and_not_touched() {
 /// and columns, under layout mark 13, which it wrote. Its log is the lake
 /// 0.23.0 made (`docs/log-format/lakes/23/`), every event in format 23,
 /// held as 0.23.0 held it. The writer's open keeps every table, carries the
-/// lake up by the `lease_taken` it appends, the log's first event of format
-/// 24, and says so; the lake verifies, and the next writer's open carries
-/// nothing up. Under an older layout mark, as a projection an older build
+/// lake up by the `lease_taken` it appends, the log's first event of this
+/// release's format, and says so; the lake verifies, and the next
+/// writer's open carries nothing up. Under an older layout mark, as a projection an older build
 /// laid out, the same open rebuilds the projection, says why, and carries
 /// the lake up too. (A schema with no mark is no schema 0.23.0 left: it
 /// marked its layout, and such a schema is refused by its layout.)
@@ -299,7 +299,11 @@ async fn a_schema_0_23_0_left_is_carried_up_in_place_by_a_writers_open() {
         };
         let formats: Vec<_> = log.iter().map(|e| (e.v, e.body.kind())).collect();
         let (tip, below) = formats.split_last().unwrap();
-        assert_eq!(*tip, (24, "lease_taken"), "marked: {marked}");
+        assert_eq!(
+            *tip,
+            (LOG_FORMAT_VERSION, "lease_taken"),
+            "marked: {marked}"
+        );
         assert!(below.iter().all(|(v, _)| *v == 23), "{formats:?}");
         store.verify(None, None).await.unwrap();
         store.close().await.unwrap();

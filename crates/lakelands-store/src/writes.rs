@@ -1367,7 +1367,8 @@ fn satisfies(vt: &ValueTypeDecl, checked: &Value) -> Result<bool> {
 }
 
 /// On a create, set the key fields the patch leaves out from the key's
-/// components (`docs/log-format.md` §2.3), each read in its field's kind.
+/// components, an occurrence apart (`docs/log-format.md` §2.3), each read in
+/// its field's kind.
 fn fill_key_fields(
     o: &Ontology,
     decl: &TypeDecl,
@@ -1379,10 +1380,12 @@ fn fill_key_fields(
     if decl.key.is_empty() || decl.key.iter().all(|k| patch.contains_key(k)) {
         return Ok(());
     }
-    let parts = lakelands_core::log::key_components(key);
+    // An occurrence says which repeat the record is, and fills no field.
+    let stem = lakelands_api::key::occurrence(decl, key).map_or(key.as_str(), |(stem, _)| stem);
+    let parts = lakelands_core::log::key_components(&stem.into());
     if parts.len() != decl.key.len() {
-        let (ty, fields, key, parts) =
-            (decl.name.clone(), decl.key.len(), key.clone(), parts.len());
+        let (ty, fields, key) = (decl.name.clone(), decl.key.len(), key.clone());
+        let parts = lakelands_core::log::key_components(&key).len();
         return Err(Error::invalid(Case::KeyComponents {
             ty,
             fields,
@@ -1541,7 +1544,7 @@ fn check_key_agrees(
         fields.insert(k.clone(), v.clone());
     }
     match lakelands_core::log::record_key(decl, &fields) {
-        Some(derived) if &derived != key => {
+        Some(derived) if !lakelands_api::key::agrees(decl, key, &derived) => {
             let (key, ty) = (key.clone(), decl.name.clone());
             Err(Error::invalid(Case::KeyDisagrees { key, ty, derived }))
         }

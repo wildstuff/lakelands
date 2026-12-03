@@ -1374,6 +1374,19 @@ impl Read<'_> {
         Ok(out)
     }
 
+    /// The states at the view's position of the records at the `keys` a
+    /// type's text key makes and at their occurrences
+    /// ([`engines::occurrences`]).
+    fn records_of_texts(&self, ty: &TypeName, keys: BTreeSet<String>) -> Result<Vec<StoredRecord>> {
+        let mut out = Vec::with_capacity(keys.len());
+        for key in keys {
+            let repeats = engines::occurrences(&key);
+            out.extend(self.record(ty, &RecordKey::from(key))?);
+            out.extend(self.records_after(ty, None, None, Some(&repeats), u32::MAX)?);
+        }
+        Ok(out)
+    }
+
     fn keys(&self, query: &str, args: &[&dyn ToSql]) -> Result<BTreeSet<String>> {
         column(self.conn, query, args, Ok)
     }
@@ -1528,7 +1541,7 @@ impl ProjectionView for SqliteView<'_> {
             if scan.range.is_none()
                 && let Some(keys) = engines::key_lookup(decl.as_ref(), scan)
             {
-                let records = r.records_by_key(ty, keys)?;
+                let records = r.records_of_texts(ty, keys)?;
                 return Ok(engines::count_of(decl.as_ref(), &records, scan));
             }
             let looked = r.looked(ty, decl.as_ref())?;
@@ -1598,7 +1611,7 @@ impl ProjectionView for SqliteView<'_> {
             if scan.range.is_none()
                 && let Some(keys) = engines::key_lookup(decl.as_ref(), scan)
             {
-                let records = r.records_by_key(ty, keys)?;
+                let records = r.records_of_texts(ty, keys)?;
                 return Ok(engines::scan(decl.as_ref(), &records, scan));
             }
             let looked = r.looked(ty, decl.as_ref())?;

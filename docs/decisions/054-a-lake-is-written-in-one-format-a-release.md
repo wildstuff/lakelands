@@ -94,7 +94,9 @@ through 0.26.0 read and write format 24 alone, and a host re-ingests. The operat
 decision of 2026-11-21 (lakelands#1824) reopens it for 23 alone: from
 0.27.0 a lake of format 23 is read and carried up to 24 by a writer's
 open, as below, since format 24 only adds to 23 and every event 23 wrote
-folds as 24 folds it.
+folds as 24 folds it. The release after 0.31.0 writes format 25, which
+adds the occurrence component of a key to 24 (lakelands#1872), and reads
+and carries up lakes of 23 and 24 the same way.
 
 How a lake the release before wrote becomes one the new release reads is
 then part of the change, and the suite proves it on a lake the release
@@ -265,10 +267,10 @@ stays in 23. Formats before 23 are refused as before.
   (`docs/decisions/086-an-engine-keeps-an-events-id-once-and-its-hashes-as-bytes.md`).
 - **A writer's open upgrades.** It appends, after its `lease_taken`, one
   `lake_upgraded` from the older format to the release's, and the lake
-  is written in the new one from there (the carry from 23 to 24 has no
+  is written in the new one from there (the carries from 23 and 24 have no
   such kind, which would itself change the format: the `lease_taken`
-  written in 24 is the step, and `upgraded_at_open` reports it); a step that changes a fold also
-  has the open rebuild the projection. `lakelands upgrade` is that open
+  written in the release's format is the step, and `upgraded_at_open`
+  reports it); a step that changes a fold also has the open rebuild the projection. `lakelands upgrade` is that open
   as a command, with `--check` to say what it would do. A read-only open
   of such a lake is refused, naming the way. An import of an older
   export upgrades the new lake the same way.
@@ -292,8 +294,9 @@ stays in 23. Formats before 23 are refused as before.
   0.24.0 through 0.26.0, which read format 24 alone (115), and from 0.27.0 read as
   0.23.0 answered it and carried up by a writer's open on every engine
   (lakelands#1824).
-  `docs/log-format/lakes/24/`, the lake v0.24.0 made, is kept and read in
-  its own format on every engine.
+  `docs/log-format/lakes/24/`, the lake v0.24.0 made, is kept, read as
+  it was answered and, from the release after 0.31.0, carried up by a
+  writer's open on every engine.
 
 At 100 000 events a step that changes no fold costs one append, and
 about 5 µs an event at each later read of an older event; one that
@@ -409,3 +412,5 @@ them.
   for 0.27.0: format 23 is read again and carried up to 24 by a writer's
   open, reported by `upgraded_at_open`; formats never fall
   (`format_falls`).
+- Amended for the release after 0.31.0 (lakelands#1872): format 25;
+  lakes of 23 and 24 are read and carried up to it by a writer's open.

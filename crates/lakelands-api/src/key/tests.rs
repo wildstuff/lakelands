@@ -35,3 +35,52 @@ fn a_link_key_is_the_rule_over_its_two_ends() {
         ["INV:1", "P-1"]
     );
 }
+
+#[test]
+fn an_occurrence_is_one_more_component_counting_from_two() {
+    let ty = |name: &str, key: &[&str]| -> TypeDecl {
+        serde_json::from_value(json!({"name": name, "key": key})).unwrap()
+    };
+    let two = ty("t", &["a", "b"]);
+    for (key, want) in [
+        ("x:1:#2", Some(("x:1", ":#2"))),
+        ("x:1:#10", Some(("x:1", ":#10"))),
+        ("x:#2:#3", Some(("x:#2", ":#3"))),
+        ("x:1", None),
+        ("x:#2", None),
+        ("x:1:#1", None),
+        ("x:1:#0", None),
+        ("x:1:#02", None),
+        ("x:1:#x", None),
+        ("x:1:#2x", None),
+        ("x:1:#", None),
+        ("x:1:2", None),
+        ("x:1:#+2", None),
+        ("x:1:#2:#3", None),
+    ] {
+        assert_eq!(
+            occurrence(&ty("t", &["a", "b"]), &key.into()),
+            want,
+            "{key}"
+        );
+    }
+    assert_eq!(occurrence(&ty("t", &[]), &"x:#2".into()), None);
+    assert_eq!(
+        occurrence(&ty("sys.link.t.r", &["from", "to"]), &"x:y:#2".into()),
+        None
+    );
+    assert!(agrees(&two, &"x:1".into(), &"x:1".into()));
+    assert!(agrees(&two, &"x:1:#2".into(), &"x:1".into()));
+    assert!(!agrees(&two, &"x:1:#2".into(), &"x:2".into()));
+    assert!(!agrees(&two, &"x:1:#1".into(), &"x:1".into()));
+    assert_eq!(
+        carried(&two, &"x:1:#2".into(), "y:1".into()).as_str(),
+        "y:1:#2"
+    );
+    assert_eq!(carried(&two, &"x:1".into(), "y:1".into()).as_str(), "y:1");
+    // A type that gains key fields held writer's keys, which end in nothing.
+    assert_eq!(
+        carried(&ty("t", &[]), &"x:#2".into(), "y".into()).as_str(),
+        "y"
+    );
+}

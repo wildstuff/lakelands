@@ -971,6 +971,9 @@ are made anew, and `lakelands upgrade` is gone.
   at every later one), to report the upgrade as its own event. A lake
   only read, exported or imported is not carried up. The way back from
   a carried-up lake is the backup taken before it.
+- **Lakes of formats 23 and 24 are carried up from 0.32.0**
+  (lakelands#1872), the same way, to format 25: `upgraded_at_open` answers
+  `Some(23)` or `Some(24)`, and the CLI names both numbers.
 - **The way back is the release that wrote the lake.** A lake of format
   23 is refused by a release before it, by the format on its first line,
   and a lake of an older format stays what it was, for the release that
