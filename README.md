@@ -163,19 +163,21 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.31.0`.** Lakelands `0.31.0` is the `lakelands` CLI, its
+> **Status: `0.32.0`.** Lakelands `0.32.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1165 checks through the doors and 108 through the
+> conformance suite (1167 checks through the doors and 108 through the
 > engine seam), with 117 decision records and the event log at format
 > version 24, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.30.0` held (the numbers are issues), a host's vocabulary
-> may mark the fields of the store's own types as well as the types, the
-> writer's open refusing a mark on a field the type lacks, and
-> `describe_type` hands the marks back (lakelands#1863, an API change a
-> host may take up; its default leaves a host unchanged).
-> The log format is 24: a lake of `0.24.0` through `0.30.0` is read as it
+> Beside what `0.31.0` held (the numbers are issues), a declaration may
+> put `state_move` on a `shared` field, one a source feeds and a verb
+> writes, so the verb's mark goes with a source's purge (lakelands#1874),
+> and an open writer lays the marks of the store's own types again
+> without a reopen, through a new operation on its handle
+> (lakelands#1868, an engine-seam change a host that implements the
+> seam makes).
+> The log format is 24: a lake of `0.24.0` through `0.31.0` is read as it
 > was, and a lake of `0.23.0` is carried up as above; nothing is ingested
 > again. The lakes `0.23.0` and `0.24.0` made through their doors stay
 > kept, never edited, under `docs/log-format/lakes/`.
@@ -302,8 +304,9 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.31.0` built what the status block above lists. `0.30.0`
-built key-or-listing-only grants, the host's marks on the store's own
+milestones. `0.32.0` built what the status block above lists. `0.31.0`
+built the host's marks on the fields of the store's own types
+(lakelands#1863). `0.30.0` built key-or-listing-only grants, the host's marks on the store's own
 types, a judge reading earlier candidates of its call, renames never
 widening a grant, and both purge preflights judging whole sets
 (lakelands#1843, lakelands#1854, lakelands#1849, lakelands#1856). `0.29.0`
