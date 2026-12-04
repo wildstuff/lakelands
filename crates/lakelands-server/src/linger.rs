@@ -96,3 +96,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Lingering<S> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

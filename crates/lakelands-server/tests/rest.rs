@@ -744,6 +744,35 @@ async fn ingest_one_line(addr: SocketAddr, len: usize, chunk: usize) -> Vec<serd
         .collect()
 }
 
+/// An ingest whose body breaks off is refused at the line it broke off
+/// in, the one after the last it read whole.
+#[tokio::test]
+async fn an_ingest_body_that_breaks_off_names_its_line() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let line = "{\"type\":\"invoice\",\"key\":\"INV-C\",\"fields\":{\"amount\":\"1.00\"}}\n";
+    let request = format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         transfer-encoding: chunked\r\n\r\n{:x}\r\n{line}\r\nno chunk size\r\n",
+        line.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        stream.read_to_end(&mut raw),
+    )
+    .await
+    .expect("an answer within thirty seconds")
+    .unwrap();
+    task.abort();
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(raw.contains("body_cut_off"), "{raw}");
+    assert!(raw.contains("line 2"), "{raw}");
+}
+
 /// An ingest line is at most 4 MiB, to the byte, however the body is cut:
 /// a line one byte over, whose line feed arrives in the same read as its
 /// last byte, is refused as a line twice the cap is, and nothing of it
