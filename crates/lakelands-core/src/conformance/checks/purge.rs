@@ -1361,7 +1361,12 @@ check!(
 
 check!(
     PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered, as it is one not shown the type naming no type; asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered, as it is one not shown the type naming no type; asking appends nothing"
+);
+
+check!(
+    PREFLIGHT_LISTING_BY_DECLARATION = a_preflight_judges_a_narrowing_on_what_the_source_may_bring,
+    "116, extended (lakelands#1890): a principal whose grant narrows a type and holds `key_or_listing_only` on it is answered `purge_preflight` naming no type and `remove_values_preflight` of a source no field of that type admits as one unnarrowed is answered, the same report; of a source a field of the type admits, both are refused `key_or_listing_only` on it, whether or not the source brought a record of it; asking appends nothing"
 );
 
 check!(
@@ -2510,6 +2515,55 @@ async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
     ensure!(n == 1, "`w`'s value preflight retires `c3`: {got:?}");
     head_unmoved(s, before, "a principal's value preflight").await
+}
+
+/// A lake of `memo`, whose `n` is a source's, and `card`, whose authored
+/// `holder` admits `sb` and `sc`: `sa` brought `m1` of `memo`, `sb` brought
+/// `c1` of `card`, `sc` brought nothing; and its head.
+async fn cards(store: &Store) -> Result<(Lake, Position), Failure> {
+    let l = Lake::of(store.as_ref());
+    l.declare(type_decl("memo", vec![sourced("n", StorageKind::Number)])).await?;
+    let holder = json!({"name": "holder", "type": {"kind": "text"}, "admits": ["sb", "sc"]});
+    let card = json!({"declare": "type", "name": "card", "field_meta": true, "fields": [holder]});
+    l.declare_json(card).await?;
+    feed_one(&l, "sa", "memo", "m1", json!({"n": 1})).await?;
+    feed_one(&l, "sb", "card", "c1", json!({"holder": "v"})).await?;
+    Ok((l, store.head().await.must("reading the head")?))
+}
+
+async fn a_preflight_judges_a_narrowing_on_what_the_source_may_bring(store: Store) -> Held {
+    let (l, before) = cards(&store).await?;
+    let (s, all, card) = (store.as_ref(), everything(), TypeName::from("card"));
+    let grant = json!({"only": {"holder": "u"}, "key_or_listing_only": true});
+    let grant = json!({"default": "write", "types": {"card": grant}});
+    let part = super::only::holder(s, "part", grant);
+    let whole = super::only::holder(s, "whole", json!({"default": "write"}));
+    let sa = SourceId::from("sa");
+    let [p, w] = [&part, &whole].map(|who| l.cat.purge_preflight(who, &sa, None));
+    let (p, w) = (p.await, w.await);
+    let p = p.must("`part`'s purge preflight of `sa`, naming no type")?;
+    let w = w.must("`whole`'s purge preflight of `sa`, naming no type")?;
+    ensure!(
+        (shape(&p), &p.report_id) == (shape(&w), &w.report_id),
+        "`part` is answered `whole`'s report: {p:?} against {w:?}"
+    );
+    let p = l.cat.remove_values_preflight(&part, &sa, &all).await;
+    let p = p.must("`part`'s value preflight of `sa`")?;
+    let w = l.cat.remove_values_preflight(&whole, &sa, &all).await;
+    let w = w.must("`whole`'s value preflight of `sa`")?;
+    ensure!(
+        (&p.report_id, &p.retired) == (&w.report_id, &w.retired),
+        "`part` is answered `whole`'s value report: {p:?} against {w:?}"
+    );
+    for source in ["sb", "sc"].map(SourceId::from) {
+        let got = l.cat.purge_preflight(&part, &source, None).await;
+        let what = format!("`part`'s purge preflight of `{source}`, naming no type");
+        refused_as!(&what, got, Case::KeyOrListingOnly { ty } if *ty == card)?;
+        let got = l.cat.remove_values_preflight(&part, &source, &all).await;
+        let what = format!("`part`'s value preflight of `{source}`");
+        refused_as!(&what, got, Case::KeyOrListingOnly { ty } if *ty == card)?;
+    }
+    head_unmoved(s, before, "a principal's preflight").await
 }
 
 async fn a_purge_preflight_answers_only_one_that_reads_what_it_takes(store: Store) -> Held {
