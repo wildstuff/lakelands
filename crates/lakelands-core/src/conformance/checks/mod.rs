@@ -113,6 +113,7 @@ mod reached;
 mod reactions;
 mod reactive_depth;
 mod read_clock;
+mod read_gate;
 mod read_your_writes;
 mod readers_view;
 mod reads_kept;
@@ -622,6 +623,7 @@ pub const ALL: &[Check] = &[
     only::ONLY_ANY_READS,
     only::WHOLE_SETS_ONLY,
     only::KEY_OR_LISTING_ONLY,
+    read_gate::MAY_READ_AS_GET,
     hidden_where::HIDDEN_NOT_ANSWERED,
     hidden_where::HIDDEN_NOT_TOLD,
     hidden_where::HIDDEN_NO_LEXICAL,

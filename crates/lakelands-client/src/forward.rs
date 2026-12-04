@@ -320,6 +320,10 @@ impl Catalog for ForwardingCatalog {
         self.read().await?.get(who, ty, get).await
     }
 
+    async fn may_read(&self, who: &Principal, ty: &TypeName, at: ReadAt) -> Result<Reply<()>> {
+        self.read().await?.may_read(who, ty, at).await
+    }
+
     async fn vector_coverage(
         &self,
         who: &Principal,
