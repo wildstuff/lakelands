@@ -434,6 +434,22 @@ pub trait Catalog: Send + Sync {
         Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
     }
 
+    /// Whether `who` may read records of `ty` by key at `at`: admitted, or
+    /// refused as [`Self::get`] of any key of `ty` would be, by the same rule
+    /// (`docs/decisions/119-a-type-s-read-is-asked-without-a-key.md`). It
+    /// answers of the type, not of a record: admitted does not say any record
+    /// is there or that `who` is shown it, and a record its grant does not
+    /// admit is still not found to [`Self::get`]. A set read can be refused
+    /// where this admits: a filter under `key_or_listing_only`, an aggregate
+    /// under `whole_sets_only`. A view's parameters are not judged. It is no
+    /// tool. A handle that does not judge reads, this default, answers it
+    /// unbound.
+    async fn may_read(&self, who: &Principal, ty: &TypeName, at: ReadAt) -> Result<Reply<()>> {
+        let _ = (who, ty, at);
+        let op = "may_read".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
+
     /// [`LakeStore::vector_coverage`] as `who` is answered it: the embedding
     /// fields of `ty` it reads, over the records it is answered
     /// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).

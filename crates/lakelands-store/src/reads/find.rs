@@ -475,6 +475,12 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// Whether this reader may read records of `ty` by key: the gate of
+    /// [`Self::get`] before any key, its view's parameters apart (119).
+    pub fn may_read(&self, ty: &TypeName) -> Result<()> {
+        self.named_type(ty).map(drop)
+    }
+
     /// `get`.
     pub fn get(&self, ty: &TypeName, get: &Get) -> Result<Record> {
         let decl = self.named_type(ty)?.clone();

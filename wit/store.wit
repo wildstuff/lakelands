@@ -18,7 +18,7 @@ interface store {
         thin, thin-report, thin-reply, judge, judge-reply, vector-coverage-reply,
         find, found-reply, get, record-reply, patch, write-opts, outcome,
         proposed-write, proposal-filter, proposals-reply, source-record, committed, ingest-error, accept-error, ingest-opts,
-        feed-filter, feed-batch, version,
+        feed-filter, feed-batch, version, read-at,
     };
 
     /// The lake `lake`, opened by the host. Which lakes a caller may
@@ -182,6 +182,11 @@ interface store {
         /// the constraints the principal is shown or one it proposes;
         /// appending nothing (113). It is no tool.
         judge: func(who: principal, %type: type-name, judge: judge) -> result<judge-reply, error>;
+        /// Whether `who` may read records of `type` by key at `at`: the
+        /// position where admitted, or the error `get` of any key of the
+        /// type would be refused with (119). It says nothing of any one
+        /// record. It is no tool.
+        may-read: func(who: principal, %type: type-name, at: read-at) -> result<position, error>;
         /// `vector-coverage` of the lake store as `who` is answered it: the
         /// embedding fields of the type it reads, over the records it is
         /// answered (116). It is no tool.

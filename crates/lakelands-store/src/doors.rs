@@ -873,6 +873,11 @@ impl Catalog for Doors {
             .await
     }
 
+    async fn may_read(&self, who: &Principal, ty: &TypeName, at: ReadAt) -> Result<Reply<()>> {
+        let ty = ty.clone();
+        self.read(who, (at, None), move |r| r.may_read(&ty)).await
+    }
+
     async fn judge(
         &self,
         who: &Principal,

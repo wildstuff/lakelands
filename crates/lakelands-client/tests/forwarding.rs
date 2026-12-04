@@ -29,7 +29,7 @@ use lakelands_api::error::{Error, Exchange, Remote, Situation};
 use lakelands_api::id::{Position, RecordKey, SourceId, TypeName};
 use lakelands_api::location::{EngineConfig, PgTls, PgTlsMode, PgTuning, WriterDoor};
 use lakelands_api::principal::WriteOrigin;
-use lakelands_api::read::Get;
+use lakelands_api::read::{Get, ReadAt};
 use lakelands_api::seam::{FeedFilter, Seams};
 use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Outcome, WriteOpts};
@@ -270,7 +270,7 @@ fn position(o: &Outcome) -> Position {
 
 /// A write through the handle is read back through it at once: the
 /// handle reads its own engine once it has folded what the writer
-/// answered it.
+/// answered it, and `may_read` is asked of that reader too (119).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_through_the_handle_is_read_back_through_it() {
     let (handle, held) = forwarding(sqlite_at()).await;
@@ -295,6 +295,14 @@ async fn a_write_through_the_handle_is_read_back_through_it() {
     assert!(
         r.position >= position(&o),
         "the read is from after the write"
+    );
+    let may = (f.catalog)
+        .may_read(&f.cast.clerk, &invoice, ReadAt::default())
+        .await
+        .expect("the handle forwards `may_read` to its reader");
+    assert!(
+        may.position >= position(&o),
+        "`may_read` is asked after the write"
     );
     assert!(handle.head().await.unwrap() >= position(&o));
     assert!(!handle.is_writer());

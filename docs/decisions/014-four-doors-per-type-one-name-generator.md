@@ -13,9 +13,9 @@ relation carried by link records offers `link` and `unlink`, with a
 tool of each per relation from the one generator
 (`docs/decisions/035-a-link-is-a-record.md`).
 
-The generic doors are `describe`, `query`, `search`, `judge`, `propose`,
-`proposals`, `accept`, `reject`, and the schema doors `declare_type`,
-`add_field`, `recompute`
+The generic doors are `describe`, `query`, `search`, `judge`,
+`may_read`, `propose`, `proposals`, `accept`, `reject`, and the schema
+doors `declare_type`, `add_field`, `recompute`
 (`docs/decisions/022-functions-are-declarations.md`) and `migrate`.
 `migrate` carries the value-type migrations and re-keying as well as a
 type's reshaping: the value-type migrations have no tool of their own,
@@ -27,18 +27,21 @@ reads (009), and `subscribe` and `unsubscribe`, which begin and end the
 session's notifications of the changes it may read
 (`docs/decisions/037-the-feed-over-a-network-door.md`).
 
-Nineteen doors of the `Catalog` have no tool of their own. Five are
+Twenty doors of the `Catalog` have no tool of their own. Five are
 another door's tool with an argument: `describe_type` is `describe` with
 a `type`, `accept_planned` is `accept` with a `plan_id`, `migrate_apply`
 is `migrate` with the `report_id` of the preflight it applies, and
 `migrate_value_type` and `migrate_value_type_apply` are `migrate` with a
-`value_type`. Six answer a source's or a host's question, not a model's:
+`value_type`. Seven answer a source's or a host's question, not a model's:
 `ingest` is deliberately not a tool — a source feeds a lake through a
 stream, not through a model — and neither is `ingest_with`, a host's
 write door beside it, nor `judge`, which answers what a rule will say of
 records it holds or is about to send and appends nothing
 (`docs/decisions/113-a-judge-answers-what-rules-say-of-records.md`), nor
-the quarantine doors `quarantined`, `dismiss_quarantined` and
+`may_read`, which answers whether a principal's read of a type by key is
+admitted
+(`docs/decisions/119-a-type-s-read-is-asked-without-a-key.md`), nor the
+quarantine doors `quarantined`, `dismiss_quarantined` and
 `quarantine`
 (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`).
 Eight are served over REST only: `declare` of any declaration but a type
@@ -131,3 +134,6 @@ second rule to keep in step.
   `declare` of a declaration other than a type was named in the prose
   but not in the number. The doors of the `Catalog` without a tool of
   their own, nine since lakelands#1594 and lakelands#1595, are nineteen.
+- Amended at lakelands#1870: `may_read` joined the generic doors as a
+  host's question with no tool, and the doors of the `Catalog` without a
+  tool of their own are twenty.
