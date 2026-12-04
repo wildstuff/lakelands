@@ -347,6 +347,7 @@ fn text(name: &str) -> FieldDecl {
         searchable: false,
         erasable: false,
         state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,
@@ -1082,6 +1083,7 @@ fn as_declared(f: &lakelands_api::describe::FieldDescription) -> FieldDecl {
         searchable: f.searchable,
         erasable: f.erasable,
         state_move: f.state_move,
+        stamp: f.stamp,
         description: f.description.clone(),
         label: f.label.clone(),
         embed: f.embed.clone(),
@@ -1129,6 +1131,11 @@ pub async fn describe_answers_the_declaration_whole(store: Arc<dyn LakeStore>) {
     }
     invoice.fields.push(derived("loud", "shout", "status"));
     invoice.fields.push(derived("quiet", "hush", "note"));
+    // A stamp is described as declared, so a reader can tell it from a value.
+    invoice.fields.push(FieldDecl {
+        stamp: true,
+        ..described("composed_by")
+    });
     invoice.language = Some("en".into());
     invoice.label = Some("Invoice".into());
     let trigger = |name: &str, when: &str| TriggerDecl {

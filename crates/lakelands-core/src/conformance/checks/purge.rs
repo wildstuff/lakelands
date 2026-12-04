@@ -730,6 +730,21 @@ check!(
     "114: the marker is the write's procedure, not the move: a second verb that sets a `state_move` field outside the state change makes no owner either, so the record goes with its source's purge, which names nothing, as its preflight does"
 );
 
+check!(
+    STAMP_DECLARED = a_stamp_is_declared_on_a_field_of_a_types_own,
+    "120: `stamp` is refused as invalid, naming the field and the place `stamp`, on a function's input (`stamp_not_of_type`), a view's field (`stamp_in_view`), a key's field (`stamp_key`) and a derived field (`stamp_derived`); it stands on an authored field; `describe` answers it, and adding or dropping it leaves the schema hash as it was and steps the declaration's version"
+);
+
+check!(
+    STAMP_PURGED = a_stamp_makes_no_owner,
+    "120: a source's invoice a verb marked paid and stamped, and whose stamp an author wrote again, goes with the source's purge: the stamp is no owner, whoever wrote it, and the purge names nothing in `moved`, as its preflight does"
+);
+
+check!(
+    STAMP_HAND_EDIT = a_value_an_author_wrote_beside_a_stamp_co_owns,
+    "120: an author's write of a value field beside a stamp co-owns as before: the purge and its preflight are refused as invalid naming that record alone, and the record whose only foreign write is the stamp is not named"
+);
+
 /// The invoice of decision 114: a sourced `amount`, `status` with an
 /// `initial` value and `paid_date`, both declaring `state_move` where
 /// `moves`; the verb `pay` moves both, the verb `date` sets `paid_date`
@@ -753,6 +768,30 @@ pub(super) async fn invoices(l: &Lake, keys: &[&str]) -> Held {
             "risk": "low", "effect": "write", "set": set}))
             .await?;
     }
+    bill(l, keys).await
+}
+
+/// The invoice with a `note` an author writes and a `composed_by` that
+/// declares `stamp`, the verbs `pay`, which moves the state and stamps the
+/// record, and `date`; `keys` brought in by `billing`.
+pub(super) async fn stamped(l: &Lake, keys: &[&str]) -> Held {
+    let mut d = invoice(true);
+    d["fields"].as_array_mut().unwrap().extend([
+        json!({"name": "note", "type": {"kind": "text"}}),
+        json!({"name": "composed_by", "type": {"kind": "text"}, "stamp": true}),
+    ]);
+    l.declare_json(d).await?;
+    let pay = json!([{"field": "status", "value": "'paid'"},
+                     {"field": "paid_date", "value": "'2026-11-10'"},
+                     {"field": "composed_by", "value": "'pay'"}]);
+    l.declare_json(json!({"declare": "verb", "name": "pay", "on": "invoice",
+        "risk": "low", "effect": "write", "set": pay}))
+        .await?;
+    bill(l, keys).await
+}
+
+/// `keys` of the invoice brought in by `billing`, under the delivery `bills`.
+async fn bill(l: &Lake, keys: &[&str]) -> Held {
     let records = keys
         .iter()
         .map(|k| source_record("invoice", k, json!({"amount": 1})));
@@ -976,6 +1015,125 @@ async fn any_verbs_write_of_a_state_move_field_makes_no_owner(store: Store) -> H
             && before.moved.is_empty(),
         "`date` sets `paid_date` outside the move, and the record goes with `billing` all the \
          same, naming nothing: {report:?} after {before:?}"
+    );
+    Ok(())
+}
+
+async fn a_stamp_is_declared_on_a_field_of_a_types_own(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let text = json!({"kind": "text"});
+    l.declare_json(json!({"declare": "type", "name": "partner",
+        "fields": [{"name": "name", "type": text}]}))
+        .await?;
+    let f = json!({"name": "f", "type": text, "stamp": true});
+    let input = json!({"declare": "function", "name": "loud", "backing": "expr",
+        "inputs": [f], "expr": "upper(f)"});
+    let view = json!({"declare": "type", "name": "t", "key": ["name"],
+        "fields": [{"name": "name", "type": text},
+                   {"name": "f", "type": {"kind": "number"}, "stamp": true}],
+        "view": {"source": "partner", "group_by": ["name"],
+                 "measures": [{"name": "f", "expr": "count()"}]}});
+    let key = json!({"declare": "type", "name": "t", "key": ["f"],
+        "fields": [{"name": "f", "type": text, "required": true, "stamp": true}]});
+    let derived = json!({"declare": "type", "name": "t", "fields": [
+        {"name": "a", "type": {"kind": "number"}},
+        {"name": "f", "type": {"kind": "number"}, "authority": "derived",
+         "derived": "a + 1", "stamp": true}]});
+    for (what, d, case) in [
+        ("on a function's input", input, "stamp_not_of_type"),
+        ("on a view's field", view, "stamp_in_view"),
+        ("on a key's field", key, "stamp_key"),
+        ("on a derived field", derived, "stamp_derived"),
+    ] {
+        let d: Declaration = serde_json::from_value(d)
+            .map_err(|e| Failure::new(format!("the declaration {what} does not read: {e}")))?;
+        let what = format!("declaring `stamp` {what}");
+        let want = json!({"code": case, "at": [{"code": "field", "name": "f"}, {"code": "stamp"}]});
+        refused_like(&what, l.cat.declare(&l.own, d).await, &want)?;
+    }
+    let mut seen = Vec::new();
+    for stamped in [true, false, true] {
+        let mut d = invoice(true);
+        d["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "composed_by", "type": text, "stamp": stamped}));
+        l.declare_json(d).await?;
+        let d = l.describe_type("invoice").await?;
+        let shown: Vec<_> = (d.fields.iter().filter(|f| f.stamp))
+            .map(|f| f.name.to_string())
+            .collect();
+        seen.push((d.lifecycle.version, d.lifecycle.schema_hash, shown));
+    }
+    let one = ["composed_by".to_string()];
+    ensure!(
+        seen.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 == w[1].1)
+            && seen[0].2 == one
+            && seen[1].2.is_empty()
+            && seen[2].2 == one,
+        "`describe` answers `stamp`, and adding or dropping it steps the version and leaves \
+         the schema hash; declared, dropped and declared again: {seen:?}"
+    );
+    Ok(())
+}
+
+async fn a_stamp_makes_no_owner(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    stamped(&l, &["i1", "i2"]).await?;
+    call(&l, "pay", "i1").await?;
+    // An author stamps the second invoice, and the first once more.
+    l.upsert("invoice", "i2", json!({"composed_by": "the app"}))
+        .await?;
+    l.upsert("invoice", "i1", json!({"composed_by": "the app"}))
+        .await?;
+    let billing = SourceId::from("billing");
+    let before = store.purge_preflight(&billing, None).await;
+    let before = before.must("the preflight")?;
+    let report = purge(store.as_ref(), "billing").await?;
+    let (i1, i2) = (
+        live(&l, "invoice", "i1").await?,
+        live(&l, "invoice", "i2").await?,
+    );
+    ensure!(
+        report.retired == 2
+            && report.moved.is_empty()
+            && before.retired == report.retired
+            && before.types == report.types
+            && before.moved.is_empty()
+            && !i1
+            && !i2,
+        "the invoices whose only foreign writes are a state move and a stamp go with \
+         `billing`, and neither the purge nor its preflight names a move: {report:?} after \
+         {before:?}; `i1` live {i1}, `i2` live {i2}"
+    );
+    Ok(())
+}
+
+async fn a_value_an_author_wrote_beside_a_stamp_co_owns(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    stamped(&l, &["i1", "i2"]).await?;
+    call(&l, "pay", "i1").await?;
+    l.upsert(
+        "invoice",
+        "i1",
+        json!({"note": "by hand", "composed_by": "the app"}),
+    )
+    .await?;
+    l.upsert("invoice", "i2", json!({"composed_by": "the app"}))
+        .await?;
+    let billing = SourceId::from("billing");
+    let before = store.purge_preflight(&billing, None).await;
+    let refused = store.purge_source(&billing, None, None).await;
+    let one = Some((1, vec!["i1"]));
+    let (named, said) = (
+        before.as_ref().err().and_then(shared),
+        refused.as_ref().err().and_then(shared),
+    );
+    ensure!(
+        named == one && said == one,
+        "`note` written beside the stamp co-owns `i1`, and `i2`, stamped alone, is not named: \
+         the preflight and the purge are refused naming `i1`; they answered {before:?} and \
+         {refused:?}"
     );
     Ok(())
 }

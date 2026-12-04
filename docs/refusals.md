@@ -298,6 +298,7 @@ Where in a declaration or a request a case is said.
 | `initial` | — | `initial` | A field's `initial` value. |
 | `erasable` | — | `erasable` | A field's `erasable`. |
 | `state_move` | — | `state_move` | A field's `state_move`. |
+| `stamp` | — | `stamp` | A field's `stamp`. |
 | `authority` | — | `authority` | A field's `authority`. |
 | `admits` | — | `admits` | A field's `admits`. |
 | `links` | `name` (TypeName) | the links of `{name}` | The link types of a type's relations. |
@@ -422,6 +423,10 @@ What a refusal is about.
 | `state_move_in_view` | — | a view's records are computed, and none is taken | `state_move` on a view's field. |
 | `state_move_key` | — | a key's field is the record's key, which no state move writes | `state_move` on a key's field. |
 | `state_move_not_authored` | — | only a field whose authority is `authored`, `shared` or `verb`, and that no step derives, declares one | `state_move` on a field no author, no verb and no shared source writes. |
+| `stamp_not_of_type` | — | only a field of a type's own can be a stamp | `stamp` on a field of no type. |
+| `stamp_in_view` | — | no hand wrote a view's computed record, so none is stamped | `stamp` on a view's field. |
+| `stamp_key` | — | a key's field is the record's key, which is no stamp | `stamp` on a key's field. |
+| `stamp_derived` | — | a derived field is computed, and no hand wrote it | `stamp` on a field a step derives. |
 | `inverse_twice` | `inverse` (RelationName), `target` (TypeName) | `{inverse}` is already the inverse of a relation onto `{target}`; an inverse names one relation | An inverse two relations name onto one target. |
 | `json_named_as_type` | — | a json field may not carry the name of a type | A `json` field named as a type. |
 | `key_unkeyable` | `field` (FieldName) | it is keyed by `{field}`, whose kind has no string form for a key; a key field is text, a reference, a decimal, a number, a boolean, a date-time or a date | A type keyed by a field no key may be. |

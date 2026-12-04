@@ -360,6 +360,18 @@
    "code": "state_move_not_authored"
   },
   {
+   "code": "stamp_not_of_type"
+  },
+  {
+   "code": "stamp_in_view"
+  },
+  {
+   "code": "stamp_key"
+  },
+  {
+   "code": "stamp_derived"
+  },
+  {
    "code": "inverse_twice",
    "inverse": "r",
    "target": "t"
@@ -2875,6 +2887,9 @@
   },
   {
    "code": "state_move"
+  },
+  {
+   "code": "stamp"
   },
   {
    "code": "authority"

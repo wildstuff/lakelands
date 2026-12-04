@@ -2541,6 +2541,11 @@ async fn a_report_before_the_first_act_is_stale_only_on_the_overlap(
 }
 
 check!(
+    STAMP_REMOVED = a_delivery_taken_back_retires_what_a_stamp_marked,
+    "120: `billing` delivers `i1`, `i2` and `i3` as `bills`, a verb marks `i1` paid and stamps it, an author stamps `i2` alone through `composed_by`, which declares `stamp`, and writes `note` on `i3` beside its stamp; taking the delivery back retires `i1` and `i2` and keeps `i3`, as its preflight said"
+);
+
+check!(
     STATE_MOVE_REMOVED = a_delivery_taken_back_retires_what_a_state_move_left,
     "114: `billing` delivers `i1` and `i2` as `bills`, a verb marks both paid through `status` and `paid_date`, which declare `state_move`, and an author writes `paid_date` on `i2` after; taking the delivery back retires `i1`, whose moved values make no owner, and keeps `i2`, as its preflight said"
 );
@@ -2567,6 +2572,36 @@ async fn a_delivery_taken_back_retires_what_a_state_move_left(store: Store) -> H
             && done["kept"] == json!([["invoice", ["i2"]]])
             && (&before["retired"], &before["kept"]) == (&done["retired"], &done["kept"]),
         "`i1` is retired and `i2` kept, as the preflight said: {done} after {before}"
+    );
+    Ok(())
+}
+
+async fn a_delivery_taken_back_retires_what_a_stamp_marked(store: Store) -> Held {
+    use super::purge::{call, stamped};
+    let l = Lake::of(store.as_ref());
+    stamped(&l, &["i1", "i2", "i3"]).await?;
+    call(&l, "pay", "i1").await?;
+    l.upsert("invoice", "i2", json!({"composed_by": "the app"}))
+        .await?;
+    l.upsert(
+        "invoice",
+        "i3",
+        json!({"note": "by hand", "composed_by": "the app"}),
+    )
+    .await?;
+    let (billing, bills) = (
+        SourceId::from("billing"),
+        Selection::Delivery("bills".into()),
+    );
+    let before = store.remove_values_preflight(&billing, &bills).await;
+    let before = shape(&before.must("the preflight")?);
+    let done = store.remove_values(&billing, &bills, false, None).await;
+    let done = shape(&done.must("taking `bills` back")?);
+    ensure!(
+        done["retired"] == json!([["invoice", 2]])
+            && done["kept"] == json!([["invoice", ["i3"]]])
+            && (&before["retired"], &before["kept"]) == (&done["retired"], &done["kept"]),
+        "`i1` and `i2` are retired and `i3` kept, as the preflight said: {done} after {before}"
     );
     Ok(())
 }

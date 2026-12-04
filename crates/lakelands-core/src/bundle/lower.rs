@@ -176,6 +176,7 @@ impl<'a> Lower<'a> {
             searchable: body.searchable,
             erasable: body.erasable,
             state_move: false,
+            stamp: false,
             description: body.description,
             label: body.label,
             embed,

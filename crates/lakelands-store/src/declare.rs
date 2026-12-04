@@ -597,6 +597,21 @@ fn state_move(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<(
     Err(Error::invalid_at(&f.name, at(&on, why)))
 }
 
+/// `stamp` stands on a type's own field, no key, that no step derives
+/// (`docs/decisions/120-a-stamp-makes-no-owner.md`).
+fn stamp(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<()> {
+    let why = match of {
+        _ if !f.stamp => return Ok(()),
+        None => Case::StampNotOfType,
+        Some(t) if t.view.is_some() => Case::StampInView,
+        Some(_) if f.derived.is_some() => Case::StampDerived,
+        Some(t) if t.key.contains(&f.name) => Case::StampKey,
+        Some(_) => return Ok(()),
+    };
+    let on = [owner, &[of_field(&f.name), Place::Stamp]].concat();
+    Err(Error::invalid_at(&f.name, at(&on, why)))
+}
+
 /// A field only verbs write (lakelands#1130) is no key, required only with
 /// an `initial`, as a verb writes a record that stands, and not computed.
 fn verb_written(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<()> {
@@ -686,6 +701,7 @@ fn field_type(
     initial(o, owner, f, of)?;
     erasable(o, owner, f, of)?;
     state_move(owner, f, of)?;
+    stamp(owner, f, of)?;
     verb_written(owner, f, of)?;
     writer_filled(owner, f, of)?;
     admitted(owner, f, of)?;

@@ -685,6 +685,8 @@ catalog! {
         Erasable => "`erasable`",
         /// A field's `state_move`.
         StateMove => "`state_move`",
+        /// A field's `stamp`.
+        Stamp => "`stamp`",
         /// A field's `authority`.
         Authority => "`authority`",
         /// A field's `admits`.
@@ -1127,6 +1129,14 @@ catalog! {
         StateMoveKey => "a key's field is the record's key, which no state move writes",
         /// `state_move` on a field no author, no verb and no shared source writes.
         StateMoveNotAuthored => "only a field whose authority is `authored`, `shared` or `verb`, and that no step derives, declares one",
+        /// `stamp` on a field of no type.
+        StampNotOfType => "only a field of a type's own can be a stamp",
+        /// `stamp` on a view's field.
+        StampInView => "no hand wrote a view's computed record, so none is stamped",
+        /// `stamp` on a key's field.
+        StampKey => "a key's field is the record's key, which is no stamp",
+        /// `stamp` on a field a step derives.
+        StampDerived => "a derived field is computed, and no hand wrote it",
         /// An inverse two relations name onto one target.
         InverseTwice { inverse: RelationName, target: TypeName } => "`{inverse}` is already the inverse of a relation onto `{target}`; an inverse names one relation",
         /// A `json` field named as a type.

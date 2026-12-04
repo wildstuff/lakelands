@@ -166,10 +166,13 @@ pub(crate) fn moved(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) ->
 
 /// Whether a take-back counts `f`'s value as no owner's: its field declares
 /// an `initial` value, whoever wrote it last, as it is there because the
-/// record is (`docs/decisions/050-a-field-declares-its-initial-value.md`),
-/// or the value is a state move's ([`moved`]).
+/// record is (`docs/decisions/050-a-field-declares-its-initial-value.md`);
+/// the value is a state move's ([`moved`]); or its field declares `stamp`,
+/// which says which hand wrote the record and is no value of it, whoever
+/// wrote it (`docs/decisions/120-a-stamp-makes-no-owner.md`).
 pub(crate) fn no_owner(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) -> bool {
     moved(decl, f, meta)
+        || decl.fields.iter().any(|d| &d.name == f && d.stamp)
         || decl
             .fields
             .iter()
@@ -538,13 +541,15 @@ pub(crate) fn report<'a>(
     }
     // What an author wrote in a record the purge takes is a field with an
     // `initial` value: any other would have refused the purge. A state
-    // move's value is no author's, and is not named.
+    // move's value is no author's, and a stamp is no value's: neither is
+    // named.
     let mut taken_moved: BTreeMap<(&TypeName, &FieldName), PurgeMoved> = BTreeMap::new();
     for r in purged {
         let decl = ontology.ty(&r.ty)?;
         let authored = |f: &&FieldName| {
             let m = r.meta.get(*f);
-            m.is_some_and(|m| m.origin == Origin::Authored) && !moved(decl, f, m)
+            let stamp = decl.fields.iter().any(|d| &d.name == *f && d.stamp);
+            m.is_some_and(|m| m.origin == Origin::Authored) && !moved(decl, f, m) && !stamp
         };
         for f in r.fields.keys().filter(authored) {
             let m = taken_moved.entry((&r.ty, f)).or_insert_with(|| PurgeMoved {
