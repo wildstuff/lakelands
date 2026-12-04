@@ -78,7 +78,10 @@ a principal, and each appends nothing.**
   (`beyond_sight`). The flag is set where the purge names no type and
   the source may bring a value into a type the principal is not shown,
   by the declaration, as the reach is judged below; it is decided by
-  the grant and the declaration alone, never by the rows.
+  the grant and the declaration alone, never by the rows. Every count
+  in the answer, what retiring the shown rows sets off among them, is
+  taken as if the source had written no record of such a type; the act
+  counts its own whole.
 - An answered report names only what the principal is shown, and
   raises `beyond_sight` where the act may reach a type it is not shown.
   References
@@ -131,11 +134,16 @@ a principal, and each appends nothing.**
   Anything that fails refuses the whole report `not_granted`. A type
   reached that the principal is not shown, and every record of it, is
   passed over as a purge's is, and the report raises `beyond_sight`
-  where the source may bring a value into such a type.
+  where the source may bring a value into such a type. Its events,
+  deliveries, keys and fields are counted as if the source had written
+  no record of such a type; `log_events` stays the log's length, which
+  `position` already states.
 - An answered report names only what the principal is shown, narrowed
   as a purge's is. Its report id is the host's: the id names the act
   and the selection, not who asked, so a principal's answer and the
-  host's for the same lake state cite the same report.
+  host's for the same lake state cite the same report. It binds the
+  whole act, rows not shown included, and tells nothing the head in it
+  does not: no row changes without the head moving (lakelands#1903).
 
 ## Why
 
@@ -195,4 +203,5 @@ for the person; the lake carries no text.
 - Amended at lakelands#1892, by the operator's decision recorded on
   that issue (2026-12-04): a type the principal is not shown is passed
   over in both preflights' rows rather than refusing them, and the
-  report raises `beyond_sight` where the act may reach one.
+  report raises `beyond_sight` where the act may reach one; every
+  count in the answer is of the shown rows.

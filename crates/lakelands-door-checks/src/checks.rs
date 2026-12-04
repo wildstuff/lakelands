@@ -9776,6 +9776,10 @@ pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
         narrowed.beyond_sight && narrowed.retired == 0 && narrowed.types.is_empty(),
         "{narrowed:?}"
     );
+    // Naming `vendor`, it is refused as if there were none, across the door.
+    let (crm, vendor) = ("crm".into(), ty("vendor"));
+    let named = c.purge_preflight(stranger, &crm, Some(&vendor)).await;
+    assert!(matches!(named, Err(Error::NotFound { .. })), "{named:?}");
     // The value form is asked beside it, on the same wire, and judged the
     // same way.
     let all = lakelands_api::write::Selection::WrittenBefore(

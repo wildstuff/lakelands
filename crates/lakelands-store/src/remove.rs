@@ -400,6 +400,10 @@ struct Gathered {
     fields: BTreeMap<(TypeName, FieldName), Tally>,
     inside: BTreeSet<(bool, KeyId)>,
     outside: BTreeSet<(bool, KeyId)>,
+    /// The types, by their names now, whose events it passes over as if
+    /// the source never wrote them: those a principal asking a preflight
+    /// is not shown (116). Empty for the act.
+    hidden: BTreeSet<TypeName>,
 }
 
 impl Gathered {
@@ -409,6 +413,27 @@ impl Gathered {
         ontology: &Ontology,
         (source, selection): (&SourceId, &Selection),
         (at, earlier): (Position, &[Removal]),
+    ) -> Result<Gathered> {
+        let hidden = BTreeSet::new();
+        Gathered::hiding(
+            lake,
+            view,
+            ontology,
+            (source, selection),
+            (at, earlier),
+            hidden,
+        )
+    }
+
+    /// [`Gathered::gather`], passing over every event of a type in
+    /// `hidden`.
+    fn hiding(
+        lake: &Lake,
+        view: &dyn ProjectionView,
+        ontology: &Ontology,
+        (source, selection): (&SourceId, &Selection),
+        (at, earlier): (Position, &[Removal]),
+        hidden: BTreeSet<TypeName>,
     ) -> Result<Gathered> {
         // `known_at` never falls. The cut is searched through the view's
         // mark, not the published head: a write folded past that head but
@@ -439,6 +464,7 @@ impl Gathered {
             fields: BTreeMap::new(),
             inside: BTreeSet::new(),
             outside: BTreeSet::new(),
+            hidden,
         };
         each_of(lake, view, std::slice::from_ref(source), |_, e| {
             g.event(ontology, e);
@@ -460,6 +486,15 @@ impl Gathered {
         }
         // A quarantined version is selected as a `record_ingested` is, its
         // keys inside the act or outside it; it lands no value (085).
+        if let EventBody::RecordIngested { ty, key, .. }
+        | EventBody::RecordQuarantined { ty, key, .. } = &e.body
+            && !self.hidden.is_empty()
+            && self
+                .hidden
+                .contains(&self.history.moved(e.position, ty, key).0)
+        {
+            return;
+        }
         if let EventBody::RecordQuarantined { sealed, .. } = &e.body {
             let (now, taken) = (
                 picks(&self.source, &self.selection, self.before, self.at, e),
@@ -1029,23 +1064,37 @@ pub fn preflight(
     if let Some(s) = &sees {
         takes_from(view.as_ref(), s, &ontology, &judged)?;
     }
+    // A principal's answer is counted as if the source had written no
+    // record of a type it is not shown, so no number in it moves with one
+    // (116). The id stays the act's, whose rows it binds.
+    let hidden: BTreeSet<TypeName> = (ontology.types.keys())
+        .filter(|t| sees.as_ref().is_some_and(|s| s.ty(t).is_err()))
+        .cloned()
+        .collect();
+    let mut shown = None;
+    if !hidden.is_empty() {
+        let (at, sel) = ((at, all.as_slice()), (source, selection));
+        let g = Gathered::hiding(lake, view.as_ref(), &ontology, sel, at, hidden)?;
+        shown = Some((Judged::of(lake, view.as_ref(), &ontology, &g)?, g));
+    }
+    let (judged_shown, g) = shown.as_ref().map_or((&judged, &g), |(j, g)| (j, g));
     let (keys, apart) = g.keys(lake)?;
     let forgot =
         crate::lake::forgotten_list(view.as_ref(), &Staged::default())?.contains_key(source);
-    let (_, quarantined) = closes(lake, view.as_ref(), source, selection, &g)?;
+    let (_, quarantined) = closes(lake, view.as_ref(), source, selection, g)?;
     let mut report = report_of(
         lake,
         (&w, view.as_ref()),
         &ontology,
-        &g,
-        &judged,
+        g,
+        judged_shown,
         (&keys, &apart),
         forgot,
         quarantined,
         view.position(),
     )?;
     if let (Some(s), Some(r)) = (&sees, &reads) {
-        let retire = judged.retirable().filter(|h| s.ty(&h.r.ty).is_ok());
+        let retire = judged_shown.retirable().filter(|h| s.ty(&h.r.ty).is_ok());
         let retire: Vec<StoredRecord> = retire.map(|h| h.r.clone()).collect();
         let at = (source, None, Some(r));
         let refs = crate::purge::report(view.as_ref(), &ontology, at, &retire, Vec::new())?;
@@ -1054,6 +1103,8 @@ pub fn preflight(
         report.beyond_sight = crate::purge::beyond_sight(s, &ontology, source)?;
     }
     let through = view.position().unwrap_or(Position::GENESIS);
+    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
+    // included, as the act checks it against what it takes.
     report.report_id = token(source, selection, through, &judged.made);
     report.expected_ms = (report.expected_ms).saturating_add(crate::lake::elapsed_ms(began));
     Ok(report)

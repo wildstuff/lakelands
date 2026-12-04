@@ -1361,7 +1361,7 @@ check!(
 
 check!(
     PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether or not the source brought a record of it, leaving the type out and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether or not the source brought a record of it, leaving the type out, with what retiring it sets off, and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing"
 );
 
 check!(
@@ -1371,7 +1371,7 @@ check!(
 
 check!(
     VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; one not shown the type is answered the same report whether or not the selection reached a record of it, leaving the type out and saying the act may reach a type it is not shown (lakelands#1892); asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; one not shown the type is answered the same report whether or not the selection reached a record of it, counted as if it held no record of the type, and saying the act may reach a type it is not shown (lakelands#1892); asking appends nothing"
 );
 
 check!(
@@ -2515,7 +2515,7 @@ async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
         let got = l.cat.purge_preflight(&hidden, &source, None).await;
         let what = format!("`hidden` asking the purge preflight of `{source}`, naming no type");
         let got = got.must(&what)?;
-        answers.push((shape(&got), got.beyond_sight));
+        answers.push((shape(&got), got.beyond_sight, got.set_off));
     }
     ensure!(
         answers[0] == answers[1] && answers[0].0.0 == 0 && answers[0].1,
@@ -2558,12 +2558,19 @@ async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
             got.beyond_sight && got.types.is_empty() && got.retired.is_empty(),
             "{what} is told the act may reach a type it is not shown, and names none: {got:?}"
         );
-        answers.push((got.fields, got.kept));
+        // All but the source asked, the id that binds the act, and the time.
+        let (source, report_id, expected_ms) = (SourceId::from(""), String::new(), 0);
+        answers.push(lakelands_api::write::RemoveReport {
+            source,
+            report_id,
+            expected_ms,
+            ..got
+        });
     }
     ensure!(
         answers[0] == answers[1],
         "`hidden` is answered the same of `s1`, which brought `c1` of `claim`, and of `s2`, \
-         which brought nothing: {answers:?}"
+         which brought nothing, but the source, the id and the time: {answers:?}"
     );
     head_unmoved(s, before, "a principal's value preflight").await
 }

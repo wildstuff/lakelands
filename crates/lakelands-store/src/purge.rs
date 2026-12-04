@@ -834,9 +834,18 @@ pub fn preflight(
         report.beyond_sight = beyond_sight(s, &w.ontology, source)?;
     }
     let now = w.last_known_at;
-    let (_, set_off) = retirements(lake, (&w, view.as_ref()), out.taken, now, false)?;
+    // A principal is told what retiring the rows it is shown sets off; the
+    // act counts its own whole (116).
+    let taken = if who.is_some() {
+        rows.to_vec()
+    } else {
+        out.taken
+    };
+    let (_, set_off) = retirements(lake, (&w, view.as_ref()), taken, now, false)?;
     (report.set_off, report.max_set_changes) = (set_off, lake.limits.max_set_changes);
     let through = view.position().unwrap_or(Position::GENESIS);
+    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
+    // included, as the act checks it against what it takes.
     report.report_id = token(source, ty, through, &out.made);
     Ok(report)
 }
