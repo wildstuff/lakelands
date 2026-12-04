@@ -2522,7 +2522,8 @@ async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
 /// `c1` of `card`, `sc` brought nothing; and its head.
 async fn cards(store: &Store) -> Result<(Lake, Position), Failure> {
     let l = Lake::of(store.as_ref());
-    l.declare(type_decl("memo", vec![sourced("n", StorageKind::Number)])).await?;
+    l.declare(type_decl("memo", vec![sourced("n", StorageKind::Number)]))
+        .await?;
     let holder = json!({"name": "holder", "type": {"kind": "text"}, "admits": ["sb", "sc"]});
     let card = json!({"declare": "type", "name": "card", "field_meta": true, "fields": [holder]});
     l.declare_json(card).await?;
