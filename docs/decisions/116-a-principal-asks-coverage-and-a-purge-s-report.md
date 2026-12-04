@@ -73,7 +73,8 @@ a principal, and each appends nothing.**
   field and no record. A report that would reveal one record the
   principal may not touch is not given.
 - A record of a type the principal is not shown is the exception: it
-  is passed over, neither judged nor counted, and the report says only
+  is passed over, neither judged nor counted (nor refused as shared
+  with another hand, which the act still refuses), and the report says only
   that the act may reach a type the principal is not shown
   (`beyond_sight`). The flag is set where the purge names no type and
   the source may bring a value into a type the principal is not shown,
@@ -204,4 +205,5 @@ for the person; the lake carries no text.
   that issue (2026-12-04): a type the principal is not shown is passed
   over in both preflights' rows rather than refusing them, and the
   report raises `beyond_sight` where the act may reach one; every
-  count in the answer is of the shown rows.
+  count in the answer is of the shown rows, and a record of such a
+  type that another hand shares does not refuse the preflight.

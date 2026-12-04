@@ -797,7 +797,7 @@ pub fn preflight(
         whole_sets(s, &w.ontology, (source, ty))?;
     }
     let window = Window::Whole;
-    let out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;
+    let mut out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;
     // A record of a type `who` is not shown is passed over: neither judged
     // nor counted, so the answer does not change with whether the source
     // brought one; the report says only that the act may reach such a type
@@ -814,6 +814,15 @@ pub fn preflight(
     }
     if let Some(r) = &reads {
         readable(r, &w.ontology, shown.iter().map(|t| &t.ty))?;
+    }
+    // So is one of those another hand shares: the act still refuses it.
+    if let Some(s) = &sees {
+        let seen = |n: &RecordName| match n {
+            RecordName::Of { ty, .. } | RecordName::FieldOf { ty, .. } => s.ty(ty).is_ok(),
+            RecordName::Unknown(_) => true,
+        };
+        out.lost.retain(|l| seen(&l.name));
+        out.shared.retain(seen);
     }
     judged(&out, (source, ty), &window)?;
     let shown_only: Vec<StoredRecord>;

@@ -1361,7 +1361,7 @@ check!(
 
 check!(
     PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether or not the source brought a record of it, leaving the type out, with what retiring it sets off, and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether the source brought a record of it, one another hand wrote too, or none, the report but its id alike, leaving the type out, with what retiring it sets off, and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing"
 );
 
 check!(
@@ -2483,16 +2483,29 @@ fn part(s: &dyn LakeStore, id: &str, whole: bool) -> Principal {
 /// `c3`, held by `u`, and `s2` brought nothing; and its head.
 async fn claims(store: &Store) -> Result<(Lake, Position), Failure> {
     let l = Lake::of(store.as_ref());
-    let holder = vec![sourced("holder", StorageKind::Text)];
-    l.declare(type_decl("claim", holder)).await?;
+    let fields = vec![
+        sourced("holder", StorageKind::Text),
+        sourced("note", StorageKind::Text),
+    ];
+    l.declare(type_decl("claim", fields)).await?;
     feed_one(&l, "s1", "claim", "c1", json!({"holder": "v"})).await?;
     feed_one(&l, "s3", "claim", "c3", json!({"holder": "u"})).await?;
     Ok((l, store.head().await.must("reading the head")?))
 }
 
 async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: Store) -> Held {
-    let (l, before) = claims(&store).await?;
+    let (l, _) = claims(&store).await?;
+    // `s4` brings `c4` of `claim`, whose `note` `s5` writes.
+    feed_one(&l, "s4", "claim", "c4", json!({"holder": "v"})).await?;
+    feed_one(&l, "s5", "claim", "c4", json!({"note": "x"})).await?;
     let (s, claim) = (store.as_ref(), TypeName::from("claim"));
+    let before = s.head().await.must("reading the head")?;
+    let host = s.purge_preflight(&"s4".into(), None).await;
+    let host = host.as_ref().err().and_then(shared);
+    ensure!(
+        host.as_ref().is_some_and(|(_, k)| *k == ["c4"]),
+        "the host's preflight of `s4` is refused naming `c4`: {host:?}"
+    );
     let u = part(s, "u", true);
     for (source, ty, what) in [
         ("s2", Some(&claim), "of `s2` from `claim`, taking nothing"),
@@ -2511,17 +2524,25 @@ async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     // answer that differs with what the source brought in (lakelands#1892).
     let hidden = hidden_claim(s);
     let mut answers = Vec::new();
-    for source in ["s1", "s2"].map(SourceId::from) {
+    for source in ["s1", "s4", "s2"].map(SourceId::from) {
         let got = l.cat.purge_preflight(&hidden, &source, None).await;
         let what = format!("`hidden` asking the purge preflight of `{source}`, naming no type");
         let got = got.must(&what)?;
-        answers.push((shape(&got), got.beyond_sight, got.set_off));
+        // All but the source asked and the id that binds the act.
+        let (source, report_id) = (SourceId::from(""), String::new());
+        answers.push(PurgeReport {
+            source,
+            report_id,
+            ..got
+        });
     }
     ensure!(
-        answers[0] == answers[1] && answers[0].0.0 == 0 && answers[0].1,
-        "`hidden` is answered the same of `s1`, which brought `c1` of `claim`, and of `s2`, \
-         which brought nothing, `claim` left out and the act said to reach a type it is not \
-         shown: {answers:?}"
+        answers.iter().all(|a| *a == answers[2])
+            && answers[2].retired == 0
+            && answers[2].beyond_sight,
+        "`hidden` is answered the same of `s1`, which brought `c1` of `claim`, of `s4`, whose \
+         `c4` another source wrote too, and of `s2`, which brought nothing, but the source and \
+         the id, `claim` left out and the act said to reach a type it is not shown: {answers:?}"
     );
     head_unmoved(s, before, "a principal's purge preflight").await
 }
