@@ -347,7 +347,7 @@ async fn an_ingested_record_carrying_a_field_the_source_does_not_write_is_refuse
     ensure!(
         matches!(
             &err,
-            Error::Refused { reason: Refusal::WrongDoor, field }
+            Error::Refused { reason: Refusal::WrongDoor, field, .. }
                 if field.as_ref().is_none_or(|f| f.as_str() == "verdict")
         ),
         "a source record carrying the authored field `verdict` must be refused as the \
@@ -372,7 +372,8 @@ async fn an_ingested_record_carrying_a_field_the_source_does_not_write_is_refuse
             &err,
             Err(Error::Refused {
                 reason: Refusal::Invalid(..),
-                field: None
+                field: None,
+                ..
             })
         ),
         "a source record with an empty key that carries `verdict` is refused for its key \
@@ -389,7 +390,8 @@ async fn an_ingested_record_carrying_a_field_the_source_does_not_write_is_refuse
                 &err,
                 Err(Error::Refused {
                     reason: Refusal::Invalid(..),
-                    field: None
+                    field: None,
+                    ..
                 })
             ),
             "a window holding a key with NUL is refused for its key; it answered {err:?}"

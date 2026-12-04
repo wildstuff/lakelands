@@ -63,8 +63,17 @@ fn who() -> Principal {
 }
 
 #[test]
-fn a_type_not_shown_is_answered_as_a_name_that_is_not_declared() {
-    let declared = declared();
+fn a_type_not_shown_is_refused_by_name_unless_secret() {
+    let mut declared = declared();
+    let named = Sight::new(who(), &[], None, &declared).ty(&"owner".into());
+    assert!(
+        matches!(&named, Err(Error::Refused { ty: Some(t), .. }) if t.as_str() == "owner"),
+        "a closed type is refused by name: {named:?}"
+    );
+    let Declaration::Type(owner) = &mut declared[0].declaration else {
+        unreachable!("the first declaration is `owner`");
+    };
+    owner.secret = true;
     let sight = Sight::new(who(), &[], None, &declared);
     let said = |name: &str| format!("{:?}", sight.ty(&name.into())).replace(name, "x");
     assert_eq!(said("owner"), said("ghost"));

@@ -139,10 +139,7 @@ impl PrincipalResolver for StaticResolver {
                 lake: lake.clone(),
                 grants: e.grants.clone(),
             }),
-            _ => Err(Error::Refused {
-                field: None,
-                reason: Refusal::NotGranted,
-            }),
+            _ => Err(Error::refused(None, Refusal::NotGranted)),
         }
     }
 }

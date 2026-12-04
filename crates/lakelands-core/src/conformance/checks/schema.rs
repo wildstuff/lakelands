@@ -887,7 +887,7 @@ async fn a_proposed_migration_in_force_is_filed_only_where_it_fills(store: Store
 
 check!(
     RECOMPUTED = the_door_computes_again_what_a_declaration_in_force_computes,
-    "022, extended (lakelands#565): `recompute` appends the declaration in force again as it was declared, at its next version; a function that reads a setting is computed again with the setting as it stands, where declaring it again changes nothing; called again it changes no record and still appends; without the `schema` grant it is not granted before the name is looked at, a name no function or type has and a type its caller is not shown are not found, a view and a type with no field computed outside the lake are invalid, and nothing is appended"
+    "022, extended (lakelands#565): `recompute` appends the declaration in force again as it was declared, at its next version; a function that reads a setting is computed again with the setting as it stands, where declaring it again changes nothing; called again it changes no record and still appends; without the `schema` grant it is not granted before the name is looked at, a name no function or type has and a type its caller is not shown, declared `secret` (120), are not found, a view and a type with no field computed outside the lake are invalid, and nothing is appended"
 );
 
 async fn the_door_computes_again_what_a_declaration_in_force_computes(store: Store) -> Held {
@@ -899,10 +899,12 @@ async fn the_door_computes_again_what_a_declaration_in_force_computes(store: Sto
     l.set("rate", json!("2")).await?;
     l.declare_as(rated.clone(), "declaring `rated`").await?;
     let gross = computed_by("gross", StorageKind::Decimal, "rated", &[]);
-    l.declare(type_decl(
-        "bill",
-        vec![field("net", StorageKind::Decimal), gross],
-    ))
+    // Declared `secret`, so `blind` is answered as if it were not there.
+    let bill = type_decl("bill", vec![field("net", StorageKind::Decimal), gross]);
+    l.declare(TypeDecl {
+        secret: true,
+        ..bill
+    })
     .await?;
     let n = vec![field("n", StorageKind::Number)];
     l.declare(view_of("bills", "bill", &[], n, &[("n", "count()")]))

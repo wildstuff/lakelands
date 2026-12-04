@@ -18,7 +18,7 @@ check!(
 
 check!(
     HIDDEN_TYPE = a_type_its_author_is_not_shown_is_a_type_that_is_not_declared,
-    "027 and 028, extended (lakelands#538): to a principal that holds `schema` and is not shown a type, the type is one that is not declared: `add_field`, a migration, its apply and its proposal answer that there is no such type, and a trigger, a verb and an object set on it, declared or proposed, that it is not declared, each in the words an undeclared type gets; to declare the type or propose it is not granted and names nothing; none of them writes; a value type's preview and its refused apply show a use and a misfit only in a field their caller is shown and reads, the totals whole"
+    "027 and 028, extended (lakelands#538): to a principal that holds `schema` and is not shown a type declared `secret` (120), the type is one that is not declared: `add_field`, a migration, its apply and its proposal answer that there is no such type, and a trigger, a verb and an object set on it, declared or proposed, that it is not declared, each in the words an undeclared type gets; to declare the type or propose it is not granted and names nothing; none of them writes; a value type's preview and its refused apply show a use and a misfit only in a field their caller is shown and reads, the totals whole"
 );
 
 fn decl(v: Value) -> Declaration {
@@ -181,6 +181,7 @@ async fn a_declaration_reads_only_what_its_author_may_read(store: Store) -> Held
         Some(lakelands_api::Error::Refused {
             field: Some(f),
             reason: Refusal::NotGranted,
+            ..
         }) => f.as_str() == "b",
         _ => false,
     };
@@ -206,7 +207,7 @@ async fn a_declaration_reads_only_what_its_author_may_read(store: Store) -> Held
     let shapes = [
         (
             "k",
-            json!({"name": "keyed", "key": ["k"]}),
+            json!({"name": "keyed", "key": ["k"], "secret": true}),
             json!({"kind": "text"}),
         ),
         (
@@ -248,6 +249,7 @@ async fn a_declaration_reads_only_what_its_author_may_read(store: Store) -> Held
     let hidden = (
         Some(lakelands_api::Error::Refused {
             field: None,
+            ty: None,
             reason: Refusal::NotGranted,
         }),
         Some(lakelands_api::Error::NotFound {
@@ -367,7 +369,9 @@ async fn a_type_its_author_is_not_shown_is_a_type_that_is_not_declared(store: St
     let declared = over(state(&["x", "y"]), json!({"declare": "value_type"}));
     l.declare_json(declared).await?;
     let held = json!({"name": "s", "type": {"kind": "text", "value_type": "state"}});
-    let account = json!({"declare": "type", "name": "account", "fields": [text("a"), held]});
+    // Declared secret, so the author it is not shown is not told it is there.
+    let account =
+        json!({"declare": "type", "name": "account", "secret": true, "fields": [text("a"), held]});
     l.declare_json(account).await?;
     l.upsert("account", "1", json!({"a": "1", "s": "x"}))
         .await?;

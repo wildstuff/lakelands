@@ -576,6 +576,7 @@ fn of_type(ty: &TypeName, e: Error) -> Error {
         Error::Refused {
             field: Some(f),
             reason,
+            ..
         } => Error::refused(Some(FieldName::from(format!("{ty}.{f}"))), reason),
         e => e,
     }

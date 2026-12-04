@@ -109,7 +109,7 @@ async fn a_declaration_the_log_holds_is_folded_as_before_and_judged_when_declare
         serde_json::from_value(json!({"name": "note", "type": {"kind": "text"}})).expect("a field");
     let refused = cat.add_field(&owner, &ty, note).await;
     assert!(
-        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. } })
+        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. }, .. })
             if f.as_str() == "late"),
         "{refused:?}"
     );

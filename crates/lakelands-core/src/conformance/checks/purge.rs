@@ -1499,22 +1499,22 @@ async fn a_purge_names_the_records_outside_it_that_refer_into_it(store: Store) -
 
 check!(
     PREFLIGHT_ASKED = a_principal_asks_a_purges_report_as_a_write_is_judged,
-    "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out, and the report says the purge may reach a type it is not shown (`beyond_sight`, lakelands#1892) exactly when the source may bring a value into one; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown is not found; asking appends nothing"
+    "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out, and the report says the purge may reach a type it is not shown (`beyond_sight`, lakelands#1892) exactly when the source may bring a value into one; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown, declared `secret` (120), is not found; asking appends nothing"
 );
 
 check!(
     PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land,
-    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's"
+    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown, declared `secret` (120) or not; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's"
 );
 
 check!(
     PREFLIGHT_READS = a_value_preflight_answers_only_one_that_reads_what_it_reaches,
-    "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing"
+    "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read, declared `secret` (120), is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing"
 );
 
 check!(
     PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes,
-    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
+    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), declared `secret` (120), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
 );
 
 check!(
@@ -2288,6 +2288,15 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
     use super::quarantine::{fed, kept};
     lake(store.as_ref()).await?;
     let l = Lake::of(store.as_ref());
+    // `partner` declared `secret` again: one not shown it is answered as if
+    // it were not there.
+    let note = field("note", StorageKind::Text);
+    let partner = type_decl("partner", vec![sourced("name", StorageKind::Text), note]);
+    l.declare(TypeDecl {
+        secret: true,
+        ..partner
+    })
+    .await?;
     let mut lines = type_decl("log_line", vec![sourced("text", StorageKind::Text)]);
     lines.field_meta = false;
     l.declare(lines).await?;
@@ -2513,9 +2522,10 @@ async fn a_principals_preflight_answers_where_its_write_would_land(store: Store)
         }
     }
     untyped(&l, s).await?;
-    unseen_references(&l, s).await?;
+    unseen_references(&l, s, false).await?;
     kept_and_narrowed(&l, s).await?;
-    head_unmoved(store.as_ref(), before, "a principal's preflights").await
+    head_unmoved(store.as_ref(), before, "a principal's preflights").await?;
+    unseen_references(&l, s, true).await
 }
 
 /// A purge that names no type names none before its rows: one that takes
@@ -2533,26 +2543,55 @@ async fn untyped(l: &Lake, s: &dyn LakeStore) -> Held {
 }
 
 /// A take-back that retires `m1`: the host's report names `n1`'s reference
-/// into it; one not shown `note` is answered a report that names none (116).
-async fn unseen_references(l: &Lake, s: &dyn LakeStore) -> Held {
+/// into it; one not shown `note` is answered a value or purge report that
+/// names none (116); declared `secret` first, `note` is named none still
+/// (120).
+async fn unseen_references(l: &Lake, s: &dyn LakeStore, secret: bool) -> Held {
     use super::only::holder;
-    use lakelands_api::write::Selection;
-    let live = SourceId::from("live");
+    use lakelands_api::write::{PurgeReference, Selection};
+    let (live, memo) = (SourceId::from("live"), TypeName::from("memo"));
     let values = Selection::Delivery(DeliveryId::from("live-1"));
-    let refs = |r: &lakelands_api::write::RemoveReport| {
-        (r.references.iter())
+    let refs = |r: &[PurgeReference]| {
+        (r.iter())
             .map(|f| format!("{} {}", f.ty, f.relation))
             .collect::<Vec<_>>()
     };
     let host = s.remove_values_preflight(&live, &values).await;
-    let host = refs(&host.must("the host asking the value preflight of `live-1`")?);
-    ensure!(host == ["note about"], "the host names `n1`: {host:?}");
+    let host = refs(
+        &host
+            .must("the host asking the value preflight of `live-1`")?
+            .references,
+    );
+    let purged = s.purge_preflight(&live, Some(&memo)).await;
+    let purged = refs(
+        &purged
+            .must("the host asking the purge preflight of `live`'s `memo`")?
+            .references,
+    );
+    ensure!(
+        host == ["note about"] && purged == host,
+        "the host names `n1`: value {host:?}, purge {purged:?}"
+    );
     let grant = json!({"default": "write", "types": {"note": {"default": "none"}}});
     let unseen = holder(s, "unseen", grant);
+    if secret {
+        let on = json!({"name": "on", "type": {"kind": "reference", "target": "memo"}});
+        let about = json!({"name": "about", "target": "memo", "via": "on"});
+        let note = json!({"declare": "type", "name": "note", "fields": [on],
+            "relations": [about], "secret": true});
+        l.declare_json(note).await?;
+    }
+    let before = s.head().await.must("reading the head")?;
     let got = l.cat.remove_values_preflight(&unseen, &live, &values).await;
-    let got = refs(&got.must("`unseen` asking the value preflight of `live-1`")?);
-    ensure!(got.is_empty(), "`unseen` is named `note`: {got:?}");
-    Ok(())
+    let got = got.must("`unseen` asking the value preflight of `live-1`")?;
+    let purged = l.cat.purge_preflight(&unseen, &live, Some(&memo)).await;
+    let purged = purged.must("`unseen` asking the purge preflight of `live`'s `memo`")?;
+    let (got, purged) = (refs(&got.references), refs(&purged.references));
+    ensure!(
+        got.is_empty() && purged.is_empty(),
+        "`unseen` is named `note`, secret {secret}: value {got:?}, purge {purged:?}"
+    );
+    head_unmoved(s, before, "`unseen`'s preflights").await
 }
 
 /// A take-back that keeps `b1` and takes its `tag`: a writer is answered
@@ -2600,9 +2639,16 @@ async fn kept_and_narrowed(l: &Lake, s: &dyn LakeStore) -> Held {
 /// `writer` who reads and writes it, and its head.
 async fn write_only_memo(store: &Store) -> Result<(Lake, [Principal; 2], Position), Failure> {
     let l = Lake::of(store.as_ref());
+    // `memo` is declared `secret`, so `blind`, who may only write it, is
+    // answered at a read door as if it were not there.
     for (ty, key) in [("gone", "g1"), ("memo", "m1")] {
         let n = vec![sourced("n", StorageKind::Number)];
-        l.declare(type_decl(ty, n)).await?;
+        let secret = ty == "memo";
+        l.declare(TypeDecl {
+            secret,
+            ..type_decl(ty, n)
+        })
+        .await?;
         feed_one(&l, "s", ty, key, json!({"n": 1})).await?;
     }
     l.retire("gone", "g1").await?;

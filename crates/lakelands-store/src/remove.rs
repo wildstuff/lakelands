@@ -414,15 +414,8 @@ impl Gathered {
         (source, selection): (&SourceId, &Selection),
         (at, earlier): (Position, &[Removal]),
     ) -> Result<Gathered> {
-        let hidden = BTreeSet::new();
-        Gathered::hiding(
-            lake,
-            view,
-            ontology,
-            (source, selection),
-            (at, earlier),
-            hidden,
-        )
+        let (sel, at) = ((source, selection), (at, earlier));
+        Gathered::hiding(lake, view, ontology, sel, at, BTreeSet::new())
     }
 
     /// [`Gathered::gather`], passing over every event of a type in
@@ -1067,10 +1060,8 @@ pub fn preflight(
     // A principal's answer is counted as if the source had written no
     // record of a type it is not shown, so no number in it moves with one
     // (116). The id stays the act's, whose rows it binds.
-    let hidden: BTreeSet<TypeName> = (ontology.types.keys())
-        .filter(|t| sees.as_ref().is_some_and(|s| s.ty(t).is_err()))
-        .cloned()
-        .collect();
+    let unseen = |t: &&TypeName| sees.as_ref().is_some_and(|s| s.ty(t).is_err());
+    let hidden: BTreeSet<TypeName> = ontology.types.keys().filter(unseen).cloned().collect();
     let mut shown = None;
     if !hidden.is_empty() {
         let (at, sel) = ((at, all.as_slice()), (source, selection));
@@ -1150,9 +1141,7 @@ fn takes_from(
     judged: &Judged,
 ) -> Result<()> {
     for (ty, holders) in &judged.holders {
-        let Ok(decl) = s.ty(ty) else {
-            continue;
-        };
+        let Ok(decl) = s.ty(ty) else { continue };
         let rows: Vec<&StoredRecord> = holders.values().map(|h| &h.r).collect();
         let shown = crate::reads::answered_rows(view, s, decl, &rows)?;
         for (h, shown) in holders.values().zip(shown) {

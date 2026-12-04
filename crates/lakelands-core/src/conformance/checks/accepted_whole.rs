@@ -167,10 +167,7 @@ async fn proposed(
 /// What an accept or a reject answers, as the grid writes it.
 fn said(answer: lakelands_api::Result<Outcome>, id: &ProposalId, taken: char) -> char {
     let missing = Missing::Proposal { id: id.clone() };
-    let refused = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let refused = Error::refused(None, Refusal::NotGranted);
     match answer {
         Ok(_) => taken,
         Err(e) if e == (Error::NotFound { missing }) => '-',

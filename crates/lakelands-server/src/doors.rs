@@ -908,10 +908,10 @@ pub(crate) async fn run(
             }
             let m: M = args(label, &a)?;
             let wrong = |field: &str, case: Case| {
-                Fault::Contract(Error::Refused {
-                    field: Some(field.into()),
-                    reason: Refusal::Invalid(Box::new(case.into())),
-                })
+                Fault::Contract(Error::refused(
+                    Some(field.into()),
+                    Refusal::Invalid(Box::new(case.into())),
+                ))
             };
             match (m.to, m.value_type) {
                 (Some(to), None) => {
@@ -1060,7 +1060,7 @@ mod tests {
                 assert!(
                     matches!(
                         &answer,
-                        Err(Fault::Contract(Error::Refused { field: Some(f), reason: Refusal::Invalid(_) }))
+                        Err(Fault::Contract(Error::Refused { field: Some(f), reason: Refusal::Invalid(_), .. }))
                             if f.as_str() == field
                     ),
                     "on {name}, {args} was not refused as invalid naming `{field}`"

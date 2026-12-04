@@ -120,7 +120,8 @@ answer that leaks nothing.
 |---|---|
 | a field has one access, over every name it bore and everything it is built from | `104 § A field has one access, the lowest over every name it has borne and everything it is built from` |
 | a type is shown only where the grants give something of it, of what it is made of and of what it names | `104 § A type is shown only where the grants give something of it, of what it is made of and of what it names` |
-| what is hidden answers at every door as what is not declared, and what is masked is named and refused as not granted | `109 § What is hidden answers at every door as what is not declared, and what is masked is named and refused as not granted` |
+| a secret type kept from its reader, and a hidden field, answer at every door as what is not declared, and what is masked is named and refused as not granted | `109 § What is hidden answers at every door as what is not declared, and what is masked is named and refused as not granted` |
+| a closed type not declared secret is named and refused as not granted | `120 § A closed type is refused by name unless it is secret` |
 | a shown type's records may be found and got, and a probe needs the right to read what it probes | `105 § A shown type's records may be found and got, and a probe needs the right to read what it probes` |
 | a description, a schema hash and a report's id are those of the shape the reader is shown | `104 § A description, a schema hash and a report's id are those of the shape their reader is shown` |
 | a write asks first whether its writer is shown the type, checks grants before data, and tells only what the grants cover | `106 § A write asks first whether its writer is shown the type, checks grants before data, and tells only what the grants cover` |

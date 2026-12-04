@@ -1029,7 +1029,12 @@ fn declarations() -> Vec<Value> {
     vec![
         json!({"declare": "value_type", "name": "word", "kind": "text"}),
         trip,
-        ty(VAULT, vault, json!([])),
+        // Declared secret, so a reader kept from it is not told it is there.
+        {
+            let mut v = ty(VAULT, vault, json!([]));
+            v["secret"] = json!(true);
+            v
+        },
         ty(
             "claim",
             fields,

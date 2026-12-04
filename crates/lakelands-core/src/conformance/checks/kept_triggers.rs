@@ -395,6 +395,7 @@ async fn what_a_trigger_on_a_kept_view_fires_is_held_to_the_ceiling(
             Err(lakelands_api::Error::Refused {
                 field,
                 reason: Refusal::TooLarge { max: 1 },
+                ..
             }) => Some(field.is_some()),
             _ => None,
         };
@@ -715,6 +716,7 @@ async fn a_trigger_on_a_view_grouped_by_a_term_fires_as_on_its_twin(
             Err(lakelands_api::Error::Refused {
                 field: Some(field),
                 reason: Refusal::TooLarge { max: 1 },
+                ..
             }) => Some(field.to_string().replace(end, "")),
             _ => None,
         };

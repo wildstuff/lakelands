@@ -1169,6 +1169,7 @@ impl Call<'_> {
             Error::Refused {
                 field,
                 reason: Refusal::VerbsOnly { verbs },
+                ..
             } => {
                 let shown = |v: &VerbName| o.verb(v).is_ok_and(|d| sight.verb_shown(d));
                 let verbs: Vec<VerbName> = verbs.into_iter().filter(shown).collect();

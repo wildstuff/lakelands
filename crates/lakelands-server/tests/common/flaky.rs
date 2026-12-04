@@ -87,12 +87,12 @@ fn behind(n: &AtomicUsize, at: Option<Position>) -> Result<()> {
     if !take(n) {
         return Ok(());
     }
-    Err(Error::Refused {
-        field: None,
-        reason: lakelands_api::error::Refusal::OutOfRange {
+    Err(Error::refused(
+        None,
+        lakelands_api::error::Refusal::OutOfRange {
             head: Position(at.map_or(0, |p| p.0.saturating_sub(1))),
         },
-    })
+    ))
 }
 
 fn fail(n: &AtomicUsize) -> Result<()> {

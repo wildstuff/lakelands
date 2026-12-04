@@ -525,7 +525,8 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
             &up,
             Err(lakelands_api::Error::Refused {
                 field: None,
-                reason: Refusal::TooLarge { max: 1 }
+                reason: Refusal::TooLarge { max: 1 },
+                ..
             })
         ),
         "to a writer not shown `tiered`, the write past the ceiling is refused too_large \

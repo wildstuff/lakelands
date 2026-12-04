@@ -360,6 +360,9 @@ interface types {
         field-meta: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// Whether the type's existence is kept from a principal who may
+        /// not see it: it answers as not declared, not refused by name.
+        secret: bool,
         /// Who retires its records: its authors, or only its verbs.
         retired-by: retired-by,
         description: option<string>,
@@ -1774,6 +1777,7 @@ interface types {
 
     record refused {
         field: option<field-name>,
+        %type: option<type-name>,
         reason: refusal,
     }
 

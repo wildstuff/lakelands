@@ -1386,6 +1386,12 @@ pub struct TypeDecl {
     /// the schema hash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// Whether the type's existence is kept from a principal who may not see
+    /// it: such a type answers as a type that is not declared, where one not
+    /// marked is refused as not granted, naming the type (120). Not part of
+    /// the schema hash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
     /// Who retires its records: its authors through `retire` (the
     /// default), or only its verbs whose effect is `retire`
     /// (lakelands#1148). Not part of the schema hash.

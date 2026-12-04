@@ -896,6 +896,7 @@ async fn a_trigger_or_a_verb_under_a_name_its_author_is_not_shown_is_not_granted
         told.push(proposed(&blind, vec![half("half", "n * 3")]).await.err());
     }
     let refused = Some(Error::Refused {
+        ty: None,
         reason: Refusal::NotGranted,
         field: None,
     });
@@ -1121,6 +1122,7 @@ async fn a_tool_name_taken_by_what_its_author_is_not_shown_is_not_granted(store:
         told.push(proposed(&proposer, set.clone()).await.err());
     }
     let refused = Some(Error::Refused {
+        ty: None,
         reason: Refusal::NotGranted,
         field: None,
     });
@@ -1328,6 +1330,7 @@ async fn no_door_leaves_a_lake_with_a_tool_name_problem(store: Store) -> Held {
     ensure!(
         hidden
             == Some(Error::Refused {
+                ty: None,
                 reason: refused,
                 field: None
             })
@@ -1561,6 +1564,7 @@ async fn a_link_type_its_author_is_not_shown_takes_no_field_from_it(store: Store
         told.push(l.cat.migrate(&author, moved).await.err());
     }
     let refused = lakelands_api::Error::Refused {
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
         field: None,
     };
@@ -1646,6 +1650,7 @@ async fn a_declaration_in_force_listed_to_no_one_is_declared_again_by_no_one(
     let (owner, other) = (by(l.own.clone()).await, by(kept.clone()).await);
     let refused = Err(lakelands_api::Error::Refused {
         field: None,
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
     });
     ensure!(
