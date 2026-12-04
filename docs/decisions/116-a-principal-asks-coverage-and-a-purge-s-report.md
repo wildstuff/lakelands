@@ -83,12 +83,25 @@ a principal, and each appends nothing.**
   would take nothing of it. Otherwise an empty report would tell one
   who may not touch the type the same as one who may, and whether a
   report is refused would depend on what the source holds at the
-  moment, not on the principal's grant. A purge that names no type
-  names none before its rows: it is judged by the records it would
-  take, and one that would take none is answered with an empty
-  report. Which types a source once brought in is not kept apart from
-  its rows, and counting them would be the row read this rule is
-  meant to come before.
+  moment, not on the principal's grant. A purge that names no type,
+  and a value take-back, are judged before their rows over the types
+  the source may bring a value into by the declaration: a type a field
+  of which is a source's or shared, or an authored one that admits the
+  source. Which types a source once brought in is not kept apart from
+  its rows, and reading them would be the row read this rule comes
+  before; what the source may bring is the ontology's, and says
+  nothing of what it holds. Of those types, the ones the principal is
+  shown are judged: one it may not read refuses the purge's report
+  `not_found`, as its `find` does, and one whose grant narrows its
+  records and holds `whole_sets_only` or `key_or_listing_only` refuses
+  either report. A type it is not shown is passed over, so no refusal
+  names one. A narrowing on a type the source cannot reach refuses
+  nothing: the act cannot touch it, and the report is the one an
+  unnarrowed principal is given. The write right of a purge naming no
+  type is still judged by the records it would take.
+- The read refusal is `find`'s, not a report silently narrowed to what
+  the principal reads. A report that left out a type the purge takes
+  would understate the act, as a narrowed report would (below).
 
 ### A value take-back's report is refused where the take-back would be
 
@@ -146,3 +159,6 @@ its effect.
 - Extended at lakelands#1844 and lakelands#1846: the principal's
   `remove_values_preflight`, and the right judged before the rows in
   both preflights.
+- Amended at lakelands#1890 and lakelands#1859: the reach of a purge
+  naming no type and of a take-back judged before the rows by what the
+  source may bring, and a purge's read right judged there too.

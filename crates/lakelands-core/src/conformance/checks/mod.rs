@@ -1285,6 +1285,7 @@ pub const ALL: &[Check] = &[
     purge::PREFLIGHT_WRITE_ONLY,
     purge::PREFLIGHT_WHOLE_SETS,
     purge::VALUE_PREFLIGHT_WHOLE_SETS,
+    purge::PREFLIGHT_LISTING_BY_DECLARATION,
     purge::ONE_TYPE,
     purge::CO_OWNED_IN_TYPE,
     purge::OWN_REFERENCES,

@@ -669,19 +669,52 @@ fn closes(
     crate::quarantine::act_closes(view, (source, ty), why, &mut |_| Ok(true))
 }
 
+/// The types a purge of `source` naming no type can take a record of, by
+/// the declaration alone: those [`scope_of`] searches with a field the
+/// source may write, a source's or a shared field or an authored one that
+/// admits it (069). What the source holds is not read, so a judgment over
+/// these says nothing of its rows, and a type no field of which admits it
+/// is one the act cannot touch. A value a field took under an earlier
+/// declaration is still judged by the record it is taken from.
+pub(crate) fn may_bring(ontology: &Ontology, source: &SourceId) -> Result<BTreeSet<TypeName>> {
+    let scope = scope_of(ontology, None)?;
+    let brings = |t: &TypeName| {
+        let fields = ontology.types.get(t).map(|e| e.decl.fields.iter());
+        fields.is_some_and(|mut f| f.any(|f| Door::Source.admits(f, Some(source))))
+    };
+    Ok(scope.into_iter().filter(|t| brings(t)).collect())
+}
+
+/// The types [`may_bring`] names for `source` that the principal of `s` is
+/// shown: the one reach both principal-asked preflights judge before their
+/// rows. A type it is not shown is passed over, so no refusal names one
+/// (116).
+pub(crate) fn shown_reach(
+    s: &Sight<'_>,
+    ontology: &Ontology,
+    source: &SourceId,
+) -> Result<Vec<TypeName>> {
+    let reach = may_bring(ontology, source)?;
+    Ok(reach.into_iter().filter(|t| s.ty(t).is_ok()).collect())
+}
+
 /// Refuse, before a row is taken, a preflight asked by the principal of
-/// `s` of a type its grant narrows and answers only as a whole set: the
-/// report counts what the source brought into the type whoever holds it,
-/// a count over the set it is refused (`Sight::check_whole_set`). The
-/// named type, or every type a purge naming none would search that `s` is
-/// shown, as a removal's selection names none; the grant alone decides,
-/// so the refusal says nothing of the rows. The one rule both
-/// principal-asked preflights judge whole sets by (116).
-pub(crate) fn whole_sets(s: &Sight<'_>, ontology: &Ontology, ty: Option<&TypeName>) -> Result<()> {
+/// `s` of a type its grant narrows and answers only as a whole set, or by
+/// key or listing: the report counts what the source brought into the type
+/// whoever holds it, a count over the set it is refused
+/// (`Sight::check_whole_set`). The named type, or every type [`may_bring`]
+/// names that `s` is shown, as a removal's selection names none; the grant
+/// and the declaration alone decide, so the refusal says nothing of the
+/// rows, and a narrowing on a type the act cannot touch refuses nothing.
+/// The one rule both principal-asked preflights judge whole sets by (116).
+pub(crate) fn whole_sets(
+    s: &Sight<'_>,
+    ontology: &Ontology,
+    (source, ty): (&SourceId, Option<&TypeName>),
+) -> Result<()> {
     let Some(t) = ty else {
-        let scope = scope_of(ontology, None)?;
-        let mut shown = scope.iter().filter(|t| s.ty(t).is_ok());
-        return shown.try_for_each(|t| s.check_whole_set(t));
+        let shown = shown_reach(s, ontology, source)?;
+        return shown.iter().try_for_each(|t| s.check_whole_set(t));
     };
     s.check_whole_set(t)
 }
@@ -732,15 +765,22 @@ pub fn preflight(
     let reads = who.map(|p| read_sight(p, &w.ontology));
     // The rights come before the rows: a type named and closed to `who` is
     // refused though the purge would take nothing of it. A purge naming no
-    // type has its whole sets judged before its rows, and its write and
-    // read rights by the records it takes (092, 116).
+    // type has its read right and whole sets judged before its rows, over
+    // the types the source may bring a value into that `who` is shown, and
+    // its write right by the records it takes (092, 116).
     if let (Some(s), Some(t)) = (&sees, ty) {
         let decl = s.ty(t)?;
         writes::retires(s, Door::Authored, &w.ontology, decl).map_err(|_| Error::not_granted())?;
     }
     if let (Some(s), Some(r)) = (&sees, &reads) {
-        readable(r, &w.ontology, ty)?;
-        whole_sets(s, &w.ontology, ty)?;
+        match ty {
+            Some(_) => readable(r, &w.ontology, ty)?,
+            None => {
+                let shown = shown_reach(s, &w.ontology, source)?;
+                readable(r, &w.ontology, &shown)?;
+            }
+        }
+        whole_sets(s, &w.ontology, (source, ty))?;
     }
     let window = Window::Whole;
     let out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;

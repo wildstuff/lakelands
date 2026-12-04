@@ -988,8 +988,9 @@ pub(crate) fn whole_from(
 /// though the selection holds nothing live of it; then by every record it
 /// takes from. A type the selection reaches that `who` may not read is
 /// not found, as `find` answers it; one whose grant admits a part of a
-/// type it is shown and holds `whole_sets_only` there is refused, before
-/// a row is taken, as a purge naming no type is. The report names only
+/// type the source may bring a value into and holds `whole_sets_only` or
+/// `key_or_listing_only` there is refused, before a row is taken, as a
+/// purge naming no type is. The report names only
 /// what `who` reads, and its id is the host's (092, 116).
 pub fn preflight(
     lake: &Lake,
@@ -1004,7 +1005,7 @@ pub fn preflight(
     let ontology = Ontology::at(view.as_ref())?;
     let sees = who.map(|p| Sight::held(p, &ontology));
     if let Some(s) = &sees {
-        crate::purge::whole_sets(s, &ontology, None)?;
+        crate::purge::whole_sets(s, &ontology, (source, None))?;
     }
     let all = acts(lake, view.as_ref())?;
     let at = view.position().map_or(Position::GENESIS, Position::next);
