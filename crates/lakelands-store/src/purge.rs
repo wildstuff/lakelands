@@ -685,6 +685,19 @@ pub(crate) fn may_bring(ontology: &Ontology, source: &SourceId) -> Result<BTreeS
     Ok(scope.into_iter().filter(|t| brings(t)).collect())
 }
 
+/// The types [`may_bring`] names for `source` that the principal of `s` is
+/// shown: the one reach both principal-asked preflights judge before their
+/// rows. A type it is not shown is passed over, so no refusal names one
+/// (116).
+pub(crate) fn shown_reach(
+    s: &Sight<'_>,
+    ontology: &Ontology,
+    source: &SourceId,
+) -> Result<Vec<TypeName>> {
+    let reach = may_bring(ontology, source)?;
+    Ok(reach.into_iter().filter(|t| s.ty(t).is_ok()).collect())
+}
+
 /// Refuse, before a row is taken, a preflight asked by the principal of
 /// `s` of a type its grant narrows and answers only as a whole set, or by
 /// key or listing: the report counts what the source brought into the type
@@ -700,9 +713,8 @@ pub(crate) fn whole_sets(
     (source, ty): (&SourceId, Option<&TypeName>),
 ) -> Result<()> {
     let Some(t) = ty else {
-        let reach = may_bring(ontology, source)?;
-        let mut shown = reach.iter().filter(|t| s.ty(t).is_ok());
-        return shown.try_for_each(|t| s.check_whole_set(t));
+        let shown = shown_reach(s, ontology, source)?;
+        return shown.iter().try_for_each(|t| s.check_whole_set(t));
     };
     s.check_whole_set(t)
 }
@@ -764,8 +776,8 @@ pub fn preflight(
         match ty {
             Some(_) => readable(r, &w.ontology, ty)?,
             None => {
-                let reach = may_bring(&w.ontology, source)?;
-                readable(r, &w.ontology, reach.iter().filter(|t| s.ty(t).is_ok()))?;
+                let shown = shown_reach(s, &w.ontology, source)?;
+                readable(r, &w.ontology, &shown)?;
             }
         }
         whole_sets(s, &w.ontology, (source, ty))?;
