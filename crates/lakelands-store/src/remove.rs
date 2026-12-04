@@ -400,6 +400,10 @@ struct Gathered {
     fields: BTreeMap<(TypeName, FieldName), Tally>,
     inside: BTreeSet<(bool, KeyId)>,
     outside: BTreeSet<(bool, KeyId)>,
+    /// The types, by their names now, whose events it passes over as if
+    /// the source never wrote them: those a principal asking a preflight
+    /// is not shown (116). Empty for the act.
+    hidden: BTreeSet<TypeName>,
 }
 
 impl Gathered {
@@ -409,6 +413,27 @@ impl Gathered {
         ontology: &Ontology,
         (source, selection): (&SourceId, &Selection),
         (at, earlier): (Position, &[Removal]),
+    ) -> Result<Gathered> {
+        let hidden = BTreeSet::new();
+        Gathered::hiding(
+            lake,
+            view,
+            ontology,
+            (source, selection),
+            (at, earlier),
+            hidden,
+        )
+    }
+
+    /// [`Gathered::gather`], passing over every event of a type in
+    /// `hidden`.
+    fn hiding(
+        lake: &Lake,
+        view: &dyn ProjectionView,
+        ontology: &Ontology,
+        (source, selection): (&SourceId, &Selection),
+        (at, earlier): (Position, &[Removal]),
+        hidden: BTreeSet<TypeName>,
     ) -> Result<Gathered> {
         // `known_at` never falls. The cut is searched through the view's
         // mark, not the published head: a write folded past that head but
@@ -439,6 +464,7 @@ impl Gathered {
             fields: BTreeMap::new(),
             inside: BTreeSet::new(),
             outside: BTreeSet::new(),
+            hidden,
         };
         each_of(lake, view, std::slice::from_ref(source), |_, e| {
             g.event(ontology, e);
@@ -460,6 +486,15 @@ impl Gathered {
         }
         // A quarantined version is selected as a `record_ingested` is, its
         // keys inside the act or outside it; it lands no value (085).
+        if let EventBody::RecordIngested { ty, key, .. }
+        | EventBody::RecordQuarantined { ty, key, .. } = &e.body
+            && !self.hidden.is_empty()
+            && self
+                .hidden
+                .contains(&self.history.moved(e.position, ty, key).0)
+        {
+            return;
+        }
         if let EventBody::RecordQuarantined { sealed, .. } = &e.body {
             let (now, taken) = (
                 picks(&self.source, &self.selection, self.before, self.at, e),
@@ -853,6 +888,7 @@ fn report_of(
         reclaim_owed: lake.reclaim_owed(),
         report_id: String::new(),
         quarantined,
+        beyond_sight: false,
     })
 }
 
@@ -986,8 +1022,11 @@ pub(crate) fn whole_from(
 /// `who` taking the same values would be: first by the types the selection
 /// reaches, before a row is counted, so a type closed to `who` is refused
 /// though the selection holds nothing live of it; then by every record it
-/// takes from. A type the selection reaches that `who` may not read is
-/// not found, as `find` answers it; one whose grant admits a part of a
+/// takes from. A type `who` is not shown, and every record of it, is
+/// passed over, and the report raises `beyond_sight` where the source may
+/// bring a value into such a type, as a purge's does. A type the
+/// selection reaches that `who` may not read is not found, as `find`
+/// answers it; one whose grant admits a part of a
 /// type the source may bring a value into and holds `whole_sets_only` or
 /// `key_or_listing_only` there is refused, before a row is taken, as a
 /// purge naming no type is. The report names only
@@ -1019,52 +1058,69 @@ pub fn preflight(
     let reads = who.map(|p| crate::purge::read_sight(p, &ontology));
     if let (Some(s), Some(r)) = (&sees, &reads) {
         reachable(s, &ontology, &g)?;
-        crate::purge::readable(r, &ontology, reach(&g))?;
+        crate::purge::readable(r, &ontology, reach(&g).filter(|t| s.ty(t).is_ok()))?;
     }
     let judged = Judged::of(lake, view.as_ref(), &ontology, &g)?;
     if let Some(s) = &sees {
         takes_from(view.as_ref(), s, &ontology, &judged)?;
     }
+    // A principal's answer is counted as if the source had written no
+    // record of a type it is not shown, so no number in it moves with one
+    // (116). The id stays the act's, whose rows it binds.
+    let hidden: BTreeSet<TypeName> = (ontology.types.keys())
+        .filter(|t| sees.as_ref().is_some_and(|s| s.ty(t).is_err()))
+        .cloned()
+        .collect();
+    let mut shown = None;
+    if !hidden.is_empty() {
+        let (at, sel) = ((at, all.as_slice()), (source, selection));
+        let g = Gathered::hiding(lake, view.as_ref(), &ontology, sel, at, hidden)?;
+        shown = Some((Judged::of(lake, view.as_ref(), &ontology, &g)?, g));
+    }
+    let (judged_shown, g) = shown.as_ref().map_or((&judged, &g), |(j, g)| (j, g));
     let (keys, apart) = g.keys(lake)?;
     let forgot =
         crate::lake::forgotten_list(view.as_ref(), &Staged::default())?.contains_key(source);
-    let (_, quarantined) = closes(lake, view.as_ref(), source, selection, &g)?;
+    let (_, quarantined) = closes(lake, view.as_ref(), source, selection, g)?;
     let mut report = report_of(
         lake,
         (&w, view.as_ref()),
         &ontology,
-        &g,
-        &judged,
+        g,
+        judged_shown,
         (&keys, &apart),
         forgot,
         quarantined,
         view.position(),
     )?;
-    if let Some(r) = &reads {
-        let retire: Vec<StoredRecord> = judged.retirable().map(|h| h.r.clone()).collect();
+    if let (Some(s), Some(r)) = (&sees, &reads) {
+        let retire = judged_shown.retirable().filter(|h| s.ty(&h.r.ty).is_ok());
+        let retire: Vec<StoredRecord> = retire.map(|h| h.r.clone()).collect();
         let at = (source, None, Some(r));
         let refs = crate::purge::report(view.as_ref(), &ontology, at, &retire, Vec::new())?;
         report.references = refs.references;
         narrowed(&mut report, r);
+        report.beyond_sight = crate::purge::beyond_sight(s, &ontology, source)?;
     }
     let through = view.position().unwrap_or(Position::GENESIS);
+    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
+    // included, as the act checks it against what it takes.
     report.report_id = token(source, selection, through, &judged.made);
     report.expected_ms = (report.expected_ms).saturating_add(crate::lake::elapsed_ms(began));
     Ok(report)
 }
 
 /// Refuse, before a row is counted, a removal asked by the principal of
-/// `s` that reaches a type it may not write: one it is not shown, a view,
-/// one whose `writes_only` cannot be applied, or one with a field taken it
-/// may not write (116). Its right to retire is judged only of a record the
-/// removal retires, in [`takes_from`]. A selection names no type, so one it
-/// is not shown is not granted, never missing.
+/// `s` that reaches a type it may not write: a view, one whose
+/// `writes_only` cannot be applied, or one with a field taken it may not
+/// write (116). Its right to retire is judged only of a record the removal
+/// retires, in [`takes_from`]. A type it is not shown is passed over, so
+/// the answer does not turn on whether the selection reached one.
 fn reachable(s: &Sight<'_>, ontology: &Ontology, g: &Gathered) -> Result<()> {
     for ty in reach(g).collect::<BTreeSet<_>>() {
-        if ontology.ty(ty).is_err() {
+        let Some(decl) = ontology.ty(ty).ok().and(s.ty(ty).ok()) else {
             continue;
-        }
-        let decl = s.ty(ty).map_err(|_| Error::not_granted())?;
+        };
         let open = lakelands_core::not_a_view(decl).and_then(|()| s.check_writes_only(decl));
         open.map_err(|_| Error::not_granted())?;
         let mut taken = g
@@ -1094,7 +1150,9 @@ fn takes_from(
     judged: &Judged,
 ) -> Result<()> {
     for (ty, holders) in &judged.holders {
-        let decl = s.ty(ty).map_err(|_| Error::not_granted())?;
+        let Ok(decl) = s.ty(ty) else {
+            continue;
+        };
         let rows: Vec<&StoredRecord> = holders.values().map(|h| &h.r).collect();
         let shown = crate::reads::answered_rows(view, s, decl, &rows)?;
         for (h, shown) in holders.values().zip(shown) {
@@ -1715,6 +1773,7 @@ impl Remove {
             reclaim_owed: lake.reclaim_owed(),
             report_id: String::new(),
             quarantined: Vec::new(),
+            beyond_sight: false,
         });
         report.reclaimed = reclaimed;
         report.reclaim_owed = lake.reclaim_owed();
