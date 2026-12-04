@@ -62,6 +62,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{Notify, mpsc};
 
 use crate::bounds::{Bounds, Connection, Gate, Held, Limit, Over};
+use crate::linger::Lingering;
 use crate::watch::{QUEUE, Queued};
 
 use crate::resolver::{Entry, HostEntry, same_key};
@@ -364,7 +365,7 @@ impl HttpServer {
                 });
                 // A connection that fails affects only itself.
                 let _ = hyper::server::conn::http1::Builder::new()
-                    .serve_connection(TokioIo::new(stream), service)
+                    .serve_connection(TokioIo::new(Lingering::new(stream)), service)
                     .await;
             });
         }
