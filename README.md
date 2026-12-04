@@ -163,27 +163,27 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.32.0`.** Lakelands `0.32.0` is the `lakelands` CLI, its
+> **Status: `0.33.0`.** Lakelands `0.33.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1174 checks through the doors and 108 through the
+> conformance suite (1176 checks through the doors and 108 through the
 > engine seam), with 117 decision records and the event log at format
 > version 25, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.31.0` held (the numbers are issues), a keyed record may
-> carry an occurrence `#<n>`, so a repeat of the same key fields is keyed
-> apart (lakelands#1872); a key store's bytes are proven against the log
-> at a writer's open and in every ingest window, and other bytes are
-> refused `key_other` (lakelands#1881, an API change a host makes: a new
-> `Situation` variant); a host lays the marks of the store's own types
-> again on an open writer (lakelands#1868); and `state_move` stands on a
-> shared field (lakelands#1874). The projection layouts moved, sqlite 11
-> to 12 and pg 13 to 14, so a writer's first open of an older lake
-> rebuilds its projection once.
-> The log format is 25: a lake of `0.23.0` through `0.31.0` is read as it
-> was and carried up by a writer's open; nothing is ingested again. The
-> lakes `0.23.0` and `0.24.0` made through their doors stay kept, never
-> edited, under `docs/log-format/lakes/`.
+> Beside what `0.32.0` held (the numbers are issues), a host may ask
+> whether a principal may read a type without naming a key,
+> `Catalog::may_read`, answered as a `get` of any key of the type would
+> be refused (lakelands#1870, an API addition a host may take up; its
+> default answers unbound); and a purge preflight naming no type and a
+> value preflight judge a narrowing by the types the source may bring a
+> value into, whatever it holds, a purge preflight naming no type judging
+> its read right so too, over the types the principal is shown
+> (lakelands#1890, lakelands#1859).
+> The log format stays 25: a lake of `0.32.0` is read as it was, and a
+> lake of `0.23.0` through `0.31.0` is read and carried up by a writer's
+> open; nothing is ingested again. The lakes `0.23.0` and `0.24.0` made
+> through their doors stay kept, never edited, under
+> `docs/log-format/lakes/`.
 
 ## Try it
 
@@ -307,7 +307,11 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.32.0` built what the status block above lists. `0.31.0` built the host's marks on the fields of the store's own types (lakelands#1863). `0.30.0`
+milestones. `0.33.0` built what the status block above lists. `0.32.0`
+built a keyed record's occurrence (format 25) and a given key proven
+against the log (lakelands#1872, lakelands#1881), with marks laid again on
+an open writer and `state_move` on a shared field (lakelands#1868,
+lakelands#1874). `0.31.0` built the host's marks on the fields of the store's own types (lakelands#1863). `0.30.0`
 built key-or-listing-only grants, the host's marks on the store's own
 types, a judge reading earlier candidates of its call, renames never
 widening a grant, and both purge preflights judging whole sets
