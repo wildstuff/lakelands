@@ -1,4 +1,4 @@
-# 120 — A field may be a stamp, and a stamp makes no owner
+# 121 — A field may be a stamp, and a stamp makes no owner
 
 A record carries, beside its values, a line that says who wrote it: a
 `composed_by` that names the plane or the hand a write came through. A

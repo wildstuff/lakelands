@@ -336,7 +336,7 @@ pub struct FieldDecl {
     pub state_move: bool,
     /// Whether the field says which hand or plane wrote a record, not a
     /// value of it, so no write of it makes an owner, whoever wrote it
-    /// (`docs/decisions/120-a-stamp-makes-no-owner.md`). Not part of the
+    /// (`docs/decisions/121-a-stamp-makes-no-owner.md`). Not part of the
     /// schema hash: it says how a take-back reads a value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stamp: bool,

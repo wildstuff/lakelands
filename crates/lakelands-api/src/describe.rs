@@ -238,7 +238,7 @@ pub struct FieldDescription {
     pub state_move: bool,
     /// Whether it says which hand or plane wrote a record, and so no write
     /// of it makes an owner
-    /// (`docs/decisions/120-a-stamp-makes-no-owner.md`).
+    /// (`docs/decisions/121-a-stamp-makes-no-owner.md`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stamp: bool,
     /// What it means.

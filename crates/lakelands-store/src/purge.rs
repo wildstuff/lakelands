@@ -169,7 +169,7 @@ pub(crate) fn moved(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) ->
 /// record is (`docs/decisions/050-a-field-declares-its-initial-value.md`);
 /// the value is a state move's ([`moved`]); or its field declares `stamp`,
 /// which says which hand wrote the record and is no value of it, whoever
-/// wrote it (`docs/decisions/120-a-stamp-makes-no-owner.md`).
+/// wrote it (`docs/decisions/121-a-stamp-makes-no-owner.md`).
 pub(crate) fn no_owner(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) -> bool {
     moved(decl, f, meta)
         || decl.fields.iter().any(|d| &d.name == f && d.stamp)

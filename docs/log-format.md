@@ -524,7 +524,7 @@ this object:
   record, so no write of it makes an owner when a source's records are
   taken back. It is refused on a key field, on a field of a view, on a
   derived field, and on a field that is not a type's own
-  (`docs/decisions/120-a-stamp-makes-no-owner.md`).
+  (`docs/decisions/121-a-stamp-makes-no-owner.md`).
 - A relation is exactly `{ "name", "target", "cardinality", "fields" }`.
   `cardinality` is always written, `many_to_one` when the declaration
   leaves it out; `fields` is `[]` when the relation has none.

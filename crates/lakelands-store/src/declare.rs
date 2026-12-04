@@ -598,7 +598,7 @@ fn state_move(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<(
 }
 
 /// `stamp` stands on a type's own field, no key, that no step derives
-/// (`docs/decisions/120-a-stamp-makes-no-owner.md`).
+/// (`docs/decisions/121-a-stamp-makes-no-owner.md`).
 fn stamp(owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>) -> Result<()> {
     let why = match of {
         _ if !f.stamp => return Ok(()),
