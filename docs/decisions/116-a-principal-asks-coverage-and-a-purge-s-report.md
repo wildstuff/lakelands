@@ -91,12 +91,17 @@ a principal, and each appends nothing.**
   its rows, and reading them would be the row read this rule comes
   before; what the source may bring is the ontology's, and says
   nothing of what it holds. Of those types, the ones the principal is
-  shown are judged: one whose grant narrows its records and holds
-  `whole_sets_only` or `key_or_listing_only` refuses either report. A type it is not shown is passed over, so no refusal
+  shown are judged: one it may not read refuses the purge's report
+  `not_found`, as its `find` does, and one whose grant narrows its
+  records and holds `whole_sets_only` or `key_or_listing_only` refuses
+  either report. A type it is not shown is passed over, so no refusal
   names one. A narrowing on a type the source cannot reach refuses
   nothing: the act cannot touch it, and the report is the one an
-  unnarrowed principal is given. The write and read rights of a purge
-  naming no type are still judged by the records it would take.
+  unnarrowed principal is given. The write right of a purge naming no
+  type is still judged by the records it would take.
+- The read refusal is `find`'s, not a report silently narrowed to what
+  the principal reads. A report that left out a type the purge takes
+  would understate the act, as a narrowed report would (below).
 
 ### A value take-back's report is refused where the take-back would be
 
@@ -154,5 +159,6 @@ its effect.
 - Extended at lakelands#1844 and lakelands#1846: the principal's
   `remove_values_preflight`, and the right judged before the rows in
   both preflights.
-- Amended at lakelands#1890: the reach of a purge naming no type and of
-  a take-back judged before the rows by what the source may bring.
+- Amended at lakelands#1890 and lakelands#1859: the reach of a purge
+  naming no type and of a take-back judged before the rows by what the
+  source may bring, and a purge's read right judged there too.

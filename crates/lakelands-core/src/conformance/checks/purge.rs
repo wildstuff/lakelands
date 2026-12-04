@@ -1356,7 +1356,7 @@ check!(
 
 check!(
     PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes,
-    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where the purge takes a record of one, is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
+    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
 );
 
 check!(
@@ -2577,6 +2577,7 @@ async fn a_purge_preflight_answers_only_one_that_reads_what_it_takes(store: Stor
             Some(&memo),
             "of `t`, which brought nothing, from `memo`",
         ),
+        ("t", None, "of `t`, which brought nothing, naming no type"),
     ] {
         let got = l.cat.purge_preflight(&blind, &source.into(), ty).await;
         super::only::not_found(&format!("`blind`'s purge preflight {what}"), got)?;

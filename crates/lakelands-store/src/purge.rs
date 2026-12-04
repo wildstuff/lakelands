@@ -753,15 +753,21 @@ pub fn preflight(
     let reads = who.map(|p| read_sight(p, &w.ontology));
     // The rights come before the rows: a type named and closed to `who` is
     // refused though the purge would take nothing of it. A purge naming no
-    // type has its whole sets judged before its rows, over the types the
-    // source may bring a value into, and its write and read rights by the
-    // records it takes (092, 116).
+    // type has its read right and whole sets judged before its rows, over
+    // the types the source may bring a value into that `who` is shown, and
+    // its write right by the records it takes (092, 116).
     if let (Some(s), Some(t)) = (&sees, ty) {
         let decl = s.ty(t)?;
         writes::retires(s, Door::Authored, &w.ontology, decl).map_err(|_| Error::not_granted())?;
     }
     if let (Some(s), Some(r)) = (&sees, &reads) {
-        readable(r, &w.ontology, ty)?;
+        match ty {
+            Some(_) => readable(r, &w.ontology, ty)?,
+            None => {
+                let reach = may_bring(&w.ontology, source)?;
+                readable(r, &w.ontology, reach.iter().filter(|t| s.ty(t).is_ok()))?;
+            }
+        }
         whole_sets(s, &w.ontology, (source, ty))?;
     }
     let window = Window::Whole;
