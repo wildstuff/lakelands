@@ -911,6 +911,35 @@ pub(crate) fn type_shown<'a>(
     own(t)
 }
 
+/// Whether `t`, kept from a principal, answers as a type that is not
+/// declared rather than refused by name (120): it is marked `secret`, it
+/// is a link type, whose name would tell its relation, or a type it is
+/// made of is secret, as [`type_shown`] judges what it is made of. One it
+/// cannot find counts as secret, so the rule fails closed.
+pub(crate) fn secret<'a>(
+    t: &'a TypeDecl,
+    find: &dyn Fn(&TypeName) -> Option<&'a TypeDecl>,
+) -> bool {
+    let (mut asked, mut next) = (vec![&t.name], vec![t]);
+    while let Some(t) = next.pop() {
+        if t.secret || crate::links::is_link_type(&t.name) {
+            return true;
+        }
+        let merges = t
+            .view
+            .iter()
+            .flat_map(|v| v.merge.iter().map(|m| &m.source));
+        for n in t.view.iter().map(|v| &v.source).chain(merges) {
+            let Some(s) = find(n) else { return true };
+            if !asked.contains(&n) {
+                asked.push(n);
+                next.push(s);
+            }
+        }
+    }
+    false
+}
+
 /// The types `t`'s sight and its fields' rest on, `t` first: what
 /// [`type_shown`] judges it by, what it is made of, and the target of
 /// every reference it holds, its own and its relations' link fields, as

@@ -20,12 +20,17 @@ check!(
 
 check!(
     SHOWN_WITH_WHAT_IT_IS_MADE_OF = a_type_made_of_another_is_shown_only_with_it,
-    "006, extended (lakelands#595): a link type is shown to a principal only where the type that declares its relation is, and a view only where its source is, whatever a grant on its own name says: to one kept from a type, `describe` names neither a link type of it, nor a set or a trigger on that, nor a view over either, a proposed trigger on the link type is not listed, and `describe_type`, `find`, `get` and `search` of the link type, a read of the view, a walk over the relation from the type, `link` and `unlink`, over a relation the type has or one it has not, answer as for a type that is not there; a link type is made of its relation's target too (lakelands#662), so to one kept from the target the walk over the relation, `link` and `unlink` answer as for a relation that is not there, and a link sent again answers the first; a step from the target by the inverse of a relation of that type, carried by links or by a reference field, answers as a relation that is not there; a principal who reads one field of the owner is shown them all, and one kept from the link type by its own grant is kept from the view over it and walks the edge"
+    "006, extended (lakelands#595): a link type is shown to a principal only where the type that declares its relation is, and a view only where its source is, whatever a grant on its own name says: to one kept from a type declared `secret` (120), `describe` names neither a link type of it, nor a set or a trigger on that, nor a view over either, a proposed trigger on the link type is not listed, and `describe_type`, `find`, `get` and `search` of the link type, a read of the view, a walk over the relation from the type, `link` and `unlink`, over a relation the type has or one it has not, answer as for a type that is not there; a link type is made of its relation's target too (lakelands#662), so to one kept from the target the walk over the relation, `link` and `unlink` answer as for a relation that is not there, and a link sent again answers the first; a step from the target by the inverse of a relation of that type, carried by links or by a reference field, answers as a relation that is not there; a principal who reads one field of the owner is shown them all, and one kept from the link type by its own grant is kept from the view over it and walks the edge"
 );
 
 check!(
     KEPT_AT_EVERY_DOOR = a_type_kept_from_its_reader_is_kept_at_every_door,
-    "006, extended (lakelands#636, lakelands#635): to one whose grants give it nothing of a type that declares a sensitive field, the type, the link type of its relation and each view made of it (a count that reads no field, a grouping and a sum that read its fields, a view over that view, and a view that merges it beside a type the reader is shown) answer `describe_type`, `get` of a key that is there and of one that is not, `find`, with a total and with an aggregate, `search` and a pattern, and the type `upsert`, `retire`, `link`, `unlink`, an ingest and a migration's preflight, and a verb of each risk on the type `call` and `propose`, value for value as a name that is not declared, and `describe` and the tools name none of them; so to one with no grant, to one granted to read each view and the link type by name, and to one who reads the whole lake but that type; and the doors answer by what `describe` shows (lakelands#798): a type it names to a reader, and a verb on it, is at none of them a name that is not declared"
+    "006, extended (lakelands#636, lakelands#635): to one whose grants give it nothing of a type declared `secret` (120) that declares a sensitive field, the type, the link type of its relation and each view made of it (a count that reads no field, a grouping and a sum that read its fields, a view over that view, and a view that merges it beside a type the reader is shown) answer `describe_type`, `get` of a key that is there and of one that is not, `find`, with a total and with an aggregate, `search` and a pattern, and the type `upsert`, `retire`, `link`, `unlink`, an ingest and a migration's preflight, and a verb of each risk on the type `call` and `propose`, value for value as a name that is not declared, and `describe` and the tools name none of them; so to one with no grant, to one granted to read each view and the link type by name, and to one who reads the whole lake but that type; and the doors answer by what `describe` shows (lakelands#798): a type it names to a reader, and a verb on it, is at none of them a name that is not declared"
+);
+
+check!(
+    SECRET_OR_NAMED = a_closed_type_is_refused_by_name_unless_it_is_secret,
+    "120, amending 109 (lakelands#1902): to one whose grants give it nothing of a type, the type answers `may_read`, `describe_type`, `get` of a key that is there, of one that is not and at a position, `find`, with a total, an aggregate and a grouping, `search`, lexical and by vector, a pattern from it or to it, `upsert`, `retire`, `link`, `unlink`, an ingest, the proposal of an upsert, a retire and a change to its records, `add_field`, a migration's preflight, its proposal and its apply refused as not granted, naming the type, and a view over it so by its own name, unless the type is declared `secret`, when it and a view over it answer each door value for value as a name that is not declared; a step over a relation into it is a relation not declared either way, a link type is never named, a verb on a closed type is not declared either way, `describe` names neither, a type the reader is shown is named at no door, one who may only write the type is refused it by name at each read door but `describe_type`, which describes it, and nothing is written"
 );
 
 check!(
@@ -36,12 +41,12 @@ check!(
 check!(
     VIEW_KEY_AT_SOURCES =
         a_view_keyed_by_a_field_its_reader_may_not_know_of_at_its_sources_is_not_shown,
-    "006 and 024, extended (lakelands#782): a grouped view's key is its `group_by`, an ungrouped one has none, and a `key` that says otherwise is refused at declare (lakelands#788): one naming a measure, part of the groups or the groups in another order, and any `key` of an ungrouped view; each key field is judged on the view and where its values come from, its source's field and each merge source's by position: a view grouped by a reference to a type its reader is not shown, by a field its source holds at `none` for it, with `key` declared or not, one whose second source's group field it holds at `none`, one whose own group field it holds at `none`, and one grouped by two fields of which it holds one at `none`, answer `describe_type`, `get`, `find`, `search` and a pattern value for value as a name that is not declared, and `describe` names none of them; a view grouped by a field it reads is shown, so is one grouped so whose measure it holds at `none`, and an ungrouped view to a reader held from its measure, since no record of it is keyed by a field, and each of them, a grouped view with `key` or without and one shown without its definition too, hashes as its description does (lakelands#788), and such a grouped view is described, listed in a proposal and its get tool's key told by its groups, its definition naming no measure of a field it holds at `none`, and a measure that reads such a measure, its own or a merged one, answers in `describe`, `get`, `find`, a filter on it and the listing as a view declared without both, to a reader and to one who may write, who is offered no write to a view"
+    "006 and 024, extended (lakelands#782): a grouped view's key is its `group_by`, an ungrouped one has none, and a `key` that says otherwise is refused at declare (lakelands#788): one naming a measure, part of the groups or the groups in another order, and any `key` of an ungrouped view; each key field is judged on the view and where its values come from, its source's field and each merge source's by position: a view grouped by a reference to a type its reader is not shown, by a field its source holds at `none` for it, with `key` declared or not, one whose second source's group field it holds at `none`, one whose own group field it holds at `none`, and one grouped by two fields of which it holds one at `none`, each declared `secret` (120), answer `describe_type`, `get`, `find`, `search` and a pattern value for value as a name that is not declared, and `describe` names none of them; a view grouped by a field it reads is shown, so is one grouped so whose measure it holds at `none`, and an ungrouped view to a reader held from its measure, since no record of it is keyed by a field, and each of them, a grouped view with `key` or without and one shown without its definition too, hashes as its description does (lakelands#788), and such a grouped view is described, listed in a proposal and its get tool's key told by its groups, its definition naming no measure of a field it holds at `none`, and a measure that reads such a measure, its own or a merged one, answers in `describe`, `get`, `find`, a filter on it and the listing as a view declared without both, to a reader and to one who may write, who is offered no write to a view"
 );
 
 check!(
     KEYED_BY_HIDDEN = a_type_keyed_by_a_field_its_reader_may_not_know_of_is_not_shown,
-    "006 and 024, extended (lakelands#715): a type whose key names a field its principal may not know of is not shown to it, since every record key would hand out that field's value: to one who reads the whole lake but a key field held at `none`, the type, the link type of its relation and a view over it answer `describe_type`, `get`, `find`, `search`, a pattern, `upsert`, `retire` and `link`, and a verb on the type `call` and `propose` (lakelands#770), value for value as a name that is not declared, `describe` names none of them, nor any verb on the type, in its verbs or its tools, though the reader writes every field the verb sets, and nothing is written; one who reads the key field masked is shown them all, the verbs too"
+    "006 and 024, extended (lakelands#715): a type whose key names a field its principal may not know of is not shown to it, since every record key would hand out that field's value: to one who reads the whole lake but a key field held at `none`, the type, declared `secret` (120), the link type of its relation and a view over it answer `describe_type`, `get`, `find`, `search`, a pattern, `upsert`, `retire` and `link`, and a verb on the type `call` and `propose` (lakelands#770), value for value as a name that is not declared, `describe` names none of them, nor any verb on the type, in its verbs or its tools, though the reader writes every field the verb sets, and nothing is written; one who reads the key field masked is shown them all, the verbs too"
 );
 
 /// A principal who writes the lake but for these grants by type.
@@ -75,6 +80,13 @@ fn short<T>(answer: lakelands_api::Result<T>) -> &'static str {
 
 async fn a_type_made_of_another_is_shown_only_with_it(store: Store) -> Held {
     let l = lake(store.as_ref()).await?;
+    // The types it is kept from are declared secret, so not named.
+    let mut partner = type_decl("partner", vec![field("name", StorageKind::Text)]);
+    let mut invoice = super::links::invoice(vec![super::links::dated()]);
+    (partner.secret, invoice.secret) = (true, true);
+    for t in [partner, invoice] {
+        l.declare(t).await?;
+    }
     link_ok(&l, "i1", "p1", json!({"since": SEPT})).await?;
     l.declare_as(object_set_on("dated", LINKS, "since = since"), "the set")
         .await?;
@@ -92,7 +104,7 @@ async fn a_type_made_of_another_is_shown_only_with_it(store: Store) -> Held {
     l.declare(view_of("counted", "invoice", &[], n, &[("n", "count()")]))
         .await?;
     // A relation carried by a reference field, with its inverse.
-    l.declare_json(json!({"declare": "type", "name": "note",
+    l.declare_json(json!({"declare": "type", "name": "note", "secret": true,
         "fields": [{"name": "about", "type": {"kind": "reference", "target": "partner"}}],
         "relations": [{"name": "concerns", "target": "partner", "via": "about",
             "inverse": "noted"}]}))
@@ -282,14 +294,13 @@ async fn a_type_made_of_another_is_shown_only_with_it(store: Store) -> Held {
     Ok(())
 }
 
-/// Each door that reads `ty`'s records, at `key` and at a key no record
-/// holds, and on a type that is not made of another its writes: each
-/// answer.
+/// Each door that reads `ty`'s records, at `key`, at `pos` and at a key
+/// no record holds, and on a type that is not made of another a verb of
+/// each risk (from [`VERBS`]) and its writes: each answer.
 async fn doors(
     c: &dyn Catalog,
     who: &Principal,
-    ty: &str,
-    key: &str,
+    (ty, key, pos): (&str, &str, Position),
 ) -> Vec<lakelands_api::Result<()>> {
     fn said<T>(r: lakelands_api::Result<T>) -> lakelands_api::Result<()> {
         r.map(drop)
@@ -298,36 +309,26 @@ async fn doors(
     let total: Find = serde_json::from_value(json!({"total": true})).expect("a find");
     let search = json!({"type": ty, "mode": "lexical", "text": "a"});
     let search = serde_json::from_value(search).expect("a search");
+    let near = json!({"type": ty, "mode": "vector", "field": "cat", "vector": [1.0]});
+    let near = serde_json::from_value(near).expect("a search");
     let from = pattern(ty, Some(key), Vec::new(), Projection::default());
+    let mut grouped = aggregate(vec![agg("n", AggFunc::Count, None)]);
+    grouped.aggregate.as_mut().expect("a measure").group_by = vec!["cat".into()];
     let mut said_to = vec![
         said(c.describe_type(who, &t, Default::default()).await),
         said(c.get(who, &t, get_at(key, None)).await),
         said(c.get(who, &t, get_at("none", None)).await),
+        said(c.get(who, &t, get_at(key, Some(pos))).await),
         said(c.find(who, &t, Find::default()).await),
         said(c.find(who, &t, total).await),
         said((c.find(who, &t, aggregate(vec![agg("n", AggFunc::Count, None)]))).await),
+        said(c.find(who, &t, grouped).await),
         said(c.search(who, search).await),
+        said(c.search(who, near).await),
         said(c.query(who, from).await),
     ];
     if !ty.contains(['.', '_']) {
-        let (k, by, to) = (&key.into(), &"cites".into(), &"l2".into());
-        let up = c.upsert(who, &t, k, patch(json!({"cat": "c"})), opts());
-        said_to.push(said(up.await));
-        said_to.push(said(c.retire(who, &t, k, opts()).await));
-        let linked = c.link(who, &t, k, by, to, Default::default(), opts());
-        said_to.push(said(linked.await));
-        said_to.push(said(c.unlink(who, &t, k, by, to, opts()).await));
-        // An ingest of a record of it, and the preflight of its migration.
-        let record = vec![source_record(ty, key, json!({"cat": "c"}))];
-        said_to.push(said(ingest_all(c, who, &"feed".into(), record).await));
-        let to = lakelands_api::ontology::TypeDecl::named(ty);
-        said_to.push(said(
-            c.migrate(
-                who,
-                serde_json::from_value(json!({"to": to})).expect("a migration"),
-            )
-            .await,
-        ));
+        let (k, by, to): (&RecordKey, _, _) = (&key.into(), &"cites".into(), &"l2".into());
         // A verb on the type, called and proposed: `<type>_ok` is low risk.
         for verb in [format!("{ty}_ok"), format!("{ty}_hold")] {
             let verb = verb.as_str().into();
@@ -342,9 +343,57 @@ async fn doors(
             };
             said_to.push(said(c.propose(who, write, "why".into()).await));
         }
+        let up = c.upsert(who, &t, k, patch(json!({"cat": "c"})), opts());
+        said_to.push(said(up.await));
+        said_to.push(said(c.retire(who, &t, k, opts()).await));
+        let linked = c.link(who, &t, k, by, to, Default::default(), opts());
+        said_to.push(said(linked.await));
+        said_to.push(said(c.unlink(who, &t, k, by, to, opts()).await));
+        // An ingest of a record of it, and the preflight of its migration.
+        let record = vec![source_record(ty, key, json!({"cat": "c"}))];
+        said_to.push(said(ingest_all(c, who, &"feed".into(), record).await));
+        let to = lakelands_api::ontology::TypeDecl::named(ty);
+        let m: lakelands_api::write::Migration =
+            serde_json::from_value(json!({"to": to})).expect("a migration");
+        said_to.push(said(c.migrate(who, m.clone()).await));
+        // Each write proposed, a field added, the migration applied and proposed.
+        let (up, migration) = (patch(json!({"cat": "c"})), Box::new(m.clone()));
+        for write in [
+            ProposedWrite::Upsert {
+                ty: t.clone(),
+                key: k.clone(),
+                patch: up,
+                opts: opts(),
+            },
+            ProposedWrite::Retire {
+                ty: t.clone(),
+                key: k.clone(),
+                opts: opts(),
+            },
+            ProposedWrite::Records {
+                ty: t.clone(),
+                filter: "cat = 'a'".into(),
+                to: lakelands_api::write::ChangeTo::Retire,
+                only: Default::default(),
+                skip_restricted: false,
+                plan: Box::default(),
+            },
+            ProposedWrite::Migrate {
+                migration,
+                report: Default::default(),
+            },
+        ] {
+            said_to.push(said(c.propose(who, write, "why".into()).await));
+        }
+        let field = serde_json::from_value(json!({"name": "memo", "type": {"kind": "text"}}));
+        said_to.push(said(c.add_field(who, &t, field.expect("a field")).await));
+        said_to.push(said(c.migrate_apply(who, m, "none").await));
     }
     said_to
 }
+
+/// The doors of a verb in [`at`]'s answers.
+const VERBS: std::ops::Range<usize> = 12..16;
 
 /// `there`, to `what`, must be answered as `none`, at the same door of
 /// the type named `ghost` for `name`: an error alike in every member.
@@ -380,9 +429,9 @@ async fn a_type_kept_from_its_reader_is_kept_at_every_door(store: Store) -> Held
     // the kept type, its sum by `cat`, a count over that sum, and a view
     // that merges the kept type into the shown one.
     for mut d in [
-        json!({"name": "ledger", "fields": [cat, amount, secret],
+        json!({"name": "ledger", "secret": true, "fields": [cat, amount, secret],
             "relations": [{"name": "cites", "target": "ledger"}]}),
-        json!({"name": "budget", "fields": [cat, cap],
+        json!({"name": "budget", "secret": true, "fields": [cat, cap],
             "relations": [{"name": "cites", "target": "budget"}]}),
         json!({"name": "budget_count", "fields": [n],
             "view": {"source": "budget", "measures": count}}),
@@ -494,8 +543,9 @@ async fn a_type_kept_from_its_reader_is_kept_at_every_door(store: Store) -> Held
             } else {
                 "budget"
             };
-            let there = doors(l.cat.as_ref(), who, ty, key).await;
-            let none = doors(l.cat.as_ref(), who, &ty.replace(of, "ghost"), key).await;
+            let there = doors(l.cat.as_ref(), who, (ty, key, head)).await;
+            let ghost = ty.replace(of, "ghost");
+            let none = doors(l.cat.as_ref(), who, (&ghost, key, head)).await;
             for (n, (a, b)) in there.iter().zip(&none).enumerate() {
                 let what = format!("{} on `{ty}`, door {n}", who.id);
                 let absent = matches!(a, Err(Error::NotFound { missing }) if matches!(missing, Missing::Type { .. } | Missing::Verb { .. }));
@@ -512,6 +562,208 @@ async fn a_type_kept_from_its_reader_is_kept_at_every_door(store: Store) -> Held
         "a type kept from its reader, its link type and each view made of it answer as a name \
          that is not declared, one `describe` names answers at no door so, and nothing is \
          written; apart:\n{}",
+        apart.join("\n")
+    );
+    Ok(())
+}
+
+/// `said`, at door `n`, as `cell` asks: `S` at no door a type not
+/// declared nor a refusal naming one, `N` refused naming `ty` but at a
+/// verb ([`VERBS`]), which is not declared; an ingest's record error
+/// is judged.
+fn by_cell(what: &str, cell: char, ty: &str, n: usize, said: &lakelands_api::Result<()>) -> Held {
+    let want = Error::type_not_granted(ty.into());
+    let wire = |e: &Error| serde_json::to_value(e).ok();
+    let e = match said {
+        Err(Error::Ingested { error, .. }) => Some(&**error),
+        said => said.as_ref().err(),
+    };
+    let held = match (cell, e) {
+        ('S', Some(Error::Refused { ty: Some(_), .. })) => false,
+        (_, Some(Error::NotFound { missing })) => match missing {
+            Missing::Verb { .. } => cell == 'S' || VERBS.contains(&n),
+            Missing::Type { .. } => false,
+            _ => cell == 'S',
+        },
+        ('S', _) => true,
+        (_, Some(e)) => {
+            !VERBS.contains(&n) && e.to_string() == want.to_string() && wire(e) == wire(&want)
+        }
+        _ => false,
+    };
+    ensure!(held, "{what}: {said:?}");
+    Ok(())
+}
+
+/// `may_read` of `ty`, then each of its [`doors`].
+async fn at(
+    c: &dyn Catalog,
+    who: &Principal,
+    (ty, key, pos): (&str, &str, Position),
+) -> Vec<lakelands_api::Result<()>> {
+    let mut said = vec![
+        c.may_read(who, &ty.into(), Default::default())
+            .await
+            .map(drop),
+    ];
+    said.extend(doors(c, who, (ty, key, pos)).await);
+    said
+}
+
+async fn a_closed_type_is_refused_by_name_unless_it_is_secret(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let (cat, n) = (
+        json!({"name": "cat", "type": {"kind": "text"}}),
+        json!({"name": "n", "type": {"kind": "decimal"}}),
+    );
+    let count = json!({"measures": [{"name": "n", "expr": "count()"}]});
+    // S, shown; N, closed; X, closed and secret: each with a count over
+    // it, a verb of each risk, and two records linked over `cites`; S
+    // relates to N and to X as well.
+    let mut links = Vec::new();
+    for (ty, secret) in [("beacon", false), ("cipher", true), ("anchor", false)] {
+        let mut cites = vec![json!({"name": "cites", "target": ty})];
+        if ty == "anchor" {
+            cites.extend(
+                ["beacon", "cipher"].map(|t| json!({"name": format!("to_{t}"), "target": t})),
+            );
+        }
+        let d = json!({"declare": "type", "name": ty, "secret": secret, "fields": [cat], "relations": cites});
+        l.declare_json(d).await?;
+        let mut view = count.clone();
+        view["source"] = json!(ty);
+        let d =
+            json!({"declare": "type", "name": format!("{ty}_count"), "fields": [n], "view": view});
+        l.declare_json(d).await?;
+        for (verb, risk) in [("ok", "low"), ("hold", "high")] {
+            let d = json!({"declare": "verb", "name": format!("{ty}_{verb}"), "on": ty, "risk": risk,
+                "effect": "write", "set": [{"field": "cat", "value": "'b'"}]});
+            l.declare_json(d).await?;
+        }
+        for k in ["l1", "l2"] {
+            l.upsert(ty, k, json!({"cat": "a"})).await?;
+        }
+        let (t, l1, l2, by) = (&ty.into(), &"l1".into(), &"l2".into(), &"cites".into());
+        let (o, w) = (Default::default(), WriteOpts::default());
+        let linked = l.cat.link(&l.own, t, l1, by, l2, o, w).await;
+        linked.must("linking two records")?;
+        links.push(link_key(l1, l2));
+    }
+    // One who reads the lake but `beacon` and `cipher`, and one who may only
+    // write `beacon` (092): a read door is refused it as `none`.
+    let who = |id: &str, types: &[(&str, Access)]| {
+        let held = |access| TypeGrants {
+            default: Some(access),
+            ..Default::default()
+        };
+        let types = types.iter().map(|(t, a)| ((*t).into(), held(*a))).collect();
+        let grants = Grants {
+            default: Access::Read,
+            types,
+            ingest: true,
+            schema: true,
+            restricted: true,
+            ..Grants::default()
+        };
+        principal(store.as_ref(), PrincipalKind::Human, id, grants)
+    };
+    let reader = who(
+        "reader",
+        &[("beacon", Access::None), ("cipher", Access::None)],
+    );
+    let writer = who("writer", &[("beacon", Access::WriteOnly)]);
+    let d = l.cat.describe(&reader, Default::default()).await;
+    let d = d.must("describing the lake")?.data;
+    let said = format!(
+        "{:?} {:?}",
+        d.types.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+        lakelands_api::tools::tools(&d)
+    );
+    let mut apart = Vec::new();
+    if said.contains("beacon") || said.contains("cipher") || !said.contains("anchor") {
+        apart.push(format!("the reader is described {said}"));
+    }
+    let link = |ty: &str| format!("sys.link.{ty}.cites");
+    let (s, b, c) = (link("anchor"), link("beacon"), link("cipher"));
+    let cells = [
+        ("anchor", "l1", 'S'),
+        ("anchor_count", UNGROUPED, 'S'),
+        (s.as_str(), links[2].as_str(), 'S'),
+        ("beacon", "l1", 'N'),
+        ("beacon_count", UNGROUPED, 'N'),
+        (b.as_str(), links[0].as_str(), 'X'),
+        ("cipher", "l1", 'X'),
+        ("cipher_count", UNGROUPED, 'X'),
+        (c.as_str(), links[1].as_str(), 'X'),
+    ];
+    for (ty, key, cell) in cells {
+        let head = store.head().await.must("the head")?;
+        let there = at(l.cat.as_ref(), &reader, (ty, key, head)).await;
+        if cell != 'S' && store.head().await.must("the head")? != head {
+            apart.push(format!("`{ty}` was written"));
+        }
+        let of = ["anchor", "beacon", "cipher"]
+            .into_iter()
+            .find(|o| ty.contains(o))
+            .unwrap_or(ty);
+        let ghost = ty.replace(of, "ghost");
+        let none = at(l.cat.as_ref(), &reader, (&ghost, key, head)).await;
+        for (n, (a, b)) in there.iter().zip(&none).enumerate() {
+            let what = format!("`{ty}`, door {n}");
+            let held = match cell {
+                'X' => answered_alike(&what, a, b, of),
+                _ => by_cell(&what, cell, ty, n, a),
+            };
+            apart.extend(held.err().map(|f| f.message));
+        }
+    }
+    // From S, a step over a relation into N or X is a relation not
+    // declared, as one into a type that is not; a path to N is refused
+    // naming it, and to X answers as one to a type that is not.
+    let query = |p| {
+        l.cat
+            .query(&reader, serde_json::from_value(p).expect("a pattern"))
+    };
+    let step = |r: String| json!([{"relation": r, "walk": "out", "depth": {"min": 0, "max": 2}}]);
+    let from = json!({"type": "anchor", "key": "l1"});
+    for (ty, cell) in [("beacon", 'N'), ("cipher", 'X')] {
+        let to = |t: &str| {
+            [
+                json!({"start": from, "steps": step(format!("to_{t}"))}),
+                json!({"start": from, "steps": step("cites".into()), "to": [t, "l1"]}),
+            ]
+        };
+        for (i, (a, b)) in to(ty).into_iter().zip(to("ghost")).enumerate() {
+            let (a, b) = (query(a).await.map(drop), query(b).await.map(drop));
+            let what = format!("{} `{ty}`", ["a step into", "a path to"][i]);
+            let held = match (i, cell) {
+                (1, 'N') => by_cell(&what, cell, ty, 0, &a),
+                _ => answered_alike(&what, &a, &b, ty),
+            };
+            apart.extend(held.err().map(|f| f.message));
+        }
+    }
+    let head = store.head().await.must("the head")?;
+    for (n, said) in at(l.cat.as_ref(), &writer, ("beacon", "l1", head))
+        .await
+        .iter()
+        .take(VERBS.start)
+        .enumerate()
+    {
+        // It may describe what it writes; the other read doors refuse it.
+        let what = format!("a writer of `beacon`, door {n}");
+        let held = match n {
+            1 if said.is_ok() => Ok(()),
+            1 => Err(Failure::new(format!("{what}: {said:?}"))),
+            _ => by_cell(&what, 'N', "beacon", n, said),
+        };
+        apart.extend(held.err().map(|f| f.message));
+    }
+    ensure!(
+        apart.is_empty(),
+        "a closed type and a view over it are refused by name, a secret one, a view over \
+         it and a link type answer as a name that is not declared, a shown one at no door \
+         so, and nothing is written where it is not shown; apart:\n{}",
         apart.join("\n")
     );
     Ok(())
@@ -694,7 +946,7 @@ async fn a_view_keyed_by_a_field_its_reader_may_not_know_of_at_its_sources_is_no
         bare[v]["view"]["merge"] =
             json!([{"source": "pub2", "group_by": ["name"], "measures": merged}]);
     }
-    for d in [
+    for mut d in [
         json!({"declare": "type", "name": "zsecret", "fields": [f("n", "text")]}),
         json!({"declare": "type", "name": "pub", "fields": [f("name", "text"), zref, f("hid", "text")]}),
         json!({"declare": "type", "name": "aux", "fields": [f("hid2", "text")]}),
@@ -714,6 +966,11 @@ async fn a_view_keyed_by_a_field_its_reader_may_not_know_of_at_its_sources_is_no
     .into_iter()
     .chain(bare.iter().cloned())
     {
+        // The views it is not shown are declared secret, so not named.
+        let kept = ["z_view", "h_view", "h_viewk", "m_view", "g_view", "knr_view"];
+        if kept.contains(&d["name"].as_str().unwrap_or_default()) {
+            d["secret"] = json!(true);
+        }
         l.declare_json(d).await?;
     }
     l.upsert("zsecret", "z1", json!({"n": "x"})).await?;
@@ -733,7 +990,7 @@ async fn a_view_keyed_by_a_field_its_reader_may_not_know_of_at_its_sources_is_no
         "eve",
         serde_json::from_value(grants).expect("grants"),
     );
-    let mut apart = Vec::new();
+    let (head, mut apart) = (store.head().await.must("the head")?, Vec::new());
     for (ty, key) in [
         ("z_view", "z1"),
         ("h_view", "a"),
@@ -742,8 +999,8 @@ async fn a_view_keyed_by_a_field_its_reader_may_not_know_of_at_its_sources_is_no
         ("g_view", "a"),
         ("knr_view", "a:a"),
     ] {
-        let there = doors(l.cat.as_ref(), &eve, ty, key).await;
-        let none = doors(l.cat.as_ref(), &eve, "no_such", key).await;
+        let there = doors(l.cat.as_ref(), &eve, (ty, key, head)).await;
+        let none = doors(l.cat.as_ref(), &eve, ("no_such", key, head)).await;
         let said = |a: &[lakelands_api::Result<()>]| {
             serde_json::to_string(&a.iter().map(|r| r.as_ref().err()).collect::<Vec<_>>())
                 .expect("errors print")
@@ -767,9 +1024,11 @@ async fn a_view_keyed_by_a_field_its_reader_may_not_know_of_at_its_sources_is_no
     // An ungrouped view is shown by what its one record carries, its key
     // under no field: eve, held from the `n` a `key` could once name, reads
     // it, described with no key.
-    let total = doors(l.cat.as_ref(), &eve, "u_view", UNGROUPED).await;
+    let total = doors(l.cat.as_ref(), &eve, ("u_view", UNGROUPED, head)).await;
     let keyless = d.types.iter().find(|t| t.name.as_str() == "u_view");
-    let read = [0, 1, 3, 4, 5, 7].iter().all(|&door| total[door].is_ok());
+    let read = [0, 1, 3, 4, 5, 6, 10]
+        .iter()
+        .all(|&door| total[door].is_ok());
     if !read || keyless.is_none_or(|t| !t.access.key.is_empty()) {
         apart.push(format!(
             "`u_view` answers eve {total:?}, described {keyless:?}"
@@ -973,7 +1232,7 @@ async fn a_type_keyed_by_a_field_its_reader_may_not_know_of_is_not_shown(store: 
     let f = |name: &str, kind: &str| json!({"name": name, "type": {"kind": kind}});
     let count = json!([{"name": "n", "expr": "count()"}]);
     for mut d in [
-        json!({"name": "ledger", "key": ["code"], "fields": [f("code", "text"), f("cat", "text")],
+        json!({"name": "ledger", "secret": true, "key": ["code"], "fields": [f("code", "text"), f("cat", "text")],
             "relations": [{"name": "cites", "target": "ledger"}]}),
         json!({"name": "ledger_count", "fields": [f("n", "decimal")],
             "view": {"source": "ledger", "measures": count}}),
@@ -1015,8 +1274,8 @@ async fn a_type_keyed_by_a_field_its_reader_may_not_know_of_is_not_shown(store: 
     let (head, mut apart) = (store.head().await.must("the head")?, Vec::new());
     for (ty, key) in kept {
         let ghost = ty.replace("ledger", "ghost");
-        let there = doors(l.cat.as_ref(), &hidden, ty, key).await;
-        let none = doors(l.cat.as_ref(), &hidden, &ghost, key).await;
+        let there = doors(l.cat.as_ref(), &hidden, (ty, key, head)).await;
+        let none = doors(l.cat.as_ref(), &hidden, (&ghost, key, head)).await;
         for (n, (a, b)) in there.iter().zip(&none).enumerate() {
             if let Err(f) = answered_alike(&format!("on `{ty}`, door {n}"), a, b, "ledger") {
                 apart.push(f.message);
@@ -1056,14 +1315,15 @@ async fn a_reference_to_a_type_its_reader_is_not_shown_is_a_field_it_may_not_kno
     let f = |name: &str, kind: &str| json!({"name": name, "type": {"kind": kind}});
     let to = |name: &str, target: &str| json!({"name": name, "type": {"kind": "reference", "target": target}});
     // `slip` is keyed by its reference to `payroll`, `stub` by its reference
-    // to `slip`, and `by_payee` groups `ticket` by its reference.
+    // to `slip`, and `by_payee` groups `ticket` by its reference; each is
+    // declared `secret`, so one kept from it is not told it is there.
     let count = json!([{"name": "n", "expr": "count()"}]);
     for mut d in [
         json!({"name": "payroll", "fields": [f("code", "text")]}),
         json!({"name": "ticket", "fields": [f("no", "text"), to("payee", "payroll"), f("cat", "text")]}),
-        json!({"name": "slip", "key": ["payee"], "fields": [to("payee", "payroll"), f("n", "text")]}),
-        json!({"name": "stub", "key": ["of"], "fields": [to("of", "slip")]}),
-        json!({"name": "by_payee", "key": ["payee"], "fields": [to("payee", "payroll"), f("n", "decimal")],
+        json!({"name": "slip", "secret": true, "key": ["payee"], "fields": [to("payee", "payroll"), f("n", "text")]}),
+        json!({"name": "stub", "secret": true, "key": ["of"], "fields": [to("of", "slip")]}),
+        json!({"name": "by_payee", "secret": true, "key": ["payee"], "fields": [to("payee", "payroll"), f("n", "decimal")],
             "view": {"source": "ticket", "group_by": ["payee"], "measures": count}}),
         json!({"name": "fed", "fields": [{"name": "no", "type": {"kind": "text"}, "authority": "source"},
             {"name": "payee", "type": {"kind": "reference", "target": "payroll"}, "authority": "source"}]}),
@@ -1178,8 +1438,8 @@ async fn a_reference_to_a_type_its_reader_is_not_shown_is_a_field_it_may_not_kno
     // reference to the first answer as types that are not there.
     for (ty, key) in [("slip", "p1"), ("stub", "p1"), ("by_payee", "p1")] {
         let ghost = "ghost".to_owned();
-        let there = doors(l.cat.as_ref(), &kept, ty, key).await;
-        let none = doors(l.cat.as_ref(), &kept, &ghost, key).await;
+        let there = doors(l.cat.as_ref(), &kept, (ty, key, head)).await;
+        let none = doors(l.cat.as_ref(), &kept, (&ghost, key, head)).await;
         for (n, (a, b)) in there.iter().zip(&none).enumerate() {
             let what = format!("on `{ty}`, door {n}");
             let alike = match (a, b) {

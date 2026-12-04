@@ -18,6 +18,10 @@ impl<'a> Reader<'a> {
         // each is refused (109).
         self.sight.check_key_or_listing(&start_decl.name)?;
         if let Some((to, _)) = &p.to {
+            // A closed `to` is named; a secret or undeclared one finds no path.
+            if let Err(e @ Error::Refused { .. }) = self.sight.ty(to) {
+                return Err(e);
+            }
             self.sight.check_key_or_listing(to)?;
         }
         if p.start.rerank.is_some() && p.start.search.is_none() {

@@ -65,7 +65,13 @@ impl<'a> Reader<'a> {
         ty: &TypeName,
     ) -> Result<(TypeDescription, Answered)> {
         let missing = Missing::Type { name: ty.clone() };
-        let mut t = (self.sight.describe_type(ty)).ok_or(Error::NotFound { missing })?;
+        // A type kept from `asked` that is not secret is refused by name
+        // (120); only then is it answered as not declared.
+        let found = self.sight.describe_type(ty);
+        let mut t = found.map_or_else(
+            || self.sight.ty(ty).and(Err(Error::NotFound { missing })),
+            Ok,
+        )?;
         // Its description tells what its records hold as a set (109).
         self.sight.check_key_or_listing(&t.name)?;
         let mut answered = Answered::default();

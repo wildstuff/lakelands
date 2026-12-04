@@ -186,20 +186,30 @@ impl<'o> Sight<'o> {
     }
 
     /// The type `name`, where its principal is shown it. One it is not
-    /// shown is answered as a name that is not declared, at every door,
-    /// before anything else is judged: a refusal would tell that the
-    /// type is there.
+    /// shown is answered at every door before anything else is judged:
+    /// refused as not granted, naming it, or, where it is secret, as a
+    /// name that is not declared, since a refusal would tell that it is
+    /// there (120).
     pub fn ty(&self, name: &TypeName) -> Result<&'o TypeDecl, Error> {
         let known = self.shown.borrow().get(name).copied();
-        let t = self.force.ty(name).filter(|t| {
+        let find = |n: &TypeName| self.force.ty(n);
+        let t = self.force.ty(name);
+        let shown = t.filter(|t| {
             known.unwrap_or_else(|| {
-                let shown = describe::type_shown(t, &|n| self.force.ty(n), &self.who, false);
+                let shown = describe::type_shown(t, &find, &self.who, false);
                 self.shown.borrow_mut().insert(name.clone(), shown);
                 shown
             })
         });
-        let missing = Missing::Type { name: name.clone() };
-        t.ok_or(Error::NotFound { missing })
+        match (shown, t) {
+            (Some(t), _) => Ok(t),
+            (None, Some(t)) if !describe::secret(t, &find) => {
+                Err(Error::type_not_granted(name.clone()))
+            }
+            _ => Err(Error::NotFound {
+                missing: Missing::Type { name: name.clone() },
+            }),
+        }
     }
 
     /// Whether its principal would be shown `t` once it stood in force

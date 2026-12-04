@@ -20,7 +20,7 @@ check!(
 
 check!(
     RETIRED_BY_VERBS_TOLD = a_retire_refusal_names_only_the_verbs_its_writer_is_shown,
-    "006, 013 and 016, extended (lakelands#1148): a refused `retire` of a type only its verbs retire names the retire verbs its writer is shown and may call, so one kept from a field a retire verb reads across a reference is not named that verb; where it is shown none, it is answered `wrong_door`, byte for byte as on a type marked with no retire verb, and so is such a reviewer at the accept of a retirement proposed before the mark by one shown the verb; a key no record holds is answered as a live one; one who may not write every field is answered `not_granted` as on an unmarked type, and one not shown the type `not_found` as for a type not declared"
+    "006, 013 and 016, extended (lakelands#1148): a refused `retire` of a type only its verbs retire names the retire verbs its writer is shown and may call, so one kept from a field a retire verb reads across a reference is not named that verb; where it is shown none, it is answered `wrong_door`, byte for byte as on a type marked with no retire verb, and so is such a reviewer at the accept of a retirement proposed before the mark by one shown the verb; a key no record holds is answered as a live one; one who may not write every field is answered `not_granted` as on an unmarked type, and one not shown the type, declared `secret` (120), `not_found` as for a type not declared"
 );
 
 /// `order`, marked `retired_by` as `by`: `no` (shared), `status` and
@@ -298,6 +298,11 @@ async fn a_type_only_its_verbs_retire_is_refused_at_retire(store: Store) -> Held
 
 async fn a_retire_refusal_names_only_the_verbs_its_writer_is_shown(store: Store) -> Held {
     let (s, l) = (store.as_ref(), orders(&store, "verbs").await?);
+    // `order` is declared `secret`, so one not shown it is answered as for
+    // a name not declared.
+    let mut shut = order("verbs");
+    shut["secret"] = json!(true);
+    l.declare_json(shut).await?;
     // `diary` is retired by `jot`, and by `brood`, which reads `secret` of
     // its `owner`; `quiet` by `mope` alone, which reads it too; `hush` by
     // no verb; `plain` by its authors.

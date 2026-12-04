@@ -421,6 +421,8 @@ pub fn fixture() -> Vec<Declaration> {
         }],
         relations: Vec::new(),
         description: None,
+        // Kept from the stranger, whom it must answer as not declared.
+        secret: true,
         ..invoice.clone()
     };
     let set = |status: &str| VerbEffect::Write {
@@ -1540,8 +1542,8 @@ pub async fn a_grant_holds_a_field_through_its_rename(store: Arc<dyn LakeStore>)
 /// (`docs/decisions/027-shape-changes-are-declared-or-migrated.md`,
 /// extended): the stranger, who reads `status` of invoices and nothing
 /// else, proposes a trigger on `vault`, a migration of it and the type
-/// itself. The first two answer as for `ghost`, which is not declared; the
-/// third is not granted.
+/// itself. `vault` is declared `secret`, so the first two answer as for
+/// `ghost`, which is not declared; the third is not granted.
 pub async fn a_type_its_proposer_is_not_shown_is_a_type_that_is_not_declared(
     store: Arc<dyn LakeStore>,
 ) {
@@ -1551,7 +1553,11 @@ pub async fn a_type_its_proposer_is_not_shown_is_a_type_that_is_not_declared(
         let x = json!({"name": "x", "type": {"kind": "text"}});
         serde_json::from_value(json!({"name": name, "fields": [x]})).expect("a type")
     };
-    let declared = c.declare(owner, Declaration::Type(shape("vault"))).await;
+    let vault = TypeDecl {
+        secret: true,
+        ..shape("vault")
+    };
+    let declared = c.declare(owner, Declaration::Type(vault)).await;
     declared.expect("the owner declares `vault`");
     let said = |name: &'static str| {
         let (c, who) = (c.clone(), stranger.clone());
@@ -2366,7 +2372,7 @@ pub async fn a_type_made_of_another_is_shown_only_with_it(store: Arc<dyn LakeSto
     let (owner, c) = (&f.cast.owner, &f.catalog);
     let n = json!({"name": "n", "type": {"kind": "number"}});
     for d in [
-        json!({"declare": "type", "name": "memo",
+        json!({"declare": "type", "name": "memo", "secret": true,
                "fields": [{"name": "t", "type": {"kind": "text"}}],
                "relations": [{"name": "cites", "target": "memo"},
                              {"name": "seen_by", "target": PARTNER, "inverse": "saw"}]}),
@@ -8657,13 +8663,15 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
     .unwrap();
     c.declare(
         own,
-        decl(json!({"declare": "type", "name": "doc", "fields": [
+        decl(
+            json!({"declare": "type", "name": "doc", "secret": true, "fields": [
             {"name": "title", "type": {"kind": "text"}}],
             "relations": [
                 {"name": "signed_by", "target": "person", "cardinality": "many_to_one",
                  "fields": [{"name": "at", "type": {"kind": "text"}}]},
                 {"name": "witnessed_by", "target": "person", "cardinality": "many_to_one",
-                 "authority": "source"}]})),
+                 "authority": "source"}]}),
+        ),
     )
     .await
     .unwrap();
@@ -8782,8 +8790,8 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
         ),
         "{proposed:?}"
     );
-    // Who is not shown the type that declares the relation is answered as
-    // for a type that is not there (006, extended).
+    // Who is not shown the type that declares the relation, declared
+    // `secret`, is answered as for a type that is not there (006, 120).
     let stranger = c
         .link(
             &cast.stranger,
@@ -10906,6 +10914,9 @@ async fn declare_vault(f: &Fixture) {
             },
         ],
         field_meta: true,
+        // Those kept from it are answered as on a type not declared; so is
+        // `longest`, made of it.
+        secret: true,
         ..Default::default()
     };
     let longest = TypeDecl {
@@ -11279,7 +11290,7 @@ pub async fn a_type_keyed_by_a_field_its_principal_may_not_know_of_is_not_shown(
 ) {
     let f = setup(store).await;
     let (owner, c, ledger) = (&f.cast.owner, &f.catalog, ty("ledger"));
-    let decl = json!({"declare": "type", "name": "ledger", "key": ["code"],
+    let decl = json!({"declare": "type", "name": "ledger", "key": ["code"], "secret": true,
         "fields": [{"name": "code", "type": {"kind": "text"}}]});
     let decl = serde_json::from_value(decl).expect("a declaration reads");
     c.declare(owner, decl)
@@ -11364,6 +11375,8 @@ pub async fn a_sensitive_field_shows_a_field_and_never_a_type(store: Arc<dyn Lak
     let mut declared = fixture();
     declared.retain_mut(|d| match d {
         Declaration::Type(t) if t.name.as_str() == INVOICE => {
+            // Kept from those it hides from, it answers as not declared.
+            t.secret = true;
             t.relations.push(RelationDecl {
                 name: "cites".into(),
                 target: INVOICE.into(),
@@ -11379,7 +11392,7 @@ pub async fn a_sensitive_field_shows_a_field_and_never_a_type(store: Arc<dyn Lak
         json!({"declare": "type", "name": "invoices",
                "fields": [{"name": "n", "type": {"kind": "number"}}],
                "view": {"source": INVOICE, "measures": [{"name": "n", "expr": "count()"}]}}),
-        json!({"declare": "type", "name": "wage",
+        json!({"declare": "type", "name": "wage", "secret": true,
                "fields": [{"name": "salary", "type": {"kind": "text"}},
                           {"name": "band", "type": {"kind": "text"},
                            "depends_on": ["salary"], "on_input_change": "clear"}]}),
@@ -13599,7 +13612,7 @@ pub async fn a_view_is_keyed_by_its_groups_where_their_values_come_from(store: A
         bare[v]["view"]["merge"] =
             json!([{"source": "pub2", "group_by": ["name"], "measures": merged}]);
     }
-    for d in [
+    for mut d in [
         json!({"declare": "type", "name": "zsecret", "fields": [f("n", "text")]}),
         json!({"declare": "type", "name": "pub", "fields": [f("name", "text"), zref, f("hid", "text")]}),
         json!({"declare": "type", "name": "aux", "fields": [f("hid2", "text")]}),
@@ -13617,6 +13630,11 @@ pub async fn a_view_is_keyed_by_its_groups_where_their_values_come_from(store: A
     .into_iter()
     .chain(bare.iter().cloned())
     {
+        // The views it is not shown are declared secret, so not named.
+        let kept = ["z_view", "h_view", "h_viewk", "m_view", "g_view", "knr_view"];
+        if kept.contains(&d["name"].as_str().unwrap_or_default()) {
+            d["secret"] = json!(true);
+        }
         let d = serde_json::from_value::<Declaration>(d).expect("a declaration reads");
         c.declare(own, d).await.expect("the owner declares");
     }
@@ -14920,8 +14938,8 @@ pub async fn a_reference_to_a_type_its_reader_is_not_shown_is_a_field_it_may_not
     for d in [
         json!({"declare": "type", "name": "payroll", "fields": [kind("code", "text")]}),
         json!({"declare": "type", "name": "ticket", "fields": [kind("no", "text"), to("payee", "payroll")]}),
-        json!({"declare": "type", "name": "slip", "key": ["payee"], "fields": [to("payee", "payroll")]}),
-        json!({"declare": "type", "name": "stub", "key": ["of"], "fields": [to("of", "slip")]}),
+        json!({"declare": "type", "name": "slip", "secret": true, "key": ["payee"], "fields": [to("payee", "payroll")]}),
+        json!({"declare": "type", "name": "stub", "secret": true, "key": ["of"], "fields": [to("of", "slip")]}),
     ] {
         c.declare(own, typed(d)).await.expect("the owner declares");
     }
