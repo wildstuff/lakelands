@@ -303,11 +303,8 @@ impl Error {
     /// A refusal of a whole type kept from the caller, naming it as the
     /// caller sent it and nothing else (120).
     pub fn type_not_granted(ty: TypeName) -> Error {
-        Error::Refused {
-            field: None,
-            ty: Some(ty),
-            reason: Refusal::NotGranted,
-        }
+        let (field, ty, reason) = (None, Some(ty), Refusal::NotGranted);
+        Error::Refused { field, ty, reason }
     }
 
     /// A refusal for `reason`, at `field` if one is named.

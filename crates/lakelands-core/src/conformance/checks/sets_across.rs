@@ -28,7 +28,7 @@ check!(
 
 check!(
     SET_ACROSS_BOUND = what_a_far_write_sets_off_is_held_to_the_ceiling,
-    "004, 036 and 039, extended (lakelands#567): past the lake's `max_set_changes`, counted over the memberships and firings a far write sets off across an edge in its append, the write is refused `too_large` naming the set and the ceiling and appends nothing, at `upsert` and at the accept of its proposal, and naming nothing to a writer not shown the set; a purge's preflight reports how many it would set off beside the ceiling, on a read-only handle too, appending nothing, and the purge is refused whole; an aging move past it is counted as refused, `too_large` listed with its key, and no failed guard, the record left as it was (lakelands#1182)",
+    "004, 036 and 039, extended (lakelands#567): past the lake's `max_set_changes`, counted over the memberships and firings a far write sets off across an edge in its append, the write is refused `too_large` naming the set and the ceiling and appends nothing, at `upsert` and at the accept of its proposal, and naming nothing to a writer not shown the set; a purge's preflight reports how many it would set off beside the ceiling, on a read-only handle too, appending nothing, and to a principal not shown the type nothing set off (lakelands#1892), and the purge is refused whole; an aging move past it is counted as refused, `too_large` listed with its key, and no failed guard, the record left as it was (lakelands#1182)",
     given
 );
 
@@ -549,6 +549,17 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
          {} of {}",
         report.set_off,
         report.max_set_changes
+    );
+    // One not shown `customer` is told nothing that retiring `c1` sets off
+    // (116, lakelands#1892).
+    let grant = json!({"default": "write", "types": {"customer": {"default": "none"}}});
+    let unseen = super::only::holder(s, "unseen", grant);
+    let report = l.cat.purge_preflight(&unseen, &source, None).await;
+    let report = report.must("`unseen` asking the preflight")?;
+    ensure!(
+        (report.set_off, report.retired, report.beyond_sight) == (0, 0, true),
+        "`unseen` is told no change set off, nothing retired, and a type beyond its sight: \
+         {report:?}"
     );
     let purged = s.purge_source(&source, None, None).await;
     ensure!(

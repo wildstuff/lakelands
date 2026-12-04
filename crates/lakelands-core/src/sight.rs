@@ -201,14 +201,12 @@ impl<'o> Sight<'o> {
                 shown
             })
         });
+        let missing = || Missing::Type { name: name.clone() };
+        let named = |t: &'o TypeDecl| !describe::secret(t, &find);
         match (shown, t) {
             (Some(t), _) => Ok(t),
-            (None, Some(t)) if !describe::secret(t, &find) => {
-                Err(Error::type_not_granted(name.clone()))
-            }
-            _ => Err(Error::NotFound {
-                missing: Missing::Type { name: name.clone() },
-            }),
+            (None, Some(t)) if named(t) => Err(Error::type_not_granted(name.clone())),
+            _ => Err(Error::NotFound { missing: missing() }),
         }
     }
 

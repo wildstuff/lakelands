@@ -651,6 +651,7 @@ pub(crate) fn report<'a>(
         set_off: 0,
         max_set_changes: 0,
         quarantined,
+        beyond_sight: false,
     })
 }
 
@@ -696,6 +697,16 @@ pub(crate) fn shown_reach(
 ) -> Result<Vec<TypeName>> {
     let reach = may_bring(ontology, source)?;
     Ok(reach.into_iter().filter(|t| s.ty(t).is_ok()).collect())
+}
+
+/// Whether the act on `source` naming no type may reach a type the
+/// principal of `s` is not shown: one [`may_bring`] names that
+/// [`shown_reach`] passes over. Its rows are left out of the report, which
+/// says only this, so the answer is the same whatever the source brought
+/// into that type; the grant and the declaration alone decide it (116).
+pub(crate) fn beyond_sight(s: &Sight<'_>, ontology: &Ontology, source: &SourceId) -> Result<bool> {
+    let reach = may_bring(ontology, source)?;
+    Ok(reach.iter().any(|t| s.ty(t).is_err()))
 }
 
 /// Refuse, before a row is taken, a preflight asked by the principal of
@@ -752,7 +763,10 @@ pub(crate) fn readable<'t>(
 /// Asked by `who`, it is refused where `who` may not retire a record the
 /// purge takes, as its retire would be, and where the purge reaches a type
 /// `who` may not read, as [`readable`] refuses it; it names only what
-/// `who` reads (092, 116).
+/// `who` reads. A record of a type `who` is not shown is passed over, and
+/// a preflight naming no type raises `beyond_sight` where the source may
+/// bring a value into such a type, so the answer is the same whatever the
+/// rows (092, 116).
 pub fn preflight(
     lake: &Lake,
     source: &SourceId,
@@ -783,32 +797,59 @@ pub fn preflight(
         whole_sets(s, &w.ontology, (source, ty))?;
     }
     let window = Window::Whole;
-    let out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;
-    for (s, r) in sees
-        .iter()
-        .flat_map(|s| out.taken.iter().map(move |r| (s, r)))
-    {
-        let decl = s.ty(&r.ty).map_err(|_| Error::not_granted())?;
+    let mut out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;
+    // A record of a type `who` is not shown is passed over: neither judged
+    // nor counted, so the answer does not change with whether the source
+    // brought one; the report says only that the act may reach such a type
+    // (116, lakelands#1892). A type named is shown, or refused above.
+    let shown: Vec<&StoredRecord> = (out.taken.iter())
+        .filter(|r| sees.as_ref().is_none_or(|s| s.ty(&r.ty).is_ok()))
+        .collect();
+    for (s, r) in sees.iter().flat_map(|s| shown.iter().map(move |r| (s, *r))) {
+        let decl = s.ty(&r.ty)?;
         let held = crate::reads::answered_rows(view.as_ref(), s, decl, &[r])?[0];
         let reach = || held.then(|| r.clone()).ok_or_else(Error::not_granted);
         let at = (s, Door::Authored, &w.ontology);
         writes::judge_retire(at, decl, &r.key, reach).map_err(|_| Error::not_granted())?;
     }
     if let Some(r) = &reads {
-        readable(r, &w.ontology, out.taken.iter().map(|t| &t.ty))?;
+        readable(r, &w.ontology, shown.iter().map(|t| &t.ty))?;
+    }
+    // So is one of those another hand shares: the act still refuses it.
+    if let Some(s) = &sees {
+        let seen = |n: &RecordName| match n {
+            RecordName::Of { ty, .. } | RecordName::FieldOf { ty, .. } => s.ty(ty).is_ok(),
+            RecordName::Unknown(_) => true,
+        };
+        out.lost.retain(|l| seen(&l.name));
+        out.shared.retain(seen);
     }
     judged(&out, (source, ty), &window)?;
-    let mut report = report(
-        view.as_ref(),
-        &w.ontology,
-        (source, ty, reads.as_ref()),
-        &out.taken,
-        out.unsearched,
-    )?;
+    let shown_only: Vec<StoredRecord>;
+    let rows = if shown.len() == out.taken.len() {
+        &out.taken[..]
+    } else {
+        shown_only = shown.into_iter().cloned().collect();
+        &shown_only[..]
+    };
+    let asked = (source, ty, reads.as_ref());
+    let mut report = report(view.as_ref(), &w.ontology, asked, rows, out.unsearched)?;
+    if let (Some(s), None) = (&sees, ty) {
+        report.beyond_sight = beyond_sight(s, &w.ontology, source)?;
+    }
     let now = w.last_known_at;
-    let (_, set_off) = retirements(lake, (&w, view.as_ref()), out.taken, now, false)?;
+    // A principal is told what retiring the rows it is shown sets off; the
+    // act counts its own whole (116).
+    let taken = if who.is_some() {
+        rows.to_vec()
+    } else {
+        out.taken
+    };
+    let (_, set_off) = retirements(lake, (&w, view.as_ref()), taken, now, false)?;
     (report.set_off, report.max_set_changes) = (set_off, lake.limits.max_set_changes);
     let through = view.position().unwrap_or(Position::GENESIS);
+    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
+    // included, as the act checks it against what it takes.
     report.report_id = token(source, ty, through, &out.made);
     Ok(report)
 }

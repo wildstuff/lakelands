@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use lakelands_api::engine::EngineOpener;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
@@ -37,13 +38,8 @@ impl Harness for Memory {
         let lake = format!("conformance-{}", NEXT.fetch_add(1, Ordering::Relaxed));
         let opener = self.opener.clone();
         Box::pin(async move {
-            let seams = Seams {
-                engines: vec![Arc::new(opener)],
-                ..host
-            };
-            let store: Arc<dyn LakeStore> =
-                lakelands_store::open(Location::memory(lake), seams, OpenMode::Create).await?;
-            Ok(store)
+            let seams = engine(Arc::new(opener), host);
+            lakelands_store::open(Location::memory(lake), seams, OpenMode::Create).await
         })
     }
 
@@ -54,13 +50,8 @@ impl Harness for Memory {
             Box::pin(async move {
                 let lake = store.lake().to_string();
                 store.close().await?;
-                let seams = Seams {
-                    engines: vec![Arc::new(opener)],
-                    ..host
-                };
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(Location::memory(lake), seams, OpenMode::Write).await?;
-                Ok(store)
+                let seams = engine(Arc::new(opener), host);
+                lakelands_store::open(Location::memory(lake), seams, OpenMode::Write).await
             })
         })
     }
@@ -72,13 +63,8 @@ impl Harness for Memory {
             Box::pin(async move {
                 let lake = store.lake().to_string();
                 store.close().await?;
-                let seams = Seams {
-                    engines: vec![wrap(Arc::new(opener))],
-                    ..host
-                };
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(Location::memory(lake), seams, OpenMode::Write).await?;
-                Ok(store)
+                let seams = engine(wrap(Arc::new(opener)), host);
+                lakelands_store::open(Location::memory(lake), seams, OpenMode::Write).await
             })
         })
     }
@@ -90,17 +76,12 @@ impl Harness for Memory {
             Box::pin(async move {
                 let lake = store.lake().to_string();
                 store.close().await?;
-                let seams = Seams {
-                    engines: vec![Arc::new(opener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(opener), host);
                 let location = Location {
                     limits,
                     ..Location::memory(lake)
                 };
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(location, seams, OpenMode::Write).await?;
-                Ok(store)
+                lakelands_store::open(location, seams, OpenMode::Write).await
             })
         })
     }
@@ -114,10 +95,7 @@ impl Harness for Memory {
                     store.close().await?;
                 }
                 let location = Location::memory(lake.to_string());
-                let seams = Seams {
-                    engines: vec![Arc::new(opener.clone())],
-                    ..host
-                };
+                let seams = engine(Arc::new(opener.clone()), host);
                 // The engine is reached off the runtime's threads, as the
                 // store reaches it.
                 let (o, l) = (opener.clone(), location.clone());
@@ -151,10 +129,7 @@ impl Harness for Memory {
             Box::pin(async move {
                 // Under an opener of its own: the harness's holds the lake
                 // that bears the id already.
-                let seams = Seams {
-                    engines: vec![Arc::new(MemoryOpener::new())],
-                    ..host
-                };
+                let seams = engine(Arc::new(MemoryOpener::new()), host);
                 let location = Location::memory(lake.to_string());
                 lakelands_store::open(location, seams, OpenMode::Create).await
             })
@@ -177,10 +152,7 @@ impl Harness for Memory {
                     None => MemoryOpener::new(),
                 };
                 let location = Location::memory(lake.to_string());
-                let seams = Seams {
-                    engines: vec![Arc::new(target.clone())],
-                    ..host
-                };
+                let seams = engine(Arc::new(target.clone()), host);
                 lakelands_store::import_through(location.clone(), seams.clone(), dir, through)
                     .await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
@@ -189,10 +161,7 @@ impl Harness for Memory {
                     let (target, location) = (target.clone(), location.clone());
                     Box::pin(async move {
                         store.close().await?;
-                        let seams = Seams {
-                            engines: vec![Arc::new(target)],
-                            ..host
-                        };
+                        let seams = engine(Arc::new(target), host);
                         lakelands_store::open(location, seams, OpenMode::Write).await
                     })
                 });
@@ -214,10 +183,7 @@ impl Harness for Memory {
         Arc::new(move |lake, host, every, wrap| {
             let opener = opener.clone();
             Box::pin(async move {
-                let seams = Seams {
-                    engines: vec![wrap(Arc::new(opener))],
-                    ..host
-                };
+                let seams = engine(wrap(Arc::new(opener)), host);
                 let location = Location::memory(lake.to_string());
                 let (store, standing) = lakelands_store::standby(location, seams, every).await?;
                 Ok((store as Arc<dyn LakeStore>, standing))
@@ -231,10 +197,7 @@ impl Harness for Memory {
             let opener = opener.clone();
             Box::pin(async move {
                 // The memory engine keeps no scratch: the store refuses it.
-                let seams = Seams {
-                    engines: vec![Arc::new(opener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(opener), host);
                 let built = lakelands_store::build_ahead(location, seams).await?;
                 Ok(BuiltAhead {
                     ahead: built.ahead,
@@ -325,4 +288,10 @@ async fn a_large_lake_streams_on_the_memory_engine_at_a_hundred_thousand_records
         .await
         .expect("the check is registered");
     assert!(outcome.is_ok(), "{}", outcome.unwrap_err());
+}
+
+/// The host's seams, served by `engine`.
+fn engine(engine: Arc<dyn EngineOpener>, host: Seams) -> Seams {
+    let engines = vec![engine];
+    Seams { engines, ..host }
 }

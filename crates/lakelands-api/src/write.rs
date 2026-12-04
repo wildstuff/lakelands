@@ -2028,6 +2028,12 @@ pub struct PurgeReport {
     /// (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<crate::quarantine::TypeQuarantined>,
+    /// The act may reach a type the asking principal is not shown: the
+    /// report leaves that type out and names none. Decided by the grant
+    /// and the declaration alone, never by the rows (116). `false` on a
+    /// purge's own report and on a preflight no principal asks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beyond_sight: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -2424,6 +2430,11 @@ pub struct RemoveReport {
     /// (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<crate::quarantine::TypeQuarantined>,
+    /// The act may reach a type the asking principal is not shown, as
+    /// [`PurgeReport::beyond_sight`]: the report leaves that type out and
+    /// names none (116).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beyond_sight: bool,
 }
 
 /// What [`crate::catalog::LakeStore::erase_values`] took, or on a
