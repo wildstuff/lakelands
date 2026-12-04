@@ -9700,8 +9700,9 @@ pub async fn a_purge_preflight_names_what_the_purge_strands_and_its_id_goes_stal
 /// preflight through the catalog it holds, as any other read is asked: a
 /// type it is shown no embedding field of answers an empty coverage, one
 /// it is not shown `not_found`; the preflight answers the report the
-/// purge would act on for the type named and appends nothing; one who
-/// may not purge from the source is refused, naming no field
+/// purge would act on for the type named and appends nothing; one not
+/// shown the type a source brought is answered without it, and told the
+/// purge may reach a type it is not shown (lakelands#1892)
 /// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
 pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
     store: Arc<dyn LakeStore>,
@@ -9767,14 +9768,13 @@ pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
             .await
             .expect("a preflight retires nothing");
     }
-    let refused = c.purge_preflight(stranger, &"crm".into(), None).await;
-    assert_eq!(
-        refused.err(),
-        Some(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted
-        }),
-        "one who may not purge from the source may not ask its preflight"
+    // One not shown `vendor` is answered without it, and told the purge
+    // may reach a type it is not shown (lakelands#1892).
+    let narrowed = c.purge_preflight(stranger, &"crm".into(), None).await;
+    let narrowed = narrowed.expect("one not shown `vendor` is answered");
+    assert!(
+        narrowed.beyond_sight && narrowed.retired == 0 && narrowed.types.is_empty(),
+        "{narrowed:?}"
     );
     // The value form is asked beside it, on the same wire, and judged the
     // same way.
@@ -9787,21 +9787,18 @@ pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
         .expect("the owner asks a take-back's preflight");
     assert_eq!(values.selection, all, "{values:?}");
     assert!(!values.report_id.is_empty(), "{values:?}");
-    let refused = c
+    let narrowed = c
         .remove_values_preflight(stranger, &"crm".into(), &all)
-        .await;
-    assert_eq!(
-        refused.err(),
-        Some(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted
-        }),
-        "one who may not take the source's values back may not ask its preflight"
+        .await
+        .expect("one not shown `vendor` is answered the take-back's preflight");
+    assert!(
+        narrowed.beyond_sight && narrowed.types.is_empty() && narrowed.retired.is_empty(),
+        "{narrowed:?}"
     );
     assert_eq!(
         f.store.head().await.unwrap(),
         before,
-        "a refused preflight appends nothing"
+        "a narrowed preflight appends nothing"
     );
 }
 

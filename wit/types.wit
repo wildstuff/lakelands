@@ -1882,6 +1882,7 @@ interface types {
         set-off: u32,
         max-set-changes: u32,
         quarantined: list<type-quarantined>,
+        beyond-sight: bool,
     }
 
     /// The records a purge takes whose one field with a declared
@@ -2095,6 +2096,7 @@ interface types {
         reclaim-owed: option<string>,
         report-id: string,
         quarantined: list<type-quarantined>,
+        beyond-sight: bool,
     }
 
     /// A thinning act's cut: the field of instants or dates the host

@@ -1341,7 +1341,7 @@ async fn a_purge_names_the_records_outside_it_that_refer_into_it(store: Store) -
 
 check!(
     PREFLIGHT_ASKED = a_principal_asks_a_purges_report_as_a_write_is_judged,
-    "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown is not found; asking appends nothing"
+    "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out, and the report says the purge may reach a type it is not shown (`beyond_sight`, lakelands#1892) exactly when the source may bring a value into one; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown is not found; asking appends nothing"
 );
 
 check!(
@@ -1361,7 +1361,7 @@ check!(
 
 check!(
     PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered, as it is one not shown the type naming no type; asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether or not the source brought a record of it, leaving the type out and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing"
 );
 
 check!(
@@ -1371,7 +1371,7 @@ check!(
 
 check!(
     VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; one not shown the type is answered the same report whether or not the selection reached a record of it, leaving the type out and saying the act may reach a type it is not shown (lakelands#1892); asking appends nothing"
 );
 
 check!(
@@ -2197,8 +2197,16 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
         (holder(s, "narrow", narrow), narrowed),
         (holder(s, "scoped", scoped), unscoped),
     ] {
+        let beyond = who.id.as_str() == "narrow";
         let got = l.cat.purge_preflight(&who, &"crm".into(), None).await;
-        let got = shape(&got.must(&format!("`{}` asking the preflight of `crm`", who.id))?);
+        let got = got.must(&format!("`{}` asking the preflight of `crm`", who.id))?;
+        ensure!(
+            got.beyond_sight == beyond,
+            "`{}` is told the purge of `crm` may reach a type it is not shown exactly when it \
+             is not shown one `crm` may bring a value into ({beyond}): {got:?}",
+            who.id
+        );
+        let got = shape(&got);
         ensure!(
             got == want,
             "`{}` may retire all `crm` brought in and asked its preflight: (retired, types, \
@@ -2211,7 +2219,6 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
     let (harbor, one) = (json!({"name": "Harbor"}), json!({"amount": "1"}));
     for (id, grant, source) in [
         ("reader", json!({"default": "read"}), "crm"),
-        ("blind", ty("partner", json!({"default": "none"})), "crm"),
         ("unanswered", ty("partner", json!({"only": harbor})), "crm"),
         (
             "unwritable",
@@ -2232,6 +2239,15 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
         not_granted(&format!("`{source}`'s preflight asked by `{id}`"), got)?;
     }
     let blind = holder(s, "blind", ty("partner", json!({"default": "none"})));
+    // Not refused over a `partner` record it is not shown (lakelands#1892):
+    // answered without the type, and told the purge may reach one.
+    let got = l.cat.purge_preflight(&blind, &"crm".into(), None).await;
+    let got = got.must("`blind` asking the preflight of `crm`, naming no type")?;
+    ensure!(
+        got.beyond_sight && got.types.iter().all(|t| t.ty.as_str() != "partner"),
+        "`blind`, not shown `partner`, is answered the preflight of `crm` without the type \
+         and told the purge may reach a type it is not shown: {got:?}"
+    );
     not_found(
         "the preflight of `crm` from `partner` asked by one not shown `partner`",
         l.cat
@@ -2491,13 +2507,31 @@ async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     let got = l.cat.purge_preflight(&w, &s2, Some(&claim)).await;
     let got = got.must("`w` asking the purge preflight of `s2` from `claim`")?;
     ensure!(got.retired == 0, "it retires nothing: {got:?}");
-    // One not shown `claim` is not told of it by a refusal.
+    // One not shown `claim` is not told of it, by a refusal or by an
+    // answer that differs with what the source brought in (lakelands#1892).
+    let hidden = hidden_claim(s);
+    let mut answers = Vec::new();
+    for source in ["s1", "s2"].map(SourceId::from) {
+        let got = l.cat.purge_preflight(&hidden, &source, None).await;
+        let what = format!("`hidden` asking the purge preflight of `{source}`, naming no type");
+        let got = got.must(&what)?;
+        answers.push((shape(&got), got.beyond_sight));
+    }
+    ensure!(
+        answers[0] == answers[1] && answers[0].0.0 == 0 && answers[0].1,
+        "`hidden` is answered the same of `s1`, which brought `c1` of `claim`, and of `s2`, \
+         which brought nothing, `claim` left out and the act said to reach a type it is not \
+         shown: {answers:?}"
+    );
+    head_unmoved(s, before, "a principal's purge preflight").await
+}
+
+/// A principal not shown `claim`: its grant names a part of it, under
+/// `whole_sets_only`, but answers no record of it.
+fn hidden_claim(s: &dyn LakeStore) -> Principal {
     let grant = json!({"default": "none", "only": {"holder": "u"}, "whole_sets_only": true});
     let grant = json!({"default": "write", "types": {"claim": grant}});
-    let hidden = super::only::holder(s, "hidden", grant);
-    let got = l.cat.purge_preflight(&hidden, &s2, None).await;
-    got.must("`hidden` asking the purge preflight of `s2`, naming no type")?;
-    head_unmoved(s, before, "a principal's purge preflight").await
+    super::only::holder(s, "hidden", grant)
 }
 
 async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: Store) -> Held {
@@ -2514,6 +2548,23 @@ async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     let got = got.must("`w` asking the value preflight of `s3`")?;
     let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
     ensure!(n == 1, "`w`'s value preflight retires `c3`: {got:?}");
+    let hidden = hidden_claim(s);
+    let mut answers = Vec::new();
+    for source in ["s1", "s2"].map(SourceId::from) {
+        let got = l.cat.remove_values_preflight(&hidden, &source, &all).await;
+        let what = format!("`hidden` asking the value preflight of `{source}`");
+        let got = got.must(&what)?;
+        ensure!(
+            got.beyond_sight && got.types.is_empty() && got.retired.is_empty(),
+            "{what} is told the act may reach a type it is not shown, and names none: {got:?}"
+        );
+        answers.push((got.fields, got.kept));
+    }
+    ensure!(
+        answers[0] == answers[1],
+        "`hidden` is answered the same of `s1`, which brought `c1` of `claim`, and of `s2`, \
+         which brought nothing: {answers:?}"
+    );
     head_unmoved(s, before, "a principal's value preflight").await
 }
 

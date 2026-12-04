@@ -72,7 +72,16 @@ a principal, and each appends nothing.**
   fails any of these refuses the whole report `not_granted`, naming no
   field and no record. A report that would reveal one record the
   principal may not touch is not given.
-- An answered report names only what the principal is shown. References
+- A record of a type the principal is not shown is the exception: it
+  is passed over, neither judged nor counted, and the report says only
+  that the act may reach a type the principal is not shown
+  (`beyond_sight`). The flag is set where the purge names no type and
+  the source may bring a value into a type the principal is not shown,
+  by the declaration, as the reach is judged below; it is decided by
+  the grant and the declaration alone, never by the rows.
+- An answered report names only what the principal is shown, and
+  raises `beyond_sight` where the act may reach a type it is not shown.
+  References
   are kept for relations it is shown on types it is shown, and only
   from records it is answered. Moved values are kept for the fields it
   reads. Unsearched types and quarantined rows are kept for the types it
@@ -80,7 +89,8 @@ a principal, and each appends nothing.**
 - The right comes before the rows. A type the purge names is judged
   as the principal's retire of a record of it before any record is
   counted, so a type it may not retire is refused though the purge
-  would take nothing of it. Otherwise an empty report would tell one
+  would take nothing of it; a type named that it is not shown is refused
+  as above. Otherwise an empty report would tell one
   who may not touch the type the same as one who may, and whether a
   report is refused would depend on what the source holds at the
   moment, not on the principal's grant. A purge that names no type,
@@ -95,7 +105,8 @@ a principal, and each appends nothing.**
   `not_found`, as its `find` does, and one whose grant narrows its
   records and holds `whole_sets_only` or `key_or_listing_only` refuses
   either report. A type it is not shown is passed over, so no refusal
-  names one. A narrowing on a type the source cannot reach refuses
+  names one, and its records are passed over as above. A narrowing on a
+  type the source cannot reach refuses
   nothing: the act cannot touch it, and the report is the one an
   unnarrowed principal is given. The write right of a purge naming no
   type is still judged by the records it would take.
@@ -117,7 +128,10 @@ a principal, and each appends nothing.**
   judged as the principal's write of the record without those values:
   the principal must be shown the type, told its settings, and able to
   write the record both as it stands and as it would stand after.
-  Anything that fails refuses the whole report `not_granted`.
+  Anything that fails refuses the whole report `not_granted`. A type
+  reached that the principal is not shown, and every record of it, is
+  passed over as a purge's is, and the report raises `beyond_sight`
+  where the source may bring a value into such a type.
 - An answered report names only what the principal is shown, narrowed
   as a purge's is. Its report id is the host's: the id names the act
   and the selection, not who asked, so a principal's answer and the
@@ -137,6 +151,22 @@ The refusal is whole rather than narrowed. A report that left out the
 records the principal may not retire would describe a purge other than
 the one that runs. A host would then act on a report that understates
 its effect.
+
+A type the principal is not shown gives way on that rule. Refusing
+over a record of it would make the answer depend on whether the source
+brought one: the same principal, asking of two sources that may reach
+the type, would be refused for the one that brought a record and
+answered for the one that brought none, and so learn of records it is
+not shown (lakelands#1859). Refusing every such type before the rows
+would refuse a principal whatever the source holds, wherever a type
+hidden from it lies in the source's reach, so a preflight could not be
+asked at all by one narrowed to part of the ontology. The answer must
+be the same whatever the data, so the report is answered, narrowed to
+what the principal is shown, and `beyond_sight` tells the host that
+the act may take more than the report names. It understates the act,
+as the refusal above was meant to prevent, but it says so, by a flag
+the grant and the declaration decide alone. The host words the flag
+for the person; the lake carries no text.
 
 ## What it is not
 
@@ -162,3 +192,7 @@ its effect.
 - Amended at lakelands#1890 and lakelands#1859: the reach of a purge
   naming no type and of a take-back judged before the rows by what the
   source may bring, and a purge's read right judged there too.
+- Amended at lakelands#1892, by the operator's decision recorded on
+  that issue (2026-12-04): a type the principal is not shown is passed
+  over in both preflights' rows rather than refusing them, and the
+  report raises `beyond_sight` where the act may reach one.

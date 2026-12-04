@@ -945,6 +945,7 @@ fn remove_report() -> lakelands_api::write::RemoveReport {
             ty: "ord".into(),
             quarantined: 1,
         }],
+        beyond_sight: true,
     }
 }
 
@@ -1841,6 +1842,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     ty: "ord".into(),
                     quarantined: 1,
                 }],
+                beyond_sight: true,
             }),
         ),
         ("purge_reference", members(&purge_reference())),
