@@ -227,6 +227,9 @@ interface types {
         /// Whether a value a type's verb wrote last is the state move's,
         /// and so no owner's when its source is taken back.
         state-move: bool,
+        /// Whether the field says which hand or plane wrote a record, and so
+        /// makes no owner whoever wrote it.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -261,6 +264,9 @@ interface types {
         /// Whether a value a type's verb wrote last is the state move's,
         /// and so no owner's when its source is taken back.
         state-move: bool,
+        /// Whether the field says which hand or plane wrote a record, and so
+        /// makes no owner whoever wrote it.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -1476,6 +1482,8 @@ interface types {
         erasable: bool,
         /// Whether a value a type's verb wrote last is the state move's.
         state-move: bool,
+        /// Whether the field is a stamp, which makes no owner.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
