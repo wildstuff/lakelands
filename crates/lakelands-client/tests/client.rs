@@ -88,6 +88,7 @@ fn get(k: &str) -> Get {
 async fn every_error_comes_back_as_the_error_the_server_answered() {
     let refused = |field: Option<&str>, reason| Error::Refused {
         field: field.map(Into::into),
+        ty: None,
         reason,
     };
     let (ty, field) = (TypeName::from("invoice"), "status".into());
@@ -670,6 +671,7 @@ async fn a_feed_filter_with_an_empty_key_is_refused_before_anything_is_sent() {
         Err(Error::Refused {
             field: Some(field),
             reason: lakelands_api::Refusal::Invalid { .. },
+            ..
         }) => assert_eq!(field.as_str(), "keys"),
         other => panic!("an empty key is refused as invalid, naming `keys`: {other:?}"),
     }
@@ -699,7 +701,8 @@ async fn a_who_without_a_key_is_refused_before_anything_is_sent() {
                 e,
                 Error::Refused {
                     field: None,
-                    reason: Refusal::NotGranted
+                    reason: Refusal::NotGranted,
+                    ..
                 }
             ),
             "{e:?}"
@@ -947,7 +950,8 @@ async fn what_a_path_or_a_header_cannot_carry_is_refused_before_sending() {
                 a,
                 Err(Error::Refused {
                     field: None,
-                    reason: Refusal::Invalid { .. }
+                    reason: Refusal::Invalid { .. },
+                    ..
                 })
             ),
             "case {i}: {a:?}"

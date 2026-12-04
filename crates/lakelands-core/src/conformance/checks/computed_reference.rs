@@ -256,7 +256,8 @@ async fn a_reference_a_record_computes_is_judged_as_one_its_writer_sends(store: 
             e,
             Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             }
         )
     };

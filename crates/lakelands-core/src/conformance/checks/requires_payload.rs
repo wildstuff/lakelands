@@ -83,10 +83,7 @@ fn unmet(
         Some(name) => said.within(Place::Precondition { name: name.into() }),
         None => said,
     };
-    Err(Error::Refused {
-        field: None,
-        reason: Refusal::Precondition(Box::new(said)),
-    })
+    Err(Error::refused(None, Refusal::Precondition(Box::new(said))))
 }
 
 async fn a_verbs_requires_reads_the_calls_payload_in_the_write_it_guards(store: Store) -> Held {
@@ -439,10 +436,7 @@ async fn a_precondition_is_read_as_requires_is(store: Store) -> Held {
     (kept.grants.default, kept.grants.review) = (Access::Write, true);
     let plain = holder(s, "plain", json!({"default": "write", "review": true}));
     let before = s.head().await.must("reading the head")?;
-    let nope = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let nope = Err(Error::refused(None, Refusal::NotGranted));
     let (holds, fails) = (
         call(&l, &kept, ("settle", "i1"), json!({"amount": 10})).await,
         call(&l, &kept, ("settle", "i1"), json!({"amount": 500})).await,

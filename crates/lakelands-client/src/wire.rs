@@ -193,10 +193,7 @@ pub(crate) fn seg(value: &str, part: Segment) -> Result<String> {
 
 /// Refused before anything is sent.
 pub(crate) fn not_granted() -> Error {
-    Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    }
+    Error::refused(None, Refusal::NotGranted)
 }
 
 /// The pooled client every exchange goes through, over `connector`.

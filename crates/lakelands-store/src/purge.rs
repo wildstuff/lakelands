@@ -832,13 +832,8 @@ pub fn preflight(
         shown_only = shown.into_iter().cloned().collect();
         &shown_only[..]
     };
-    let mut report = report(
-        view.as_ref(),
-        &w.ontology,
-        (source, ty, reads.as_ref()),
-        rows,
-        out.unsearched,
-    )?;
+    let asked = (source, ty, reads.as_ref());
+    let mut report = report(view.as_ref(), &w.ontology, asked, rows, out.unsearched)?;
     if let (Some(s), None) = (&sees, ty) {
         report.beyond_sight = beyond_sight(s, &w.ontology, source)?;
     }

@@ -1315,10 +1315,7 @@ async fn a_set_declares_a_relation_and_what_stands_on_its_link_type(store: Store
         _ => Vec::new(),
     };
     let refused = cat.accept(&blind, &bare).await.map(|_| ());
-    let not_granted = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let not_granted = Err(Error::refused(None, Refusal::NotGranted));
     let applied = cat.accept(own, &bare).await;
     ensure!(
         link_fields == [0]

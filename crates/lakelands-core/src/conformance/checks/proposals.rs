@@ -1345,6 +1345,7 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
     let verb = |name: &str| Place::Verb { name: name.into() };
     let declined = |name: &str| Error::Refused {
         field: None,
+        ty: None,
         reason: Refusal::Declined(Box::new(
             Said::from(Case::CallDeclined {
                 verb: name.into(),
@@ -1359,10 +1360,7 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
          it made {:?}",
         Error::declined(&"judge".into())
     );
-    let ungranted = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let ungranted = Error::refused(None, Refusal::NotGranted);
     for (flag, once, expected) in [
         ("decline", "judge-declined", Some(declined("judge"))),
         (
@@ -2041,10 +2039,7 @@ async fn an_accepts_refusal_names_what_its_reviewers_listing_shows(store: Store)
             "conflict",
         ),
     ];
-    let not_granted = json!(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let not_granted = json!(Error::refused(None, Refusal::NotGranted));
     let told = async |who: &Principal, id| json!(l.cat.accept(who, id).await.err());
     let mut wrong = Vec::new();
     for (id, key, partial, hidden, whole, said) in rows {

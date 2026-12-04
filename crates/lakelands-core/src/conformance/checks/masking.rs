@@ -419,6 +419,7 @@ async fn a_field_the_principal_may_not_know_of_is_answered_as_one_never_declared
         ],
         ..lakelands_api::ontology::RelationDecl::to("buddy", "staff")
     }];
+    staff_decl.secret = true;
     l.declare(staff_decl.clone()).await?;
     let s1 = json!({"name": "ann", "plain": "pp", "secret": "ss"});
     l.upsert("staff", "s1", s1.clone()).await?;
@@ -563,8 +564,8 @@ async fn a_field_the_principal_may_not_know_of_is_answered_as_one_never_declared
         got.masked
     );
     // `sensitive` shows a field, never a type: one given nothing of
-    // `staff`, by `{default: none}` or by no entry, is answered as on
-    // `ghost`, which is not declared.
+    // `staff`, declared `secret`, by `{default: none}` or by no entry, is
+    // answered as on `ghost`, which is not declared.
     let mut kept = reads_all(store.as_ref(), "z");
     let none = lakelands_api::principal::TypeGrants {
         default: Some(Access::None),
@@ -638,6 +639,7 @@ async fn a_view_read_at_a_valid_time_probes_its_sources_valid_time(
             Err(lakelands_api::Error::Refused {
                 field,
                 reason: Refusal::NotGranted,
+                ..
             }) => format!("not granted {}", field.as_ref().map_or("-", |f| f.as_str())),
             Err(e) => e.to_string(),
         }
@@ -647,7 +649,7 @@ async fn a_view_read_at_a_valid_time_probes_its_sources_valid_time(
     l.declare(type_decl("customer", vec![field("n", StorageKind::Text)]))
         .await?;
     l.declare_json(
-        json!({"declare": "type", "name": "quote", "valid_from": "start", "valid_to": "end", "fields": [
+        json!({"declare": "type", "name": "quote", "secret": true, "valid_from": "start", "valid_to": "end", "fields": [
         {"name": "start", "type": {"kind": "date_time"}},
         {"name": "end", "type": {"kind": "date_time"}},
         {"name": "to", "type": {"kind": "reference", "target": "customer"}}]}),
@@ -694,6 +696,7 @@ async fn a_view_read_at_a_valid_time_probes_its_sources_valid_time(
     let end = [("end", Access::Masked)];
     let mut late = field_access(store.as_ref(), "late", "quote", &end);
     late.grants.schema = true;
+    // `quote` is declared `secret`, and so is each view made of it.
     let mut blind = reads_all(store.as_ref(), "blind");
     let none = serde_json::from_value(json!({"default": "none"})).expect("a grant reads");
     blind.grants.types.insert("quote".into(), none);
@@ -943,7 +946,11 @@ async fn a_read_at_a_valid_time_probes_the_types_valid_time_fields(
                     };
                     let reason = Refusal::Invalid(Box::new(case.into()));
                     let field = Some(timed.into());
-                    let absent = lakelands_api::Error::Refused { field, reason };
+                    let absent = lakelands_api::Error::Refused {
+                        field,
+                        ty: None,
+                        reason,
+                    };
                     alike_renamed(door, e, &absent, ("", ""))?;
                 }
                 let answered = match (at.valid_at, access) {

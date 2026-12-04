@@ -164,10 +164,10 @@ impl ChangeFeed for RemoteFeed {
         // An empty key would be an empty `key=`, which the door refuses;
         // it is refused here, before anything is sent.
         if filter.keys.iter().any(|k| k.as_str().is_empty()) {
-            return Err(Error::Refused {
-                field: Some("keys".into()),
-                reason: lakelands_api::Refusal::Invalid(Box::new(Case::FilterKeyEmpty.into())),
-            });
+            return Err(Error::refused(
+                Some("keys".into()),
+                lakelands_api::Refusal::Invalid(Box::new(Case::FilterKeyEmpty.into())),
+            ));
         }
         let key = wire.feed_key()?;
         // As the store's poll, at most `FEED_EXAMINED` events; the server

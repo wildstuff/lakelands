@@ -345,6 +345,7 @@ fn type_decl() -> TypeDecl {
         constraints: vec![constraint_decl()],
         annotations: [("acme.icon".to_owned(), serde_json::json!("x"))].into(),
         insert_only: true,
+        secret: true,
         retired_by: RetiredBy::Verbs,
         name: "invoice".into(),
         key: vec!["f".into()],
@@ -2183,6 +2184,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
     let _ = errors;
     let refused = |reason| Error::Refused {
         field: None,
+        ty: None,
         reason,
     };
     checks.push((

@@ -276,7 +276,7 @@ pub(super) fn kind(e: &Error) -> String {
 /// The refusal a quarantined record holds, as `(field, refusal)`.
 pub(super) fn refusal(q: &Quarantined) -> Option<(Option<&str>, &Refusal)> {
     match &q.refusal {
-        Error::Refused { field, reason } => Some((field.as_ref().map(|f| f.as_str()), reason)),
+        Error::Refused { field, reason, .. } => Some((field.as_ref().map(|f| f.as_str()), reason)),
         _ => None,
     }
 }

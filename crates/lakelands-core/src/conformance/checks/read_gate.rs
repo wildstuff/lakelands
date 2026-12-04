@@ -9,7 +9,7 @@ use crate::conformance::prelude::*;
 
 check!(
     MAY_READ_AS_GET = may_read_answers_as_a_get_of_any_key_would,
-    "119 (lakelands#1870): `may_read` of a type at a position answers admitted where a `get` of any of its keys is answered or not found, and otherwise the refusal each such `get` answers: a type-wide read and no read of the type, a grant of `only` to the owner, of `only_any` to a set of owners, either with `key_or_listing_only` or `whole_sets_only` (admitted, though a filtered `find` or a count is refused, as `KEY_OR_LISTING_ONLY` and `WHOLE_SETS_ONLY` pin), the view a `whole_sets_only` holder may not read whole, an `only` that cannot be applied, a type the lake does not hold and one asked of before it was declared; where admitted, each `get` answers the records the grant admits and not found for the others"
+    "119 and 120 (lakelands#1870, lakelands#1902): `may_read` of a type at a position answers admitted where a `get` of any of its keys is answered or not found, and otherwise the refusal each such `get` answers: a type-wide read, no read of a type, which is refused by name, and no read of one declared `secret` (120), which is not there, a grant of `only` to the owner, of `only_any` to a set of owners, either with `key_or_listing_only` or `whole_sets_only` (admitted, though a filtered `find` or a count is refused, as `KEY_OR_LISTING_ONLY` and `WHOLE_SETS_ONLY` pin), the view a `whole_sets_only` holder may not read whole, an `only` that cannot be applied, a type the lake does not hold and one asked of before it was declared; where admitted, each `get` answers the records the grant admits and not found for the others"
 );
 
 /// `+` applied, `-` a record not found, or the refusal.
@@ -26,7 +26,11 @@ fn told<T>(answer: Answer<Reply<T>>) -> String {
 async fn may_read_answers_as_a_get_of_any_key_would(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
     claims(&l, true).await?;
+    let d = json!({"declare": "type", "name": "dossier", "secret": true,
+        "fields": [{"name": "n", "type": {"kind": "text"}}]});
+    l.declare_json(d).await?;
     let no_type = "there is no type `claim`";
+    let closed = "refused on type `claim`: you hold no grant for this";
     let unappliable = "refused: the grant's `only` on `claim` cannot be applied here; the \
                        host's grants need fixing";
     let whole = "refused: this read needs every record of `claim`; you may read only some of them";
@@ -35,7 +39,10 @@ async fn may_read_answers_as_a_get_of_any_key_would(store: Store) -> Held {
     // before it was declared, and what the `get`s of its keys answer.
     let rows: Vec<(String, String, Value, String, bool, String)> = de(json!([
         ["a type-wide read", "reader", {}, "claim", false, "+++"],
-        ["no read of the type", "none", {"claim": {"default": "none"}}, "claim", false, no_type],
+        ["a closed type not declared secret", "none", {"claim": {"default": "none"}}, "claim",
+            false, closed],
+        ["a type it may not see, declared secret", "none", {"dossier": {"default": "none"}},
+            "dossier", false, "there is no type `dossier`"],
         ["`only` to the owner", "alice", {"claim": {"only": mine}}, "claim", false, "+-+"],
         ["`only_any` to a set of owners", "bob",
             {"claim": {"only_any": {"owner": ["bob", "carol"]}}}, "claim", false, "-+-"],

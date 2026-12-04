@@ -1739,10 +1739,7 @@ async fn a_step_over_several_types_reads_the_fields_they_declare_alike(store: St
         };
         format!("{:?}", Ok::<_, ()>(&Said::from(case).within(at)))
     };
-    let not_granted = Error::Refused {
-        field: Some("note.amount".into()),
-        reason: Refusal::NotGranted,
-    };
+    let not_granted = Error::refused(Some("note.amount".into()), Refusal::NotGranted);
     // One cursor pages the answer across the types.
     let mut paged = rows("about.amount");
     (paged["limit"], paged["start"]) = (json!(2), json!({"type": "partner", "key": "p1"}));

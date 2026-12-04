@@ -47,12 +47,12 @@ async fn orders(store: &Store) -> Result<Lake, Failure> {
 }
 
 fn verbs_only(field: &str, verbs: &[&str]) -> Error {
-    Error::Refused {
-        field: Some(field.into()),
-        reason: Refusal::VerbsOnly {
+    Error::refused(
+        Some(field.into()),
+        Refusal::VerbsOnly {
             verbs: verbs.iter().map(|v| (*v).into()).collect(),
         },
-    }
+    )
 }
 
 fn field_of(r: &lakelands_api::Record, f: &str) -> Value {
@@ -273,10 +273,7 @@ async fn a_field_only_its_verbs_write_is_refused_at_every_other_door(store: Stor
     l.declare_json(declared).await?;
     let is = l.describe_type("memo").await?.lifecycle;
     let refused = try_upsert(l.cat.as_ref(), &l.own, "memo", "m1", json!({"note": "b"})).await;
-    let wrong = Error::Refused {
-        field: Some("note".into()),
-        reason: Refusal::WrongDoor,
-    };
+    let wrong = Error::refused(Some("note".into()), Refusal::WrongDoor);
     ensure!(
         (is.version, &is.schema_hash) == (was.version + 1, &was.schema_hash)
             && refused.as_ref().err() == Some(&wrong)
@@ -365,6 +362,7 @@ async fn a_refusal_names_only_the_verbs_its_writer_is_shown(store: Store) -> Hel
     let brooding = write(&l.own, "diary", "mood").await;
     let wrong = |f: &str| Error::Refused {
         field: Some(f.into()),
+        ty: None,
         reason: Refusal::WrongDoor,
     };
     ensure!(

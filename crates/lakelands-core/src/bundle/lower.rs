@@ -483,6 +483,7 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
         valid_to: doc.valid_to.map(FieldName::new),
         field_meta: doc.field_meta,
         insert_only: doc.insert_only,
+        secret: doc.secret,
         retired_by: doc.retired_by,
         language: doc.language,
         description: doc.description,

@@ -2814,7 +2814,7 @@ pub fn record_output(
     ext: &External,
     input: &Value,
     output: Value,
-) -> std::result::Result<Position, (Error, bool)> {
+) -> std::result::Result<Position, Box<(Error, bool)>> {
     let id = log::output_id(&lake.id, ext.position);
     let draft = Draft {
         cause: Some(ext.position),
@@ -2835,12 +2835,15 @@ pub fn record_output(
         Ok(w) => w,
         Err(e) => {
             lake.writer().answers.push(draft);
-            return Err((e, true));
+            return Err(Box::new((e, true)));
         }
     };
     match lake.record_held(&mut w, Some(draft)) {
         Ok(events) => Ok(events[0].position),
-        Err(e) => Err((e, w.answers.iter().any(|d| d.id.as_ref() == Some(&id)))),
+        Err(e) => Err(Box::new((
+            e,
+            w.answers.iter().any(|d| d.id.as_ref() == Some(&id)),
+        ))),
     }
 }
 

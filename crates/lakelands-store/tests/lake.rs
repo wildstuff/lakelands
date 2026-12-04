@@ -84,6 +84,7 @@ fn ty(name: &str, fields: Vec<FieldDecl>) -> TypeDecl {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: name.into(),
         key: vec![],
@@ -2844,6 +2845,7 @@ async fn an_embedding_declared_wrongly_is_refused_naming_the_field() {
             Err(Error::Refused {
                 field: Some(f),
                 reason: Refusal::Invalid(said),
+                ..
             }) => {
                 assert_eq!(f.as_str(), "vec", "{why}: {said}");
                 assert_eq!(said.case, why, "{said}");
@@ -3085,7 +3087,7 @@ fn the_seal_refuses_an_event_the_log_would_not_read() {
     for draft in refused {
         let what = format!("{draft:?}");
         let answer = lake.append(&mut w, vec![good.clone(), draft]);
-        let fits = matches!(&answer, Err(Error::Refused { field: None, reason: Refusal::Invalid(said) })
+        let fits = matches!(&answer, Err(Error::Refused { field: None, reason: Refusal::Invalid(said), .. })
             if said.at.is_empty()
                 && matches!(said.case, Case::IntegerTooLarge { .. } | Case::NotDateTime { .. }));
         assert!(fits, "the seal refuses {what}: {answer:?}");

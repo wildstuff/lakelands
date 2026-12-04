@@ -240,7 +240,7 @@ fn unappliable(e: &Error) -> bool {
 /// Fails unless `answer` is refused as not granted, naming no field.
 pub(super) fn not_granted<T: Debug>(what: &str, answer: lakelands_api::Result<T>) -> Held {
     let (field, reason) = (None, Refusal::NotGranted);
-    let refused = Error::Refused { field, reason };
+    let refused = Error::refused(field, reason);
     ensure!(
         answer.as_ref().err() == Some(&refused),
         "{what} must be refused as not granted, naming no field; it answered {answer:?}"
@@ -718,7 +718,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     // Another's record is, to her write, a key that is free: every probe
     // answers as there, and a write that would pass is not granted.
     let (field, reason) = (None, Refusal::NotGranted);
-    let ng = Error::Refused { field, reason }.to_string();
+    let ng = Error::refused(field, reason).to_string();
     let (expected, actual) = (lakelands_api::Version(7), lakelands_api::Version(0));
     let conflict = Error::Conflict { expected, actual }.to_string();
     let at7 = || de::<lakelands_api::write::WriteOpts>(json!({"expected_version": 7}));
@@ -1175,7 +1175,7 @@ async fn a_grant_that_cannot_be_applied_is_refused(store: Store) -> Held {
         let said = l.cat.find(&eve, &"claim".into(), Default::default()).await;
         // The type alone is named: no field, no place, no other parameter.
         let refused = |e: &Error| {
-            matches!(e, Error::Refused { field: None, reason: Refusal::Invalid(said) }
+            matches!(e, Error::Refused { field: None, reason: Refusal::Invalid(said), .. }
                 if said.at.is_empty() && unappliable(e))
         };
         if !said.as_ref().is_err_and(refused) {
@@ -1221,7 +1221,7 @@ async fn a_grant_that_cannot_be_applied_is_refused(store: Store) -> Held {
 
 check!(
     ONLY_UNAPPLIED_ADMITS_NONE = a_grant_that_cannot_be_applied_admits_no_record_at_any_door,
-    "051, extended (lakelands#771): a holder's `only` that cannot be applied admits none of the type's records, whatever a stored value holds: the proposal listing answers a reviewer no proposal on such a record (lakelands#1016), and a reference into the type, a link's end too, is refused as naming no live record, exactly as an absent key is, and a second link over a relation that allows one names nothing of the first; an upsert, a verb, an unlink, a proposed upsert or retirement, a retirement and an ingest on a record whose value equals the pair answer as on one whose value does not, the link's end judged so too; a search as of a position admits no candidate where the grant cannot be applied to the head's declaration, a field made one the holder may not read there included, though its values stay, and no link whose end's type the grant so holds; a kept view grouped by the pair's field, and a view over it, answer nothing to such a grant through `find`, a sum, a count, groups, `total`, a read as of before and `get`, refuse it where it masks the pair's field, and answer as types not declared where it holds that field at `none`, since the view is grouped by it (lakelands#782)"
+    "051, extended (lakelands#771): a holder's `only` that cannot be applied admits none of the type's records, whatever a stored value holds: the proposal listing answers a reviewer no proposal on such a record (lakelands#1016), and a reference into the type, a link's end too, is refused as naming no live record, exactly as an absent key is, and a second link over a relation that allows one names nothing of the first; an upsert, a verb, an unlink, a proposed upsert or retirement, a retirement and an ingest on a record whose value equals the pair answer as on one whose value does not, the link's end judged so too; a search as of a position admits no candidate where the grant cannot be applied to the head's declaration, a field made one the holder may not read there included, though its values stay, and no link whose end's type the grant so holds; a kept view grouped by the pair's field, and a view over it, answer nothing to such a grant through `find`, a sum, a count, groups, `total`, a read as of before and `get`, refuse it where it masks the pair's field, and, the view declared `secret` (120), answer as types not declared where it holds that field at `none`, since the view is grouped by it (lakelands#782)"
 );
 
 /// Grants on `claim` whose `only` cannot be applied though a stored value
@@ -1236,6 +1236,16 @@ async fn a_grant_that_cannot_be_applied_admits_no_record_at_any_door(store: Stor
     let l = Lake::of(store.as_ref());
     let cat = l.cat.as_ref();
     claims(&l, true).await?;
+    // `spend` is declared `secret`, so one kept from it by a field it may
+    // not know of is answered as if it and the view over it were not there.
+    let sum = [("total", "sum(amount)")];
+    let by = vec![field("owner", Text), field("total", Number)];
+    let spend = view_of("spend", "claim", &["owner"], by, &sum);
+    l.declare(TypeDecl {
+        secret: true,
+        ..spend
+    })
+    .await?;
     let over = vec![field("t", Number)];
     l.declare(view_of(
         "over_spend",

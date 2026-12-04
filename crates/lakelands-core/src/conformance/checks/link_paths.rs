@@ -84,10 +84,7 @@ fn unmet(verb: &str, key: &str, part: &str) -> Result<&'static str, Error> {
 
 /// The refusal of a verb that is not its caller's.
 fn nope() -> Result<&'static str, Error> {
-    Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    })
+    Err(Error::refused(None, Refusal::NotGranted))
 }
 
 /// `who` linking the deal `from` to the customer `to` over `with`.
@@ -182,7 +179,7 @@ async fn a_verbs_path_reads_the_one_link_a_relation_holds(store: Store) -> Held 
     linked.await.must("linking `dr`")?;
     l.retire("customer", "c8").await?;
     let got = call(&l, &l.own, "close", "dr").await;
-    let named = matches!(&got, Err(Error::Refused { field: Some(f), reason: Refusal::Constraint(said) })
+    let named = matches!(&got, Err(Error::Refused { field: Some(f), reason: Refusal::Constraint(said), .. })
         if f.as_str() == "to" && matches!(&said.case, Case::NotLive { key, .. } if key.as_str() == "c8"));
     ensure!(
         named,

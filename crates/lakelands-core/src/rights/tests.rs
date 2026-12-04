@@ -87,10 +87,7 @@ fn held(who: &Principal) -> Sight<'_> {
 
 /// A refusal naming `field`, for `reason`.
 fn refused_on<T>(field: &str, reason: Refusal) -> Result<T, Error> {
-    Err(Error::Refused {
-        field: Some(field.into()),
-        reason,
-    })
+    Err(Error::refused(Some(field.into()), reason))
 }
 
 #[test]
@@ -220,10 +217,7 @@ fn ingest_needs_the_ingest_grant_and_writes_source_and_shared_fields_only() {
     let from = |s| (Door::Source, Some(s));
     assert_eq!(
         held(&feed).check_write(&invoice(), from(&crm), &patch),
-        Err(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted
-        })
+        Err(Error::refused(None, Refusal::NotGranted))
     );
     feed.grants.ingest = true;
     let feed = held(&feed);

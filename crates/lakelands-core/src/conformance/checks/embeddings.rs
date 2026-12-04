@@ -31,7 +31,7 @@ check!(
 
 check!(
     VECTOR_COVERAGE_ASKED = a_principals_coverage_counts_what_it_is_answered,
-    "022, extended, and 116 (lakelands#1595): a principal asks vector_coverage at the door and is answered the counts of the records it is answered, over the embedding fields it reads: a reader of everything is answered the host's counts, a holder of `only` its own records', one with a record's vector hidden that record as due, one that may not read the field no field, and a type it is not shown is not found",
+    "022, extended, and 116 (lakelands#1595): a principal asks vector_coverage at the door and is answered the counts of the records it is answered, over the embedding fields it reads: a reader of everything is answered the host's counts, a holder of `only` its own records', one with a record's vector hidden that record as due, one that may not read the field no field, and a type it is not shown, declared `secret` (120), is not found",
     embedding
 );
 
@@ -897,7 +897,15 @@ async fn a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text(
     let mut store = reopen(store, with_embedder(Some(backing::embedder())))
         .await
         .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
-    let l = notes(store.as_ref()).await?;
+    // `note` is declared `secret`: one not shown it is answered as if it
+    // were not there.
+    let l = Lake::of(store.as_ref());
+    let note = notes_by(&["title", "body"], EMBED_MODEL, 2);
+    l.declare(TypeDecl {
+        secret: true,
+        ..note
+    })
+    .await?;
     l.upsert("note", "n1", json!({"title": "Judged quay"}))
         .await?;
     let (s, own) = (store.as_ref(), l.own.clone());
@@ -921,10 +929,7 @@ async fn a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text(
         (held("body-none", "body", Access::None), "body"),
         (held("vec-masked", "vec", Access::Masked), "masked"),
     ];
-    let masked = Error::Refused {
-        field: Some("vec".into()),
-        reason: Refusal::NotGranted,
-    };
+    let masked = Error::refused(Some("vec".into()), Refusal::NotGranted);
     let backends = [None, Some(("another-model", 2)), Some((EMBED_MODEL, 3))];
     for (round, backend) in backends.into_iter().enumerate() {
         if let Some((model, dimensions)) = backend {
@@ -2016,7 +2021,15 @@ fn of_vec(c: &[lakelands_api::read::VectorCoverage]) -> Result<(u64, u64), Strin
 
 async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held {
     use super::only::{holder, not_found};
-    let l = notes(store.as_ref()).await?;
+    // `note` is declared `secret`: one not shown it is answered as if it
+    // were not there.
+    let l = Lake::of(store.as_ref());
+    let note = notes_by(&["title", "body"], EMBED_MODEL, 2);
+    l.declare(TypeDecl {
+        secret: true,
+        ..note
+    })
+    .await?;
     let failing = "Asked harbour failing";
     unplug_text(failing);
     for (key, title) in [

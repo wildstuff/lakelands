@@ -599,7 +599,12 @@ async fn a_record_the_host_refused_keeps_its_cells_protected(store: Store, given
 
 async fn only_a_holder_of_ingest_quarantines(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
-    l.declare(invoice()).await?;
+    // Declared `secret`, so one kept from it is answered as if it were not.
+    l.declare(TypeDecl {
+        secret: true,
+        ..invoice()
+    })
+    .await?;
     let head = store.head().await.must("reading the head")?;
     let reader = holder(store.as_ref(), "reader", json!({"default": "read"}));
     let blind = holder(

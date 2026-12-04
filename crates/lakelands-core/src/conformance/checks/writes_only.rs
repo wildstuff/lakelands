@@ -287,10 +287,7 @@ async fn a_holder_of_writes_only_writes_its_records_alone(store: Store) -> Held 
 
 /// The refusal of a write not granted, naming no field.
 fn not_granted_error() -> lakelands_api::Result<()> {
-    Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    })
+    Err(Error::refused(None, Refusal::NotGranted))
 }
 
 async fn a_link_is_made_by_one_held_end(store: Store) -> Held {
