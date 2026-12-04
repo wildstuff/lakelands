@@ -167,7 +167,7 @@ terrain Lakelands is built for, and where it is not the right tool.
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
 > conformance suite (1176 checks through the doors and 108 through the
-> engine seam), with 118 decision records and the event log at format
+> engine seam), with 117 decision records and the event log at format
 > version 25, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
 > Beside what `0.32.0` held (the numbers are issues), a host may ask

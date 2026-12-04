@@ -17,8 +17,10 @@ const N: u64 = 3000;
 /// The records of the walked type: `v` is `past` in one more than
 /// `FEW_HOLDERS` and `at` in exactly that many, a tenth each; `rare` in
 /// five, those whose `i % 10_000` is `rare`, and `bare` in five that hold
-/// no `w`; three in a hundred of the others hold no `w` either. Those
-/// holding `w` hold one of seven `x`, and one in thirteen is restricted.
+/// no `w`; three in a hundred of the others hold no `w` either, those of
+/// `rare` among them at 500 and not at 505, where the PostgreSQL plan check
+/// needs them to hold it. Those holding `w` hold one of seven `x`, and one
+/// in thirteen is restricted.
 fn walked(rare: u64) -> Vec<StoredRecord> {
     let (mut past, mut at) = (0, 0);
     let states: Vec<StoredRecord> = (0..41_000_u64)
@@ -214,7 +216,7 @@ pub fn walk_under_each_text(engine: &dyn LakeEngine, rare: u64, planned: impl Fn
         let answered = view.scan(&TypeName::from("t"), &page).unwrap();
         let asked = engines::batches_read() - before;
         // Few hold `at`: a page reads up to three batches as any page
-        // does, and declares its cursor when it asks for a fourth
+        // does, and reads the holders left once when it asks for a fourth
         // (lakelands#695). Many hold `past`, and the order index is walked.
         let few = !filter.contains("past");
         let (reads, once) = (engines::holder_reads() - read, few && asked > 3);
