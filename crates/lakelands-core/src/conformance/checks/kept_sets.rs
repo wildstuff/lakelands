@@ -886,7 +886,8 @@ async fn what_a_set_of_a_kept_view_moves_is_held_to_the_ceiling(
             &r,
             Err(lakelands_api::Error::Refused {
                 field: None,
-                reason: Refusal::TooLarge { max: 1 }
+                reason: Refusal::TooLarge { max: 1 },
+                ..
             })
         ),
         "to a writer not shown the sets the same write is refused too_large naming nothing; it answered {r:?}"

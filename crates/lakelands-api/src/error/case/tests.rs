@@ -43,6 +43,7 @@ fn a_said_case_and_an_unknown_refusal_are_read_back_as_they_were_written() {
     let Error::Refused {
         reason: Refusal::Unknown(u),
         field: None,
+        ..
     } = &e
     else {
         panic!("{e:?} is no unknown refusal");
@@ -178,4 +179,27 @@ fn an_unmet_precondition_is_said_within_it() {
         back["at"],
         json!([{"code": "precondition", "name": "paid", "message": "precondition `paid`"}])
     );
+}
+
+/// A whole type kept from a caller that is not secret is refused by name:
+/// `type` is written beside the reason, read back as it was written, and a
+/// refusal without it is read as one about no type (120).
+#[test]
+fn a_refusal_names_its_type_only_when_it_has_one() {
+    let named = Error::type_not_granted("t".into());
+    let wire = serde_json::to_value(&named).unwrap();
+    assert_eq!(
+        (&wire["error"], &wire["type"]),
+        (&json!("refused"), &json!("t"))
+    );
+    assert_eq!(wire["reason"], json!({"refusal": "not_granted"}));
+    assert_eq!(
+        named.to_string(),
+        "refused on type `t`: you hold no grant for this"
+    );
+    assert_eq!(serde_json::from_value::<Error>(wire).unwrap(), named);
+    let plain = json!({"error": "refused", "reason": {"refusal": "not_granted"}});
+    let read: Error = serde_json::from_value(plain).unwrap();
+    assert_eq!(read, Error::refused(None, Refusal::NotGranted));
+    assert!(serde_json::to_value(&read).unwrap().get("type").is_none());
 }

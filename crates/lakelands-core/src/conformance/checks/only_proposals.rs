@@ -40,10 +40,7 @@ fn upsert(ty: &str, key: &str, field: &str, value: Value) -> Value {
 
 /// What a refusal as not granted, naming no field, says.
 fn not_granted() -> String {
-    said::<()>(Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    }))
+    said::<()>(Err(Error::refused(None, Refusal::NotGranted)))
 }
 
 /// Fails unless every row answered what it wants.

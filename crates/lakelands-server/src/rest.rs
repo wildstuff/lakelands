@@ -145,10 +145,7 @@ pub(crate) fn invalid_json(said: impl Into<Said>) -> Value {
 fn turned(t: Turned) -> Stop {
     match t.why {
         Turn::NotGranted(what, todo) => {
-            let e = Error::Refused {
-                field: None,
-                reason: Refusal::NotGranted,
-            };
+            let e = Error::refused(None, Refusal::NotGranted);
             let f = Failure::new(what, todo);
             Box::new(json_reply(t.status, &failure_json(&e, &f)))
         }
@@ -1415,10 +1412,7 @@ async fn feed(
 ) -> Result<Answer, Stop> {
     let a = query_args(req.uri().query(), &FEED, "GET …/feed")?;
     if !who.grants.reads_everything() {
-        return Err(contract(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted,
-        }));
+        return Err(contract(Error::refused(None, Refusal::NotGranted)));
     }
     // A reconnecting client resumes after the last event it received.
     let resume = header(req.headers(), "last-event-id")
@@ -1447,10 +1441,7 @@ async fn feed(
     };
     let head = store.head().await.map_err(contract)?;
     if from.0 > head.0 + 1 {
-        return Err(contract(Error::Refused {
-            field: None,
-            reason: Refusal::OutOfRange { head },
-        }));
+        return Err(contract(Error::refused(None, Refusal::OutOfRange { head })));
     }
     let (tx, rx) = mpsc::channel(16);
     let pace = (state.feed_poll, state.feed_floor);
@@ -1553,10 +1544,7 @@ mod tests {
     /// answers it, it is 422, `too_deep`, naming the trigger.
     #[test]
     fn a_too_deep_refusal_is_422_naming_the_trigger() {
-        let e = Error::Refused {
-            field: Some("once".into()),
-            reason: Refusal::TooDeep { max: 1 },
-        };
+        let e = Error::refused(Some("once".into()), Refusal::TooDeep { max: 1 });
         assert_eq!(status_of(&e), StatusCode::UNPROCESSABLE_ENTITY);
         let body = failure_json(&e, &Failure::from(e.clone()));
         assert_eq!(body["error"], "refused", "{body}");

@@ -39,7 +39,9 @@ this page says only how a request reaches it.
   unknown parameter, a body that is not JSON, no such route, a
   declaration member it does not know, at any depth) is `refused` as
   `invalid`; a missing or unknown key is `refused` as
-  `not_granted`.
+  `not_granted`. A refusal may name the type it concerns, in a `type`
+  member beside `field`, where the whole type is kept from the caller and
+  is not `secret` (120).
 
   ```json
   {"error":"conflict","expected":1,"actual":2,

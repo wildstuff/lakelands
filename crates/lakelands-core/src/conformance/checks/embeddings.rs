@@ -921,10 +921,7 @@ async fn a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text(
         (held("body-none", "body", Access::None), "body"),
         (held("vec-masked", "vec", Access::Masked), "masked"),
     ];
-    let masked = Error::Refused {
-        field: Some("vec".into()),
-        reason: Refusal::NotGranted,
-    };
+    let masked = Error::refused(Some("vec".into()), Refusal::NotGranted);
     let backends = [None, Some(("another-model", 2)), Some((EMBED_MODEL, 3))];
     for (round, backend) in backends.into_iter().enumerate() {
         if let Some((model, dimensions)) = backend {

@@ -638,6 +638,7 @@ async fn a_view_read_at_a_valid_time_probes_its_sources_valid_time(
             Err(lakelands_api::Error::Refused {
                 field,
                 reason: Refusal::NotGranted,
+                ..
             }) => format!("not granted {}", field.as_ref().map_or("-", |f| f.as_str())),
             Err(e) => e.to_string(),
         }
@@ -943,7 +944,11 @@ async fn a_read_at_a_valid_time_probes_the_types_valid_time_fields(
                     };
                     let reason = Refusal::Invalid(Box::new(case.into()));
                     let field = Some(timed.into());
-                    let absent = lakelands_api::Error::Refused { field, reason };
+                    let absent = lakelands_api::Error::Refused {
+                        field,
+                        ty: None,
+                        reason,
+                    };
                     alike_renamed(door, e, &absent, ("", ""))?;
                 }
                 let answered = match (at.valid_at, access) {

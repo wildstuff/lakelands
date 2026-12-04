@@ -41,6 +41,7 @@ fn said<T: serde::Serialize>(r: lakelands_api::Result<lakelands_api::Reply<T>>) 
         Err(Error::Refused {
             field,
             reason: Refusal::NotGranted,
+            ..
         }) => format!("not granted {}", field.as_ref().map_or("-", |f| f.as_str())),
         Err(e) => match invalid_case(&Err::<(), _>(e.clone())) {
             Some(Case::MeasureFails { .. }) => "a measure fails".into(),

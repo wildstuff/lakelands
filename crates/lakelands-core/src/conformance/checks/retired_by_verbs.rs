@@ -52,12 +52,12 @@ async fn orders(store: &Store, by: &str) -> Result<Lake, Failure> {
 }
 
 fn verbs_only(verbs: &[&str]) -> Error {
-    Error::Refused {
-        field: None,
-        reason: Refusal::VerbsOnly {
+    Error::refused(
+        None,
+        Refusal::VerbsOnly {
             verbs: verbs.iter().map(|v| (*v).into()).collect(),
         },
-    }
+    )
 }
 
 /// `retire` of `ty` `key` by `who`.
@@ -380,10 +380,7 @@ async fn a_retire_refusal_names_only_the_verbs_its_writer_is_shown(store: Store)
     let shown = retire(&l, &nosy, "diary", "k1").await;
     let hidden = retire(&l, &nosy, "quiet", "k1").await;
     let none = retire(&l, &nosy, "hush", "k1").await;
-    let wrong = Error::Refused {
-        field: None,
-        reason: Refusal::WrongDoor,
-    };
+    let wrong = Error::refused(None, Refusal::WrongDoor);
     let said = |r: &lakelands_api::Result<Outcome>| {
         r.as_ref()
             .err()

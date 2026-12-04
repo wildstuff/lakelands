@@ -240,7 +240,7 @@ fn unappliable(e: &Error) -> bool {
 /// Fails unless `answer` is refused as not granted, naming no field.
 pub(super) fn not_granted<T: Debug>(what: &str, answer: lakelands_api::Result<T>) -> Held {
     let (field, reason) = (None, Refusal::NotGranted);
-    let refused = Error::Refused { field, reason };
+    let refused = Error::refused(field, reason);
     ensure!(
         answer.as_ref().err() == Some(&refused),
         "{what} must be refused as not granted, naming no field; it answered {answer:?}"
@@ -718,7 +718,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     // Another's record is, to her write, a key that is free: every probe
     // answers as there, and a write that would pass is not granted.
     let (field, reason) = (None, Refusal::NotGranted);
-    let ng = Error::Refused { field, reason }.to_string();
+    let ng = Error::refused(field, reason).to_string();
     let (expected, actual) = (lakelands_api::Version(7), lakelands_api::Version(0));
     let conflict = Error::Conflict { expected, actual }.to_string();
     let at7 = || de::<lakelands_api::write::WriteOpts>(json!({"expected_version": 7}));
@@ -1175,7 +1175,7 @@ async fn a_grant_that_cannot_be_applied_is_refused(store: Store) -> Held {
         let said = l.cat.find(&eve, &"claim".into(), Default::default()).await;
         // The type alone is named: no field, no place, no other parameter.
         let refused = |e: &Error| {
-            matches!(e, Error::Refused { field: None, reason: Refusal::Invalid(said) }
+            matches!(e, Error::Refused { field: None, reason: Refusal::Invalid(said), .. }
                 if said.at.is_empty() && unappliable(e))
         };
         if !said.as_ref().is_err_and(refused) {

@@ -155,7 +155,7 @@ impl From<Error> for Failure {
             };
         }
         let todo = match &e {
-            Error::Refused { field, reason } => match reason {
+            Error::Refused { field, reason, .. } => match reason {
                 Refusal::NotGranted => {
                     "act as a principal whose grants allow it, or ask the lake's owner for a grant"
                         .to_owned()

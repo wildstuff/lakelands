@@ -56,6 +56,8 @@ pub(super) struct TypeDoc {
     #[serde(default)]
     pub insert_only: bool,
     #[serde(default)]
+    pub secret: bool,
+    #[serde(default)]
     pub retired_by: RetiredBy,
     pub description: Option<String>,
     pub label: Option<String>,

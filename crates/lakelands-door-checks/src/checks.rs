@@ -360,6 +360,7 @@ pub fn fixture() -> Vec<Declaration> {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: INVOICE.into(),
         key: Vec::new(),
@@ -699,19 +700,13 @@ fn no_field(e: &Error, name: &str) -> bool {
 /// is named, saying `said`.
 fn invalid(field: Option<&str>, said: impl Into<Said>) -> Error {
     let reason = Refusal::Invalid(Box::new(said.into()));
-    Error::Refused {
-        field: field.map(FieldName::from),
-        reason,
-    }
+    Error::refused(field.map(FieldName::from), reason)
 }
 
 /// The refusal of what a constraint does not allow, at `field`.
 fn constraint(field: &str, said: impl Into<Said>) -> Error {
     let reason = Refusal::Constraint(Box::new(said.into()));
-    Error::Refused {
-        field: Some(field.into()),
-        reason,
-    }
+    Error::refused(Some(field.into()), reason)
 }
 
 /// `case`, said at `places`, outermost first.
@@ -732,7 +727,7 @@ fn of_field(name: &str) -> Place {
 
 fn refusal(e: &Error) -> (&Option<FieldName>, &Refusal) {
     match e {
-        Error::Refused { field, reason } => (field, reason),
+        Error::Refused { field, reason, .. } => (field, reason),
         other => panic!("expected a refusal, got {other:?}"),
     }
 }
@@ -2253,6 +2248,7 @@ fn partner_totals_view() -> TypeDecl {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "partner_totals".into(),
         key: vec!["partner".into()],
@@ -2645,7 +2641,8 @@ pub async fn a_view_over_a_hidden_field_names_nothing(store: Arc<dyn LakeStore>)
             &e,
             Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             }
         );
         assert!(nothing && !e.to_string().contains(hidden), "{what}: {e:?}");
@@ -5201,10 +5198,7 @@ pub async fn an_accepts_refusal_names_only_what_its_reviewer_is_listed(store: Ar
     let m = Migration::to(to);
     let report = c.migrate(own, m.clone()).await.unwrap().data;
     c.migrate_apply(own, m, &report.report_id).await.unwrap();
-    let not_granted = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let not_granted = Err(Error::refused(None, Refusal::NotGranted));
     let head = f.head().await;
     for (id, k, hidden, whole, said) in [
         (
@@ -5625,6 +5619,7 @@ pub async fn sys_types_cannot_be_declared(store: Arc<dyn LakeStore>) {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "sys.setting".into(),
         key: Vec::new(),
@@ -7690,10 +7685,7 @@ pub async fn a_verb_names_no_system_type_but_a_link_type(store: Arc<dyn LakeStor
         let e = declare(verb(name, on, "low", field, "'x'"))
             .await
             .unwrap_err();
-        let reserved = Error::Refused {
-            field: None,
-            reason: Refusal::Reserved,
-        };
+        let reserved = Error::refused(None, Refusal::Reserved);
         assert_eq!(e, reserved, "a verb on `{on}`");
     }
     let set = json!({"declare": "object_set", "name": "all_settings", "of": "sys.setting",
@@ -8429,6 +8421,7 @@ pub async fn schema_hashes_and_proposal_ids_have_the_stores_form(store: Arc<dyn 
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "open_by_partner".into(),
         key: vec!["partner".into()],
@@ -9250,6 +9243,7 @@ pub async fn a_migration_shows_a_field_by_its_shape_to_one_who_does_not_read_it(
         let refused = c.accept(&who, &ids[0]).await;
         let not_granted = lakelands_api::Error::Refused {
             field: None,
+            ty: None,
             reason: lakelands_api::Refusal::NotGranted,
         };
         assert_eq!(
@@ -9395,7 +9389,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
         )
         .await;
     assert!(
-        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. } })
+        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. }, .. })
             if f.as_str() == "from"),
         "{refused:?}"
     );
@@ -9435,7 +9429,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
         )
         .await;
     assert!(
-        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted })
+        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted, .. })
             if f.as_str() == "status"),
         "{refused:?}"
     );
@@ -9459,7 +9453,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
         )
         .await;
     assert!(
-        matches!(&proposed, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted })
+        matches!(&proposed, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted, .. })
             if f.as_str() == "status"),
         "{proposed:?}"
     );
@@ -9482,7 +9476,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
     let noon = lakelands_api::Timestamp(day.0 + 12 * 3_600 * 1_000_000);
     let at_noon = store.age(noon).await;
     assert!(
-        matches!(&at_noon, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. } })
+        matches!(&at_noon, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. }, .. })
             if f.as_str() == "today"),
         "{at_noon:?}"
     );
@@ -9772,6 +9766,7 @@ pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
         refused.err(),
         Some(Error::Refused {
             field: None,
+            ty: None,
             reason: Refusal::NotGranted
         }),
         "one who may not purge from the source may not ask its preflight"
@@ -9794,6 +9789,7 @@ pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
         refused.err(),
         Some(Error::Refused {
             field: None,
+            ty: None,
             reason: Refusal::NotGranted
         }),
         "one who may not take the source's values back may not ask its preflight"
@@ -10315,6 +10311,7 @@ pub async fn a_sort_index_setting_names_declared_scalar_fields_and_describe_show
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "reading".into(),
         key: Vec::new(),
@@ -10795,10 +10792,7 @@ pub async fn a_setting_is_judged_by_what_its_writer_is_shown(store: Arc<dyn Lake
     // (iii) A setting naming the fields of a type the tuner does not read
     // whole is refused it as not granted, naming no field, whatever it
     // names: one it is not shown, one shown masked, one it reads, none.
-    let not_granted = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let not_granted = Error::refused(None, Refusal::NotGranted);
     for k in ["sort_index.invoice", "vector_index.invoice"] {
         for value in [
             json!(["nope"]),
@@ -11876,6 +11870,7 @@ pub async fn a_vector_index_setting_names_vector_fields_and_search_says_it_ranke
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -12184,6 +12179,7 @@ pub async fn an_order_by_latest_takes_no_field_and_no_view(store: Arc<dyn LakeSt
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "partner_totals".into(),
         key: vec!["partner".into()],
@@ -12385,6 +12381,7 @@ pub async fn a_trigger_watches_a_link_type_and_not_a_reference_relations(
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -12860,6 +12857,7 @@ pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_m
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -13047,6 +13045,7 @@ pub async fn a_search_limited_to_named_fields_matches_and_probes_only_those(
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         language: None,
         description: None,
@@ -13264,6 +13263,7 @@ pub async fn a_search_weighs_its_own_text_fields_over_its_types(store: Arc<dyn L
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         language: None,
         description: None,
@@ -13334,6 +13334,7 @@ pub async fn a_search_weighs_its_own_text_fields_over_its_types(store: Arc<dyn L
             Err(Error::Refused {
                 field,
                 reason: Refusal::Invalid(said),
+                ..
             }) => assert_eq!(
                 (
                     field.as_ref().map(|f| f.as_str()),
@@ -13362,6 +13363,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -13508,6 +13510,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
             Err(Error::Refused {
                 field,
                 reason: Refusal::Invalid { .. },
+                ..
             }) => {
                 assert_eq!(
                     field.as_ref().map(|f| f.as_str()),
@@ -13524,7 +13527,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
         .await
         .expect_err("a record's `v` of [1e300, 0] is refused");
     assert!(
-        matches!(&e, Error::Refused { field: Some(f), reason: Refusal::Constraint { .. } } if f.as_str() == "v"),
+        matches!(&e, Error::Refused { field: Some(f), reason: Refusal::Constraint { .. }, .. } if f.as_str() == "v"),
         "a record's `v` of [1e300, 0] is refused as a constraint naming `v`; it answered {e:?}"
     );
 }
@@ -13991,7 +13994,8 @@ pub async fn a_grant_admits_only_the_records_whose_fields_hold_its_values(
             answer,
             Err(Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             })
         );
         if refused == read || read != matches!(answer, Err(Error::NotFound { .. })) {
@@ -14149,7 +14153,8 @@ pub async fn a_grant_admits_only_the_records_whose_fields_hold_its_values(
             answer,
             Err(Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             })
         ) {
             wrong.push(format!("{what}: {answer:?}"));
@@ -15097,7 +15102,7 @@ pub async fn a_valid_time_names_a_date_time_field(store: Arc<dyn LakeStore>) {
         serde_json::from_value::<Declaration>(d).expect("a declaration reads")
     };
     let refused = |answer: &Result<(), Error>, at: &str| {
-        matches!(answer, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid(said) })
+        matches!(answer, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid(said), .. })
             if f.as_str() == at && matches!(said.case, Case::ValidTimeNotTime { .. }))
     };
     let mut wrong = Vec::new();
@@ -15187,7 +15192,7 @@ pub async fn a_date_is_kept_as_its_day(store: Arc<dyn LakeStore>) {
         wrong.push(format!("`on` written at a midnight: {:?}", e1.fields));
     }
     let refused = put("e2", json!({"on": "2026-07-05T10:00:00Z"})).await;
-    let said = matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Constraint(said) | Refusal::Invalid(said) })
+    let said = matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Constraint(said) | Refusal::Invalid(said), .. })
         if f.as_str() == "on" && matches!(&said.case, Case::NotDate { .. }));
     if !said {
         wrong.push(format!("`on` written at 10:00: {refused:?}"));
@@ -15289,6 +15294,7 @@ pub async fn a_relation_carried_by_a_hidden_field_answers_nothing_of_it(store: A
                     Err(Error::Refused {
                         field: Some(f),
                         reason: Refusal::NotGranted,
+                        ..
                     }),
                     _,
                 ) => access == "masked" && f.as_str() == "tgt",
@@ -15356,6 +15362,7 @@ pub async fn a_relation_carried_by_a_hidden_field_answers_nothing_of_it(store: A
             Err(Error::Refused {
                 field: Some(f),
                 reason: Refusal::NotGranted,
+                ..
             }) => access == "masked" && f.as_str() == "tgt",
             Err(_) => false,
         };
@@ -15567,10 +15574,7 @@ pub async fn a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable(
     ));
     let refused = format!(
         "{:?}",
-        Err::<Outcome, _>(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted,
-        })
+        Err::<Outcome, _>(Error::refused(None, Refusal::NotGranted))
     );
     // A proposal that is not there is answered as an id no proposal holds.
     let absent = |id: &ProposalId| {

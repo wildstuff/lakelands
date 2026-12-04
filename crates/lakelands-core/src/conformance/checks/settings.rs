@@ -585,6 +585,7 @@ async fn settings_are_paged_counted_and_written_as_told(store: Store, given: Giv
     let (ty, mut wrong) = (TypeName::from(ty), Vec::new());
     let refused = lakelands_api::Error::Refused {
         field: None,
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
     };
     for (who, key, value, described) in [

@@ -256,10 +256,7 @@ async fn a_migrations_report_is_answered_as_its_reader_may_know_it(store: Store)
     // part: their accept is not its (lakelands#867), `restricted` or not.
     let mut held = hid.clone();
     held.grants.restricted = true;
-    let not_granted = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let not_granted = Err(Error::refused(None, Refusal::NotGranted));
     for id in &ids[..3] {
         let accepted = l.cat.accept(&held, id).await.map(|_| ());
         ensure!(
@@ -294,6 +291,7 @@ async fn a_migrations_report_is_answered_as_its_reader_may_know_it(store: Store)
         .migrate(&far, migrate_to(boxed("code", "number")))
         .await;
     let ng = lakelands_api::Error::Refused {
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
         field: None,
     };

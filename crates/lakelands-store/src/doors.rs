@@ -760,8 +760,8 @@ impl Doors {
         let at = exec::write(&self.lake, record).await?;
         // The executor ran: where its answer reached the log or is held, a
         // retry answers it; where neither, it is lost but for this sentence.
-        let at = at.map_err(|(e, held)| match e {
-            e @ Error::Unavailable { .. } => {
+        let at = at.map_err(|held| match *held {
+            (e @ Error::Unavailable { .. }, held) => {
                 let (answered, cause) = (recorded.clone(), Box::new(e));
                 Error::unavailable(match held {
                     true => Situation::AnswerHeld {
@@ -772,7 +772,7 @@ impl Doors {
                     false => Situation::AnswerLost { answered, cause },
                 })
             }
-            e => e,
+            (e, _) => e,
         })?;
         Ok((at, recorded))
     }

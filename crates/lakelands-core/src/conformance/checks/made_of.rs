@@ -1268,7 +1268,8 @@ async fn a_reference_to_a_type_its_reader_is_not_shown_is_a_field_it_may_not_kno
         &told,
         Err(lakelands_api::Error::Refused {
             reason: lakelands_api::Refusal::NotGranted,
-            field: None
+            field: None,
+            ..
         })
     );
     let rename = ProposedWrite::MigrateValueType {

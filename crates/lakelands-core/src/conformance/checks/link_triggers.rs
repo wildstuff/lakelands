@@ -198,6 +198,7 @@ async fn a_trigger_on_the_link_type_of_a_reference_relation_is_refused(store: St
     let Error::Refused {
         field,
         reason: Refusal::Invalid(said),
+        ..
     } = &e
     else {
         return Err(Failure::new(format!(

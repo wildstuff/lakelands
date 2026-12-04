@@ -61,10 +61,7 @@ fn intent(e: &Error) -> &'static str {
 
 #[test]
 fn every_error_the_contract_answers_has_a_place_in_a_hosts_mapping() {
-    let e = Error::Refused {
-        field: None,
-        reason: Refusal::TooDeep { max: 8 },
-    };
+    let e = Error::refused(None, Refusal::TooDeep { max: 8 });
     assert!(!intent(&e).is_empty());
 }
 

@@ -181,6 +181,7 @@ async fn a_declaration_reads_only_what_its_author_may_read(store: Store) -> Held
         Some(lakelands_api::Error::Refused {
             field: Some(f),
             reason: Refusal::NotGranted,
+            ..
         }) => f.as_str() == "b",
         _ => false,
     };
@@ -248,6 +249,7 @@ async fn a_declaration_reads_only_what_its_author_may_read(store: Store) -> Held
     let hidden = (
         Some(lakelands_api::Error::Refused {
             field: None,
+            ty: None,
             reason: Refusal::NotGranted,
         }),
         Some(lakelands_api::Error::NotFound {

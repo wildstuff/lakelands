@@ -146,7 +146,7 @@ async fn a_write_that_waited_behind_a_rename_is_judged_by_it() {
 
     let answer = waiting.await.expect("the upsert ends");
     assert!(
-        matches!(&answer, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted }) if f.as_str() == "owner"),
+        matches!(&answer, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted, .. }) if f.as_str() == "owner"),
         "a write that waited behind a rename is held by the grant on `holder`: {answer:?}"
     );
     let late = decided_late(&lake, before, move |c| {
@@ -253,7 +253,7 @@ async fn a_link_that_waited_behind_a_relations_rename_is_judged_by_it() {
             &answer,
             Err(Error::Refused {
                 field: None,
-                reason: Refusal::Invalid(said)
+                reason: Refusal::Invalid(said), ..
             }) if matches!(said.case, lakelands_api::error::Case::NoLinkRelation { .. })
         ),
         "a link that waited behind its relation's rename names a relation gone: {answer:?}"
@@ -493,7 +493,7 @@ async fn a_write_that_waited_while_the_types_moved_is_judged_by_them() {
     );
     let answer = waiting.await.expect("the upsert ends");
     assert!(
-        matches!(&answer, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. } }) if f.as_str() == "payee"),
+        matches!(&answer, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. }, .. }) if f.as_str() == "payee"),
         "a write that waited while its types moved finds `payee` a field it may not know of: {answer:?}"
     );
     let late = {

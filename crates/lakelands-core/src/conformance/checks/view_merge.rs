@@ -326,7 +326,8 @@ async fn a_merged_sources_fields_are_probed_as_a_read_of_it(store: Store) -> Hel
         &r,
         Err(Error::Refused {
             field: None,
-            reason: Refusal::NotGranted
+            reason: Refusal::NotGranted,
+            ..
         })
     );
     ensure!(

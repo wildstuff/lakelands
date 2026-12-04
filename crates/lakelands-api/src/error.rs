@@ -41,6 +41,10 @@ pub enum Error {
         /// The field it concerns, if one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         field: Option<FieldName>,
+        /// The type it concerns, where the whole type is kept from the caller
+        /// and the type is not secret (120).
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        ty: Option<TypeName>,
         /// Why.
         #[serde(with = "closed")]
         reason: Refusal,
@@ -296,9 +300,20 @@ impl Error {
         Error::refused(None, Refusal::NotGranted)
     }
 
+    /// A refusal of a whole type kept from the caller, naming it as the
+    /// caller sent it and nothing else (120).
+    pub fn type_not_granted(ty: TypeName) -> Error {
+        Error::Refused {
+            field: None,
+            ty: Some(ty),
+            reason: Refusal::NotGranted,
+        }
+    }
+
     /// A refusal for `reason`, at `field` if one is named.
     pub fn refused(field: Option<FieldName>, reason: Refusal) -> Error {
-        Error::Refused { field, reason }
+        let ty = None;
+        Error::Refused { field, ty, reason }
     }
 
     /// The error itself; of a refused record of an ingest, its refusal
@@ -377,10 +392,7 @@ impl Error {
             reason,
         };
         let said = Said::from(case).within(Place::Verb { name: verb.clone() });
-        Error::Refused {
-            field: None,
-            reason: Refusal::Declined(Box::new(said)),
-        }
+        Error::refused(None, Refusal::Declined(Box::new(said)))
     }
 
     /// The lake cannot answer now, for this reason.
@@ -415,8 +427,9 @@ impl Error {
     /// names nothing, and what it does not judge leaves `n` unjudged.
     pub fn names(&self, n: &mut Named) {
         match self {
-            Error::Refused { field, reason } => {
+            Error::Refused { field, ty, reason } => {
                 field.names(n);
+                ty.names(n);
                 match reason.said() {
                     Some(said) => said.names(n),
                     None => {
@@ -743,7 +756,12 @@ impl fmt::Display for Error {
                 reason: reason @ Refusal::Unknown(_),
                 ..
             } => write!(f, "{reason}"),
-            Error::Refused { field, reason } => {
+            Error::Refused {
+                ty: Some(ty),
+                reason,
+                ..
+            } => write!(f, "refused on type `{ty}`: {reason}"),
+            Error::Refused { field, reason, .. } => {
                 write!(f, "refused")?;
                 if let Some(field) = field {
                     write!(f, " on `{field}`")?;

@@ -375,6 +375,7 @@ impl Decide<'_> {
         let Error::Refused {
             field: Some(field),
             reason: Refusal::WrongDoor,
+            ..
         } = &e
         else {
             return e;
