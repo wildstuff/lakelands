@@ -730,6 +730,21 @@ check!(
     "114: the marker is the write's procedure, not the move: a second verb that sets a `state_move` field outside the state change makes no owner either, so the record goes with its source's purge, which names nothing, as its preflight does"
 );
 
+check!(
+    STAMP_DECLARED = a_stamp_is_declared_on_a_field_of_a_types_own,
+    "121: `stamp` is refused as invalid, naming the field and the place `stamp`, on a function's input (`stamp_not_of_type`), a view's field (`stamp_in_view`), a key's field (`stamp_key`) and a derived field (`stamp_derived`); it stands on an authored field; `describe` answers it, and adding or dropping it leaves the schema hash as it was and steps the declaration's version"
+);
+
+check!(
+    STAMP_PURGED = a_stamp_makes_no_owner,
+    "121: a source's invoice a verb marked paid and stamped, and whose stamp an author wrote again, goes with the source's purge: the stamp is no owner, whoever wrote it, and the purge names nothing in `moved`, as its preflight does"
+);
+
+check!(
+    STAMP_HAND_EDIT = a_value_an_author_wrote_beside_a_stamp_co_owns,
+    "121: an author's write of a value field beside a stamp co-owns as before: the purge and its preflight are refused as invalid naming that record alone, and the record whose only foreign write is the stamp is not named"
+);
+
 /// The invoice of decision 114: a sourced `amount`, `status` with an
 /// `initial` value and `paid_date`, both declaring `state_move` where
 /// `moves`; the verb `pay` moves both, the verb `date` sets `paid_date`
@@ -753,6 +768,30 @@ pub(super) async fn invoices(l: &Lake, keys: &[&str]) -> Held {
             "risk": "low", "effect": "write", "set": set}))
             .await?;
     }
+    bill(l, keys).await
+}
+
+/// The invoice with a `note` an author writes and a `composed_by` that
+/// declares `stamp`, the verbs `pay`, which moves the state and stamps the
+/// record, and `date`; `keys` brought in by `billing`.
+pub(super) async fn stamped(l: &Lake, keys: &[&str]) -> Held {
+    let mut d = invoice(true);
+    d["fields"].as_array_mut().unwrap().extend([
+        json!({"name": "note", "type": {"kind": "text"}}),
+        json!({"name": "composed_by", "type": {"kind": "text"}, "stamp": true}),
+    ]);
+    l.declare_json(d).await?;
+    let pay = json!([{"field": "status", "value": "'paid'"},
+                     {"field": "paid_date", "value": "'2026-11-10'"},
+                     {"field": "composed_by", "value": "'pay'"}]);
+    l.declare_json(json!({"declare": "verb", "name": "pay", "on": "invoice",
+        "risk": "low", "effect": "write", "set": pay}))
+        .await?;
+    bill(l, keys).await
+}
+
+/// `keys` of the invoice brought in by `billing`, under the delivery `bills`.
+async fn bill(l: &Lake, keys: &[&str]) -> Held {
     let records = keys
         .iter()
         .map(|k| source_record("invoice", k, json!({"amount": 1})));
@@ -976,6 +1015,125 @@ async fn any_verbs_write_of_a_state_move_field_makes_no_owner(store: Store) -> H
             && before.moved.is_empty(),
         "`date` sets `paid_date` outside the move, and the record goes with `billing` all the \
          same, naming nothing: {report:?} after {before:?}"
+    );
+    Ok(())
+}
+
+async fn a_stamp_is_declared_on_a_field_of_a_types_own(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let text = json!({"kind": "text"});
+    l.declare_json(json!({"declare": "type", "name": "partner",
+        "fields": [{"name": "name", "type": text}]}))
+        .await?;
+    let f = json!({"name": "f", "type": text, "stamp": true});
+    let input = json!({"declare": "function", "name": "loud", "backing": "expr",
+        "inputs": [f], "expr": "upper(f)"});
+    let view = json!({"declare": "type", "name": "t", "key": ["name"],
+        "fields": [{"name": "name", "type": text},
+                   {"name": "f", "type": {"kind": "number"}, "stamp": true}],
+        "view": {"source": "partner", "group_by": ["name"],
+                 "measures": [{"name": "f", "expr": "count()"}]}});
+    let key = json!({"declare": "type", "name": "t", "key": ["f"],
+        "fields": [{"name": "f", "type": text, "required": true, "stamp": true}]});
+    let derived = json!({"declare": "type", "name": "t", "fields": [
+        {"name": "a", "type": {"kind": "number"}},
+        {"name": "f", "type": {"kind": "number"}, "authority": "derived",
+         "derived": "a + 1", "stamp": true}]});
+    for (what, d, case) in [
+        ("on a function's input", input, "stamp_not_of_type"),
+        ("on a view's field", view, "stamp_in_view"),
+        ("on a key's field", key, "stamp_key"),
+        ("on a derived field", derived, "stamp_derived"),
+    ] {
+        let d: Declaration = serde_json::from_value(d)
+            .map_err(|e| Failure::new(format!("the declaration {what} does not read: {e}")))?;
+        let what = format!("declaring `stamp` {what}");
+        let want = json!({"code": case, "at": [{"code": "field", "name": "f"}, {"code": "stamp"}]});
+        refused_like(&what, l.cat.declare(&l.own, d).await, &want)?;
+    }
+    let mut seen = Vec::new();
+    for stamped in [true, false, true] {
+        let mut d = invoice(true);
+        d["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"name": "composed_by", "type": text, "stamp": stamped}));
+        l.declare_json(d).await?;
+        let d = l.describe_type("invoice").await?;
+        let shown: Vec<_> = (d.fields.iter().filter(|f| f.stamp))
+            .map(|f| f.name.to_string())
+            .collect();
+        seen.push((d.lifecycle.version, d.lifecycle.schema_hash, shown));
+    }
+    let one = ["composed_by".to_string()];
+    ensure!(
+        seen.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 == w[1].1)
+            && seen[0].2 == one
+            && seen[1].2.is_empty()
+            && seen[2].2 == one,
+        "`describe` answers `stamp`, and adding or dropping it steps the version and leaves \
+         the schema hash; declared, dropped and declared again: {seen:?}"
+    );
+    Ok(())
+}
+
+async fn a_stamp_makes_no_owner(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    stamped(&l, &["i1", "i2"]).await?;
+    call(&l, "pay", "i1").await?;
+    // An author stamps the second invoice, and the first once more.
+    l.upsert("invoice", "i2", json!({"composed_by": "the app"}))
+        .await?;
+    l.upsert("invoice", "i1", json!({"composed_by": "the app"}))
+        .await?;
+    let billing = SourceId::from("billing");
+    let before = store.purge_preflight(&billing, None).await;
+    let before = before.must("the preflight")?;
+    let report = purge(store.as_ref(), "billing").await?;
+    let (i1, i2) = (
+        live(&l, "invoice", "i1").await?,
+        live(&l, "invoice", "i2").await?,
+    );
+    ensure!(
+        report.retired == 2
+            && report.moved.is_empty()
+            && before.retired == report.retired
+            && before.types == report.types
+            && before.moved.is_empty()
+            && !i1
+            && !i2,
+        "the invoices whose only foreign writes are a state move and a stamp go with \
+         `billing`, and neither the purge nor its preflight names a move: {report:?} after \
+         {before:?}; `i1` live {i1}, `i2` live {i2}"
+    );
+    Ok(())
+}
+
+async fn a_value_an_author_wrote_beside_a_stamp_co_owns(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    stamped(&l, &["i1", "i2"]).await?;
+    call(&l, "pay", "i1").await?;
+    l.upsert(
+        "invoice",
+        "i1",
+        json!({"note": "by hand", "composed_by": "the app"}),
+    )
+    .await?;
+    l.upsert("invoice", "i2", json!({"composed_by": "the app"}))
+        .await?;
+    let billing = SourceId::from("billing");
+    let before = store.purge_preflight(&billing, None).await;
+    let refused = store.purge_source(&billing, None, None).await;
+    let one = Some((1, vec!["i1"]));
+    let (named, said) = (
+        before.as_ref().err().and_then(shared),
+        refused.as_ref().err().and_then(shared),
+    );
+    ensure!(
+        named == one && said == one,
+        "`note` written beside the stamp co-owns `i1`, and `i2`, stamped alone, is not named: \
+         the preflight and the purge are refused naming `i1`; they answered {before:?} and \
+         {refused:?}"
     );
     Ok(())
 }
@@ -1341,27 +1499,27 @@ async fn a_purge_names_the_records_outside_it_that_refer_into_it(store: Store) -
 
 check!(
     PREFLIGHT_ASKED = a_principal_asks_a_purges_report_as_a_write_is_judged,
-    "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown is not found; asking appends nothing"
+    "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out, and the report says the purge may reach a type it is not shown (`beyond_sight`, lakelands#1892) exactly when the source may bring a value into one; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown, declared `secret` (120), is not found; asking appends nothing"
 );
 
 check!(
     PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land,
-    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's"
+    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown, declared `secret` (120) or not; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's"
 );
 
 check!(
     PREFLIGHT_READS = a_value_preflight_answers_only_one_that_reads_what_it_reaches,
-    "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing"
+    "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read, declared `secret` (120), is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing"
 );
 
 check!(
     PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes,
-    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
+    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), declared `secret` (120), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
 );
 
 check!(
     PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered, as it is one not shown the type naming no type; asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether the source brought a record of it, one another hand wrote too, or none, the report but its id alike, leaving the type out, with what retiring it sets off, and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing"
 );
 
 check!(
@@ -1371,7 +1529,7 @@ check!(
 
 check!(
     VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; asking appends nothing"
+    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; one not shown the type is answered the same report whether or not the selection reached a record of it, counted as if it held no record of the type, and saying the act may reach a type it is not shown (lakelands#1892); asking appends nothing"
 );
 
 check!(
@@ -2130,6 +2288,15 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
     use super::quarantine::{fed, kept};
     lake(store.as_ref()).await?;
     let l = Lake::of(store.as_ref());
+    // `partner` declared `secret` again: one not shown it is answered as if
+    // it were not there.
+    let note = field("note", StorageKind::Text);
+    let partner = type_decl("partner", vec![sourced("name", StorageKind::Text), note]);
+    l.declare(TypeDecl {
+        secret: true,
+        ..partner
+    })
+    .await?;
     let mut lines = type_decl("log_line", vec![sourced("text", StorageKind::Text)]);
     lines.field_meta = false;
     l.declare(lines).await?;
@@ -2197,8 +2364,16 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
         (holder(s, "narrow", narrow), narrowed),
         (holder(s, "scoped", scoped), unscoped),
     ] {
+        let beyond = who.id.as_str() == "narrow";
         let got = l.cat.purge_preflight(&who, &"crm".into(), None).await;
-        let got = shape(&got.must(&format!("`{}` asking the preflight of `crm`", who.id))?);
+        let got = got.must(&format!("`{}` asking the preflight of `crm`", who.id))?;
+        ensure!(
+            got.beyond_sight == beyond,
+            "`{}` is told the purge of `crm` may reach a type it is not shown exactly when it \
+             is not shown one `crm` may bring a value into ({beyond}): {got:?}",
+            who.id
+        );
+        let got = shape(&got);
         ensure!(
             got == want,
             "`{}` may retire all `crm` brought in and asked its preflight: (retired, types, \
@@ -2211,7 +2386,6 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
     let (harbor, one) = (json!({"name": "Harbor"}), json!({"amount": "1"}));
     for (id, grant, source) in [
         ("reader", json!({"default": "read"}), "crm"),
-        ("blind", ty("partner", json!({"default": "none"})), "crm"),
         ("unanswered", ty("partner", json!({"only": harbor})), "crm"),
         (
             "unwritable",
@@ -2232,6 +2406,15 @@ async fn a_principal_asks_a_purges_report_as_a_write_is_judged(store: Store) -> 
         not_granted(&format!("`{source}`'s preflight asked by `{id}`"), got)?;
     }
     let blind = holder(s, "blind", ty("partner", json!({"default": "none"})));
+    // Not refused over a `partner` record it is not shown (lakelands#1892):
+    // answered without the type, and told the purge may reach one.
+    let got = l.cat.purge_preflight(&blind, &"crm".into(), None).await;
+    let got = got.must("`blind` asking the preflight of `crm`, naming no type")?;
+    ensure!(
+        got.beyond_sight && got.types.iter().all(|t| t.ty.as_str() != "partner"),
+        "`blind`, not shown `partner`, is answered the preflight of `crm` without the type \
+         and told the purge may reach a type it is not shown: {got:?}"
+    );
     not_found(
         "the preflight of `crm` from `partner` asked by one not shown `partner`",
         l.cat
@@ -2339,9 +2522,10 @@ async fn a_principals_preflight_answers_where_its_write_would_land(store: Store)
         }
     }
     untyped(&l, s).await?;
-    unseen_references(&l, s).await?;
+    unseen_references(&l, s, false).await?;
     kept_and_narrowed(&l, s).await?;
-    head_unmoved(store.as_ref(), before, "a principal's preflights").await
+    head_unmoved(store.as_ref(), before, "a principal's preflights").await?;
+    unseen_references(&l, s, true).await
 }
 
 /// A purge that names no type names none before its rows: one that takes
@@ -2359,26 +2543,55 @@ async fn untyped(l: &Lake, s: &dyn LakeStore) -> Held {
 }
 
 /// A take-back that retires `m1`: the host's report names `n1`'s reference
-/// into it; one not shown `note` is answered a report that names none (116).
-async fn unseen_references(l: &Lake, s: &dyn LakeStore) -> Held {
+/// into it; one not shown `note` is answered a value or purge report that
+/// names none (116); declared `secret` first, `note` is named none still
+/// (120).
+async fn unseen_references(l: &Lake, s: &dyn LakeStore, secret: bool) -> Held {
     use super::only::holder;
-    use lakelands_api::write::Selection;
-    let live = SourceId::from("live");
+    use lakelands_api::write::{PurgeReference, Selection};
+    let (live, memo) = (SourceId::from("live"), TypeName::from("memo"));
     let values = Selection::Delivery(DeliveryId::from("live-1"));
-    let refs = |r: &lakelands_api::write::RemoveReport| {
-        (r.references.iter())
+    let refs = |r: &[PurgeReference]| {
+        (r.iter())
             .map(|f| format!("{} {}", f.ty, f.relation))
             .collect::<Vec<_>>()
     };
     let host = s.remove_values_preflight(&live, &values).await;
-    let host = refs(&host.must("the host asking the value preflight of `live-1`")?);
-    ensure!(host == ["note about"], "the host names `n1`: {host:?}");
+    let host = refs(
+        &host
+            .must("the host asking the value preflight of `live-1`")?
+            .references,
+    );
+    let purged = s.purge_preflight(&live, Some(&memo)).await;
+    let purged = refs(
+        &purged
+            .must("the host asking the purge preflight of `live`'s `memo`")?
+            .references,
+    );
+    ensure!(
+        host == ["note about"] && purged == host,
+        "the host names `n1`: value {host:?}, purge {purged:?}"
+    );
     let grant = json!({"default": "write", "types": {"note": {"default": "none"}}});
     let unseen = holder(s, "unseen", grant);
+    if secret {
+        let on = json!({"name": "on", "type": {"kind": "reference", "target": "memo"}});
+        let about = json!({"name": "about", "target": "memo", "via": "on"});
+        let note = json!({"declare": "type", "name": "note", "fields": [on],
+            "relations": [about], "secret": true});
+        l.declare_json(note).await?;
+    }
+    let before = s.head().await.must("reading the head")?;
     let got = l.cat.remove_values_preflight(&unseen, &live, &values).await;
-    let got = refs(&got.must("`unseen` asking the value preflight of `live-1`")?);
-    ensure!(got.is_empty(), "`unseen` is named `note`: {got:?}");
-    Ok(())
+    let got = got.must("`unseen` asking the value preflight of `live-1`")?;
+    let purged = l.cat.purge_preflight(&unseen, &live, Some(&memo)).await;
+    let purged = purged.must("`unseen` asking the purge preflight of `live`'s `memo`")?;
+    let (got, purged) = (refs(&got.references), refs(&purged.references));
+    ensure!(
+        got.is_empty() && purged.is_empty(),
+        "`unseen` is named `note`, secret {secret}: value {got:?}, purge {purged:?}"
+    );
+    head_unmoved(s, before, "`unseen`'s preflights").await
 }
 
 /// A take-back that keeps `b1` and takes its `tag`: a writer is answered
@@ -2426,9 +2639,16 @@ async fn kept_and_narrowed(l: &Lake, s: &dyn LakeStore) -> Held {
 /// `writer` who reads and writes it, and its head.
 async fn write_only_memo(store: &Store) -> Result<(Lake, [Principal; 2], Position), Failure> {
     let l = Lake::of(store.as_ref());
+    // `memo` is declared `secret`, so `blind`, who may only write it, is
+    // answered at a read door as if it were not there.
     for (ty, key) in [("gone", "g1"), ("memo", "m1")] {
         let n = vec![sourced("n", StorageKind::Number)];
-        l.declare(type_decl(ty, n)).await?;
+        let secret = ty == "memo";
+        l.declare(TypeDecl {
+            secret,
+            ..type_decl(ty, n)
+        })
+        .await?;
         feed_one(&l, "s", ty, key, json!({"n": 1})).await?;
     }
     l.retire("gone", "g1").await?;
@@ -2467,16 +2687,29 @@ fn part(s: &dyn LakeStore, id: &str, whole: bool) -> Principal {
 /// `c3`, held by `u`, and `s2` brought nothing; and its head.
 async fn claims(store: &Store) -> Result<(Lake, Position), Failure> {
     let l = Lake::of(store.as_ref());
-    let holder = vec![sourced("holder", StorageKind::Text)];
-    l.declare(type_decl("claim", holder)).await?;
+    let fields = vec![
+        sourced("holder", StorageKind::Text),
+        sourced("note", StorageKind::Text),
+    ];
+    l.declare(type_decl("claim", fields)).await?;
     feed_one(&l, "s1", "claim", "c1", json!({"holder": "v"})).await?;
     feed_one(&l, "s3", "claim", "c3", json!({"holder": "u"})).await?;
     Ok((l, store.head().await.must("reading the head")?))
 }
 
 async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: Store) -> Held {
-    let (l, before) = claims(&store).await?;
+    let (l, _) = claims(&store).await?;
+    // `s4` brings `c4` of `claim`, whose `note` `s5` writes.
+    feed_one(&l, "s4", "claim", "c4", json!({"holder": "v"})).await?;
+    feed_one(&l, "s5", "claim", "c4", json!({"note": "x"})).await?;
     let (s, claim) = (store.as_ref(), TypeName::from("claim"));
+    let before = s.head().await.must("reading the head")?;
+    let host = s.purge_preflight(&"s4".into(), None).await;
+    let host = host.as_ref().err().and_then(shared);
+    ensure!(
+        host.as_ref().is_some_and(|(_, k)| *k == ["c4"]),
+        "the host's preflight of `s4` is refused naming `c4`: {host:?}"
+    );
     let u = part(s, "u", true);
     for (source, ty, what) in [
         ("s2", Some(&claim), "of `s2` from `claim`, taking nothing"),
@@ -2491,13 +2724,39 @@ async fn a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     let got = l.cat.purge_preflight(&w, &s2, Some(&claim)).await;
     let got = got.must("`w` asking the purge preflight of `s2` from `claim`")?;
     ensure!(got.retired == 0, "it retires nothing: {got:?}");
-    // One not shown `claim` is not told of it by a refusal.
+    // One not shown `claim` is not told of it, by a refusal or by an
+    // answer that differs with what the source brought in (lakelands#1892).
+    let hidden = hidden_claim(s);
+    let mut answers = Vec::new();
+    for source in ["s1", "s4", "s2"].map(SourceId::from) {
+        let got = l.cat.purge_preflight(&hidden, &source, None).await;
+        let what = format!("`hidden` asking the purge preflight of `{source}`, naming no type");
+        let got = got.must(&what)?;
+        // All but the source asked and the id that binds the act.
+        let (source, report_id) = (SourceId::from(""), String::new());
+        answers.push(PurgeReport {
+            source,
+            report_id,
+            ..got
+        });
+    }
+    ensure!(
+        answers.iter().all(|a| *a == answers[2])
+            && answers[2].retired == 0
+            && answers[2].beyond_sight,
+        "`hidden` is answered the same of `s1`, which brought `c1` of `claim`, of `s4`, whose \
+         `c4` another source wrote too, and of `s2`, which brought nothing, but the source and \
+         the id, `claim` left out and the act said to reach a type it is not shown: {answers:?}"
+    );
+    head_unmoved(s, before, "a principal's purge preflight").await
+}
+
+/// A principal not shown `claim`: its grant names a part of it, under
+/// `whole_sets_only`, but answers no record of it.
+fn hidden_claim(s: &dyn LakeStore) -> Principal {
     let grant = json!({"default": "none", "only": {"holder": "u"}, "whole_sets_only": true});
     let grant = json!({"default": "write", "types": {"claim": grant}});
-    let hidden = super::only::holder(s, "hidden", grant);
-    let got = l.cat.purge_preflight(&hidden, &s2, None).await;
-    got.must("`hidden` asking the purge preflight of `s2`, naming no type")?;
-    head_unmoved(s, before, "a principal's purge preflight").await
+    super::only::holder(s, "hidden", grant)
 }
 
 async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: Store) -> Held {
@@ -2514,6 +2773,30 @@ async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     let got = got.must("`w` asking the value preflight of `s3`")?;
     let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
     ensure!(n == 1, "`w`'s value preflight retires `c3`: {got:?}");
+    let hidden = hidden_claim(s);
+    let mut answers = Vec::new();
+    for source in ["s1", "s2"].map(SourceId::from) {
+        let got = l.cat.remove_values_preflight(&hidden, &source, &all).await;
+        let what = format!("`hidden` asking the value preflight of `{source}`");
+        let got = got.must(&what)?;
+        ensure!(
+            got.beyond_sight && got.types.is_empty() && got.retired.is_empty(),
+            "{what} is told the act may reach a type it is not shown, and names none: {got:?}"
+        );
+        // All but the source asked, the id that binds the act, and the time.
+        let (source, report_id, expected_ms) = (SourceId::from(""), String::new(), 0);
+        answers.push(lakelands_api::write::RemoveReport {
+            source,
+            report_id,
+            expected_ms,
+            ..got
+        });
+    }
+    ensure!(
+        answers[0] == answers[1],
+        "`hidden` is answered the same of `s1`, which brought `c1` of `claim`, and of `s2`, \
+         which brought nothing, but the source, the id and the time: {answers:?}"
+    );
     head_unmoved(s, before, "a principal's value preflight").await
 }
 

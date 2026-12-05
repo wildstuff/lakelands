@@ -307,6 +307,7 @@ fn a_series_setting_is_checked_pair_by_pair_and_names_the_field_it_refuses() {
             Err(crate::Error::Refused {
                 field: Some(field),
                 reason: crate::Refusal::Invalid(said),
+                ..
             }) => (field.to_string(), said.case),
             other => panic!("not refused on a field: {other:?}"),
         }

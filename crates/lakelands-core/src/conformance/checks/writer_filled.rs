@@ -184,10 +184,7 @@ async fn no_door_writes_the_writer_of_a_record(store: Store) -> Held {
         skip_restricted: false,
     };
     let planned = l.cat.plan(&l.own, change).await.map(drop);
-    let wrong = Err(Error::Refused {
-        field: Some("by".into()),
-        reason: Refusal::WrongDoor,
-    });
+    let wrong = Err(Error::refused(Some("by".into()), Refusal::WrongDoor));
     ensure!(
         [&up, &fed, &signed, &proposed, &planned]
             .iter()
@@ -393,10 +390,7 @@ async fn a_migration_fills_the_writer_of_each_live_record(store: Store) -> Held 
     );
     let head = s.head().await.must("the head")?;
     let accepted = accept(&l, &l.own, &proposal).await;
-    let wrong = Err(Error::Refused {
-        field: Some("by".into()),
-        reason: Refusal::WrongDoor,
-    });
+    let wrong = Err(Error::refused(Some("by".into()), Refusal::WrongDoor));
     ensure!(
         accepted == wrong,
         "the accept of `bob`'s `m5`, proposed with `by` before the migration, is refused \

@@ -72,6 +72,7 @@ pub fn refused_on(a: &impl Answer) -> Option<(&str, &Refusal)> {
         Some(Error::Refused {
             field: Some(f),
             reason,
+            ..
         }) => Some((f.as_str(), reason)),
         _ => None,
     }
@@ -248,10 +249,10 @@ pub fn requires_unmet<T>(verb: &str, ty: &str, key: &str, part: Option<&str>) ->
         key: key.into(),
         part: part.map(|p| Box::new(Printed(p.into()))),
     };
-    Err(Error::Refused {
-        field: None,
-        reason: Refusal::Precondition(Box::new(case.into())),
-    })
+    Err(Error::refused(
+        None,
+        Refusal::Precondition(Box::new(case.into())),
+    ))
 }
 
 /// The limits every lake of the suite is opened with: the defaults, as

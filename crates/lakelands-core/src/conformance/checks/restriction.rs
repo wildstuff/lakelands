@@ -529,7 +529,8 @@ async fn a_restricted_record_is_not_there_to_a_writer_without_the_grant(store: S
             answer,
             Err(Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             })
         )
     };

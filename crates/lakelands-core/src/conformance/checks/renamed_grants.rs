@@ -394,6 +394,7 @@ async fn a_grant_holds_a_field_under_every_name_it_has_borne(store: Store, given
     let pair = |w: &String| w.contains("\"c\"");
     let refused = lakelands_api::Error::Refused {
         field: None,
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
     };
     ensure!(

@@ -111,10 +111,7 @@ async fn a_verb_declared_granted_is_kept_to_the_callers_granted_it(store: Store)
     let terms = json!({"term": {"default": "none"}});
     let aside = json!({"default": "write", "review": true, "types": terms});
     let aside = holder(s, "aside", aside);
-    let nope = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let nope = Err(Error::refused(None, Refusal::NotGranted));
     let missing = Err(Error::NotFound {
         missing: Missing::Record {
             ty: "invoice".into(),
@@ -165,7 +162,11 @@ async fn a_verb_declared_granted_is_kept_to_the_callers_granted_it(store: Store)
     }
     let refused = |field: Option<&str>, reason| {
         let field = field.map(Into::into);
-        Some(Error::Refused { field, reason })
+        Some(Error::Refused {
+            field,
+            ty: None,
+            reason,
+        })
     };
     let only = |v: &str| Refusal::VerbsOnly {
         verbs: vec![v.into()],

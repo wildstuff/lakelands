@@ -233,6 +233,22 @@ fn a_verb_without_preconditions_reads_and_writes_as_before() {
 }
 
 #[test]
+fn a_stamp_is_written_only_where_declared_and_kept_with_the_shape() {
+    let field = json!({"name": "composed_by", "type": {"kind": "text"}});
+    let plain: FieldDecl = serde_json::from_value(field.clone()).unwrap();
+    assert!(!plain.stamp);
+    let back = serde_json::to_value(&plain).unwrap();
+    assert!(back.get("stamp").is_none(), "{back}");
+    let mut stamped = field;
+    stamped["stamp"] = json!(true);
+    let mut f: FieldDecl = serde_json::from_value(stamped).unwrap();
+    assert_eq!(serde_json::to_value(&f).unwrap()["stamp"], true);
+    f.shape_alone();
+    assert!(f.stamp, "a reader who may not read the field still sees it");
+    assert!(!FieldDecl::UNREAD.contains(&"stamp"));
+}
+
+#[test]
 fn a_state_move_is_written_only_where_declared_and_kept_with_the_shape() {
     let field = json!({"name": "status", "type": {"kind": "text"}});
     let plain: FieldDecl = serde_json::from_value(field.clone()).unwrap();

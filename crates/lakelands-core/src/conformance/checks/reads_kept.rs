@@ -227,6 +227,7 @@ async fn a_relation_stays_while_a_verb_is_declared_on_its_link_type(store: Store
     let accepted = cat.accept(&kept, &proposal).await.map(|_| ());
     let not_granted = Err(lakelands_api::Error::Refused {
         field: None,
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
     });
     ensure!(

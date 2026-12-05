@@ -44,8 +44,8 @@ type Kind = (&'static str, Vec<&'static str>, fn(&str) -> bool);
 #[rustfmt::skip]
 fn kinds() -> [Kind; 3] {
     [
-        ("the type", members!(TypeDecl { name, key, fields, relations, view, valid_from, valid_to, language, field_meta, insert_only, retired_by, description, label, annotations, constraints }), |t| t == "-"),
-        ("a field", members!(FieldDecl { name, ty, required, authority, admits, derived, function, computed_at, depends_on, on_input_change, initial, sensitive, searchable, erasable, state_move, description, label, embed, annotations }), |t| t != "-" && !RELATIONS.contains(&t)),
+        ("the type", members!(TypeDecl { name, key, fields, relations, view, valid_from, valid_to, language, field_meta, insert_only, secret, retired_by, description, label, annotations, constraints }), |t| t == "-"),
+        ("a field", members!(FieldDecl { name, ty, required, authority, admits, derived, function, computed_at, depends_on, on_input_change, initial, sensitive, searchable, erasable, state_move, stamp, description, label, embed, annotations }), |t| t != "-" && !RELATIONS.contains(&t)),
         ("a relation", members!(RelationDecl { name, target, cardinality, inverse, via, fields, authority, description, annotations, derived }), |t| RELATIONS.contains(&t)),
     ]
 }
@@ -66,6 +66,7 @@ const ROWS: &str = r#"
 - language "en" restated
 - field_meta true restated
 - insert_only true restated
+- secret true restated
 - retired_by "verbs" restated
 - constraints [{"name":"always","holds":"1 = 1"}] restated
 - description null restated
@@ -87,6 +88,7 @@ secret sensitive null restated
 secret searchable null restated
 secret erasable null refused
 title state_move null restated
+mark stamp null restated
 secret description null restated
 secret label null restated
 near embed {"from":["body"],"model":"MODEL"} restated
@@ -161,13 +163,14 @@ fn note() -> Value {
     let title = json!({
         "name": "title", "type": {"kind": "text"}, "initial": "untitled", "state_move": true,
     });
+    let mark = json!({"name": "mark", "type": {"kind": "text"}, "stamp": true});
     json!({
         "name": "note", "key": ["code"], "valid_from": "since", "valid_to": "until",
         "language": "de", "field_meta": false, "description": "A note.", "label": "Note",
         "annotations": marks,
         "fields": [required("code"), required("other"), title, text("body"),
                    at("since"), at("until"), secret, verdict, loud, made, near, to("owner"),
-                   to("keeper")],
+                   to("keeper"), mark],
         "relations": [owned_by, read_by, same],
     })
 }
@@ -436,6 +439,7 @@ async fn what_a_migration_restates_is_shown_as_its_fields_are_and_holds_at_the_a
     // Listed it in part, a reviewer is refused its accept (lakelands#867).
     let not_granted = Err(lakelands_api::Error::Refused {
         field: None,
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
     });
     let accepted = l.cat.accept(&hid, &ids[3]).await.map(|_| ());

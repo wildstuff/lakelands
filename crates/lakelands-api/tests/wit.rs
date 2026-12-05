@@ -1,5 +1,5 @@
 //! The drift check between this crate and the WIT package in `wit/`
-//! (`lakelands:data@0.33.0`). The crate is the source; the WIT mirrors it,
+//! (`lakelands:data@0.35.0`). The crate is the source; the WIT mirrors it,
 //! and this test fails as soon as the two disagree.
 //!
 //! Three things are compared:
@@ -268,6 +268,7 @@ fn field_decl() -> FieldDecl {
         searchable: true,
         erasable: true,
         state_move: true,
+        stamp: true,
         description: Some("d".into()),
         label: Some("l".into()),
         embed: Some(embed_decl()),
@@ -345,6 +346,7 @@ fn type_decl() -> TypeDecl {
         constraints: vec![constraint_decl()],
         annotations: [("acme.icon".to_owned(), serde_json::json!("x"))].into(),
         insert_only: true,
+        secret: true,
         retired_by: RetiredBy::Verbs,
         name: "invoice".into(),
         key: vec!["f".into()],
@@ -714,6 +716,7 @@ fn field_description() -> FieldDescription {
         sensitive: true,
         erasable: true,
         state_move: true,
+        stamp: true,
         description: Some("d".into()),
         label: Some("l".into()),
         embed: Some(embed_decl()),
@@ -945,6 +948,7 @@ fn remove_report() -> lakelands_api::write::RemoveReport {
             ty: "ord".into(),
             quarantined: 1,
         }],
+        beyond_sight: true,
     }
 }
 
@@ -1841,6 +1845,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     ty: "ord".into(),
                     quarantined: 1,
                 }],
+                beyond_sight: true,
             }),
         ),
         ("purge_reference", members(&purge_reference())),
@@ -2181,6 +2186,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
     let _ = errors;
     let refused = |reason| Error::Refused {
         field: None,
+        ty: None,
         reason,
     };
     checks.push((

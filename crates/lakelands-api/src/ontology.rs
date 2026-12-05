@@ -334,6 +334,12 @@ pub struct FieldDecl {
     /// part of the schema hash: it says how a take-back reads a value.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub state_move: bool,
+    /// Whether the field says which hand or plane wrote a record, not a
+    /// value of it, so no write of it makes an owner, whoever wrote it
+    /// (`docs/decisions/121-a-stamp-makes-no-owner.md`). Not part of the
+    /// schema hash: it says how a take-back reads a value.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stamp: bool,
     /// What the field means, for people and agents. Not part of the
     /// schema hash (`docs/decisions/007-schema-hash-covers-shape.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -429,6 +435,8 @@ struct InputWire {
     erasable: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     state_move: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stamp: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -457,6 +465,7 @@ impl From<&FunctionInput> for InputWire {
             searchable,
             erasable,
             state_move,
+            stamp,
             description,
             label,
             embed,
@@ -478,6 +487,7 @@ impl From<&FunctionInput> for InputWire {
             searchable,
             erasable,
             state_move,
+            stamp,
             description,
             label,
             embed,
@@ -507,6 +517,7 @@ impl From<InputWire> for FunctionInput {
                 searchable: w.searchable,
                 erasable: w.erasable,
                 state_move: w.state_move,
+                stamp: w.stamp,
                 description: w.description,
                 label: w.label,
                 embed: w.embed,
@@ -1375,6 +1386,12 @@ pub struct TypeDecl {
     /// the schema hash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// Whether the type's existence is kept from a principal who may not see
+    /// it: such a type answers as a type that is not declared, where one not
+    /// marked is refused as not granted, naming the type (120). Not part of
+    /// the schema hash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
     /// Who retires its records: its authors through `retire` (the
     /// default), or only its verbs whose effect is `retire`
     /// (lakelands#1148). Not part of the schema hash.

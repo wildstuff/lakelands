@@ -2083,6 +2083,42 @@ async fn a_forgotten_source_takes_what_a_state_move_left(store: Store) -> Held {
     Ok(())
 }
 
+check!(
+    STAMP_FORGOTTEN = a_forgotten_source_takes_what_a_stamp_marked,
+    "121: forgetting `billing`, whose invoices a verb stamped and an author stamped again through `composed_by`, which declares `stamp`, retires them and names nothing co-owned, as its preflight said; an invoice an author also wrote a value of stays co-owned"
+);
+
+async fn a_forgotten_source_takes_what_a_stamp_marked(store: Store) -> Held {
+    use super::purge::{call, stamped};
+    let l = Lake::of(store.as_ref());
+    stamped(&l, &["i1", "i2", "i3"]).await?;
+    call(&l, "pay", "i1").await?;
+    l.upsert("invoice", "i2", json!({"composed_by": "the app"}))
+        .await?;
+    l.upsert(
+        "invoice",
+        "i3",
+        json!({"note": "by hand", "composed_by": "the app"}),
+    )
+    .await?;
+    let billing = SourceId::from("billing");
+    let before = store.forget_preflight(&billing).await;
+    let before = shape(&before.must("the preflight")?);
+    let done = store.forget_source(&billing, None).await;
+    let done = shape(&done.must("forgetting `billing`")?);
+    ensure!(
+        done["retired"] == json!([["invoice", 2]])
+            && done["co_owned"] == before["co_owned"]
+            && done["co_owned"].to_string().contains("i3")
+            && !done["co_owned"].to_string().contains("i1")
+            && !done["co_owned"].to_string().contains("i2")
+            && done["retired"] == before["retired"],
+        "`i1` and `i2`, stamped alone, go with `billing`; `i3`, whose `note` an author wrote, \
+         stays co-owned, as the preflight said: {done} after {before}"
+    );
+    Ok(())
+}
+
 async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
     store: Store,
     given: crate::conformance::Given,

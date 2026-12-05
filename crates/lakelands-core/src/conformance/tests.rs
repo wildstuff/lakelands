@@ -483,10 +483,7 @@ fn requires_unmet_equals_the_refusal_built_by_hand() {
             key: "i1".into(),
             part: part.map(|p| Box::new(Printed(p.into()))),
         };
-        Error::Refused {
-            field: None,
-            reason: Refusal::Precondition(Box::new(case.into())),
-        }
+        Error::refused(None, Refusal::Precondition(Box::new(case.into())))
     };
     for part in [None, Some("status = 'open'")] {
         let got = super::fixture::requires_unmet::<()>("vet", "invoice", "i1", part);

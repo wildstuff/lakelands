@@ -158,6 +158,7 @@ pub fn mirror_type() -> TypeDecl {
         searchable: false,
         erasable: false,
         state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,
@@ -182,6 +183,7 @@ pub fn mirror_type() -> TypeDecl {
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         language: None,
         description: Some(

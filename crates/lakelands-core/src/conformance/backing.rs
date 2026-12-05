@@ -306,10 +306,7 @@ impl Reranker for Scorer {
         }
         if call.query.starts_with(RERANK_REFUSED) {
             let reason = lakelands_api::Refusal::NotGranted;
-            return Err(Error::Refused {
-                field: None,
-                reason,
-            });
+            return Err(Error::refused(None, reason));
         }
         let mut scores: Vec<f64> = call
             .candidates
@@ -518,10 +515,7 @@ impl lakelands_api::seam::VerbExecutor for Executor {
             return Err(Error::invalid(Case::IntegerTooLarge { n }));
         }
         if invocation.payload.get("ungrant") == Some(&Value::Bool(true)) {
-            return Err(Error::Refused {
-                field: None,
-                reason: lakelands_api::Refusal::NotGranted,
-            });
+            return Err(Error::refused(None, lakelands_api::Refusal::NotGranted));
         }
         if invocation.payload.get("fail") == Some(&Value::Bool(true)) {
             let name = invocation.verb.to_string();

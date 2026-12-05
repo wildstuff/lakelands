@@ -19,7 +19,7 @@ check!(
 
 check!(
     CHANGE_READ = a_change_to_records_selects_what_its_caller_may_read,
-    "081, 006, 051: the condition is its caller's read: a field it may write and not read is refused not granted, naming the field, and one it may not know of, or a type it is not shown, as undeclared, appending nothing; the selection is what its `find` with that condition answers, a record its `only` does not admit or a held one neither counted nor written; and a field it may only write is told as written on every selected record, whatever it held, and is written so"
+    "081, 006, 051: the condition is its caller's read: a field it may write and not read is refused not granted, naming the field, and one it may not know of, or a type it is not shown, declared `secret` (120), as undeclared, appending nothing; the selection is what its `find` with that condition answers, a record its `only` does not admit or a held one neither counted nor written; and a field it may only write is told as written on every selected record, whatever it held, and is written so"
 );
 
 check!(
@@ -317,10 +317,11 @@ async fn a_change_to_records_selects_what_its_caller_may_read(store: Store) -> H
     let (l, s) = (Lake::of(store.as_ref()), store.as_ref());
     let c = l.cat.as_ref();
     staff(&l).await?;
-    l.declare_json(json!({"declare": "type", "name": "secret",
+    l.declare_json(json!({"declare": "type", "name": "secret", "secret": true,
         "fields": [{"name": "x", "type": {"kind": "text"}}]}))
         .await?;
-    // `hr` may write `salary` and not read it, and is not shown `secret`.
+    // `hr` may write `salary` and not read it, and is not shown `secret`,
+    // declared `secret` so that it is answered as not declared.
     let hr = holder(
         s,
         "hr",

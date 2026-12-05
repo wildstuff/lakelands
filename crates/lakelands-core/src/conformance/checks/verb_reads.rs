@@ -122,10 +122,7 @@ async fn a_verb_that_reads_a_field_its_caller_may_not_read_is_not_its_to_call(
 
     // A verb the caller may not write, and one that reads what it may not
     // read, are answered alike.
-    let nope = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let nope = Err(Error::refused(None, Refusal::NotGranted));
     let unmet = |verb: &str, key: &str| requires_unmet(verb, "memo", key, Some("secret = 'x'"));
     let (applied, proposed) = (Ok("applied"), Ok("proposed"));
     let refused = || {

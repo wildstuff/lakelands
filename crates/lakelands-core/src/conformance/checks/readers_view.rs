@@ -143,10 +143,7 @@ async fn a_proposal_shows_its_reader_the_values_it_may_read_and_is_accepted_whol
 
     // Only a reviewer listed the entry whole accepts it, and the accept
     // applies what was logged; one listed it in part rejects it.
-    let refused = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let refused = Error::refused(None, Refusal::NotGranted);
     let by_blind = l.cat.accept(&blind, &raise).await.map(|_| ());
     ensure!(
         by_blind == Err(refused.clone()),

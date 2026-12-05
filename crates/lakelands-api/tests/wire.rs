@@ -72,10 +72,7 @@ fn a_write_answers_applied_or_proposed_and_both_carry_a_position() {
 
 #[test]
 fn errors_are_a_closed_tagged_set_with_a_sentence_for_people() {
-    let e = Error::Refused {
-        field: Some("amount".into()),
-        reason: Refusal::WrongDoor,
-    };
+    let e = Error::refused(Some("amount".into()), Refusal::WrongDoor);
     assert_eq!(
         serde_json::to_value(&e).unwrap(),
         json!({"error": "refused", "field": "amount", "reason": {"refusal": "wrong_door"},
@@ -89,10 +86,7 @@ fn errors_are_a_closed_tagged_set_with_a_sentence_for_people() {
 
 #[test]
 fn a_repeated_proposal_names_the_place_it_repeats() {
-    let e = Error::Refused {
-        field: None,
-        reason: Refusal::Repeated { index: 2 },
-    };
+    let e = Error::refused(None, Refusal::Repeated { index: 2 });
     assert_eq!(
         serde_json::to_value(&e).unwrap(),
         json!({"error": "refused",

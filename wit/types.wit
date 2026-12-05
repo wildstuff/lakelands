@@ -1,4 +1,4 @@
-package lakelands:data@0.33.0;
+package lakelands:data@0.35.0;
 
 /// The types every interface of the package shares: the contract of
 /// `lakelands-api`, type for type.
@@ -227,6 +227,9 @@ interface types {
         /// Whether a value a type's verb wrote last is the state move's,
         /// and so no owner's when its source is taken back.
         state-move: bool,
+        /// Whether the field says which hand or plane wrote a record, and so
+        /// makes no owner whoever wrote it.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -261,6 +264,9 @@ interface types {
         /// Whether a value a type's verb wrote last is the state move's,
         /// and so no owner's when its source is taken back.
         state-move: bool,
+        /// Whether the field says which hand or plane wrote a record, and so
+        /// makes no owner whoever wrote it.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -354,6 +360,9 @@ interface types {
         field-meta: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// Whether the type's existence is kept from a principal who may
+        /// not see it: it answers as not declared, not refused by name.
+        secret: bool,
         /// Who retires its records: its authors, or only its verbs.
         retired-by: retired-by,
         description: option<string>,
@@ -1476,6 +1485,8 @@ interface types {
         erasable: bool,
         /// Whether a value a type's verb wrote last is the state move's.
         state-move: bool,
+        /// Whether the field is a stamp, which makes no owner.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -1766,6 +1777,7 @@ interface types {
 
     record refused {
         field: option<field-name>,
+        %type: option<type-name>,
         reason: refusal,
     }
 
@@ -1882,6 +1894,7 @@ interface types {
         set-off: u32,
         max-set-changes: u32,
         quarantined: list<type-quarantined>,
+        beyond-sight: bool,
     }
 
     /// The records a purge takes whose one field with a declared
@@ -2095,6 +2108,7 @@ interface types {
         reclaim-owed: option<string>,
         report-id: string,
         quarantined: list<type-quarantined>,
+        beyond-sight: bool,
     }
 
     /// A thinning act's cut: the field of instants or dates the host

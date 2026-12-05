@@ -163,24 +163,20 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.33.0`.** Lakelands `0.33.0` is the `lakelands` CLI, its
+> **Status: `0.35.0`.** Lakelands `0.35.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1176 checks through the doors and 108 through the
-> engine seam), with 117 decision records and the event log at format
+> conformance suite (1182 checks through the doors and 108 through the
+> engine seam), with 119 decision records and the event log at format
 > version 25, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.32.0` held (the numbers are issues), a host may ask
-> whether a principal may read a type without naming a key,
-> `Catalog::may_read`, answered as a `get` of any key of the type would
-> be refused (lakelands#1870, an API addition a host may take up; its
-> default answers unbound); and a purge preflight naming no type and a
-> value preflight judge a narrowing by the types the source may bring a
-> value into, whatever it holds, a purge preflight naming no type judging
-> its read right so too, over the types the principal is shown
-> (lakelands#1890, lakelands#1859).
-> The log format stays 25: a lake of `0.32.0` is read as it was, and a
-> lake of `0.23.0` through `0.31.0` is read and carried up by a writer's
+> Beside what `0.34.0` held (the numbers are issues), a field may be
+> declared a stamp, which says which hand or plane wrote a record and is
+> not a value of it, so no write of a stamp makes an owner
+> (lakelands#1910, a change a host makes: `FieldDecl` has `stamp`, and in
+> the WIT the field records gain `stamp`).
+> The log format stays 25: a lake of `0.34.0` is read as it was, and a
+> lake of `0.23.0` through `0.33.0` is read and carried up by a writer's
 > open; nothing is ingested again. The lakes `0.23.0` and `0.24.0` made
 > through their doors stay kept, never edited, under
 > `docs/log-format/lakes/`.
@@ -307,7 +303,12 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.33.0` built what the status block above lists. `0.32.0`
+milestones. `0.35.0` built what the status block above lists. `0.34.0` built
+a type kept whole from a principal refused by name unless declared
+`secret`, and a principal's preflight counting only the rows it is shown
+(lakelands#1908, lakelands#1899). `0.33.0` built
+`Catalog::may_read` and preflights judged by what the source may bring
+(lakelands#1870, lakelands#1890, lakelands#1859). `0.32.0`
 built a keyed record's occurrence (format 25) and a given key proven
 against the log (lakelands#1872, lakelands#1881), with marks laid again on
 an open writer and `state_move` on a shared field (lakelands#1868,

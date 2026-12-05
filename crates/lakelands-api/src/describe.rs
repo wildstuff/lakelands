@@ -236,6 +236,11 @@ pub struct FieldDescription {
     /// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub state_move: bool,
+    /// Whether it says which hand or plane wrote a record, and so no write
+    /// of it makes an owner
+    /// (`docs/decisions/121-a-stamp-makes-no-owner.md`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stamp: bool,
     /// What it means.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -287,6 +292,7 @@ impl FieldDescription {
             sensitive: decl.sensitive,
             erasable: decl.erasable,
             state_move: decl.state_move,
+            stamp: decl.stamp,
             description: decl.description,
             label: decl.label,
             embed: decl.embed,

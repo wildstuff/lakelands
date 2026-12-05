@@ -13,6 +13,9 @@ and changed there until lakelands#1768 moved them here word for word.
 
 ### What is hidden answers at every door as what is not declared, and what is masked is named and refused as not granted
 
+Amended by 120: a closed type answers as not declared only where it is
+`secret`; otherwise it is named and refused as not granted.
+
 The two grants that withhold a value say different things. `masked`
 tells the principal that the field exists and withholds its value:
 the field is listed as masked, described by its shape, and a read that

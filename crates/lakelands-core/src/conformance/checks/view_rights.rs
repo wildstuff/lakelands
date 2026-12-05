@@ -21,10 +21,7 @@ check!(
 
 /// Fails unless `answer` is a refusal as not granted that names no field.
 fn names_nothing<T: Debug>(what: &str, answer: lakelands_api::Result<T>) -> Held {
-    let no_field = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let no_field = Error::refused(None, Refusal::NotGranted);
     ensure!(
         answer.as_ref().err() == Some(&no_field),
         "{what} must be refused as not granted, naming no field; it answered {answer:?}"
