@@ -94,7 +94,26 @@ names none of them has the defaults.
   the case `body_too_large`. MCP's JSON-RPC error for a request it
   cannot read carries the same refusal in `data`.
 
-Nothing of a refused request is read or written.
+Nothing of a refused request is parsed or written.
+
+### An early answer reaches its caller
+
+A request may be answered before all of it has been read: over its size,
+for a key or a path the door refuses, at a line an ingest cannot take. A
+socket closed with request bytes unread answers them with a reset, and a
+client that writes its whole request before it reads fails at the write
+and never sees the answer. So the HTTP server ends no connection that
+way: having written all it will, it shuts down its sending side, then
+reads what the client still sends and drops it, until the client ends its
+side or fifteen seconds have passed. It is done once, where the
+connection ends, so every route and every refusal has it, those made
+before a request reaches a route included.
+
+The bound is on time alone. A client still sending after it may lose the
+answer. Until it passes, a refused caller, one with no key included, has
+its bytes read and holds a socket; it holds no principal's in-flight
+slot. A client that does not close after the server's end of stream
+holds the socket as long.
 
 ### What is counted does not grow without bound
 

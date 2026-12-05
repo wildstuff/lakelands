@@ -29,6 +29,7 @@ pub mod bounds;
 pub(crate) mod doors;
 pub mod http;
 pub(crate) mod hub;
+mod linger;
 pub mod metrics;
 pub mod resolver;
 pub mod rest;
