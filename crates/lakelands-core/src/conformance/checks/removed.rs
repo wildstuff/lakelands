@@ -2542,7 +2542,7 @@ async fn a_report_before_the_first_act_is_stale_only_on_the_overlap(
 
 check!(
     STAMP_REMOVED = a_delivery_taken_back_retires_what_a_stamp_marked,
-    "120: `billing` delivers `i1`, `i2` and `i3` as `bills`, a verb marks `i1` paid and stamps it, an author stamps `i2` alone through `composed_by`, which declares `stamp`, and writes `note` on `i3` beside its stamp; taking the delivery back retires `i1` and `i2` and keeps `i3`, as its preflight said"
+    "121: `billing` delivers `i1`, `i2` and `i3` as `bills`, a verb marks `i1` paid and stamps it, an author stamps `i2` alone through `composed_by`, which declares `stamp`, and writes `note` on `i3` beside its stamp; taking the delivery back retires `i1` and `i2` and keeps `i3`, as its preflight said"
 );
 
 check!(

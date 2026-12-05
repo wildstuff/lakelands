@@ -164,6 +164,11 @@ pub(crate) fn moved(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) ->
     by_verb && decl.fields.iter().any(|d| &d.name == f && d.state_move)
 }
 
+/// Whether `f` is declared a stamp: the one place the stamp rule is read.
+fn is_stamp(decl: &TypeDecl, f: &FieldName) -> bool {
+    decl.fields.iter().any(|d| &d.name == f && d.stamp)
+}
+
 /// Whether a take-back counts `f`'s value as no owner's: its field declares
 /// an `initial` value, whoever wrote it last, as it is there because the
 /// record is (`docs/decisions/050-a-field-declares-its-initial-value.md`);
@@ -172,7 +177,7 @@ pub(crate) fn moved(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) ->
 /// wrote it (`docs/decisions/121-a-stamp-makes-no-owner.md`).
 pub(crate) fn no_owner(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) -> bool {
     moved(decl, f, meta)
-        || decl.fields.iter().any(|d| &d.name == f && d.stamp)
+        || is_stamp(decl, f)
         || decl
             .fields
             .iter()
@@ -548,8 +553,9 @@ pub(crate) fn report<'a>(
         let decl = ontology.ty(&r.ty)?;
         let authored = |f: &&FieldName| {
             let m = r.meta.get(*f);
-            let stamp = decl.fields.iter().any(|d| &d.name == *f && d.stamp);
-            m.is_some_and(|m| m.origin == Origin::Authored) && !moved(decl, f, m) && !stamp
+            m.is_some_and(|m| m.origin == Origin::Authored)
+                && !moved(decl, f, m)
+                && !is_stamp(decl, f)
         };
         for f in r.fields.keys().filter(authored) {
             let m = taken_moved.entry((&r.ty, f)).or_insert_with(|| PurgeMoved {

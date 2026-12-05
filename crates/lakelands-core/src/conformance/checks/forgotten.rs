@@ -2085,7 +2085,7 @@ async fn a_forgotten_source_takes_what_a_state_move_left(store: Store) -> Held {
 
 check!(
     STAMP_FORGOTTEN = a_forgotten_source_takes_what_a_stamp_marked,
-    "120: forgetting `billing`, whose invoices a verb stamped and an author stamped again through `composed_by`, which declares `stamp`, retires them and names nothing co-owned, as its preflight said; an invoice an author also wrote a value of stays co-owned"
+    "121: forgetting `billing`, whose invoices a verb stamped and an author stamped again through `composed_by`, which declares `stamp`, retires them and names nothing co-owned, as its preflight said; an invoice an author also wrote a value of stays co-owned"
 );
 
 async fn a_forgotten_source_takes_what_a_stamp_marked(store: Store) -> Held {
