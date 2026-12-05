@@ -379,6 +379,7 @@ async fn lake_with_switches() -> (Arc<dyn LakeStore>, Arc<dyn Catalog>, Principa
         searchable: false,
         erasable: false,
         state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,

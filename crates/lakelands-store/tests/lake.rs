@@ -73,6 +73,7 @@ fn field(name: &str, kind: StorageKind) -> FieldDecl {
         searchable: false,
         erasable: false,
         state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,

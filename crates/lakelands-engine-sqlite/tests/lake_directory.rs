@@ -72,6 +72,7 @@ async fn a_lake_directory_verifies_from_its_segment_files_alone() {
         searchable: true,
         erasable: false,
         state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,
