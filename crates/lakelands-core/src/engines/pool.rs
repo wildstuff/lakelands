@@ -6,9 +6,14 @@
 //! most [`MOST`]: past 16, measured on 16 cores, they answered no more
 //! reads a second. An engine whose reads run on a server sizes its pool
 //! by the connections the server has to give.
+//!
+//! A connection given back is idle from then; [`Pool::trim`] closes those
+//! idle longer than an age, so a host that keeps many lakes open gives
+//! back the memory of the ones it no longer reads.
 
 use std::ops::{Deref, DerefMut};
 use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use lakelands_api::error::Result;
 
@@ -27,10 +32,12 @@ pub struct Pool<C> {
     slots: Mutex<Slots<C>>,
     given: Condvar,
     size: usize,
+    clock: Box<dyn Fn() -> Instant + Send + Sync>,
 }
 
 struct Slots<C> {
-    idle: Vec<C>,
+    /// Each with the time it was given back, the longest idle first.
+    idle: Vec<(C, Instant)>,
     taken: usize,
     /// Set by [`Pool::shut`] until [`Pool::open`].
     shut: bool,
@@ -45,12 +52,41 @@ pub struct Taken<'p, C> {
 impl<C> Pool<C> {
     /// A pool of at most `size` connections, the `idle` ones open in it.
     pub fn new(idle: Vec<C>, size: usize) -> Pool<C> {
-        let (taken, shut) = (0, false);
+        let (taken, shut, now) = (0, false, Instant::now());
+        let idle = idle.into_iter().map(|c| (c, now)).collect();
         Pool {
             slots: Mutex::new(Slots { idle, taken, shut }),
             given: Condvar::new(),
             size,
+            clock: Box::new(Instant::now),
         }
+    }
+
+    /// The pool, telling the time a connection is given back and a trim
+    /// runs by `clock` rather than the machine's.
+    pub fn clocked(mut self, clock: impl Fn() -> Instant + Send + Sync + 'static) -> Pool<C> {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    /// Close the connections idle longer than `older_than`, the longest
+    /// idle first, while more than `keep` are open; a connection taken is
+    /// never closed. The answer is how many it closed.
+    pub fn trim(&self, older_than: Duration, keep: usize) -> usize {
+        let now = (self.clock)();
+        let mut slots = lock(&self.slots);
+        let past = slots
+            .idle
+            .iter()
+            .take_while(|(_, since)| now.saturating_duration_since(*since) > older_than)
+            .count();
+        let open = slots.idle.len() + slots.taken;
+        let closing: Vec<_> = slots
+            .idle
+            .drain(..past.min(open.saturating_sub(keep)))
+            .collect();
+        drop(slots);
+        closing.len()
     }
 
     /// An idle connection, else one `open` opens while fewer than the
@@ -60,7 +96,7 @@ impl<C> Pool<C> {
         let waited = self.given.wait_while(lock(&self.slots), full);
         let mut slots = waited.unwrap_or_else(PoisonError::into_inner);
         slots.taken += 1;
-        let (pool, conn) = (self, slots.idle.pop());
+        let (pool, conn) = (self, slots.idle.pop().map(|(c, _)| c));
         let mut taken = Taken { pool, conn };
         drop(slots);
         if taken.conn.is_none() {
@@ -95,7 +131,8 @@ impl<C> Drop for Taken<'_, C> {
             drop(self.conn.take());
             return self.pool.given.notify_all();
         } else if !std::thread::panicking() {
-            slots.idle.extend(self.conn.take());
+            let since = (self.pool.clock)();
+            slots.idle.extend(self.conn.take().map(|c| (c, since)));
         }
         self.pool.given.notify_one();
     }
