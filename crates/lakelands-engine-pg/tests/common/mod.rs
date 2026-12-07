@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use lakelands_api::location::{EngineConfig, Location, PgTls, PgTlsMode, PgTuning};
 use lakelands_api::seam::Seams;
 
-/// The test server's URL, if one is configured.
+/// The pg engine, as the tests open a lake with it.
 pub fn seams() -> Seams {
     Seams {
         engines: vec![Arc::new(lakelands_engine_pg::PgOpener)],
@@ -32,6 +32,7 @@ pub fn seams() -> Seams {
     }
 }
 
+/// The test server's URL, if one is configured.
 pub fn url() -> Option<String> {
     std::env::var("LAKELANDS_TEST_PG_URL")
         .ok()
