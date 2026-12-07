@@ -1,6 +1,6 @@
 # The log format
 
-**Format version 25.** Reviewed so that a verifier can be written from
+**Format version 26.** Reviewed so that a verifier can be written from
 this document alone (lakelands#14). A release writes one format version,
 this one, and reads the formats from 23 to it: a new lake carries this
 one from position 0, a lake of an older of them is carried up by a
@@ -49,7 +49,7 @@ every kind, and `body`, which holds the kind and its payload.
 | `seen_at` | string | when known | When the source observed the values (§1.3). |
 | `upstream` | object | when read from another lake | `{ "lake", "position" }`: the lake whose log the values were read from (its lake id) and the position of the event there whose state they are (an integer). Only on `record_ingested`; a reader refuses it on any other kind, naming the kind. The ingesting principal states it, as it states `seen_at`. |
 | `procedure` | object | when one did | `{ "name", "version" }`, both strings, of the procedure that produced the values: for a verb, its name and its declaration's `version` in decimal digits; for a function backing, the function's name and its declaration's `version`; for an embedding, the model as the backend names it and the version it reports. |
-| `context` | object | always | The host's context for the write: `{ "origin": "direct" \| "reactive" \| "scheduled", "depth": n }`, `depth` an integer ≥ 0, and `"occasion"` where the host named one: a string of 1 to 128 bytes holding no control character, the host's word for why the write was made, such as `live`, `caught-up` or `again`. Every event a write appends as its writer carries the occasion that write's host gave, the writes an accepted proposal makes carrying the proposer's, from its `write_proposed`, and the `write_accepted` the accepter's; an event written as `system:lakelands` carries none, and with none named the member is absent, so the event's bytes and hash are what they were before the member. The store gives it no meaning (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`); a reader checks its form no more than it checks `on_behalf_of`'s. It never carries `cause` or `on_behalf_of`: a reader refuses a `context` that does, naming the member. |
+| `context` | object | always | The host's context for the write: `{ "origin": "direct" \| "reactive" \| "scheduled", "depth": n }`, `depth` an integer ≥ 0, and `"occasion"` where the host named one: a string of 1 to 128 bytes holding no control character, the host's word for why the write was made, such as `live`, `caught-up` or `again`; and `"asked_through"` where the host named one: a string of the same form, the host's word for the door the write was asked through, such as `mcp_stdio` or `rest`. Every event a write appends as its writer carries the occasion that write's host gave, the writes an accepted proposal makes carrying the proposer's, from its `write_proposed`, and the `write_accepted` the accepter's; an event written as `system:lakelands` carries none, and with none named the member is absent, so the event's bytes and hash are what they were before the member. The store gives neither meaning (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`, `docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`); neither is part of a record id or of the duplicate judgement; a reader refuses `asked_through` on an event of a format before 26, naming it; a reader checks its form no more than it checks `on_behalf_of`'s. It never carries `cause` or `on_behalf_of`: a reader refuses a `context` that does, naming the member. |
 | `cause` | integer | consequences | The position of the event this one follows from: a verb's write names its `verb_called`, an accepted proposal's write names its `write_accepted`, a fired trigger names the write that fired it. An event of a host's write that the store sets no cause for names the position the host gave, at or below the head when it was appended (`docs/decisions/021-the-write-context-belongs-to-the-host.md`); any kind may carry it. |
 | `fence` | integer | always | The fencing token of the writer lease the event was appended under (§4); `0` for the event at position 0, which is written before any lease exists in the lake. |
 | `idempotency_key` | string | when given | The caller's idempotency key of an authored write. |
@@ -381,7 +381,7 @@ is taken as given. So a wrong key store fails at the open or the write,
 not at a later rebuild. A key apart is not proven yet: other bytes under
 one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/25/` holds
+each sealed member, or of its box. `docs/log-format/vectors/26/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -1254,6 +1254,12 @@ means what it meant, so an event of either reads as format 25 reads it.
 Lakes of formats 23 and 24 are read, and carried up to 25 by a writer's
 open.
 
+**Format 26** adds `context.asked_through` (§1.1, lakelands#1906). Nothing
+else changes, so an event of format 23, 24 or 25 reads as format 26 reads
+it, and none may carry the member: a reader refuses it on an event of an
+earlier format as damage (`member_since`). Lakes of formats 23 to 25 are
+read, and carried up to 26 by a writer's open.
+
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
 first line, or, for a lake carried up, on its newest. A backup is the way back.
@@ -1552,7 +1558,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/25/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/26/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration

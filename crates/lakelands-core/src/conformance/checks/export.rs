@@ -164,6 +164,12 @@ check!(
 );
 
 check!(
+    ASKED_THROUGH_IN_FORMAT_25 = an_asked_through_in_format_25_is_damage,
+    "122 and 054: a lake of format 25 whose last event carries `context.asked_through`, its hashes and `lake_created` made right, is refused by its verification and by its import at that event's position, as damage naming the member and the two formats (`member_since`)",
+    given
+);
+
+check!(
     ON_BEHALF_OF_PLACE = an_on_behalf_of_out_of_its_place_is_refused_naming_it,
     "088 (lakelands#1489) and log-format §1.1: `on_behalf_of` sits in the envelope, never inside `context`; an export whose line carries it in `context`, its hash made right, is refused by its verification and its import at that position, naming the member",
     given
@@ -1364,6 +1370,37 @@ async fn an_import_refuses_a_context_carrying_cause_naming_it(
         ensure!(
             damaged(&why) == Some(&flaw),
             "an export whose line {said} must be refused naming it; it was refused with: {why:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn an_asked_through_in_format_25_is_damage(
+    store: Store,
+    given: crate::conformance::Given,
+) -> Held {
+    let scratch = Scratch::new(given.scratch.clone());
+    invoices(store.as_ref(), 0, 1).await?;
+    let head = store.head().await.must("reading the head")?;
+    let dir = scratch.dir("from");
+    write(store.as_ref(), &dir).await?;
+    let active = (files(&dir)?.pop()).ok_or_else(|| Failure::new("the export holds a file"))?;
+    let mut lines = as_format(&dir, &active, 25)?;
+    let last = lines.len() - 1;
+    lines[last] = rehashed(&lines[last], |e| {
+        e["context"]["asked_through"] = json!("mcp_stdio")
+    })?;
+    rewrite(&dir, &active, &lines)?;
+    let verified = export::verify(&dir).err();
+    let imported = (given.import)(dir, store.lake().clone(), None, import_seams()).await;
+    let imported = refused(imported, "a lake of format 25 carrying `asked_through`")?;
+    for (door, e) in [("verify", verified), ("an import", Some(imported))] {
+        let ok = matches!(e.as_ref().and_then(Error::situation),
+            Some(Situation::Damaged { position: Some(p), flaw: Flaw::MemberSince { member, v: 25, since: 26 }, .. })
+                if *p == head && member == "asked_through");
+        ensure!(
+            ok,
+            "{door} of a format-25 lake carrying `asked_through` is damage at {head}; it answered {e:?}"
         );
     }
     Ok(())

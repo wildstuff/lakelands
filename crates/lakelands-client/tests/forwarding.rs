@@ -321,6 +321,7 @@ async fn the_write_context_crosses_to_the_writer() {
         cause: Some(Position(1)),
         on_behalf_of: Some("human:alice".into()),
         occasion: Some("caught-up".into()),
+        asked_through: None,
     };
     let o = (handle.catalog(context.clone()))
         .upsert(

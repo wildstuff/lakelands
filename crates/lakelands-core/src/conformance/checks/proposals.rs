@@ -43,7 +43,7 @@ check!(
 
 check!(
     ACCEPTED_FOR_THE_PROPOSER = an_accepted_write_names_whom_its_proposer_wrote_for,
-    "088 (lakelands#1489): `agent:a`, bound for `human:alice`, proposes an upsert, and `human:bob`, bound for no one, accepts it; `write_accepted` names `human:bob` and no `on_behalf_of`, and the upsert names `agent:a` for `human:alice`, as the proposer wrote it; and (lakelands#1584) the `write_proposed` and the upsert carry the proposer's occasion, `again`, the upsert being the proposer's write, while the `write_accepted` carries the accepter's, `live`, the acceptance being the accepter's act"
+    "088 (lakelands#1489): `agent:a`, bound for `human:alice`, proposes an upsert, and `human:bob`, bound for no one, accepts it; `write_accepted` names `human:bob` and no `on_behalf_of`, and the upsert names `agent:a` for `human:alice`, as the proposer wrote it; and (lakelands#1584) the `write_proposed` and the upsert carry the proposer's occasion, `again`, the upsert being the proposer's write, while the `write_accepted` carries the accepter's, `live`, the acceptance being the accepter's act; and (122, lakelands#1906) the same holds of the door each was asked through, the proposal's `connection:ledger` and the acceptance's `mcp_stdio`; and an accepted bundle and migration make the proposer's events under the proposer's occasion and door"
 );
 
 check!(
@@ -2091,11 +2091,14 @@ async fn an_accepted_write_names_whom_its_proposer_wrote_for(store: Store) -> He
         Grants {
             default: Access::Read,
             review: true,
+            schema: true,
+            restricted: true,
             ..Grants::default()
         },
     );
     let for_alice = store.catalog(WriteContext {
         occasion: Some("again".into()),
+        asked_through: Some("connection:ledger".into()),
         ..super::context::made_for("human:alice")
     });
     let write =
@@ -2104,26 +2107,80 @@ async fn an_accepted_write_names_whom_its_proposer_wrote_for(store: Store) -> He
         .propose(&agent, de(write), "for alice".into())
         .await;
     let (at, id) = proposal(&proposed.must("`agent:a` proposing for alice")?)?;
-    (store.catalog(super::context::on_occasion("live")))
-        .accept(&bob, &id)
-        .await
-        .must("`human:bob` accepting")?;
+    (store.catalog(WriteContext {
+        asked_through: Some("mcp_stdio".into()),
+        ..super::context::on_occasion("live")
+    }))
+    .accept(&bob, &id)
+    .await
+    .must("`human:bob` accepting")?;
     let events = events_from(store.as_ref(), at).await?;
     let named = |is: fn(&EventBody) -> bool| {
         (events.iter().find(|e| is(&e.body))).map(|e| {
-            let occasion = e.context.occasion.as_deref();
-            (e.writer.as_str(), e.on_behalf_of.as_deref(), occasion)
+            let c = &e.context;
+            let door = c.asked_through.as_deref();
+            let said = (c.occasion.as_deref(), door);
+            (e.writer.as_str(), e.on_behalf_of.as_deref(), said)
         })
     };
     let proposed = named(|b| matches!(b, EventBody::WriteProposed { .. }));
     let accepted = named(|b| matches!(b, EventBody::WriteAccepted { .. }));
     let upserted = named(|b| matches!(b, EventBody::RecordUpserted { .. }));
-    ensure!(
-        proposed == Some(("agent:a", Some("human:alice"), Some("again")))
-            && accepted == Some(("human:bob", None, Some("live")))
-            && upserted == Some(("agent:a", Some("human:alice"), Some("again"))),
-        "the proposal and the upsert name `agent:a` for `human:alice` under `again`, the \
-         acceptance `human:bob` for no one under `live`: {proposed:?}, {accepted:?}, {upserted:?}"
+    let (again, live) = (
+        (Some("again"), Some("connection:ledger")),
+        (Some("live"), Some("mcp_stdio")),
     );
+    ensure!(
+        proposed == Some(("agent:a", Some("human:alice"), again))
+            && accepted == Some(("human:bob", None, live))
+            && upserted == Some(("agent:a", Some("human:alice"), again)),
+        "the proposal and the upsert name `agent:a` for `human:alice` under `again` through \
+         `connection:ledger`, the acceptance `human:bob` for no one under `live` through \
+         `mcp_stdio`: {proposed:?}, {accepted:?}, {upserted:?}"
+    );
+    // A bundle and a migration: the events the proposer's write makes are
+    // the proposer's too, the door and occasion with them.
+    let wider = type_decl(
+        "invoice",
+        vec![
+            field("status", StorageKind::Text),
+            field("paid_ref", StorageKind::Text),
+            field("extra", StorageKind::Text),
+        ],
+    );
+    for write in [
+        json!({"write": "declare", "declarations": [{"declare": "type", "name": "memo",
+               "fields": [{"name": "t", "type": {"kind": "text"}}]}]}),
+        json!({"write": "migrate", "migration": {"to": wider}}),
+    ] {
+        let kind = write["write"].clone();
+        let sent = for_alice
+            .propose(&agent, de(write), "for alice".into())
+            .await;
+        let (at, id) = proposal(&sent.must("`agent:a` proposing a change")?)?;
+        (store.catalog(WriteContext {
+            asked_through: Some("mcp_stdio".into()),
+            ..super::context::on_occasion("live")
+        }))
+        .accept(&bob, &id)
+        .await
+        .must("`human:bob` accepting a change")?;
+        let made = events_from(store.as_ref(), at).await?;
+        let theirs: Vec<_> = made
+            .iter()
+            .filter(|e| e.writer == "agent:a" && !matches!(e.body, EventBody::WriteProposed { .. }))
+            .map(|e| {
+                (
+                    e.context.occasion.as_deref(),
+                    e.context.asked_through.as_deref(),
+                )
+            })
+            .collect();
+        ensure!(
+            !theirs.is_empty() && theirs.iter().all(|t| *t == again),
+            "an accepted {kind} makes `agent:a`'s events under `again` through \
+             `connection:ledger`: {theirs:?}"
+        );
+    }
     Ok(())
 }

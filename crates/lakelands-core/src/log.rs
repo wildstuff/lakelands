@@ -225,6 +225,10 @@ pub fn positional_id(lake: &LakeId, position: Position) -> EventId {
 /// (`docs/log-format.md` §6).
 pub(crate) const ERASURE_SINCE: u32 = 24;
 
+/// The log format that brought `context.asked_through`
+/// (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`).
+pub(crate) const ASKED_THROUGH_SINCE: u32 = 26;
+
 /// Whether this release reads an event written in log format `v`: from
 /// [`OLDEST_LOG_FORMAT`], the format a release kept its promise from, to
 /// the one it writes
@@ -287,7 +291,9 @@ fn padded(b: &str) -> bool {
 /// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`);
 /// and a `values_erased`, or a `values_removed` of a record or a quarantined
 /// selection, in an event written in a log format earlier than the one that
-/// brought them, 24 ([`OLDEST_LOG_FORMAT`]'s doc, `docs/log-format.md` §6).
+/// brought them, 24 ([`OLDEST_LOG_FORMAT`]'s doc, `docs/log-format.md` §6);
+/// and a `context.asked_through` in an event written in a log format earlier
+/// than 26 (122).
 /// No door puts any there; a reader holds the
 /// rule for a log written by something else.
 #[doc(hidden)]
@@ -325,6 +331,13 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
                 since: ERASURE_SINCE,
             });
         }
+    }
+    if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {
+        return Some(Flaw::MemberSince {
+            member: "asked_through".to_owned(),
+            v: event.v,
+            since: ASKED_THROUGH_SINCE,
+        });
     }
     if let EventBody::ValuesRemoved { selection, .. } = &event.body {
         use lakelands_api::write::Selection;

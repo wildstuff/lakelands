@@ -699,6 +699,7 @@ What a refusal is about.
 | `cause_past_head` | `cause` (Position), `head` (Position, optional) | the cause {cause} is past the lake's head [{head}\|(none)] | A host's cause past the head. |
 | `on_behalf_of_form` | `value` (String) | `on_behalf_of` holds `{value}`, which is not `human:`, `agent:` or `service:` followed by an id that is not empty and holds no NUL character, or which is the writer itself | A host's `on_behalf_of` that is not a principal the store may record a write as made for. |
 | `occasion_form` | `max` (usize) | `occasion` is not empty, is at most {max} bytes and holds no control character | A host's `occasion` that is empty, too long or holds a control character. |
+| `asked_through_form` | `max` (usize) | `asked_through` is not empty, is at most {max} bytes and holds no control character | A host's `asked_through` that is empty, too long or holds a control character. |
 | `changed_since_proposed` | `type` (TypeName) | `{type}` changed since this migration was proposed; propose it again | A type declared again since its migration was proposed. |
 | `declared_since_proposed` | `what` (Naming), `name` (String) | the {what} `{name}` was declared since this bundle was proposed; propose it again | A bundle's declaration under a name declared again since it was proposed. |
 | `field_exists` | `type` (TypeName), `field` (FieldName) | `{type}` already has a field `{field}` | A field added that the type has. |
@@ -926,7 +927,7 @@ What a refusal is about.
 | `find_where_text` | — | over REST, `find` takes `where` in its text form only; give the condition as text | A typed condition sent where REST takes text. |
 | `host_header_from_caller` | `header` (String) | `{header}` is sent only over the link between hosts, with a host's key; a principal's key carries no write context and acts as no other principal | A header of the link between hosts sent with a principal's key. |
 | `no_forwarded_principal` | — | a host's key acts for the principal `Lakelands-Principal` names by its id, and the call names none | A host's key with no principal named. |
-| `forwarded_context_form` | — | `Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of` and `occasion` as JSON | A forwarded write context that is not one. |
+| `forwarded_context_form` | — | `Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of`, `occasion` and `asked_through` as JSON | A forwarded write context that is not one. |
 | `idempotency_key_header` | — | the idempotency key holds a character a header cannot carry, such as a line break | An idempotency key a header cannot carry. |
 | `if_match_both` | — | `If-Match` and `If-None-Match` cannot both be given | Both compare-and-set headers. |
 | `if_match_no_version` | `value` (String) | `If-Match: {value}` names no version | An `If-Match` that names no version. |
@@ -1122,6 +1123,7 @@ What is wrong with stored or exported events, a checkpoint, or the files that ho
 | `fence_below` | `fence` (u64), `floor` (u64) | it carries fence {fence}, below the fence {floor} of the event before it: fences never fall | Its fence is below the fence of the event before it. |
 | `format_falls` | `v` (u64), `floor` (u64) | it is written in log format {v}, below the format {floor} of an event before it: a lake's formats never fall | Its log format is below the format of an event before it. |
 | `kind_since` | `kind` (String), `v` (u32), `since` (u32) | it is a `{kind}` event, which only log format {since} has, and it is written in log format {v}: no release wrote it | A body only a later log format has, written in an event of an earlier one. |
+| `member_since` | `member` (String), `v` (u32), `since` (u32) | it carries `{member}`, which only log format {since} has, and it is written in log format {v}: no release wrote it | A `context` member only a later log format has, written in an event of an earlier one. |
 | `cause_in_context` | — | `context` carries `cause`, which the envelope carries | `context` carries `cause`, which the envelope carries. |
 | `on_behalf_of_in_context` | — | `context` carries `on_behalf_of`, which the envelope carries | `context` carries `on_behalf_of`, which the envelope carries. |
 | `initial_origin` | — | the envelope carries the origin `initial`, a field's alone | The envelope carries the origin `initial`, a field's alone. |

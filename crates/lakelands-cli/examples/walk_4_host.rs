@@ -127,6 +127,7 @@ fn reaction(cause: Position, depth: u32) -> WriteContext {
         cause: Some(cause),
         on_behalf_of: None,
         occasion: None,
+        asked_through: None,
     }
 }
 

@@ -170,6 +170,7 @@ pub(crate) fn unsealed(
     let own = d.writer == crate::record::STORE_WRITER;
     let on_behalf_of = (context.on_behalf_of.take()).filter(|_| !own);
     context.occasion = context.occasion.filter(|_| !own);
+    context.asked_through = context.asked_through.filter(|_| !own);
     Event {
         upstream: d.upstream,
         v: LOG_FORMAT_VERSION,

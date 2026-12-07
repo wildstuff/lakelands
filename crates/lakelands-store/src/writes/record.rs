@@ -28,6 +28,9 @@ pub(crate) struct Envelope {
     /// The occasion `writer` wrote under, where `writer` is set: at an
     /// accept, the proposer's (088).
     pub occasion: Option<String>,
+    /// The door `writer` was asked through, where `writer` is set: at an
+    /// accept, the proposer's (122).
+    pub asked_through: Option<String>,
     /// The event they follow from.
     pub cause: Option<Position>,
     /// The procedure that produced their values.
@@ -52,6 +55,7 @@ impl Envelope {
             writer: None,
             on_behalf_of: None,
             occasion: None,
+            asked_through: None,
             cause: None,
             procedure: None,
             id: None,
@@ -141,6 +145,7 @@ impl Decide<'_> {
         if e.writer.is_some() {
             own.context.on_behalf_of = e.on_behalf_of;
             own.context.occasion = e.occasion;
+            own.context.asked_through = e.asked_through;
         }
         Draft {
             sealed: e.sealed.filter(|_| ingested),

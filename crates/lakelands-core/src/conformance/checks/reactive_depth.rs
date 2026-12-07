@@ -29,6 +29,7 @@ fn at_depth(depth: u32) -> WriteContext {
         depth,
         on_behalf_of: None,
         occasion: None,
+        asked_through: None,
     }
 }
 
@@ -160,6 +161,7 @@ async fn a_chain_of_reactions_past_the_lakes_ceiling_is_refused_too_deep_and_app
             depth: max + 1,
             on_behalf_of: None,
             occasion: None,
+            asked_through: None,
         };
         let written = store
             .catalog(context)
