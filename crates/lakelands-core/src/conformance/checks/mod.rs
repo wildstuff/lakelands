@@ -1079,6 +1079,7 @@ pub const ALL: &[Check] = &[
     compact::APPENDS_NOTHING,
     compact::AGAIN_AND_ON,
     compact::WRITES_DURING,
+    compact::IDLE_RELEASED,
     settings::SETTING_AS_OF,
     settings::SETTING_RESTRICTED,
     settings::SETTING_AS_OF_THE_WRITE,

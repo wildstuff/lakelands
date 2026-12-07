@@ -1521,6 +1521,7 @@ belongs in the suite, not beside one engine:
 - `compact_appends_nothing_and_exports_the_same_bytes` — 040: a compact appends nothing: the head, the whole feed and verify's answer are as before, the report names the head unmoved, and an export before and after is the same, file for file and byte for byte, manifest included
 - `a_lake_compacts_again_and_writes_on` — 040: a lake compacts again and nothing changes either; a write after it continues the record's version and the log's position
 - `writes_made_while_a_compact_runs_each_land_once_before_or_after_it` — 040 and 008: writers writing while compacts run each land once, before or after a compact; every write answers a position its value is visible from, the log grows by the writes alone, and every read of the churned lake answers as before
+- `giving_back_idle_connections_changes_no_answer` — 040, extended (lakelands#1919): giving back a lake's idle connections changes no answer: a read after it answers as before and a write lands, and on a closed lake a read after it answers as before and a write stays refused
 
 **settings**
 

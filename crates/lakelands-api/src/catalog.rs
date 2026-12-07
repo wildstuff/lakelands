@@ -931,6 +931,17 @@ pub trait LakeStore: Send + Sync {
     /// Release the lease and flush. The lake is closed when the last
     /// handle is dropped; this makes it explicit.
     async fn close(&self) -> Result<()>;
+
+    /// Give back the memory of the lake's idle read connections: those
+    /// not used for longer than `older_than` are closed, down to one on an
+    /// open lake and none on a closed one, and the cache of those that
+    /// stay is released; answers how many were closed. Reads after it
+    /// answer as before. A host that keeps many lakes open calls it on a
+    /// timer. A store without such connections closes none.
+    async fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let _ = older_than;
+        Ok(0)
+    }
 }
 
 /// Compile-time proof that the doors are `dyn`-compatible.

@@ -1689,6 +1689,38 @@ async fn a_standby_that_takes_the_lease_finishes_what_the_writer_left() {
     }
 }
 
+/// A standby that took the lease and was closed gives back the readers
+/// of the handle it answered from since (lakelands#1919).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closed_standby_gives_back_the_readers_it_took_over_with() {
+    let place = Place::new(On::Sqlite, "idle");
+    let (lake, doors) = lake_of(&place).await;
+    doors
+        .upsert("note", "a", json!({"n": "x"}))
+        .await
+        .expect("a note");
+    drop((lake, doors));
+    let every = Duration::from_millis(10);
+    let (store, standing) =
+        crate::doors::standby(place.location.clone(), place.seams.clone(), every)
+            .await
+            .expect("the standby opens");
+    standing.await.expect("the standby takes the lease");
+    Doors::of(store.as_ref())
+        .read("note", "a")
+        .await
+        .expect("a read");
+    store.close().await.expect("the lake closes");
+    let closed = store
+        .release_idle(Duration::ZERO)
+        .await
+        .expect("given back");
+    assert!(
+        closed >= 1,
+        "the taken-over handle's readers go, {closed} closed"
+    );
+}
+
 /// A lake with a type `fed`, whose field only a source writes.
 async fn fed(doors: &Doors) {
     let decl = fx::type_decl("fed", vec![fx::sourced("n", StorageKind::Text)]);
