@@ -801,14 +801,20 @@ impl Call<'_> {
         };
         let accepted_at = position_after(w, 0);
         let mut drafts = vec![accepted];
-        // Whom the proposer wrote for, and its occasion, go with it, never
-        // the accepter's (088); the `write_accepted` keeps the accepter's.
-        let (made_for, occasion) = proposed_for(self.lake, &p)?;
+        // Whom the proposer wrote for, its occasion and the door it was
+        // asked through go with it, never the accepter's (088, 122); the
+        // `write_accepted` keeps the accepter's.
+        let Proposer {
+            on_behalf_of: made_for,
+            occasion,
+            asked_through,
+        } = proposed_for(self.lake, &p)?;
         let as_accepted = |mut d: Draft| {
             if d.origin == Origin::Authored {
                 d.writer = p.proposer.clone();
                 d.context.on_behalf_of = made_for.clone();
                 d.context.occasion = occasion.clone();
+                d.context.asked_through = asked_through.clone();
             }
             d.cause = d.cause.or(Some(accepted_at));
             d
@@ -829,6 +835,7 @@ impl Call<'_> {
         d.at.reviewer = Some(Sight::held(self.who, &w.ontology));
         (d.envelope.writer, d.envelope.cause) = (Some(p.proposer.clone()), Some(accepted_at));
         (d.envelope.on_behalf_of, d.envelope.occasion) = (made_for.clone(), occasion.clone());
+        d.envelope.asked_through = asked_through.clone();
         // What the write leaves is judged by the reviewer's pairs too: a
         // holder of `only` accepts no write that takes a record out of its
         // reach, as it writes none (051). A refusal of the plan is told as
@@ -1056,6 +1063,7 @@ impl Call<'_> {
                     writer: Some(p.proposer.clone()),
                     on_behalf_of: made_for.clone(),
                     occasion: occasion.clone(),
+                    asked_through: asked_through.clone(),
                     cause: Some(accepted_at),
                     ..Envelope::of(Origin::Authored)
                 };
@@ -1421,15 +1429,24 @@ fn clock(w: &Writer) -> Timestamp {
     crate::lake::wall_clock().max(w.last_known_at)
 }
 
-/// Whom the proposer of `p` acted for and under which occasion, as its
-/// `write_proposed` names them (088).
-fn proposed_for(
-    lake: &Lake,
-    p: &lakelands_api::write::Proposal,
-) -> Result<(Option<String>, Option<String>)> {
+/// What a `write_proposed` records of its proposer's write: whom it was
+/// made for, under which occasion and through which door (088, 122).
+#[derive(Default)]
+struct Proposer {
+    on_behalf_of: Option<String>,
+    occasion: Option<String>,
+    asked_through: Option<String>,
+}
+
+/// What the proposer of `p` wrote under, as its `write_proposed` names it.
+fn proposed_for(lake: &Lake, p: &lakelands_api::write::Proposal) -> Result<Proposer> {
     let stored = lake.engine.read(p.position, 1)?;
     match stored.first().map(log::open).transpose()? {
-        Some(e) if e.position == p.position => Ok((e.on_behalf_of, e.context.occasion)),
-        _ => Ok((None, None)),
+        Some(e) if e.position == p.position => Ok(Proposer {
+            on_behalf_of: e.on_behalf_of,
+            occasion: e.context.occasion,
+            asked_through: e.context.asked_through,
+        }),
+        _ => Ok(Proposer::default()),
     }
 }

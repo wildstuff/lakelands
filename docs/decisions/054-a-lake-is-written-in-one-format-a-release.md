@@ -96,7 +96,9 @@ decision of 2026-11-21 (lakelands#1824) reopens it for 23 alone: from
 open, as below, since format 24 only adds to 23 and every event 23 wrote
 folds as 24 folds it. The release after 0.31.0 writes format 25, which
 adds the occurrence component of a key to 24 (lakelands#1872), and reads
-and carries up lakes of 23 and 24 the same way.
+and carries up lakes of 23 and 24 the same way. The release after 0.35.0
+writes format 26, which adds `context.asked_through` (lakelands#1906); it
+reads 23 to 26 and carries 23 to 25 up on a writer's open.
 
 How a lake the release before wrote becomes one the new release reads is
 then part of the change, and the suite proves it on a lake the release
@@ -414,3 +416,5 @@ them.
   (`format_falls`).
 - Amended for the release after 0.31.0 (lakelands#1872): format 25;
   lakes of 23 and 24 are read and carried up to it by a writer's open.
+- Amended for the release after 0.35.0 (lakelands#1906): format 26;
+  lakes of 23 to 25 are read and carried up to it by a writer's open.

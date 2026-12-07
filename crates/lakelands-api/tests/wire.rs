@@ -572,3 +572,23 @@ fn rights_without_create_read_as_open() {
     let may: lakelands_api::describe::TypeRights = serde_json::from_value(old).unwrap();
     assert!(may.create && may.create_why.is_none(), "{may:?}");
 }
+
+#[test]
+fn write_context_asked_through_on_the_wire() {
+    use lakelands_api::principal::WriteContext;
+    let none = serde_json::to_value(WriteContext::default()).unwrap();
+    assert!(
+        none.get("asked_through").is_none(),
+        "no key when none: {none}"
+    );
+    let read: WriteContext =
+        serde_json::from_value(json!({"origin": "direct", "depth": 0})).unwrap();
+    assert_eq!(read.asked_through, None);
+    let named = WriteContext {
+        asked_through: Some("mcp_stdio".into()),
+        ..WriteContext::default()
+    };
+    let wire = serde_json::to_value(&named).unwrap();
+    assert_eq!(wire["asked_through"], "mcp_stdio");
+    assert_eq!(serde_json::from_value::<WriteContext>(wire).unwrap(), named);
+}

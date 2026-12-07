@@ -993,6 +993,7 @@ pub fn reactive(depth: u32, cause: Option<Position>) -> WriteContext {
         cause,
         on_behalf_of: None,
         occasion: None,
+        asked_through: None,
     }
 }
 

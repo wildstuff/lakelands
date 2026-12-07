@@ -161,6 +161,10 @@ interface types {
         /// `context` of the events written as the writer, and is
         /// recorded, never judged.
         occasion: option<string>,
+        /// The host's word for the door the write was asked through; it
+        /// lands in the `context` of the events written as the writer,
+        /// and is recorded, never judged.
+        asked-through: option<string>,
     }
 
     // ------------------------------------------------------------------
