@@ -17,8 +17,7 @@ use lakelands_api::ontology::{FieldDecl, TypeDecl};
 use lakelands_api::seam::{Seams, setting_type};
 use lakelands_api::write::Declaration;
 use lakelands_api::{
-    Error, Grants, LakeStore, Location, Position, Principal, PrincipalKind, Refusal, Timestamp,
-    WriteContext, WriteOpts,
+    Error, LakeStore, Location, Position, Refusal, Timestamp, WriteContext, WriteOpts,
 };
 use lakelands_engine_mem::MemoryOpener;
 use lakelands_store::log::{Draft, seal};
@@ -82,12 +81,7 @@ async fn a_declaration_the_log_holds_is_folded_as_before_and_judged_when_declare
     let store: Arc<dyn LakeStore> = lakelands_store::open(location, seams, OpenMode::Write)
         .await
         .expect("the store opens a lake whose log holds the declaration");
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: LAKE.into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of(LAKE);
     let (cat, ty) = (store.catalog(WriteContext::default()), "invoice".into());
     let patch = json!({"due_on": "2026-08-01T00:00:00Z", "paid_on": "2026-08-03T00:00:00Z"});
     let patch = serde_json::from_value(patch).expect("a patch");

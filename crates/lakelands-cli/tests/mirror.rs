@@ -85,12 +85,7 @@ fn target_types() -> Vec<Declaration> {
 }
 
 fn owner(lake: &dyn LakeStore) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.lake().clone(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of(lake.lake().clone())
 }
 
 /// The connection's principal: in the source it reads everything but

@@ -294,12 +294,7 @@ async fn notes(lake: &str) -> (Arc<dyn LakeStore>, Arc<dyn Catalog>, Principal, 
         .await
         .unwrap();
     let cat = store.catalog(WriteContext::default());
-    let who = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.into(),
-        grants: Grants::owner(),
-    };
+    let who = lakelands_core::conformance::fixture::owner_of(lake);
     let note: Declaration = serde_json::from_value(json!({
         "declare": "type", "name": "note",
         "fields": [{"name": "text", "type": {"kind": "text"}}]

@@ -12,7 +12,7 @@ use lakelands_api::error::{Case, Situation};
 use lakelands_api::location::EngineConfig;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
-use lakelands_api::{Error, Grants, Location, Principal, PrincipalKind, WriteContext};
+use lakelands_api::{Error, Location, WriteContext};
 use lakelands_core::conformance::engine::chain;
 use lakelands_engine_pg::PgOpener;
 use serde_json::{Value, json};
@@ -44,12 +44,7 @@ async fn an_exported_lake_verifies_from_its_segment_files_alone() {
     let store = lakelands_store::open(location.clone(), seams, OpenMode::Create)
         .await
         .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "ledger".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
     let cat = store.catalog(WriteContext::default());
     let entry: Declaration = serde_json::from_value(json!({
         "declare": "type", "name": "entry",
@@ -484,12 +479,7 @@ async fn a_compact_vacuums_the_projection_beside_an_open_reader_and_reports_its_
     let store = lakelands_store::open(location.clone(), seams(), OpenMode::Create)
         .await
         .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "tidy".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("tidy");
     let cat = store.catalog(WriteContext::default());
     let note: Declaration = serde_json::from_value(json!({
         "declare": "type", "name": "note",

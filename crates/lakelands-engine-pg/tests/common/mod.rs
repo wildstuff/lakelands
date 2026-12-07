@@ -17,12 +17,21 @@
 
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use lakelands_api::location::{EngineConfig, Location, PgTls, PgTlsMode, PgTuning};
+use lakelands_api::seam::Seams;
 
 /// The test server's URL, if one is configured.
+pub fn seams() -> Seams {
+    Seams {
+        engines: vec![Arc::new(lakelands_engine_pg::PgOpener)],
+        ..Seams::default()
+    }
+}
+
 pub fn url() -> Option<String> {
     std::env::var("LAKELANDS_TEST_PG_URL")
         .ok()

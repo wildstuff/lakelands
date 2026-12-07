@@ -9,9 +9,7 @@ use async_trait::async_trait;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::{FunctionBacking, FunctionCall, Seams};
 use lakelands_api::write::Declaration;
-use lakelands_api::{
-    Get, Grants, LakeStore, Location, Principal, PrincipalKind, ReadAt, Result, Value, WriteContext,
-};
+use lakelands_api::{Get, LakeStore, Location, ReadAt, Result, Value, WriteContext};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 
@@ -63,12 +61,7 @@ async fn two_racing_writes_each_answer_a_position_their_fill_is_visible_from() {
         lakelands_store::open(Location::memory("race"), seams, OpenMode::Create)
             .await
             .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "race".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("race");
     let cat = store.catalog(WriteContext::default());
     let declare = |v: Value| serde_json::from_value::<Declaration>(v).unwrap();
     cat.declare(
@@ -154,12 +147,7 @@ async fn a_write_with_nothing_due_does_not_wait_behind_a_call_under_way() {
         lakelands_store::open(Location::memory("lane"), seams, OpenMode::Create)
             .await
             .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "lane".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("lane");
     let cat = store.catalog(WriteContext::default());
     let declare = |v: Value| serde_json::from_value::<Declaration>(v).unwrap();
     for d in [

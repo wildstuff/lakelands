@@ -3,9 +3,7 @@ use std::sync::Arc;
 use lakelands_api::engine::{About, Applied, OpenMode};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
-use lakelands_api::{
-    Grants, LakeStore, Location, Patch, Position, PrincipalKind, RecordKey, TypeName,
-};
+use lakelands_api::{LakeStore, Location, Patch, Position, RecordKey, TypeName};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 
@@ -32,12 +30,7 @@ async fn a_window_with_an_applied_id_is_judged_as_each_record_asks() {
         owns: false,
     }
     .catalog(WriteContext::default());
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "asks".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("asks");
     let feed: Declaration = serde_json::from_value(json!({
         "declare": "type", "name": "feed", "insert_only": true,
         "fields": [{"name": "body", "type": {"kind": "text"}, "authority": "source"}]

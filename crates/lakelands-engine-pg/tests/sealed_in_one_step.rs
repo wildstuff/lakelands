@@ -6,21 +6,13 @@
 
 mod common;
 
+use common::seams;
+
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use lakelands_api::engine::OpenMode;
-use lakelands_api::seam::Seams;
-use lakelands_api::{Grants, LakeStore, Principal, PrincipalKind, WriteContext};
-use lakelands_engine_pg::PgOpener;
+use lakelands_api::{LakeStore, Principal, WriteContext};
 use serde_json::json;
-
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(PgOpener)],
-        ..Seams::default()
-    }
-}
 
 /// Run `statements` on a connection of their own, and answer how many
 /// segments the lake in `schema` keeps and how many of them are sealed.
@@ -61,12 +53,7 @@ async fn a_checkpoint_whose_event_the_server_refuses_has_sealed_nothing() {
     let store = lakelands_store::open(location, seams(), OpenMode::Create)
         .await
         .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "ledger".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
     let declared = json!({"declare": "type", "name": "entry",
         "fields": [{"name": "note", "type": {"kind": "text"}}]});
     let cat = store.catalog(WriteContext::default());

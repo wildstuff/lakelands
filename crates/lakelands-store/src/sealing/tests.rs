@@ -481,7 +481,7 @@ async fn person_lake(
 ) {
     use lakelands_api::engine::OpenMode;
     use lakelands_api::seam::Seams;
-    use lakelands_api::{Grants, LakeStore, Location, Principal, PrincipalKind, WriteContext};
+    use lakelands_api::{LakeStore, Location, WriteContext};
     let seams = Seams {
         engines: vec![std::sync::Arc::new(
             lakelands_engine_mem::MemoryOpener::new(),
@@ -497,12 +497,7 @@ async fn person_lake(
         owns: false,
     };
     let cat = doors.catalog(WriteContext::default());
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: name.into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of(name);
     let person = serde_json::from_value(json!({
         "declare": "type", "name": "person", "key": ["id"], "fields": [
             {"name": "id", "type": {"kind": "text"}, "authority": "source"},

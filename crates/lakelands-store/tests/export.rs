@@ -18,8 +18,8 @@ use lakelands_api::location::Limits;
 use lakelands_api::seam::{ChangeFeed, FeedBatch, FeedFilter, Seams};
 use lakelands_api::write::{AgeReport, Declaration, Migration, PurgeReport};
 use lakelands_api::{
-    Catalog, Error, Grants, LakeId, LakeStore, Location, Patch, Position, Principal, PrincipalKind,
-    RecordKey, Result, SourceId, Timestamp, TypeName, WriteContext, WriteOpts,
+    Catalog, Error, LakeId, LakeStore, Location, Patch, Position, Principal, RecordKey, Result,
+    SourceId, Timestamp, TypeName, WriteContext, WriteOpts,
 };
 use lakelands_core::export::SegmentFile;
 use lakelands_engine_mem::MemoryOpener;
@@ -35,12 +35,7 @@ fn account(key: &str) -> Value {
 }
 
 fn owner(lake: &LakeId) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.clone(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of(lake.clone())
 }
 
 async fn account_at(store: &dyn LakeStore, number: &str, iban: &str) {

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::event::EventBody;
 use lakelands_api::seam::{EmbedBackend, FeedFilter, Seams};
-use lakelands_api::{Grants, LakeStore, Location, Principal, PrincipalKind, Result, WriteContext};
+use lakelands_api::{LakeStore, Location, Result, WriteContext};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 
@@ -57,12 +57,7 @@ async fn records_sharing_a_few_texts_leave_one_vector_per_text_in_the_log() {
     let location = Location::memory("output-bound");
     let store = lakelands_store::open(location, seams, OpenMode::Create);
     let store: Arc<dyn LakeStore> = store.await.expect("a new lake");
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: store.lake().clone(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of(store.lake().clone());
     let cat = store.catalog(WriteContext::default());
     let doc = json!({"declare": "type", "name": "doc",
                      "fields": [{"name": "body", "type": {"kind": "text"}}]});

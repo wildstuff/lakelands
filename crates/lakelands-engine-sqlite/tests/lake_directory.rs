@@ -20,7 +20,7 @@ use lakelands_api::error::Case;
 use lakelands_api::ontology::{Authority, FieldDecl, FieldType, StorageKind, TypeDecl};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
-use lakelands_api::{EngineConfig, Grants, Location, Principal, PrincipalKind, WriteContext};
+use lakelands_api::{EngineConfig, Location, WriteContext};
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -48,12 +48,7 @@ async fn a_lake_directory_verifies_from_its_segment_files_alone() {
     let store = lakelands_store::open(location.clone(), seams.clone(), OpenMode::Create)
         .await
         .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "ledger".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
     let cat = store.catalog(WriteContext::default());
     let note = FieldDecl {
         annotations: Default::default(),

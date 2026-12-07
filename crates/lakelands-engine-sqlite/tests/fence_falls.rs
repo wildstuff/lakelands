@@ -4,22 +4,15 @@
 //! hash made good. `verify` refuses it at its position
 //! (`docs/log-format.md` §4).
 
+mod common;
+
+use common::seams;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use lakelands_api::engine::OpenMode;
 use lakelands_api::error::{Flaw, Situation};
-use lakelands_api::seam::Seams;
 use lakelands_api::{Error, Location};
 use lakelands_core::conformance::fixture::{Lake, field, log_events, type_decl};
-use lakelands_engine_sqlite::SqliteOpener;
-
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(SqliteOpener)],
-        ..Seams::default()
-    }
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn verify_refuses_a_fence_that_falls_below_the_engine() {

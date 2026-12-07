@@ -17,6 +17,8 @@
 
 mod common;
 
+use common::seams;
+
 use std::sync::Arc;
 
 use lakelands_api::engine::OpenMode;
@@ -30,22 +32,13 @@ use lakelands_api::ontology::{
 use lakelands_api::principal::Principal;
 use lakelands_api::query::{Search, SearchMode};
 use lakelands_api::read::ReadAt;
-use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::fixture::{
     Lake, array_walks, computed_by, learnings, reads_all, restrict, source_record, sourced,
     type_decl, vector,
 };
 use lakelands_core::engines::Elements;
-use lakelands_engine_pg::PgOpener;
 use serde_json::json;
-
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(PgOpener)],
-        ..Seams::default()
-    }
-}
 
 async fn open(location: &Location, mode: OpenMode) -> lakelands_api::Result<Arc<dyn LakeStore>> {
     lakelands_store::open(location.clone(), seams(), mode).await
