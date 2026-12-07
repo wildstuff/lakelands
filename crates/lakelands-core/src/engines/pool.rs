@@ -105,6 +105,11 @@ impl<C> Pool<C> {
         Ok(taken)
     }
 
+    /// Run `f` on each idle connection, under the pool's lock.
+    pub fn each_idle(&self, mut f: impl FnMut(&C)) {
+        lock(&self.slots).idle.iter().for_each(|(c, _)| f(c));
+    }
+
     /// Close every connection, once those taken are given back; a read
     /// waits until [`Self::open`].
     pub fn shut(&self) {

@@ -60,7 +60,42 @@ check!(
     embedding
 );
 
+check!(
+    IDLE_RELEASED = giving_back_idle_connections_changes_no_answer,
+    "040, extended (lakelands#1919): giving back a lake's idle connections changes no answer: a read after it answers as before and a write lands, and on a closed lake a read after it answers as before and a write stays refused"
+);
+
 const INVOICES: usize = 4;
+
+async fn giving_back_idle_connections_changes_no_answer(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare(type_decl("note", vec![field("n", StorageKind::Number)]))
+        .await?;
+    l.upsert("note", "a", json!({"n": 1})).await?;
+    let before = format!("{:?}", l.read("note", "a").await?);
+    for closed in [false, true] {
+        let lake = if closed { "a closed lake" } else { "a lake" };
+        store
+            .release_idle(Duration::ZERO)
+            .await
+            .must("giving back")?;
+        let read = format!("{:?}", l.read("note", "a").await?);
+        ensure!(
+            read == before,
+            "on {lake} a read answers {read}; {before} is due"
+        );
+        let ty = if closed { "after_close" } else { "after_open" };
+        let wrote = l.try_declare(type_decl(ty, vec![])).await;
+        ensure!(
+            wrote.is_err() == closed,
+            "on {lake} after giving back idle connections, a write answered {wrote:?}"
+        );
+        if !closed {
+            store.close().await.must("closing the lake")?;
+        }
+    }
+    Ok(())
+}
 
 fn invoice_type() -> lakelands_api::ontology::TypeDecl {
     let mut gross = field("gross", StorageKind::Number);

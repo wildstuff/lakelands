@@ -84,6 +84,12 @@ impl LakeEngine for Standby {
         self.now().release_lease(lease)
     }
 
+    /// The read-only handle's readers too, once it has stopped answering.
+    fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let write = self.write.get().map(|w| w.release_idle(older_than));
+        Ok(self.read.release_idle(older_than)? + write.transpose()?.unwrap_or(0))
+    }
+
     fn lease_free(&self) -> Result<bool> {
         self.now().lease_free()
     }

@@ -139,6 +139,16 @@ pub trait LakeEngine: Send + Sync {
     /// handle that is dropped releases the lease it took and still holds.
     fn release_lease(&self, lease: &Lease) -> Result<()>;
 
+    /// Close the idle read connections not used for longer than
+    /// `older_than`, keeping one on a handle that may still write and none
+    /// on one whose lease was released, and give back the cache of those
+    /// that stay; answers how many it closed. A read after it opens what
+    /// it needs again. An engine without such connections closes none.
+    fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let _ = older_than;
+        Ok(0)
+    }
+
     /// Whether no process holds the lease now, asked of any handle,
     /// read-only too: it takes nothing and changes nothing, and is stale
     /// as soon as it answers, so a caller that finds it free still takes
