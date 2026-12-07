@@ -5,24 +5,19 @@
 //! upgrade's open folds the whole log in place, removes the build ahead it
 //! could not swap in, and says so.
 
+mod common;
+
+use common::seams;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fs4::FileExt;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::ontology::StorageKind::Text;
-use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
-
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(SqliteOpener)],
-        ..Seams::default()
-    }
-}
 
 async fn open(location: &Location, mode: OpenMode) -> Arc<dyn LakeStore> {
     lakelands_store::open(location.clone(), seams(), mode)

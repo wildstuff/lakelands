@@ -18,8 +18,7 @@ use lakelands_api::error::{Case, Place, Said};
 use lakelands_api::read::{AggFunc, AggMeasure, Aggregate, Find, Found};
 use lakelands_api::seam::Seams;
 use lakelands_api::{
-    Catalog, Get, Grants, Location, Position, Principal, PrincipalKind, ReadAt, SourceRecord,
-    Timestamp, WriteContext,
+    Catalog, Get, Location, Position, Principal, ReadAt, SourceRecord, Timestamp, WriteContext,
 };
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::Value;
@@ -199,12 +198,7 @@ async fn lake(name: &str) -> (Arc<dyn Catalog>, Principal) {
     )
     .await
     .unwrap();
-    let who = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: name.into(),
-        grants: Grants::owner(),
-    };
+    let who = lakelands_core::conformance::fixture::owner_of(name);
     (store.catalog(WriteContext::default()), who)
 }
 

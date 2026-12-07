@@ -312,6 +312,16 @@ pub fn owner(store: &dyn LakeStore) -> Principal {
     principal(store, PrincipalKind::Human, "owner", Grants::owner())
 }
 
+/// The owner of the lake named `lake`, with no store at hand.
+pub fn owner_of(lake: impl Into<lakelands_api::LakeId>) -> Principal {
+    Principal {
+        kind: PrincipalKind::Human,
+        id: "owner".into(),
+        lake: lake.into(),
+        grants: Grants::owner(),
+    }
+}
+
 /// A check's lake: its doors, and its owner, who writes most of what a
 /// check sets up. A write as someone else goes through the free helpers
 /// with the lake's `cat` and that principal.

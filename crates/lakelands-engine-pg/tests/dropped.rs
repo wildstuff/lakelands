@@ -8,33 +8,20 @@
 
 mod common;
 
+use common::seams;
+
 use std::sync::Arc;
 
 use lakelands_api::engine::OpenMode;
 use lakelands_api::error::{Act, Situation};
 use lakelands_api::event::EventBody;
-use lakelands_api::principal::{Grants, PrincipalKind};
 use lakelands_api::read::{Find, Found};
-use lakelands_api::seam::Seams;
 use lakelands_api::write::{Declaration, WriteOpts};
 use lakelands_api::{Catalog, Error, LakeStore, Principal, WriteContext};
-use lakelands_engine_pg::PgOpener;
 use serde_json::json;
 
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(PgOpener)],
-        ..Seams::default()
-    }
-}
-
 fn owner(lake: &str) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.into(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of(lake)
 }
 
 /// Held by each test while it runs: [`drop_connections`] ends the readers
