@@ -295,7 +295,16 @@ async fn make(
         let (data, map) = (file(example, data)?, file(example, map)?);
         let map = Some((map.0.as_str(), map.1));
         let through = (data.0.as_str(), data.1);
-        let at = commands::ingest_text(out, catalog.as_ref(), &who, through, source, map).await?;
+        let at = commands::ingest_text(
+            out,
+            catalog.as_ref(),
+            &who,
+            through,
+            source,
+            map,
+            Default::default(),
+        )
+        .await?;
         if n == example.pinned {
             pinned = at.unwrap_or(Position(0));
         }
