@@ -319,7 +319,24 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   `serve` bind `lakelands-backings`' file keyring where the root's
   `lakelands.json` names one, `"keys": {"keyring": "<directory>"}`,
   relative to the root, and refuse a keyring inside a lake's directory.
-  Without one a value that would be sealed is refused.
+  Without one a value that would be sealed is refused. The file keyring
+  keeps a lake's keys in one SQLite file, `<lake>.keys.db`, readable by
+  its owner alone. Each key's row says when the key was made, in UTC, for
+  the operator reading the file; a key moved from the JSON keyring says
+  nothing, its time being unknown. The file's `user_version` is its
+  format version: a keyring of a newer version, written by a later
+  release, is refused in words and left unread. Nothing a selection reads
+  is kept there: no delivery id, no time a record was seen, no position,
+  no value of a record. A window of keys made apart is one transaction and one
+  sync, and processes sharing the directory are serialised by SQLite's
+  own lock. A destroyed key is overwritten in the file (`secure_delete`)
+  and the rollback journal is deleted at each commit, so neither holds
+  it afterwards; but the journal, while a destroy runs, holds the pages it
+  changes, and a deleted file's blocks are freed, not overwritten. On an
+  SSD, a copy-on-write file system (btrfs, ZFS, APFS) or under a
+  snapshot, a block once written may outlive both: keep the keyring
+  directory on a volume whose freed blocks you trust, or encrypted at
+  rest, if a destroyed key must be unrecoverable from the disk itself.
   - **The act:** `LakeStore::forget_source(source, None)`
     (`lakelands forget --source <id> --report <id>`) appends `source_forgotten`,
     retires what the source made and alone brought, has the key store destroy its
@@ -382,8 +399,11 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     keyring stays out of the lake's backup set: a backup that carries
     both carries what forgetting destroys. `lakelands backup` never
     writes a key into its directory; `--keys-to <dir>` copies the lake's
-    keyring file into a directory of its own, and is refused inside the
-    backup's, around it or inside a lake's; it copies nothing, and says
+    keyring file (`<lake>.keys.db`, a consistent copy taken by SQLite)
+    into a directory of its own, and is refused inside the
+    backup's, around it or inside a lake's, and in the keyring's own
+    directory (the copy would land over the live file under a running
+    `serve`'s open connection, whose next write would fail); it copies nothing, and says
     so, where the keyring holds no file for the lake. A disk snapshot, a PostgreSQL
     WAL archive or a copy outside the lake is out of the act's reach. An
     import finishes a forgetting its export holds, so a key store
@@ -977,6 +997,15 @@ are made anew, and `lakelands upgrade` is gone.
 - **Lakes of formats 23 to 25 are carried up to 26 from 0.36.0**
   (lakelands#1906), the same way: `upgraded_at_open` answers `Some(23)`,
   `Some(24)` or `Some(25)`.
+- **The file keyring moves to SQLite from 0.37.0** (lakelands#1940).
+  The first use of a lake's keys reads `<lake>.keys.json`, writes every
+  key and every destroyed source into `<lake>.keys.db` in one
+  transaction, and then removes the JSON; a run stopped between the two
+  finishes the move at the next use, and where both files are present
+  the database stands and the JSON is removed. 0.36.0 and earlier cannot
+  read `<lake>.keys.db`: the way back is the keyring backup taken before
+  the upgrade (`--keys-to`, below). `restore --keys-from` reads a copy of
+  either form, and `--keys-to` writes the database form.
 - **The way back is the release that wrote the lake.** A lake of format
   23 is refused by a release before it, by the format on its first line,
   and a lake of an older format stays what it was, for the release that

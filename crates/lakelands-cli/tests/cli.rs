@@ -2197,7 +2197,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         &from.run(&["backup", "--to", &dir, "--keys-to", &keys]),
         &format!(
             "backed up finance through position {head} ({} new event(s), new) to <root>/backup\n\
-             copied the lake's keys to <root>/backup-keys/finance.keys.json\n",
+             copied the lake's keys to <root>/backup-keys/finance.keys.db\n",
             head + 1
         ),
     );
@@ -2234,6 +2234,15 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         mixed.code == 1 && mixed.err.contains("one inside the other"),
         "{}",
         mixed.err
+    );
+    // Nor over the live keyring, and the refusal comes before the backup
+    // grows.
+    let ring = from.root.join("keys").display().to_string();
+    let over = from.run(&["backup", "--to", &dir, "--keys-to", &ring]);
+    assert!(
+        over.code == 1 && over.out.is_empty() && over.err.contains("is the keyring's own"),
+        "{}",
+        over.err
     );
     // Nor is a backup written into a lake's directory.
     let lake = from.root.join("lakes/finance").display().to_string();
@@ -2336,7 +2345,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         &keys,
     ]);
     assert!(
-        refused.code != 0 && !to.root.join("keys/finance.keys.json").exists(),
+        refused.code != 0 && !to.root.join("keys/finance.keys.db").exists(),
         "{}",
         refused.err
     );
@@ -2374,7 +2383,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
     assert!(
         code != 0
             && out.0 == format!("put the keys of lake `finance` back from {keys}\n").as_bytes()
-            && to.root.join("keys/finance.keys.json").exists(),
+            && to.root.join("keys/finance.keys.db").exists(),
         "{}",
         String::from_utf8_lossy(&err)
     );

@@ -33,6 +33,7 @@ crates/lakelands-engine-sqlite/src/handle.rs|a failed VACUUM, in SQLite words th
 crates/lakelands-store/src/exec.rs|only whether the work panicked or was cancelled, never what a panic said
 crates/lakelands-core/src/export.rs|an export is verified for its operator, from its own files: the parser names the member it does not know
 crates/lakelands-store/src/import.rs|the operator imports its own export: the parser names the member it does not know
+crates/lakelands-backings/src/keyring.rs|SQLite messages of the key file, whose every value is bound, never quoted, and its own words for a layout it does not know
 crates/lakelands-backings/src/transport.rs|HTTP and TLS client errors, about the exchange and never its body
 crates/lakelands-client/src/wire.rs|HTTP client errors, on the caller side of the door
 crates/lakelands-client/src/feed.rs|HTTP client errors, on the caller side of the door

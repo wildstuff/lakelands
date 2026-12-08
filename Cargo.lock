@@ -1082,6 +1082,7 @@ dependencies = [
  "lakelands-engine-mem",
  "lakelands-store",
  "ring",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",
