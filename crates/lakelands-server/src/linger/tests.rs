@@ -1,4 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufStream, duplex};
@@ -25,6 +27,40 @@ async fn writing_and_flushing_pass_through() {
     assert!(tokio::io::AsyncWrite::is_write_vectored(&Lingering::new(
         near, PEER
     )));
+    assert!(!tokio::io::AsyncWrite::is_write_vectored(&Lingering::new(
+        Plain, PEER
+    )));
+}
+
+/// A stream that writes one buffer at a time.
+struct Plain;
+
+impl tokio::io::AsyncRead for Plain {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        _: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl tokio::io::AsyncWrite for Plain {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
 }
 
 /// A shutdown ends as soon as the other side has ended its own: it does
@@ -109,4 +145,27 @@ async fn a_flush_the_client_takes_nothing_of_is_let_go() {
     assert_eq!(cut.kind(), std::io::ErrorKind::TimedOut);
     assert_eq!(started.elapsed(), STALL);
     assert!(near.flush().await.is_err(), "it stays let go");
+}
+
+/// A server that keeps asking a silent client for more does not keep it:
+/// only bytes read reset the stall, not a read that finds nothing.
+#[tokio::test(start_paused = true)]
+async fn a_read_that_finds_nothing_does_not_hold_the_client() {
+    let (near, _far) = duplex(8);
+    let (mut taken, mut near) = tokio::io::split(Lingering::new(near, PEER));
+    near.write_all(b"12345678").await.unwrap();
+    tokio::spawn(async move {
+        let mut got = [0; 1];
+        loop {
+            let _ = tokio::time::timeout(Duration::from_secs(1), taken.read(&mut got)).await;
+        }
+    });
+    let started = tokio::time::Instant::now();
+    tokio::select! {
+        cut = near.write_all(b"abcdefgh") => {
+            assert_eq!(cut.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        }
+        () = tokio::time::sleep(STALL * 2) => panic!("the silent client was kept"),
+    }
+    assert_eq!(started.elapsed(), STALL);
 }
