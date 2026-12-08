@@ -143,7 +143,12 @@ async fn changes(store: &dyn LakeStore, after: Position) -> Vec<(String, String,
     };
     let polled = store
         .feed()
-        .poll(after.next(), &only, 10_000)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            after.next(),
+            &only,
+            10_000,
+        )
         .await
         .unwrap();
     let change = |e: &lakelands_api::event::Event| match &e.body {

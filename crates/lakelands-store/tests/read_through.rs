@@ -56,7 +56,12 @@ async fn an_event_read_through_is_dropped_unopened() {
     let (store, probe) = lake("read-through").await;
     let a = store
         .feed()
-        .poll(Position(0), &keyed("a"), 10)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &keyed("a"),
+            10,
+        )
         .await
         .unwrap();
     let at: Vec<u64> = a.events.iter().map(|e| e.position.0).collect();
@@ -67,7 +72,12 @@ async fn an_event_read_through_is_dropped_unopened() {
     *probe.damaged.lock().unwrap() = Some(Position(first + 1));
     let again = store
         .feed()
-        .poll(Position(0), &keyed("a"), 10)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &keyed("a"),
+            10,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -78,7 +88,15 @@ async fn an_event_read_through_is_dropped_unopened() {
         ("by its key", keyed("b")),
         ("with no filter", FeedFilter::default()),
     ] {
-        let refused = store.feed().poll(Position(0), &filter, 10).await;
+        let refused = store
+            .feed()
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                Position(0),
+                &filter,
+                10,
+            )
+            .await;
         assert!(
             matches!(refused, Err(Error::Unavailable { .. })),
             "a poll that answers the damaged event, {what}, opens it and refuses the log: \
@@ -92,7 +110,12 @@ async fn past_the_views_position_a_poll_reads_the_log() {
     let (store, probe) = lake("lagging").await;
     let a = store
         .feed()
-        .poll(Position(0), &keyed("a"), 10)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &keyed("a"),
+            10,
+        )
         .await
         .unwrap();
     let at: Vec<u64> = a.events.iter().map(|e| e.position.0).collect();
@@ -103,7 +126,12 @@ async fn past_the_views_position_a_poll_reads_the_log() {
     for (key, want) in [("a", vec![first, last]), ("b", vec![first + 1])] {
         let b = store
             .feed()
-            .poll(Position(0), &keyed(key), 10)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                Position(0),
+                &keyed(key),
+                10,
+            )
             .await
             .unwrap();
         let got: Vec<u64> = b.events.iter().map(|e| e.position.0).collect();
@@ -120,7 +148,16 @@ async fn past_the_views_position_a_poll_reads_the_log() {
         ..FeedFilter::default()
     };
     for (filter, want) in [(keyed("a"), vec![first, last]), (created, vec![0])] {
-        let b = store.feed().poll(Position(0), &filter, 10).await.unwrap();
+        let b = store
+            .feed()
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                Position(0),
+                &filter,
+                10,
+            )
+            .await
+            .unwrap();
         let got: Vec<u64> = b.events.iter().map(|e| e.position.0).collect();
         assert_eq!(
             (got, b.next),

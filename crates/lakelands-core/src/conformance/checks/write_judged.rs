@@ -534,7 +534,15 @@ async fn a_guard_reads_the_record_before_it_in_its_series(store: Store) -> Held 
         kinds: vec!["trigger_fired".to_owned()],
         ..FeedFilter::default()
     };
-    let polled = s.feed().poll(Position::GENESIS, &filter, 1024).await;
+    let polled = s
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(s.lake()),
+            Position::GENESIS,
+            &filter,
+            1024,
+        )
+        .await;
     let polled = polled.must("polling the feed")?;
     let overruled: Vec<_> = (polled.events.iter())
         .filter(|e| polled.overruled.contains(&e.position))

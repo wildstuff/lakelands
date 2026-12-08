@@ -212,7 +212,16 @@ async fn state(l: &Lake, key: &str, at: Option<Position>) -> Value {
 /// those of its declarations of `doc`.
 async fn log(store: &Arc<dyn LakeStore>, key: &str) -> (Vec<u64>, Vec<u64>) {
     let all = FeedFilter::default();
-    let polled = store.feed().poll(Position(0), &all, 100).await.unwrap();
+    let polled = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &all,
+            100,
+        )
+        .await
+        .unwrap();
     let (mut wrote, mut declared) = (Vec::new(), Vec::new());
     for e in polled.events {
         match &e.body {
@@ -523,7 +532,16 @@ async fn a_drain_reads_behind_the_catch_up_and_its_failure_is_not_the_writes() {
         );
     }
     let all = FeedFilter::default();
-    let polled = store.feed().poll(Position(0), &all, 100).await.unwrap();
+    let polled = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &all,
+            100,
+        )
+        .await
+        .unwrap();
     let recorded = |e: &&lakelands_api::event::Event| matches!(&e.body, EventBody::OutputRecorded { field: Some((_, key, _)), .. } if key.as_str() == "a");
     assert_eq!(
         polled.events.iter().filter(recorded).count(),
@@ -1182,7 +1200,16 @@ async fn a_write_sent_again_after_its_fold_failed_has_its_call_made() {
     let (_, version) = applied(noted(&l, "a", Some("k1")).await);
     assert_eq!(version, Some(Version(1)), "the first write's outcome");
     let all = FeedFilter::default();
-    let polled = store.feed().poll(Position(0), &all, 100).await.unwrap();
+    let polled = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &all,
+            100,
+        )
+        .await
+        .unwrap();
     let wrote = |e: &&lakelands_api::event::Event| matches!(&e.body, EventBody::RecordUpserted { ty, .. } if ty.as_str() == "note");
     let wrote = polled.events.iter().filter(wrote).count();
     assert_eq!(wrote, 1, "the retry appended nothing");
@@ -1334,7 +1361,16 @@ fn an_append_decided_by_a_writer_that_is_behind_is_refused() {
 /// The executor's answers the log holds, by the position each answers.
 async fn outputs(store: &Arc<dyn LakeStore>) -> Vec<Option<Position>> {
     let all = FeedFilter::default();
-    let polled = store.feed().poll(Position(0), &all, 1000).await.unwrap();
+    let polled = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &all,
+            1000,
+        )
+        .await
+        .unwrap();
     let answers = polled.events.iter();
     let answers = answers.filter(|e| matches!(e.body, EventBody::OutputRecorded { .. }));
     answers.map(|e| e.cause).collect()
@@ -1514,7 +1550,16 @@ async fn an_answer_is_held_when_the_writer_cannot_catch_up() {
     assert_eq!(counting.handed.load(Ordering::SeqCst), 1, "handed once");
     // Stamped when it is appended, it is known no earlier than what precedes it.
     let (feed, all) = (store.feed(), FeedFilter::default());
-    let events = feed.poll(Position(0), &all, 1000).await.unwrap().events;
+    let events = feed
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &all,
+            1000,
+        )
+        .await
+        .unwrap()
+        .events;
     let at = events
         .iter()
         .position(|e| matches!(e.body, EventBody::OutputRecorded { .. }));

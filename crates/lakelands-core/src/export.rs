@@ -50,7 +50,7 @@ use lakelands_api::engine::CanonicalEvent;
 use lakelands_api::error::{Case, Detail, Doing, Flaw, Part};
 use lakelands_api::event::{Digest, Event, EventBody, LOG_FORMAT_VERSION};
 use lakelands_api::seam::{ChangeFeed, FeedFilter};
-use lakelands_api::{Error, LakeId, LakeStore, Position, Refusal, Result};
+use lakelands_api::{Error, LakeId, LakeStore, Position, Principal, Refusal, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -250,7 +250,8 @@ async fn write_into(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
     let log = dir.join("log");
     fs::create_dir_all(&log).map_err(|e| io(Doing::Create, &log, e))?;
     let start = (None, Position::GENESIS, Digest::zero());
-    let (segments, hash) = copy(feed, dir, start, through).await?;
+    let who = Principal::store(store.lake());
+    let (segments, hash) = copy(feed, &who, dir, start, through).await?;
     let manifest = Manifest {
         lake: store.lake().clone(),
         through,
@@ -269,13 +270,14 @@ async fn write_into(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
 /// and the hash at `through`, `log/` synced after them.
 async fn copy(
     feed: &dyn ChangeFeed,
+    who: &Principal,
     dir: &Path,
     (mut open, mut next, mut hash): (Option<Segment>, Position, Digest),
     through: Position,
 ) -> Result<(Vec<SegmentFile>, Digest)> {
     let mut segments = Vec::new();
     'feed: while next <= through {
-        let batch = feed.poll(next, &FeedFilter::default(), PAGE).await?;
+        let batch = feed.poll(who, next, &FeedFilter::default(), PAGE).await?;
         if batch.events.is_empty() {
             break;
         }
@@ -352,6 +354,7 @@ pub struct Backup {
 /// refused run changes nothing: what a stopped run left after the last
 /// line is cut only once that line is the lake's.
 pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) -> Result<Backup> {
+    let who = &Principal::store(store.lake());
     let refused = |case: Case| Error::refused(None, Refusal::Precondition(Box::new(case.into())));
     let names: std::io::Result<Vec<_>> = match fs::read_dir(dir) {
         Ok(entries) => entries.map(|e| e.map(|e| e.file_name())).collect(),
@@ -382,7 +385,7 @@ pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
         let held = tail.position;
         let old = *first.get_or_insert(held);
         let at = |position| async move {
-            let found = feed.poll(position, &FeedFilter::default(), 1).await?;
+            let found = feed.poll(who, position, &FeedFilter::default(), 1).await?;
             Ok::<_, Error>(found.events.into_iter().find(|e| e.position == position))
         };
         let derived = |e: &Event| {
@@ -406,7 +409,7 @@ pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
         // run goes too, and the file's end is read again, so that the
         // append is written whole.
         if let Some(before) = tail.run.0.checked_sub(1).map(Position) {
-            let two = feed.poll(before, &FeedFilter::default(), 2).await?;
+            let two = feed.poll(who, before, &FeedFilter::default(), 2).await?;
             let end = |p: Position| two.append_of(p).unwrap_or(p);
             if end(before) == end(tail.run) {
                 files.push(path);
@@ -421,7 +424,7 @@ pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
                 Position(first_of(&path).unwrap_or(held.0)),
             )?),
         };
-        let (segments, hash) = copy(feed, dir, (open, tail.run, start.prev), through).await?;
+        let (segments, hash) = copy(feed, who, dir, (open, tail.run, start.prev), through).await?;
         let again = (tail.run.0 < old.0).then_some(tail.run);
         break (Some(old), again, segments, hash, through);
     };

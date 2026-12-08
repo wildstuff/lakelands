@@ -118,9 +118,15 @@ struct Feed {
 
 #[async_trait]
 impl ChangeFeed for Feed {
-    async fn poll(&self, from: Position, filter: &FeedFilter, limit: u32) -> Result<FeedBatch> {
+    async fn poll(
+        &self,
+        who: &lakelands_api::Principal,
+        from: Position,
+        filter: &FeedFilter,
+        limit: u32,
+    ) -> Result<FeedBatch> {
         fail(&self.faults.poll)?;
-        let mut batch = self.inner.poll(from, filter, limit).await?;
+        let mut batch = self.inner.poll(who, from, filter, limit).await?;
         if self.faults.one_append.load(Ordering::SeqCst) != 0 {
             batch.appends = batch
                 .events

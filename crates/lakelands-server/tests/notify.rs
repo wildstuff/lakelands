@@ -1192,7 +1192,16 @@ async fn a_firing_an_act_overruled_is_not_told() {
         kinds: vec!["trigger_fired".into()],
         ..Default::default()
     };
-    let b = store.feed().poll(from, &fired, 16).await.unwrap();
+    let b = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            from,
+            &fired,
+            16,
+        )
+        .await
+        .unwrap();
     // `tracker`'s write fired both, and so did the act's retirement of
     // `s1`, decided over the place it takes.
     let at: Vec<u64> = b.events.iter().map(|e| e.position.0).collect();

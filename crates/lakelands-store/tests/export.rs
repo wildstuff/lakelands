@@ -207,7 +207,13 @@ enum Fault {
 
 #[async_trait::async_trait]
 impl ChangeFeed for FailingFeed {
-    async fn poll(&self, from: Position, filter: &FeedFilter, _: u32) -> Result<FeedBatch> {
+    async fn poll(
+        &self,
+        who: &lakelands_api::Principal,
+        from: Position,
+        filter: &FeedFilter,
+        _: u32,
+    ) -> Result<FeedBatch> {
         match self.fault {
             Fault::BreaksAt(at) if from >= at => Err(lakelands_api::Error::unavailable(
                 lakelands_api::error::Situation::Storage {
@@ -218,8 +224,10 @@ impl ChangeFeed for FailingFeed {
                     )),
                 },
             )),
-            Fault::Skips(at) if from == at => self.inner.feed().poll(at.next(), filter, 1).await,
-            _ => self.inner.feed().poll(from, filter, 1).await,
+            Fault::Skips(at) if from == at => {
+                self.inner.feed().poll(who, at.next(), filter, 1).await
+            }
+            _ => self.inner.feed().poll(who, from, filter, 1).await,
         }
     }
     async fn ack(&self, consumer: &str, through: Position) -> Result<()> {

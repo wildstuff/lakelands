@@ -395,7 +395,15 @@ async fn a_feed_filtered_by_type_passes_none_of_a_verbs_events(store: Store) -> 
                 types,
                 ..FeedFilter::default()
             };
-            let batch = store.feed().poll(from, &filter, 100).await;
+            let batch = store
+                .feed()
+                .poll(
+                    &lakelands_api::Principal::store(store.lake()),
+                    from,
+                    &filter,
+                    100,
+                )
+                .await;
             Ok::<_, Failure>(
                 batch
                     .must("reading the feed")?

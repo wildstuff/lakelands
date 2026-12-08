@@ -602,7 +602,15 @@ async fn reactions(store: &dyn LakeStore) -> Result<[Vec<String>; 2], Failure> {
     };
     let (mut from, mut told) = (Position::GENESIS, [Vec::new(), Vec::new()]);
     loop {
-        let b = store.feed().poll(from, &filter, 1024).await;
+        let b = store
+            .feed()
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &filter,
+                1024,
+            )
+            .await;
         let b = b.must("polling the feed")?;
         for e in &b.events {
             let what = match &e.body {
@@ -794,7 +802,12 @@ async fn a_reaction_its_first_part_fires_is_followed_to_the_acts_end(
     loop {
         let b = store
             .feed()
-            .poll(from, &filter, 1024)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &filter,
+                1024,
+            )
             .await
             .must("polling the feed")?;
         overruled.extend(b.overruled.iter().copied());
@@ -818,7 +831,12 @@ async fn a_reaction_its_first_part_fires_is_followed_to_the_acts_end(
     loop {
         let b = store
             .feed()
-            .poll(from, &filter, 1024)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &filter,
+                1024,
+            )
             .await
             .must("polling the reopened feed")?;
         overruled.extend(b.overruled.iter().copied());

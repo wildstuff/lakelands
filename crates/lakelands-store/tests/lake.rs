@@ -178,7 +178,12 @@ async fn a_new_lake_starts_with_its_creation_its_lease_and_its_system_types() {
     let store = open(&lake, OpenMode::Create).await.unwrap();
     let feed = store.feed();
     let batch = feed
-        .poll(Position(0), &FeedFilter::default(), 10)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap();
     let kinds: Vec<&str> = batch.events.iter().map(|e| e.body.kind()).collect();
@@ -222,6 +227,7 @@ async fn a_checkpoint_seals_a_segment_and_verification_follows_it() {
     let checkpoints = store
         .feed()
         .poll(
+            &lakelands_api::Principal::store(store.lake()),
             Position(0),
             &FeedFilter {
                 kinds: vec!["checkpoint".into()],
@@ -264,10 +270,28 @@ async fn the_feed_filters_by_kind_and_type_and_says_where_to_go_on() {
         types: vec!["b".into()],
         keys: Vec::new(),
     };
-    let batch = store.feed().poll(Position(0), &filter, 10).await.unwrap();
+    let batch = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &filter,
+            10,
+        )
+        .await
+        .unwrap();
     assert_eq!(batch.events.len(), 1);
     assert_eq!(batch.next, batch.head.next());
-    let later = store.feed().poll(batch.next, &filter, 10).await.unwrap();
+    let later = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            batch.next,
+            &filter,
+            10,
+        )
+        .await
+        .unwrap();
     assert!(later.events.is_empty());
 }
 
@@ -1883,7 +1907,12 @@ async fn a_retried_external_verb_answers_its_first_position_and_output() {
     assert_eq!(output, &Some(json!({"call": 1})));
     let feed = store
         .feed()
-        .poll(*position, &FeedFilter::default(), 1)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            *position,
+            &FeedFilter::default(),
+            1,
+        )
         .await
         .unwrap();
     assert_eq!(

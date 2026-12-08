@@ -19,8 +19,9 @@
 //! have answered: what it sends, and the `: next` it tells, are a solo
 //! reader's; only when they arrive may differ.
 //!
-//! **What is shared is the log.** The hub reads the feed with no
-//! principal, as each consumer did before it. An SSE stream is only for a
+//! **What is shared is the log.** The hub reads the feed as the store
+//! itself ([`Principal::store`]), every event unjudged, as each consumer
+//! did before it. An SSE stream is only for a
 //! reader who reads everything (037), and a pump shows each event only as
 //! its own principal may see it, through its own reads.
 //!
@@ -41,7 +42,7 @@ use bytes::Bytes;
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::id::{Position, RecordKey, TypeName};
 use lakelands_api::seam::{ChangeFeed, FeedBatch, FeedFilter};
-use lakelands_api::{LakeStore, Result};
+use lakelands_api::{LakeStore, Principal, Result};
 use tokio::sync::broadcast;
 use tokio::time::Instant;
 
@@ -158,6 +159,7 @@ async fn hub(
     tokio::spawn(read(
         Arc::downgrade(&hub),
         store.feed(),
+        Principal::store(store.lake()),
         shared,
         start,
         pace,
@@ -175,6 +177,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 async fn read(
     hub: Weak<Hub>,
     feed: Arc<dyn ChangeFeed>,
+    who: Principal,
     filter: FeedFilter,
     mut at: Position,
     (pause, floor): (Duration, Duration),
@@ -184,7 +187,7 @@ async fn read(
     let (mut woken, mut paced) = (false, None);
     loop {
         let Some(h) = hub.upgrade() else { return };
-        let batch = match feed.poll(at, &filter, READ).await {
+        let batch = match feed.poll(&who, at, &filter, READ).await {
             Ok(b) => b,
             Err(_) => {
                 // Each follower reads alone, and its own read tells it.
@@ -221,6 +224,8 @@ async fn read(
 /// One consumer's reading of the feed through its hub.
 pub struct Follow {
     feed: Arc<dyn ChangeFeed>,
+    /// The store reading its own feed, as the hub reads it.
+    who: Principal,
     filter: FeedFilter,
     hub: Arc<Hub>,
     rx: broadcast::Receiver<Arc<Batch>>,
@@ -255,6 +260,7 @@ impl Follow {
         let rx = hub.tx.subscribe();
         Ok(Follow {
             feed: store.feed(),
+            who: Principal::store(store.lake()),
             filter,
             hub,
             rx,
@@ -296,7 +302,7 @@ impl Follow {
                 tokio::time::sleep_until(c + self.floor).await;
                 self.caught = None;
             }
-            let batch = self.feed.poll(at, &self.filter, READ).await?;
+            let batch = self.feed.poll(&self.who, at, &self.filter, READ).await?;
             self.reads.1 += 1;
             if caught_up(&batch, at) {
                 self.joined = true;

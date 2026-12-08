@@ -382,8 +382,24 @@ async fn poll_reads_what_the_stores_own_feed_reads() {
     for filter in &filters {
         for from in [0, 1, head.0, head.0 + 1] {
             for limit in [1, 2, 256] {
-                let want = theirs.poll(Position(from), filter, limit).await.unwrap();
-                let got = ours.poll(Position(from), filter, limit).await.unwrap();
+                let want = theirs
+                    .poll(
+                        &Principal::store(store.lake()),
+                        Position(from),
+                        filter,
+                        limit,
+                    )
+                    .await
+                    .unwrap();
+                let got = ours
+                    .poll(
+                        &Principal::store(store.lake()),
+                        Position(from),
+                        filter,
+                        limit,
+                    )
+                    .await
+                    .unwrap();
                 assert_eq!(got, want, "from {from}, limit {limit}, filter {filter:?}");
             }
         }
@@ -391,13 +407,26 @@ async fn poll_reads_what_the_stores_own_feed_reads() {
     // Caught up, a poll answers nothing and names where to go on; what
     // is written next is there.
     let caught_up = ours
-        .poll(Position(head.0 + 1), &filters[0], 256)
+        .poll(
+            &Principal::store(store.lake()),
+            Position(head.0 + 1),
+            &filters[0],
+            256,
+        )
         .await
         .unwrap();
     assert!(caught_up.events.is_empty());
     assert_eq!(caught_up.next, Position(head.0 + 1));
     let written = write("INV-3", "open").await;
-    let next = ours.poll(caught_up.next, &filters[0], 256).await.unwrap();
+    let next = ours
+        .poll(
+            &Principal::store(store.lake()),
+            caught_up.next,
+            &filters[0],
+            256,
+        )
+        .await
+        .unwrap();
     let positions: Vec<Position> = next.events.iter().map(|e| e.position).collect();
     assert_eq!(positions.last(), Some(&written.position()));
     assert_eq!(next.next, Position(written.position().0 + 1));
@@ -473,18 +502,32 @@ async fn a_poll_over_the_wire_that_matches_nothing_reaches_the_head() {
         kinds: vec!["trigger_fired".into()],
         ..FeedFilter::default()
     };
-    let polled = remote.feed().poll(Position(0), &none, 10).await.unwrap();
+    let polled = remote
+        .feed()
+        .poll(&Principal::store(remote.lake()), Position(0), &none, 10)
+        .await
+        .unwrap();
     assert!(polled.events.is_empty());
     assert_eq!((polled.next, polled.head), (head.next(), head));
     let all = FeedFilter::default();
     let ours = remote
         .feed()
-        .poll(Position(0), &all, u32::MAX)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &all,
+            u32::MAX,
+        )
         .await
         .unwrap();
     let theirs = store
         .feed()
-        .poll(Position(0), &all, u32::MAX)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &all,
+            u32::MAX,
+        )
         .await
         .unwrap();
     assert_eq!(ours.events.len() as u32, FEED_EXAMINED);
@@ -667,7 +710,11 @@ async fn a_feed_filter_with_an_empty_key_is_refused_before_anything_is_sent() {
         keys: vec![RecordKey::from("INV-1"), RecordKey::from("")],
         ..FeedFilter::default()
     };
-    match remote.feed().poll(Position(0), &filter, 10).await {
+    match remote
+        .feed()
+        .poll(&Principal::store(remote.lake()), Position(0), &filter, 10)
+        .await
+    {
         Err(Error::Refused {
             field: Some(field),
             reason: lakelands_api::Refusal::Invalid { .. },
@@ -710,7 +757,12 @@ async fn a_who_without_a_key_is_refused_before_anything_is_sent() {
     }
     let e = remote
         .feed()
-        .poll(Position(0), &FeedFilter::default(), 10)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap_err();
     assert!(
@@ -867,7 +919,12 @@ async fn no_feed_block_grows_past_its_cap() {
     let remote = capped(endless("200 OK\r\ncontent-type: text/event-stream", &[b'x'; 1024]).await);
     let e = remote
         .feed()
-        .poll(Position(0), &FeedFilter::default(), 10)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap_err();
     too_long(e, "a feed block without its end");

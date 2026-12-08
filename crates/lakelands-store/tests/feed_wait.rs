@@ -38,7 +38,15 @@ async fn a_read_only_handles_wait_follows_the_writer() {
     let (woke, waited) = (woke.expect("waiting"), t.elapsed());
     let written = written.expect("writing").position();
     let all = FeedFilter::default();
-    let batch = feed.poll(head.next(), &all, 10).await.expect("polling");
+    let batch = feed
+        .poll(
+            &lakelands_api::Principal::store(reader.lake()),
+            head.next(),
+            &all,
+            10,
+        )
+        .await
+        .expect("polling");
     let polled: Vec<_> = batch.events.iter().map(|e| e.position).collect();
     assert!(
         woke == written && waited < bound && polled == [written],

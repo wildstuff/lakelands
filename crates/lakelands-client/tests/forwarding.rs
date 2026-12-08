@@ -335,7 +335,12 @@ async fn the_write_context_crosses_to_the_writer() {
         .unwrap();
     let at = position(&o);
     let batch = (held.writer.feed())
-        .poll(Position(at.0 - 1), &FeedFilter::default(), 10)
+        .poll(
+            &lakelands_api::Principal::store(held.writer.lake()),
+            Position(at.0 - 1),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap();
     let event = (batch.events.iter())

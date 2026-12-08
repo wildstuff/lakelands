@@ -465,7 +465,12 @@ async fn a_poll_stops_before_a_reaction_the_projection_cannot_decide(
     );
     let owed = store
         .feed()
-        .poll(Position::GENESIS, &FeedFilter::default(), u32::MAX)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position::GENESIS,
+            &FeedFilter::default(),
+            u32::MAX,
+        )
         .await
         .must("a poll while the act is owed")?;
     ensure!(
@@ -490,7 +495,12 @@ async fn a_poll_stops_before_a_reaction_the_projection_cannot_decide(
     // delivers the firing and names it overruled.
     let then = store
         .feed()
-        .poll(owed.next, &FeedFilter::default(), u32::MAX)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            owed.next,
+            &FeedFilter::default(),
+            u32::MAX,
+        )
         .await
         .must("a poll after the act is whole")?;
     ensure!(

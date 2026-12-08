@@ -45,6 +45,17 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// The store reading its own lake: every grant, as its own consumers
+    /// read the change feed (a mirror, a delivery, an export).
+    pub fn store(lake: &LakeId) -> Principal {
+        Principal {
+            kind: PrincipalKind::System,
+            id: "lakelands".into(),
+            lake: lake.clone(),
+            grants: Grants::owner(),
+        }
+    }
+
     /// The writer string recorded in the log: `<kind>:<id>`.
     pub fn writer(&self) -> String {
         let kind = match self.kind {

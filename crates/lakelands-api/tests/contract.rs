@@ -96,6 +96,7 @@ fn a_feed_that_cannot_wait_answers_at_once() {
     impl ChangeFeed for Relay {
         async fn poll(
             &self,
+            _: &lakelands_api::Principal,
             from: Position,
             _: &FeedFilter,
             _: u32,

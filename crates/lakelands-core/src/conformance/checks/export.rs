@@ -444,9 +444,15 @@ struct Writing(Store);
 
 #[async_trait::async_trait]
 impl ChangeFeed for Writing {
-    async fn poll(&self, from: Position, filter: &FeedFilter, n: u32) -> Result<FeedBatch, Error> {
+    async fn poll(
+        &self,
+        who: &lakelands_api::Principal,
+        from: Position,
+        filter: &FeedFilter,
+        n: u32,
+    ) -> Result<FeedBatch, Error> {
         let _ = invoices(self.0.as_ref(), 100 + from.0 as u32, 1).await;
-        self.0.feed().poll(from, filter, n).await
+        self.0.feed().poll(who, from, filter, n).await
     }
     async fn ack(&self, consumer: &str, through: Position) -> Result<(), Error> {
         self.0.feed().ack(consumer, through).await
@@ -2442,7 +2448,14 @@ pub(super) async fn append_ends(
 ) -> Result<BTreeMap<Position, Position>, Failure> {
     let (feed, mut from, mut ends) = (store.feed(), Position::GENESIS, BTreeMap::new());
     loop {
-        let batch = feed.poll(from, &FeedFilter::default(), 100).await;
+        let batch = feed
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &FeedFilter::default(),
+                100,
+            )
+            .await;
         let batch = batch.must(&format!("polling the feed from {from}"))?;
         if batch.events.is_empty() {
             return Ok(ends);

@@ -65,3 +65,6 @@ would from a `get` of a key that is not there.
 - Added at lakelands#1870: a host asked whether a principal may read a
   type without a key, and the only way to ask was a set read, whose
   refusals are not a read by key's.
+- Extended at lakelands#1914: a feed poll is judged by this gate. A
+  filter naming a type is refused with `may_read`'s refusal, and an
+  event about a type is told only where `may_read` admits it (004).

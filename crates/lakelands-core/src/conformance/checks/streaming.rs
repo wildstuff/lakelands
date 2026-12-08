@@ -693,7 +693,12 @@ impl Size<'_> {
         };
         loop {
             let batch = feed
-                .poll(from, &FeedFilter::default(), limit)
+                .poll(
+                    &lakelands_api::Principal::store(store.lake()),
+                    from,
+                    &FeedFilter::default(),
+                    limit,
+                )
                 .await
                 .must(&format!("polling the feed from {from}"))?;
             if batch.events.is_empty() {
@@ -1732,13 +1737,14 @@ impl Size<'_> {
 /// poll more than there are; and a poll with no filter still examines at
 /// most [`FEED_EXAMINED`] events, whatever its `limit`.
 async fn bounded(store: &dyn LakeStore, log: &Log, at: Position) -> Held {
+    let who = lakelands_api::Principal::store(store.lake());
     let (feed, bound) = (store.feed(), u64::from(FEED_EXAMINED));
     let kind = |k: &str| FeedFilter {
         kinds: vec![k.into()],
         ..FeedFilter::default()
     };
     let (never, checkpoints) = (kind("trigger_fired"), kind("checkpoint"));
-    let none = feed.poll(Position::GENESIS, &never, 100);
+    let none = feed.poll(&who, Position::GENESIS, &never, 100);
     let none = none.await.must("polling for what the log never holds")?;
     ensure!(
         none.events.is_empty() && none.next == none.head.next(),
@@ -1754,7 +1760,7 @@ async fn bounded(store: &dyn LakeStore, log: &Log, at: Position) -> Held {
         keys: vec![key(3).as_str().into()],
         ..FeedFilter::default()
     };
-    let history = feed.poll(Position::GENESIS, &one, 100);
+    let history = feed.poll(&who, Position::GENESIS, &one, 100);
     let history = history.await.must("polling one record's history")?;
     let about = |e: &Event| match &e.body {
         EventBody::RecordIngested { ty, key: k, .. } => ty == TY && *k == key(3),
@@ -1774,7 +1780,7 @@ async fn bounded(store: &dyn LakeStore, log: &Log, at: Position) -> Held {
     );
     let (mut from, mut polls, mut found) = (Position::GENESIS, 0, Vec::new());
     loop {
-        let b = feed.poll(from, &checkpoints, 1);
+        let b = feed.poll(&who, from, &checkpoints, 1);
         let b = b.await.must("polling the checkpoints")?;
         ensure!(
             b.events.len() <= 1,
@@ -1797,7 +1803,7 @@ async fn bounded(store: &dyn LakeStore, log: &Log, at: Position) -> Held {
         log.checkpoints
     );
     let every = FeedFilter::default();
-    let all = feed.poll(Position::GENESIS, &every, u32::MAX);
+    let all = feed.poll(&who, Position::GENESIS, &every, u32::MAX);
     let all = all.await.must("polling the feed with no limit")?;
     let n = bound.min(log.events);
     ensure!(

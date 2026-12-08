@@ -45,7 +45,12 @@ async fn last_step(
 ) -> Result<(Option<(RecordKey, u32)>, Position), Failure> {
     let batch = store
         .feed()
-        .poll(from, &FeedFilter::default(), limits().max_limit)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            from,
+            &FeedFilter::default(),
+            limits().max_limit,
+        )
         .await
         .must(&format!("polling the feed from {from}"))?;
     let mut last = None;
@@ -188,6 +193,7 @@ async fn a_chain_of_reactions_past_the_lakes_ceiling_is_refused_too_deep_and_app
     let log = store
         .feed()
         .poll(
+            &lakelands_api::Principal::store(store.lake()),
             Position::GENESIS,
             &FeedFilter::default(),
             limits().max_limit,

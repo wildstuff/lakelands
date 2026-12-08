@@ -163,7 +163,12 @@ async fn main() {
     loop {
         let batch = store
             .feed()
-            .poll(from, &filter, 100)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &filter,
+                100,
+            )
             .await
             .unwrap_or_else(|e| fail(format!("cannot read the feed: {e}")));
         for event in &batch.events {

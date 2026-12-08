@@ -67,7 +67,16 @@ async fn pinned_on(backend: Backend) {
         .await
         .unwrap()
         .position();
-    let feed = store.feed().poll(at, &Default::default(), 1).await.unwrap();
+    let feed = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            at,
+            &Default::default(),
+            1,
+        )
+        .await
+        .unwrap();
     assert_eq!(feed.events[0].position, at);
     let known = feed.events[0].known_at;
     assert!(known < due, "{backend:?}: `b1` lands before it falls due");

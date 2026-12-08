@@ -155,7 +155,7 @@ impl Catalog for DownCatalog {
 struct DownFeed;
 
 impl ChangeFeed for DownFeed {
-    refuse!(poll<'life1>(from: Position, filter: &'life1 FeedFilter, limit: u32) -> FeedBatch);
+    refuse!(poll<'life1, 'life2>(who: &'life1 lakelands_api::Principal, from: Position, filter: &'life2 FeedFilter, limit: u32) -> FeedBatch);
     refuse!(ack<'life1>(consumer: &'life1 str, through: Position) -> ());
 }
 

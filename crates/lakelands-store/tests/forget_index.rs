@@ -476,7 +476,12 @@ async fn a_poll_decides_a_reaction_again_by_point_reads_only_after_an_act() {
         probe.gets.lock().unwrap().clear();
         let b = store
             .feed()
-            .poll(Position::GENESIS, &fired, 4096)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                Position::GENESIS,
+                &fired,
+                4096,
+            )
             .await
             .unwrap();
         let gets: usize = probe.gets.lock().unwrap().values().sum();
@@ -504,10 +509,26 @@ async fn a_poll_decides_a_reaction_again_by_point_reads_only_after_an_act() {
     );
     // While a rebuild has refolded only part of the log, a poll stops at
     // the first reaction it cannot decide yet, and tells nothing past it.
-    let all = store.feed().poll(Position::GENESIS, &fired, 4096).await;
+    let all = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position::GENESIS,
+            &fired,
+            4096,
+        )
+        .await;
     let ninth = all.unwrap().events[9].position;
     *probe.refolded.lock().unwrap() = Some(Position(ninth.0 - 1));
-    let b = store.feed().poll(Position::GENESIS, &fired, 4096).await;
+    let b = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position::GENESIS,
+            &fired,
+            4096,
+        )
+        .await;
     *probe.refolded.lock().unwrap() = None;
     let b = b.unwrap();
     assert!(

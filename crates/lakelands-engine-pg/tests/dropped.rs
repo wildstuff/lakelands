@@ -88,7 +88,12 @@ async fn keys(cat: &dyn Catalog, who: &Principal) -> Result<Vec<String>, Error> 
 async fn log(store: &dyn LakeStore) -> Vec<lakelands_api::event::Event> {
     let feed = store.feed();
     let batch = feed
-        .poll(lakelands_api::Position(0), &Default::default(), 10_000)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            lakelands_api::Position(0),
+            &Default::default(),
+            10_000,
+        )
         .await
         .unwrap();
     batch.events

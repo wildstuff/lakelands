@@ -1011,9 +1011,12 @@ impl Mirror {
             types: running,
             keys: Vec::new(),
         };
-        let feed = self.source.feed();
+        let (feed, who) = (
+            self.source.feed(),
+            lakelands_api::Principal::store(self.source.lake()),
+        );
         let batch = feed
-            .poll(Position(from), &filter, self.batch)
+            .poll(&who, Position(from), &filter, self.batch)
             .await
             .map_err(|e| format!("the source's feed failed: {e}"))?;
         // A forgetting, a removal and an erase are asked of the feed apart,
@@ -1025,7 +1028,7 @@ impl Mirror {
             ..FeedFilter::default()
         };
         let acts = feed
-            .poll(Position(from), &forgot, self.batch)
+            .poll(&who, Position(from), &forgot, self.batch)
             .await
             .map_err(|e| format!("the source's feed failed: {e}"))?;
         let mut events: Vec<&Event> = batch.events.iter().collect();
