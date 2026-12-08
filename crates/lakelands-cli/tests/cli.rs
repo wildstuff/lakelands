@@ -3042,6 +3042,12 @@ fn ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone() {
                 refused.out,
                 refused.err
             );
+            let none = sh.run(&["feed", "--kind", "record_ingested"]);
+            assert!(
+                none.out.is_empty(),
+                "{backend:?}: the refusal wrote: {}",
+                none.out
+            );
         }
         let sh = Shell::on("ingest-sealed-apart", backend);
         sh.lake();
@@ -3069,7 +3075,8 @@ fn ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone() {
             read.out,
             read.err
         );
-        // `--delivery` is the default of a line that names none.
+        // `--delivery` is the default of a line that names none, and does
+        // not seal apart: `--require-shredded` refuses its values.
         let bare = sh.file(
             "bare.ndjson",
             "{\"type\": \"visit\", \"key\": \"c\", \"fields\": {\"place\": \"Oslo\", \"email\": \"c@example.org\"}}\n",
@@ -3084,7 +3091,38 @@ fn ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone() {
         ]);
         assert_eq!(fed.code, 0, "{backend:?}: {}", fed.err);
         let events = sh.run(&["feed", "--kind", "record_ingested"]).out;
-        assert!(events.contains("vendor-7"), "{backend:?}: {events}");
+        let c = events
+            .lines()
+            .find(|l| l.contains("\"c\""))
+            .unwrap_or_default();
+        assert!(
+            c.contains("\"delivery\":\"vendor-7\""),
+            "{backend:?}: {events}"
+        );
+        let rm = |more: &[&str]| {
+            let mut args = vec![
+                "values",
+                "remove",
+                "--source",
+                "tracker",
+                "--delivery",
+                "vendor-7",
+            ];
+            args.extend_from_slice(more);
+            sh.run(&args)
+        };
+        let seen = rm(&["--preflight"]);
+        let id = seen.out.rsplit("--report ").next().map(str::trim).unwrap();
+        let apart = rm(&["--require-shredded", "--report", id]);
+        assert!(
+            apart.code != 0
+                && apart
+                    .err
+                    .contains("value(s) of erasable fields of `tracker`"),
+            "{backend:?}: `--delivery` alone sealed apart: {} {}",
+            apart.out,
+            apart.err
+        );
     }
 }
 

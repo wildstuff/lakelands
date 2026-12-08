@@ -873,15 +873,10 @@ pub async fn ingest_text(
     };
     let records = Box::pin(Items(records.into_iter()));
     let source = SourceId::from(source);
-    // Without options the call is the plain `ingest`, as before; with
-    // them a catalog that cannot carry one refuses it, and a key store
+    // A catalog that cannot carry an option refuses it, and a key store
     // that makes no key apart refuses `sealed_apart` as `unbound`, which
     // `Failure` says in the command's words.
-    let mut acks = if opts == IngestOpts::default() {
-        catalog.ingest(who, &source, records).await
-    } else {
-        catalog.ingest_with(who, &source, opts, records).await
-    }?;
+    let mut acks = catalog.ingest_with(who, &source, opts, records).await?;
     let mut through = None;
     while let Some(ack) = std::future::poll_fn(|cx| acks.as_mut().poll_next(cx)).await {
         let c = ack?;
