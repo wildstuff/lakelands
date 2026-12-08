@@ -39,3 +39,18 @@ Two words sit beside them, as per-field provenance
 (`docs/decisions/010-provenance-per-field.md`): **known_at**, when the
 lake learned a value (the writing event's wall time), and **seen_at**,
 when its source observed it.
+
+**source** — who a value came from: a name every write carries, under which
+its values are sealed, taken back (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`)
+or forgotten whole (`docs/decisions/058-a-source-may-be-forgotten.md`).
+
+**delivery** — one batch an ingest brought, named by an id; a record may name
+its own, and sealed apart each delivery has a key of its own
+(`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`).
+
+**lake** — one tenant's store: a single log with one writing process and its
+projection (`docs/decisions/076-a-lake-keeps-one-writer-and-a-dataset-that-outgrows-it-becomes-several-lakes.md`).
+
+**mirror** — a process that copies chosen types from one lake into another,
+carrying their provenance, and stops a type when the two declarations
+disagree (`docs/seams.md`, the mirror).

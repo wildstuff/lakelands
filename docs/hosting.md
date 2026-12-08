@@ -524,6 +524,21 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     read the lake's own figures (lakelands#1152), while each CLI command
     opens a handle of its own and reads the constant. Plan the act's
     window by the measured times all the same.
+  **Erasing a record's or a field's values**
+  (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`):
+  `LakeStore::erase_values(selection, require_shredded, report_id,
+  preflight)` takes `Selection::Record` (a type, a key and optionally a
+  field: every hand's values, authored and sourced alike) or
+  `Selection::Quarantined` (a quarantined row by id), beside forgetting a
+  source and taking back its values. It never takes key fields, reference
+  fields, `initial` values or those of a `sys.` type: it counts them in
+  `kept` and the record stays live. A record's or a field's erase
+  redacts and destroys no key; it appends one `values_erased`, and
+  `require_shredded` refuses it, `erase_not_shredded`, while a value is
+  plaintext. Erasing a quarantined row destroys the apart key of its
+  delivery, if it had one. It has no command and no door: a host calls
+  it from its own code, and `remove_values` refuses these selections as
+  `remove_erases`.
   **Quarantining a refused record**
   (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`):
   an ingest with `IngestOpts::quarantine_refused` keeps a record
@@ -1116,6 +1131,49 @@ variants breaks a host that builds either variant as a literal without
 through `Location::sqlite` and `Location::postgres`, or reads a location
 file, changes nothing.
 
+## Erasing one person from a source many share
+
+A source that carries many people's records, and a request to erase one
+of them, without forgetting the source. A delivery for each person is the
+fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`).
+
+1. **A delivery per record at the ingest, sealed apart.** `lakelands
+   ingest FILE --source ID --sealed-apart`, with a `"delivery"` named on
+   each line of the file (over REST, `?sealed_apart=true`, the same per
+   line). Each delivery's values seal under a key of its own, which needs
+   a key store that makes such keys (the file keyring does). Proven by
+   `a_delivery_a_record_names_is_sealed_under_a_key_of_its_own`, and from
+   the CLI by `ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone`.
+2. **The host keeps which deliveries are whose.** The lake knows
+   deliveries, not people: the host's own table says that person P is
+   delivery `d1` and `d7`. Nothing in the lake can recover it.
+3. **The act.** `remove_values(source, Selection::Deliveries(ids),
+   require_shredded: true, report_id)`; the CLI line is `lakelands
+   values remove --source ID --delivery d1 --delivery d7
+   --require-shredded --preflight`, then the same with `--report <id>`.
+   It destroys those keys and no other. Proven by
+   `a_set_of_deliveries_shreds_what_it_takes_whole`, and from the CLI by
+   `ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone`.
+   `require_shredded` refuses a delivery that was not sealed apart
+   (`remove_not_shredded`), shown by the same CLI check.
+4. **What the report says.** `RemoveReport::said`: the values taken,
+   those shredded and those redacted only, the records retired, what is
+   kept of another hand, and the keys destroyed. Read the preflight's
+   first; the act is a rebuild, as the cost note above says.
+5. **What stays plaintext whatever is done.** Key fields, reference
+   fields and source ids: a person named in a key, a reference or the
+   source's id is not erased by this act. Keep people out of them (a
+   surrogate key), or erase the record's other values with
+   `erase_values`, which also keeps them
+   (`keys_and_references_are_never_taken`).
+6. **When a source per person is the simpler fit.** `forget_source`
+   destroys a source's keys whole and needs no table
+   (`docs/decisions/058-a-source-may-be-forgotten.md`). Use it when the
+   people are few enough to be sources of their own; for many, keep a
+   few sources and a delivery per person under them. A delivery per
+   person has its own limit: a sealed-apart ingest grows the serving
+   process by its records times the keys held (lakelands#1937).
+
 ## Serving a lake from more than one process
 
 A lake has one writer: the process that holds its lease. Another process
@@ -1135,6 +1193,10 @@ write to the writer over the writer's REST door, the link between hosts.
   `unavailable` as `forward_lost`, and is never sent again, so it
   lands once at most. Whether it landed is learnt by retrying it with
   its idempotency key, which answers the first outcome if it did.
+- **A copy is not a standby.** Following the REST feed
+  (`docs/decisions/037-the-feed-over-a-network-door.md`) from another
+  machine gives a copy of the lake, not a standby: it holds no lease and
+  takes over no writes.
 - **Read-your-writes.** A read through the handle waits, at most
   `read_wait_millis` (2 000 ms), until the handle's engine has folded
   the highest position a writer has answered this handle. It looks
