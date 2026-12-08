@@ -6,8 +6,14 @@
 //! names and keeps outside every lake directory: a key in the lake could
 //! not be destroyed. A row holds one key: its source, its id, whether it
 //! is a version of the source's keys or the key of a delivery sealed apart
-//! (065), and its 32 bytes; the order of a source's versions is the order
-//! of their rows. A destroyed source is a row of its own and holds no key,
+//! (065), its 32 bytes, and when it was made, as UTC text, for the
+//! operator who looks at the file; a key moved from JSON, which never said
+//! when it was made, says nothing. The order of a source's versions is the
+//! order of their rows. Nothing a selection reads is kept here: no
+//! delivery id, no time a record was seen, no position, no value of a
+//! record. The log says what an act takes; a second record of it beside
+//! the keys could disagree with it once a keyring is restored, and a
+//! delivery id is often a person's. A destroyed source is a row of its own and holds no key,
 //! so it is never given one again; a destroyed version goes with every
 //! older one. Rows are found by source and id, so making, reading or
 //! destroying one key costs the same however many the file holds, and
@@ -54,8 +60,11 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension as _, TransactionBehavio
 use serde::Deserialize;
 use zeroize::{Zeroize as _, Zeroizing};
 
-/// The layout of a keyring's database, kept as its `user_version`; 0 is a
-/// database not laid out yet.
+/// The layout of a keyring's database, its format version, kept as its
+/// `user_version`; 0 is a database not laid out yet. A later change of the
+/// file raises it, and a release refuses a layout it does not know, a newer
+/// one above all, rather than read it. Neither it nor a key's time of
+/// making is asked through [`KeyStore`].
 const LAYOUT: i64 = 1;
 
 /// The layout, set in the transaction that fills it, so a database laid out
@@ -67,7 +76,8 @@ const SCHEMA: &str = "
         source TEXT NOT NULL,
         id TEXT NOT NULL,
         apart INTEGER NOT NULL,
-        key BLOB NOT NULL
+        key BLOB NOT NULL,
+        made TEXT
     );
     CREATE UNIQUE INDEX keys_by_id ON keys (source, id);
     CREATE INDEX keys_by_kind ON keys (source, apart);
@@ -100,6 +110,9 @@ struct Kept {
     id: KeyId,
     apart: bool,
     key: Zeroizing<[u8; 32]>,
+    /// When it was made, as the database says it; `None` for a key moved
+    /// from JSON.
+    made: Option<String>,
 }
 
 /// The JSON file of an earlier release, read and never written.
@@ -196,7 +209,12 @@ impl FileKeyring {
                 true
             }
             LAYOUT => false,
-            _ => return Err(failed(Doing::Open, Detail::scrubbed(not_this_layout()))),
+            _ => {
+                return Err(failed(
+                    Doing::Open,
+                    Detail::scrubbed(not_this_layout(layout)),
+                ));
+            }
         };
         tx.commit().map_err(|e| sql(Doing::Write, &e))?;
         Ok((conn, laid))
@@ -308,7 +326,8 @@ impl FileKeyring {
             {
                 let mut insert = tx
                     .prepare_cached(
-                        "INSERT INTO keys (source, id, apart, key) VALUES (?1, ?2, ?3, ?4)",
+                        "INSERT INTO keys (source, id, apart, key, made) \
+                         VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
                     )
                     .map_err(|e| sql(Doing::Create, &e))?;
                 for (source, (id, key)) in sources.iter().zip(&made) {
@@ -388,12 +407,15 @@ fn read_db(path: &Path) -> Result<Held> {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .map_err(|e| sql(Doing::Read, &e))?;
     if layout != LAYOUT {
-        return Err(failed(Doing::Read, Detail::scrubbed(not_this_layout())));
+        return Err(failed(
+            Doing::Read,
+            Detail::scrubbed(not_this_layout(layout)),
+        ));
     }
     let read = || -> rusqlite::Result<Held> {
         let tx = conn.unchecked_transaction()?;
         let mut held = Held::default();
-        let mut rows = tx.prepare("SELECT source, id, apart, key FROM keys ORDER BY n")?;
+        let mut rows = tx.prepare("SELECT source, id, apart, key, made FROM keys ORDER BY n")?;
         let mut rows = rows.query([])?;
         while let Some(row) = rows.next()? {
             let (source, id): (String, String) = (row.get(0)?, row.get(1)?);
@@ -406,12 +428,13 @@ fn read_db(path: &Path) -> Result<Held> {
                 ));
             };
             let (source, id, apart) = (SourceId::from(source), KeyId::from(id), row.get(2)?);
-            let key = Zeroizing::new(key);
+            let (key, made) = (Zeroizing::new(key), row.get(4)?);
             held.keys.push(Kept {
                 source,
                 id,
                 apart,
                 key,
+                made,
             });
         }
         let mut rows = tx.prepare("SELECT source FROM destroyed")?;
@@ -451,6 +474,7 @@ fn read_json(path: &Path) -> Result<Held> {
                 id,
                 apart,
                 key,
+                made: None,
             });
         }
     }
@@ -472,14 +496,16 @@ fn from_hex(hex: &str) -> Option<Zeroizing<[u8; 32]>> {
 /// Write `held` into a database being laid out, in its transaction.
 fn fill(tx: &rusqlite::Transaction<'_>, held: &Held) -> Result<()> {
     let filled = (|| {
-        let mut insert =
-            tx.prepare("INSERT INTO keys (source, id, apart, key) VALUES (?1, ?2, ?3, ?4)")?;
+        let mut insert = tx.prepare(
+            "INSERT INTO keys (source, id, apart, key, made) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
         for k in &held.keys {
             insert.execute(params![
                 k.source.as_str(),
                 k.id.as_str(),
                 k.apart,
-                &k.key[..]
+                &k.key[..],
+                k.made
             ])?;
         }
         let mut insert = tx.prepare("INSERT OR IGNORE INTO destroyed (source) VALUES (?1)")?;
@@ -505,8 +531,18 @@ fn is_destroyed(conn: &Connection, source: &SourceId) -> Result<bool> {
         .map_err(|e| sql(Doing::Read, &e))
 }
 
-fn not_this_layout() -> String {
-    format!("the keyring's database is not of layout {LAYOUT}, the one this release reads")
+/// Why a database of `layout` is not read: a newer one was written by a
+/// later release, which is the one to open it with.
+fn not_this_layout(layout: i64) -> String {
+    let this = format!("layout {LAYOUT}, the one this release reads");
+    if layout > LAYOUT {
+        format!(
+            "the keyring's database is of layout {layout}, newer than {this}: \
+             a later release wrote it, and it is left unread"
+        )
+    } else {
+        format!("the keyring's database is of layout {layout}, not {this}")
+    }
 }
 
 /// The keyring's file could not be read or written.

@@ -321,7 +321,13 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   relative to the root, and refuse a keyring inside a lake's directory.
   Without one a value that would be sealed is refused. The file keyring
   keeps a lake's keys in one SQLite file, `<lake>.keys.db`, readable by
-  its owner alone. A window of keys made apart is one transaction and one
+  its owner alone. Each key's row says when the key was made, in UTC, for
+  the operator reading the file; a key moved from the JSON keyring says
+  nothing, its time being unknown. The file's `user_version` is its
+  format version: a keyring of a newer version, written by a later
+  release, is refused in words and left unread. Nothing a selection reads
+  is kept there: no delivery id, no time a record was seen, no position,
+  no value of a record. A window of keys made apart is one transaction and one
   sync, and processes sharing the directory are serialised by SQLite's
   own lock. A destroyed key is overwritten in the file (`secure_delete`)
   and the rollback journal is deleted at each commit, so neither holds

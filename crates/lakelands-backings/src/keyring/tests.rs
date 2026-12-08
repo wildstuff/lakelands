@@ -495,8 +495,8 @@ fn a_keyring_holding_its_json_restores_nothing_over_it() {
     }
 }
 
-/// A database of a layout this release does not read is refused, its own
-/// or a copy, and left as it is; a file that is not a database is refused
+/// A database of a layout this release does not read, a newer one, is
+/// refused in words, its own or a copy, and left as it is; a file that is not a database is refused
 /// as storage that failed, not as a disk with no room.
 #[test]
 fn a_database_of_another_layout_or_none_is_refused_and_kept() {
@@ -509,10 +509,10 @@ fn a_database_of_another_layout_or_none_is_refused_and_kept() {
     }
     let ring = FileKeyring::new(&dir);
     let said = format!("{:?}", ring.ids(&lake, &crm).unwrap_err());
-    assert!(said.contains("not of layout 1"), "{said}");
+    assert!(said.contains("of layout 2, newer than layout 1"), "{said}");
     let fresh = FileKeyring::new(scratch("layout-fresh"));
     let said = format!("{:?}", fresh.restore(&lake, &copies).unwrap_err());
-    assert!(said.contains("not of layout 1"), "{said}");
+    assert!(said.contains("of layout 2, newer than layout 1"), "{said}");
     let db = rusqlite::Connection::open(dir.join("orders.keys.db")).unwrap();
     let layout: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
@@ -533,4 +533,80 @@ fn a_database_of_another_layout_or_none_is_refused_and_kept() {
     for d in [dir, copies, damaged, scratch("layout-fresh")] {
         let _ = std::fs::remove_dir_all(d);
     }
+}
+
+/// The time as the database in `dir` says it, in the form it writes a key's.
+fn now(dir: &std::path::Path) -> String {
+    let db = rusqlite::Connection::open(dir.join("orders.keys.db")).unwrap();
+    let sql = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+    db.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+/// Each key says, in its row, when it was made; a key moved from JSON,
+/// which never said, says nothing; a restored copy says what it said.
+#[test]
+fn a_key_says_when_it_was_made_and_a_moved_one_says_nothing() {
+    let (dir, copies) = (scratch("made"), scratch("made-copies"));
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let moved = "33".repeat(16);
+    let file = serde_json::json!({"sources": {"crm": {"keys": [[moved, "ef".repeat(32)]]}}});
+    std::fs::write(dir.join("orders.keys.json"), file.to_string()).unwrap();
+    let ring = FileKeyring::new(&dir);
+    ring.ids(&lake, &crm).unwrap();
+    let before = now(&dir);
+    let one = ring.create(&lake, &crm).unwrap();
+    let apart = ring.create_apart(&lake, &crm).unwrap();
+    let after = now(&dir);
+    let made = |dir: &std::path::Path, id: &str| -> Option<String> {
+        let db = rusqlite::Connection::open(dir.join("orders.keys.db")).unwrap();
+        let sql = "SELECT made FROM keys WHERE id = ?1";
+        db.query_row(sql, [id], |r| r.get(0)).unwrap()
+    };
+    for id in [one.as_str(), apart.as_str()] {
+        let at = made(&dir, id).expect("a key made here says when");
+        assert!(before <= at && at <= after, "{before} <= {at} <= {after}");
+        assert_eq!(at.len(), "2026-12-08T10:00:00.000Z".len(), "{at}");
+    }
+    assert_eq!(made(&dir, &moved), None, "a moved key says nothing");
+
+    ring.back_up(&lake, &copies).unwrap().unwrap();
+    let restored = scratch("made-restored");
+    assert!(FileKeyring::new(&restored).restore(&lake, &copies).unwrap());
+    assert_eq!(made(&restored, one.as_str()), made(&dir, one.as_str()));
+    assert_eq!(made(&restored, &moved), None);
+    for d in [dir, copies, restored] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// The database holds keys and destroyed sources, and nothing a selection
+/// reads: no delivery id, no time seen, no position, no value of a record.
+#[test]
+fn the_database_holds_nothing_a_selection_reads() {
+    let dir = scratch("columns");
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    let ring = FileKeyring::new(&dir);
+    ring.create_apart_many(&lake, &[crm.clone(), crm.clone()])
+        .unwrap();
+    ring.destroy(&lake, &SourceId::from("web")).unwrap();
+    let db = rusqlite::Connection::open(dir.join("orders.keys.db")).unwrap();
+    let names = |sql: &str| -> Vec<String> {
+        let mut q = db.prepare(sql).unwrap();
+        q.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    let tables = "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name";
+    assert_eq!(names(tables), ["destroyed", "keys"]);
+    let keys = names("SELECT name FROM pragma_table_info('keys')");
+    assert_eq!(keys, ["n", "source", "id", "apart", "key", "made"]);
+    let destroyed = names("SELECT name FROM pragma_table_info('destroyed')");
+    assert_eq!(destroyed, ["source"]);
+    let layout: i64 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(layout, 1, "the database says its own format version");
+    let _ = std::fs::remove_dir_all(&dir);
 }
