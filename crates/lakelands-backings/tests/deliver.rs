@@ -234,6 +234,7 @@ async fn fired_triggers_go_in_log_order_as_the_feed_holds_them_signed_over_the_r
     let batch = store
         .feed()
         .poll(
+            &lakelands_api::Principal::store(store.lake()),
             Position::GENESIS,
             &FeedFilter {
                 kinds: vec!["trigger_fired".into(), "object_set_changed".into()],
@@ -322,7 +323,12 @@ async fn the_append_header_names_the_last_position_sent_not_the_appends_end() {
     };
     let batch = store
         .feed()
-        .poll(Position::GENESIS, &all, 100)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position::GENESIS,
+            &all,
+            100,
+        )
         .await
         .unwrap();
     let requests = f.requests();

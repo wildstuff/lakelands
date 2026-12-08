@@ -95,7 +95,16 @@ async fn declaring_a_set_over_a_hundred_thousand_records() {
                 kinds: vec!["object_set_changed".into()],
                 ..FeedFilter::default()
             };
-            let b = store.feed().poll(next, &only, 10_000).await.unwrap();
+            let b = store
+                .feed()
+                .poll(
+                    &lakelands_api::Principal::store(store.lake()),
+                    next,
+                    &only,
+                    10_000,
+                )
+                .await
+                .unwrap();
             if b.events.is_empty() && b.next > b.head {
                 break;
             }

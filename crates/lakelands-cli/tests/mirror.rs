@@ -380,7 +380,12 @@ impl Two {
         };
         self.main
             .feed()
-            .poll(Position::GENESIS, &filter, 10_000)
+            .poll(
+                &lakelands_api::Principal::store(self.main.lake()),
+                Position::GENESIS,
+                &filter,
+                10_000,
+            )
             .await
             .unwrap()
             .events

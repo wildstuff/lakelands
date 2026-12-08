@@ -85,7 +85,15 @@ async fn records_sharing_a_few_texts_leave_one_vector_per_text_in_the_log() {
     };
     let (mut from, mut carried, mut named) = (before.next(), Vec::new(), Vec::new());
     loop {
-        let polled = store.feed().poll(from, &outputs, u32::MAX).await;
+        let polled = store
+            .feed()
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &outputs,
+                u32::MAX,
+            )
+            .await;
         let polled = polled.expect("a poll");
         for e in &polled.events {
             let bytes = serde_json::to_vec(e).expect("an event serialises").len();

@@ -59,7 +59,7 @@ use lakelands_api::LakeStore;
 use lakelands_api::event::Event;
 use lakelands_api::event::EventBody;
 use lakelands_api::seam::{FeedBatch, FeedFilter};
-use lakelands_api::{LakeId, Position, Timestamp};
+use lakelands_api::{LakeId, Position, Principal, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -429,7 +429,7 @@ impl Deliverer {
     /// so more may be waiting.
     pub async fn round(&mut self, store: &dyn LakeStore) -> Result<bool, String> {
         self.caught = None;
-        let feed = store.feed();
+        let (feed, who) = (store.feed(), Principal::store(store.lake()));
         let filter = FeedFilter {
             kinds: self.kinds.clone(),
             types: vec![],
@@ -451,7 +451,7 @@ impl Deliverer {
             }
         };
         let batch = feed
-            .poll(from, &filter, self.batch)
+            .poll(&who, from, &filter, self.batch)
             .await
             .map_err(|e| format!("the feed failed: {e}"))?;
         // A poll may stop short of the head with no events: read on, unless
@@ -471,7 +471,7 @@ impl Deliverer {
             let mut at = batch.next;
             while at <= cut {
                 let more = feed
-                    .poll(at, &filter, self.batch)
+                    .poll(&who, at, &filter, self.batch)
                     .await
                     .map_err(|e| format!("the feed failed: {e}"))?;
                 if more.next <= at {

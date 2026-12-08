@@ -900,7 +900,7 @@ pub async fn feed(
     from: Position,
     kinds: Vec<String>,
 ) -> Result<(), Failure> {
-    let feed = store.feed();
+    let (feed, who) = (store.feed(), Principal::store(store.lake()));
     let filter = FeedFilter {
         kinds,
         types: Vec::new(),
@@ -908,7 +908,7 @@ pub async fn feed(
     };
     let mut at = from;
     loop {
-        let batch = feed.poll(at, &filter, 256).await?;
+        let batch = feed.poll(&who, at, &filter, 256).await?;
         for e in &batch.events {
             let bytes = canonical::of(e);
             put(out, String::from_utf8_lossy(&bytes))?;

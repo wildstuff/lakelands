@@ -481,6 +481,22 @@ impl<'a> Reader<'a> {
         self.named_type(ty).map(drop)
     }
 
+    /// Whether this reader may follow the changes of record `key` of `ty`:
+    /// whether [`Self::get`] answers it as the head holds it, retired or
+    /// not, so that its owner hears of its retirement.
+    pub fn may_follow(&self, ty: &TypeName, key: &RecordKey) -> bool {
+        let get = Get {
+            key: key.clone(),
+            with_meta: false,
+            params: Default::default(),
+            at: Default::default(),
+        };
+        let retired = self.retired.replace(true);
+        let follows = self.get(ty, &get).is_ok();
+        self.retired.set(retired);
+        follows
+    }
+
     /// `get`.
     pub fn get(&self, ty: &TypeName, get: &Get) -> Result<Record> {
         let decl = self.named_type(ty)?.clone();

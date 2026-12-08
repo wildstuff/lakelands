@@ -429,7 +429,12 @@ pub async fn log(store: &dyn LakeStore) -> Vec<Event> {
     let (feed, mut from, mut events) = (store.feed(), Position::GENESIS, Vec::new());
     loop {
         let page = feed
-            .poll(from, &FeedFilter::default(), 500)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &FeedFilter::default(),
+                500,
+            )
             .await
             .expect("the log reads");
         events.extend(page.events);

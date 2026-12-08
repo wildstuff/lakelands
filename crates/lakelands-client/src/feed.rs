@@ -15,9 +15,10 @@ use hyper::Method;
 use lakelands_api::error::{Case, Detail, Error, Exchange, Result};
 use lakelands_api::event::Event;
 use lakelands_api::id::Position;
+use lakelands_api::principal::Principal;
 use lakelands_api::seam::{ChangeFeed, FEED_EXAMINED, FeedBatch, FeedFilter};
 
-use crate::wire::{Call, Wire, enc, position_of};
+use crate::wire::{Call, Wire, enc, not_granted, position_of};
 
 /// The change feed of a lake another process serves.
 pub(crate) struct RemoteFeed {
@@ -149,8 +150,21 @@ impl Blocks {
 
 #[async_trait]
 impl ChangeFeed for RemoteFeed {
-    async fn poll(&self, from: Position, filter: &FeedFilter, limit: u32) -> Result<FeedBatch> {
+    async fn poll(
+        &self,
+        who: &Principal,
+        from: Position,
+        filter: &FeedFilter,
+        limit: u32,
+    ) -> Result<FeedBatch> {
         let wire = &self.wire;
+        // The door reads the feed only as a principal of its lake that
+        // reads everything, and as the configured `feed_key`: any other
+        // reader is refused here, before anything is sent, as the door
+        // would refuse it.
+        if who.lake != wire.lake || !who.grants.reads_everything() {
+            return Err(not_granted());
+        }
         if limit == 0 {
             let head = wire.head().await?;
             return Ok(FeedBatch {
@@ -480,7 +494,12 @@ mod tests {
         let asked = Instant::now();
         let e = remote
             .feed()
-            .poll(Position(0), &FeedFilter::default(), 10)
+            .poll(
+                &lakelands_api::Principal::store(remote.lake()),
+                Position(0),
+                &FeedFilter::default(),
+                10,
+            )
             .await
             .unwrap_err();
         let waited = asked.elapsed();

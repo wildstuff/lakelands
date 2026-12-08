@@ -3711,7 +3711,11 @@ pub async fn a_renamed_relation_keeps_its_edges(store: Arc<dyn LakeStore>) {
             types: vec![ty.into()],
             keys: Vec::new(),
         };
-        let batch = f.store.feed().poll(before, &filter, 10).await;
+        let batch = f
+            .store
+            .feed()
+            .poll(&Principal::store(f.store.lake()), before, &filter, 10)
+            .await;
         handed.push(batch.expect("polling the feed").events.len());
     }
     assert_eq!(handed, [1, 1, 1, 0, 0], "the `migrated` events handed");
@@ -5026,6 +5030,7 @@ pub async fn a_riskier_verb_is_proposed_and_accept_applies_it(store: Arc<dyn Lak
         .store
         .feed()
         .poll(
+            &Principal::store(f.store.lake()),
             position,
             &FeedFilter {
                 kinds: vec!["write_proposed".into(), "write_accepted".into()],
@@ -7120,7 +7125,15 @@ pub async fn the_feed_is_the_log_by_position(store: Arc<dyn LakeStore>) {
             .await,
     );
     let feed = f.store.feed();
-    let b = feed.poll(from, &FeedFilter::default(), 100).await.unwrap();
+    let b = feed
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &FeedFilter::default(),
+            100,
+        )
+        .await
+        .unwrap();
     let positions: Vec<Position> = b.events.iter().map(|e| e.position).collect();
     assert_eq!(positions, [p1, p2]);
     assert_eq!(b.next, p2.next());
@@ -7129,6 +7142,7 @@ pub async fn the_feed_is_the_log_by_position(store: Arc<dyn LakeStore>) {
     assert!(b.events.iter().all(|e| e.writer == f.cast.clerk.writer()));
     let only = feed
         .poll(
+            &Principal::store(f.store.lake()),
             Position::GENESIS,
             &FeedFilter {
                 kinds: vec!["record_upserted".into()],
@@ -7143,7 +7157,12 @@ pub async fn the_feed_is_the_log_by_position(store: Arc<dyn LakeStore>) {
     assert_eq!(only.events[0].position, p1);
     assert_eq!(only.next, p1.next());
     let empty = feed
-        .poll(b.next, &FeedFilter::default(), 100)
+        .poll(
+            &Principal::store(f.store.lake()),
+            b.next,
+            &FeedFilter::default(),
+            100,
+        )
         .await
         .unwrap();
     assert!(empty.events.is_empty());
@@ -7184,23 +7203,41 @@ pub async fn a_feed_poll_examines_at_most_the_bound(store: Arc<dyn LakeStore>) {
         keys: keys.iter().map(|k| key(k)).collect(),
         ..FeedFilter::default()
     };
-    let none = feed.poll(from, &filter(&["trigger_fired"], &[]), 100).await;
+    let none = feed
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &filter(&["trigger_fired"], &[]),
+            100,
+        )
+        .await;
     let none = none.unwrap();
     assert!(none.events.is_empty());
     assert_eq!(none.next, none.head.next(), "a poll from {from}");
     let last = filter(&[], &["B-4199"]);
-    let full = feed.poll(from, &last, 1).await.unwrap();
+    let full = feed
+        .poll(&Principal::store(f.store.lake()), from, &last, 1)
+        .await
+        .unwrap();
     let p = full
         .events
         .first()
         .map(|e| e.position)
         .expect("`B-4199`'s event");
     assert_eq!((full.events.len(), full.next), (1, p.next()));
-    let rest = feed.poll(from, &last, u32::MAX).await.unwrap();
+    let rest = feed
+        .poll(&Principal::store(f.store.lake()), from, &last, u32::MAX)
+        .await
+        .unwrap();
     let found: Vec<_> = rest.events.iter().map(|e| e.position).collect();
     assert_eq!((found, rest.next), (vec![p], rest.head.next()));
     let all = feed
-        .poll(from, &FeedFilter::default(), u32::MAX)
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &FeedFilter::default(),
+            u32::MAX,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -7231,16 +7268,16 @@ pub async fn the_feed_filtered_by_key_answers_those_records_events(store: Arc<dy
         &f.write(&f.cast.clerk, "INV,4", &[("status", json!("open"))])
             .await,
     );
-    let feed = f.store.feed();
+    let (feed, who) = (f.store.feed(), Principal::store(f.store.lake()));
     let positions = |keys: &[&str], types: &[&str]| {
         let filter = FeedFilter {
             kinds: Vec::new(),
             types: types.iter().map(|t| ty(t)).collect(),
             keys: keys.iter().map(|k| key(k)).collect(),
         };
-        let feed = feed.clone();
+        let (feed, who) = (feed.clone(), who.clone());
         async move {
-            let b = feed.poll(from, &filter, 100).await.unwrap();
+            let b = feed.poll(&who, from, &filter, 100).await.unwrap();
             b.events.iter().map(|e| e.position).collect::<Vec<_>>()
         }
     };
@@ -9317,7 +9354,15 @@ pub async fn a_migration_migrates_and_declares_its_link_types_in_its_append(
         .await
         .unwrap();
     let feed = store.feed();
-    let b = feed.poll(from, &FeedFilter::default(), 100).await.unwrap();
+    let b = feed
+        .poll(
+            &Principal::store(store.lake()),
+            from,
+            &FeedFilter::default(),
+            100,
+        )
+        .await
+        .unwrap();
     let appended: Vec<(&str, String)> = b
         .events
         .iter()
@@ -9533,7 +9578,12 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
     );
     let moved = store
         .feed()
-        .poll(Position::GENESIS, &FeedFilter::default(), 1000)
+        .poll(
+            &Principal::store(store.lake()),
+            Position::GENESIS,
+            &FeedFilter::default(),
+            1000,
+        )
         .await
         .unwrap()
         .events
@@ -11589,7 +11639,15 @@ pub async fn a_record_event_says_whether_it_made_the_record(store: Arc<dyn LakeS
     let acks = stream::collect(&mut fed.await.unwrap()).await;
     assert!(acks.iter().all(Result::is_ok), "{acks:?}");
     let feed = f.store.feed();
-    let b = feed.poll(from, &FeedFilter::default(), 100).await.unwrap();
+    let b = feed
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &FeedFilter::default(),
+            100,
+        )
+        .await
+        .unwrap();
     let said: Vec<String> = (b.events.iter())
         .filter_map(|e| match &e.body {
             EventBody::RecordUpserted {

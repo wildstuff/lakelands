@@ -560,7 +560,12 @@ async fn two_feed_readers_polling_during_writes_see_one_log(store: Store) -> Hel
             loop {
                 let finished = d.load(Ordering::SeqCst);
                 let batch = feed
-                    .poll(next, &FeedFilter::default(), page)
+                    .poll(
+                        &lakelands_api::Principal::store(s.lake()),
+                        next,
+                        &FeedFilter::default(),
+                        page,
+                    )
                     .await
                     .must("polling the feed during the writes")?;
                 seen.extend(batch.events.iter().map(|e| e.position));

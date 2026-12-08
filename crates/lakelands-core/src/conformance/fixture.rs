@@ -972,12 +972,24 @@ pub async fn events_from(
 /// feed followed by `next`, since a poll examines a bounded part of it.
 pub async fn followed(
     store: &dyn LakeStore,
+    from: Position,
+    filter: &lakelands_api::seam::FeedFilter,
+) -> Result<Vec<lakelands_api::event::Event>, Failure> {
+    let who = lakelands_api::Principal::store(store.lake());
+    followed_as(store, &who, from, filter).await
+}
+
+/// The events `filter` admits from `from` to the head that `who` may
+/// follow, oldest first.
+pub async fn followed_as(
+    store: &dyn LakeStore,
+    who: &Principal,
     mut from: Position,
     filter: &lakelands_api::seam::FeedFilter,
 ) -> Result<Vec<lakelands_api::event::Event>, Failure> {
     let mut events = Vec::new();
     loop {
-        let polled = store.feed().poll(from, filter, u32::MAX).await;
+        let polled = store.feed().poll(who, from, filter, u32::MAX).await;
         let batch = polled.must(&format!("reading the feed from {from} with {filter:?}"))?;
         events.extend(batch.events);
         if batch.next > batch.head || batch.next == from {

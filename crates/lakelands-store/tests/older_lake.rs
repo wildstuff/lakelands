@@ -103,7 +103,12 @@ async fn a_lake_that_lacks_a_system_type_gains_it_on_its_next_open_for_writing()
     // One append after the older log: this writer's lease and the type.
     let log = store
         .feed()
-        .poll(Position(3), &Default::default(), 100)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(3),
+            &Default::default(),
+            100,
+        )
         .await
         .expect("reading the log after the older lake's three events")
         .events;
@@ -210,7 +215,12 @@ async fn a_writer_s_open_gives_older_settings_their_group() {
     .expect("the store opens the older lake for writing");
     let log = store
         .feed()
-        .poll(Position(6), &Default::default(), 100)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(6),
+            &Default::default(),
+            100,
+        )
         .await
         .expect("reading the log after the older lake's six events")
         .events;

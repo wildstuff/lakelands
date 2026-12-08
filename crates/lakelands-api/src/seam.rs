@@ -340,9 +340,22 @@ pub const FEED_EXAMINED: u32 = 4096;
 #[async_trait]
 pub trait ChangeFeed: Send + Sync {
     /// Events from `from` on that match `filter`, at most `limit`, of at
-    /// most [`FEED_EXAMINED`] read. Answers at once, possibly empty; a
-    /// consumer that wants to wait polls again.
-    async fn poll(&self, from: Position, filter: &FeedFilter, limit: u32) -> Result<FeedBatch>;
+    /// most [`FEED_EXAMINED`] read, as `who` may read them. Answers at
+    /// once, possibly empty; a consumer that wants to wait polls again.
+    ///
+    /// The history is judged as every other read is: a filter naming a
+    /// type `who` may not read is refused as `may_read` refuses it, and
+    /// an event about a record `who` may not read is passed over, still
+    /// counted among those examined, `next` moving past it
+    /// (`docs/decisions/004-the-change-feed-is-the-log.md`). The store's
+    /// own consumers read as an owner.
+    async fn poll(
+        &self,
+        who: &Principal,
+        from: Position,
+        filter: &FeedFilter,
+        limit: u32,
+    ) -> Result<FeedBatch>;
 
     /// Tell the feed a consumer has handled everything before `through`.
     /// The store's own feed keeps no consumer state and accepts this as a
@@ -355,10 +368,18 @@ pub trait ChangeFeed: Send + Sync {
     /// a consumer caught up at `next` waits on `next - 1` and polls again.
     /// A feed that cannot wait answers at once, as this default does
     /// (`docs/decisions/004-the-change-feed-is-the-log.md`).
+    /// The default reads only the head, as the feed itself: a feed that
+    /// judges its reader's lake answers `wait` on its own.
     async fn wait(&self, after: Position, within: std::time::Duration) -> Result<Position> {
         let _ = within;
+        let itself = Principal {
+            kind: crate::principal::PrincipalKind::System,
+            id: "feed".into(),
+            lake: LakeId::new(""),
+            grants: crate::principal::Grants::owner(),
+        };
         Ok(self
-            .poll(after.next(), &FeedFilter::default(), 0)
+            .poll(&itself, after.next(), &FeedFilter::default(), 0)
             .await?
             .head)
     }

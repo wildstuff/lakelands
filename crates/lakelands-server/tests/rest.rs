@@ -427,7 +427,12 @@ async fn the_feed_streams_the_log_and_resumes_on(backend: Backend) {
     // and the event as the lake's own feed holds it, as JSON.
     let log = store
         .feed()
-        .poll(Position(0), &FeedFilter::default(), 1000)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            1000,
+        )
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -500,7 +505,15 @@ async fn solo_frames(
 ) -> (Vec<String>, u64) {
     let (feed, mut frames) = (store.feed(), Vec::new());
     loop {
-        let b = feed.poll(at, filter, 256).await.unwrap();
+        let b = feed
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                at,
+                filter,
+                256,
+            )
+            .await
+            .unwrap();
         for e in &b.events {
             let data = serde_json::to_value(e).unwrap();
             frames.push(format!(
@@ -1172,7 +1185,15 @@ async fn a_refused_record_is_quarantined_listed_and_dismissed_over_rest() {
     let records: u64 = windows.iter().filter_map(|w| w["records"].as_u64()).sum();
     assert_eq!((quarantined, records), (vec![json!(1)], 2), "{body}");
     let (feed, all) = (store.feed(), FeedFilter::default());
-    let log = feed.poll(Position(0), &all, 1000).await.unwrap();
+    let log = feed
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &all,
+            1000,
+        )
+        .await
+        .unwrap();
     let delivered: Vec<_> = (log.events.into_iter())
         .filter_map(|e| match e.body {
             EventBody::RecordIngested { key, .. } if key.0.starts_with("INV-Q") => {

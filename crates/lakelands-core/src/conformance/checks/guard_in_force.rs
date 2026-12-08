@@ -223,7 +223,15 @@ async fn overruled(s: &dyn LakeStore) -> Result<Vec<(String, String)>, Failure> 
         kinds: vec!["trigger_fired".to_owned()],
         ..FeedFilter::default()
     };
-    let polled = s.feed().poll(Position::GENESIS, &filter, 1024).await;
+    let polled = s
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(s.lake()),
+            Position::GENESIS,
+            &filter,
+            1024,
+        )
+        .await;
     let polled = polled.must("polling the feed")?;
     let mut out: Vec<_> = (polled.events.iter())
         .filter(|e| polled.overruled.contains(&e.position))

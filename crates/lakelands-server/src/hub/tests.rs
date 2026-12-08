@@ -56,7 +56,15 @@ async fn write(store: &dyn LakeStore, ty: &str, key: &str, n: u64) {
 async fn solo(store: &dyn LakeStore, filter: &FeedFilter, mut at: Position) -> Vec<u64> {
     let (feed, mut seen) = (store.feed(), Vec::new());
     loop {
-        let b = feed.poll(at, filter, 7).await.unwrap();
+        let b = feed
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                at,
+                filter,
+                7,
+            )
+            .await
+            .unwrap();
         seen.extend(b.events.iter().map(|e| e.position.0));
         let caught_up = b.next > b.head || b.next == at;
         at = b.next;

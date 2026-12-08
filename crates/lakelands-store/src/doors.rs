@@ -1795,18 +1795,34 @@ pub struct Feed {
 
 #[async_trait]
 impl ChangeFeed for Feed {
-    async fn poll(&self, from: Position, filter: &FeedFilter, limit: u32) -> Result<FeedBatch> {
-        let (lake, filter) = (self.lake.clone(), filter.clone());
+    async fn poll(
+        &self,
+        who: &Principal,
+        from: Position,
+        filter: &FeedFilter,
+        limit: u32,
+    ) -> Result<FeedBatch> {
+        same_lake(&self.lake, who)?;
+        let (lake, filter, who) = (self.lake.clone(), filter.clone(), who.clone());
         exec::run(move || {
+            // One who reads everything reads the log as it is; anyone else
+            // is judged by the reads' own gate, at the head.
+            let judged = !who.grants.reads_everything();
             let (read, mut next, head) = polled(&lake, from, &filter, limit)?;
             let (mut events, mut ends): (Vec<_>, Vec<_>) = read.into_iter().unzip();
             // A reaction the projection cannot decide yet, while a rebuild
             // runs, is left to the next poll with what follows it.
-            let (overruled, cut) = crate::writes::overruled(&lake, &events)?;
+            let (mut overruled, cut) = crate::writes::overruled(&lake, &events)?;
             if let Some(cut) = cut {
                 events.retain(|e| e.position < cut);
                 ends.truncate(events.len());
                 next = cut;
+            }
+            if judged {
+                let mut kept = followed(&lake, who, &filter.types, &events)?.into_iter();
+                let both = events.into_iter().zip(ends);
+                (events, ends) = both.filter(|_| kept.next().unwrap_or(false)).unzip();
+                overruled.retain(|p| events.binary_search_by_key(p, |e| e.position).is_ok());
             }
             ends.dedup();
             Ok(FeedBatch {
@@ -1837,6 +1853,44 @@ impl ChangeFeed for Feed {
             reached => reached,
         }
     }
+}
+
+/// Which of `events` `who` may follow, one answer an event, once each of
+/// the filter's `types` is one `who` may read, refused as `may_read`
+/// refuses it: each type an event is about one `who` may read, and each
+/// record one `who` may get, every type and record judged once. An event
+/// about no type is the lake's, and only one who reads everything follows
+/// it.
+fn followed(
+    lake: &Lake,
+    who: Principal,
+    types: &[TypeName],
+    events: &[lakelands_api::event::Event],
+) -> Result<Vec<bool>> {
+    use std::collections::HashMap;
+    let read = reading(lake, who, Default::default(), None, |r| {
+        types.iter().try_for_each(|ty| r.may_read(ty))?;
+        let (mut types, mut records) = (HashMap::new(), HashMap::new());
+        let mut follows = |a: &lakelands_api::engine::About| match (&a.ty, &a.key) {
+            (None, _) => false,
+            (Some(ty), key) => {
+                let typed = *types
+                    .entry(ty.clone())
+                    .or_insert_with(|| r.may_read(ty).is_ok());
+                typed
+                    && key.as_ref().is_none_or(|key| {
+                        *records
+                            .entry((ty.clone(), key.clone()))
+                            .or_insert_with(|| r.may_follow(ty, key))
+                    })
+            }
+        };
+        Ok(events
+            .iter()
+            .map(|e| feed::about(&e.body).iter().all(&mut follows))
+            .collect())
+    })?;
+    Ok(read.data)
 }
 
 /// An event with the last position of its append.

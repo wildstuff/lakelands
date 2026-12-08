@@ -440,7 +440,12 @@ async fn write(cat: &dyn Catalog, who: &Principal, key: &str) -> Result<Outcome>
 async fn logged(store: &dyn LakeStore, from: Position) -> Vec<String> {
     store
         .feed()
-        .poll(from.next(), &FeedFilter::default(), 100)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            from.next(),
+            &FeedFilter::default(),
+            100,
+        )
         .await
         .unwrap()
         .events

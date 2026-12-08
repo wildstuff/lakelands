@@ -2044,7 +2044,12 @@ async fn each_event(
     let mut at = from;
     while at <= to {
         let b = feed
-            .poll(Position(at), &FeedFilter::default(), 1000)
+            .poll(
+                &lakelands_api::Principal::store(remote.lake()),
+                Position(at),
+                &FeedFilter::default(),
+                1000,
+            )
             .await
             .map_err(|e| format!("{e:?}"))?;
         if b.next.0 == at {
@@ -3252,7 +3257,12 @@ async fn polls_next(remote: &RemoteLake, n: u64) -> Result<bool, String> {
     };
     let b = remote
         .feed()
-        .poll(Position(before), &FeedFilter::default(), 1)
+        .poll(
+            &lakelands_api::Principal::store(remote.lake()),
+            Position(before),
+            &FeedFilter::default(),
+            1,
+        )
         .await
         .map_err(|e| format!("{e:?}"))?;
     Ok(b.events.first().map(|e| e.position.0) == Some(before) && b.next.0 == n)

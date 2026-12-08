@@ -6,3 +6,5 @@
 # baseline becomes the new tag and the list empties
 # (docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md).
 baseline v0.36.0
+lakelands-api	trait_method_parameter_count_changed	ChangeFeed::poll now takes 4 instead of 3 parameters
+lakelands-api	trait_method_signature_changed	trait method ChangeFeed::poll
