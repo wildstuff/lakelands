@@ -462,9 +462,8 @@ after, limit }` deletes their rows a key range of `order_chunk` records a turn, 
 write of its own, and its last chunk, answering none, removes the mark. The lake dropping
 a chosen field takes the same road. A drop in parts holds between any two parts of a
 build: the build's next `Fill` finds the mark gone and ends, and so does the door that
-wrote the setting taken back. `Choose::Drop(FieldName)` stays on the host surface for a
-caller built against it, deprecated since 0.23.0: it clears the whole field in one step,
-answers none and takes the mark away with it, as it always did. A setting set again between
+wrote the setting taken back. `Choose::Drop(FieldName)`, which cleared the whole field in one step, was deprecated
+in 0.23.0 and is removed (lakelands#1929). A setting set again between
 two chunks of its take-back cancels the drop: its fold takes the field out of `dropping`,
 the drop's next chunk names a field a setting names and does nothing, and the setting's own
 build fills and keeps the field whole. `eligible` no longer refuses a type whose
