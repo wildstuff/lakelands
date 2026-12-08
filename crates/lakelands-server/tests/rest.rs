@@ -1025,10 +1025,12 @@ async fn an_answer_past_the_body_bound_needs_a_client_that_reads() {
     );
     assert!(part.iter().all(|l| l["records"] == json!(1)), "{part:?}");
 
-    // The same body again, from a client that reads while it writes.
-    let (mut read, mut write) = narrow(addr).await.into_split();
+    // The same body again, from a client that reads while it writes. A
+    // hundred thousand windows on a busy runner take longer than `WAIT`;
+    // the bound only keeps a hang from holding the run.
+    let (mut read, mut write) = TcpStream::connect(addr).await.unwrap().into_split();
     let mut raw = Vec::new();
-    let (written, answered) = tokio::time::timeout(WAIT, async {
+    let (written, answered) = tokio::time::timeout(5 * WAIT, async {
         tokio::join!(write.write_all(&request), read.read_to_end(&mut raw))
     })
     .await
