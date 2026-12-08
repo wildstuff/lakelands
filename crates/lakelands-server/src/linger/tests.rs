@@ -68,7 +68,7 @@ async fn a_client_that_takes_nothing_is_let_go() {
     assert!(near.write_all(b"q").await.is_err(), "it stays let go");
 }
 
-/// A client that still sends is not stalled while its answer waits.
+/// A client the server still reads is not stalled while its answer waits.
 #[tokio::test(start_paused = true)]
 async fn a_client_that_sends_is_not_stalled() {
     let (near, mut far) = duplex(8);
@@ -92,4 +92,21 @@ async fn a_client_that_sends_is_not_stalled() {
         written = write => written.expect("the answer goes on"),
         () = send => panic!("the answer was not written"),
     }
+}
+
+/// A flush the client takes nothing of fails once [`STALL`] has passed,
+/// as a write does: an answer held in a buffer above the connection is
+/// not a way around it.
+#[tokio::test(start_paused = true)]
+async fn a_flush_the_client_takes_nothing_of_is_let_go() {
+    let (near, _far) = duplex(8);
+    let mut near = Lingering::new(BufStream::new(near), PEER);
+    near.write_all(b"more than the connection holds")
+        .await
+        .expect("the buffer takes it");
+    let started = tokio::time::Instant::now();
+    let cut = near.flush().await.unwrap_err();
+    assert_eq!(cut.kind(), std::io::ErrorKind::TimedOut);
+    assert_eq!(started.elapsed(), STALL);
+    assert!(near.flush().await.is_err(), "it stays let go");
 }

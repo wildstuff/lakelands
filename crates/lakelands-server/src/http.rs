@@ -352,8 +352,9 @@ impl HttpServer {
     }
 
     /// Serve connections until the task is dropped. A connection whose
-    /// client has taken nothing of an answer for fifteen seconds, and sent
-    /// nothing, is closed, with a line on standard error naming the peer.
+    /// client has taken nothing of an answer for fifteen seconds, with
+    /// nothing read from it meanwhile, is closed, with a line on standard
+    /// error naming the peer.
     pub async fn run(self) -> io::Result<()> {
         loop {
             let (stream, peer) = self.listener.accept().await?;

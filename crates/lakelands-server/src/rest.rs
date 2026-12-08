@@ -1282,8 +1282,9 @@ async fn ingest(
 /// on reading the body. A client that writes its whole body before it
 /// reads would otherwise stop the ingest once the answer filled the
 /// connection, and both sides would wait on a write. Past `room` the
-/// commits wait for the client, and the connection's write timeout
-/// (`linger.rs`) ends a client that neither reads nor writes.
+/// commits wait for the client, and the body is no more read: a client
+/// that reads nothing until it has written everything is ended by the
+/// connection's write timeout (`linger.rs`), its answer cut short.
 async fn answer(
     mut commits: lakelands_api::CommitStream,
     fault: &Mutex<Option<Case>>,

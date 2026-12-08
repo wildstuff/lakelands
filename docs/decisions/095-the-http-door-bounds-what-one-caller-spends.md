@@ -119,18 +119,25 @@ not help while the ingest is still before its end, so an ingest also
 holds the answer its client has not read yet, up to the request's body
 bound, and goes on reading and committing the body beside it
 (lakelands#1916). A client that reads nothing until it has written
-everything gets every line however long the answer: the body is taken
-while the answer waits in the server, not dropped, since every record
-in it is still to be committed. Past the bound the ingest waits for the
-client to read, so what the server holds stays bounded by what it would
-read of any other body.
+everything gets every line of an answer that fits the bound: the body
+is taken while the answer waits in the server, not dropped, since every
+record in it is still to be committed. Past the bound the ingest waits
+for the client to read, so what the server holds stays bounded by what
+it would read of any other body. A longer answer, at about 60 000
+one-record windows under the default bound, needs a client that reads
+while it writes; the bound is not lifted for one that does not, since
+the server would then hold any answer whole.
 
-A client that then neither reads nor writes would hold the connection
-and the ingest's slot for ever. So a connection that has had an answer
-to write and taken nothing of it, and sent nothing, for fifteen seconds
-is closed, with a line on the server's error stream naming the peer.
-Fifteen seconds is the silence an ingest answer already marks with an
-empty line, so a client that reads is never closed by it.
+Such a client, and any that neither reads nor lets the server read
+from it, would hold the connection and the ingest's slot for ever. So a
+connection that has had an answer to write and taken nothing of it, with
+nothing the server read from it, for fifteen seconds is closed, with a
+line on the server's error stream naming the peer. Its client sees its
+write fail and an answer cut short; every window the ingest committed
+stays, so the same body sent again resumes it. Fifteen seconds is the
+silence an ingest answer already marks with an empty line, so a client
+that reads is never closed by it. The close is the connection's, so it
+reaches every HTTP door alike: REST, the change feed and MCP.
 
 The bound is on time alone. A client still sending after it may lose the
 answer. Until it passes, a refused caller, one with no key included, has

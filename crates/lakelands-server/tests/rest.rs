@@ -35,7 +35,7 @@ use lakelands_api::ontology::{Risk, VerbDecl, VerbEffect};
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::write::{Declaration, WriteOpts};
 use lakelands_api::{LakeStore, WriteContext};
-use lakelands_server::{HttpConfig, serve_http};
+use lakelands_server::{Bounds, HttpConfig, Limit, serve_http};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -93,7 +93,16 @@ async fn serve(store: Arc<dyn LakeStore>) -> (SocketAddr, tokio::task::JoinHandl
 /// [`serve`], a caught-up feed waiting at most `feed_poll_millis`.
 async fn serve_pausing(
     store: Arc<dyn LakeStore>,
+    feed: (u64, u64),
+) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+    serve_bounded(store, feed, Bounds::default()).await
+}
+
+/// [`serve_pausing`] with these bounds.
+async fn serve_bounded(
+    store: Arc<dyn LakeStore>,
     (feed_poll_millis, feed_floor_millis): (u64, u64),
+    bounds: Bounds,
 ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
     let open = Arc::new(
         move |_: &lakelands_api::LakeId| -> lakelands_api::Result<Arc<dyn LakeStore>> {
@@ -109,7 +118,7 @@ async fn serve_pausing(
         workers: None,
         metrics: None,
         hosts: Vec::new(),
-        bounds: Default::default(),
+        bounds,
     };
     let server = serve_http(config, common::resolver(), open).await.unwrap();
     let addr = server.local_addr().unwrap();
@@ -905,27 +914,9 @@ async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window(
     const WINDOWS: usize = 30_000;
     let store = rest_lake(Backend::Memory).await;
     let (addr, task) = serve(store.clone()).await;
-    let mut body = String::new();
-    for i in 0..WINDOWS {
-        writeln!(
-            body,
-            "{{\"type\":\"invoice\",\"key\":\"INV-W{i}\",\"fields\":{{\"amount\":\"1.00\"}}}}"
-        )
-        .unwrap();
-    }
-    let request = format!(
-        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
-         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
-         content-length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    // A client buffer of a few KiB, so the answer outgrows the connection
-    // on any system, well short of its end.
-    let socket = tokio::net::TcpSocket::new_v4().unwrap();
-    socket.set_recv_buffer_size(4 << 10).unwrap();
-    socket.set_send_buffer_size(4 << 10).unwrap();
-    let mut stream = socket.connect(addr).await.unwrap();
-    tokio::time::timeout(WAIT, stream.write_all(request.as_bytes()))
+    let request = ingest_of(addr, WINDOWS);
+    let mut stream = narrow(addr).await;
+    tokio::time::timeout(WAIT, stream.write_all(&request))
         .await
         .expect("the body is taken while the answer waits to be read")
         .expect("the body is written");
@@ -935,19 +926,7 @@ async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window(
         .expect("an answer within the wait")
         .expect("the answer is read");
     task.abort();
-    let raw = String::from_utf8_lossy(&raw).into_owned();
-    let (status, body) = raw.split_once("\r\n\r\n").unwrap();
-    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
-    let lines: Vec<serde_json::Value> = dechunk(body)
-        .lines()
-        .map(|l| serde_json::from_str(l).unwrap())
-        .collect();
-    eprintln!(
-        "ANSWER {} body {} first {:?}",
-        raw.len(),
-        body.len(),
-        lines.first()
-    );
+    let lines = answer_lines(&raw);
     assert_eq!(
         lines.len(),
         WINDOWS,
@@ -959,6 +938,117 @@ async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window(
         "{:?}",
         lines.last()
     );
+}
+
+/// An ingest of `windows` one-record windows, as bytes.
+fn ingest_of(addr: SocketAddr, windows: usize) -> Vec<u8> {
+    let mut body = String::new();
+    for i in 0..windows {
+        writeln!(
+            body,
+            "{{\"type\":\"invoice\",\"key\":\"INV-W{i}\",\"fields\":{{\"amount\":\"1.00\"}}}}"
+        )
+        .unwrap();
+    }
+    format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         content-length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+/// A connection whose client buffers a few KiB, so an answer outgrows it
+/// on any system, well short of its end.
+async fn narrow(addr: SocketAddr) -> TcpStream {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4 << 10).unwrap();
+    socket.set_send_buffer_size(4 << 10).unwrap();
+    socket.connect(addr).await.unwrap()
+}
+
+/// The lines of an ingest's answer, as far as `raw` holds them whole.
+fn answer_lines(raw: &[u8]) -> Vec<serde_json::Value> {
+    let raw = String::from_utf8_lossy(raw);
+    let Some((status, body)) = raw.split_once("\r\n\r\n") else {
+        return Vec::new();
+    };
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    dechunk(body)
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// An answer longer than the body bound needs a client that reads while
+/// it writes. One that reads nothing until it has written everything
+/// stops the ingest once the server holds that much of the answer, and
+/// fifteen seconds after the server last read from it the connection is
+/// closed: its write fails, what it can still read is a part of the
+/// answer, every window it names is committed, and sending the body
+/// again, read as it goes, takes the ingest to its end (lakelands#1916).
+#[tokio::test]
+async fn an_answer_past_the_body_bound_needs_a_client_that_reads() {
+    // A body larger than a socket buffer grows to on any system, so the
+    // client's write cannot end in the kernel.
+    const WINDOWS: usize = 100_000;
+    const STALL: std::time::Duration = std::time::Duration::from_secs(15);
+    let store = rest_lake(Backend::Memory).await;
+    let bounds = Bounds {
+        body_bytes: Limit::At((16 << 10).try_into().unwrap()),
+        ..Bounds::default()
+    };
+    let (addr, task) = serve_bounded(store.clone(), (20, 25), bounds).await;
+    let request = ingest_of(addr, WINDOWS);
+    let before = store.head().await.unwrap().0;
+    let mut stream = narrow(addr).await;
+    let began = std::time::Instant::now();
+    let written = tokio::time::timeout(WAIT, stream.write_all(&request))
+        .await
+        .expect("the connection is closed within the wait");
+    let waited = began.elapsed();
+    assert!(written.is_err(), "the whole body was taken");
+    assert!(waited >= STALL, "closed after {waited:?}");
+    // The close may cut this read too: what came before it is the part.
+    let mut raw = Vec::new();
+    let _ = tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("the connection is closed");
+    let part = answer_lines(&raw);
+    let committed = store.head().await.unwrap().0 - before;
+    assert!(part.len() as u64 <= committed, "{} lines", part.len());
+    assert!(
+        committed < WINDOWS as u64,
+        "the ingest stopped at the close"
+    );
+    assert!(part.iter().all(|l| l["records"] == json!(1)), "{part:?}");
+
+    // The same body again, from a client that reads while it writes.
+    let (mut read, mut write) = narrow(addr).await.into_split();
+    let mut raw = Vec::new();
+    let (written, answered) = tokio::time::timeout(WAIT, async {
+        tokio::join!(write.write_all(&request), read.read_to_end(&mut raw))
+    })
+    .await
+    .expect("the ingest ends within the wait");
+    written.expect("the body is taken");
+    answered.expect("the answer is read");
+    task.abort();
+    let whole = answer_lines(&raw);
+    assert_eq!(
+        whole.len(),
+        WINDOWS,
+        "one line a window: {:?}",
+        whole.last()
+    );
+    // A window committed before the close is a duplicate now, and only the
+    // rest is written.
+    let (done, new) = whole.split_at(committed as usize);
+    assert!(done.iter().all(|l| l["duplicates"] == json!(1)), "{done:?}");
+    assert!(new.iter().all(|l| l["records"] == json!(1)), "{new:?}");
+    assert_eq!(store.head().await.unwrap().0 - before, WINDOWS as u64);
 }
 
 /// A line with a member a source record does not have is refused at that

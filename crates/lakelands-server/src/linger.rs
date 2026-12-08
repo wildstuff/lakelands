@@ -13,7 +13,8 @@
 //! has waited [`STALL`] for the client to take something, with nothing
 //! read from it meanwhile, fails, the connection closes, and the server
 //! says so in one line naming the peer. A client that reads, however
-//! slowly, or still sends its request, is not stopped.
+//! slowly, or whose request the server still reads, is not stopped; one
+//! that still sends while the server reads nothing of it is.
 
 use std::future::Future;
 use std::io;
@@ -31,10 +32,10 @@ use crate::rest::KEEP_ALIVE;
 /// before it is closed anyway.
 const LINGER: Duration = KEEP_ALIVE;
 
-/// How long a write waits for a client that neither reads nor writes,
-/// before the connection is closed: the keep-alive, the longest an
-/// answer is silent, so a client that holds its answer to a silence
-/// bound has already given up.
+/// How long a write waits for a client that takes nothing, with nothing
+/// read from it, before the connection is closed: the keep-alive, the
+/// longest an answer is silent, so a client that holds its answer to a
+/// silence bound has already given up.
 const STALL: Duration = KEEP_ALIVE;
 
 /// A connection's stream, whose shutdown lingers.
@@ -101,7 +102,7 @@ impl<S: AsyncRead + Unpin> AsyncRead for Lingering<S> {
     ) -> Poll<io::Result<()>> {
         let before = buf.filled().len();
         let done = Pin::new(&mut self.stream).poll_read(cx, buf);
-        // A client that still sends is not stalled, whatever it reads.
+        // A client the server still reads is not stalled, whatever it takes.
         if buf.filled().len() > before {
             self.stall = None;
         }

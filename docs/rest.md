@@ -407,14 +407,19 @@ answered even while the body is still arriving: the server reads the
 rest of the body and drops it, for at most fifteen seconds beside the
 answer and as long again before it closes, so a client that sends on
 past the refused line still reads the answer. A client that reads
-nothing until it has sent everything gets the whole answer, however
-long: the server holds the answer it has not read, up to the body bound
-(`server.bounds.body_bytes`, 4 MiB unless set), and goes on committing
-the body meanwhile. Past that bound the ingest waits for the client to
-read. A connection whose client has taken nothing of the answer and
-sent nothing for fifteen seconds is closed, and the server logs the
-peer; the ingest stops there, every window before it committed, so
-sending the body again resumes it.
+nothing until it has sent everything gets the whole answer as long as
+the answer fits the body bound (`server.bounds.body_bytes`, 4 MiB unless
+set): the server holds the answer it has not read, up to that bound, and
+goes on committing the body meanwhile. An answer line is some 60 to 70
+bytes, so at the default that is about 60 000 one-record windows. A
+longer answer needs a client that reads while it writes. Past the bound
+the ingest waits for the client to read and the server reads no more of
+the body; a connection whose client has taken nothing of the answer,
+with nothing the server read from it, for fifteen seconds is closed,
+and the server logs the peer. Such a client sees its write fail and an
+answer cut short, not a refusal. The ingest stops there, every window
+before it committed, so sending the body again resumes it: a window
+already committed is answered as a duplicate and not written twice.
 
 ### The change feed
 
