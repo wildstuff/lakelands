@@ -475,6 +475,7 @@ What a refusal is about.
 | `type_verb_requires` | `type` (TypeName) | it is declared on the type `{type}`; `requires` reads a record it does not have | A verb on its type with a `requires`. |
 | `type_verb_writes` | `type` (TypeName) | it is declared on the type `{type}`, and an effect on a record needs a record it does not have | A verb on its type with an effect on a record: a write or a retirement. |
 | `undeclared` | `type` (TypeName) | `{type}` is not a declared type | A type named that is not declared. |
+| `undeclared_types` | `names` (Names) | it names the types {names}, which are not declared | A declaration that names two or more types that are not declared. |
 | `valid_time_not_time` | `field` (FieldName), `axis` (String), `kind` (StorageKind) | it names `{field}` as its `{axis}`, a {kind} field; a valid time is a date_time or a date field | A valid time over a field that is neither a date-time nor a date. |
 | `valid_time_stands` | `axis` (String) | its `{axis}` names a field you may not know of, and stands as declared | A field its author may name, sent as a valid time where one over a field it may not know of stands: the bound is taken. |
 | `valid_to_alone` | `field` (FieldName) | it names `{field}` as its `valid_to` and no `valid_from`; a valid time has a start | A `valid_to` declared without a `valid_from`. |

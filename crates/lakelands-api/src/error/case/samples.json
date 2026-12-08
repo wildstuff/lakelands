@@ -602,6 +602,12 @@
    "type": "t"
   },
   {
+   "code": "undeclared_types",
+   "names": [
+    "a"
+   ]
+  },
+  {
    "axis": "s",
    "code": "valid_time_not_time",
    "field": "f",

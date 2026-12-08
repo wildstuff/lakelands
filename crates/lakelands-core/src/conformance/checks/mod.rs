@@ -166,6 +166,7 @@ mod thin;
 mod thinned;
 mod trigger_firing;
 mod triggers;
+mod undeclared;
 mod upgrade;
 mod upsert_preflight;
 mod valid_cells;
@@ -1381,4 +1382,5 @@ pub const ALL: &[Check] = &[
     window::WINDOW_AGGREGATE_JUDGES_A_LINKS_ENDS,
     window::WINDOW_PAST_ITS_BOUNDS,
     extract::EXTRACT,
+    undeclared::UNDECLARED_TARGETS,
 ];

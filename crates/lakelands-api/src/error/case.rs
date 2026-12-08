@@ -1237,6 +1237,8 @@ catalog! {
         TypeVerbWrites { #[serde(rename = "type")] ty: TypeName } => "it is declared on the type `{ty}`, and an effect on a record needs a record it does not have",
         /// A type named that is not declared.
         Undeclared { #[serde(rename = "type")] ty: TypeName } => "`{ty}` is not a declared type",
+        /// A declaration that names two or more types that are not declared.
+        UndeclaredTypes { names: Names } => "it names the types {names}, which are not declared",
         /// A valid time over a field that is neither a date-time nor a date.
         ValidTimeNotTime { field: FieldName, axis: String, kind: StorageKind } => "it names `{field}` as its `{axis}`, a {kind} field; a valid time is a date_time or a date field",
         /// A field its author may name, sent as a valid time where one over
