@@ -71,6 +71,9 @@ const MAX_LINE: usize = 4 << 20;
 /// A quiet feed sends a comment this often, so a proxy keeps it open and
 /// a closed connection is noticed.
 pub(crate) const KEEP_ALIVE: Duration = Duration::from_secs(15);
+/// How long the rest of an ingest body is read and dropped once the
+/// ingest has stopped reading it, before the connection is closed anyway.
+const DRAIN: Duration = KEEP_ALIVE;
 
 // ---------------------------------------------------------------- replies
 
@@ -1057,8 +1060,15 @@ fn line(v: &Value) -> Bytes {
 
 /// The records of an NDJSON body, as it arrives. A line that is not a
 /// record ends the stream; what it was is left in `fault`.
+///
+/// Dropped before the body's end — a refused line, a failed commit — it
+/// reads the rest of the body and drops it, for at most [`DRAIN`], beside
+/// the answer: a client that writes its whole body before it reads takes
+/// no answer until the body is taken, so with the answer's lines filling
+/// the socket neither side would move. The connection's own lingering
+/// close (`linger.rs`) begins only once the answer is written.
 struct Lines {
-    body: Incoming,
+    body: Option<Incoming>,
     buf: Vec<u8>,
     line: usize,
     ended: bool,
@@ -1145,7 +1155,10 @@ impl Stream for Lines {
                     max: MAX_LINE,
                 });
             }
-            match Pin::new(&mut this.body).poll_frame(cx) {
+            let Some(body) = this.body.as_mut() else {
+                return Poll::Ready(None);
+            };
+            match Pin::new(body).poll_frame(cx) {
                 Poll::Pending => return Poll::Pending,
                 Poll::Ready(None) => {
                     this.ended = true;
@@ -1161,9 +1174,29 @@ impl Stream for Lines {
                 // The transport's own words name nothing a caller needs.
                 Poll::Ready(Some(Err(_))) => {
                     let line = this.line + 1;
+                    this.body = None;
                     return this.stop(Case::BodyCutOff { line });
                 }
             }
+        }
+    }
+}
+
+impl Drop for Lines {
+    fn drop(&mut self) {
+        let Some(mut body) = self.body.take() else {
+            return;
+        };
+        if self.ended || body.is_end_stream() {
+            return;
+        }
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                let _ = tokio::time::timeout(DRAIN, async {
+                    while let Some(Ok(_)) = body.frame().await {}
+                })
+                .await;
+            });
         }
     }
 }
@@ -1215,7 +1248,7 @@ async fn ingest(
     let head = store.head().await.ok();
     let fault = Arc::new(Mutex::new(None));
     let lines = Lines {
-        body: req.into_body(),
+        body: Some(req.into_body()),
         buf: Vec::new(),
         line: 0,
         ended: false,

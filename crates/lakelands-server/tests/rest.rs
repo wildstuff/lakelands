@@ -858,6 +858,43 @@ async fn a_refused_ingest_is_answered_while_the_body_keeps_arriving() {
     assert_eq!(store.head().await.unwrap(), head, "nothing was committed");
 }
 
+/// An ingest that ends before its body does, with more of its answer than
+/// the socket holds still to write, takes the rest of the body beside the
+/// answer: a client that writes everything first is not left writing while
+/// the server writes (lakelands#1897). The answer is made that large by a
+/// commit refused for a type whose 4 MB name the refusal repeats.
+#[tokio::test]
+async fn an_ingest_ended_early_takes_the_body_beside_its_answer() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store).await;
+    let name = "x".repeat(4_000_000);
+    let mut body = format!("{{\"type\":\"{name}\",\"key\":\"K\",\"fields\":{{}}}}\n").into_bytes();
+    body.resize(body.len() + (32 << 20), b' ');
+    let mut sent = format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         content-length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    sent.append(&mut body);
+
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    tokio::time::timeout(WAIT, stream.write_all(&sent))
+        .await
+        .expect("the body is taken while the answer waits to be read")
+        .expect("the body is written");
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("an answer within the wait")
+        .expect("the answer is read");
+    task.abort();
+    assert!(raw.len() > name.len(), "the answer repeats the name");
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(raw.contains("there is no type"), "no refusal");
+}
+
 /// A line with a member a source record does not have is refused at that
 /// line, never read without it: a misspelled `source` would file the
 /// record under the path's source (lakelands#1081).

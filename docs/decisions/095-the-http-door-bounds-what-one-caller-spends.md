@@ -105,15 +105,26 @@ client that writes its whole request before it reads fails at the write
 and never sees the answer. So the HTTP server ends no connection that
 way: having written all it will, it shuts down its sending side, then
 reads what the client still sends and drops it, until the client ends its
-side or fifteen seconds have passed. It is done once, where the
-connection ends, so every route and every refusal has it, those made
-before a request reaches a route included.
+side or fifteen seconds have passed. It is done where the connection
+ends, so every route and every refusal has it, those made before a
+request reaches a route included.
+
+An ingest needs more, because it answers while its body is still
+arriving. One that ends early, at a line it cannot take or a commit that
+is refused, may have more of its answer to write than the socket holds
+while the client is still writing: neither side moves, and the
+connection never comes to its end. So it also reads the rest of its body
+and drops it beside the answer, for at most fifteen seconds. That does
+not help while the ingest is still before its end: an answer that fills
+the connection stops the ingest, and a client that reads nothing until
+it has written everything then waits on a server that waits on it.
 
 The bound is on time alone. A client still sending after it may lose the
 answer. Until it passes, a refused caller, one with no key included, has
 its bytes read and holds a socket; it holds no principal's in-flight
 slot. A client that does not close after the server's end of stream
-holds the socket as long.
+holds the socket as long. An ingest ended early whose client goes on
+sending is read for both spans, one after the other.
 
 ### What is counted does not grow without bound
 
