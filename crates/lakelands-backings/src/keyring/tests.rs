@@ -1,4 +1,5 @@
 use lakelands_api::error::Case;
+use lakelands_api::id::KeyId;
 use lakelands_api::seam::KeyStore;
 use lakelands_api::{Error, LakeId, SourceId};
 
@@ -22,6 +23,7 @@ fn a_key_is_kept_by_version_across_keyrings() {
     let dir = scratch("kept");
     let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
     let ring = FileKeyring::new(&dir);
+    assert!(ring.destroys_versions());
     assert!(ring.ids(&lake, &crm).unwrap().is_empty());
     let one = ring.create(&lake, &crm).unwrap();
     let key = ring.key(&lake, &crm, &one).unwrap().unwrap();
@@ -392,13 +394,21 @@ fn a_backup_is_a_database_and_a_copy_of_either_form_restores() {
         let mode = std::fs::metadata(&copy).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "the copy is its owner's alone");
     }
+    // A second backup, with no older copy beside it, replaces the first.
+    let later = ring.create(&lake, &crm).unwrap();
+    assert_eq!(ring.back_up(&lake, &copies).unwrap(), Some(copy.clone()));
+    let read = super::read_db(&copy).unwrap();
+    assert!(
+        read.keys.iter().any(|k| k.id == later),
+        "the copy is the newer"
+    );
 
     let restored = scratch("back-up-restored");
     let fresh = FileKeyring::new(&restored);
     assert!(fresh.restore(&lake, &copies).unwrap());
     assert_eq!(fresh.key(&lake, &crm, &one).unwrap().unwrap().0, key);
     assert!(fresh.key(&lake, &crm, &apart).unwrap().is_some());
-    assert_eq!(fresh.ids(&lake, &crm).unwrap(), std::slice::from_ref(&one));
+    assert_eq!(fresh.ids(&lake, &crm).unwrap(), [one.clone(), later]);
     assert!(fresh.create(&lake, &SourceId::from("web")).is_err());
     assert!(
         !fresh.restore(&lake, &copies).unwrap(),
@@ -455,4 +465,72 @@ fn two_keyrings_over_one_file_lose_no_key() {
         assert_eq!(ring.ids(&lake, &source).unwrap(), ids);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A keyring whose own file is the JSON an earlier release wrote, not yet
+/// moved, holds a file: a restore puts nothing over it, and its keys
+/// answer after.
+#[test]
+fn a_keyring_holding_its_json_restores_nothing_over_it() {
+    let (dir, copies) = (scratch("held-json"), scratch("held-json-copies"));
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    let copy = FileKeyring::new(&copies);
+    copy.create(&lake, &crm).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let version = "22".repeat(16);
+    let file = serde_json::json!({"sources": {"crm": {"keys": [[version, "cd".repeat(32)]]}}});
+    std::fs::write(dir.join("orders.keys.json"), file.to_string()).unwrap();
+    let ring = FileKeyring::new(&dir);
+    assert!(
+        !ring.restore(&lake, &copies).unwrap(),
+        "its own file stands"
+    );
+    assert!(!dir.join("orders.keys.db").exists(), "nothing is written");
+    assert_eq!(
+        ring.ids(&lake, &crm).unwrap(),
+        [KeyId::from(version.as_str())]
+    );
+    for d in [dir, copies] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A database of a layout this release does not read is refused, its own
+/// or a copy, and left as it is; a file that is not a database is refused
+/// as storage that failed, not as a disk with no room.
+#[test]
+fn a_database_of_another_layout_or_none_is_refused_and_kept() {
+    let (dir, copies) = (scratch("layout"), scratch("layout-copies"));
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    for d in [&dir, &copies] {
+        std::fs::create_dir_all(d).unwrap();
+        let db = rusqlite::Connection::open(d.join("orders.keys.db")).unwrap();
+        db.execute_batch("PRAGMA user_version = 2").unwrap();
+    }
+    let ring = FileKeyring::new(&dir);
+    let said = format!("{:?}", ring.ids(&lake, &crm).unwrap_err());
+    assert!(said.contains("not of layout 1"), "{said}");
+    let fresh = FileKeyring::new(scratch("layout-fresh"));
+    let said = format!("{:?}", fresh.restore(&lake, &copies).unwrap_err());
+    assert!(said.contains("not of layout 1"), "{said}");
+    let db = rusqlite::Connection::open(dir.join("orders.keys.db")).unwrap();
+    let layout: i64 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(layout, 2, "the file is left as it was");
+
+    let damaged = scratch("damaged");
+    std::fs::create_dir_all(&damaged).unwrap();
+    std::fs::write(damaged.join("orders.keys.db"), [0x5a; 4096]).unwrap();
+    let said = format!(
+        "{:?}",
+        FileKeyring::new(&damaged).ids(&lake, &crm).unwrap_err()
+    );
+    assert!(
+        said.contains("Storage") && said.contains("SQLite 26"),
+        "{said}"
+    );
+    for d in [dir, copies, damaged, scratch("layout-fresh")] {
+        let _ = std::fs::remove_dir_all(d);
+    }
 }
