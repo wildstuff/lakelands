@@ -1749,7 +1749,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   proxy bounds its callers already. A request over a rate or in flight
   is answered `429` with `Retry-After` and `unavailable` with
   `rate_bound` or `in_flight_bound`, a body over the size `413` with
-  `body_too_large`; nothing of it is read or written. An ingest holds
+  `body_too_large`; nothing of it is parsed or written. An ingest holds
   its principal's slot until its last window is committed. Over MCP the
   body is read before the principal is counted, so an MCP request spends
   its read, up to `body_bytes`, before a principal's bound refuses it.

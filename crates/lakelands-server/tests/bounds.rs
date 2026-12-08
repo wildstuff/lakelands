@@ -6,7 +6,9 @@
 //! `413`. Each principal is counted apart, a request that ends gives its
 //! slot back, an ingest holds its slot until its last window is
 //! committed, a probe is not counted, and a bound set `"off"` bounds
-//! nothing.
+//! nothing. An answer given before its request was read reaches a client
+//! that writes the whole request before it reads, and a client that never
+//! ends its request is let go.
 
 mod common;
 
@@ -419,6 +421,128 @@ async fn the_defaults_bound_what_no_waiting_caller_meets() {
     )
     .await;
     assert_eq!(a.status, 413, "{}", a.body);
+}
+
+/// The head of a `POST` of `length` bytes of JSON.
+fn post_head(path: &str, key: &str, length: usize) -> String {
+    format!(
+        "POST {path} HTTP/1.1\r\nhost: lake\r\nauthorization: Bearer {key}\r\n\
+         content-type: application/json\r\naccept: application/json\r\n\
+         content-length: {length}\r\n\r\n"
+    )
+}
+
+/// Writes `head` and 32 MiB behind it, all of it before anything is read,
+/// and returns what was answered.
+async fn writes_all_then_reads(addr: SocketAddr, head: &str, what: &str) -> String {
+    const BODY: usize = 32 << 20;
+    let chunk = vec![b' '; 64 << 10];
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    for _ in 0..BODY / chunk.len() {
+        (stream.write_all(&chunk).await)
+            .unwrap_or_else(|e| panic!("{what}: the body is taken: {e}"));
+    }
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("an answer within the wait")
+        .unwrap_or_else(|e| panic!("{what}: the answer is read: {e}"));
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
+/// A request answered before its body was read, over its size, for its
+/// key or at a line of an ingest, REST and MCP alike, reaches a client
+/// that writes the whole body before it reads: the server reads the rest
+/// and drops it, where a close on unread bytes would fail the client's
+/// write (lakelands#1897).
+#[tokio::test]
+async fn an_early_answer_reaches_a_client_that_writes_the_whole_body_first() {
+    let addr = serve(Bounds::default()).await;
+    for (path, key, status) in [
+        ("/lakes/finance/query", "k-owner", "413"),
+        ("/lakes/finance/mcp", "k-owner", "413"),
+        ("/lakes/finance/query", "k-unknown", "401"),
+        ("/lakes/finance/mcp", "k-unknown", "413"),
+        // An ingest stops at its first line, past the cap of one.
+        ("/lakes/finance/ingest/bank", "k-owner", "200"),
+    ] {
+        let what = format!("{path} {key}");
+        let mut head = post_head(path, key, 32 << 20);
+        // An ingest takes its whole body, so its connection would be kept.
+        if path.ends_with("/ingest/bank") {
+            head = head.replace("\r\n\r\n", "\r\nconnection: close\r\n\r\n");
+        }
+        let raw = writes_all_then_reads(addr, &head, &what).await;
+        assert!(
+            raw.starts_with(&format!("HTTP/1.1 {status}")),
+            "{what}: {raw}"
+        );
+    }
+}
+
+/// So does a refusal made before there is a request to route: a head that
+/// is none, a path or a head too long, a chunk that is none.
+#[tokio::test]
+async fn a_refusal_of_the_framing_reaches_a_client_that_writes_everything_first() {
+    let addr = serve(Bounds::default()).await;
+    let long = "a".repeat(70_000);
+    let many = "a: b\r\n".repeat(200);
+    let chunked = "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: lake\r\n\
+                   authorization: Bearer k-owner\r\n\
+                   content-type: application/x-ndjson\r\n\
+                   transfer-encoding: chunked\r\n\r\nzz\r\n";
+    for (what, head, status) in [
+        (
+            "no header",
+            "GET / HTTP/1.1\r\nnone\r\n\r\n".to_owned(),
+            "400",
+        ),
+        (
+            "a long path",
+            format!("GET /{long} HTTP/1.1\r\n\r\n"),
+            "414",
+        ),
+        (
+            "many headers",
+            format!("GET / HTTP/1.1\r\n{many}\r\n"),
+            "431",
+        ),
+        ("no chunk", chunked.to_owned(), "200"),
+    ] {
+        let raw = writes_all_then_reads(addr, &head, what).await;
+        assert!(
+            raw.starts_with(&format!("HTTP/1.1 {status}")),
+            "{what}: {raw}"
+        );
+    }
+}
+
+/// The reading of a refused request's rest ends: a client that goes on
+/// sending, a little at a time, is cut off some fifteen seconds after its
+/// answer.
+#[tokio::test]
+async fn a_client_that_never_ends_a_refused_request_is_let_go() {
+    let addr = serve(Bounds::default()).await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let head = post_head("/lakes/finance/query", "k-unknown", 1 << 30);
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("the answer and its end within the wait")
+        .unwrap();
+    assert!(raw.starts_with(b"HTTP/1.1 401"));
+    let answered = std::time::Instant::now();
+    while stream.write_all(b" ").await.is_ok() {
+        assert!(
+            answered.elapsed() < WAIT / 2,
+            "the connection is still read"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let read_for = answered.elapsed();
+    assert!(read_for > Duration::from_secs(10), "{read_for:?}");
 }
 
 /// The session an `initialize` of `key`'s opened.

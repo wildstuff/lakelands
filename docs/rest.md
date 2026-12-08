@@ -66,7 +66,7 @@ this page says only how a request reaches it.
   A request over one is answered `429` with `Retry-After` in seconds,
   as `unavailable` with the situation `rate_bound` or `in_flight_bound`;
   MCP answers the same refusal as a JSON-RPC error's `data`. Nothing of
-  such a request was read or written. An ingest is counted until its
+  such a request was parsed or written. An ingest is counted until its
   last window is committed; `/livez` and `/readyz` are not counted.
 - **Editing a record.** A record's version is one number for the whole
   record, not one per field: a write that changes any field moves it. A
@@ -404,9 +404,13 @@ before it is committed, none from it on) and `record` (its `type` and
 was refused past `limits.quarantined_max`; send the body again from record `from`, the refused
 one left out or mended. A refused ingest is
 answered even while the body is still arriving: the server reads the
-rest of the body and drops it, for at most fifteen seconds, before it
-closes, so a client that sends on past the refused line still reads
-the answer.
+rest of the body and drops it, for at most fifteen seconds beside the
+answer and as long again before it closes, so a client that sends on
+past the refused line still reads the answer. This needs the ingest to
+reach that line: a client that reads nothing until it has sent
+everything, with an answer up to that line longer than the connection
+buffers, stops the ingest before it, and both sides wait. Read the
+answer while sending a long body.
 
 ### The change feed
 

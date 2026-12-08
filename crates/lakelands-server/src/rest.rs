@@ -1062,10 +1062,11 @@ fn line(v: &Value) -> Bytes {
 /// record ends the stream; what it was is left in `fault`.
 ///
 /// Dropped before the body's end — a refused line, a failed commit — it
-/// reads the rest of the body and drops it, for at most [`DRAIN`], so the
-/// connection is not closed on bytes the client is still sending: a close
-/// with request bytes unread answers them with a reset, and the client
-/// may lose the answer to it.
+/// reads the rest of the body and drops it, for at most [`DRAIN`], beside
+/// the answer: a client that writes its whole body before it reads takes
+/// no answer until the body is taken, so with the answer's lines filling
+/// the socket neither side would move. The connection's own lingering
+/// close (`linger.rs`) begins only once the answer is written.
 struct Lines {
     body: Option<Incoming>,
     buf: Vec<u8>,
