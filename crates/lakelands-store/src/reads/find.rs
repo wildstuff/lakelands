@@ -540,7 +540,14 @@ impl<'a> Reader<'a> {
             }
             found.map(|(r, _)| r)
         };
+        // A read that admits retired records ([`Self::may_follow`]) answers
+        // one as it was held, which `visible` would take for not there.
+        let admitted = |mut r: StoredRecord| {
+            r.retired &= !self.retired.get();
+            r
+        };
         stored
+            .map(admitted)
             .and_then(|r| self.sight.visible(&decl, &r, get.with_meta))
             .ok_or_else(missing)
     }

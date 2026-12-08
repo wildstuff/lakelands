@@ -94,7 +94,6 @@ use std::time::Duration;
 use lakelands_api::error::{Error, Refusal};
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::id::{Position, RecordKey, TypeName};
-use lakelands_api::principal::{Grants, PrincipalKind};
 use lakelands_api::read::{Get, ReadAt};
 use lakelands_api::seam::{ChangeFeed, FeedFilter, SETTING_TYPE};
 use lakelands_api::tools::CHANGE_KINDS;
@@ -337,7 +336,7 @@ pub async fn pump(
             }
         }
     }
-    let host = host(store.lake());
+    let host = Principal::store(store.lake());
     let mut view = View::new(catalog.as_ref(), &who, &host);
     // Where the view's reads go on from; `None` after a pass broke off.
     let mut view_at: Option<Position> = None;
@@ -555,16 +554,6 @@ impl Held {
             }
         }
         true
-    }
-}
-
-/// The lake as its host reads it: every field of every type.
-fn host(lake: &lakelands_api::LakeId) -> Principal {
-    Principal {
-        kind: PrincipalKind::System,
-        id: "lakelands".into(),
-        lake: lake.clone(),
-        grants: Grants::owner(),
     }
 }
 

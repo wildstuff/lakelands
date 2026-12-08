@@ -88,7 +88,7 @@ async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
 
 check!(
     AS_ITS_READER = a_poll_answers_what_its_reader_may_read,
-    "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads: a filter naming a type it may not read is refused as `may_read` refuses it, a type closed to it by name and one declared `secret` as not there; of a type an `only` grant narrows to the owner, only the events of the owner's records pass, and of an open type all of them; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; and the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything"
+    "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself"
 );
 
 check!(
@@ -636,68 +636,116 @@ fn told<T>(answer: lakelands_api::Result<lakelands_api::Reply<T>>) -> String {
     }
 }
 
+/// What `who`'s poll of `ty` from the start answers of each of `keys`: `+`
+/// for a key it answers events of, `-` for one it does not, or its refusal.
+async fn of_keys(store: &dyn LakeStore, who: &Principal, ty: &TypeName, keys: &[&str]) -> String {
+    let named = FeedFilter {
+        types: vec![ty.clone()],
+        ..FeedFilter::default()
+    };
+    match store
+        .feed()
+        .poll(who, Position::GENESIS, &named, u32::MAX)
+        .await
+    {
+        Err(e) => e.to_string(),
+        Ok(b) => (keys.iter())
+            .map(
+                |k| match b.events.iter().any(|e| about(e, &[ty.as_str()], k)) {
+                    true => "+",
+                    false => "-",
+                },
+            )
+            .collect(),
+    }
+}
+
 async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
     use super::only::{claims, de, holder};
     let l = Lake::of(store.as_ref());
-    claims(&l, false).await?;
+    let (s, owner) = (store.as_ref(), Principal::store(store.lake()));
+    let reader = holder(s, "reader", json!({"default": "read"}));
+    let claim = TypeName::from("claim");
+    // Asked before `claim` is declared: the feed judges at the head, so
+    // this is the grid's row of a type asked of before it was declared.
+    let early = of_keys(s, &reader, &claim, &[]).await;
+    let early_may = told(l.cat.may_read(&reader, &claim, Default::default()).await);
+    claims(&l, true).await?;
     let d = json!({"declare": "type", "name": "dossier", "secret": true,
         "fields": [{"name": "n", "type": {"kind": "text"}}]});
     l.declare_json(d).await?;
     l.upsert("dossier", "x1", json!({"n": "hidden"})).await?;
+    // c4 is alice's and retired: its owner, and an open reader, hear of
+    // its retirement, though a `get` of it at the head finds nothing.
+    let kept = l
+        .upsert("claim", "c4", json!({"owner": "alice", "amount": 1}))
+        .await?;
+    let kept = kept.position();
+    l.retire("claim", "c4").await?;
+    let keys = ["c1", "c2", "c3", "c4"];
     let closed = "refused on type `claim`: you hold no grant for this";
+    let whole = "refused: this read needs every record of `claim`; you may read only some of them";
+    let unappliable = "refused: the grant's `only` on `claim` cannot be applied here; the host's \
+        grants need fixing";
     let mine = json!({"owner": "alice"});
     // What, who, their `types` grants beside `default: read`, the type the
-    // filter names, and which of c1, c2, c3 it answers events of, or the
-    // refusal: the rows of `MAY_READ_AS_GET`.
+    // filter names, and which of c1 to c4 it answers events of, or the
+    // refusal: the rows of `MAY_READ_AS_GET`, the last of which is asked
+    // above.
     let rows: Vec<(String, String, Value, String, String)> = de(json!([
-        ["an open type", "reader", {}, "claim", "+++"],
+        ["an open type", "reader", {}, "claim", "++++"],
         ["a closed type not declared secret", "none", {"claim": {"default": "none"}}, "claim",
             closed],
         ["a type it may not see, declared secret", "none", {"dossier": {"default": "none"}},
             "dossier", "there is no type `dossier`"],
-        ["`only` to the owner", "alice", {"claim": {"only": mine}}, "claim", "+-+"],
+        ["`only` to the owner", "alice", {"claim": {"only": mine}}, "claim", "+-++"],
+        ["`only_any` to a set of owners", "bob",
+            {"claim": {"only_any": {"owner": ["bob", "carol"]}}}, "claim", "-+--"],
+        ["`only` with `key_or_listing_only`", "alice",
+            {"claim": {"only": mine, "key_or_listing_only": true}}, "claim", "+-++"],
+        ["`only` with `whole_sets_only`", "alice",
+            {"claim": {"only": mine, "whole_sets_only": true}}, "claim", "+-++"],
+        ["`only` with `whole_sets_only`, of a view over the type", "alice",
+            {"claim": {"only": mine, "whole_sets_only": true}}, "spend", whole],
+        ["an `only` that cannot be applied", "amounts",
+            {"claim": {"only": {"amount": "10"}}}, "claim", unappliable],
+        ["a type the lake does not hold", "reader", {}, "nowhere", "there is no type `nowhere`"],
     ]));
-    let (log, everything) = (log_events(store.as_ref()).await?, FeedFilter::default());
-    let (feed, owner) = (store.feed(), Principal::store(store.lake()));
-    let all = feed.poll(&owner, Position::GENESIS, &everything, u32::MAX);
-    let all = all.await.must("polling as the store")?;
+    let no_claim = "there is no type `claim`";
     let mut wrong = Vec::new();
+    if early != no_claim || early_may != no_claim {
+        wrong.push(format!(
+            "a type before it was declared: a poll answered {early:?}, `may_read` \
+             {early_may:?}; want {no_claim:?}"
+        ));
+    }
+    // One who reads everything is not judged: a type the lake does not
+    // hold answers an empty batch, not a refusal.
+    let nowhere = of_keys(s, &owner, &"nowhere".into(), &keys).await;
+    if nowhere != "----" {
+        wrong.push(format!(
+            "the store's poll of `nowhere` answered {nowhere:?}"
+        ));
+    }
+    let (log, everything) = (log_events(s).await?, FeedFilter::default());
+    let all = store
+        .feed()
+        .poll(&owner, Position::GENESIS, &everything, u32::MAX)
+        .await;
+    let all = all.must("polling as the store")?;
     for (what, id, types, ty, want) in rows {
-        let who = holder(
-            store.as_ref(),
-            &id,
-            json!({"default": "read", "types": types}),
-        );
+        let who = holder(s, &id, json!({"default": "read", "types": types}));
         let ty = TypeName::from(ty);
         let may = told(l.cat.may_read(&who, &ty, Default::default()).await);
-        let named = FeedFilter {
-            types: vec![ty.clone()],
-            ..FeedFilter::default()
-        };
-        let polled = store
-            .feed()
-            .poll(&who, Position::GENESIS, &named, u32::MAX)
-            .await;
-        let got = match polled {
-            Err(e) => e.to_string(),
-            Ok(b) => ["c1", "c2", "c3"]
-                .iter()
-                .map(|k| {
-                    if b.events.iter().any(|e| about(e, &[ty.as_str()], k)) {
-                        "+"
-                    } else {
-                        "-"
-                    }
-                })
-                .collect(),
-        };
-        if got != want || (may != "+" && may != want) || (may == "+" && want.len() != 3) {
+        let got = of_keys(s, &who, &ty, &keys).await;
+        if got != want || (may != "+" && may != want) || (may == "+" && want.len() != keys.len()) {
             wrong.push(format!(
                 "{what}: a poll of `{ty}` answered {got:?}, `may_read` {may:?}; want {want:?}"
             ));
         }
         // With no type named: each event the log holds whose every type
-        // and record the reader's own reads admit, and no other.
+        // and record the reader's own reads admit, a retired record as it
+        // was before its retirement, and no other.
         let mut want = Vec::new();
         for e in &log {
             let mut admitted = true;
@@ -708,7 +756,8 @@ async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
                         told(l.cat.may_read(&who, ty, Default::default()).await) == "+"
                     }
                     (Some(ty), Some(key)) => {
-                        let get = de(json!({"key": key}));
+                        let at = (key.as_str() == "c4").then_some(kept);
+                        let get = de(json!({"key": key, "as_of": at}));
                         told(l.cat.get(&who, ty, get).await) == "+"
                     }
                 };
@@ -717,7 +766,7 @@ async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
                 want.push(e.position);
             }
         }
-        let got = followed_as(store.as_ref(), &who, Position::GENESIS, &everything).await?;
+        let got = followed_as(s, &who, Position::GENESIS, &everything).await?;
         let got: Vec<Position> = got.iter().map(|e| e.position).collect();
         if got != want {
             wrong.push(format!(
@@ -737,6 +786,64 @@ async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
         }
     }
     ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    overruled_as_its_reader(&l, s).await
+}
+
+/// A firing an act overrules is named overruled to a reader only with the
+/// firing itself: of alice's c8 to her, of bob's c9 to the store alone.
+async fn overruled_as_its_reader(l: &Lake, s: &dyn LakeStore) -> Held {
+    use super::only::holder;
+    let text = json!({"kind": "text"});
+    l.declare_json(json!({"declare": "type", "name": "fee", "key": ["id"],
+        "fields": [{"name": "id", "type": text}, {"name": "owner", "type": text},
+                   {"name": "amount", "type": {"kind": "number"}, "authority": "source"}]}))
+        .await?;
+    let trigger = json!({"declare": "trigger", "name": "spent", "on": "fee",
+        "when": "amount > 0"});
+    l.declare_json(trigger).await?;
+    l.upsert("fee", "c8", json!({"owner": "alice"})).await?;
+    l.upsert("fee", "c9", json!({"owner": "bob"})).await?;
+    let from = s.head().await.must("reading the head")?;
+    let fed = vec![
+        source_record("fee", "c8", json!({"amount": 3})),
+        source_record("fee", "c9", json!({"amount": 30})),
+    ];
+    l.ingest("s1", fed).await.must("feeding s1")?;
+    let far = Selection::WrittenBefore(Timestamp::from_date(9999, 1, 1).expect("a date"));
+    (s.remove_values(&"s1".into(), &far, false, None).await).must("removing s1")?;
+    let alice = holder(
+        s,
+        "alice",
+        json!({"default": "read",
+        "types": {"fee": {"only": {"owner": "alice"}}}}),
+    );
+    let mut told = Vec::new();
+    for who in [Principal::store(s.lake()), alice] {
+        let polled = s
+            .feed()
+            .poll(&who, from, &FeedFilter::default(), u32::MAX)
+            .await;
+        let polled = polled.must("polling past the act")?;
+        let fired = |k: &str| {
+            (polled.events.iter())
+                .find(
+                    |e| matches!(&e.body, EventBody::TriggerFired { key, .. } if key.as_str() == k),
+                )
+                .map(|e| e.position)
+        };
+        told.push((fired("c8"), fired("c9"), polled.overruled.clone()));
+    }
+    let [(c8, c9, all), (mine, none, hers)] = &told[..] else {
+        unreachable!("two polls")
+    };
+    ensure!(
+        c8.is_some_and(|p| all.contains(&p) && *mine == Some(p) && *hers == [p])
+            && c9.is_some_and(|p| all.contains(&p))
+            && none.is_none(),
+        "the act overrules both firings, and alice is told hers and its overruling, not bob's: \
+         the store was told c8 {c8:?} and c9 {c9:?}, overruled {all:?}; alice c8 {mine:?} and \
+         c9 {none:?}, overruled {hers:?}"
+    );
     Ok(())
 }
 
