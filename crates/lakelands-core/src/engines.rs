@@ -778,7 +778,7 @@ pub fn series_pairs(decl: &TypeDecl, setting: Option<&Value>) -> Vec<SeriesPair>
 /// Mark the pairs `named` asks for as building in `state`, and leave
 /// those it no longer names out; a pair still named and already kept
 /// stays kept, and a pair newly marked starts a build. Answers the fields
-/// of the pairs left out, whose rows go in the writer's turn, as a `Drop`
+/// of the pairs left out, whose rows go in the writer's turn, as a `DropChunk`
 /// does, so none is left without a pair.
 pub fn mark_pairs(state: &mut SeriesState, named: Vec<SeriesPair>) -> Vec<FieldName> {
     let pairs = state.kept.iter().chain(state.building.iter());
@@ -1252,10 +1252,9 @@ pub fn order_fields(
 /// after it, and whether it asks the engine to fill, or to delete the rows
 /// of, a field. A step that does nothing leaves them as they are. A
 /// `DropChunk` moves the field to `dropping` at its first chunk and leaves
-/// it there until the last, whose `None` answer removes it; a `Drop`
+/// it there until the last, whose `None` answer removes it; a `DropChunk`
 /// clears the whole field in its one step, so the engine takes the mark
 /// away with it.
-#[allow(deprecated)]
 pub fn chosen_after(chosen: &mut Chosen, step: &Choose) -> bool {
     let (kept, building) = (&mut chosen.kept, &mut chosen.building);
     let setting = &mut chosen.setting_building;
@@ -1279,7 +1278,7 @@ pub fn chosen_after(chosen: &mut Chosen, step: &Choose) -> bool {
             kept.push(f.clone());
             true
         }
-        Choose::Drop(f) | Choose::DropChunk { field: f, .. }
+        Choose::DropChunk { field: f, .. }
             if kept.contains(f) || building.contains(f) || setting.contains(f) =>
         {
             kept.retain(|k| k != f);
@@ -1290,7 +1289,7 @@ pub fn chosen_after(chosen: &mut Chosen, step: &Choose) -> bool {
         }
         // A field the drop already holds takes the next chunk; the last
         // chunk's engine removes the mark.
-        Choose::Drop(f) | Choose::DropChunk { field: f, .. } => dropping.contains(f),
+        Choose::DropChunk { field: f, .. } => dropping.contains(f),
         Choose::Fill { field, .. } => building.contains(field) || setting.contains(field),
         _ => false,
     }

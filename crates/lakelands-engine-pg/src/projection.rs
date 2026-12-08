@@ -829,10 +829,9 @@ fn set_series(db: &mut Db, names: &Names, ty: &TypeName, state: &SeriesState) ->
 }
 
 /// The field a step of choosing names.
-#[allow(deprecated)]
 fn chosen_field(step: &Choose) -> Option<&FieldName> {
     match step {
-        Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => Some(f),
+        Choose::Start(f) | Choose::Keep(f) => Some(f),
         Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => Some(field),
     }
 }
@@ -840,7 +839,6 @@ fn chosen_field(step: &Choose) -> Option<&FieldName> {
 /// One step of a series pair's build, in a transaction of its own that
 /// moves no position: the pair's state is kept in `series.<type>`, and its
 /// rows under the derived field of `field`.
-#[allow(deprecated)]
 fn choose_series(
     db: &mut Db,
     names: &Names,
@@ -893,14 +891,8 @@ fn choose_series(
                 }
                 Ok(None)
             }
-            // A pair taken back: its rows go whole in one step, or a chunk
-            // a call, and its state leaves with the last.
-            Choose::Drop(field) => {
-                let _ = drop_chosen(db, names, ty, field, None, u32::MAX)?;
-                without(&mut state);
-                set_series(db, names, ty, &state)?;
-                Ok(None)
-            }
+            // A pair taken back: its rows go a chunk a call, and its state
+            // leaves with the last.
             Choose::DropChunk {
                 field,
                 after,
@@ -920,7 +912,6 @@ fn choose_series(
 
 /// One step of choosing an order index for `ty` (`ProjectionStore::
 /// choose_order`), in a transaction of its own that moves no position.
-#[allow(deprecated)]
 pub(crate) fn choose_order(
     db: &mut Db,
     names: &Names,
@@ -962,7 +953,7 @@ pub(crate) fn choose_order(
             if chosen.setting_building.contains(field)
     );
     let names_field = match step {
-        Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => named.contains(f),
+        Choose::Start(f) | Choose::Keep(f) => named.contains(f),
         Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => named.contains(field),
     };
     if matches!(step, Choose::Start(f) if !sortable(f)) || (names_field && !setting_build) {
@@ -986,17 +977,7 @@ pub(crate) fn choose_order(
         } => fill_chosen(db, names, ty, field, after.as_ref(), *limit),
         // A drop clears a chunk of the field's rows a call; its last, which
         // finds no more records, takes the mark away. Both write the mark,
-        // so one a writer went between is taken up by the next. `Drop` is
-        // the whole field in one step, kept for a host's build: it answers
-        // none.
-        Choose::Drop(field) => drop_chosen(db, names, ty, field, None, u32::MAX).and_then(|_| {
-            chosen.dropping.retain(|f| f != field);
-            if chosen == Chosen::default() {
-                set_sorted(db, names, ty, None)?;
-            }
-            set_chosen(db, names, ty, &chosen)?;
-            Ok(None)
-        }),
+        // so one a writer went between is taken up by the next.
         Choose::DropChunk {
             field,
             after,
@@ -1032,7 +1013,7 @@ pub(crate) fn choose_order(
 /// Mark the fields `ty`'s `sort_index` setting asks for as building, and
 /// ensure the type has a `sorted` mark: a read keeps the old road until
 /// each field's `Keep`. A field the setting no longer names is marked
-/// dropping, and a `Drop` clears its rows in parts. The setting and the
+/// dropping, and a `DropChunk` clears its rows in parts. The setting and the
 /// lake share the rows field by field: a chosen field the setting names is
 /// the setting's now.
 pub(crate) fn mark_sorted(db: &mut Db, names: &Names, ty: &TypeName) -> Result<()> {

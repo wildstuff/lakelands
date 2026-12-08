@@ -351,10 +351,9 @@ type RecordRows = Vec<(FieldName, Vec<u8>)>;
 pub(crate) type SortedRows = BTreeSet<(Vec<u8>, RecordKey)>;
 
 /// The field a step of choosing names.
-#[allow(deprecated)]
 fn chosen_field(step: &Choose) -> Option<&FieldName> {
     match step {
-        Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => Some(f),
+        Choose::Start(f) | Choose::Keep(f) => Some(f),
         Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => Some(field),
     }
 }
@@ -395,7 +394,7 @@ impl Projection {
         let mut looked = BTreeSet::new();
         let mut live = Vec::new();
         // The fields each setting named before this transaction put it, so
-        // a setting taken back leaves its old fields to a `Drop`.
+        // a setting taken back leaves its old fields to a `DropChunk`.
         let mut was_named: BTreeMap<TypeName, Vec<FieldName>> = BTreeMap::new();
         // The types whose series pairs the transaction makes whole (a
         // setting written into the log) and those it marks building (one
@@ -520,7 +519,7 @@ impl Projection {
         }
         // A setting put beside the writer marks the fields it asks for as
         // building: a read keeps the old road until each field's `Keep`. A
-        // field it no longer names is marked dropping, and a `Drop` clears
+        // field it no longer names is marked dropping, and a `DropChunk` clears
         // its rows in parts. The setting and the lake share the rows field
         // by field: a chosen field the setting names is the setting's now.
         for ty in live {
@@ -738,7 +737,6 @@ impl Projection {
     }
 
     /// One step of a series pair's build (`ProjectionStore::choose_order`).
-    #[allow(deprecated)]
     fn choose_series(
         &mut self,
         ty: &TypeName,
@@ -782,15 +780,8 @@ impl Projection {
                 }
                 None
             }
-            // A pair taken back: its rows go whole in one step, or a chunk
-            // a call, and its state leaves with the last.
-            Choose::Drop(_) => {
-                let _ = self.clear_series_rows(ty, field, None, usize::MAX);
-                state.kept.retain(|p| p != &pair);
-                state.building.retain(|p| p != &pair);
-                self.set_series(ty, &state);
-                None
-            }
+            // A pair taken back: its rows go a chunk a call, and its state
+            // leaves with the last.
             Choose::DropChunk { after, limit, .. } => {
                 let last = self.clear_series_rows(ty, field, after.as_ref(), *limit as usize);
                 if last.is_none() {
@@ -832,7 +823,6 @@ impl Projection {
     }
 
     /// One step of choosing an order index (`ProjectionStore::choose_order`).
-    #[allow(deprecated)]
     pub(crate) fn choose(&mut self, ty: &TypeName, step: &Choose) -> Option<RecordKey> {
         // A series pair's derived field is kept in the type's `series.`
         // state, not in `Chosen`: its own road fills it from the pair
@@ -865,7 +855,7 @@ impl Projection {
                 if chosen.setting_building.contains(field)
         );
         let names_field = match step {
-            Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => named.contains(f),
+            Choose::Start(f) | Choose::Keep(f) => named.contains(f),
             Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => named.contains(field),
         };
         if names_field && !setting_build {
@@ -885,14 +875,8 @@ impl Projection {
         // A drop clears its field's rows out of each record's, a chunk a
         // call; its last chunk, which finds no more records, takes the
         // mark away. Both write the mark, so one left by a writer that
-        // went is taken up by the next. `Drop` is the whole field in one
-        // step, kept for a host's build: it answers none.
+        // went is taken up by the next.
         let last = match step {
-            Choose::Drop(field) => {
-                let _ = self.index_page(ty, None, usize::MAX);
-                chosen.dropping.retain(|f| f != field);
-                None
-            }
             Choose::DropChunk {
                 field,
                 after,

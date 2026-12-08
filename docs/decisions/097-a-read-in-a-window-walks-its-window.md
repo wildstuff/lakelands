@@ -711,9 +711,8 @@ step 8.
 **Where the tree and this record differ.** §How a lake with records gets
 it says taking the setting back is `Drop`, one delete in the writer's
 turn. The tree as 099 R7 left it takes a setting back in parts:
-`DropChunk`, whose last chunk removes the pair, with `Choose::Drop`
-deprecated, clearing the whole field in one step for a caller built against
-it. The tree wins, and the pair takes the parts road as a setting's own
+`DropChunk`, whose last chunk removes the pair (`Choose::Drop`, which
+cleared the whole field in one step, is removed). The tree wins, and the pair takes the parts road as a setting's own
 fields do. A setting put beside the writer that stops naming a pair is
 still one delete in that write, the record's road, beside the parts road a
 caller drives. `choose_order`'s refusal for a type with a `sort_index`
