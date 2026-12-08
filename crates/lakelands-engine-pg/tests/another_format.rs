@@ -19,6 +19,8 @@
 
 mod common;
 
+use common::seams;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -31,13 +33,6 @@ use lakelands_core::canonical;
 use lakelands_engine_pg::PgOpener;
 use lakelands_store::log::{Draft, seal};
 use serde_json::json;
-
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(PgOpener)],
-        ..Seams::default()
-    }
-}
 
 /// The schema's tables, each with the number of its rows and the sum of
 /// its rows' hashes: what a statement that made or changed anything in

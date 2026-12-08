@@ -1,5 +1,5 @@
 //! The drift check between this crate and the WIT package in `wit/`
-//! (`lakelands:data@0.35.0`). The crate is the source; the WIT mirrors it,
+//! (`lakelands:data@0.36.0`). The crate is the source; the WIT mirrors it,
 //! and this test fails as soon as the two disagree.
 //!
 //! Three things are compared:
@@ -211,8 +211,14 @@ fn every_door_of_the_crate_is_a_function_of_the_wit_and_no_other() {
     );
     // A door that binds a seam, or is handed one, is the host's: the host
     // binds the seams, as at `open`, and nothing a guest holds can be one.
+    // Giving back idle connections is the host's too: it owns the memory.
     let mut store = trait_methods(catalog_rs, "LakeStore");
-    let host = ["bind_embed", "bind_rerank", "lay_own_marks_again"];
+    let host = [
+        "bind_embed",
+        "bind_rerank",
+        "lay_own_marks_again",
+        "release_idle",
+    ];
     store.retain(|door| !host.contains(&door.as_str()));
     assert_eq!(
         fns("lake_store"),
@@ -1163,6 +1169,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 depth: 1,
                 on_behalf_of: Some("human:b".into()),
                 occasion: Some("live".into()),
+                asked_through: Some("mcp_stdio".into()),
             }),
         ),
         ("field_type", members(&field_type())),

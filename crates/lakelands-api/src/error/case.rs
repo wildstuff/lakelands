@@ -1795,6 +1795,9 @@ catalog! {
         /// A host's `occasion` that is empty, too long or holds a control
         /// character.
         OccasionForm { max: usize } => "`occasion` is not empty, is at most {max} bytes and holds no control character",
+        /// A host's `asked_through` that is empty, too long or holds a
+        /// control character.
+        AskedThroughForm { max: usize } => "`asked_through` is not empty, is at most {max} bytes and holds no control character",
         /// A type declared again since its migration was proposed.
         ChangedSinceProposed { #[serde(rename = "type")] ty: TypeName } => "`{ty}` changed since this migration was proposed; propose it again",
         /// A bundle's declaration under a name declared again since it was proposed.
@@ -2310,7 +2313,7 @@ catalog! {
         /// A host's key with no principal named.
         NoForwardedPrincipal => "a host's key acts for the principal `Lakelands-Principal` names by its id, and the call names none",
         /// A forwarded write context that is not one.
-        ForwardedContextForm => "`Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of` and `occasion` as JSON",
+        ForwardedContextForm => "`Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of`, `occasion` and `asked_through` as JSON",
         /// An idempotency key a header cannot carry.
         IdempotencyKeyHeader => "the idempotency key holds a character a header cannot carry, such as a line break",
         /// Both compare-and-set headers.

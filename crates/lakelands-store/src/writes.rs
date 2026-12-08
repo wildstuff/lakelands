@@ -47,7 +47,7 @@ use lakelands_api::ontology::{
     Assignment, Authority, ConstraintDecl, EmbedDecl, FieldDecl, RelationDecl, Risk, TriggerDecl,
     TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect,
 };
-use lakelands_api::principal::{OCCASION_MAX_BYTES, WriteContext};
+use lakelands_api::principal::{ASKED_THROUGH_MAX_BYTES, OCCASION_MAX_BYTES, WriteContext};
 use lakelands_api::record::{Origin, StoredRecord};
 use lakelands_api::seam::VerbExecutor;
 use lakelands_api::write::{
@@ -478,6 +478,12 @@ pub(crate) fn granted(ok: bool) -> Result<()> {
     Err(Error::not_granted())
 }
 
+/// Whether `s` is not empty, is at most `max` bytes and holds no control
+/// character: the form of a host's token.
+fn token_form(s: &str, max: usize) -> bool {
+    !s.is_empty() && s.len() <= max && !s.chars().any(char::is_control)
+}
+
 /// Refuse a write whose context is deeper than the lake's reactive
 /// ceiling, whatever the origin names
 /// (`docs/decisions/021-the-write-context-belongs-to-the-host.md`), or
@@ -486,7 +492,9 @@ pub(crate) fn granted(ok: bool) -> Result<()> {
 /// holds a NUL, and not `who` itself, since one fact is recorded one way
 /// (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`),
 /// or whose `occasion` is empty, longer than [`OCCASION_MAX_BYTES`] or
-/// holds a control character: its shape is judged, never its meaning (088).
+/// holds a control character, as must its `asked_through`, bounded by
+/// [`ASKED_THROUGH_MAX_BYTES`]: their shape is judged, never their meaning
+/// (088, 122).
 /// Every write door calls it first, before any other check and before it
 /// takes the writer, so every door refuses it alike. It reads nothing. A
 /// host's `cause` is checked where the write appends, under the writer:
@@ -498,12 +506,20 @@ pub fn check_context(lake: &Lake, context: &WriteContext, who: &Principal) -> Re
         return Err(Error::refused(None, Refusal::TooDeep { max }));
     }
     if let Some(o) = &context.occasion
-        && (o.is_empty() || o.len() > OCCASION_MAX_BYTES || o.chars().any(char::is_control))
+        && !token_form(o, OCCASION_MAX_BYTES)
     {
         let case = Case::OccasionForm {
             max: OCCASION_MAX_BYTES,
         };
         return Err(Error::invalid_at(&"occasion".into(), case));
+    }
+    if let Some(a) = &context.asked_through
+        && !token_form(a, ASKED_THROUGH_MAX_BYTES)
+    {
+        let case = Case::AskedThroughForm {
+            max: ASKED_THROUGH_MAX_BYTES,
+        };
+        return Err(Error::invalid_at(&"asked_through".into(), case));
     }
     let Some(value) = &context.on_behalf_of else {
         return Ok(());

@@ -974,6 +974,9 @@ are made anew, and `lakelands upgrade` is gone.
 - **Lakes of formats 23 and 24 are carried up from 0.32.0**
   (lakelands#1872), the same way, to format 25: `upgraded_at_open` answers
   `Some(23)` or `Some(24)`, and the CLI names both numbers.
+- **Lakes of formats 23 to 25 are carried up to 26 from 0.36.0**
+  (lakelands#1906), the same way: `upgraded_at_open` answers `Some(23)`,
+  `Some(24)` or `Some(25)`.
 - **The way back is the release that wrote the lake.** A lake of format
   23 is refused by a release before it, by the format on its first line,
   and a lake of an older format stays what it was, for the release that

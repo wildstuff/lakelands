@@ -11,33 +11,24 @@
 //! its directory made or changed. An import onto either lake is answered
 //! from the same question, and changes no file of it.
 
+mod common;
+
+use common::seams;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, OpenMode};
 use lakelands_api::error::{Case, Situation};
 use lakelands_api::event::{Digest, EventBody, LOG_FORMAT_VERSION};
-use lakelands_api::seam::Seams;
 use lakelands_api::{Location, Position, Timestamp};
 use lakelands_core::canonical;
 use lakelands_engine_sqlite::SqliteOpener;
 use lakelands_store::log::{Draft, seal};
 use serde_json::json;
 
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(SqliteOpener)],
-        ..Seams::default()
-    }
-}
-
 /// A directory of the test's own, with nothing in it.
 fn fresh(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("another-format-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    common::scratch("another-format", name)
 }
 
 /// Every file under `dir`, with its bytes.

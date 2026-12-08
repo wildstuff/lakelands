@@ -10,33 +10,23 @@
 
 #![cfg(unix)]
 
+mod common;
+
+use common::seams;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use lakelands_api::engine::OpenMode;
 use lakelands_api::event::EventBody;
 use lakelands_api::ontology::StorageKind::Text;
-use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::fixture::{
     Lake, log_events, source_record, sourced, type_decl, type_of,
 };
-use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(SqliteOpener)],
-        ..Seams::default()
-    }
-}
-
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("sealed-by-size-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    common::scratch("sealed-by-size", name)
 }
 
 /// The lake at `dir`, sealed by size past `bound` (1 MiB at least).

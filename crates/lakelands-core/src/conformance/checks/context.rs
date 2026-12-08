@@ -10,8 +10,12 @@
 //! wrote. Each event written as the writer carries it in `context`, as
 //! given; an event the store writes as itself carries none, and an event
 //! of a write that names none is written as before the member was.
+//!
+//! So may it name the door the write was `asked_through`
+//! (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`),
+//! which travels and is checked as the occasion does.
 
-use lakelands_api::principal::{OCCASION_MAX_BYTES, WriteContext};
+use lakelands_api::principal::{ASKED_THROUGH_MAX_BYTES, OCCASION_MAX_BYTES, WriteContext};
 
 use crate::conformance::fixture::{ingest, source_record, type_of, upsert};
 use crate::conformance::prelude::*;
@@ -35,6 +39,16 @@ check!(
 check!(
     OCCASION_FORM = an_occasion_not_of_its_form_is_refused,
     "088, extended (lakelands#1584): an ingest under an occasion that is empty, over 128 bytes, or holds a line break, a NUL or DEL, is refused invalid as `occasion_form` at `occasion`, appending nothing"
+);
+
+check!(
+    ASKED_THROUGH_RECORDED = a_write_asked_through_a_door_records_it_in_each_events_context,
+    "122 (lakelands#1906): `service:mailer` ingests two records of `reading`, on which a trigger fires, asked through `mcp_stdio`; each `record_ingested` the feed hands a reader carries `mcp_stdio` in its `context.asked_through`, the `trigger_fired` they set off carries none, and an ingest naming none appends a `record_ingested` whose `context` holds no `asked_through`, its hash the one its canonical bytes give; `r1` ingested again with the same values through `connection:ledger` is a duplicate and appends nothing, the door being no part of the record's id; a rebuild and a reopen answer the same"
+);
+
+check!(
+    ASKED_THROUGH_FORM = an_asked_through_not_of_its_form_is_refused,
+    "122 (lakelands#1906): an ingest asked through a token that is empty, over 128 bytes, or holds a line break, a NUL or DEL, is refused invalid as `asked_through_form` at `asked_through`, appending nothing"
 );
 
 /// The mailer, writing what it is asked to.
@@ -189,7 +203,71 @@ pub(super) fn on_occasion(occasion: &str) -> WriteContext {
     }
 }
 
+/// A direct context naming `asked_through`.
+pub(super) fn asked_through(token: &str) -> WriteContext {
+    WriteContext {
+        asked_through: Some(token.into()),
+        ..WriteContext::default()
+    }
+}
+
+/// A host's token of the write context, which the two checks of each
+/// member run alike: its key, how a context names it, what an event shows
+/// of it, its bound and the refusal of its form, and two tokens to write.
+struct Token {
+    key: &'static str,
+    on: fn(&str) -> WriteContext,
+    of: fn(&Event) -> Option<&str>,
+    max: usize,
+    form: fn(&Case) -> Option<usize>,
+    first: &'static str,
+    again: &'static str,
+}
+
+const OCCASION: Token = Token {
+    key: "occasion",
+    on: on_occasion,
+    of: |e| e.context.occasion.as_deref(),
+    max: OCCASION_MAX_BYTES,
+    form: |c| match c {
+        Case::OccasionForm { max } => Some(*max),
+        _ => None,
+    },
+    first: "caught-up",
+    again: "again",
+};
+
+const ASKED_THROUGH: Token = Token {
+    key: "asked_through",
+    on: asked_through,
+    of: |e| e.context.asked_through.as_deref(),
+    max: ASKED_THROUGH_MAX_BYTES,
+    form: |c| match c {
+        Case::AskedThroughForm { max } => Some(*max),
+        _ => None,
+    },
+    first: "mcp_stdio",
+    again: "connection:ledger",
+};
+
 async fn an_ingest_under_an_occasion_records_it_in_each_events_context(store: Store) -> Held {
+    recorded(store, OCCASION).await
+}
+
+async fn a_write_asked_through_a_door_records_it_in_each_events_context(store: Store) -> Held {
+    recorded(store, ASKED_THROUGH).await
+}
+
+async fn an_occasion_not_of_its_form_is_refused(store: Store) -> Held {
+    refused(store, OCCASION).await
+}
+
+async fn an_asked_through_not_of_its_form_is_refused(store: Store) -> Held {
+    refused(store, ASKED_THROUGH).await
+}
+
+async fn recorded(store: Store, t: Token) -> Held {
+    let (key, first) = (t.key, t.first);
     let l = Lake::of(store.as_ref());
     let reading = type_decl("reading", vec![sourced("value", StorageKind::Number)]);
     for d in [
@@ -200,24 +278,24 @@ async fn an_ingest_under_an_occasion_records_it_in_each_events_context(store: St
     }
     let mailer = mailer(store.as_ref());
     let before = store.head().await.must("reading the head")?;
-    let cat = store.catalog(on_occasion("caught-up"));
+    let cat = store.catalog((t.on)(first));
     let fed = vec![
         source_record("reading", "r1", json!({"value": 1})),
         source_record("reading", "r2", json!({"value": 2})),
     ];
     let ingested = ingest(cat.as_ref(), &mailer, "meter", fed).await;
-    ingested.must("ingesting `r1` and `r2` as caught up")?;
+    ingested.must("ingesting `r1` and `r2` naming a token")?;
     let events = events_after(store.as_ref(), before).await?;
     let mut seen = (0, 0);
     for e in &events {
-        let (kind, said) = (e.body.kind(), e.context.occasion.as_deref());
+        let (kind, said) = (e.body.kind(), (t.of)(e));
         let want = match e.body {
-            EventBody::RecordIngested { .. } => Some("caught-up"),
+            EventBody::RecordIngested { .. } => Some(first),
             _ => None,
         };
         ensure!(
             said == want,
-            "the `{kind}` at {}, written as `{}`, carries {want:?} as its occasion; it \
+            "the `{kind}` at {}, written as `{}`, carries {want:?} as its {key}; it \
              carries {said:?}",
             e.position,
             e.writer
@@ -234,32 +312,31 @@ async fn an_ingest_under_an_occasion_records_it_in_each_events_context(store: St
     let plain = store.catalog(WriteContext::default());
     ingest(plain.as_ref(), &mailer, "meter", fed)
         .await
-        .must("ingesting `r3` naming no occasion")?;
+        .must("ingesting `r3` naming none")?;
     let events = events_after(store.as_ref(), before).await?;
     let e = (events.iter())
         .find(|e| matches!(e.body, EventBody::RecordIngested { .. }))
         .ok_or_else(|| Failure::new("the ingest of `r3` appends a `record_ingested`"))?;
     let line = serde_json::to_value(e).expect("an event serialises");
     ensure!(
-        line["context"].get("occasion").is_none()
-            && crate::engines::hash_of(line.clone()) == e.hash.0,
-        "an ingest naming no occasion appends a `record_ingested` whose `context` holds no \
-         `occasion` and whose hash is its canonical bytes': {line}"
+        line["context"].get(key).is_none() && crate::engines::hash_of(line.clone()) == e.hash.0,
+        "an ingest naming no {key} appends a `record_ingested` whose `context` holds no \
+         `{key}` and whose hash is its canonical bytes': {line}"
     );
     let head = store.head().await.must("reading the head")?;
-    let again = store.catalog(on_occasion("again"));
+    let again = store.catalog((t.on)(t.again));
     let fed = vec![source_record("reading", "r1", json!({"value": 1}))];
     let said = ingest(again.as_ref(), &mailer, "meter", fed).await;
     let said = said.must("ingesting `r1` again with the same values")?;
     let duplicates: u32 = said.iter().map(|c| c.duplicates).sum();
     ensure!(
         duplicates == 1,
-        "`r1` ingested again with the same values under `again` is a duplicate: {said:?}"
+        "`r1` ingested again with the same values under another {key} is a duplicate: {said:?}"
     );
-    head_unmoved(store.as_ref(), head, "a duplicate under another occasion").await
+    head_unmoved(store.as_ref(), head, "a duplicate under another token").await
 }
 
-async fn an_occasion_not_of_its_form_is_refused(store: Store) -> Held {
+async fn refused(store: Store, t: Token) -> Held {
     let l = Lake::of(store.as_ref());
     l.declare(type_decl(
         "reading",
@@ -268,22 +345,23 @@ async fn an_occasion_not_of_its_form_is_refused(store: Store) -> Held {
     .await?;
     let mailer = mailer(store.as_ref());
     let before = store.head().await.must("reading the head")?;
-    let long = "a".repeat(OCCASION_MAX_BYTES + 1);
-    for occasion in ["", &long, "live\nagain", "live\0", "live\u{7f}"] {
-        let cat = store.catalog(on_occasion(occasion));
+    let long = "a".repeat(t.max + 1);
+    for token in ["", &long, "live\nagain", "live\0", "live\u{7f}"] {
+        let cat = store.catalog((t.on)(token));
         let fed = vec![source_record("reading", "r1", json!({"value": 1}))];
         let said = ingest(cat.as_ref(), &mailer, "meter", fed).await;
         let at = match &said {
             Err(Error::Refused { field, .. }) => field.as_ref().map(|f| f.as_str()),
             _ => None,
         };
-        let case = invalid_case(&said);
+        let max = invalid_case(&said).and_then(t.form);
         ensure!(
-            at == Some("occasion")
-                && matches!(case, Some(Case::OccasionForm { max }) if *max == OCCASION_MAX_BYTES),
-            "an ingest under the occasion {occasion:?} is refused invalid as `occasion_form` \
-             at `occasion`: {said:?}"
+            at == Some(t.key) && max == Some(t.max),
+            "an ingest under the {} {token:?} is refused invalid as `{}_form` at `{}`: {said:?}",
+            t.key,
+            t.key,
+            t.key
         );
     }
-    head_unmoved(store.as_ref(), before, "under no occasion of its form").await
+    head_unmoved(store.as_ref(), before, "under no token of its form").await
 }

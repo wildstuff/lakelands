@@ -16,10 +16,7 @@ use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::event::{Digest, EventBody, LOG_FORMAT_VERSION};
 use lakelands_api::seam::{AGING_RULE_TYPE, SETTING_TYPE, Seams, setting_type};
 use lakelands_api::write::Declaration;
-use lakelands_api::{
-    Grants, LakeStore, Location, Position, Principal, PrincipalKind, ReadAt, Timestamp,
-    WriteContext,
-};
+use lakelands_api::{LakeStore, Location, Position, ReadAt, Timestamp, WriteContext};
 use lakelands_engine_mem::MemoryOpener;
 use lakelands_store::log::{Draft, seal};
 
@@ -89,12 +86,7 @@ async fn a_lake_that_lacks_a_system_type_gains_it_on_its_next_open_for_writing()
     )
     .await
     .expect("the store opens the older lake for writing");
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of(lake);
     let described = store
         .catalog(WriteContext::default())
         .describe(&owner, ReadAt::default())

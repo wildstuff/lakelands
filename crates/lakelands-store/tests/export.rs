@@ -1,5 +1,5 @@
 //! An export read back by a verifier that shares no code with Lakelands:
-//! `docs/log-format/vectors/25/verify.py` in its directory mode, over a lake
+//! `docs/log-format/vectors/26/verify.py` in its directory mode, over a lake
 //! with a checkpoint (two files) and a re-key; and
 //! an export whose feed breaks, which leaves nothing behind.
 //!
@@ -18,8 +18,8 @@ use lakelands_api::location::Limits;
 use lakelands_api::seam::{ChangeFeed, FeedBatch, FeedFilter, Seams};
 use lakelands_api::write::{AgeReport, Declaration, Migration, PurgeReport};
 use lakelands_api::{
-    Catalog, Error, Grants, LakeId, LakeStore, Location, Patch, Position, Principal, PrincipalKind,
-    RecordKey, Result, SourceId, Timestamp, TypeName, WriteContext, WriteOpts,
+    Catalog, Error, LakeId, LakeStore, Location, Patch, Position, Principal, RecordKey, Result,
+    SourceId, Timestamp, TypeName, WriteContext, WriteOpts,
 };
 use lakelands_core::export::SegmentFile;
 use lakelands_engine_mem::MemoryOpener;
@@ -35,12 +35,7 @@ fn account(key: &str) -> Value {
 }
 
 fn owner(lake: &LakeId) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.clone(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of(lake.clone())
 }
 
 async fn account_at(store: &dyn LakeStore, number: &str, iban: &str) {
@@ -108,7 +103,7 @@ async fn verify_py_verifies_an_export_with_a_checkpoint_and_a_rekey() {
     );
 
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/log-format/vectors/25/verify.py");
+        .join("../../docs/log-format/vectors/26/verify.py");
     let run = Command::new("python3").arg(&script).arg(&dir).output();
     let run = match run {
         Ok(run) => run,
@@ -177,7 +172,7 @@ type Damage<'a> = (&'a SegmentFile, &'a dyn Fn(&mut Value), Position);
 #[test]
 fn verify_py_refuses_the_negative_vector_whose_known_at_goes_back() {
     let vectors =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/vectors/25");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/vectors/26");
     let said = python(
         &vectors.join("verify.py"),
         &vectors.join("negative/known-at-goes-back"),

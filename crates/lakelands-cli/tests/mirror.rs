@@ -85,12 +85,7 @@ fn target_types() -> Vec<Declaration> {
 }
 
 fn owner(lake: &dyn LakeStore) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.lake().clone(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of(lake.lake().clone())
 }
 
 /// The connection's principal: in the source it reads everything but
@@ -1693,6 +1688,7 @@ async fn a_copy_crosses_at_its_source_depth_and_a_chain_past_the_targets_ceiling
                 cause: None,
                 on_behalf_of: None,
                 occasion: None,
+                asked_through: None,
             });
             let owner = owner(two.crm.as_ref());
             async move {
@@ -1754,6 +1750,7 @@ async fn a_copy_crosses_at_its_source_depth_and_a_chain_past_the_targets_ceiling
             cause: None,
             on_behalf_of: None,
             occasion: None,
+            asked_through: None,
         });
         deep.retire(
             &owner(two.crm.as_ref()),

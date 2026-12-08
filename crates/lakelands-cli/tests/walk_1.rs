@@ -17,7 +17,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::location::Location;
 use lakelands_api::read::{AggFunc, AggMeasure, Aggregate, Find, Found};
 use lakelands_api::write::Declaration;
-use lakelands_api::{Get, Grants, Position, Principal, PrincipalKind, ReadAt, WriteContext};
+use lakelands_api::{Get, Position, ReadAt, WriteContext};
 use lakelands_cli::Opening;
 use lakelands_cli::example::EXAMPLES;
 
@@ -247,12 +247,7 @@ async fn over(
         .await
         .unwrap();
     let cat = store.catalog(WriteContext::default());
-    let who = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "liquidity".into(),
-        grants: Grants::owner(),
-    };
+    let who = lakelands_core::conformance::fixture::owner_of("liquidity");
     let at = ReadAt {
         as_of,
         valid_at: None,

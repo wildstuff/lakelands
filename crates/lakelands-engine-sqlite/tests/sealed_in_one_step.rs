@@ -18,6 +18,9 @@
 
 #![cfg(target_os = "linux")]
 
+mod common;
+
+use common::seams;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -25,8 +28,7 @@ use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::error::{Part, Situation};
 use lakelands_api::event::Digest;
 use lakelands_api::id::Position;
-use lakelands_api::seam::Seams;
-use lakelands_api::{Grants, LakeStore, Location, Principal, PrincipalKind, WriteContext};
+use lakelands_api::{LakeStore, Location, Principal, WriteContext};
 use lakelands_core::conformance::engine::{chain, seal};
 use lakelands_engine_sqlite::SqliteOpener;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
@@ -40,26 +42,11 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 const XFSZ: i32 = 25;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("one-step-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
-}
-
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(SqliteOpener)],
-        ..Seams::default()
-    }
+    common::scratch("one-step", name)
 }
 
 fn owner() -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "ledger".into(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of("ledger")
 }
 
 async fn put(store: &dyn LakeStore, key: &str) {
@@ -122,7 +109,7 @@ fn verifies(dir: &Path, through: u64, when: &str) {
         "{when}"
     );
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/log-format/vectors/25/verify.py");
+        .join("../../docs/log-format/vectors/26/verify.py");
     let run = std::process::Command::new("python3")
         .arg(&script)
         .arg(dir)

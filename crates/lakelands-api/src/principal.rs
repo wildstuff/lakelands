@@ -566,10 +566,21 @@ pub struct WriteContext {
     /// (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occasion: Option<String>,
+    /// The host's token for the door this write was asked through, such as
+    /// `mcp_stdio` or `connection:ledger`. The store keeps it on every event
+    /// the write appends and gives it no meaning: only its form is checked.
+    /// It is held in clear and erasure does not reach it, so it never names
+    /// a person
+    /// (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_through: Option<String>,
 }
 
 /// The most bytes a context's `occasion` may hold.
 pub const OCCASION_MAX_BYTES: usize = 128;
+
+/// The most bytes a context's `asked_through` may hold.
+pub const ASKED_THROUGH_MAX_BYTES: usize = 128;
 
 #[cfg(test)]
 mod tests;

@@ -1747,6 +1747,11 @@ impl LakeStore for Store {
     async fn close(&self) -> Result<()> {
         exec::write(&self.lake, |t| t.close()).await
     }
+
+    async fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let lake = self.lake.clone();
+        exec::run(move || lake.engine.release_idle(older_than)).await
+    }
 }
 
 /// The head once it is at `at`: a writer's at once or when it moves, a
