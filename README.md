@@ -155,6 +155,12 @@ terrain Lakelands is built for, and where it is not the right tool.
   5 000 writes a second on SQLite), throughput comes from more lakes.
 - **you need queries across tenants.** There is no query across lakes;
   data crosses only as a mirror that carries its provenance.
+- **you ingest high-volume raw event streams.** A tick kept as a record
+  costs about 1 840 B on SQLite and 2 870 B on PostgreSQL
+  (`docs/decisions/098-a-lake-stores-what-it-cannot-derive.md`); the
+  record form flips to blocks above about 1G rows a year, and one lake
+  takes about 5 000 writes a second on SQLite
+  (`docs/decisions/076-a-lake-keeps-one-writer-and-a-dataset-that-outgrows-it-becomes-several-lakes.md`).
 - **the work is heavy graph analytics.** Walks have ceilings, and a walk
   past its ceiling is refused, not run.
 - **you want a managed service.** There is none; you run it, on SQLite or

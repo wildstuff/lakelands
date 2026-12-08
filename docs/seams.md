@@ -1792,6 +1792,26 @@ refuses to start when it holds that lake but not as its writer.
   connection's other types go on. A restart asks again from where it
   stopped. A new source field crosses once the target declares it, for
   the records that change after.
+- **The order of a change, source and target.** Each follows from the
+  rule above, that a type runs only while the target's declaration is
+  admitted by the source's:
+  - *a field added:* the source first, then the target. A target that
+    declares the field before the source has it stops the type until the
+    source does. No mirror test proves this order.
+  - *a field removed:* the target first, then the source. A source that
+    drops it while the target still declares it stops the type, and a
+    restart resumes once the target follows; proven by
+    `a_field_gone_in_the_source_stops_its_type_and_a_restart_resumes_once_the_target_follows`.
+  - *a field's type changed:* no order avoids the stop, as the two
+    declarations differ between the first migration and the second. The
+    type stops after the first and a restart resumes after the second.
+    No mirror test proves this order.
+  - *a re-key:* the source re-keys, the type stops, and the target's own
+    migration to the same key rule moves the copies and references
+    together, then a restart resumes; proven by
+    `a_rekey_in_the_source_stops_the_type_until_the_target_is_rekeyed_the_same_way`.
+    A target re-keyed first differs in key rule and stops the same way;
+    no mirror test proves that order.
 - **Where it starts.** A type with no position is copied as the source
   holds it at its head, then followed from there (`start: snapshot`, the
   default), or only followed from the head (`start: head`). History is
