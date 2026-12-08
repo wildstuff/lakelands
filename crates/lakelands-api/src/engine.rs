@@ -537,16 +537,6 @@ pub enum Choose {
     },
     /// The field's rows are whole: reads may use the index for it.
     Keep(FieldName),
-    /// Stop keeping the field: its rows leave every record's in one step,
-    /// no read looks at it meanwhile, and the step answers none.
-    /// Deprecated in favour of [`Choose::DropChunk`], which clears them in
-    /// parts beside the writer
-    /// (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`).
-    #[deprecated(
-        since = "0.23.0",
-        note = "`Choose::DropChunk` clears the field's rows in parts, a chunk a call"
-    )]
-    Drop(FieldName),
     /// Stop keeping the field, and delete its rows after `after`, at most
     /// `limit` of them, in key order: the mark `dropping` holds it, which
     /// no read looks at, and the last step removes the mark. A setting's
@@ -607,7 +597,7 @@ pub struct Chosen {
     /// `Keep`: reads keep using them until then.
     #[serde(default)]
     pub looked_going: Vec<FieldName>,
-    /// The fields a `Drop` is clearing in parts: a setting that took a
+    /// The fields a `DropChunk` is clearing in parts: a setting that took a
     /// field back, or the lake letting one go. No read looks at them, and
     /// the last chunk removes them.
     #[serde(default)]

@@ -625,7 +625,6 @@ const ABOUT_A_RECORD: [&str; 8] = [
     "verb_called",
 ];
 
-/// A feed filter of these kinds, types and keys, each empty for all.
 /// `+` admitted, `-` a record not found, or the refusal.
 fn told<T>(answer: lakelands_api::Result<lakelands_api::Reply<T>>) -> String {
     match answer {
@@ -741,6 +740,7 @@ async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
     Ok(())
 }
 
+/// A feed filter of these kinds, types and keys, each empty for all.
 fn filter(kinds: &[&str], types: &[&str], keys: &[&str]) -> FeedFilter {
     FeedFilter {
         kinds: kinds.iter().map(|k| (*k).to_owned()).collect(),

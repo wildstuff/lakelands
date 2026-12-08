@@ -560,7 +560,7 @@ fn command() -> Command {
                         .long("keys-to")
                         .value_name("DIR")
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
-                        .help("Copy the lake's file of the root's keyring into this directory, apart from the backup"),
+                        .help("Copy the lake's file of the root's keyring into this directory, apart from the backup and from the keyring's own directory, which is refused"),
                 ),
         )
         .subcommand(
@@ -583,7 +583,7 @@ fn command() -> Command {
                         .long("keys-from")
                         .value_name("DIR")
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
-                        .help("Put the lake's keyring file back from this copy first, where the root's keyring holds none"),
+                        .help("Put the lake's keyring file back from this copy first (the one --keys-to wrote, or the JSON one an earlier release wrote), where the root's keyring holds none"),
                 )
                 .arg(
                     Arg::new("check")

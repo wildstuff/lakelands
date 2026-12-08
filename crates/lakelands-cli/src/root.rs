@@ -515,18 +515,28 @@ impl Root {
     }
 
     /// A copy of a lake's keys is kept apart from its backup, neither
-    /// directory inside the other, and outside every lake's directory: a
-    /// backup that holds both holds what forgetting destroys
-    /// (`docs/decisions/077-a-backup-is-an-export-that-grows.md`).
+    /// directory inside the other, outside every lake's directory, and
+    /// apart from the keyring's own: a backup that holds both holds what
+    /// forgetting destroys
+    /// (`docs/decisions/077-a-backup-is-an-export-that-grows.md`), and a
+    /// copy written over the live keyring breaks a running serve's writes.
     pub fn keys_apart(&self, keys: &Path, backup: &Path) -> Result<(), Failure> {
         let (keys, backup) = (canonical(keys), canonical(backup));
-        let todo = "keep the keys' copy in a directory of its own, apart from the backup and \
-                    every lake's directory";
+        let todo = "keep the keys' copy in a directory of its own, apart from the backup, the \
+                    keyring and every lake's directory";
         if keys.starts_with(&backup) || backup.starts_with(&keys) {
             let what = format!(
                 "the keys' directory {} and the backup's {} are one inside the other",
                 show(&keys),
                 show(&backup)
+            );
+            return Err(Failure::new(what, todo));
+        }
+        if self.keyring().map(|ring| canonical(&ring)) == Some(keys.clone()) {
+            let what = format!(
+                "the keys' directory {} is the keyring's own: the copy would replace the live \
+                 file under a running serve's open connection, and its next write would fail",
+                show(&keys)
             );
             return Err(Failure::new(what, todo));
         }

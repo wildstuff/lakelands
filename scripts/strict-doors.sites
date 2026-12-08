@@ -27,7 +27,7 @@ crates/lakelands-cli/src/settings.rs change serde_json::from_str	value
 crates/lakelands-cli/src/ticker.rs gone serde_json::from_str	value
 crates/lakelands-backings/src/deliver.rs kept serde_json::from_slice	value
 crates/lakelands-backings/src/embed.rs batch serde_json::from_slice	value
-crates/lakelands-backings/src/keyring.rs read serde_json::from_slice	value
+crates/lakelands-backings/src/keyring.rs read_json serde_json::from_slice	value
 crates/lakelands-backings/src/lib.rs output serde_json::from_slice	value
 crates/lakelands-core/src/bundle/yaml.rs read serde_saphyr::from_str	check
 crates/lakelands-core/src/bundle/yaml.rs read serde_saphyr::from_str	value

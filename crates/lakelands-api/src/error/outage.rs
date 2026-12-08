@@ -975,6 +975,7 @@ catalog! {
 }
 
 catalog! {
+    #[non_exhaustive]
     /// Why the lake cannot answer now. Retrying may help; the sentence says what the operator can do.
     pub enum Situation {
         /// Another writer holds the lake's writer lease.
