@@ -2,10 +2,10 @@
 
 ## What is decided
 
-**Proposed** on lakelands#1925 (2026-12-08). The operator decides its
-status. Nothing of it is built, and until it is accepted
-`docs/decisions/042-water-crosses-only-as-a-mirror.md` stands as
-written: no lake holds a reference into another.
+**Accepted** on lakelands#1925 (2026-12-08, by the operator). Nothing of it is
+built yet; until the build lands,
+`docs/decisions/042-water-crosses-only-as-a-mirror.md` stands as written:
+no lake holds a reference into another.
 
 One host keeps a lake per business domain of one company: one lake
 holds the customers, and a second lake holds work about them. That
@@ -448,8 +448,8 @@ of the pull requests that build the parts, rounded up to the next 500,
 and recorded in them. By these estimates that is likely product
 120 000 → 120 500 and specification 209 000 → 210 500. The other way
 item 3 allows is a reserve the operator grants on lakelands#1925,
-sized from the operator's own estimate. This record sets neither
-number.
+sized from the operator's own estimate. The operator granted a reserve for the round on
+lakelands#1926 (product 120 000 → 121 000, specification 209 000 → 211 500).
 
 The decisive reason is item 1 of that rule: the code carries a
 contract a host depends on to run on a lake, named in its issue. Here
