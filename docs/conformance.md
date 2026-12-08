@@ -1882,6 +1882,10 @@ belongs in the suite, not beside one engine:
 
 - `an_expression_extracts_the_text_a_pattern_matches` — 112 (lakelands#1696): `extract(s, p)` answers the leftmost text `p` matches in `s` and null where it matches none or `s` is null; among matches at that offset the first alternative wins and a greedy quantifier takes as much as it can; an empty match is the empty text; `s` is read as text, a number as its written form; a pattern that is no quoted literal is refused `extract_takes_literal` and one that is no I-Regexp `not_i_regexp`, both as the declaration is checked, and a read over a type that holds no records is refused `not_i_regexp`
 
+**undeclared**
+
+- `a_declaration_naming_undeclared_types_is_refused_once_with_all_of_them` — lakelands#1862: a type whose reference field and whose relation name two types that are not declared is refused once as `undeclared_types`, naming both in the order fields then relations, each once, and declares nothing; a type that names one undeclared type is refused as `undeclared`, naming it, whether by a field or by a relation; a type that names itself, or types declared, is taken
+
 ### Through the engine seam
 
 **log**

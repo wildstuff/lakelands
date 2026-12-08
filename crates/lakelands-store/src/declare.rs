@@ -832,6 +832,34 @@ fn pairs(
     Ok(whole)
 }
 
+/// Refuse a declaration that names two or more types not declared, once,
+/// with every one of them: the reference fields' targets first, then the
+/// relations', each name once, in declaration order. One alone is left to
+/// the check of the field or relation that names it, which refuses it with
+/// its place.
+fn undeclared_targets(o: &Ontology, t: &TypeDecl, owner: &[Place]) -> Result<()> {
+    let fields = t
+        .fields
+        .iter()
+        .chain(t.relations.iter().flat_map(|r| &r.fields));
+    let fields = fields.filter(|f| f.ty.kind == StorageKind::Reference);
+    let fields = fields.filter_map(|f| f.ty.target.as_ref());
+    let relations = t.relations.iter().map(|r| &r.target);
+    let mut names: Vec<&TypeName> = Vec::new();
+    for n in fields.chain(relations) {
+        if *n != t.name && !o.types.contains_key(n) && !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    match names.len() {
+        0 | 1 => Ok(()),
+        _ => {
+            let names = names.into_iter().collect::<Names>();
+            Err(Error::invalid(at(owner, Case::UndeclaredTypes { names })))
+        }
+    }
+}
+
 fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
     name(Naming::Type, t.name.as_str())?;
     let owner = [of_type(&t.name)];
@@ -865,6 +893,7 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
     if let Some((field, why)) = t.computed_at_problem(|n| o.functions.get(n).map(|e| &e.decl)) {
         return Err(Error::invalid_at(&field, why));
     }
+    undeclared_targets(o, t, &owner)?;
     for f in &t.fields {
         if !seen.insert(&f.name) {
             let (what, name) = (Naming::Field, f.name.to_string());
