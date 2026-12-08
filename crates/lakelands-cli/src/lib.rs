@@ -363,7 +363,9 @@ fn command() -> Command {
                 .about("Feed the lake records from a source")
                 .arg(Arg::new("file").value_name("FILE").required(true).help("One JSON record per line, or CSV with --map"))
                 .arg(Arg::new("source").long("source").value_name("ID").required(true).help("The source the records come from"))
-                .arg(Arg::new("map").long("map").value_name("FILE").help("Read FILE as CSV, mapping columns to fields as this JSON file says")),
+                .arg(Arg::new("map").long("map").value_name("FILE").help("Read FILE as CSV, mapping columns to fields as this JSON file says"))
+                .arg(Arg::new("delivery").long("delivery").value_name("ID").help("The delivery the records came in, unless a line names its own; else the lake's own"))
+                .arg(Arg::new("sealed_apart").long("sealed-apart").action(ArgAction::SetTrue).help("Seal the erasable values under a key of their own per delivery, so that `values remove --delivery` shreds one delivery alone")),
         )
         .subcommand(
             Command::new("feed")
@@ -932,6 +934,11 @@ async fn dispatch(
                 Path::new(&text(sub, "file").unwrap_or_default()),
                 &text(sub, "source").unwrap_or_default(),
                 map.as_deref(),
+                lakelands_api::IngestOpts {
+                    delivery: text(sub, "delivery").map(Into::into),
+                    sealed_apart: sub.get_flag("sealed_apart"),
+                    ..Default::default()
+                },
             )
             .await
         }

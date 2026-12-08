@@ -25,7 +25,7 @@ use lakelands_api::read::ReadAt;
 use lakelands_api::record::{SourceRecord, Value};
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::write::Declaration;
-use lakelands_api::{Catalog, LakeStore, Principal};
+use lakelands_api::{Catalog, IngestOpts, LakeStore, Principal};
 use lakelands_core::{bundle, canonical, export};
 use serde::Deserialize;
 
@@ -832,7 +832,8 @@ impl Stream for Items {
     }
 }
 
-/// `ingest`: feed the lake from a file, one line per commit window.
+/// `ingest`: feed the lake from a file, one line per commit window; `opts`
+/// are the call's `--delivery` and `--sealed-apart`.
 pub async fn ingest(
     out: Out<'_>,
     catalog: &dyn Catalog,
@@ -840,6 +841,7 @@ pub async fn ingest(
     file: &Path,
     source: &str,
     map: Option<&Path>,
+    opts: IngestOpts,
 ) -> Result<(), Failure> {
     let text = read(file)?;
     let map = match map {
@@ -850,7 +852,7 @@ pub async fn ingest(
         .as_ref()
         .map(|(name, text)| (name.as_str(), text.as_str()));
     let file = (file.display().to_string(), text);
-    ingest_text(out, catalog, who, (&file.0, &file.1), source, map).await?;
+    ingest_text(out, catalog, who, (&file.0, &file.1), source, map, opts).await?;
     Ok(())
 }
 
@@ -863,18 +865,23 @@ pub async fn ingest_text(
     file: (&str, &str),
     source: &str,
     map: Option<(&str, &str)>,
+    opts: IngestOpts,
 ) -> Result<Option<Position>, Failure> {
     let records = match map {
         Some(m) => csv(catalog, who, file, m).await?,
         None => ndjson(file.0, file.1)?,
     };
-    let mut acks = catalog
-        .ingest(
-            who,
-            &SourceId::from(source),
-            Box::pin(Items(records.into_iter())),
-        )
-        .await?;
+    let records = Box::pin(Items(records.into_iter()));
+    let source = SourceId::from(source);
+    // Without options the call is the plain `ingest`, as before; with
+    // them a catalog that cannot carry one refuses it, and a key store
+    // that makes no key apart refuses `sealed_apart` as `unbound`, which
+    // `Failure` says in the command's words.
+    let mut acks = if opts == IngestOpts::default() {
+        catalog.ingest(who, &source, records).await
+    } else {
+        catalog.ingest_with(who, &source, opts, records).await
+    }?;
     let mut through = None;
     while let Some(ack) = std::future::poll_fn(|cx| acks.as_mut().poll_next(cx)).await {
         let c = ack?;

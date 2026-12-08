@@ -3008,6 +3008,86 @@ fn values_remove_takes_back_part_of_a_source_and_prints_what_it_did() {
     }
 }
 
+/// `ingest --sealed-apart` (lakelands#1936): a delivery a line, sealed
+/// apart, then `values remove --delivery … --require-shredded` takes one
+/// delivery and leaves the other readable; a lake whose key store makes
+/// no key apart refuses in the CLI's words, and `--delivery` is the
+/// call's default for a line that names none.
+#[test]
+fn ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone() {
+    const TYPES: [(&str, &str); 1] = [(
+        "types/visit.yaml",
+        "name: visit\nfields:\n  place: { type: text, authority: source }\n  email: { type: text, authority: source, erasable: true }\n",
+    )];
+    let rows: String = ["a", "b"]
+        .iter()
+        .map(|d| {
+            format!(
+                "{{\"type\": \"visit\", \"key\": \"{d}\", \"delivery\": \"{d}\", \"fields\": {{\"place\": \"Rome\", \"email\": \"{d}@example.org\"}}}}\n"
+            )
+        })
+        .collect();
+    for backend in BACKENDS {
+        {
+            let sh = Shell::on("ingest-sealed-apart-unbound", backend);
+            sh.lake();
+            let applied = sh.run(&["apply", &sh.bundle("types", &TYPES)]);
+            assert_eq!(applied.code, 0, "{backend:?}: {}", applied.err);
+            let file = sh.file("rows.ndjson", &rows);
+            // No key store bound: refused as `unbound`, in the CLI's words, nothing written.
+            let refused = sh.run(&["ingest", &file, "--source", "tracker", "--sealed-apart"]);
+            assert!(
+                refused.code != 0 && refused.err.contains("nothing is bound for a key store"),
+                "{backend:?}: {} {}",
+                refused.out,
+                refused.err
+            );
+        }
+        let sh = Shell::on("ingest-sealed-apart", backend);
+        sh.lake();
+        let config = r#"{"lakelands": 1, "owner": "owner", "keys": {"keyring": "keys"}}"#;
+        fs::write(sh.root.join("lakelands.json"), config).unwrap();
+        let applied = sh.run(&["apply", &sh.bundle("types", &TYPES)]);
+        assert_eq!(applied.code, 0, "{backend:?}: {}", applied.err);
+        let file = sh.file("rows.ndjson", &rows);
+        let fed = sh.run(&["ingest", &file, "--source", "tracker", "--sealed-apart"]);
+        assert_eq!(fed.code, 0, "{backend:?}: {}", fed.err);
+        let remove = |more: &[&str]| {
+            let mut args = vec!["values", "remove", "--source", "tracker", "--delivery", "a"];
+            args.extend_from_slice(more);
+            sh.run(&args)
+        };
+        let seen = remove(&["--require-shredded", "--preflight"]);
+        assert_eq!(seen.code, 0, "{backend:?}: {} {}", seen.out, seen.err);
+        let id = seen.out.rsplit("--report ").next().map(str::trim).unwrap();
+        let done = remove(&["--require-shredded", "--report", id]);
+        assert_eq!(done.code, 0, "{backend:?}: {} {}", done.out, done.err);
+        let read = sh.run(&["query", "--cypher", "MATCH (v:visit) RETURN v.key, v.email"]);
+        assert!(
+            read.out.contains("b@example.org") && !read.out.contains("a@example.org"),
+            "{backend:?}: {} {}",
+            read.out,
+            read.err
+        );
+        // `--delivery` is the default of a line that names none.
+        let bare = sh.file(
+            "bare.ndjson",
+            "{\"type\": \"visit\", \"key\": \"c\", \"fields\": {\"place\": \"Oslo\", \"email\": \"c@example.org\"}}\n",
+        );
+        let fed = sh.run(&[
+            "ingest",
+            &bare,
+            "--source",
+            "tracker",
+            "--delivery",
+            "vendor-7",
+        ]);
+        assert_eq!(fed.code, 0, "{backend:?}: {}", fed.err);
+        let events = sh.run(&["feed", "--kind", "record_ingested"]).out;
+        assert!(events.contains("vendor-7"), "{backend:?}: {events}");
+    }
+}
+
 /// A keyring inside a lake's directory, or its projection's, would travel
 /// with the lake's files, a destroyed key with it: the root refuses it (058).
 #[test]
