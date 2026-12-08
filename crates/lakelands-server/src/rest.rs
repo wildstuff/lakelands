@@ -814,7 +814,7 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
     let most = state.gate.bounds.body_bytes;
     let answer = match route(req.method(), rest) {
         Ok(Target::Door(r)) => door(&store, &who, cx, r, req, most).await,
-        Ok(Target::Ingest(source)) => ingest(&store, &who, cx, source, req, held).await,
+        Ok(Target::Ingest(source)) => ingest(&store, &who, cx, source, req, held, most).await,
         Ok(Target::Feed) => feed(state, &store, &who, req).await,
         Ok(Target::Quarantined) => quarantined(&store, &who, cx, req, most).await,
         Ok(Target::Dismiss) => dismiss(&store, &who, cx, req, most).await,
@@ -1066,7 +1066,9 @@ fn line(v: &Value) -> Bytes {
 /// the answer: a client that writes its whole body before it reads takes
 /// no answer until the body is taken, so with the answer's lines filling
 /// the socket neither side would move. The connection's own lingering
-/// close (`linger.rs`) begins only once the answer is written.
+/// close (`linger.rs`) begins only once the answer is written. Before
+/// its end the ingest goes on reading because [`answer`] holds what the
+/// client has not read yet.
 struct Lines {
     body: Option<Incoming>,
     buf: Vec<u8>,
@@ -1208,6 +1210,7 @@ async fn ingest(
     source: SourceId,
     req: Request<Incoming>,
     held: Held,
+    most: Limit,
 ) -> Result<Answer, Stop> {
     let args = query_args(
         req.uri().query(),
@@ -1256,50 +1259,83 @@ async fn ingest(
         fault: fault.clone(),
     };
     let catalog: Arc<dyn Catalog> = store.catalog(cx);
-    let mut commits = catalog
+    let commits = catalog
         .ingest_with(who, &source, opts, Box::pin(lines))
         .await
         .map_err(contract)?;
     let (tx, rx) = mpsc::channel(16);
+    let room = most
+        .get()
+        .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
     tokio::spawn(async move {
-        let (_catalog, _held) = (catalog, held);
-        loop {
-            // A window that takes longer than the keep-alive to commit is
-            // answered with an empty line meanwhile, so a client that
-            // holds the answer to a silence bound hears the server works.
-            let next = std::future::poll_fn(|cx| commits.as_mut().poll_next(cx));
-            let c = match tokio::time::timeout(KEEP_ALIVE, next).await {
-                Ok(Some(c)) => c,
-                Ok(None) => break,
-                Err(_) => {
-                    if tx.send(Bytes::from_static(b"\n")).await.is_err() {
-                        return;
-                    }
-                    continue;
-                }
-            };
-            let out = match c {
-                Ok(c) => line(&to_json(&c)),
-                Err(e) => {
-                    let f = Failure::from(e.clone());
-                    let _ = tx.send(line(&failure_json(&e, &f))).await;
-                    return;
-                }
-            };
-            if tx.send(out).await.is_err() {
-                return;
-            }
-        }
-        let why = fault.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(why) = why {
-            let said = Said::from(why);
-            let f = Failure::of(&said);
-            let _ = tx
-                .send(line(&failure_json(&Error::invalid(said), &f)))
-                .await;
-        }
+        let _held = held;
+        answer(commits, &fault, &tx, room).await;
+        drop(catalog);
     });
     Ok(with_position(streamed("application/x-ndjson", rx), head))
+}
+
+/// Answers an ingest's commits, a line each, as they come.
+///
+/// The commits are taken whether or not the client reads: an answer it
+/// does not read yet is held here, up to `room` bytes, so the ingest goes
+/// on reading the body. A client that writes its whole body before it
+/// reads would otherwise stop the ingest once the answer filled the
+/// connection, and both sides would wait on a write. Past `room` the
+/// commits wait for the client, and the body is no more read: a client
+/// that reads nothing until it has written everything is ended by the
+/// connection's write timeout (`linger.rs`), its answer cut short.
+async fn answer(
+    mut commits: lakelands_api::CommitStream,
+    fault: &Mutex<Option<Case>>,
+    tx: &mpsc::Sender<Bytes>,
+    room: usize,
+) {
+    let mut queue = std::collections::VecDeque::<Bytes>::new();
+    let mut queued = 0usize;
+    let mut ended = false;
+    // A window that takes longer than the keep-alive to commit is answered
+    // with an empty line meanwhile, so a client that holds the answer to a
+    // silence bound hears the server works.
+    let quiet = tokio::time::sleep(KEEP_ALIVE);
+    tokio::pin!(quiet);
+    while !(ended && queue.is_empty()) {
+        let said = tokio::select! {
+            biased;
+            permit = tx.reserve(), if !queue.is_empty() => {
+                let Ok(permit) = permit else { return };
+                let out = queue.pop_front().expect("a line is held");
+                queued -= out.len();
+                permit.send(out);
+                continue;
+            }
+            c = std::future::poll_fn(|cx| commits.as_mut().poll_next(cx)), if !ended && queued <= room => {
+                quiet.as_mut().reset(tokio::time::Instant::now() + KEEP_ALIVE);
+                match c {
+                    Some(Ok(c)) => line(&to_json(&c)),
+                    Some(Err(e)) => {
+                        ended = true;
+                        line(&failure_json(&e, &Failure::from(e.clone())))
+                    }
+                    None => {
+                        ended = true;
+                        let why = fault.lock().unwrap_or_else(|e| e.into_inner()).take();
+                        let Some(why) = why else { continue };
+                        let said = Said::from(why);
+                        let f = Failure::of(&said);
+                        line(&failure_json(&Error::invalid(said), &f))
+                    }
+                }
+            }
+            () = &mut quiet, if !ended && queued <= room => {
+                quiet.as_mut().reset(tokio::time::Instant::now() + KEEP_ALIVE);
+                Bytes::from_static(b"\n")
+            }
+            () = tx.closed(), if queue.is_empty() => return,
+        };
+        queued += said.len();
+        queue.push_back(said);
+    }
 }
 
 // ------------------------------------------------------------ quarantined

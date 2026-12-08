@@ -545,6 +545,46 @@ async fn a_client_that_never_ends_a_refused_request_is_let_go() {
     assert!(read_for > Duration::from_secs(10), "{read_for:?}");
 }
 
+/// A connection whose client neither reads nor writes is closed some
+/// fifteen seconds after it stopped: here an ingest's, whose client sends
+/// without end and never reads, so the answer held past the body bound
+/// stops the ingest reading the body and the client's write stops too
+/// (lakelands#1916). The write that has waited that long fails.
+#[tokio::test]
+async fn a_client_that_neither_reads_nor_writes_is_let_go() {
+    const STALL: Duration = Duration::from_secs(15);
+    let addr = serve(Bounds {
+        body_bytes: at(64 << 10),
+        ..Bounds::default()
+    })
+    .await;
+    let head = "POST /lakes/finance/ingest/bank?commit_window=1 HTTP/1.1\r\nhost: lake\r\n\
+                authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+                content-length: 1073741824\r\n\r\n";
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4 << 10).unwrap();
+    socket.set_send_buffer_size(4 << 10).unwrap();
+    let mut stream = socket.connect(addr).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let began = std::time::Instant::now();
+    let ended = tokio::time::timeout(WAIT, async {
+        for i in 0.. {
+            let line = format!(
+                "{{\"type\":\"invoice\",\"key\":\"INV-S{i}\",\"fields\":{{\"amount\":\"1.00\"}}}}\n"
+            );
+            if stream.write_all(line.as_bytes()).await.is_err() {
+                return;
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the connection is closed");
+    // The client's last writes land in the sockets' buffers, not with the
+    // server, so only the whole request bounds the stall from below.
+    let waited = began.elapsed();
+    assert!(waited >= STALL, "closed after {waited:?}");
+}
+
 /// The session an `initialize` of `key`'s opened.
 async fn session(addr: SocketAddr, key: &str) -> String {
     let a = once(addr, initialize(key)).await;

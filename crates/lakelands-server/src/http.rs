@@ -351,10 +351,13 @@ impl HttpServer {
         self.state.health.clone()
     }
 
-    /// Serve connections until the task is dropped.
+    /// Serve connections until the task is dropped. A connection whose
+    /// client has taken nothing of an answer for fifteen seconds, with
+    /// nothing read from it meanwhile, is closed, with a line on standard
+    /// error naming the peer.
     pub async fn run(self) -> io::Result<()> {
         loop {
-            let (stream, _) = self.listener.accept().await?;
+            let (stream, peer) = self.listener.accept().await?;
             let state = self.state.clone();
             tokio::spawn(async move {
                 // A connection's count lives as long as it does.
@@ -365,7 +368,7 @@ impl HttpServer {
                 });
                 // A connection that fails affects only itself.
                 let _ = hyper::server::conn::http1::Builder::new()
-                    .serve_connection(TokioIo::new(Lingering::new(stream)), service)
+                    .serve_connection(TokioIo::new(Lingering::new(stream, peer)), service)
                     .await;
             });
         }
