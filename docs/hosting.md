@@ -1168,13 +1168,11 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
    (`keys_and_references_are_never_taken`).
 6. **When a source per person is the simpler fit.** `forget_source`
    destroys a source's keys whole and needs no table
-   (`docs/decisions/058-a-source-may-be-forgotten.md`). It suits a few
-   thousand sources; a lake that held about 18 000 sources took 34
-   minutes and 4.4 GB and its sealed-source records grew quadratically, so
-   keep to a few sources, not one per customer, and use a delivery per
-   person under one. A delivery per person is limited too: a sealed-apart
-   ingest grows the serving process by its records times the keys held
-   (lakelands#1937).
+   (`docs/decisions/058-a-source-may-be-forgotten.md`). Use it when the
+   people are few enough to be sources of their own; for many, keep a
+   few sources and a delivery per person under them. A delivery per
+   person has its own limit: a sealed-apart ingest grows the serving
+   process by its records times the keys held (lakelands#1937).
 
 ## Serving a lake from more than one process
 
