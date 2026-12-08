@@ -895,6 +895,72 @@ async fn an_ingest_ended_early_takes_the_body_beside_its_answer() {
     assert!(raw.contains("there is no type"), "no refusal");
 }
 
+/// A client that writes its whole ingest body before it reads anything
+/// takes the whole answer, however many windows it has: the ingest goes
+/// on reading the body while the answer waits to be read, where it would
+/// stop once the answer's lines filled the connection and leave both sides
+/// writing (lakelands#1916; measured from some 8300 windows of one record).
+#[tokio::test]
+async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window() {
+    const WINDOWS: usize = 30_000;
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let mut body = String::new();
+    for i in 0..WINDOWS {
+        writeln!(
+            body,
+            "{{\"type\":\"invoice\",\"key\":\"INV-W{i}\",\"fields\":{{\"amount\":\"1.00\"}}}}"
+        )
+        .unwrap();
+    }
+    let request = format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         content-length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    // A client buffer of a few KiB, so the answer outgrows the connection
+    // on any system, well short of its end.
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4 << 10).unwrap();
+    socket.set_send_buffer_size(4 << 10).unwrap();
+    let mut stream = socket.connect(addr).await.unwrap();
+    tokio::time::timeout(WAIT, stream.write_all(request.as_bytes()))
+        .await
+        .expect("the body is taken while the answer waits to be read")
+        .expect("the body is written");
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("an answer within the wait")
+        .expect("the answer is read");
+    task.abort();
+    let raw = String::from_utf8_lossy(&raw).into_owned();
+    let (status, body) = raw.split_once("\r\n\r\n").unwrap();
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    let lines: Vec<serde_json::Value> = dechunk(body)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    eprintln!(
+        "ANSWER {} body {} first {:?}",
+        raw.len(),
+        body.len(),
+        lines.first()
+    );
+    assert_eq!(
+        lines.len(),
+        WINDOWS,
+        "one line a window: {:?}",
+        lines.last()
+    );
+    assert!(
+        lines.iter().all(|l| l["records"] == json!(1)),
+        "{:?}",
+        lines.last()
+    );
+}
+
 /// A line with a member a source record does not have is refused at that
 /// line, never read without it: a misspelled `source` would file the
 /// record under the path's source (lakelands#1081).

@@ -1750,7 +1750,11 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   is answered `429` with `Retry-After` and `unavailable` with
   `rate_bound` or `in_flight_bound`, a body over the size `413` with
   `body_too_large`; nothing of it is parsed or written. An ingest holds
-  its principal's slot until its last window is committed. Over MCP the
+  its principal's slot until its last window is committed, and holds up
+  to `body_bytes` of the answer its client has not read yet; a
+  connection whose client has taken nothing of an answer and sent
+  nothing for fifteen seconds is closed, with a line naming the peer on
+  the error stream. Over MCP the
   body is read before the principal is counted, so an MCP request spends
   its read, up to `body_bytes`, before a principal's bound refuses it.
   `/livez` and `/readyz` are not counted. MCP over stdio is not bounded
