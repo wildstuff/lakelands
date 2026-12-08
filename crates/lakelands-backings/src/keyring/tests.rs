@@ -4,6 +4,11 @@ use lakelands_api::{Error, LakeId, SourceId};
 
 use super::FileKeyring;
 
+/// Whether `bytes` hold `key` anywhere.
+fn holds(bytes: &[u8], key: &[u8]) -> bool {
+    bytes.windows(key.len()).any(|w| w == key)
+}
+
 fn scratch(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("lakelands-keyring-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -34,7 +39,7 @@ fn a_key_is_kept_by_version_across_keyrings() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let mode = std::fs::metadata(dir.join("orders.keys.json"))
+        let mode = std::fs::metadata(dir.join("orders.keys.db"))
             .unwrap()
             .permissions()
             .mode();
@@ -53,7 +58,7 @@ fn a_destroyed_source_has_no_key_and_gets_none() {
     let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
     let ring = FileKeyring::new(&dir);
     let one = ring.create(&lake, &crm).unwrap();
-    let hex = lakelands_api::canonical::hex(&ring.key(&lake, &crm, &one).unwrap().unwrap().0);
+    let key = ring.key(&lake, &crm, &one).unwrap().unwrap().0;
     ring.destroy(&lake, &crm).unwrap();
     let again = FileKeyring::new(&dir);
     assert!(again.key(&lake, &crm, &one).unwrap().is_none());
@@ -64,9 +69,9 @@ fn a_destroyed_source_has_no_key_and_gets_none() {
             if matches!(&said.case, Case::KeyDestroyed { source } if source == "crm"))
     };
     assert!(refused.as_ref().is_err_and(destroyed), "{refused:?}");
-    let text = std::fs::read_to_string(dir.join("orders.keys.json")).unwrap();
+    let file = std::fs::read(dir.join("orders.keys.db")).unwrap();
     assert!(
-        !text.contains(&hex),
+        !holds(&file, &key),
         "the destroyed key is gone from the file"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -104,6 +109,16 @@ fn a_key_file_is_read_as_written() {
             .is_none()
     );
     assert!(ring.ids(&lake, &web).unwrap().is_empty());
+    assert!(!dir.join("kept.keys.json").exists(), "the move removes it");
+    let again = FileKeyring::new(&dir);
+    let key = again.key(&lake, &crm, &version.as_str().into()).unwrap();
+    assert_eq!(key.unwrap().0, [0xab; 32], "read from the database");
+    let refused = again.create(&lake, &web).unwrap_err();
+    let destroyed = matches!(
+        refused.case().map(|s| &s.case),
+        Some(Case::KeyDestroyed { .. })
+    );
+    assert!(destroyed, "a destroyed source is moved as one: {refused}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -239,8 +254,205 @@ fn keys_apart_made_in_one_request_are_kept_whole_or_not_at_all() {
         Some(Case::KeyDestroyed { .. })
     );
     assert!(destroyed, "{refused}");
-    let ring = std::fs::read_to_string(dir.join("orders.keys.json")).unwrap();
-    let held: serde_json::Value = serde_json::from_str(&ring).unwrap();
-    assert_eq!(held["sources"]["crm"]["apart"].as_array().unwrap().len(), 2);
+    let db = rusqlite::Connection::open(dir.join("orders.keys.db")).unwrap();
+    let apart: i64 = db
+        .query_row(
+            "SELECT count(*) FROM keys WHERE source = 'crm' AND apart = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(apart, 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The keys a destroy takes are in neither the database nor its journal
+/// afterwards: a key apart destroyed alone, a version with the older ones,
+/// and a source with all of its keys. The file deletes with
+/// `secure_delete` on; without it the bytes stay in a freed cell.
+#[test]
+fn a_destroyed_key_is_in_neither_the_file_nor_its_journal() {
+    let dir = scratch("secure-delete");
+    let (lake, crm, erp) = (
+        LakeId::from("orders"),
+        SourceId::from("crm"),
+        SourceId::from("erp"),
+    );
+    let ring = FileKeyring::new(&dir);
+    let key = |source: &SourceId, id: &lakelands_api::id::KeyId| {
+        ring.key(&lake, source, id).unwrap().unwrap().0
+    };
+    let versions: Vec<_> = (0..3).map(|_| ring.create(&lake, &crm).unwrap()).collect();
+    let apart = ring.create_apart(&lake, &crm).unwrap();
+    let other = ring.create(&lake, &erp).unwrap();
+    let other_apart = ring.create_apart(&lake, &erp).unwrap();
+    let gone = [
+        key(&crm, &apart),
+        key(&crm, &versions[0]),
+        key(&crm, &versions[1]),
+        key(&erp, &other),
+        key(&erp, &other_apart),
+    ];
+    let kept = key(&crm, &versions[2]);
+    ring.destroy_apart(&lake, &crm, &apart).unwrap();
+    ring.destroy_version(&lake, &crm, &versions[1]).unwrap();
+    ring.destroy(&lake, &erp).unwrap();
+    let file = std::fs::read(dir.join("orders.keys.db")).unwrap();
+    let journal = ["orders.keys.db-journal", "orders.keys.db-wal"]
+        .map(|j| std::fs::read(dir.join(j)).unwrap_or_default())
+        .concat();
+    assert!(holds(&file, &kept), "the newest version is still held");
+    for (n, key) in gone.iter().enumerate() {
+        assert!(!holds(&file, key), "key {n} is gone from the file");
+        assert!(!holds(&journal, key), "key {n} is gone from the journal");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The change counter in a SQLite file's header, which each committed
+/// write transaction moves by one.
+fn changes(path: &std::path::Path) -> u32 {
+    let file = std::fs::read(path).unwrap();
+    u32::from_be_bytes(file[24..28].try_into().unwrap())
+}
+
+/// The keys of a window are one transaction, so one commit and its syncs,
+/// however many sources it names (087).
+#[test]
+fn keys_apart_made_in_one_request_are_one_transaction() {
+    let dir = scratch("one-transaction");
+    let lake = LakeId::from("orders");
+    let ring = FileKeyring::new(&dir);
+    ring.create(&lake, &SourceId::from("crm")).unwrap();
+    let path = dir.join("orders.keys.db");
+    let before = changes(&path);
+    let asked: Vec<_> = (0..8).map(|n| SourceId::from(format!("s{n}"))).collect();
+    let made = ring.create_apart_many(&lake, &asked).unwrap();
+    assert_eq!(made.len(), 8);
+    assert_eq!(changes(&path), before + 1, "one commit for eight keys");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A JSON file beside a database that is not laid out (a move stopped
+/// before its commit) is moved by the next use; beside a database laid
+/// out (a move stopped before the removal, or a stale copy put back), the
+/// database stands and the JSON file is removed unread.
+#[test]
+fn a_move_stopped_midway_completes_and_a_database_laid_out_stands() {
+    let dir = scratch("move");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (lake, crm) = (LakeId::from("kept"), SourceId::from("crm"));
+    let (json, db) = (dir.join("kept.keys.json"), dir.join("kept.keys.db"));
+    let version = "11".repeat(16);
+    let file = serde_json::json!({"sources": {"crm": {"keys": [[version, "ab".repeat(32)]]}}});
+    std::fs::write(&json, file.to_string()).unwrap();
+    std::fs::write(&db, b"").unwrap();
+    let ring = FileKeyring::new(&dir);
+    let key = ring.key(&lake, &crm, &version.as_str().into()).unwrap();
+    assert_eq!(key.unwrap().0, [0xab; 32], "the stopped move completes");
+    assert!(!json.exists() && db.exists());
+
+    let newer = ring.create(&lake, &crm).unwrap();
+    ring.destroy_version(&lake, &crm, &version.as_str().into())
+        .unwrap();
+    std::fs::write(&json, file.to_string()).unwrap();
+    let again = FileKeyring::new(&dir);
+    let key = again.key(&lake, &crm, &version.as_str().into()).unwrap();
+    assert!(key.is_none(), "the database stands over the stale copy");
+    assert_eq!(again.ids(&lake, &crm).unwrap(), [newer]);
+    assert!(!json.exists(), "and the stale copy is removed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A backup is a database copy, its owner's alone, which a keyring that
+/// holds no file for the lake restores; so is the JSON copy an earlier
+/// release wrote. A keyring that holds a file restores nothing over it,
+/// and a restore undone leaves no file.
+#[test]
+fn a_backup_is_a_database_and_a_copy_of_either_form_restores() {
+    let (dir, copies) = (scratch("back-up"), scratch("back-up-copies"));
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    let ring = FileKeyring::new(&dir);
+    assert!(ring.back_up(&lake, &copies).unwrap().is_none());
+    let one = ring.create(&lake, &crm).unwrap();
+    let apart = ring.create_apart(&lake, &crm).unwrap();
+    ring.destroy(&lake, &SourceId::from("web")).unwrap();
+    let key = ring.key(&lake, &crm, &one).unwrap().unwrap().0;
+    std::fs::create_dir_all(&copies).unwrap();
+    std::fs::write(copies.join("orders.keys.json"), "{}").unwrap();
+    let copy = ring.back_up(&lake, &copies).unwrap().unwrap();
+    assert_eq!(copy, copies.join("orders.keys.db"));
+    assert!(
+        !copies.join("orders.keys.json").exists(),
+        "the older copy goes"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&copy).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "the copy is its owner's alone");
+    }
+
+    let restored = scratch("back-up-restored");
+    let fresh = FileKeyring::new(&restored);
+    assert!(fresh.restore(&lake, &copies).unwrap());
+    assert_eq!(fresh.key(&lake, &crm, &one).unwrap().unwrap().0, key);
+    assert!(fresh.key(&lake, &crm, &apart).unwrap().is_some());
+    assert_eq!(fresh.ids(&lake, &crm).unwrap(), std::slice::from_ref(&one));
+    assert!(fresh.create(&lake, &SourceId::from("web")).is_err());
+    assert!(
+        !fresh.restore(&lake, &copies).unwrap(),
+        "its own file stands"
+    );
+    fresh.unrestore(&lake).unwrap();
+    assert!(!restored.join("orders.keys.db").exists());
+    assert!(fresh.ids(&lake, &crm).unwrap().is_empty());
+
+    let json = scratch("back-up-json");
+    std::fs::create_dir_all(&json).unwrap();
+    let version = "11".repeat(16);
+    let file = serde_json::json!({"sources": {"crm": {"keys": [[version, "ab".repeat(32)]]}}});
+    std::fs::write(json.join("orders.keys.json"), file.to_string()).unwrap();
+    assert!(fresh.restore(&lake, &json).unwrap());
+    let key = fresh.key(&lake, &crm, &version.as_str().into()).unwrap();
+    assert_eq!(key.unwrap().0, [0xab; 32]);
+    assert!(restored.join("orders.keys.db").exists());
+    assert!(
+        !restored.join("orders.keys.json").exists(),
+        "no JSON is written"
+    );
+    let missing = scratch("back-up-missing");
+    assert!(FileKeyring::new(&missing).restore(&lake, &missing).is_err());
+    for d in [dir, copies, restored, json] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// Two keyrings over one directory, as two processes hold it, make keys at
+/// once and lose none: SQLite's lock keeps their transactions apart.
+#[test]
+fn two_keyrings_over_one_file_lose_no_key() {
+    let dir = scratch("two");
+    let lake = LakeId::from("orders");
+    let made: Vec<_> = std::thread::scope(|s| {
+        let runs: Vec<_> = (0..2)
+            .map(|n| {
+                let (dir, lake) = (&dir, &lake);
+                s.spawn(move || {
+                    let ring = FileKeyring::new(dir);
+                    let source = SourceId::from(format!("s{n}"));
+                    let made: Vec<_> = (0..20)
+                        .map(|_| ring.create(lake, &source).unwrap())
+                        .collect();
+                    (source, made)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|r| r.join().unwrap()).collect()
+    });
+    let ring = FileKeyring::new(&dir);
+    for (source, ids) in made {
+        assert_eq!(ring.ids(&lake, &source).unwrap(), ids);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

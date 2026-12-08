@@ -581,7 +581,7 @@ fn command() -> Command {
                         .long("keys-from")
                         .value_name("DIR")
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
-                        .help("Put the lake's keyring file back from this copy first, where the root's keyring holds none"),
+                        .help("Put the lake's keyring file back from this copy first (the one --keys-to wrote, or the JSON one an earlier release wrote), where the root's keyring holds none"),
                 )
                 .arg(
                     Arg::new("check")

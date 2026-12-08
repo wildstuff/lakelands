@@ -2197,7 +2197,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         &from.run(&["backup", "--to", &dir, "--keys-to", &keys]),
         &format!(
             "backed up finance through position {head} ({} new event(s), new) to <root>/backup\n\
-             copied the lake's keys to <root>/backup-keys/finance.keys.json\n",
+             copied the lake's keys to <root>/backup-keys/finance.keys.db\n",
             head + 1
         ),
     );
@@ -2336,7 +2336,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         &keys,
     ]);
     assert!(
-        refused.code != 0 && !to.root.join("keys/finance.keys.json").exists(),
+        refused.code != 0 && !to.root.join("keys/finance.keys.db").exists(),
         "{}",
         refused.err
     );
@@ -2374,7 +2374,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
     assert!(
         code != 0
             && out.0 == format!("put the keys of lake `finance` back from {keys}\n").as_bytes()
-            && to.root.join("keys/finance.keys.json").exists(),
+            && to.root.join("keys/finance.keys.db").exists(),
         "{}",
         String::from_utf8_lossy(&err)
     );

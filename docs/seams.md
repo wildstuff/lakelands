@@ -2327,8 +2327,10 @@ would be sealed is refused as `Unbound`, and a lake whose log holds one
 is folded only by a writer that holds the key.
 
 `lakelands_backings::FileKeyring::new(dir)` keeps one file per lake,
-`<lake>.keys.json`, in a directory the operator keeps outside every lake
-directory, readable by its owner alone and written whole. Its backups are
+`<lake>.keys.db`, a SQLite file, in a directory the operator keeps outside
+every lake directory, readable by its owner alone; a lake's keys in the
+`<lake>.keys.json` of a release before 0.37.0 are moved into it at their
+first use. Its backups are
 the operator's to keep honest: a key restored from a backup restores what
 it sealed. The CLI and `serve` bind it where the root's `lakelands.json`
 names its directory, `"keys": {"keyring": "<dir>"}`, relative to the

@@ -2,59 +2,126 @@
 //! for tests (`docs/decisions/058-a-source-may-be-forgotten.md`). A host's
 //! own KMS plugs in through the same trait, [`KeyStore`].
 //!
-//! One file per lake, `<lake>.keys.json`, in a directory the operator
+//! One SQLite file per lake, `<lake>.keys.db`, in a directory the operator
 //! names and keeps outside every lake directory: a key in the lake could
-//! not be destroyed. The file holds each source's keys, a version each, as
-//! hex, the keys of its deliveries sealed apart (065), and whether the
-//! source's keys were destroyed. It is written whole,
-//! to a file beside it that then takes its name, readable by its owner
-//! alone. A destroyed source keeps its entry with no key, so it is never
-//! given one again; a destroyed version goes with every older one, and
-//! the file keeps those after it. A backup of the directory restores
-//! what it held: only the operator can keep backups honest.
+//! not be destroyed. A row holds one key: its source, its id, whether it
+//! is a version of the source's keys or the key of a delivery sealed apart
+//! (065), and its 32 bytes; the order of a source's versions is the order
+//! of their rows. A destroyed source is a row of its own and holds no key,
+//! so it is never given one again; a destroyed version goes with every
+//! older one. Rows are found by source and id, so making, reading or
+//! destroying one key costs the same however many the file holds, and
+//! each change is one transaction: the keys of a window are one commit
+//! whatever their count (087).
+//!
+//! The connection deletes with `secure_delete` on, so the pages that held
+//! a destroyed key are overwritten in the file, and journals into a
+//! rollback journal, not a WAL, so no page that held a key waits in a WAL
+//! for a checkpoint; the journal holds a change's former pages until its
+//! commit removes it. Removing a file frees its blocks and does not
+//! overwrite them, and on an SSD or a copy-on-write file system an
+//! overwrite may land on other blocks than the ones it replaces: no file
+//! keyring promises more than that its file no longer holds the key.
+//! SQLite's own locks keep two processes apart (a `serve` and a CLI on one
+//! lake); a mutex keeps one process's calls apart on its connections. The
+//! directory it makes, and the file and its journal, are their owner's
+//! alone. A backup of the directory restores what it held: only the
+//! operator can keep backups honest.
+//!
+//! A keyring of an earlier release kept a lake's keys in one JSON file,
+//! `<lake>.keys.json`, read and written whole. The first use of a lake that
+//! has one moves it: its keys are written into the database in the same
+//! transaction that lays the database out, and the JSON file is removed
+//! only after that commit. A process stopped before the commit leaves a
+//! database that is not laid out, which the next use moves into again; a
+//! database laid out stands, and a JSON file beside it is removed unread,
+//! since it may hold a key destroyed since. Nothing here writes JSON: the
+//! reader of it is kept for that move and for restoring a copy an earlier
+//! release wrote.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use lakelands_api::error::{Case, Detail, Doing, Part, Situation};
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::{DataKey, KeyStore};
 use lakelands_api::{Error, LakeId, Result, SourceId};
 use ring::rand::SecureRandom as _;
-use serde::{Deserialize, Serialize};
+use rusqlite::{Connection, OpenFlags, OptionalExtension as _, TransactionBehavior, params};
+use serde::Deserialize;
 use zeroize::{Zeroize as _, Zeroizing};
+
+/// The layout of a keyring's database, kept as its `user_version`; 0 is a
+/// database not laid out yet.
+const LAYOUT: i64 = 1;
+
+/// The layout, set in the transaction that fills it, so a database laid out
+/// holds every key it was moved or restored with. `n`, the row id, grows
+/// with each key made, which orders a source's versions.
+const SCHEMA: &str = "
+    CREATE TABLE keys (
+        n INTEGER PRIMARY KEY,
+        source TEXT NOT NULL,
+        id TEXT NOT NULL,
+        apart INTEGER NOT NULL,
+        key BLOB NOT NULL
+    );
+    CREATE UNIQUE INDEX keys_by_id ON keys (source, id);
+    CREATE INDEX keys_by_kind ON keys (source, apart);
+    CREATE TABLE destroyed (source TEXT PRIMARY KEY) WITHOUT ROWID;
+    PRAGMA user_version = 1;
+";
+
+/// How long a call waits for another process's transaction on the file.
+const BUSY: Duration = Duration::from_secs(30);
 
 /// A key store over files in one directory.
 pub struct FileKeyring {
     dir: PathBuf,
-    /// Held across each read and write of a file, so two calls of one
-    /// process do not interleave.
-    lock: Mutex<()>,
+    /// Each lake's connection, opened at its first use; held across each
+    /// call, so two calls of one process do not interleave.
+    open: Mutex<HashMap<LakeId, Connection>>,
 }
 
-/// One lake's file.
-#[derive(Default, Serialize, Deserialize)]
+/// Every key a keyring holds for one lake, and its destroyed sources:
+/// what a move or a restore writes into a database not laid out yet.
+#[derive(Default)]
+struct Held {
+    /// Oldest first, as the rows are written.
+    keys: Vec<Kept>,
+    destroyed: Vec<SourceId>,
+}
+
+struct Kept {
+    source: SourceId,
+    id: KeyId,
+    apart: bool,
+    key: Zeroizing<[u8; 32]>,
+}
+
+/// The JSON file of an earlier release, read and never written.
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Ring {
     sources: BTreeMap<SourceId, Versions>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Versions {
     /// Each version's id and key, oldest first; empty once destroyed.
     keys: Vec<(KeyId, String)>,
     /// Each key of a delivery sealed apart, by id, outside the versions.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default)]
     apart: Vec<(KeyId, String)>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     destroyed: bool,
 }
 
-/// A file's keys are wiped from memory once read or written.
+/// A file's keys are wiped from memory once read.
 impl Drop for Versions {
     fn drop(&mut self) {
         for (_, key) in self.keys.iter_mut().chain(&mut self.apart) {
@@ -66,113 +133,158 @@ impl Drop for Versions {
 impl FileKeyring {
     /// The keyring of the files in `dir`, made at the first key.
     pub fn new(dir: impl Into<PathBuf>) -> FileKeyring {
-        let (dir, lock) = (dir.into(), Mutex::new(()));
-        FileKeyring { dir, lock }
+        let (dir, open) = (dir.into(), Mutex::new(HashMap::new()));
+        FileKeyring { dir, open }
     }
 
-    fn path(&self, lake: &LakeId) -> PathBuf {
-        self.dir.join(format!("{lake}.keys.json"))
-    }
-
-    fn read(&self, path: &Path) -> Result<Ring> {
-        match fs::read(path) {
-            Ok(bytes) => {
-                let bytes = Zeroizing::new(bytes);
-                serde_json::from_slice::<serde_json::Value>(&bytes)
-                    .map_err(|e| failed(Doing::Read, Detail::json(&e)))
-                    .and_then(|v| {
-                        lakelands_api::strict::from_value(v)
-                            .map_err(|e| failed(Doing::Read, Detail::shape(e.inner())))
-                    })
+    /// Answer `f` over `lake`'s connection, opened (and moved from JSON)
+    /// at the first use; `None`, and nothing made, where the keyring holds
+    /// nothing for the lake and `make` is false.
+    fn with<T>(
+        &self,
+        lake: &LakeId,
+        make: bool,
+        f: impl FnOnce(&mut Connection) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let mut open = lakelands_core::lock(&self.open);
+        if !open.contains_key(lake) {
+            let json = json_path(&self.dir, lake);
+            let moving = json.exists();
+            if !make && !moving && !db_path(&self.dir, lake).exists() {
+                return Ok(None);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Ring::default()),
-            Err(e) => Err(failed(Doing::Read, Detail::io(&e))),
+            let read = || moving.then(|| read_json(&json)).transpose();
+            let (conn, _) = self.connect(lake, read)?;
+            if moving {
+                // Moved now, or by another process, or a stale copy beside
+                // a database laid out: the database stands either way.
+                match fs::remove_file(&json) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(lakelands_core::io_failed(Doing::Write, Part::File, &e));
+                    }
+                    _ => sync_dir(&self.dir)?,
+                }
+            }
+            open.insert(lake.clone(), conn);
         }
+        let conn = open.get_mut(lake).expect("opened above");
+        f(conn).map(Some)
     }
 
-    fn write(&self, path: &Path, ring: &Ring) -> Result<()> {
-        let bytes = serde_json::to_vec_pretty(ring);
-        let bytes = Zeroizing::new(bytes.map_err(|e| failed(Doing::Write, Detail::json(&e)))?);
-        let next = path.with_extension("json.next");
-        let written = (|| {
-            // The directory it makes, and every file it writes, are its
-            // owner's alone.
-            let mut dir = fs::DirBuilder::new();
-            #[cfg(unix)]
-            std::os::unix::fs::DirBuilderExt::mode(dir.recursive(true), 0o700);
-            dir.recursive(true).create(&self.dir)?;
-            let mut options = fs::OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            let mut file = options.open(&next)?;
-            #[cfg(unix)]
-            file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
-            file.write_all(&bytes)?;
-            file.sync_all()?;
-            fs::rename(&next, path)?;
-            fs::File::open(&self.dir)?.sync_all()
-        })();
-        written.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))
+    /// Open `lake`'s database, making it where absent, and lay it out
+    /// filled with what `seed` answers where it is not laid out yet, in one
+    /// transaction. Answers whether this call laid it out.
+    fn connect(
+        &self,
+        lake: &LakeId,
+        seed: impl FnOnce() -> Result<Option<Held>>,
+    ) -> Result<(Connection, bool)> {
+        let mut conn = open_file(&self.dir, &db_path(&self.dir, lake))?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| sql(Doing::Open, &e))?;
+        let layout: i64 = tx
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| sql(Doing::Open, &e))?;
+        let laid = match layout {
+            0 => {
+                tx.execute_batch(SCHEMA)
+                    .map_err(|e| sql(Doing::Write, &e))?;
+                if let Some(held) = seed()? {
+                    fill(&tx, &held)?;
+                }
+                true
+            }
+            LAYOUT => false,
+            _ => return Err(failed(Doing::Open, Detail::scrubbed(not_this_layout()))),
+        };
+        tx.commit().map_err(|e| sql(Doing::Write, &e))?;
+        Ok((conn, laid))
     }
 
-    /// Change one lake's file under the lock and write it back.
-    fn change<T>(&self, lake: &LakeId, f: impl FnOnce(&mut Ring) -> Result<T>) -> Result<T> {
-        let _held = lakelands_core::lock(&self.lock);
-        let path = self.path(lake);
-        let mut ring = self.read(&path)?;
-        let out = f(&mut ring)?;
-        self.write(&path, &ring)?;
-        Ok(out)
+    /// Whether this keyring holds a file for `lake`: its database, or the
+    /// JSON file a first use moves.
+    fn holds(&self, lake: &LakeId) -> bool {
+        db_path(&self.dir, lake).exists() || json_path(&self.dir, lake).exists()
     }
 
-    /// Copy `lake`'s file into `dir`, written as this keyring writes its
-    /// own, and answer the file written; `None`, and nothing written,
-    /// where this keyring holds no file for the lake. `dir` is kept apart
-    /// from the lake's backup: a backup that holds both holds what
-    /// forgetting destroys
+    /// Copy `lake`'s database into `dir`, a consistent copy taken in one
+    /// read, readable by its owner alone, and answer the file written;
+    /// `None`, and nothing written, where this keyring holds no file for
+    /// the lake. A copy an earlier release wrote there as JSON is removed:
+    /// this one replaces it. `dir` is kept apart from the lake's backup: a
+    /// backup that holds both holds what forgetting destroys
     /// (`docs/decisions/077-a-backup-is-an-export-that-grows.md`).
     pub fn back_up(&self, lake: &LakeId, dir: &Path) -> Result<Option<PathBuf>> {
-        let _held = lakelands_core::lock(&self.lock);
-        let from = self.path(lake);
-        if !from.exists() {
-            return Ok(None);
-        }
-        let (ring, to) = (self.read(&from)?, FileKeyring::new(dir));
-        to.write(&to.path(lake), &ring)?;
-        Ok(Some(to.path(lake)))
+        let (to, next) = (db_path(dir, lake), dir.join(format!("{lake}.keys.db.next")));
+        let copied = self.with(lake, false, |conn| {
+            let fresh = make_dir(dir).and_then(|()| match fs::remove_file(&next) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => own_file(&next),
+            });
+            fresh.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))?;
+            let Some(into) = next.to_str() else {
+                let not_utf8 = std::io::ErrorKind::InvalidInput.into();
+                return Err(failed(Doing::Write, Detail::io(&not_utf8)));
+            };
+            conn.execute("VACUUM INTO ?1", [into])
+                .map_err(|e| sql(Doing::Write, &e))?;
+            let placed = (|| {
+                fs::File::open(&next)?.sync_all()?;
+                fs::rename(&next, &to)?;
+                match fs::remove_file(json_path(dir, lake)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
+                fs::File::open(dir)?.sync_all()
+            })();
+            placed.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))
+        })?;
+        Ok(copied.map(|()| to))
     }
 
-    /// Remove `lake`'s file, which [`Self::restore`] put back for an
+    /// Remove `lake`'s database, which [`Self::restore`] put back for an
     /// import that was then refused.
     pub fn unrestore(&self, lake: &LakeId) -> Result<()> {
-        let _held = lakelands_core::lock(&self.lock);
-        let path = self.path(lake);
-        fs::remove_file(&path).map_err(|e| failed(Doing::Write, Detail::io(&e)))
+        let mut open = lakelands_core::lock(&self.open);
+        drop(open.remove(lake));
+        let path = db_path(&self.dir, lake);
+        fs::remove_file(&path).map_err(|e| failed(Doing::Write, Detail::io(&e)))?;
+        let journal = self.dir.join(format!("{lake}.keys.db-journal"));
+        match fs::remove_file(journal) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(failed(Doing::Write, Detail::io(&e)))
+            }
+            _ => sync_dir(&self.dir),
+        }
     }
 
-    /// Put `lake`'s file back from the copy in `dir`, only where this
-    /// keyring holds none: its own file holds destroys an older copy may
-    /// not. `false`, and nothing written, where it holds one.
+    /// Put `lake`'s keys back from the copy in `dir` (the database
+    /// [`Self::back_up`] writes, or the JSON file an earlier release
+    /// wrote), into a database of this keyring's, only where this keyring
+    /// holds no file: its own file holds destroys an older copy may not.
+    /// `false`, and nothing written, where it holds one.
     pub fn restore(&self, lake: &LakeId, dir: &Path) -> Result<bool> {
-        let _held = lakelands_core::lock(&self.lock);
-        let (path, from) = (self.path(lake), FileKeyring::new(dir).path(lake));
-        if path.exists() {
+        let mut open = lakelands_core::lock(&self.open);
+        if self.holds(lake) {
             return Ok(false);
         }
-        // A copy that is not there restores nothing, rather than no keys.
-        fs::metadata(&from).map_err(|e| failed(Doing::Read, Detail::io(&e)))?;
-        self.write(&path, &self.read(&from)?)?;
-        Ok(true)
-    }
-
-    fn versions(&self, lake: &LakeId, source: &SourceId) -> Result<Option<Versions>> {
-        let _held = lakelands_core::lock(&self.lock);
-        Ok(self.read(&self.path(lake))?.sources.remove(source))
+        let (db, json) = (db_path(dir, lake), json_path(dir, lake));
+        let held = match db.exists() {
+            true => read_db(&db)?,
+            // A copy that is not there restores nothing, rather than no keys.
+            false => {
+                fs::metadata(&json).map_err(|e| failed(Doing::Read, Detail::io(&e)))?;
+                read_json(&json)?
+            }
+        };
+        let (conn, laid) = self.connect(lake, || Ok(Some(held)))?;
+        open.insert(lake.clone(), conn);
+        Ok(laid)
     }
 
     /// Make a key of each of `sources`, a version or one apart, as `apart`
-    /// says, in one write of the file.
+    /// says, in one transaction.
     fn made(&self, lake: &LakeId, sources: &[SourceId], apart: bool) -> Result<Vec<KeyId>> {
         let random = ring::rand::SystemRandom::new();
         let mut made = Vec::with_capacity(sources.len());
@@ -183,24 +295,218 @@ impl FileKeyring {
             let filled = random.fill(&mut *key).and_then(|()| random.fill(&mut id));
             let io = || failed(Doing::Create, Detail::io(&std::io::ErrorKind::Other.into()));
             filled.map_err(|_| io())?;
-            let hex = lakelands_api::canonical::hex(&*key);
-            made.push((KeyId::from(lakelands_api::canonical::hex(&id)), hex));
+            made.push((KeyId::from(lakelands_api::canonical::hex(&id)), key));
         }
-        self.change(lake, |ring| {
-            for (source, (id, hex)) in sources.iter().zip(&made) {
-                let versions = ring.sources.entry(source.clone()).or_default();
-                if versions.destroyed {
+        let made = self.with(lake, true, |conn| {
+            let tx = immediate(conn)?;
+            for source in sources {
+                if is_destroyed(&tx, source)? {
                     let source = source.clone();
-                    return Err(lakelands_api::Error::invalid(Case::KeyDestroyed { source }));
-                }
-                match apart {
-                    true => versions.apart.push((id.clone(), hex.clone())),
-                    false => versions.keys.push((id.clone(), hex.clone())),
+                    return Err(Error::invalid(Case::KeyDestroyed { source }));
                 }
             }
+            {
+                let mut insert = tx
+                    .prepare_cached(
+                        "INSERT INTO keys (source, id, apart, key) VALUES (?1, ?2, ?3, ?4)",
+                    )
+                    .map_err(|e| sql(Doing::Create, &e))?;
+                for (source, (id, key)) in sources.iter().zip(&made) {
+                    let row = params![source.as_str(), id.as_str(), apart, &key[..]];
+                    insert.execute(row).map_err(|e| sql(Doing::Create, &e))?;
+                }
+            }
+            tx.commit().map_err(|e| sql(Doing::Create, &e))?;
             Ok(made.iter().map(|(id, _)| id.clone()).collect())
-        })
+        })?;
+        Ok(made.expect("a keyring asked to make one is opened"))
     }
+}
+
+/// `lake`'s database in `dir`.
+fn db_path(dir: &Path, lake: &LakeId) -> PathBuf {
+    dir.join(format!("{lake}.keys.db"))
+}
+
+/// `lake`'s JSON file in `dir`, as an earlier release wrote it.
+fn json_path(dir: &Path, lake: &LakeId) -> PathBuf {
+    dir.join(format!("{lake}.keys.json"))
+}
+
+/// Make `dir`, its owner's alone, where it is not there.
+fn make_dir(dir: &Path) -> std::io::Result<()> {
+    let mut make = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(make.recursive(true), 0o700);
+    make.recursive(true).create(dir)
+}
+
+/// Make the file at `path` where absent, its owner's alone either way.
+fn own_file(path: &Path) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    drop(file);
+    Ok(())
+}
+
+fn sync_dir(dir: &Path) -> Result<()> {
+    let synced = fs::File::open(dir).and_then(|d| d.sync_all());
+    synced.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))
+}
+
+/// Open the database at `path`, making it and `dir` where absent, set up
+/// as the module doc says. SQLite makes the journal with the file's own
+/// permissions.
+fn open_file(dir: &Path, path: &Path) -> Result<Connection> {
+    let made = !path.exists();
+    let file = make_dir(dir).and_then(|()| own_file(path));
+    file.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))?;
+    if made {
+        sync_dir(dir)?;
+    }
+    let conn = Connection::open(path).map_err(|e| sql(Doing::Open, &e))?;
+    conn.busy_timeout(BUSY).map_err(|e| sql(Doing::Open, &e))?;
+    conn.execute_batch(
+        "PRAGMA secure_delete = ON;
+         PRAGMA journal_mode = DELETE;
+         PRAGMA synchronous = FULL;",
+    )
+    .map_err(|e| sql(Doing::Open, &e))?;
+    Ok(conn)
+}
+
+/// Every key of a database copy, opened only to be read.
+fn read_db(path: &Path) -> Result<Held> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(path, flags).map_err(|e| sql(Doing::Read, &e))?;
+    let layout: i64 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| sql(Doing::Read, &e))?;
+    if layout != LAYOUT {
+        return Err(failed(Doing::Read, Detail::scrubbed(not_this_layout())));
+    }
+    let read = || -> rusqlite::Result<Held> {
+        let tx = conn.unchecked_transaction()?;
+        let mut held = Held::default();
+        let mut rows = tx.prepare("SELECT source, id, apart, key FROM keys ORDER BY n")?;
+        let mut rows = rows.query([])?;
+        while let Some(row) = rows.next()? {
+            let (source, id): (String, String) = (row.get(0)?, row.get(1)?);
+            let key = row.get_ref(3)?.as_blob()?;
+            let Ok(key) = <[u8; 32]>::try_from(key) else {
+                return Err(rusqlite::Error::InvalidColumnType(
+                    3,
+                    "key".to_owned(),
+                    rusqlite::types::Type::Blob,
+                ));
+            };
+            let (source, id, apart) = (SourceId::from(source), KeyId::from(id), row.get(2)?);
+            let key = Zeroizing::new(key);
+            held.keys.push(Kept {
+                source,
+                id,
+                apart,
+                key,
+            });
+        }
+        let mut rows = tx.prepare("SELECT source FROM destroyed")?;
+        let sources = rows.query_map([], |r| r.get::<_, String>(0))?;
+        for source in sources {
+            held.destroyed.push(SourceId::from(source?));
+        }
+        Ok(held)
+    };
+    read().map_err(|e| sql(Doing::Read, &e))
+}
+
+/// Every key of a JSON file an earlier release wrote. A file of the wrong
+/// shape is refused in words that name the form and never a value.
+fn read_json(path: &Path) -> Result<Held> {
+    let bytes = fs::read(path).map_err(|e| failed(Doing::Read, Detail::io(&e)))?;
+    let bytes = Zeroizing::new(bytes);
+    let value = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .map_err(|e| failed(Doing::Read, Detail::json(&e)))?;
+    let ring: Ring = lakelands_api::strict::from_value(value)
+        .map_err(|e| failed(Doing::Read, Detail::shape(e.inner())))?;
+    let mut held = Held::default();
+    for (source, versions) in &ring.sources {
+        if versions.destroyed {
+            held.destroyed.push(source.clone());
+        }
+        let all = (versions.keys.iter().map(|k| (k, false)))
+            .chain(versions.apart.iter().map(|k| (k, true)));
+        for ((id, hex), apart) in all {
+            let key = from_hex(hex).ok_or_else(|| {
+                let not_a_key = std::io::ErrorKind::InvalidData.into();
+                failed(Doing::Read, Detail::io(&not_a_key))
+            })?;
+            let (source, id) = (source.clone(), id.clone());
+            held.keys.push(Kept {
+                source,
+                id,
+                apart,
+                key,
+            });
+        }
+    }
+    Ok(held)
+}
+
+/// A key written as 64 hex digits; `None` for anything else.
+fn from_hex(hex: &str) -> Option<Zeroizing<[u8; 32]>> {
+    let mut key = Zeroizing::new([0u8; 32]);
+    if hex.len() != 64 {
+        return None;
+    }
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(key)
+}
+
+/// Write `held` into a database being laid out, in its transaction.
+fn fill(tx: &rusqlite::Transaction<'_>, held: &Held) -> Result<()> {
+    let filled = (|| {
+        let mut insert =
+            tx.prepare("INSERT INTO keys (source, id, apart, key) VALUES (?1, ?2, ?3, ?4)")?;
+        for k in &held.keys {
+            insert.execute(params![
+                k.source.as_str(),
+                k.id.as_str(),
+                k.apart,
+                &k.key[..]
+            ])?;
+        }
+        let mut insert = tx.prepare("INSERT OR IGNORE INTO destroyed (source) VALUES (?1)")?;
+        for source in &held.destroyed {
+            insert.execute([source.as_str()])?;
+        }
+        Ok(())
+    })();
+    filled.map_err(|e: rusqlite::Error| sql(Doing::Write, &e))
+}
+
+fn immediate(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>> {
+    conn.transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| sql(Doing::Write, &e))
+}
+
+fn is_destroyed(conn: &Connection, source: &SourceId) -> Result<bool> {
+    let mut found = conn
+        .prepare_cached("SELECT 1 FROM destroyed WHERE source = ?1")
+        .map_err(|e| sql(Doing::Read, &e))?;
+    found
+        .exists([source.as_str()])
+        .map_err(|e| sql(Doing::Read, &e))
+}
+
+fn not_this_layout() -> String {
+    format!("the keyring's database is not of layout {LAYOUT}, the one this release reads")
 }
 
 /// The keyring's file could not be read or written.
@@ -213,6 +519,28 @@ fn failed(doing: Doing, detail: Detail) -> Error {
     })
 }
 
+/// A failed SQLite call, said by its code and SQLite's own message, which
+/// name no bound value, so never a key; a disk with no room is named as
+/// that. Of a driver error, only its kind.
+fn sql(doing: Doing, e: &rusqlite::Error) -> Error {
+    let detail = Detail::scrubbed(match e {
+        rusqlite::Error::SqliteFailure(f, message) => {
+            let message = message.clone().unwrap_or_else(|| f.to_string());
+            format!("SQLite {}: {message}", f.extended_code)
+        }
+        e => {
+            let kind = format!("{e:?}");
+            let kind = kind.split(|c: char| !c.is_alphanumeric()).next();
+            kind.unwrap_or_default().to_owned()
+        }
+    });
+    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+        let part = Some(Part::File);
+        return Error::unavailable(Situation::NoRoom { part, detail });
+    }
+    failed(doing, detail)
+}
+
 impl KeyStore for FileKeyring {
     fn create(&self, lake: &LakeId, source: &SourceId) -> Result<KeyId> {
         let made = self.made(lake, std::slice::from_ref(source), false)?;
@@ -220,51 +548,73 @@ impl KeyStore for FileKeyring {
     }
 
     fn key(&self, lake: &LakeId, source: &SourceId, id: &KeyId) -> Result<Option<DataKey>> {
-        let versions = self.versions(lake, source)?.unwrap_or_default();
-        let mut all = versions.keys.iter().chain(&versions.apart);
-        let Some((_, hex)) = all.find(|(i, _)| i == id) else {
-            return Ok(None);
-        };
-        let bytes: Option<Vec<u8>> = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
-            .collect();
-        let bytes = bytes.map(Zeroizing::new);
-        match bytes.and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok()) {
-            Some(key) => Ok(Some(DataKey(key))),
-            None => {
-                let not_a_key = std::io::ErrorKind::InvalidData.into();
-                Err(failed(Doing::Read, Detail::io(&not_a_key)))
+        let key = self.with(lake, false, |conn| {
+            let mut found = conn
+                .prepare_cached("SELECT key FROM keys WHERE source = ?1 AND id = ?2")
+                .map_err(|e| sql(Doing::Read, &e))?;
+            let key = found
+                .query_row([source.as_str(), id.as_str()], |row| {
+                    let bytes = row.get_ref(0)?.as_blob().ok();
+                    Ok(bytes
+                        .and_then(|b| <[u8; 32]>::try_from(b).ok())
+                        .map(DataKey))
+                })
+                .optional()
+                .map_err(|e| sql(Doing::Read, &e))?;
+            match key {
+                Some(None) => {
+                    let not_a_key = std::io::ErrorKind::InvalidData.into();
+                    Err(failed(Doing::Read, Detail::io(&not_a_key)))
+                }
+                Some(key) => Ok(key),
+                None => Ok(None),
             }
-        }
+        })?;
+        Ok(key.flatten())
     }
 
     fn destroy(&self, lake: &LakeId, source: &SourceId) -> Result<()> {
-        self.change(lake, |ring| {
-            let versions = ring.sources.entry(source.clone()).or_default();
-            versions.keys.clear();
-            versions.apart.clear();
-            versions.destroyed = true;
-            Ok(())
-        })
+        self.with(lake, true, |conn| {
+            let tx = immediate(conn)?;
+            let gone = (|| {
+                tx.execute(
+                    "INSERT OR IGNORE INTO destroyed (source) VALUES (?1)",
+                    [source.as_str()],
+                )?;
+                tx.execute("DELETE FROM keys WHERE source = ?1", [source.as_str()])
+            })();
+            gone.map_err(|e| sql(Doing::Write, &e))?;
+            tx.commit().map_err(|e| sql(Doing::Write, &e))
+        })?;
+        Ok(())
     }
 
     fn destroy_version(&self, lake: &LakeId, source: &SourceId, id: &KeyId) -> Result<()> {
-        self.change(lake, |ring| {
-            let keys = ring.sources.get_mut(source).map(|v| &mut v.keys);
-            let at = keys
-                .as_ref()
-                .and_then(|k| k.iter().position(|(i, _)| i == id));
-            let (Some(keys), Some(i)) = (keys, at) else {
-                let (source, key) = (source.clone(), id.clone());
-                return Err(lakelands_api::Error::invalid(Case::KeyVersionNotHeld {
-                    source,
-                    key,
-                }));
+        let not_held = || {
+            let (source, key) = (source.clone(), id.clone());
+            Error::invalid(Case::KeyVersionNotHeld { source, key })
+        };
+        let destroyed = self.with(lake, false, |conn| {
+            let tx = immediate(conn)?;
+            let at: Option<i64> = tx
+                .query_row(
+                    "SELECT n FROM keys WHERE source = ?1 AND id = ?2 AND apart = 0",
+                    [source.as_str(), id.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| sql(Doing::Read, &e))?;
+            let Some(at) = at else {
+                return Err(not_held());
             };
-            keys.drain(..=i).for_each(|(_, mut key)| key.zeroize());
-            Ok(())
-        })
+            tx.execute(
+                "DELETE FROM keys WHERE source = ?1 AND apart = 0 AND n <= ?2",
+                params![source.as_str(), at],
+            )
+            .map_err(|e| sql(Doing::Write, &e))?;
+            tx.commit().map_err(|e| sql(Doing::Write, &e))
+        })?;
+        destroyed.ok_or_else(not_held)
     }
 
     fn destroys_versions(&self) -> bool {
@@ -272,8 +622,16 @@ impl KeyStore for FileKeyring {
     }
 
     fn ids(&self, lake: &LakeId, source: &SourceId) -> Result<Vec<KeyId>> {
-        let versions = self.versions(lake, source)?.unwrap_or_default();
-        Ok(versions.keys.iter().map(|(id, _)| id.clone()).collect())
+        let ids = self.with(lake, false, |conn| {
+            let mut versions = conn
+                .prepare_cached("SELECT id FROM keys WHERE source = ?1 AND apart = 0 ORDER BY n")
+                .map_err(|e| sql(Doing::Read, &e))?;
+            let ids = versions
+                .query_map([source.as_str()], |r| r.get::<_, String>(0))
+                .and_then(|ids| ids.map(|id| id.map(KeyId::from)).collect());
+            ids.map_err(|e| sql(Doing::Read, &e))
+        })?;
+        Ok(ids.unwrap_or_default())
     }
 
     fn create_apart(&self, lake: &LakeId, source: &SourceId) -> Result<KeyId> {
@@ -281,26 +639,20 @@ impl KeyStore for FileKeyring {
         Ok(made.into_iter().next().expect("one key made"))
     }
 
-    /// Every key in one write of the file, so a window's keys cost one
-    /// sync.
+    /// Every key in one transaction, so a window's keys cost one commit.
     fn create_apart_many(&self, lake: &LakeId, sources: &[SourceId]) -> Result<Vec<KeyId>> {
         self.made(lake, sources, true)
     }
 
     fn destroy_apart(&self, lake: &LakeId, source: &SourceId, id: &KeyId) -> Result<()> {
-        self.change(lake, |ring| {
-            if let Some(versions) = ring.sources.get_mut(source) {
-                let gone = |(i, key): &mut (KeyId, String)| {
-                    let gone = i == id;
-                    if gone {
-                        key.zeroize();
-                    }
-                    !gone
-                };
-                versions.apart.retain_mut(gone);
-            }
-            Ok(())
-        })
+        self.with(lake, false, |conn| {
+            let gone = conn.execute(
+                "DELETE FROM keys WHERE source = ?1 AND id = ?2 AND apart = 1",
+                [source.as_str(), id.as_str()],
+            );
+            gone.map(drop).map_err(|e| sql(Doing::Write, &e))
+        })?;
+        Ok(())
     }
 }
 
