@@ -467,6 +467,27 @@ fn two_keyrings_over_one_file_lose_no_key() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A copy taken into the keyring's own directory is refused in words — the
+/// rename would put the copy over the live database under the open
+/// connection, and a running keyring's next write would fail — and a key
+/// is still written after the refusal.
+#[test]
+fn a_copy_written_beside_the_keys_is_refused_and_a_key_still_follows() {
+    let dir = scratch("beside");
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    let ring = FileKeyring::new(&dir);
+    let one = ring.create(&lake, &crm).unwrap();
+    let said = format!("{:?}", ring.back_up(&lake, &dir).unwrap_err());
+    assert!(
+        said.contains("the keyring's own") && said.contains("keep it apart"),
+        "{said}"
+    );
+    assert_eq!(ring.ids(&lake, &crm).unwrap(), [one]);
+    let two = ring.create(&lake, &crm).unwrap();
+    assert_eq!(ring.key(&lake, &crm, &two).unwrap().unwrap().0.len(), 32);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A keyring whose own file is the JSON an earlier release wrote, not yet
 /// moved, holds a file: a restore puts nothing over it, and its keys
 /// answer after.

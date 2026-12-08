@@ -558,7 +558,7 @@ fn command() -> Command {
                         .long("keys-to")
                         .value_name("DIR")
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
-                        .help("Copy the lake's file of the root's keyring into this directory, apart from the backup"),
+                        .help("Copy the lake's file of the root's keyring into this directory, apart from the backup and from the keyring's own directory, which is refused"),
                 ),
         )
         .subcommand(

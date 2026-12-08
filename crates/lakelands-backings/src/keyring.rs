@@ -233,7 +233,24 @@ impl FileKeyring {
     /// this one replaces it. `dir` is kept apart from the lake's backup: a
     /// backup that holds both holds what forgetting destroys
     /// (`docs/decisions/077-a-backup-is-an-export-that-grows.md`).
+    ///
+    /// `dir` is kept apart from this keyring's own directory: writing the
+    /// copy there renames it over the live database, and the open
+    /// connection stays cached on the replaced inode, so the next write
+    /// (a running `serve`'s) fails until a restart. A `dir` that
+    /// canonicalises to this keyring's is refused in words.
     pub fn back_up(&self, lake: &LakeId, dir: &Path) -> Result<Option<PathBuf>> {
+        let (live, there) = (fs::canonicalize(&self.dir).ok(), fs::canonicalize(dir).ok());
+        if live.is_some() && live == there {
+            return Err(failed(
+                Doing::Write,
+                Detail::scrubbed(
+                    "the copy's directory is the keyring's own: the copy would replace the live \
+                     database under its open connection, a running serve's next write would fail, \
+                     and reopening here would not save that one; keep it apart",
+                ),
+            ));
+        }
         let (to, next) = (db_path(dir, lake), dir.join(format!("{lake}.keys.db.next")));
         let copied = self.with(lake, false, |conn| {
             let fresh = make_dir(dir).and_then(|()| match fs::remove_file(&next) {
@@ -682,11 +699,13 @@ impl KeyStore for FileKeyring {
 
     fn destroy_apart(&self, lake: &LakeId, source: &SourceId, id: &KeyId) -> Result<()> {
         self.with(lake, false, |conn| {
-            let gone = conn.execute(
+            let tx = immediate(conn)?;
+            let gone = tx.execute(
                 "DELETE FROM keys WHERE source = ?1 AND id = ?2 AND apart = 1",
                 [source.as_str(), id.as_str()],
             );
-            gone.map(drop).map_err(|e| sql(Doing::Write, &e))
+            gone.map_err(|e| sql(Doing::Write, &e))?;
+            tx.commit().map_err(|e| sql(Doing::Write, &e))
         })?;
         Ok(())
     }

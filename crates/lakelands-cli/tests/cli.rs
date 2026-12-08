@@ -2235,6 +2235,15 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         "{}",
         mixed.err
     );
+    // Nor over the live keyring, and the refusal comes before the backup
+    // grows.
+    let ring = from.root.join("keys").display().to_string();
+    let over = from.run(&["backup", "--to", &dir, "--keys-to", &ring]);
+    assert!(
+        over.code == 1 && over.out.is_empty() && over.err.contains("is the keyring's own"),
+        "{}",
+        over.err
+    );
     // Nor is a backup written into a lake's directory.
     let lake = from.root.join("lakes/finance").display().to_string();
     let live = from.run(&["backup", "--to", &lake]);

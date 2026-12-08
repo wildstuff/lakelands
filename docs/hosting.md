@@ -401,7 +401,9 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     writes a key into its directory; `--keys-to <dir>` copies the lake's
     keyring file (`<lake>.keys.db`, a consistent copy taken by SQLite)
     into a directory of its own, and is refused inside the
-    backup's, around it or inside a lake's; it copies nothing, and says
+    backup's, around it or inside a lake's, and in the keyring's own
+    directory (the copy would land over the live file under a running
+    `serve`'s open connection, whose next write would fail); it copies nothing, and says
     so, where the keyring holds no file for the lake. A disk snapshot, a PostgreSQL
     WAL archive or a copy outside the lake is out of the act's reach. An
     import finishes a forgetting its export holds, so a key store
