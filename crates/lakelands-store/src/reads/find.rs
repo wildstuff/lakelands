@@ -145,6 +145,7 @@ impl<'a> Reader<'a> {
         self.sight.check_probe(&decl, probed.iter())?;
         for o in find.order_by.iter().filter(|o| o.by != OrderBy::Latest) {
             Self::steady_order(&decl, o.field.as_str())?;
+            crate::declare::ordered_across(&self.shape.ontology, &decl, &o.field)?;
         }
         // What can never be evaluated is refused, once the reader is known
         // to read the fields it names (028, extended).
@@ -154,6 +155,7 @@ impl<'a> Reader<'a> {
             .chain(asked)
         {
             crate::declare::evaluates(&e, &decl, &at)?;
+            crate::declare::compared_across(&self.shape.ontology, &decl, &e)?;
         }
         let asked = find
             .after

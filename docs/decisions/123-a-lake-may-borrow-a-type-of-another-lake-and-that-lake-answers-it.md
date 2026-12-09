@@ -2,10 +2,13 @@
 
 ## What is decided
 
-**Accepted** on lakelands#1925 (2026-12-08, by the operator). Nothing of it is
-built yet; until the build lands,
-`docs/decisions/042-water-crosses-only-as-a-mirror.md` stands as written:
-no lake holds a reference into another.
+**Accepted** on lakelands#1925 (2026-12-08, by the operator). The
+borrowing side is built (lakelands#1930): the `borrow` declaration, the
+reference across lakes and the log format 27. The lender's read is not;
+until it lands, a reference across lakes is declared and
+checked as an address, and answers no more than that
+(`docs/decisions/042-water-crosses-only-as-a-mirror.md` stands for
+everything else).
 
 One host keeps a lake per business domain of one company: one lake
 holds the customers, and a second lake holds work about them. That

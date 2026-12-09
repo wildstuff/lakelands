@@ -2137,6 +2137,41 @@
    "type": "t"
   },
   {
+   "code": "borrow_name_taken",
+   "type": "t"
+  },
+  {
+   "code": "borrow_key_empty",
+   "type": "t"
+  },
+  {
+   "code": "borrow_key_repeats",
+   "field": "f"
+  },
+  {
+   "code": "borrow_key_kind",
+   "field": "f",
+   "kind": "text"
+  },
+  {
+   "code": "borrowed_reference",
+   "field": "f",
+   "type": "t"
+  },
+  {
+   "code": "borrowed_grant",
+   "type": "t"
+  },
+  {
+   "code": "borrowed_order",
+   "field": "f"
+  },
+  {
+   "code": "borrowed_key_shape",
+   "field": "f",
+   "kind": "text"
+  },
+  {
    "code": "constraint_needs_migrate",
    "constraint": "c",
    "type": "t"

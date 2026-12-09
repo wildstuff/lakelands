@@ -1643,3 +1643,70 @@ fn a_declaration_written_as_a_sequence_is_refused() {
     let b = load(&[PARTNER]).expect("the block mapping loads");
     assert_eq!(ty(&b, "partner").name.as_str(), "partner");
 }
+
+#[test]
+fn constraints_and_the_state_move_and_stamp_flags_lower_as_the_json_form_has_them() {
+    let invoice = (
+        "types/invoice.yaml",
+        "name: invoice\nfields:\n  amount: decimal\n  status:\n    type: text\n    state_move: true\n  seen:\n    type: text\n    stamp: true\nconstraints:\n  positive:\n    holds: amount > 0\n    description: no credit notes\n",
+    );
+    let bundle = load(&[invoice]).expect("the bundle loads");
+    let t = ty(&bundle, "invoice");
+    assert_eq!(t.constraints.len(), 1);
+    assert_eq!(t.constraints[0].name.as_str(), "positive");
+    assert_eq!(
+        t.constraints[0].description.as_deref(),
+        Some("no credit notes")
+    );
+    let field = |n: &str| t.fields.iter().find(|f| f.name.as_str() == n).unwrap();
+    assert!(field("status").state_move && !field("status").stamp);
+    assert!(field("seen").stamp && !field("seen").state_move);
+    assert!(!field("amount").state_move && !field("amount").stamp);
+}
+
+#[test]
+fn a_member_the_bundle_does_not_carry_is_refused_not_dropped() {
+    let guessed = (
+        "types/invoice.yaml",
+        "name: invoice\nfields:\n  amount: decimal\nconstraint:\n  positive:\n    holds: amount > 0\n",
+    );
+    one(&[guessed], Problem::Malformed);
+    let in_constraint = (
+        "types/invoice.yaml",
+        "name: invoice\nfields:\n  amount: decimal\nconstraints:\n  positive:\n    holds: amount > 0\n    severity: high\n",
+    );
+    one(&[in_constraint], Problem::Malformed);
+}
+
+#[test]
+fn a_borrowed_type_lowers_with_its_key_in_the_order_written() {
+    let borrowed = (
+        "borrows/partner.yaml",
+        "name: partner\nlender: north\nkey:\n  region: text\n  id: number\n",
+    );
+    let bundle = load(&[borrowed]).expect("the bundle loads");
+    let [Declaration::Borrow(b)] = bundle.declarations.as_slice() else {
+        panic!("one borrow expected: {:?}", bundle.declarations);
+    };
+    assert_eq!(b.name.as_str(), "partner");
+    assert_eq!(b.lender.as_str(), "north");
+    let key: Vec<_> = b.key.iter().map(|k| (k.name.as_str(), k.kind)).collect();
+    assert_eq!(
+        key,
+        [("region", StorageKind::Text), ("id", StorageKind::Number)]
+    );
+}
+
+#[test]
+fn a_reference_may_point_at_a_borrowed_type_and_a_borrow_may_not_share_a_type_name() {
+    let borrowed = (
+        "borrows/partner.yaml",
+        "name: partner\nlender: north\nkey:\n  id: text\n",
+    );
+    let invoice = (
+        "types/invoice.yaml",
+        "name: invoice\nfields:\n  partner: reference(partner)\n",
+    );
+    assert!(load(&[borrowed, invoice]).is_ok());
+    assert!(load(&[borrowed, PARTNER]).is_err());
+}

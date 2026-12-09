@@ -1010,6 +1010,22 @@ impl Lake {
         if who.grants.types.is_empty() {
             return Ok((make(who, &[], at, force), None));
         }
+        // A grant names the types of this lake: a borrowed one is another
+        // lake's, and nothing here is granted on it.
+        let declared = force.declared();
+        let borrowed = declared.iter().find_map(|d| match &d.declaration {
+            lakelands_api::write::Declaration::Borrow(b)
+                if who.grants.types.contains_key(&b.name) =>
+            {
+                Some(b.name.clone())
+            }
+            _ => None,
+        });
+        if let Some(ty) = borrowed {
+            return Err(Error::invalid(lakelands_api::error::Case::BorrowedGrant {
+                ty,
+            }));
+        }
         let read = head.is_none().then(|| self.renames(None)).transpose()?;
         let list = head.or(read.as_deref()).unwrap_or_default();
         Ok((make(who, list, at, force), Some(list.len())))

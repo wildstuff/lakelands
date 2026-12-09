@@ -22,6 +22,7 @@ mod authors_view;
 mod backings;
 mod batched;
 mod before_declared;
+mod borrowed;
 mod builds;
 mod bundles;
 mod change;
@@ -688,6 +689,7 @@ pub const ALL: &[Check] = &[
     link_triggers::VIA_LINK_TYPE_REFUSED,
     bundles::BUNDLE_WHOLE,
     bundles::SET_COMPUTES_ONCE,
+    bundles::YAML_BUNDLE_WHOLE,
     versions::CAS_ACROSS_RETIREMENT,
     references::REFERENCE_MUST_RESOLVE,
     references::REFERENCE_WITHIN_A_WINDOW,
@@ -768,6 +770,10 @@ pub const ALL: &[Check] = &[
     walks::ARRAY_FIELD_REWRITE_MOVES_EDGES,
     walks::ARRAY_FIELD_EVERY_READER,
     walks::ARRAY_FIELD_HIDDEN_WITH_ITS_FIELD,
+    borrowed::DECLARED,
+    borrowed::QUERIED_BY_EQUALITY,
+    borrowed::NOT_STEPPED_THROUGH,
+    borrowed::NOT_GRANTED,
     derived_relations::BOTH_WAYS,
     derived_relations::EDGE_MOVES,
     derived_relations::NULL_NEVER_MATCHES,
@@ -1132,6 +1138,7 @@ pub const ALL: &[Check] = &[
     builds::BUILD_REBUILD_SAME_LAKE,
     builds::BUILD_EXPORT_IMPORT_SAME_LAKE,
     kept_builds::KEPT_BUILD_READ_ANSWERS_AS_BEFORE,
+    kept_lake::LAKE_26_READ,
     kept_lake::LAKE_24_READ,
     kept_lake::LAKE_23_READ,
     kept_builds::KEPT_BUILD_WRITE_BESIDE,

@@ -229,6 +229,9 @@ pub(crate) const ERASURE_SINCE: u32 = 24;
 /// (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`).
 pub(crate) const ASKED_THROUGH_SINCE: u32 = 26;
 
+/// The log format that brought the `borrow` declaration.
+pub(crate) const BORROW_SINCE: u32 = 27;
+
 /// Whether this release reads an event written in log format `v`: from
 /// [`OLDEST_LOG_FORMAT`], the format a release kept its promise from, to
 /// the one it writes
@@ -293,7 +296,7 @@ fn padded(b: &str) -> bool {
 /// selection, in an event written in a log format earlier than the one that
 /// brought them, 24 ([`OLDEST_LOG_FORMAT`]'s doc, `docs/log-format.md` §6);
 /// and a `context.asked_through` in an event written in a log format earlier
-/// than 26 (122).
+/// than 26 (122); and a `borrow` declaration in one earlier than 27.
 /// No door puts any there; a reader holds the
 /// rule for a log written by something else.
 #[doc(hidden)]
@@ -331,6 +334,18 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
                 since: ERASURE_SINCE,
             });
         }
+    }
+    if event.v < BORROW_SINCE
+        && let EventBody::Declared {
+            declaration: lakelands_api::write::Declaration::Borrow(_),
+            ..
+        } = &event.body
+    {
+        return Some(Flaw::KindSince {
+            kind: "declared borrow".to_owned(),
+            v: event.v,
+            since: BORROW_SINCE,
+        });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {
         return Some(Flaw::MemberSince {

@@ -84,6 +84,7 @@ pub fn declaration_key(d: &Declaration) -> String {
         Declaration::ObjectSet(o) => format!("object_set {}", o.name),
         Declaration::Function(f) => format!("function {}", f.name),
         Declaration::Setting(s) => format!("setting {}", s.key),
+        Declaration::Borrow(b) => format!("borrow {}", b.name),
         // A withdrawal is the next state of the declaration it withdraws.
         Declaration::Withdraw(w) => format!("{} {}", w.kind.as_str(), w.name),
         _ => unreachable!("a declaration of a kind this release does not know"),
