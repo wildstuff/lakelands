@@ -950,3 +950,18 @@ fn doors_are_dyn_compatible(catalog: &dyn Catalog, store: &dyn LakeStore) -> Arc
     let _ = catalog.lake();
     store.catalog(WriteContext::default())
 }
+
+/// One entry of the answer that resolves keys of a borrowed type in its
+/// lender
+/// (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`):
+/// one per key asked, in the order asked.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolved {
+    /// The record as the lender shows it to the caller, its version
+    /// included.
+    Record(Box<Record>),
+    /// Why the record is not there: `borrowed_not_shown` or
+    /// `borrowed_gone`, a code of the closed catalog.
+    Unresolved(crate::error::Said),
+}

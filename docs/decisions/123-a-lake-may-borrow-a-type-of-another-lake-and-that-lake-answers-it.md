@@ -141,8 +141,9 @@ names and holds values of the declared kinds. The lender judges that
   compares the key of each record answered with the key it asked for,
   and finds they differ.
 
-The last two refuse the whole resolution as `invalid`, naming the lake
-and the borrowed type by the borrowing lake's own name. They are
+The last two refuse the whole resolution as `invalid`,
+`borrowed_rekeyed`, naming the lake and the borrowed type by the
+borrowing lake's own name. They are
 reached only by a caller the lender has shown the type to. The host
 then declares the borrowed type again.
 
@@ -190,13 +191,15 @@ is the one it has today.
 Resolving never refuses the borrowing lake's read. A borrowing record
 is answered whole, with its address. Its resolution says, for each key,
 why the record is not there. Three cases have stable ids, and each
-English text names the lake:
+English text names the lake; a fourth, the re-key above, refuses the
+whole resolution:
 
 | Case | Id | How it is answered | Text |
 |---|---|---|---|
 | The lender is not there, or cannot be opened or answer now | `lender_unreachable` | the whole call, as `unavailable` | the lake `{lake}` that lends `{ty}` cannot answer now |
 | The caller holds nothing in the lender, or is not shown the type | `borrowed_not_shown` | each key's entry | the lake `{lake}` shows you nothing at this address |
 | The lender shows the caller no record at the key | `borrowed_gone` | each key's entry | the lake `{lake}` holds no record `{key}` of `{ty}` you are shown |
+| The lender keys the type otherwise, to a caller it shows the type | `borrowed_rekeyed` | the whole call, as `invalid` | the lake `{lake}` no longer keys `{ty}` as this lake borrows it |
 
 The third case covers three causes: the record was retired, it was
 erased under `docs/decisions/058-a-source-may-be-forgotten.md`, or the

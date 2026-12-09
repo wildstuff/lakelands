@@ -914,8 +914,12 @@ pub(crate) fn type_shown<'a>(
 
 /// Whether `t`, kept from a principal, answers as a type not declared
 /// rather than refused by name (120): it is marked `secret`, is a link
-/// type (its name tells its relation), or is made of a secret type, as
-/// [`type_shown`] judges it; one not found counts as secret (fails closed).
+/// type (its name tells its relation), is made of a secret type, as
+/// [`type_shown`] judges it, or is keyed by a reference into one (123: a
+/// key is shown wherever its record is, so it cannot be hidden as a
+/// field is); one not found counts as secret (fails closed). A reference
+/// that is not a key is not followed: a reader not shown its target is
+/// not shown the field.
 pub(crate) fn secret<'a>(t: &'a TypeDecl, f: &dyn Fn(&TypeName) -> Option<&'a TypeDecl>) -> bool {
     let (mut asked, mut next) = (vec![&t.name], vec![t]);
     while let Some(t) = next.pop() {
@@ -924,7 +928,9 @@ pub(crate) fn secret<'a>(t: &'a TypeDecl, f: &dyn Fn(&TypeName) -> Option<&'a Ty
         }
         let views = t.view.iter();
         let merges = views.clone().flat_map(|v| &v.merge).map(|m| &m.source);
-        for n in views.map(|v| &v.source).chain(merges) {
+        let keys = t.key_fields().into_iter();
+        let keyed = keys.filter_map(|k| t.field(&k)?.ty.target.as_ref());
+        for n in views.map(|v| &v.source).chain(merges).chain(keyed) {
             let Some(s) = f(n) else { return true };
             if !asked.contains(&n) {
                 asked.push(n);
