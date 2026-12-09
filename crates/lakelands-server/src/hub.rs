@@ -317,9 +317,11 @@ impl Follow {
                 // A follower alone has no hub to wake it.
                 if self.shared.is_none() {
                     let left = until.saturating_duration_since(Instant::now());
-                    if at <= head {
-                        tokio::time::sleep(left).await;
-                    } else if self.feed.wait(&self.who, head, left).await? <= head {
+                    // Always a wait for the next append, as its reader:
+                    // even a read that stood still at or before `head`
+                    // (`next == from`) has nothing more to give until the
+                    // head moves, so it never sleeps out `left`.
+                    if self.feed.wait(&self.who, head, left).await? <= head {
                         return Ok(Next::Quiet);
                     }
                 }
