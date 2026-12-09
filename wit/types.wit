@@ -503,6 +503,21 @@ interface types {
         group: option<string>,
     }
 
+    /// One field of a borrowed type's key: its name and kind.
+    record borrowed-key-field {
+        name: string,
+        kind: storage-kind,
+    }
+
+    /// A type another lake holds, named here so a reference can point at
+    /// it: the name the lender gives it, the lender's lake and the shape
+    /// of its key. It has no fields and no records in this lake.
+    record borrow-decl {
+        name: type-name,
+        lender: string,
+        key: list<borrowed-key-field>,
+    }
+
     variant declaration {
         %type(type-decl),
         value-type(value-type-decl),
@@ -511,6 +526,7 @@ interface types {
         object-set(object-set-decl),
         function(function-decl),
         setting(setting-decl),
+        %borrow(borrow-decl),
         withdraw(withdrawal),
     }
 
@@ -943,7 +959,7 @@ interface types {
     }
 
     /// A declaration's kind. A later kind is an addition.
-    enum declaration-kind { %type, value-type, verb, trigger, object-set, function, setting }
+    enum declaration-kind { %type, value-type, verb, trigger, object-set, function, setting, %borrow }
 
     /// A declaration sent to `declare` or `apply`, or proposed, as it
     /// stands in force after the call: its version, the position it has
