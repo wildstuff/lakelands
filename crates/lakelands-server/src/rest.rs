@@ -23,10 +23,9 @@
 //! - `POST …/ingest/<source>` takes NDJSON and answers NDJSON, one line
 //!   per commit window as it becomes durable.
 //! - `GET …/feed` is the change feed as server-sent events, each event's
-//!   id its position, so `Last-Event-ID` resumes. It is the log itself,
-//!   unmasked, so only a principal whose grants
-//!   [`reads_everything`](lakelands_api::Grants::reads_everything) may open
-//!   it (`docs/decisions/037-the-feed-over-a-network-door.md`).
+//!   id its position, so `Last-Event-ID` resumes. It is read as the
+//!   request's principal and judged as that principal's poll of the
+//!   store's feed (`docs/decisions/037-the-feed-over-a-network-door.md`).
 
 use std::convert::Infallible;
 use std::pin::Pin;
@@ -1448,9 +1447,6 @@ async fn feed(
     req: Request<Incoming>,
 ) -> Result<Answer, Stop> {
     let a = query_args(req.uri().query(), &FEED, "GET …/feed")?;
-    if !who.grants.reads_everything() {
-        return Err(contract(Error::refused(None, Refusal::NotGranted)));
-    }
     // A reconnecting client resumes after the last event it received.
     let resume = header(req.headers(), "last-event-id")
         .and_then(|id| id.trim().parse::<u64>().ok())
@@ -1480,9 +1476,16 @@ async fn feed(
     if from.0 > head.0 + 1 {
         return Err(contract(Error::refused(None, Refusal::OutOfRange { head })));
     }
+    // One who reads everything shares the lake's hub; any other is judged,
+    // and is told a refusal of its filter as the status, not on the stream.
+    let alone = (!who.grants.reads_everything()).then(|| who.clone());
+    if let Some(who) = &alone {
+        let first = store.feed().poll(who, from, &filter, 1).await;
+        first.map_err(contract)?;
+    }
     let (tx, rx) = mpsc::channel(16);
     let pace = (state.feed_poll, state.feed_floor);
-    tokio::spawn(tail(store.clone(), from, filter, pace, tx));
+    tokio::spawn(tail(store.clone(), alone, from, filter, pace, tx));
     let mut r = with_position(streamed("text/event-stream", rx), Some(head));
     r.headers_mut()
         .insert("cache-control", HeaderValue::from_static("no-store"));
@@ -1502,9 +1505,11 @@ fn frame(e: &lakelands_api::event::Event, overruled: bool, append: Option<Positi
 
 /// Send the feed from `from` on, then wait for more, until the client
 /// goes away. It reads the lake's hub for its filter's kinds and types,
-/// applying its keys itself (lakelands#1113).
+/// applying its keys itself (lakelands#1113); for `alone`, a reader who
+/// does not read everything, it polls as that reader.
 async fn tail(
     store: Arc<dyn LakeStore>,
+    alone: Option<Principal>,
     mut at: Position,
     filter: FeedFilter,
     (pause, floor): (Duration, Duration),
@@ -1517,7 +1522,16 @@ async fn tail(
             .send(format!("event: error\ndata: {data}\n\n").into())
             .await;
     };
-    let mut follow = match crate::hub::Follow::new(&store, filter, (pause, floor)).await {
+    let follow = match alone {
+        Some(who) => Ok(crate::hub::Follow::alone(
+            &store,
+            who,
+            filter,
+            (pause, floor),
+        )),
+        None => crate::hub::Follow::new(&store, filter, (pause, floor)).await,
+    };
+    let mut follow = match follow {
         Ok(f) => f,
         Err(e) => return failure(e).await,
     };

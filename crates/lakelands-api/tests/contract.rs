@@ -114,7 +114,8 @@ fn a_feed_that_cannot_wait_answers_at_once() {
             Ok(())
         }
     }
-    let wait = Relay.wait(Position(3), std::time::Duration::from_secs(3600));
+    let who = lakelands_api::Principal::store(&lakelands_api::LakeId::new("relayed"));
+    let wait = Relay.wait(&who, Position(3), std::time::Duration::from_secs(3600));
     let mut wait = std::pin::pin!(wait);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     let answered = wait.as_mut().poll(&mut cx);

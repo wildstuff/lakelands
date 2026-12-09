@@ -227,9 +227,8 @@ record that does not exist.
   low risk that it may not propose. A field's `initial` value is not
   counted there: where only an `initial` value would make a new record
   the holder's, the write is admitted (the record it leaves is judged,
-  `initial` values included) but no upsert is offered. The change feed
-  is the log unmasked, so a holder does not read everything and is
-  refused it at a door.
+  `initial` values included) but no upsert is offered. A holder does
+  not read everything, so its poll of the change feed is judged.
 
 `only` is a function of `Principal.id` within a lake: a host gives each
 owner its own id and never gives one id `only` on some calls and not on
@@ -504,9 +503,9 @@ it, and shapes neither its pages nor the depth they are read at
 principal holding the grant
 (`docs/decisions/035-a-link-is-a-record.md`). In a view the fold keeps,
 a restricted record is a member for a reader with the grant and for no
-other (`docs/decisions/049-a-view-the-fold-keeps.md`). The change feed
-is the log unmasked, and a principal without `restricted` is refused it
-at a network door before the stream starts
+other (`docs/decisions/049-a-view-the-fold-keeps.md`). A principal
+without `restricted` does not read everything, so its poll of the change
+feed is judged, at a network door too
 (`docs/decisions/037-the-feed-over-a-network-door.md`).
 
 The suite holds the rule in `a_restricted_record_is_withheld_but_kept`

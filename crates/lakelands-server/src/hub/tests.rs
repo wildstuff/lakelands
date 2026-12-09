@@ -101,6 +101,11 @@ fn filter(kinds: &[&str], types: &[&str], keys: &[&str]) -> FeedFilter {
     }
 }
 
+/// The hub a follower shares.
+fn hub(f: &Follow) -> &Arc<super::Hub> {
+    &f.shared.as_ref().expect("a follower with a hub").0
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn followers_of_one_kinds_and_types_share_a_hub_and_apply_their_keys() {
     let store = lake().await;
@@ -118,12 +123,12 @@ async fn followers_of_one_kinds_and_types_share_a_hub_and_apply_their_keys() {
         .await
         .unwrap();
     assert!(
-        Arc::ptr_eq(&a.hub, &b.hub),
+        Arc::ptr_eq(hub(&a), hub(&b)),
         "keys are a follower's, not its hub's"
     );
-    assert!(!Arc::ptr_eq(&a.hub, &c.hub), "types choose the hub");
+    assert!(!Arc::ptr_eq(hub(&a), hub(&c)), "types choose the hub");
     assert!(
-        !Arc::ptr_eq(&a.hub, &d.hub),
+        !Arc::ptr_eq(hub(&a), hub(&d)),
         "a lake's handle chooses the hub"
     );
     // Each keyed follower is served its own keys from the one hub's reads.
@@ -173,7 +178,7 @@ async fn a_new_lake_never_joins_a_dropped_lakes_hub() {
         .await
         .unwrap();
     assert!(
-        !Arc::ptr_eq(&old.hub, &new.hub),
+        !Arc::ptr_eq(hub(&old), hub(&new)),
         "a new lake joined a dropped lake's hub"
     );
 }
@@ -197,6 +202,44 @@ async fn a_follower_asked_from_inside_a_batch_reads_alone_from_there() {
     write(store.as_ref(), "t", "a", 3).await;
     let (again, _) = follow(&mut f, head, store.head().await.unwrap()).await;
     assert_eq!(again[0], seen[1], "the event at {head:?} is read again");
+}
+
+/// A follower alone, narrowed, caught up at the head is woken by the next
+/// append, which it waits for as its reader; it does not sleep out `within`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_narrowed_follower_alone_wakes_on_an_append() {
+    let store = lake().await;
+    let who = Principal {
+        id: "clerk".into(),
+        grants: Grants {
+            default: lakelands_api::principal::Access::Read,
+            ..Grants::default()
+        },
+        ..owner()
+    };
+    assert!(!who.grants.reads_everything());
+    let mut f = Follow::alone(&store, who, filter(&[], &[], &[]), PACE);
+    let start = store.head().await.unwrap().next();
+    let Next::Batch(first) = f.next(start, Duration::from_secs(10)).await.unwrap() else {
+        panic!("a read of its own comes first");
+    };
+    assert!(first.batch.events.is_empty(), "it stands at the head");
+    let writer = store.clone();
+    let task = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        write(writer.as_ref(), "t", "a", 1).await;
+    });
+    let (begun, within) = (std::time::Instant::now(), Duration::from_secs(30));
+    let Next::Batch(b) = f.next(first.batch.next, within).await.unwrap() else {
+        panic!("the append woke it");
+    };
+    task.await.unwrap();
+    assert!(
+        begun.elapsed() < Duration::from_secs(10),
+        "it slept out its wait"
+    );
+    let seen: Vec<u64> = b.batch.events.iter().map(|e| e.position.0).collect();
+    assert_eq!(seen, vec![start.0], "the write, as its reader read it");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -1381,7 +1381,17 @@ pub fn restore_keys(
             "name the keyring in the keys section of the configuration",
         ));
     };
-    if !keyring.restore(lake, keys)? {
+    let restored = keyring.restore(lake, keys).map_err(|e| {
+        use lakelands_api::error::Situation;
+        match e.situation() {
+            // The copy is damaged, not the lake: its own remedy.
+            Some(Situation::Damaged { .. }) => {
+                Failure::new(e.to_string(), "take another copy of the keys")
+            }
+            _ => e.into(),
+        }
+    })?;
+    if !restored {
         let what = format!("the root's keyring already holds a file for lake `{lake}`");
         let todo = "leave --keys-from out: the keyring's own file knows every key destroyed since";
         return Err(Failure::new(what, todo));

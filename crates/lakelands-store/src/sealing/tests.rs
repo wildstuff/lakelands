@@ -217,7 +217,7 @@ fn a_sealed_value_moved_to_another_record_does_not_open() {
 
 /// A key store of counted versions, each with the vectors' key.
 #[derive(Default)]
-struct Two(std::sync::Mutex<Vec<KeyId>>);
+struct Two(std::sync::Mutex<Vec<KeyId>>, std::sync::atomic::AtomicU32);
 impl KeyStore for Two {
     fn create(&self, _: &LakeId, _: &SourceId) -> Result<KeyId> {
         let mut held = self.0.lock().unwrap();
@@ -233,6 +233,10 @@ impl KeyStore for Two {
     }
     fn ids(&self, _: &LakeId, _: &SourceId) -> Result<Vec<KeyId>> {
         Ok(self.0.lock().unwrap().clone())
+    }
+    fn create_apart(&self, _: &LakeId, _: &SourceId) -> Result<KeyId> {
+        let n = self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(KeyId::from(format!("a{n}")))
     }
 }
 
@@ -566,6 +570,33 @@ async fn an_ingest_past_its_newest_version_s_day_seals_under_a_new_one() {
         [json!("k1"), json!("k2")],
         "p2 sealed under k2: {list}"
     );
+}
+
+/// The keys a lake holds grow with versions, not with deliveries: ten
+/// calls of six new deliveries sealed apart and ten of the same six sent
+/// again leave it holding its one version (lakelands#1937).
+#[tokio::test]
+async fn a_lake_holds_no_key_apart() {
+    let store = std::sync::Arc::new(Two::default());
+    let (lake, cat, owner) = person_lake("held", store).await;
+    let crm = SourceId::from("crm");
+    for call in (0..10).chain([9; 10]) {
+        let record = |i| {
+            let id = format!("p{call}-{i}");
+            serde_json::from_value(json!({"type": "person", "key": id,
+                "fields": {"id": id, "name": id}, "delivery": id}))
+            .unwrap()
+        };
+        let opts = lakelands_api::IngestOpts {
+            sealed_apart: true,
+            ..Default::default()
+        };
+        let records = (0..6).map(record).collect();
+        let fed = lakelands_api::ingest_all_with(cat.as_ref(), &owner, &crm, opts, records);
+        fed.await.unwrap();
+    }
+    let held = lakelands_core::lock(&lake.keys.held);
+    assert_eq!((held.by.len(), held.lent.len()), (1, 0));
 }
 
 /// A key store that counts its destroys and holds no version.

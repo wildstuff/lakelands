@@ -2349,6 +2349,19 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         "{}",
         refused.err
     );
+    // A damaged copy is not mended by waiting: take another.
+    let bad = to.root.join("bad-copy");
+    fs::create_dir_all(&bad).unwrap();
+    fs::write(bad.join("finance.keys.db"), [0x5a; 4096]).unwrap();
+    let refused = to.run(&["restore", &dir, "--keys-from", &bad.display().to_string()]);
+    assert!(
+        refused.code != 0
+            && refused.err.contains("is damaged")
+            && refused.err.contains("take another copy")
+            && !to.root.join("keys/finance.keys.db").exists(),
+        "{}",
+        refused.err
+    );
     // An output closed after its first line does not take the keys of a
     // lake it imported out again.
     struct Closed(Vec<u8>);

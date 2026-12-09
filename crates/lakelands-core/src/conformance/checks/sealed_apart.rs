@@ -5,7 +5,7 @@
 //! with every such key, and taking the delivery back destroys its key and
 //! no version.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use lakelands_api::event::Sealed;
 use lakelands_api::id::KeyId;
@@ -82,6 +82,112 @@ check!(
     "065, extended (lakelands#1528): under a key store that counts its requests, six one-record deliveries over two sources sealed apart at a `commit_window` of 6 make one request of six keys and no other, at 2 three requests of two; a window whose keys the call keeps already makes none; where the request answers five keys for six, the sixth record's is asked alone and the six are sealed under six keys apart; where the request fails and `create_apart` refuses `unbound` at the record at index 3, that record is refused with `from` 2 and nothing of its window is appended",
     reopens
 );
+
+check!(
+    APART_MADE_NOT_READ = a_key_apart_a_call_made_is_not_read_back,
+    "065, extended (lakelands#1937): under a key store that answers the keys it made and counts the reads of them, six one-record deliveries sealed apart at a `commit_window` of 6, and six more at 2, read no key apart, while the twelve records are sealed under twelve; a writer opened again reads every name, asking the key store for the keys",
+    reopens
+);
+
+async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) -> Held {
+    let counted = Arc::new(FailingApart::default());
+    let seams = || Seams {
+        keys: Some(counted.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a counting key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    let before = store.head().await.must("reading the head")?;
+    for (window, at) in [(6, "a"), (2, "b")] {
+        let each = |i| SourceRecord {
+            delivery: Some(format!("{at}-{i}").into()),
+            ..source_record(
+                "person",
+                &format!("{at}{i}"),
+                json!({"id": format!("{at}{i}"), "name": format!("{at}{i}")}),
+            )
+        };
+        let records: Vec<_> = (0..6).map(each).collect();
+        let opts = IngestOpts {
+            sealed_apart: true,
+            commit_window: Some(window),
+            ..IngestOpts::default()
+        };
+        let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
+        said.await.must("ingesting six deliveries sealed apart")?;
+    }
+    let reads = counted.reads.load(Ordering::SeqCst);
+    ensure!(
+        reads == 0,
+        "a call reads no key apart it made: {reads} reads"
+    );
+    let sealed = seals(store.as_ref(), before).await?;
+    let apart: BTreeSet<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
+    ensure!(
+        apart.len() == 12,
+        "twelve deliveries are sealed under twelve keys apart: {sealed:?}"
+    );
+    let store = again(&reopen, store, seams(), "after the calls").await?;
+    let l = Lake::of(store.as_ref());
+    for at_ in ["a", "b"] {
+        for i in 0..6 {
+            let k = format!("{at_}{i}");
+            let r = at(&l, "person", &k, None).await?;
+            ensure!(
+                r.as_ref()
+                    .is_some_and(|r| r.fields.get("name") == Some(&json!(k))),
+                "a writer opened again reads `{k}`'s name: {r:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+check!(
+    APART_KEYS_NOT_HELD = a_lake_holds_no_key_apart_it_wrote_under,
+    "065, extended (lakelands#1937): ten calls of six new one-record deliveries sealed apart, then ten calls of the last six sent again, leave the writer holding no key apart: a rebuild by the same handle asks the key store for each of the sixty the log names",
+    reopens
+);
+
+async fn a_lake_holds_no_key_apart_it_wrote_under(store: Store, reopen: Reopen) -> Held {
+    let counted = Arc::new(FailingApart::default());
+    let seams = Seams {
+        keys: Some(counted.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams, "with a counting key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    for call in (0..10).chain([9; 10]) {
+        let each = |i| {
+            let k = format!("p{call}-{i}");
+            SourceRecord {
+                delivery: Some(k.clone().into()),
+                ..source_record("person", &k, json!({"id": k, "name": "Ada"}))
+            }
+        };
+        let opts = IngestOpts {
+            sealed_apart: true,
+            ..IngestOpts::default()
+        };
+        let records = (0..6).map(each).collect();
+        let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
+        said.await.must("ingesting six deliveries sealed apart")?;
+    }
+    let before = counted.reads.load(Ordering::SeqCst);
+    store.rebuild().await.must("rebuilding")?;
+    let reads = counted.reads.load(Ordering::SeqCst) - before;
+    ensure!(
+        reads >= 60,
+        "a rebuild asks for each of the sixty keys apart: {reads} reads"
+    );
+    Ok(())
+}
 
 async fn a_delivery_a_record_names_is_sealed_under_a_key_of_its_own(
     store: Store,
@@ -259,7 +365,9 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
 /// fail while `fails` is set, and whose `create_apart_many` answers one
 /// key short while `short` is. It counts its requests for keys apart in
 /// `asked`, the size of each `create_apart_many` and `None` for each
-/// `create_apart`, which refuses as unbound once `alone` is spent.
+/// `create_apart`, which refuses as unbound once `alone` is spent. Every
+/// key apart it made is in `apart`, and `reads` counts the `key` calls
+/// that ask for one of them.
 #[derive(Default)]
 struct FailingApart {
     keys: Arc<Keys>,
@@ -267,6 +375,8 @@ struct FailingApart {
     short: AtomicBool,
     asked: std::sync::Mutex<Vec<Option<usize>>>,
     alone: std::sync::Mutex<Option<usize>>,
+    apart: std::sync::Mutex<BTreeSet<KeyId>>,
+    reads: AtomicUsize,
 }
 
 impl FailingApart {
@@ -289,6 +399,9 @@ impl KeyStore for FailingApart {
         source: &SourceId,
         id: &KeyId,
     ) -> lakelands_api::Result<Option<DataKey>> {
+        if crate::lock(&self.apart).contains(id) {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+        }
         self.keys.key(lake, source, id)
     }
     fn destroy(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<()> {
@@ -315,20 +428,23 @@ impl KeyStore for FailingApart {
             Some(n) => *n -= 1,
             None => {}
         }
-        self.keys.create_apart(lake, source)
+        let id = self.keys.create_apart(lake, source)?;
+        crate::lock(&self.apart).insert(id.clone());
+        Ok(id)
     }
     fn create_apart_many(
         &self,
         lake: &LakeId,
         sources: &[SourceId],
-    ) -> lakelands_api::Result<Vec<KeyId>> {
+    ) -> lakelands_api::Result<Vec<(KeyId, DataKey)>> {
         crate::lock(&self.asked).push(Some(sources.len()));
         self.failed()?;
-        let mut ids = self.keys.create_apart_many(lake, sources)?;
+        let mut made = self.keys.create_apart_many(lake, sources)?;
         if self.short.load(Ordering::SeqCst) {
-            ids.pop();
+            made.pop();
         }
-        Ok(ids)
+        crate::lock(&self.apart).extend(made.iter().map(|(id, _)| id.clone()));
+        Ok(made)
     }
     fn destroy_apart(
         &self,

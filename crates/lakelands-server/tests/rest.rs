@@ -387,8 +387,8 @@ impl Events {
 }
 
 /// The feed sends the log from a position, waits at the head for what is
-/// written next, and resumes after `Last-Event-ID`. Only a principal that
-/// reads everything opens it.
+/// written next, and resumes after `Last-Event-ID`. It is judged as the
+/// principal that opens it.
 #[tokio::test]
 async fn the_feed_streams_the_log_and_resumes() {
     for backend in BACKENDS {
@@ -401,12 +401,32 @@ async fn the_feed_streams_the_log_and_resumes_on(backend: Backend) {
     let head = store.head().await.unwrap().0;
     let (addr, task) = serve(store.clone()).await;
 
-    let (status, _, _) = Events::open(
+    // The clerk's stream sends what the lake's own feed answers it, and
+    // passes over the rest.
+    let clerk = lakelands_door_checks::checks::Cast::of(store.lake()).clerk;
+    let theirs = store
+        .feed()
+        .poll(&clerk, Position(0), &FeedFilter::default(), 1000)
+        .await
+        .unwrap();
+    assert!(
+        (theirs.events.len() as u64) < head + 1,
+        "{backend:?}: the clerk is narrowed"
+    );
+    let (status, _, events) = Events::open(
         addr,
-        &["GET /lakes/finance/feed", "authorization: Bearer k-clerk"],
+        &[
+            "GET /lakes/finance/feed?from=0",
+            "authorization: Bearer k-clerk",
+        ],
     )
     .await;
-    assert_eq!(status, "403", "{backend:?}: the clerk reads masked fields");
+    assert_eq!(status, "200", "{backend:?}");
+    let mut events = events.unwrap();
+    for e in &theirs.events {
+        let (id, _, data, _) = events.next().await;
+        assert_eq!((id, data), (e.position.0, serde_json::to_value(e).unwrap()));
+    }
 
     let (status, reply, events) = Events::open(
         addr,
@@ -493,6 +513,93 @@ async fn the_feed_streams_the_log_and_resumes_on(backend: Backend) {
         "{backend:?}: resumed after the last id, not from `from`"
     );
 
+    task.abort();
+}
+
+/// A narrowed reader's open stream waits at the head as that reader: the
+/// write it may read reaches it at once (the poll pause is a minute, so
+/// only the wait can wake it), the write it may not read is passed over,
+/// and the ids it sends are the positions its own feed reads.
+#[tokio::test]
+async fn a_narrowed_stream_follows_the_head_as_its_reader() {
+    let store = common::lake_on(Backend::Memory).await;
+    let (addr, task) = serve_pausing(store.clone(), (60_000, 0)).await;
+    let head = store.head().await.unwrap();
+    let (status, _, events) = Events::open(
+        addr,
+        &[
+            "GET /lakes/finance/feed?from=0",
+            "authorization: Bearer k-clerk",
+        ],
+    )
+    .await;
+    assert_eq!(status, "200");
+    let mut events = events.unwrap();
+    let c = store.catalog(WriteContext::default());
+    let upsert = |field: &'static str, value: &'static str| {
+        let c = &c;
+        async move {
+            c.upsert(
+                &common::owner(),
+                &"invoice".into(),
+                &"INV-1".into(),
+                lakelands_door_checks::checks::patch(&[(field, json!(value))]),
+                WriteOpts::default(),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    // The history first, to the head; then the head is waited at.
+    let wait = std::time::Duration::from_secs(20);
+    let mut last = 0;
+    while last < head.0 {
+        match tokio::time::timeout(wait, events.next()).await {
+            Ok((id, ..)) => last = id,
+            Err(_) => break,
+        }
+    }
+    upsert("status", "held").await;
+    let (readable, ..) = tokio::time::timeout(wait, events.next())
+        .await
+        .expect("the write it may read wakes the stream");
+    // A verb nobody granted is not the clerk's to see.
+    let verb = VerbDecl {
+        name: "settle".into(),
+        on: "invoice".into(),
+        scope: Default::default(),
+        payload: Vec::new(),
+        risk: Risk::Low,
+        preconditions: Vec::new(),
+        requires: None,
+        effect: VerbEffect::External {
+            executor: "mailer".into(),
+        },
+        description: None,
+        granted: false,
+    };
+    c.declare(&common::owner(), Declaration::Verb(verb))
+        .await
+        .unwrap();
+    let hidden = store.head().await.unwrap().0;
+    upsert("status", "paid").await;
+    let (after, _, data, _) = tokio::time::timeout(wait, events.next())
+        .await
+        .expect("the write after the one passed over is sent");
+    assert!(readable > last.min(head.0), "the first is past the history");
+    assert!(
+        after > hidden,
+        "the write it may not read is passed over: {after} after {hidden}"
+    );
+    assert_eq!(data["body"]["key"], json!("INV-1"));
+    let clerk = lakelands_door_checks::checks::Cast::of(store.lake()).clerk;
+    let theirs = store
+        .feed()
+        .poll(&clerk, Position(readable), &FeedFilter::default(), 1000)
+        .await
+        .unwrap();
+    let ids: Vec<u64> = theirs.events.iter().map(|e| e.position.0).collect();
+    assert_eq!(ids, vec![readable, after], "what its own feed reads for it");
     task.abort();
 }
 
