@@ -2172,6 +2172,21 @@
    "shape": "s"
   },
   {
+   "code": "borrowed_not_shown",
+   "lake": "lake"
+  },
+  {
+   "code": "borrowed_gone",
+   "key": "k",
+   "lake": "lake",
+   "type": "t"
+  },
+  {
+   "code": "borrowed_rekeyed",
+   "lake": "lake",
+   "type": "t"
+  },
+  {
    "code": "constraint_needs_migrate",
    "constraint": "c",
    "type": "t"

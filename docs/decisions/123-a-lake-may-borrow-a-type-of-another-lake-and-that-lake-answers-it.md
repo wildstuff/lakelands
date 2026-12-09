@@ -121,8 +121,30 @@ lender. The function resolves them in one call. It is given:
 
 It reads them with one `find` of the lender, filtered by `in` over the
 key, or by an `or` of `eq` per key where the key has several fields.
-Both filters exist today. A set larger than the bound is refused
-`too_large`, never cut.
+Both filters exist today. The caller's credential is resolved in the
+lender first, so a caller who holds nothing there learns nothing of the
+lender, its bound included. A set larger than the bound is refused
+`too_large`, never cut. A key the declared key cannot hold (a composite
+key with the wrong number of parts, or a part that is not of its kind)
+is never asked: its entry is `borrowed_gone`. Where no key is left, no
+`find` is asked of the lender. The lender is asked only whether it
+shows the caller the type, which opens its projection for the shape and
+reads no record. A caller it does not show the type is told
+`borrowed_not_shown` for every key, as below; any other caller is
+answered at the lender's head, or the `as_of` asked.
+
+A key part is asked as the lender keys it. A number is put in its
+canonical form. A decimal is kept as written, because the lender holds
+a decimal as its text and keys the record by that text: `12450` and
+`12450.00` are two keys there, each answered by its own record. The
+lender's filter matches a decimal by its number, so it may answer the
+other spelling beside the one asked; that row is passed over, never
+read as a re-key. A decimal part is held as text, as the lender's own
+write holds it, so a JSON number in a decimal key field is another kind.
+
+The lender is asked for a list of records, never for groups. An answer
+with groups is the store failing, not an empty answer: the whole call
+is `unavailable`, the store's work stopped unexpectedly.
 
 **A re-key is found in the lender's own answer.** The lender's store
 facade answers no declaration except to a principal: its one read of a
@@ -135,14 +157,21 @@ names and holds values of the declared kinds. The lender judges that
 - if the caller is not shown the type, the lender answers as it does to
   any such caller, and every key's entry is `borrowed_not_shown`. Nothing
   about the key's shape is judged, so nothing of it is told;
-- if a declared key field is gone, or holds another kind, the lender
-  refuses the filter;
+- if a declared key field is gone, the lender refuses the filter as
+  `unknown_field` naming that field. That refusal, and only it, is read
+  as a re-key; every other refusal of the lender passes through
+  unchanged;
+- if a key field holds another kind, the function finds it in the rows
+  answered: a value the declared kind cannot hold. The kinds are judged
+  as the answer's JSON shows them, so a text, a date and a decimal
+  written as text read alike, and a change among them is not seen;
 - if the fields are still there but are no longer the key, the function
   compares the key of each record answered with the key it asked for,
   and finds they differ.
 
-The last two refuse the whole resolution as `invalid`, naming the lake
-and the borrowed type by the borrowing lake's own name. They are
+The three refuse the whole resolution as `invalid`,
+`borrowed_rekeyed`, naming the lake and the borrowed type by the
+borrowing lake's own name. They are
 reached only by a caller the lender has shown the type to. The host
 then declares the borrowed type again.
 
@@ -190,13 +219,15 @@ is the one it has today.
 Resolving never refuses the borrowing lake's read. A borrowing record
 is answered whole, with its address. Its resolution says, for each key,
 why the record is not there. Three cases have stable ids, and each
-English text names the lake:
+English text names the lake; a fourth, the re-key above, refuses the
+whole resolution:
 
 | Case | Id | How it is answered | Text |
 |---|---|---|---|
 | The lender is not there, or cannot be opened or answer now | `lender_unreachable` | the whole call, as `unavailable` | the lake `{lake}` that lends `{ty}` cannot answer now |
 | The caller holds nothing in the lender, or is not shown the type | `borrowed_not_shown` | each key's entry | the lake `{lake}` shows you nothing at this address |
 | The lender shows the caller no record at the key | `borrowed_gone` | each key's entry | the lake `{lake}` holds no record `{key}` of `{ty}` you are shown |
+| The lender keys the type otherwise, to a caller it shows the type | `borrowed_rekeyed` | the whole call, as `invalid` | the lake `{lake}` no longer keys `{ty}` as this lake borrows it |
 
 The third case covers three causes: the record was retired, it was
 erased under `docs/decisions/058-a-source-may-be-forgotten.md`, or the

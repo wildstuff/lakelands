@@ -1018,6 +1018,8 @@ catalog! {
         } => "there is no lake `{lake}` [in the schema `{schema}`|where its location says]; open it with `create` to make it",
         /// This server serves no lake of the name.
         NotServed { lake: String } => "this server serves no lake `{lake}`",
+        /// The lake that lends a borrowed type could not be opened or did not answer; its own situation goes to the host's log, never into the answer, and `{ty}` is the borrowing lake's name for the type.
+        LenderUnreachable { lake: String, #[serde(rename = "type")] ty: TypeName } => "the lake `{lake}` that lends `{ty}` cannot answer now",
         /// A connection or a principal sent more requests in a second than the server's bound on its rate.
         RateBound { per: Per, most: Requests, retry_after: u64 } => "this {per} sent more than its bound of {most} a second; nothing was done: wait {retry_after} s and send it again",
         /// A principal has as many requests being answered as the server's bound lets one have at once.

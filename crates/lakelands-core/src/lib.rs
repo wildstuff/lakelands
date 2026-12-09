@@ -18,6 +18,7 @@
 #[doc(hidden)]
 pub use lakelands_api::canonical;
 
+pub mod borrow;
 #[doc(hidden)]
 pub mod bundle;
 #[doc(hidden)]

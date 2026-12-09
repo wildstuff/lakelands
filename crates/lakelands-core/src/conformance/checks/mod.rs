@@ -83,6 +83,7 @@ mod key_versions;
 mod keys;
 mod landing;
 mod latest;
+mod lender;
 mod lexical_score;
 mod link_paths;
 mod link_triggers;
@@ -776,6 +777,14 @@ pub const ALL: &[Check] = &[
     borrowed::NOT_WALKED,
     borrowed::WITHDRAWN,
     borrowed::NOT_GRANTED,
+    lender::ANSWERED_IN_ORDER,
+    lender::NOT_SHOWN,
+    lender::UNREACHABLE,
+    lender::REKEYED,
+    lender::COMPOSITE_KEY,
+    lender::DECIMAL_KEY,
+    lender::READ,
+    lender::MALFORMED,
     derived_relations::BOTH_WAYS,
     derived_relations::EDGE_MOVES,
     derived_relations::NULL_NEVER_MATCHES,

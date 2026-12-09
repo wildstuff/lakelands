@@ -30,7 +30,7 @@ check!(
 
 check!(
     SECRET_OR_NAMED = a_closed_type_is_refused_by_name_unless_it_is_secret,
-    "120, amending 109 (lakelands#1902): to one whose grants give it nothing of a type, the type answers `may_read`, `describe_type`, `get` of a key that is there, of one that is not and at a position, `find`, with a total, an aggregate and a grouping, `search`, lexical and by vector, a pattern from it or to it, `upsert`, `retire`, `link`, `unlink`, an ingest, the proposal of an upsert, a retire and a change to its records, `add_field`, a migration's preflight, its proposal and its apply refused as not granted, naming the type, and a view over it so by its own name, unless the type is declared `secret`, when it and a view over it answer each door value for value as a name that is not declared; a step over a relation into it is a relation not declared either way, a link type is never named, a verb on a closed type is not declared either way, `describe` names neither, a type the reader is shown is named at no door, one who may only write the type is refused it by name at each read door but `describe_type`, which describes it, and nothing is written"
+    "120, amending 109 (lakelands#1902): to one whose grants give it nothing of a type, the type answers `may_read`, `describe_type`, `get` of a key that is there, of one that is not and at a position, `find`, with a total, an aggregate and a grouping, `search`, lexical and by vector, a pattern from it or to it, `upsert`, `retire`, `link`, `unlink`, an ingest, the proposal of an upsert, a retire and a change to its records, `add_field`, a migration's preflight, its proposal and its apply refused as not granted, naming the type, and a view over it so by its own name, unless the type is declared `secret`, when it and a view over it answer each door value for value as a name that is not declared; a step over a relation into it is a relation not declared either way, a link type is never named, a verb on a closed type is not declared either way, `describe` names neither, a type the reader is shown is named at no door, one who may only write the type is refused it by name at each read door but `describe_type`, which describes it, and nothing is written; and 123 (lakelands#1909): a type keyed by a reference into a `secret` type answers as a secret one, and one holding a reference into it that is not a key is refused by name, the reference not followed, and to a reader shown that type the field is not shown"
 );
 
 check!(
@@ -619,16 +619,34 @@ async fn a_closed_type_is_refused_by_name_unless_it_is_secret(store: Store) -> H
     let count = json!({"measures": [{"name": "n", "expr": "count()"}]});
     // S, shown; N, closed; X, closed and secret: each with a count over
     // it, a verb of each risk, and two records linked over `cites`; S
-    // relates to N and to X as well.
+    // relates to N and to X as well. Of X too is `badge`, keyed by a
+    // reference into X; `ward`, closed, and S hold one that is not a key
+    // (123): it is not followed, and S's is hidden from the reader.
+    let seal = json!({"name": "seal", "type": {"kind": "reference", "target": "cipher"}});
     let mut links = Vec::new();
-    for (ty, secret) in [("beacon", false), ("cipher", true), ("anchor", false)] {
+    for (ty, secret) in [
+        ("beacon", false),
+        ("cipher", true),
+        ("anchor", false),
+        ("badge", false),
+        ("ward", false),
+    ] {
         let mut cites = vec![json!({"name": "cites", "target": ty})];
         if ty == "anchor" {
             cites.extend(
                 ["beacon", "cipher"].map(|t| json!({"name": format!("to_{t}"), "target": t})),
             );
         }
-        let d = json!({"declare": "type", "name": ty, "secret": secret, "fields": [cat], "relations": cites});
+        let mut d = json!({"declare": "type", "name": ty, "secret": secret, "fields": [cat], "relations": cites});
+        match ty {
+            "badge" => {
+                let by = json!({"name": "by", "type": {"kind": "reference", "target": "cipher"}});
+                d["fields"] = json!([cat, by]);
+                d["key"] = json!(["by"]);
+            }
+            "anchor" | "ward" => d["fields"] = json!([cat, seal]),
+            _ => {}
+        }
         l.declare_json(d).await?;
         let mut view = count.clone();
         view["source"] = json!(ty);
@@ -667,10 +685,8 @@ async fn a_closed_type_is_refused_by_name_unless_it_is_secret(store: Store) -> H
         };
         principal(store.as_ref(), PrincipalKind::Human, id, grants)
     };
-    let reader = who(
-        "reader",
-        &[("beacon", Access::None), ("cipher", Access::None)],
-    );
+    let kept = ["beacon", "cipher", "badge", "ward"];
+    let reader = who("reader", &kept.map(|t| (t, Access::None)));
     let writer = who("writer", &[("beacon", Access::WriteOnly)]);
     let d = l.cat.describe(&reader, Default::default()).await;
     let d = d.must("describing the lake")?.data;
@@ -680,8 +696,12 @@ async fn a_closed_type_is_refused_by_name_unless_it_is_secret(store: Store) -> H
         lakelands_api::tools::tools(&d)
     );
     let mut apart = Vec::new();
-    if said.contains("beacon") || said.contains("cipher") || !said.contains("anchor") {
+    if kept.iter().any(|t| said.contains(t)) || !said.contains("anchor") {
         apart.push(format!("the reader is described {said}"));
+    }
+    let anchor = d.types.iter().find(|t| t.name.as_str() == "anchor");
+    if anchor.is_some_and(|t| t.fields.iter().any(|f| f.name.as_str() == "seal")) {
+        apart.push("the reader is shown `anchor`'s reference into `cipher`".into());
     }
     let link = |ty: &str| format!("sys.link.{ty}.cites");
     let (s, b, c) = (link("anchor"), link("beacon"), link("cipher"));
@@ -695,6 +715,10 @@ async fn a_closed_type_is_refused_by_name_unless_it_is_secret(store: Store) -> H
         ("cipher", "l1", 'X'),
         ("cipher_count", UNGROUPED, 'X'),
         (c.as_str(), links[1].as_str(), 'X'),
+        ("badge", "l1", 'X'),
+        ("badge_count", UNGROUPED, 'X'),
+        ("ward", "l1", 'N'),
+        ("ward_count", UNGROUPED, 'N'),
     ];
     for (ty, key, cell) in cells {
         let head = store.head().await.must("the head")?;
@@ -702,7 +726,7 @@ async fn a_closed_type_is_refused_by_name_unless_it_is_secret(store: Store) -> H
         if cell != 'S' && store.head().await.must("the head")? != head {
             apart.push(format!("`{ty}` was written"));
         }
-        let of = ["anchor", "beacon", "cipher"]
+        let of = ["anchor", "beacon", "cipher", "badge", "ward"]
             .into_iter()
             .find(|o| ty.contains(o))
             .unwrap_or(ty);

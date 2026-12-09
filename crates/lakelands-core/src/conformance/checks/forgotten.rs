@@ -1102,9 +1102,12 @@ check!(
 /// build fail, so a build stops between its turns; and which of the next
 /// appends the writer means to make fails as a storage fault that keeps
 /// its lease, so the act it was appending stops between its turns and is
-/// left owed (099); and how many whole compactions, a full `VACUUM`
-/// where the engine has one, the projection was asked for.
-pub type Fails = Arc<[AtomicU32; 14]>;
+/// left owed (099); how many whole compactions, a full `VACUUM`
+/// where the engine has one, the projection was asked for; and how many
+/// of the next views of the projection cannot be had now, and how many
+/// are refused as naming a field `planted` the type does not have, after
+/// how many of the next views are had as asked (123).
+pub type Fails = Arc<[AtomicU32; 17]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1292,6 +1295,17 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         self
     }
     fn view(&self, as_of: Option<Position>) -> lakelands_api::Result<Box<dyn ProjectionView + '_>> {
+        if fails(&self.fails, 16) {
+            return self.inner.view(as_of);
+        }
+        if fails(&self.fails, 14) {
+            let lake = "the planted fault".to_owned();
+            return Err(Error::unavailable(Situation::Busy { lake }));
+        }
+        if fails(&self.fails, 15) {
+            let (ty, field) = (TypeName::from("planted"), FieldName::from("planted"));
+            return Err(Error::invalid(Case::UnknownField { ty, field }));
+        }
         self.inner.view(as_of)
     }
     fn ranked(&self, ty: &TypeName, asked: &Rankings, k: u32) -> lakelands_api::Result<Ranked> {

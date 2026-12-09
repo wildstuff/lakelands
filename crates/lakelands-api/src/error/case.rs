@@ -2081,6 +2081,12 @@ catalog! {
         BorrowedOrder { field: FieldName } => "`{field}` refers to a record of another lake; it can be compared for equality, and for membership, only",
         /// A key whose parts are not of the shape the borrowed declaration states.
         BorrowedKeyShape { field: FieldName, shape: String } => "the key of the reference `{field}` does not fit the shape the borrowed type states: `{shape}` expected",
+        /// An entry of a lender's answer: the caller is not shown the borrowed type there, or holds nothing in that lake. An entry, never the call's error, and the same whatever the key, so it tells neither which record exists nor which address is right.
+        BorrowedNotShown { lake: Box<LakeId> } => "the lake `{lake}` shows you nothing at this address",
+        /// An entry of a lender's answer: the caller is shown the borrowed type, and the lender holds no record of the key. An entry, never the call's error.
+        BorrowedGone { lake: Box<LakeId>, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "the lake `{lake}` holds no record `{key}` of `{ty}` you are shown",
+        /// A lender that no longer keys a borrowed type by the fields this lake's declaration states, to a caller it shows the type to: the whole resolution is refused, `{ty}` being this lake's name for it.
+        BorrowedRekeyed { lake: Box<LakeId>, #[serde(rename = "type")] ty: TypeName } => "the lake `{lake}` no longer keys `{ty}` as this lake borrows it",
 
         // ---- migrations
         /// A constraint added to a type in force, or changed, by `declare`.
