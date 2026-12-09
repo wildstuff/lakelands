@@ -31,6 +31,7 @@ crates/lakelands-engine-pg/src/connect.rs|TLS and PEM setup errors, about certif
 crates/lakelands-engine-sqlite/src/lib.rs|SQLite messages name a failed constraint by its columns or its check, never a row
 crates/lakelands-engine-sqlite/src/handle.rs|a failed VACUUM, in SQLite words that name no row
 crates/lakelands-store/src/exec.rs|only whether the work panicked or was cancelled, never what a panic said
+crates/lakelands-core/src/borrow.rs|a fixed sentence of its own, that a lender answered a find of keys with groups, naming no key or value
 crates/lakelands-core/src/export.rs|an export is verified for its operator, from its own files: the parser names the member it does not know
 crates/lakelands-store/src/import.rs|the operator imports its own export: the parser names the member it does not know
 crates/lakelands-backings/src/keyring.rs|SQLite messages of the key file, whose every value is bound, never quoted, and its own words for a layout it does not know
