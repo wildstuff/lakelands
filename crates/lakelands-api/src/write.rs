@@ -676,6 +676,8 @@ pub enum Declaration {
     Function(FunctionDecl),
     /// A host's own setting: its kind, its meaning and its group.
     Setting(SettingDecl),
+    /// A type of another lake this lake borrows and that lake answers.
+    Borrow(BorrowDecl),
     /// A declaration in force taken out of it.
     Withdraw(Withdrawal),
 }
@@ -714,11 +716,13 @@ pub enum DeclarationKind {
     Function,
     /// A host's own setting.
     Setting,
+    /// A borrowed type.
+    Borrow,
 }
 
 impl DeclarationKind {
     /// Every kind.
-    pub(crate) const ALL: [DeclarationKind; 7] = [
+    pub(crate) const ALL: [DeclarationKind; 8] = [
         DeclarationKind::Type,
         DeclarationKind::ValueType,
         DeclarationKind::Verb,
@@ -726,6 +730,7 @@ impl DeclarationKind {
         DeclarationKind::ObjectSet,
         DeclarationKind::Function,
         DeclarationKind::Setting,
+        DeclarationKind::Borrow,
     ];
 
     /// What a refusal names a declaration of this kind.
@@ -739,6 +744,7 @@ impl DeclarationKind {
             DeclarationKind::ObjectSet => Naming::ObjectSet,
             DeclarationKind::Function => Naming::Function,
             DeclarationKind::Setting => Naming::Setting,
+            DeclarationKind::Borrow => Naming::Type,
         }
     }
 
@@ -752,6 +758,7 @@ impl DeclarationKind {
             DeclarationKind::ObjectSet => "object_set",
             DeclarationKind::Function => "function",
             DeclarationKind::Setting => "setting",
+            DeclarationKind::Borrow => "borrow",
         }
     }
 }
@@ -811,6 +818,7 @@ impl Declaration {
             Declaration::ObjectSet(o) => (DeclarationKind::ObjectSet, o.name.as_str()),
             Declaration::Function(f) => (DeclarationKind::Function, f.name.as_str()),
             Declaration::Setting(s) => (DeclarationKind::Setting, s.key.as_str()),
+            Declaration::Borrow(b) => (DeclarationKind::Borrow, b.name.as_str()),
             Declaration::Withdraw(w) => (w.kind, w.name.as_str()),
         }
     }
@@ -837,6 +845,9 @@ impl Declaration {
                 name: f.name.clone(),
             },
             Declaration::Setting(s) => Place::Setting { key: s.key.clone() },
+            Declaration::Borrow(b) => Place::Type {
+                name: b.name.clone(),
+            },
             Declaration::Withdraw(w) => {
                 let name = w.name.clone();
                 match w.kind {
@@ -847,6 +858,7 @@ impl Declaration {
                     DeclarationKind::ObjectSet => Place::ObjectSet { name },
                     DeclarationKind::Function => Place::Function { name },
                     DeclarationKind::Setting => Place::Setting { key: name },
+                    DeclarationKind::Borrow => Place::Type { name: name.into() },
                 }
             }
         }
@@ -905,6 +917,7 @@ impl Declaration {
             Declaration::Trigger(_)
             | Declaration::ObjectSet(_)
             | Declaration::Setting(_)
+            | Declaration::Borrow(_)
             | Declaration::Withdraw(_) => {}
         }
         out
@@ -1032,7 +1045,7 @@ impl Declaration {
             Declaration::Trigger(t) => all.push(("when".into(), t.when.as_ref())),
             Declaration::ObjectSet(s) => all.push(("where".into(), Some(&s.filter))),
             Declaration::Function(f) => all.push(("expr".into(), f.expr.as_ref())),
-            Declaration::Setting(_) | Declaration::Withdraw(_) => {}
+            Declaration::Setting(_) | Declaration::Borrow(_) | Declaration::Withdraw(_) => {}
         }
         let held = all.into_iter().filter_map(|(path, c)| Some((path, c?)));
         held.collect()
@@ -1067,6 +1080,7 @@ const DECLARATION_KINDS: &[&str] = &[
     "object_set",
     "function",
     "setting",
+    "borrow",
     "withdraw",
 ];
 
@@ -1098,6 +1112,7 @@ impl<'de> Deserialize<'de> for Declaration {
             "object_set" => crate::strict::read(members).map(Declaration::ObjectSet),
             "function" => crate::strict::read(members).map(Declaration::Function),
             "setting" => crate::strict::read(members).map(Declaration::Setting),
+            "borrow" => crate::strict::read(members).map(Declaration::Borrow),
             "withdraw" => crate::strict::read(members).map(Declaration::Withdraw),
             other => return Err(D::Error::unknown_variant(other, DECLARATION_KINDS)),
         };
@@ -1189,6 +1204,33 @@ pub struct SettingDecl {
     /// `sys.setting` names; none where absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+}
+
+/// A type of another lake this lake borrows
+/// (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`):
+/// a `reference` field here may name it as its target. It carries no
+/// fields, no records and no schema hash: only the name the lender gives
+/// the type, the lender's lake and the shape of its key, which a write
+/// checks a reference's key against. A grant here never names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorrowDecl {
+    /// The type's name, as the lender names it.
+    pub name: TypeName,
+    /// The lake that answers it.
+    pub lender: crate::id::LakeId,
+    /// The name and kind of each field of its key, in order.
+    pub key: Vec<BorrowedKeyField>,
+}
+
+/// One field of a borrowed type's key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorrowedKeyField {
+    /// The field's name.
+    pub name: FieldName,
+    /// Its kind.
+    pub kind: StorageKind,
 }
 
 /// A change of a type's shape that stored records must follow.

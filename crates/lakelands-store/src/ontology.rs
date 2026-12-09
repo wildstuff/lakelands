@@ -9,7 +9,7 @@ use lakelands_api::engine::{Declared, ProjectionView};
 use lakelands_api::ontology::{FieldDecl, TriggerDecl, TypeDecl, ValueTypeDecl, VerbDecl};
 use lakelands_api::tools::{self, MAX_TOOL_NAME, NameSource};
 use lakelands_api::write::{
-    Declaration, DeclarationKind, FunctionDecl, ObjectSetDecl, SettingDecl,
+    BorrowDecl, Declaration, DeclarationKind, FunctionDecl, ObjectSetDecl, SettingDecl,
 };
 use lakelands_api::{Error, FieldName, Missing, Position, TypeName, VerbName};
 use lakelands_core::engines::declaration_key;
@@ -53,6 +53,8 @@ pub struct Ontology {
     pub functions: BTreeMap<String, Arc<Entry<FunctionDecl>>>,
     /// A host's own settings, by key (063, extended).
     pub settings: BTreeMap<String, Entry<SettingDecl>>,
+    /// The types of other lakes this lake borrows, by name.
+    pub borrowed: BTreeMap<TypeName, Entry<BorrowDecl>>,
     /// Each declaration withdrawn and not declared again, by its identity
     /// ([`declaration_key`]): its withdrawal as stored, whose version a
     /// later declaration of the name continues.
@@ -225,6 +227,7 @@ impl Ontology {
             && self.object_sets == other.object_sets
             && self.functions == other.functions
             && self.settings == other.settings
+            && self.borrowed == other.borrowed
             && self.withdrawn == other.withdrawn
             && self.listed == other.listed
     }
@@ -328,6 +331,7 @@ impl Ontology {
                 }
             }
             Declaration::Setting(t) => put(&mut self.settings, t.key.clone(), t, v, h, s),
+            Declaration::Borrow(t) => put(&mut self.borrowed, t.name.clone(), t, v, h, s),
             Declaration::Withdraw(t) => {
                 self.take_out(t.kind, &t.name);
                 let declaration = Declaration::Withdraw(t);
@@ -446,6 +450,7 @@ impl Ontology {
             Declaration::ObjectSet(s) => of(self.object_sets.get(&s.name), Declaration::ObjectSet),
             Declaration::Function(f) => of(self.functions.get(&f.name), Declaration::Function),
             Declaration::Setting(s) => of(self.settings.get(&s.key), Declaration::Setting),
+            Declaration::Borrow(b) => of(self.borrowed.get(&b.name), Declaration::Borrow),
             Declaration::Withdraw(w) => self.held_named(w.kind, &w.name),
             _ => None,
         }
@@ -476,6 +481,7 @@ impl Ontology {
             }
             DeclarationKind::ObjectSet => drop(self.object_sets.remove(name)),
             DeclarationKind::Function => drop(self.functions.remove(name)),
+            DeclarationKind::Borrow => drop(self.borrowed.remove(name)),
             _ => {}
         }
     }
@@ -497,6 +503,7 @@ impl Ontology {
             }
             DeclarationKind::Function => of(self.functions.get(name)).map(Declaration::Function),
             DeclarationKind::Setting => of(self.settings.get(name)).map(Declaration::Setting),
+            DeclarationKind::Borrow => of(self.borrowed.get(name)).map(Declaration::Borrow),
             _ => None,
         }
     }
@@ -515,6 +522,7 @@ impl Ontology {
             Declaration::ObjectSet(s) => of(self.object_sets.get(&s.name)),
             Declaration::Function(f) => of(self.functions.get(&f.name)),
             Declaration::Setting(s) => of(self.settings.get(&s.key)),
+            Declaration::Borrow(b) => of(self.borrowed.get(&b.name)),
             Declaration::Withdraw(w) => {
                 let held = self.held_named(w.kind, &w.name);
                 let held = held.and_then(|h| self.entry_of(&h));
@@ -550,6 +558,7 @@ impl Ontology {
             Declaration::ObjectSet(s) => is(self.object_sets.get(&s.name), s),
             Declaration::Function(f) => is(self.functions.get(&f.name), f),
             Declaration::Setting(s) => is(self.settings.get(&s.key), s),
+            Declaration::Borrow(b) => is(self.borrowed.get(&b.name), b),
             _ => false,
         }
     }
@@ -598,6 +607,7 @@ impl Ontology {
         each(&self.triggers, Declaration::Trigger, &mut out);
         each(&self.object_sets, Declaration::ObjectSet, &mut out);
         each(&self.settings, Declaration::Setting, &mut out);
+        each(&self.borrowed, Declaration::Borrow, &mut out);
         out
     }
 
@@ -635,5 +645,9 @@ impl lakelands_core::sight::InForce for Ontology {
 
     fn declared(&self) -> std::borrow::Cow<'_, [Declared]> {
         self.declared().into()
+    }
+
+    fn borrows(&self, name: &TypeName) -> bool {
+        self.borrowed.contains_key(name)
     }
 }

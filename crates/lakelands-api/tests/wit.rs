@@ -2039,6 +2039,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                 DeclarationKind::ObjectSet,
                 DeclarationKind::Function,
                 DeclarationKind::Setting,
+                DeclarationKind::Borrow,
             ],
             None,
         ),
@@ -2558,6 +2559,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
             | Declaration::ObjectSet(_)
             | Declaration::Function(_)
             | Declaration::Setting(_)
+            | Declaration::Borrow(_)
             | Declaration::Withdraw(_) => {}
             _ => unreachable!("a declaration of a kind the WIT does not mirror"),
         }
@@ -2611,6 +2613,14 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     risk: Default::default(),
                 }),
                 Declaration::Setting(setting_decl()),
+                Declaration::Borrow(lakelands_api::write::BorrowDecl {
+                    name: "partner".into(),
+                    lender: "north".into(),
+                    key: vec![lakelands_api::write::BorrowedKeyField {
+                        name: "id".into(),
+                        kind: lakelands_api::ontology::StorageKind::Text,
+                    }],
+                }),
                 Declaration::Withdraw(withdrawal()),
             ],
             Some("declare"),

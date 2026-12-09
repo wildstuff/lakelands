@@ -809,6 +809,14 @@ What a refusal is about.
 | `vector_index_at_read` | `field` (FieldName) | `{field}` is computed at the read; a vector index keeps stored values | A vector index of a field computed at the read. |
 | `vector_index_kind` | `field` (FieldName), `kind` (StorageKind) | `{field}` is of kind {kind}; a vector index keeps vector fields | A vector index of a field that is no vector. |
 | `view_not_keepable` | `type` (TypeName) | the view `{type}` cannot be kept | A view that cannot be kept, to one not shown why. |
+| `borrow_name_taken` | `type` (TypeName) | `{type}` is already a name in this lake, as an own type or as a borrowed one | A type declared under a name this lake already uses for a borrowed type, or a borrowed type under the name of an own type. |
+| `borrow_key_empty` | `type` (TypeName) | the borrowed type `{type}` states no key field; its key has at least one | A borrowed type whose key names no field. |
+| `borrow_key_repeats` | `field` (FieldName) | the borrowed key field `{field}` is stated twice | A borrowed type whose key names a field twice. |
+| `borrow_key_kind` | `field` (FieldName), `kind` (StorageKind) | the borrowed key field `{field}` is of kind {kind}, which a key does not take | A borrowed type whose key states a field of a kind a key does not take. |
+| `borrowed_reference` | `field` (FieldName), `type` (TypeName) | `{field}` refers to the borrowed type `{type}`, a record of another lake that this lake cannot step through or read beyond its key | A declaration that steps through, or reads whole, a reference to a borrowed type. |
+| `borrowed_grant` | `type` (TypeName) | `{type}` is a borrowed type; a grant names the types of this lake | A grant that names a borrowed type. |
+| `borrowed_order` | `field` (FieldName) | `{field}` refers to a record of another lake; it can be compared for equality, and for membership, only | A query that orders, ranges or applies text to a field referring to a borrowed type. |
+| `borrowed_key_shape` | `field` (FieldName), `shape` (String) | the key of the reference `{field}` does not fit the shape the borrowed type states: `{shape}` expected | A key whose parts are not of the shape the borrowed declaration states. |
 | `constraint_needs_migrate` | `type` (TypeName), `constraint` (ConstraintName) | `{type}`'s constraint `{constraint}` is added or changed, which stored records may break; that is a migration, whose preflight lists them | A constraint added to a type in force, or changed, by `declare`. |
 | `computed_holds_renamed` | `type` (TypeName), `field` (FieldName) | `{type}`.`{field}` is computed from an expression that holds a value this migration renames; change the expression first | A value a migration renames that a computed field's expression holds. |
 | `key_field_required` | `field` (FieldName) | the key field `{field}` is a required field of the type | A key field that is not required in a migration that changes the key. |

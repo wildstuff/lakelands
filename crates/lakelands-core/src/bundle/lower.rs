@@ -11,22 +11,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use lakelands_api::error::Naming;
 use lakelands_api::expr::Condition;
 use lakelands_api::ontology::{
-    Assignment, EmbedDecl, FieldDecl, FieldType, FunctionInput, Measure, Precondition,
-    RelationDecl, StorageKind, TriggerDecl, TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect,
-    ViewDecl, ViewParam, ViewSource,
+    Assignment, ConstraintDecl, EmbedDecl, FieldDecl, FieldType, FunctionInput, Measure,
+    Precondition, RelationDecl, StorageKind, TriggerDecl, TypeDecl, ValueTypeDecl, VerbDecl,
+    VerbEffect, ViewDecl, ViewParam, ViewSource,
 };
 use lakelands_api::read::GroupKey;
 use lakelands_api::write::{
-    AnnotationFault, Declaration, FunctionDecl, ObjectSetDecl, SettingDecl,
+    AnnotationFault, BorrowDecl, BorrowedKeyField, Declaration, FunctionDecl, ObjectSetDecl,
+    SettingDecl,
 };
 use lakelands_api::{
-    FieldName, ParamName, Patch, PreconditionName, RelationName, SourceId, TriggerName, TypeName,
-    ValueTypeName, VerbName,
+    ConstraintName, FieldName, LakeId, ParamName, Patch, PreconditionName, RelationName, SourceId,
+    TriggerName, TypeName, ValueTypeName, VerbName,
 };
 
 use super::doc::{
-    AgingRuleDoc, Cond, FieldDoc, FieldTypeDoc, FunctionDoc, Named, ObjectSetDoc, SettingDoc,
-    StrOr, TriggerDoc, TypeDoc, TypeSpec, ValueTypeDoc, VerbDoc,
+    AgingRuleDoc, BorrowDoc, Cond, FieldDoc, FieldTypeDoc, FunctionDoc, Named, ObjectSetDoc,
+    SettingDoc, StrOr, TriggerDoc, TypeDoc, TypeSpec, ValueTypeDoc, VerbDoc,
 };
 use super::{BundleError, Problem};
 
@@ -175,8 +176,8 @@ impl<'a> Lower<'a> {
             sensitive: body.sensitive,
             searchable: body.searchable,
             erasable: body.erasable,
-            state_move: false,
-            stamp: false,
+            state_move: body.state_move,
+            stamp: body.stamp,
             description: body.description,
             label: body.label,
             embed,
@@ -472,8 +473,20 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
             merge,
         }
     });
+    let constraints = (doc.constraints.0.into_iter())
+        .map(|(name, c)| {
+            l.name(Naming::Constraint, &name);
+            let holds = l.cond(&format!("constraint `{name}`, `holds`"), c.holds);
+            ConstraintDecl {
+                name: ConstraintName::new(name),
+                holds,
+                description: c.description,
+                at_ingest: c.at_ingest,
+            }
+        })
+        .collect();
     let t = TypeDecl {
-        constraints: Default::default(),
+        constraints,
         annotations: doc.annotations,
         name: TypeName::new(doc.name),
         key,
@@ -619,6 +632,25 @@ pub(super) fn aging_rule(l: &mut Lower<'_>, doc: AgingRuleDoc) -> Patch {
         p.insert("description".into(), d.into());
     }
     p
+}
+
+/// A type borrowed from another lake.
+pub(super) fn borrow(l: &mut Lower<'_>, doc: BorrowDoc) -> BorrowDecl {
+    l.name(Naming::Type, &doc.name);
+    let key = (doc.key.0.into_iter())
+        .map(|(name, kind)| {
+            l.name(Naming::Field, &name);
+            BorrowedKeyField {
+                name: FieldName::new(name),
+                kind,
+            }
+        })
+        .collect();
+    BorrowDecl {
+        name: TypeName::new(doc.name),
+        lender: LakeId::from(doc.lender),
+        key,
+    }
 }
 
 /// A host's setting, and the fields of the `sys.setting` record that gives

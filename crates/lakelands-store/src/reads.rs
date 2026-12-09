@@ -1322,6 +1322,7 @@ impl<'a> Reader<'a> {
         let e = self.named_sets(&decl.name, c, at)?;
         self.sight.check_probe(decl, &core_derive::reads(&e))?;
         crate::declare::evaluates(&e, decl, at)?;
+        crate::declare::compared_across(&self.shape.ontology, decl, &e)?;
         Ok(Some(e))
     }
 }

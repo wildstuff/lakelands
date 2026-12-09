@@ -2064,6 +2064,24 @@ catalog! {
             ty: TypeName,
         } => "the view `{ty}` cannot be kept",
 
+        // ---- borrowed types
+        /// A type declared under a name this lake already uses for a borrowed type, or a borrowed type under the name of an own type.
+        BorrowNameTaken { #[serde(rename = "type")] ty: TypeName } => "`{ty}` is already a name in this lake, as an own type or as a borrowed one",
+        /// A borrowed type whose key names no field.
+        BorrowKeyEmpty { #[serde(rename = "type")] ty: TypeName } => "the borrowed type `{ty}` states no key field; its key has at least one",
+        /// A borrowed type whose key names a field twice.
+        BorrowKeyRepeats { field: FieldName } => "the borrowed key field `{field}` is stated twice",
+        /// A borrowed type whose key states a field of a kind a key does not take.
+        BorrowKeyKind { field: FieldName, kind: StorageKind } => "the borrowed key field `{field}` is of kind {kind}, which a key does not take",
+        /// A declaration that steps through, or reads whole, a reference to a borrowed type.
+        BorrowedReference { field: FieldName, #[serde(rename = "type")] ty: TypeName } => "`{field}` refers to the borrowed type `{ty}`, a record of another lake that this lake cannot step through or read beyond its key",
+        /// A grant that names a borrowed type.
+        BorrowedGrant { #[serde(rename = "type")] ty: TypeName } => "`{ty}` is a borrowed type; a grant names the types of this lake",
+        /// A query that orders, ranges or applies text to a field referring to a borrowed type.
+        BorrowedOrder { field: FieldName } => "`{field}` refers to a record of another lake; it can be compared for equality, and for membership, only",
+        /// A key whose parts are not of the shape the borrowed declaration states.
+        BorrowedKeyShape { field: FieldName, shape: String } => "the key of the reference `{field}` does not fit the shape the borrowed type states: `{shape}` expected",
+
         // ---- migrations
         /// A constraint added to a type in force, or changed, by `declare`.
         ConstraintNeedsMigrate { #[serde(rename = "type")] ty: TypeName, constraint: ConstraintName } => "`{ty}`'s constraint `{constraint}` is added or changed, which stored records may break; that is a migration, whose preflight lists them",

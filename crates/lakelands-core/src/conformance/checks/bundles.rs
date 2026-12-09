@@ -8,7 +8,7 @@
 
 use lakelands_api::write::Outcome;
 
-use crate::conformance::fixture::{get_at, said_like};
+use crate::conformance::fixture::{get_at, said_like, try_upsert};
 use crate::conformance::prelude::*;
 
 check!(
@@ -19,6 +19,12 @@ check!(
 check!(
     SET_COMPUTES_ONCE = a_set_computes_its_records_again_once_at_its_last_declaration,
     "028, extended (lakelands#605): a set of declarations, applied or an accepted proposal, computes the records it changes once, as its last declaration leaves the lake: a read inside the set finds them as before it, a field reading `changed()` or `previous()` reads the whole set's change, and a type that adds a relation first does not end the set early"
+);
+
+check!(
+    YAML_BUNDLE_WHOLE =
+        a_yaml_bundle_carries_constraints_flags_and_borrows_and_refuses_what_it_does_not_carry,
+    "028, lakelands#1946, lakelands#1930: a YAML bundle declares a type's constraints, its `state_move` and `stamp` fields and a borrowed type as the JSON form does, and a member it does not carry is refused, not dropped"
 );
 
 /// A type whose one field refers to `target`.
@@ -178,6 +184,46 @@ async fn a_set_computes_its_records_again_once_at_its_last_declaration(store: St
         inside == was && after == once,
         "an accepted proposal of `g` and `f` reads `d1` at `g` as before it, {was}, and after \
          it as computed once at `f`, {once}; it reads {inside} and {after}"
+    );
+    Ok(())
+}
+
+async fn a_yaml_bundle_carries_constraints_flags_and_borrows_and_refuses_what_it_does_not_carry(
+    store: Store,
+) -> Held {
+    let files = |fs: &[(&str, &str)]| -> Vec<(String, String)> {
+        fs.iter().map(|(p, c)| ((*p).into(), (*c).into())).collect()
+    };
+    let borrow = (
+        "borrows/partner.yaml",
+        "name: partner\nlender: north\nkey:\n  id: text\n",
+    );
+    let invoice = (
+        "types/invoice.yaml",
+        "name: invoice\nfields:\n  amount: number\n  partner: reference(partner)\nconstraints:\n  positive:\n    holds: amount > 0\n",
+    );
+    let unknown = (
+        "types/invoice.yaml",
+        "name: invoice\nfields:\n  amount: number\nconstraints:\n  positive:\n    holds: amount > 0\n    severity: high\n",
+    );
+    ensure!(
+        crate::bundle::parse(&files(&[borrow, unknown])).is_err(),
+        "a constraint carrying a member the bundle does not know must be refused"
+    );
+    let bundle = crate::bundle::parse(&files(&[borrow, invoice]))
+        .map_err(|e| Failure::new(format!("the bundle must load: {e:?}")))?;
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    cat.apply(own, bundle.declarations)
+        .await
+        .must("applying the YAML bundle")?;
+    l.upsert("invoice", "i-1", json!({"amount": 5, "partner": "p-1"}))
+        .await?;
+    ensure!(
+        try_upsert(cat.as_ref(), own, "invoice", "i-2", json!({"amount": -1}))
+            .await
+            .is_err(),
+        "a record the bundle's constraint `positive` forbids must be refused"
     );
     Ok(())
 }

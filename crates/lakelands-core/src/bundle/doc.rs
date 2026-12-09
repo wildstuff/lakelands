@@ -16,8 +16,8 @@ use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 
 use lakelands_api::expr::{Condition, Expr};
 use lakelands_api::ontology::{
-    Annotations, Authority, Cardinality, ComputedAt, OnInputChange, RetiredBy, Risk, StorageKind,
-    VerbScope,
+    Annotations, AtIngest, Authority, Cardinality, ComputedAt, OnInputChange, RetiredBy, Risk,
+    StorageKind, VerbScope,
 };
 
 /// `value_types/<name>.yaml`.
@@ -63,6 +63,30 @@ pub(super) struct TypeDoc {
     pub label: Option<String>,
     #[serde(default)]
     pub annotations: Annotations,
+    /// What every record of the type holds, by constraint name.
+    #[serde(default)]
+    pub constraints: Named<ConstraintDoc>,
+}
+
+/// A constraint of a type, written under its name.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ConstraintDoc {
+    pub holds: Cond,
+    pub description: Option<String>,
+    #[serde(default)]
+    pub at_ingest: AtIngest,
+}
+
+/// `borrows/<name>.yaml`: a type another lake holds, named here so a
+/// reference can point at it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BorrowDoc {
+    pub name: String,
+    pub lender: String,
+    /// The lender's key fields in order, each with its kind.
+    pub key: Named<StorageKind>,
 }
 
 fn yes() -> bool {
@@ -98,6 +122,10 @@ pub(super) struct FieldBody {
     pub searchable: bool,
     #[serde(default)]
     pub erasable: bool,
+    #[serde(default)]
+    pub state_move: bool,
+    #[serde(default)]
+    pub stamp: bool,
     pub description: Option<String>,
     pub label: Option<String>,
     pub embed: Option<EmbedDoc>,

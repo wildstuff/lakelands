@@ -418,3 +418,6 @@ them.
   lakes of 23 and 24 are read and carried up to it by a writer's open.
 - Amended for the release after 0.35.0 (lakelands#1906): format 26;
   lakes of 23 to 25 are read and carried up to it by a writer's open.
+- Amended by 123 (lakelands#1930): format 27; a `borrow` declaration is
+  a new kind of `declare`, which a reader of 26 refuses as damage. Lakes
+  of 23 to 26 are read and carried up to it by a writer's open.

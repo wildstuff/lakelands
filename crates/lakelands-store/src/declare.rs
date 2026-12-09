@@ -45,7 +45,8 @@ use lakelands_api::ontology::{
 use lakelands_api::read::GroupKey;
 use lakelands_api::tools::{NameProblem, name_problems};
 use lakelands_api::write::{
-    Carrier, Declaration, DeclarationKind, FunctionDecl, ObjectSetDecl, SettingDecl, Withdrawal,
+    BorrowDecl, Carrier, Declaration, DeclarationKind, FunctionDecl, ObjectSetDecl, SettingDecl,
+    Withdrawal,
 };
 use lakelands_api::{Error, FieldName, Refusal, RelationName, Result, TypeName, VerbName};
 use lakelands_core::expr::{Place as Eval, parse};
@@ -272,6 +273,7 @@ fn merged_sources(
         if let Some(w) = &m.r#where {
             let on = [&on[..], &[Place::Where]].concat();
             let e = record_stands(source.view.is_none(), condition(w, Eval::View, &on)?, &on)?;
+            compared_across(o, source, &e)?;
             lakelands_core::expr::params_read(&e, read);
         }
         for x in &m.measures {
@@ -501,6 +503,62 @@ pub fn evaluates(e: &Expr, decl: &TypeDecl, on: &[Place]) -> Result<Option<Kind>
     evaluates_across(&|_| None, e, decl, on)
 }
 
+/// Refuse a read that orders, ranges or applies text to a field referring
+/// to a borrowed type: equality and membership alone are answered over the
+/// key of a record of another lake.
+pub(crate) fn ordered_across(o: &Ontology, decl: &TypeDecl, field: &FieldName) -> Result<()> {
+    let borrowed = decl
+        .field(field)
+        .is_some_and(|f| borrowed_target(o, f).is_some());
+    let field = field.clone();
+    match borrowed {
+        true => Err(Error::invalid_at(
+            &field.clone(),
+            Case::BorrowedOrder { field },
+        )),
+        false => Ok(()),
+    }
+}
+
+/// As [`ordered_across`], for the operators of one expression.
+pub(crate) fn compared_across(o: &Ontology, decl: &TypeDecl, e: &Expr) -> Result<()> {
+    use lakelands_api::expr::{CmpOp, Func};
+    let across = |e: &Expr| match e {
+        Expr::Path { path } if path.len() == 1 => decl
+            .field(&path[0])
+            .filter(|f| borrowed_target(o, f).is_some())
+            .map(|f| f.name.clone()),
+        _ => None,
+    };
+    let refused =
+        |field: FieldName| Error::invalid_at(&field.clone(), Case::BorrowedOrder { field });
+    let plain = |op: &CmpOp| matches!(op, CmpOp::Eq | CmpOp::Ne);
+    match e {
+        Expr::Cmp { cmp, lhs, rhs } if !plain(cmp) => {
+            if let Some(f) = across(lhs).or_else(|| across(rhs)) {
+                return Err(refused(f));
+            }
+        }
+        Expr::Arith { lhs, rhs, .. } => {
+            if let Some(f) = across(lhs).or_else(|| across(rhs)) {
+                return Err(refused(f));
+            }
+        }
+        Expr::Neg { arg } => {
+            if let Some(f) = across(arg) {
+                return Err(refused(f));
+            }
+        }
+        Expr::Call { func, args } if !matches!(func, Func::Coalesce | Func::If | Func::Exists) => {
+            if let Some(f) = args.iter().find_map(across) {
+                return Err(refused(f));
+            }
+        }
+        _ => {}
+    }
+    lakelands_api::expr::children(e).try_for_each(|c| compared_across(o, decl, c))
+}
+
 /// As [`evaluates`], where a path steps through a reference to a type
 /// `far` answers, as a verb's `requires` and values read.
 fn evaluates_across<'d>(
@@ -710,7 +768,9 @@ fn field_type(
     let wrong = |c: Case| Error::invalid_at(&f.name, at(&on, c));
     match (ty.kind, &ty.target, ty.dimensions) {
         (StorageKind::Reference, None, _) => return Err(wrong(Case::ReferenceNoTarget)),
-        (StorageKind::Reference, Some(t), _) if t != pending && !o.types.contains_key(t) => {
+        (StorageKind::Reference, Some(t), _)
+            if t != pending && !o.types.contains_key(t) && !o.borrowed.contains_key(t) =>
+        {
             return Err(wrong(Case::Undeclared { ty: t.clone() }));
         }
         (StorageKind::Vector, _, None | Some(0)) => return Err(wrong(Case::VectorDimensions)),
@@ -847,7 +907,8 @@ fn undeclared_targets(o: &Ontology, t: &TypeDecl, owner: &[Place]) -> Result<()>
     let relations = t.relations.iter().map(|r| &r.target);
     let mut names: Vec<&TypeName> = Vec::new();
     for n in fields.chain(relations) {
-        if *n != t.name && !o.types.contains_key(n) && !names.contains(&n) {
+        let held = o.types.contains_key(n) || o.borrowed.contains_key(n);
+        if *n != t.name && !held && !names.contains(&n) {
             names.push(n);
         }
     }
@@ -858,6 +919,79 @@ fn undeclared_targets(o: &Ontology, t: &TypeDecl, owner: &[Place]) -> Result<()>
             Err(Error::invalid(at(owner, Case::UndeclaredTypes { names })))
         }
     }
+}
+
+/// Refuse what would step through a reference to a borrowed type, a record
+/// of another lake this lake never reads: an own type under a borrowed
+/// name, a relation to a borrowed type, a computed or key field that is
+/// such a reference. A path stepping through one is refused where its
+/// expression is typed (`StepsIntoReference`).
+fn borrowed_use<'d>(o: &Ontology, t: &'d TypeDecl, owner: &[Place]) -> Result<()> {
+    if o.borrowed.contains_key(&t.name) {
+        let ty = t.name.clone();
+        return Err(Error::invalid(at(owner, Case::BorrowNameTaken { ty })));
+    }
+    let borrowed = |f: &'d FieldDecl| borrowed_target(o, f);
+    for f in &t.fields {
+        let Some(ty) = borrowed(f) else { continue };
+        let computed = f.function.is_some() || f.derived.is_some() || f.computed_at.is_some();
+        if computed || t.key.contains(&f.name) {
+            let (field, ty) = (f.name.clone(), ty.clone());
+            let on = [owner, &[of_field(&f.name)]].concat();
+            let case = Case::BorrowedReference { field, ty };
+            return Err(Error::invalid_at(&f.name, at(&on, case)));
+        }
+    }
+    let across = |r: &&RelationDecl| o.borrowed.contains_key(&r.target);
+    if let Some(r) = t.relations.iter().find(across) {
+        let field = FieldName::from(r.name.to_string());
+        let case = Case::BorrowedReference {
+            field,
+            ty: r.target.clone(),
+        };
+        return Err(Error::invalid(at(owner, case)));
+    }
+    Ok(())
+}
+
+/// The borrowed type a field refers to, if it does.
+fn borrowed_target<'d>(o: &Ontology, f: &'d FieldDecl) -> Option<&'d TypeName> {
+    let target = f.ty.target.as_ref();
+    target.filter(|n| f.ty.kind == StorageKind::Reference && o.borrowed.contains_key(*n))
+}
+
+/// A borrowed type's declaration: a name no own type takes, and a key of
+/// distinct fields of a kind a key takes.
+fn borrow_decl(o: &Ontology, b: &BorrowDecl) -> Result<()> {
+    name(Naming::Type, b.name.as_str())?;
+    let on = [of_type(&b.name)];
+    if o.types.contains_key(&b.name) {
+        let ty = b.name.clone();
+        return Err(Error::invalid(at(&on, Case::BorrowNameTaken { ty })));
+    }
+    if b.key.is_empty() {
+        let ty = b.name.clone();
+        return Err(Error::invalid(at(&on, Case::BorrowKeyEmpty { ty })));
+    }
+    let mut seen = BTreeSet::new();
+    for k in &b.key {
+        name(Naming::Field, k.name.as_str())?;
+        if !seen.insert(&k.name) {
+            let field = k.name.clone();
+            return Err(Error::invalid_at(
+                &k.name,
+                at(&on, Case::BorrowKeyRepeats { field }),
+            ));
+        }
+        if !lakelands_api::key::keyable(k.kind) {
+            let (field, kind) = (k.name.clone(), k.kind);
+            return Err(Error::invalid_at(
+                &k.name,
+                at(&on, Case::BorrowKeyKind { field, kind }),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
@@ -894,6 +1028,7 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
         return Err(Error::invalid_at(&field, why));
     }
     undeclared_targets(o, t, &owner)?;
+    borrowed_use(o, t, &owner)?;
     for f in &t.fields {
         if !seen.insert(&f.name) {
             let (what, name) = (Naming::Field, f.name.to_string());
@@ -1112,6 +1247,7 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
         if let Some(w) = &v.r#where {
             let on = [of_type(&t.name), Place::Where];
             let e = record_stands(stored, condition(w, Eval::View, &on)?, &on)?;
+            compared_across(o, source, &e)?;
             lakelands_core::expr::params_read(&e, &mut read);
         }
         view_group(source, v, &owner)?;
@@ -1882,6 +2018,7 @@ pub fn reads_its_type(o: &Ontology, d: &Declaration) -> Result<()> {
         };
         if let (Some(on), Some(e)) = (on, typed) {
             evaluates_across(&far, &e, on, &[d.place()])?;
+            compared_across(o, on, &e)?;
         }
     }
     Ok(())
@@ -2474,6 +2611,7 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             }
         }
         Declaration::Setting(s) => setting_decl(o, s)?,
+        Declaration::Borrow(b) => borrow_decl(o, b)?,
         Declaration::Withdraw(w) => withdrawal(o, w)?,
         _ => {}
     }
@@ -2519,13 +2657,16 @@ pub(crate) fn input_kind_broken(o: &Ontology, f: &FunctionDecl) -> Option<Case> 
         })
 }
 
-/// A withdrawal: of a type, a trigger, a verb, an object set or a
+/// A withdrawal: of a borrow, a type, a trigger, a verb, an object set or a
 /// function in force, which nothing in force reads ([`reader`]). A type's
 /// records are judged where it is appended.
 fn withdrawal(o: &Ontology, w: &Withdrawal) -> Result<()> {
-    use DeclarationKind::{Function, ObjectSet, Trigger, Type, Verb};
+    use DeclarationKind::{Borrow, Function, ObjectSet, Trigger, Type, Verb};
     let (kind, name) = (w.kind.naming(), w.name.clone());
-    if !matches!(w.kind, Type | Trigger | Verb | ObjectSet | Function) {
+    if !matches!(
+        w.kind,
+        Type | Trigger | Verb | ObjectSet | Function | Borrow
+    ) {
         return Err(Error::invalid(Case::WithdrawnKind { kind }));
     }
     if o.held_named(w.kind, &w.name).is_none() {
@@ -2550,8 +2691,19 @@ pub(crate) fn reader(o: &Ontology, w: &Withdrawal) -> Option<String> {
         DeclarationKind::Function => function_reader(o, &w.name),
         DeclarationKind::Verb => verb_reader(o, &VerbName::from(w.name.as_str())),
         DeclarationKind::ObjectSet => set_reader(o, &w.name),
+        DeclarationKind::Borrow => borrow_reader(o, &TypeName::from(w.name.as_str())),
         _ => None,
     }
+}
+
+/// The first field of a type of this lake that refers to the borrowed
+/// type `ty`, as a refusal names it: a withdrawn borrow leaves none.
+fn borrow_reader(o: &Ontology, ty: &TypeName) -> Option<String> {
+    o.types.values().find_map(|e| {
+        let t = &e.decl;
+        let f = t.fields.iter().find(|f| f.ty.target.as_ref() == Some(ty))?;
+        Some(format!("the field `{}` of `{}`", f.name, t.name))
+    })
 }
 
 /// The first declaration in force that names the type `ty`, as a
@@ -2851,3 +3003,43 @@ pub fn value_type_change(current: &ValueTypeDecl, new: &ValueTypeDecl) -> ValueT
 
 #[cfg(test)]
 mod tests;
+
+/// Refuse a key that does not fit the shape a borrowed type states: its
+/// component count, and for a number, a decimal or a boolean its form.
+/// Whether the record exists is never asked.
+pub(crate) fn borrowed_key_fits(
+    b: &BorrowDecl,
+    field: &FieldName,
+    key: &lakelands_api::id::RecordKey,
+) -> Result<()> {
+    let parts = lakelands_api::key::key_components(key);
+    let shape = || {
+        let kinds: Vec<String> = b.key.iter().map(|k| k.kind.to_string()).collect();
+        format!("({})", kinds.join(", "))
+    };
+    let misfit = || {
+        Error::invalid_at(
+            field,
+            Case::BorrowedKeyShape {
+                field: field.clone(),
+                shape: shape(),
+            },
+        )
+    };
+    if parts.len() != b.key.len() {
+        return Err(misfit());
+    }
+    for (part, k) in parts.iter().zip(&b.key) {
+        let fits = match k.kind {
+            StorageKind::Boolean => matches!(part.as_str(), "true" | "false"),
+            StorageKind::Number | StorageKind::Decimal => {
+                part.parse::<f64>().is_ok_and(f64::is_finite)
+            }
+            _ => !part.is_empty(),
+        };
+        if !fits {
+            return Err(misfit());
+        }
+    }
+    Ok(())
+}

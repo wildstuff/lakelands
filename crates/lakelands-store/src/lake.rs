@@ -172,6 +172,10 @@ impl InForce for Shape {
     fn declared(&self) -> std::borrow::Cow<'_, [lakelands_api::engine::Declared]> {
         (&self.declared[..]).into()
     }
+
+    fn borrows(&self, name: &TypeName) -> bool {
+        self.ontology.borrowed.contains_key(name)
+    }
 }
 
 /// Whether folding `body` can change a [`Shape`]: it puts a declaration
@@ -1009,6 +1013,17 @@ impl Lake {
         };
         if who.grants.types.is_empty() {
             return Ok((make(who, &[], at, force), None));
+        }
+        // A grant names the types of this lake: a borrowed one is another
+        // lake's, and nothing here is granted on it. It is judged here, and
+        // not where a grant is made, because a grant arrives with the
+        // principal on each call: no door takes one by itself. Each granted
+        // name is looked up, as the grants are the fewer.
+        let borrowed = who.grants.types.keys().find(|t| force.borrows(t)).cloned();
+        if let Some(ty) = borrowed {
+            return Err(Error::invalid(lakelands_api::error::Case::BorrowedGrant {
+                ty,
+            }));
         }
         let read = head.is_none().then(|| self.renames(None)).transpose()?;
         let list = head.or(read.as_deref()).unwrap_or_default();

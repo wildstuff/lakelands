@@ -990,6 +990,9 @@ fn in_force_under(o: &Ontology, d: &Declaration) -> Option<Declaration> {
         Declaration::Setting(s) => {
             (o.settings.get(&s.key)).map(|e| Declaration::Setting(e.decl.clone()))
         }
+        Declaration::Borrow(b) => {
+            (o.borrowed.get(&b.name)).map(|e| Declaration::Borrow(e.decl.clone()))
+        }
         Declaration::Withdraw(_) => o.held(d),
         _ => None,
     }

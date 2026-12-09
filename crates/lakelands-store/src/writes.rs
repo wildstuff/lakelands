@@ -1464,6 +1464,12 @@ fn check_references(
             continue;
         };
         let to = RecordKey::from(to);
+        if let Some(b) = ontology.borrowed.get(target) {
+            // A borrowed record is another lake's: its key's shape is
+            // judged, never whether it exists.
+            crate::declare::borrowed_key_fits(&b.decl, name, &to)?;
+            continue;
+        }
         if target == ty && to == *key {
             continue;
         }
@@ -2144,6 +2150,7 @@ fn naming(d: &Declaration) -> (Naming, String) {
         Declaration::ObjectSet(o) => (Naming::ObjectSet, o.name.to_string()),
         Declaration::Function(f) => (Naming::Function, f.name.to_string()),
         Declaration::Setting(s) => (Naming::Setting, s.key.clone()),
+        Declaration::Borrow(b) => (Naming::Type, b.name.to_string()),
         Declaration::Withdraw(w) => (w.kind.naming(), w.name.clone()),
         _ => unreachable!("a declaration of a kind this release does not know"),
     }

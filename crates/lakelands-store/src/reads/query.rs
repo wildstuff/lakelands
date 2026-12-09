@@ -1132,6 +1132,7 @@ impl<'a> Reader<'a> {
         };
         let kind = lakelands_api::expr::kind::of(&e, &field);
         kind.map_err(|why| Error::invalid(crate::declare::at(at, why)))?;
+        crate::declare::compared_across(&self.shape.ontology, decl, &e)?;
         Ok(Some((e, across)))
     }
 

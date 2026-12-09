@@ -1015,6 +1015,9 @@ are made anew, and `lakelands upgrade` is gone.
 - **Lakes of formats 23 to 25 are carried up to 26 from 0.36.0**
   (lakelands#1906), the same way: `upgraded_at_open` answers `Some(23)`,
   `Some(24)` or `Some(25)`.
+- **Lakes of formats 23 to 26 are carried up to 27 from 0.37.0**
+  (lakelands#1930), the same way: `upgraded_at_open` answers `Some(23)`
+  to `Some(26)`.
 - **The file keyring moves to SQLite from 0.37.0** (lakelands#1940).
   The first use of a lake's keys reads `<lake>.keys.json`, writes every
   key and every destroyed source into `<lake>.keys.db` in one
