@@ -1249,7 +1249,9 @@ What a host can do later, and what each way loses:
 - **The lender is a lake the process holds, or opens to read.** `serve`
   over HTTP reads a lender among the lakes it serves; `serve --mcp`
   opens every other lake of the root read-only by its `Location`, which
-  takes no lease. A lender neither can reach answers
+  takes no lease, anew for each borrowed read, so a read sees the lender
+  as it is then and no lender is held open across the session. A lender
+  neither can reach, or one that does not open, answers
   `lender_unreachable` (503 over REST) for the whole call, and the
   cause goes to the server's standard error, never into the answer. No
   lender served by another server is named: a host reads that one

@@ -18,11 +18,13 @@
 //! otherwise. Nothing of the lender's declaration is read, since the
 //! lender shows its declarations only to a principal and judges that
 //! read as any other. A re-key is found in the lender's own answer
-//! instead: the lender refuses the filter as naming a field it does not
-//! have when a key field is gone, and a record answered under a key that
-//! was not asked, or holding a key value of another kind than declared,
-//! says the fields are no longer the key. Either refuses the whole call,
-//! and only a caller the lender shows the type reaches it. Every other
+//! instead, once, before any of the four reads is asked: a `find` of one
+//! record holding every key field. The lender refuses its filter as
+//! naming a field it does not have when a key field is gone, and a record
+//! whose key is not the one its key fields make, or holding a key value
+//! of another kind than declared, says the fields are no longer the key.
+//! Either refuses the whole call `borrowed_rekeyed`, on every read, and
+//! only a caller the lender shows the type reaches it. Every other
 //! refusal of the lender is its own and passes through.
 //!
 //! Every other outcome of `resolve` is one entry per key asked, in the
@@ -37,9 +39,10 @@
 //!   forgotten or outside the caller's `only` alike, as the lender's own
 //!   `get` does not tell them apart. A key that cannot be one of the
 //!   borrowed type's is gone too, and is never asked: where no key is
-//!   left to ask, the lender is asked only whether it shows the caller
-//!   the type, so that such a caller is told `borrowed_not_shown` as for
-//!   any key, and no record is read.
+//!   left to ask, the lender is asked only the `find` every read asks
+//!   first, whether it shows the caller the type and keys it as declared,
+//!   so that such a caller is told `borrowed_not_shown` as for any key,
+//!   and no key is read.
 //!
 //! A key is compared as the lender keys it: a number in its canonical
 //! form, a decimal as it was written, since the lender holds a decimal as
@@ -91,7 +94,7 @@ pub struct Lender<'a> {
 impl<'a> Lender<'a> {
     /// `get` of the borrowed type, asked of the lender.
     pub async fn get(&self, get: Get) -> Result<Reply<Record>> {
-        let (store, who) = self.enter().await?;
+        let (store, who, _) = self.enter(get.at.as_of).await?;
         let catalog = store.catalog(WriteContext::default());
         let answer = catalog.get(&who, &self.borrow.name, get).await;
         answer.map_err(|e| self.lent(e))
@@ -99,7 +102,7 @@ impl<'a> Lender<'a> {
 
     /// `find` of the borrowed type, asked of the lender.
     pub async fn find(&self, find: Find) -> Result<Reply<Found>> {
-        let (store, who) = self.enter().await?;
+        let (store, who, _) = self.enter(find.at.as_of).await?;
         let catalog = store.catalog(WriteContext::default());
         let answer = catalog.find(&who, &self.borrow.name, find).await;
         answer.map_err(|e| self.lent(e))
@@ -108,7 +111,7 @@ impl<'a> Lender<'a> {
     /// `search` of the borrowed type, asked of the lender: the type
     /// searched is the borrowed one, whatever `search` names.
     pub async fn search(&self, search: Search) -> Result<Reply<Hits>> {
-        let (store, who) = self.enter().await?;
+        let (store, who, _) = self.enter(search.at.as_of).await?;
         let search = Search {
             ty: self.borrow.name.clone(),
             ..search
@@ -127,10 +130,9 @@ impl<'a> Lender<'a> {
         keys: &[RecordKey],
         as_of: Option<Position>,
     ) -> Result<Reply<Vec<Resolved>>> {
-        let lender = self.store()?;
-        let who = match self.who(lender).await {
-            Ok(who) => who,
-            Err(e) if not_shown(&e) => return self.not_shown_all(lender, keys, as_of).await,
+        let (lender, who, at) = match self.enter(as_of).await {
+            Ok(entered) => entered,
+            Err(e) if not_shown(&e) => return self.not_shown_all(self.store()?, keys, as_of).await,
             Err(e) => return Err(e),
         };
         let max = lender.limits().max_limit;
@@ -142,11 +144,7 @@ impl<'a> Lender<'a> {
         wanted.sort();
         wanted.dedup();
         if wanted.is_empty() {
-            return match self.shown(lender, &who, as_of).await {
-                Ok(position) => Ok(self.answer(keys, &asked, Vec::new(), position)),
-                Err(e) if not_shown(&e) => self.not_shown_all(lender, keys, as_of).await,
-                Err(e) => Err(self.lent(e)),
-            };
+            return Ok(self.answer(keys, &asked, Vec::new(), at));
         }
         let mut find = self.find_keys(&wanted, as_of);
         let mut found: Vec<(Vec<String>, Box<Record>)> = Vec::with_capacity(wanted.len());
@@ -155,22 +153,15 @@ impl<'a> Lender<'a> {
             let (at, rows, next) = match self.read(lender, &who, find.clone()).await {
                 Ok(page) => page,
                 Err(e) if not_shown(&e) => return self.not_shown_all(lender, keys, as_of).await,
-                Err(Error::Refused {
-                    reason: Refusal::Invalid(said),
-                    ..
-                }) if self.names_a_key_field(&said) => return Err(self.rekeyed()),
                 Err(e) => return Err(self.lent(e)),
             };
             position.get_or_insert(at);
+            // A row not asked is a key asked spelled otherwise: the same
+            // number, which the filter matches, under another key.
             for row in rows {
                 let at = key_components(&row.key);
-                if !self.keyed_as_declared(&row) {
-                    return Err(self.rekeyed());
-                }
                 if wanted.binary_search(&&at).is_ok() {
                     found.push((at, Box::new(row)));
-                } else if !wanted.iter().any(|w| self.spelled_otherwise(w, &at)) {
-                    return Err(self.rekeyed());
                 }
             }
             match next {
@@ -194,9 +185,51 @@ impl<'a> Lender<'a> {
         who.map_err(|e| self.lent(e))
     }
 
-    async fn enter(&self) -> Result<(&'a dyn LakeStore, Principal)> {
+    /// The lender, the caller there and the lender's position at `as_of`,
+    /// once the lender is found to show the caller the type and to key it
+    /// as the borrow states: the one check of a re-key, which every read
+    /// passes before it is asked.
+    async fn enter(
+        &self,
+        as_of: Option<Position>,
+    ) -> Result<(&'a dyn LakeStore, Principal, Position)> {
         let lender = self.store()?;
-        Ok((lender, self.who(lender).await?))
+        let who = self.who(lender).await?;
+        let at = self.keyed(lender, &who, as_of).await?;
+        Ok((lender, who, at))
+    }
+
+    /// Whether the lender keys the borrowed type as the borrow states, as
+    /// `who` reads it at `as_of`: a `find` of one record that holds every
+    /// key field, answered at the position it reads at. The lender refuses
+    /// the filter as naming a field it does not have when a key field is
+    /// gone; the record, where there is one, says whether the fields are
+    /// still the key. A caller the lender does not show the type is
+    /// refused as the lender refuses it, before any field is judged.
+    async fn keyed(
+        &self,
+        lender: &dyn LakeStore,
+        who: &Principal,
+        as_of: Option<Position>,
+    ) -> Result<Position> {
+        let find = Find {
+            filter: Some(held(&self.borrow.key)),
+            limit: Some(1),
+            at: ReadAt {
+                as_of,
+                ..ReadAt::default()
+            },
+            ..Find::default()
+        };
+        match self.read(lender, who, find).await {
+            Ok((at, rows, _)) if rows.iter().all(|r| self.keyed_as_declared(r)) => Ok(at),
+            Ok(_) => Err(self.rekeyed()),
+            Err(Error::Refused {
+                reason: Refusal::Invalid(said),
+                ..
+            }) if self.names_a_key_field(&said) => Err(self.rekeyed()),
+            Err(e) => Err(self.lent(e)),
+        }
     }
 
     /// The lender's `find` over the keys that fit the borrowed key's
@@ -235,33 +268,6 @@ impl<'a> Lender<'a> {
                 Err(Error::unavailable(Situation::Stopped { detail }))
             }
         }
-    }
-
-    /// Whether the lender shows `who` the borrowed type at `as_of`,
-    /// asked without reading a record: the position it answers at.
-    async fn shown(
-        &self,
-        lender: &dyn LakeStore,
-        who: &Principal,
-        as_of: Option<Position>,
-    ) -> Result<Position> {
-        let at = ReadAt {
-            as_of,
-            ..ReadAt::default()
-        };
-        let catalog = lender.catalog(WriteContext::default());
-        Ok(catalog.may_read(who, &self.borrow.name, at).await?.position)
-    }
-
-    /// Whether `row`'s key is the asked key `asked` with a decimal
-    /// component spelled otherwise: the same number, which the lender's
-    /// filter matches, under another key that was not asked.
-    fn spelled_otherwise(&self, asked: &[String], row: &[String]) -> bool {
-        let same = |((f, a), r): ((&BorrowedKeyField, &String), &String)| match f.kind {
-            StorageKind::Decimal => canonical(a) == canonical(r),
-            _ => a == r,
-        };
-        row.len() == asked.len() && self.borrow.key.iter().zip(asked).zip(row).all(same)
     }
 
     /// One entry per key asked, in the order asked.
@@ -306,10 +312,19 @@ impl<'a> Lender<'a> {
     }
 
     /// Whether every key field the record shows holds a value of its
-    /// declared kind. A field the caller may not read is not judged.
+    /// declared kind, and the record's key is the one those fields make,
+    /// or that key and an occurrence. A field the caller may not read is
+    /// not judged, nor the key where one of them is not shown.
     fn keyed_as_declared(&self, row: &Record) -> bool {
         let fits = |f: &BorrowedKeyField| row.fields.get(&f.name).is_none_or(|v| holds(f.kind, v));
-        self.borrow.key.iter().all(fits)
+        let made: Option<Vec<String>> = (self.borrow.key.iter())
+            .map(|f| row.fields.get(&f.name).and_then(key_component))
+            .collect();
+        let agrees = made.is_none_or(|made| {
+            let (key, made) = (row.key.as_str(), made.join(":"));
+            key == made || key.strip_prefix(&made).is_some_and(|o| o.starts_with(":#"))
+        });
+        self.borrow.key.iter().all(fits) && agrees
     }
 
     /// Every key's entry `borrowed_not_shown`.
@@ -360,6 +375,25 @@ impl<'a> Lender<'a> {
     }
 }
 
+/// Every key field holds a value: the filter of the lender's `find` that
+/// asks whether it keys the type as the borrow states.
+fn held(key: &[BorrowedKeyField]) -> Condition {
+    let held = |f: &BorrowedKeyField| Expr::Not {
+        arg: Box::new(Expr::IsNull {
+            arg: Box::new(Expr::Path {
+                path: vec![f.name.clone()],
+            }),
+        }),
+    };
+    match key {
+        [only] => held(only).into(),
+        key => Expr::And {
+            args: key.iter().map(held).collect(),
+        }
+        .into(),
+    }
+}
+
 /// `in` over a key of one field; an `or` of an `and` of `eq` per key
 /// otherwise. Each value is a literal of the field's declared kind.
 fn filter(key: &[BorrowedKeyField], wanted: &[&Vec<String>]) -> Condition {
@@ -373,7 +407,7 @@ fn filter(key: &[BorrowedKeyField], wanted: &[&Vec<String>]) -> Condition {
     };
     // A decimal is matched by its number, which its canonical form says
     // as a JSON number does: the page may hold the same number spelled
-    // otherwise, judged by `spelled_otherwise`.
+    // otherwise, which `resolve` passes over.
     if let [only] = key {
         let list = wanted.iter().map(|k| lit(only, &k[0])).collect();
         return Expr::In {

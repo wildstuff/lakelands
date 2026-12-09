@@ -8,6 +8,8 @@
 //! the lender could not be opened, which goes to the log and never to the
 //! caller.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -18,7 +20,7 @@ use lakelands_api::query::Search;
 use lakelands_api::read::{Find, Get};
 use lakelands_api::seam::{Credential, PrincipalResolver};
 use lakelands_api::write::BorrowDecl;
-use lakelands_api::{Error, Missing, Principal, Refusal, Result, TypeName};
+use lakelands_api::{Error, LakeStore, Missing, Principal, Refusal, Result, TypeName};
 use lakelands_core::borrow::Lender;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -32,16 +34,34 @@ use crate::resolver::HostEntry;
 /// there, and the caller's credential.
 #[derive(Clone)]
 pub struct Lending {
-    open: Arc<LakeOpener>,
+    open: Arc<LenderOpener>,
     resolver: Arc<dyn PrincipalResolver>,
     credential: Credential,
 }
 
+/// A lender being opened, for one borrowed read.
+pub type LenderOpening = Pin<Box<dyn Future<Output = Result<Arc<dyn LakeStore>>> + Send>>;
+
+/// Opens a lender by its id, for one borrowed read: what it opens is held
+/// for that read only, so each read sees the lender as it is then.
+pub type LenderOpener = dyn Fn(&LakeId) -> LenderOpening + Send + Sync;
+
 impl Lending {
-    /// Lending through `open`, the caller resolved by `resolver` from
-    /// `credential` in each lender.
+    /// Lending through `open`, the lakes a server holds open, the caller
+    /// resolved by `resolver` from `credential` in each lender.
     pub fn new(
         open: Arc<LakeOpener>,
+        resolver: Arc<dyn PrincipalResolver>,
+        credential: Credential,
+    ) -> Lending {
+        let open =
+            move |lake: &LakeId| -> LenderOpening { Box::pin(std::future::ready(open(lake))) };
+        Lending::opening(Arc::new(open), resolver, credential)
+    }
+
+    /// Lending through `open`, which opens each lender anew for each read.
+    pub fn opening(
+        open: Arc<LenderOpener>,
         resolver: Arc<dyn PrincipalResolver>,
         credential: Credential,
     ) -> Lending {
@@ -75,6 +95,7 @@ impl Lending {
     ) -> Result<Value, Fault> {
         let (decl, read, a) = borrowed(c, who, label, a).await?;
         let store = (self.open)(&decl.lender)
+            .await
             .inspect_err(|e| {
                 eprintln!(
                     "lakelands: the lender `{}` of `{}` could not be opened: {e}",

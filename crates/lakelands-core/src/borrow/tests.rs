@@ -101,15 +101,6 @@ fn a_decimal_key_is_asked_as_written_and_matched_by_its_number() {
     ] {
         assert_eq!(canonical(d), c, "{d}");
     }
-    let lender = Lender {
-        store: None,
-        principals: &Nobody,
-        credential: &Credential::ApiKey("k".to_owned()),
-        borrow: &b,
-    };
-    let (asked, row) = (["12450".to_owned()], ["12450.00".to_owned()]);
-    assert!(lender.spelled_otherwise(&asked, &row));
-    assert!(!lender.spelled_otherwise(&asked, &["12451".to_owned()]));
 }
 
 struct Nobody;
@@ -161,5 +152,30 @@ fn a_key_field_holds_only_values_of_its_kind_as_json_shows_them() {
     ];
     for (kind, value, expected) in fits {
         assert_eq!(holds(kind, &value), expected, "{kind:?} {value}");
+    }
+}
+
+#[test]
+fn a_record_is_keyed_as_declared_where_its_key_fields_make_its_key() {
+    use serde_json::json;
+    let b = borrowed(&[("row", StorageKind::Text), ("n", StorageKind::Number)]);
+    let lender = Lender {
+        store: None,
+        principals: &Nobody,
+        credential: &Credential::ApiKey("k".to_owned()),
+        borrow: &b,
+    };
+    for (key, fields, expected) in [
+        ("a:1", json!({"row": "a", "n": 1}), true),
+        ("a:1:#2", json!({"row": "a", "n": 1}), true),
+        ("a%3Ab:1", json!({"row": "a:b", "n": 1}), true),
+        ("a:2", json!({"row": "a", "n": 1}), false),
+        ("c-1", json!({"row": "a", "n": 1}), false),
+        ("a:1", json!({"row": "a", "n": "1"}), false),
+        ("c-1", json!({"n": 1}), true),
+    ] {
+        let at = json!({"type": "partner", "key": key, "version": 1, "fields": fields.clone()});
+        let at: Record = serde_json::from_value(at).expect("a record");
+        assert_eq!(lender.keyed_as_declared(&at), expected, "{key} {fields}");
     }
 }
