@@ -78,6 +78,40 @@ fn a_key_that_cannot_be_the_borrowed_types_is_never_asked() {
     assert_eq!(of(":true"), None);
 }
 
+#[test]
+fn a_decimal_key_is_asked_as_written_and_matched_by_its_number() {
+    let b = borrowed(&[("amt", StorageKind::Decimal)]);
+    let of = |k: &str| components(&b, &RecordKey::new(k));
+    assert_eq!(of("12450.00"), Some(vec!["12450.00".to_owned()]));
+    assert_eq!(of("12450"), Some(vec!["12450".to_owned()]));
+    assert_eq!(of("1e3"), None, "a decimal is digits, never an exponent");
+    assert_eq!(of("7."), None);
+    let written = vec!["12450.00".to_owned()];
+    let Condition::Expr(Expr::In { list, .. }) = filter(&b.key, &[&written]) else {
+        panic!("not an `in`");
+    };
+    let number = Literal::Number("12450".into());
+    assert_eq!(list, vec![Expr::Lit { value: number }]);
+    for (d, c) in [
+        ("12450.00", "12450"),
+        ("007.50", "7.5"),
+        ("-0.000", "0"),
+        ("-0.10", "-0.1"),
+        ("0", "0"),
+    ] {
+        assert_eq!(canonical(d), c, "{d}");
+    }
+    let lender = Lender {
+        store: None,
+        principals: &Nobody,
+        credential: &Credential::ApiKey("k".to_owned()),
+        borrow: &b,
+    };
+    let (asked, row) = (["12450".to_owned()], ["12450.00".to_owned()]);
+    assert!(lender.spelled_otherwise(&asked, &row));
+    assert!(!lender.spelled_otherwise(&asked, &["12451".to_owned()]));
+}
+
 struct Nobody;
 
 #[async_trait::async_trait]
@@ -116,7 +150,7 @@ fn a_key_field_holds_only_values_of_its_kind_as_json_shows_them() {
         (StorageKind::Number, json!(1), true),
         (StorageKind::Number, json!("1"), false),
         (StorageKind::Decimal, json!("1.5"), true),
-        (StorageKind::Decimal, json!(1.5), true),
+        (StorageKind::Decimal, json!(1.5), false),
         (StorageKind::Decimal, json!(true), false),
         (StorageKind::Boolean, json!(false), true),
         (StorageKind::Boolean, json!("false"), false),

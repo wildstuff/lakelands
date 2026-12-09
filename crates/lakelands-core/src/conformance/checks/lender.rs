@@ -37,13 +37,13 @@ check!(
 
 check!(
     NOT_SHOWN = a_caller_the_lender_does_not_show_the_type_is_told_so_for_every_key,
-    "123, lakelands#1931: a caller the lender keeps the type from by name, one it keeps from a type declared `secret` (120), which it hides as not declared, and a credential that holds nothing in the lender are each answered `borrowed_not_shown` for every key, alike, naming the lender, at the lender's position or `as_of`; an `as_of` past the lender's head is refused `out_of_range`",
+    "123, lakelands#1931: a caller the lender keeps the type from by name, one it keeps from a type declared `secret` (120), which it hides as not declared, and a credential that holds nothing in the lender are each answered `borrowed_not_shown` for every key, alike, whether or not any key asked can be one of the type's, naming the lender, at the lender's position or `as_of`; an `as_of` past the lender's head is refused `out_of_range`",
     given
 );
 
 check!(
     UNREACHABLE = a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_the_type,
-    "123, lakelands#1931: a lender the host could not open, a lender whose credential resolution cannot answer now and a lender whose projection cannot answer now are each `lender_unreachable` for the whole call, on every read, naming the lake and the type; the same lender answers again once it can; any other refusal of the lender is passed on unchanged; as many keys as its `max_limit` are answered whole, more are refused `too_large`",
+    "123, lakelands#1931: a lender the host could not open, a lender whose credential resolution cannot answer now and a lender whose projection cannot answer now are each `lender_unreachable` for the whole call, on every read, naming the lake and the type; the same lender answers again once it can; any other refusal of the lender is passed on unchanged; as many keys as its `max_limit` are answered whole, more are refused `too_large`, but to a credential that holds nothing, which is told `borrowed_not_shown`",
     given
 );
 
@@ -60,8 +60,14 @@ check!(
 );
 
 check!(
+    DECIMAL_KEY = a_borrowed_type_keyed_by_a_decimal_is_answered_by_the_key_as_written,
+    "123, lakelands#1931: a decimal key component is asked as written, as the lender keys it: `12450` and `12450.00` are two keys, each answered by its own record, and a spelling not written is `borrowed_gone`; a component that is no decimal is `borrowed_gone`; none is taken for a re-key",
+    given
+);
+
+check!(
     MALFORMED = keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked,
-    "123, lakelands#1931: where no key asked can be one of the borrowed type's, the lender is asked nothing and every entry is `borrowed_gone`, at the lender's head",
+    "123, lakelands#1931: where no key asked can be one of the borrowed type's, the lender is asked only whether the caller is shown the type, no key, and every entry is `borrowed_gone`, at the lender's head; a caller not shown it is told `borrowed_not_shown` for each",
     given
 );
 
@@ -475,7 +481,9 @@ async fn a_caller_the_lender_does_not_show_the_type_is_told_so_for_every_key(
             kept_from(&["partner", "vault"]),
         ),
     )]);
-    let asked = keys(&["p-1", "p-404", "a:b"]);
+    // Keys the borrowed key can hold and one it cannot, then only ones it
+    // cannot: whether the caller is shown the type is settled first.
+    let askings = [keys(&["p-1", "p-404", "a:b"]), keys(&["a:b", "x:y"])];
     let past = Position(store.head().await.must("reading the head")?.0 + 1000);
     for (ty, who) in [
         ("partner", "kept"),
@@ -489,8 +497,12 @@ async fn a_caller_the_lender_does_not_show_the_type_is_told_so_for_every_key(
             credential: &key(who),
             borrow: &b,
         };
+        let mut reads = Vec::new();
         for as_of in [None, Some(before)] {
-            let answer = lender.resolve(&asked, as_of).await;
+            reads.extend(askings.iter().map(|asked| (asked, as_of)));
+        }
+        for (asked, as_of) in reads {
+            let answer = lender.resolve(asked, as_of).await;
             let answer = answer.must(&format!("resolving `{ty}` for `{who}` at {as_of:?}"))?;
             let lake = json!({"code": "borrowed_not_shown", "lake": store.lake().as_str()});
             let alike = answer.data.len() == asked.len()
@@ -500,14 +512,14 @@ async fn a_caller_the_lender_does_not_show_the_type_is_told_so_for_every_key(
                     .all(|r| matches!(r, Resolved::Unresolved(said) if said_like(said, &lake)));
             if !alike {
                 return Err(Failure::new(format!(
-                    "`{ty}` for `{who}`: expected `borrowed_not_shown` naming the lender for every key, got {:?}",
+                    "`{ty}` for `{who}` asked {asked:?}: expected `borrowed_not_shown` naming the lender for every key, got {:?}",
                     answer.data
                 )));
             }
             let what = format!("`{ty}` not shown to `{who}` at {as_of:?}");
             own_positions(&store, &twin, answer.position, as_of, &what).await?;
         }
-        let answer = lender.resolve(&asked, Some(past)).await;
+        let answer = lender.resolve(&askings[0], Some(past)).await;
         if !matches!(
             answer,
             Err(Error::Refused {
@@ -646,10 +658,33 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
         Err(Error::Refused {
             reason: Refusal::TooLarge { max: said },
             ..
-        }) if said == max => Ok(()),
-        other => Err(Failure::new(format!(
-            "{} keys: expected `too_large` at {max}, got {other:?}",
-            many.len()
+        }) if said == max => {}
+        other => {
+            return Err(Failure::new(format!(
+                "{} keys: expected `too_large` at {max}, got {other:?}",
+                many.len()
+            )));
+        }
+    }
+    // A credential that holds nothing learns nothing of the lender, not
+    // even its `max_limit`.
+    let stranger = Lender {
+        credential: &key("stranger"),
+        ..lender
+    };
+    let answer = stranger.resolve(&many, None).await;
+    let answer = answer.must("resolving too many keys for a stranger")?;
+    let not_shown = answer.data.len() == many.len()
+        && answer
+            .data
+            .iter()
+            .all(|r| matches!(r, Resolved::Unresolved(said) if code(said) == "borrowed_not_shown"));
+    match not_shown {
+        true => Ok(()),
+        false => Err(Failure::new(format!(
+            "{} keys for a credential that holds nothing: expected `borrowed_not_shown` for each, got {:?}",
+            many.len(),
+            entries(&answer.data)
         ))),
     }
 }
@@ -775,6 +810,40 @@ async fn a_borrowed_type_keyed_by_several_fields_is_answered_by_each_key(
     own_positions(&store, &twin, answer.position, None, "keys of two fields").await
 }
 
+async fn a_borrowed_type_keyed_by_a_decimal_is_answered_by_the_key_as_written(
+    store: Store,
+    given: Given,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(json!({"declare": "type", "name": "price",
+        "fields": [{"name": "amt", "type": {"kind": "decimal"}}], "key": ["amt"]}))
+        .await?;
+    for amt in ["12450.00", "7.5", "12450"] {
+        l.upsert("price", amt, json!({"amt": amt})).await?;
+    }
+    let b = borrow(&store, "price", &[("amt", StorageKind::Decimal)]);
+    let twin = borrower(&store, &given, &b).await?;
+    let known = Known(vec![("owner", l.own.clone())]);
+    let lender = Lender {
+        store: Some(store.as_ref()),
+        principals: &known,
+        credential: &key("owner"),
+        borrow: &b,
+    };
+    let asked = keys(&["12450.00", "7.5", "12450.0", "1e3", "12450"]);
+    let answer = lender.resolve(&asked, None).await;
+    let answer = answer.must("resolving decimal keys")?;
+    let got: Vec<String> = entries(&answer.data)
+        .into_iter()
+        .map(|e| e.split('@').next().unwrap_or_default().to_owned())
+        .collect();
+    let expected = ["12450.00", "7.5", "borrowed_gone", "borrowed_gone", "12450"];
+    if got != expected {
+        return Err(Failure::new(format!("expected {expected:?}, got {got:?}")));
+    }
+    own_positions(&store, &twin, answer.position, None, "decimal keys").await
+}
+
 async fn keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked(
     store: Store,
     given: Given,
@@ -803,17 +872,22 @@ async fn keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked(
         credential: &key("owner"),
         borrow: &b,
     };
-    // A read of the lender's projection would fail; none is made.
+    // The one view had is the one that settles whether the caller is
+    // shown the type; a second, which asking a key would take, fails.
+    fails[16].store(1, Ordering::SeqCst);
     fails[14].store(1, Ordering::SeqCst);
     let answer = lender
         .resolve(&keys(&["a", "a:x", "a:1:2", ":1"]), None)
         .await;
-    let unasked = fails[14].swap(0, Ordering::SeqCst) == 1;
+    let (shown, unasked) = (
+        fails[16].swap(0, Ordering::SeqCst) == 0,
+        fails[14].swap(0, Ordering::SeqCst) == 1,
+    );
     let answer = answer.must("resolving keys no borrowed key can be")?;
     let gone = entries(&answer.data);
-    if !unasked || gone != ["borrowed_gone"; 4] {
+    if !shown || !unasked || gone != ["borrowed_gone"; 4] {
         return Err(Failure::new(format!(
-            "keys no borrowed key can be: expected four `borrowed_gone` and the lender's projection never read, got {gone:?}, read: {}",
+            "keys no borrowed key can be: expected four `borrowed_gone`, the caller's sight settled and no key asked, got {gone:?}, settled: {shown}, asked: {}",
             !unasked
         )));
     }

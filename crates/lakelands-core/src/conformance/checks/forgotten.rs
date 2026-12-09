@@ -1105,8 +1105,9 @@ check!(
 /// left owed (099); how many whole compactions, a full `VACUUM`
 /// where the engine has one, the projection was asked for; and how many
 /// of the next views of the projection cannot be had now, and how many
-/// are refused as naming a field `planted` the type does not have (123).
-pub type Fails = Arc<[AtomicU32; 16]>;
+/// are refused as naming a field `planted` the type does not have, after
+/// how many of the next views are had as asked (123).
+pub type Fails = Arc<[AtomicU32; 17]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1294,6 +1295,9 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         self
     }
     fn view(&self, as_of: Option<Position>) -> lakelands_api::Result<Box<dyn ProjectionView + '_>> {
+        if fails(&self.fails, 16) {
+            return self.inner.view(as_of);
+        }
         if fails(&self.fails, 14) {
             let lake = "the planted fault".to_owned();
             return Err(Error::unavailable(Situation::Busy { lake }));

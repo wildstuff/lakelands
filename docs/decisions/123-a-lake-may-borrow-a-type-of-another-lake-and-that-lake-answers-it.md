@@ -121,12 +121,30 @@ lender. The function resolves them in one call. It is given:
 
 It reads them with one `find` of the lender, filtered by `in` over the
 key, or by an `or` of `eq` per key where the key has several fields.
-Both filters exist today. A set larger than the bound is refused
+Both filters exist today. The caller's credential is resolved in the
+lender first, so a caller who holds nothing there learns nothing of the
+lender, its bound included. A set larger than the bound is refused
 `too_large`, never cut. A key the declared key cannot hold (a composite
 key with the wrong number of parts, or a part that is not of its kind)
 is never asked: its entry is `borrowed_gone`. Where no key is left, no
-`find` is asked of the lender; the answer carries the lender's head, or
-the `as_of` asked.
+`find` is asked of the lender. The lender is asked only whether it
+shows the caller the type, which opens its projection for the shape and
+reads no record. A caller it does not show the type is told
+`borrowed_not_shown` for every key, as below; any other caller is
+answered at the lender's head, or the `as_of` asked.
+
+A key part is asked as the lender keys it. A number is put in its
+canonical form. A decimal is kept as written, because the lender holds
+a decimal as its text and keys the record by that text: `12450` and
+`12450.00` are two keys there, each answered by its own record. The
+lender's filter matches a decimal by its number, so it may answer the
+other spelling beside the one asked; that row is passed over, never
+read as a re-key. A decimal part is held as text, as the lender's own
+write holds it, so a JSON number in a decimal key field is another kind.
+
+The lender is asked for a list of records, never for groups. An answer
+with groups is the store failing, not an empty answer: the whole call
+is `unavailable`, the store's work stopped unexpectedly.
 
 **A re-key is found in the lender's own answer.** The lender's store
 facade answers no declaration except to a principal: its one read of a
