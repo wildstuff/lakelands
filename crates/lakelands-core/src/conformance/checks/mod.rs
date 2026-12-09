@@ -773,6 +773,8 @@ pub const ALL: &[Check] = &[
     borrowed::DECLARED,
     borrowed::QUERIED_BY_EQUALITY,
     borrowed::NOT_STEPPED_THROUGH,
+    borrowed::NOT_WALKED,
+    borrowed::WITHDRAWN,
     borrowed::NOT_GRANTED,
     derived_relations::BOTH_WAYS,
     derived_relations::EDGE_MOVES,

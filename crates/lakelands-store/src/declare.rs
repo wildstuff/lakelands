@@ -273,6 +273,7 @@ fn merged_sources(
         if let Some(w) = &m.r#where {
             let on = [&on[..], &[Place::Where]].concat();
             let e = record_stands(source.view.is_none(), condition(w, Eval::View, &on)?, &on)?;
+            compared_across(o, source, &e)?;
             lakelands_core::expr::params_read(&e, read);
         }
         for x in &m.measures {
@@ -1246,6 +1247,7 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
         if let Some(w) = &v.r#where {
             let on = [of_type(&t.name), Place::Where];
             let e = record_stands(stored, condition(w, Eval::View, &on)?, &on)?;
+            compared_across(o, source, &e)?;
             lakelands_core::expr::params_read(&e, &mut read);
         }
         view_group(source, v, &owner)?;
@@ -2016,6 +2018,7 @@ pub fn reads_its_type(o: &Ontology, d: &Declaration) -> Result<()> {
         };
         if let (Some(on), Some(e)) = (on, typed) {
             evaluates_across(&far, &e, on, &[d.place()])?;
+            compared_across(o, on, &e)?;
         }
     }
     Ok(())
@@ -2654,13 +2657,16 @@ pub(crate) fn input_kind_broken(o: &Ontology, f: &FunctionDecl) -> Option<Case> 
         })
 }
 
-/// A withdrawal: of a type, a trigger, a verb, an object set or a
+/// A withdrawal: of a borrow, a type, a trigger, a verb, an object set or a
 /// function in force, which nothing in force reads ([`reader`]). A type's
 /// records are judged where it is appended.
 fn withdrawal(o: &Ontology, w: &Withdrawal) -> Result<()> {
-    use DeclarationKind::{Function, ObjectSet, Trigger, Type, Verb};
+    use DeclarationKind::{Borrow, Function, ObjectSet, Trigger, Type, Verb};
     let (kind, name) = (w.kind.naming(), w.name.clone());
-    if !matches!(w.kind, Type | Trigger | Verb | ObjectSet | Function) {
+    if !matches!(
+        w.kind,
+        Type | Trigger | Verb | ObjectSet | Function | Borrow
+    ) {
         return Err(Error::invalid(Case::WithdrawnKind { kind }));
     }
     if o.held_named(w.kind, &w.name).is_none() {
@@ -2685,8 +2691,19 @@ pub(crate) fn reader(o: &Ontology, w: &Withdrawal) -> Option<String> {
         DeclarationKind::Function => function_reader(o, &w.name),
         DeclarationKind::Verb => verb_reader(o, &VerbName::from(w.name.as_str())),
         DeclarationKind::ObjectSet => set_reader(o, &w.name),
+        DeclarationKind::Borrow => borrow_reader(o, &TypeName::from(w.name.as_str())),
         _ => None,
     }
+}
+
+/// The first field of a type of this lake that refers to the borrowed
+/// type `ty`, as a refusal names it: a withdrawn borrow leaves none.
+fn borrow_reader(o: &Ontology, ty: &TypeName) -> Option<String> {
+    o.types.values().find_map(|e| {
+        let t = &e.decl;
+        let f = t.fields.iter().find(|f| f.ty.target.as_ref() == Some(ty))?;
+        Some(format!("the field `{}` of `{}`", f.name, t.name))
+    })
 }
 
 /// The first declaration in force that names the type `ty`, as a
@@ -2996,27 +3013,32 @@ pub(crate) fn borrowed_key_fits(
     key: &lakelands_api::id::RecordKey,
 ) -> Result<()> {
     let parts = lakelands_api::key::key_components(key);
-    let misfit = |kind: StorageKind| {
+    let shape = || {
+        let kinds: Vec<String> = b.key.iter().map(|k| k.kind.to_string()).collect();
+        format!("({})", kinds.join(", "))
+    };
+    let misfit = || {
         Error::invalid_at(
             field,
             Case::BorrowedKeyShape {
                 field: field.clone(),
-                kind,
+                shape: shape(),
             },
         )
     };
     if parts.len() != b.key.len() {
-        let kind = b.key.first().map_or(StorageKind::Text, |k| k.kind);
-        return Err(misfit(kind));
+        return Err(misfit());
     }
     for (part, k) in parts.iter().zip(&b.key) {
         let fits = match k.kind {
             StorageKind::Boolean => matches!(part.as_str(), "true" | "false"),
-            StorageKind::Number | StorageKind::Decimal => part.parse::<f64>().is_ok(),
+            StorageKind::Number | StorageKind::Decimal => {
+                part.parse::<f64>().is_ok_and(f64::is_finite)
+            }
             _ => !part.is_empty(),
         };
         if !fits {
-            return Err(misfit(k.kind));
+            return Err(misfit());
         }
     }
     Ok(())

@@ -340,6 +340,10 @@ format steps once, from 26 to 27. The reference across lakes adds
 nothing to the log: it is a `reference` whose `target` names a type, as
 today.
 
+A `withdraw` of a borrow works as a withdrawn type does: it is refused
+`withdrawn_in_use` while a field of the lake still references the
+borrowed type.
+
 The release that carries it therefore carries:
 
 - the format-27 vectors;

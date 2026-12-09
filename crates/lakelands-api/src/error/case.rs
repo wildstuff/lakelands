@@ -2080,7 +2080,7 @@ catalog! {
         /// A query that orders, ranges or applies text to a field referring to a borrowed type.
         BorrowedOrder { field: FieldName } => "`{field}` refers to a record of another lake; it can be compared for equality, and for membership, only",
         /// A key whose parts are not of the shape the borrowed declaration states.
-        BorrowedKeyShape { field: FieldName, kind: StorageKind } => "the key of the reference `{field}` does not fit the shape the borrowed type states: `{kind}` expected",
+        BorrowedKeyShape { field: FieldName, shape: String } => "the key of the reference `{field}` does not fit the shape the borrowed type states: `{shape}` expected",
 
         // ---- migrations
         /// A constraint added to a type in force, or changed, by `declare`.

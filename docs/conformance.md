@@ -1090,7 +1090,9 @@ belongs in the suite, not beside one engine:
 
 - `a_borrowed_type_is_declared_and_a_reference_to_it_is_judged_by_the_shape_of_its_key` — 123, lakelands#1930: a `borrow` declares another lake's type by name, lender and key shape; a reference to it is accepted whatever it names, and refused naming the field where its key does not fit the shape; a name an own type holds cannot be borrowed, nor a borrowed name declared as an own type
 - `a_reference_across_lakes_is_found_by_equality_and_membership_only` — 123, lakelands#1930: a `find` over a reference to a borrowed type answers `=` and `in`, and refuses an order, a range and a text function, naming the field
-- `a_declaration_that_steps_through_a_reference_across_lakes_is_refused_naming_the_field` — 123, lakelands#1930: a computed field, a path, a set, a trigger condition, a kept view, a derived relation and a key that steps through or rests on a reference to a borrowed type are refused at the declaration, naming the field
+- `a_declaration_that_steps_through_a_reference_across_lakes_is_refused_naming_the_field` — 123, lakelands#1930: a computed field, a path, a set, a trigger condition, a kept view, a derived relation and a key that steps through or rests on a reference to a borrowed type are refused at the declaration, naming the field; a set, a trigger condition and a view filter that order it are refused likewise
+- `a_pattern_and_a_walk_that_order_a_reference_across_lakes_are_refused_naming_the_field` — 123, lakelands#1930: a pattern whose start filter, and a walk whose step filter, orders or ranges a reference to a borrowed type is refused at the catalog door, naming the field; equality answers
+- `a_borrow_is_withdrawn_once_no_field_refers_to_it` — 123, lakelands#1930: withdrawing a borrow a field of the lake still refers to is refused `withdrawn_in_use`, appending nothing; once the field's type is withdrawn the borrow is withdrawn, and its name is free
 - `a_grant_that_names_a_borrowed_type_is_refused_naming_the_type` — 123, lakelands#1930: a grant in the borrowing lake that names a borrowed type is refused at the grant, naming the type
 
 **derived relations**

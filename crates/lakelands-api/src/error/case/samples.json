@@ -2169,7 +2169,7 @@
   {
    "code": "borrowed_key_shape",
    "field": "f",
-   "kind": "text"
+   "shape": "s"
   },
   {
    "code": "constraint_needs_migrate",

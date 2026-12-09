@@ -54,6 +54,12 @@ pub trait InForce {
     /// beside the types is judged, since one that holds them otherwise
     /// lists them anew.
     fn declared(&self) -> Cow<'_, [Declared]>;
+    /// Whether `name` is a type borrowed from another lake.
+    fn borrows(&self, name: &TypeName) -> bool {
+        self.declared()
+            .iter()
+            .any(|d| matches!(&d.declaration, Declaration::Borrow(b) if &b.name == name))
+    }
 }
 
 fn as_type(d: &Declared) -> Option<&TypeDecl> {

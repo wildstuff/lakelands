@@ -481,6 +481,7 @@ impl Ontology {
             }
             DeclarationKind::ObjectSet => drop(self.object_sets.remove(name)),
             DeclarationKind::Function => drop(self.functions.remove(name)),
+            DeclarationKind::Borrow => drop(self.borrowed.remove(name)),
             _ => {}
         }
     }
@@ -644,5 +645,9 @@ impl lakelands_core::sight::InForce for Ontology {
 
     fn declared(&self) -> std::borrow::Cow<'_, [Declared]> {
         self.declared().into()
+    }
+
+    fn borrows(&self, name: &TypeName) -> bool {
+        self.borrowed.contains_key(name)
     }
 }
