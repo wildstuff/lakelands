@@ -25,6 +25,7 @@
 
 #![forbid(unsafe_code)]
 
+mod borrowed;
 pub mod bounds;
 pub(crate) mod doors;
 pub mod http;
@@ -38,6 +39,7 @@ pub mod session;
 pub mod stdio;
 pub mod watch;
 
+pub use borrowed::{LenderOpener, LenderOpening, Lending};
 pub use bounds::{Bounds, Limit};
 pub use http::{
     Health, HttpConfig, HttpServer, LakeOpener, Readiness, WORKERS_MOST, runtime, serve_http,
@@ -45,4 +47,4 @@ pub use http::{
 pub use metrics::{Metrics, MetricsConfig, MetricsServer, serve_metrics};
 pub use resolver::HostEntry;
 pub use session::Session;
-pub use stdio::{serve_io, serve_stdio};
+pub use stdio::{serve_io, serve_io_lending, serve_stdio, serve_stdio_lending};

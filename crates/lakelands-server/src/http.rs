@@ -61,6 +61,7 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, mpsc};
 
+use crate::borrowed::Lending;
 use crate::bounds::{Bounds, Connection, Gate, Held, Limit, Over};
 use crate::linger::Lingering;
 use crate::watch::{QUEUE, Queued};
@@ -504,14 +505,15 @@ pub(crate) fn admit(state: &State, h: &HeaderMap) -> std::result::Result<String,
         })
 }
 
-/// The principal a key stands for in a lake, and the request counted
-/// against its bounds.
+/// The principal a key stands for in a lake, the request counted
+/// against its bounds, and the credential it was resolved from.
 pub(crate) async fn resolve(
     state: &State,
     lake: &LakeId,
     key: String,
-) -> std::result::Result<(Principal, Held), Turned> {
-    let who = (state.resolver.resolve(lake, &Credential::ApiKey(key)).await).map_err(|_| {
+) -> std::result::Result<(Principal, Held, Credential), Turned> {
+    let credential = Credential::ApiKey(key);
+    let who = (state.resolver.resolve(lake, &credential).await).map_err(|_| {
         Turned::new(
             StatusCode::UNAUTHORIZED,
             Turn::NotGranted(
@@ -521,19 +523,20 @@ pub(crate) async fn resolve(
         )
     })?;
     let held = state.gate.principal(&who).map_err(Turned::bounded)?;
-    Ok((who, held))
+    Ok((who, held, credential))
 }
 
 /// The principal a host forwards a call for, by the id it names, the
-/// write context it carries, and the request counted against the
-/// principal's bounds: only for a lake and a principal the host may
-/// forward for, and only one the resolver knows for the lake.
+/// write context it carries, the request counted against the
+/// principal's bounds, and the credential it was resolved from: only for
+/// a lake and a principal the host may forward for, and only one the
+/// resolver knows for the lake.
 pub(crate) async fn forwarded(
     state: &State,
     host: &HostEntry,
     lake: &LakeId,
     h: &HeaderMap,
-) -> std::result::Result<(Principal, WriteContext, Held), Turned> {
+) -> std::result::Result<(Principal, WriteContext, Held, Credential), Turned> {
     let bad = |case| Turned::new(StatusCode::BAD_REQUEST, Turn::Invalid(case));
     let principal = header(h, PRINCIPAL_HEADER).ok_or_else(|| bad(Case::NoForwardedPrincipal))?;
     let context = match header(h, CONTEXT_HEADER) {
@@ -561,7 +564,7 @@ pub(crate) async fn forwarded(
     };
     let who = (state.resolver.resolve(lake, &credential).await).map_err(|_| refused())?;
     let held = state.gate.principal(&who).map_err(Turned::bounded)?;
-    Ok((who, context, held))
+    Ok((who, context, held, credential))
 }
 
 /// A header of the link between hosts, sent with a principal's key: it
@@ -977,7 +980,7 @@ async fn post(
     let id = msg.get("id").cloned();
 
     if msg.get("method").and_then(Value::as_str) == Some("initialize") {
-        let (who, _held) = match resolve(state, &lake, key.clone()).await {
+        let (who, _held, credential) = match resolve(state, &lake, key.clone()).await {
             Ok(p) => p,
             // A principal's bound answers the request; a key not known,
             // as before, no id.
@@ -1001,7 +1004,8 @@ async fn post(
                 );
             }
         };
-        let mut session = Session::new(store, who.clone(), true);
+        let lending = Lending::new(state.open.clone(), state.resolver.clone(), credential);
+        let mut session = Session::new(store, who.clone(), true).lending(lending);
         let answers = session.handle(msg).await;
         let answer = answers.first();
         let mut r = respond(StatusCode::OK, answer);

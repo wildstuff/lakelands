@@ -23,6 +23,7 @@ use lakelands_api::{Catalog, LakeStore, Principal, Timestamp, WriteContext};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::borrowed::Lending;
 use crate::doors::{self, Fault, args, to_json, unknown_argument};
 use crate::say::Failure;
 use crate::watch::Watch;
@@ -73,6 +74,9 @@ pub struct Session {
     notifies: bool,
     /// What the session is told of, shared with its pump.
     watch: Arc<Watch>,
+    /// How the session's `borrowed` reads reach their lenders; none, and
+    /// every lender answers `lender_unreachable`.
+    lending: Option<Lending>,
 }
 
 impl Session {
@@ -88,7 +92,15 @@ impl Session {
             pin: None,
             notifies,
             watch: Watch::new(),
+            lending: None,
         }
+    }
+
+    /// The session, its `borrowed` reads reaching their lenders through
+    /// `lending`.
+    pub fn lending(self, lending: Lending) -> Session {
+        let lending = Some(lending);
+        Session { lending, ..self }
     }
 
     /// The session's watch, for the pump its transport runs
@@ -277,6 +289,14 @@ impl Session {
     async fn door(&mut self, spec: &ToolSpec, a: Map<String, Value>) -> Result<Value, Fault> {
         if matches!(spec.door, Door::Subscribe | Door::Unsubscribe) {
             return self.subscription(&spec.door, &spec.name, a).await;
+        }
+        if spec.door == Door::Borrowed {
+            // The lender's position is its own: no pin applies.
+            let c = self.catalog.as_ref();
+            return match &self.lending {
+                Some(l) => l.read(c, &self.who, &spec.name, a).await,
+                None => crate::borrowed::unlent(c, &self.who, &spec.name, a).await,
+            };
         }
         if spec.door == Door::Cypher {
             // The tool reads: a statement that writes is refused by its

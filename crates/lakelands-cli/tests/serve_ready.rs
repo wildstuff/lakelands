@@ -1,6 +1,7 @@
 //! `lakelands serve` answers `/livez` and `/readyz` from the moment its
 //! door is bound, before any lake is open, and runs on the threads its
-//! server configuration names.
+//! server configuration names; its stdio session reads a borrowed type
+//! in the lender as the lender is at each read.
 
 use std::fs;
 use std::future::Future;
@@ -207,4 +208,164 @@ fn serve_runs_on_the_servers_threads_and_every_other_command_on_one() {
     ] {
         assert_eq!(on(other).0, RuntimeFlavor::CurrentThread, "{other:?}");
     }
+}
+
+/// With a door, every lake beside the primary is opened to write before
+/// the stdio session borrows from it: a lake is opened once per process,
+/// so a lender opened to read first would leave the door read-only there.
+#[test]
+fn the_door_opens_its_other_lakes_to_write_before_any_is_lent() {
+    use std::sync::Mutex;
+    static MODES: Mutex<Vec<OpenMode>> = Mutex::new(Vec::new());
+
+    let port = free_port();
+    let dir = made("lent", port);
+    let bin = env!("CARGO_BIN_EXE_lakelands");
+    let made = Command::new(bin)
+        .arg("--root")
+        .arg(&dir)
+        .args(["lake", "new", "parts"])
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    // The other lake records the mode it is opened in and does not open,
+    // so the command ends at the first open the door needs and fails.
+    let open = |l: Location, m: OpenMode, s: Seams| -> Opening {
+        if l.lake.as_str() != "parts" {
+            return lakelands_cli::open_store(l, m, s);
+        }
+        MODES.lock().unwrap().push(m);
+        Box::pin(async move {
+            Err(lakelands_api::Error::unavailable(
+                lakelands_api::error::Situation::Busy {
+                    lake: "parts".into(),
+                },
+            ))
+        })
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let root = dir.to_str().unwrap();
+    let argv = [
+        "lakelands",
+        "--root",
+        root,
+        "--lake",
+        "finance",
+        "serve",
+        "--mcp",
+    ];
+    let code = block_on(lakelands_cli::run(argv, &mut out, &mut err, &open));
+    assert_eq!(code, 1, "{}", String::from_utf8_lossy(&err));
+    let modes = MODES.lock().unwrap().clone();
+    assert!(!modes.is_empty(), "the door never opened its other lake");
+    assert!(!modes.contains(&OpenMode::Read), "{modes:?}");
+}
+
+/// `serve --mcp` holds no lender open across its session: a record the
+/// lender is given after the session opened, by another process, is
+/// answered at the next borrowed read.
+#[test]
+fn a_borrowed_read_sees_what_the_lender_was_given_after_the_session_opened() {
+    use std::io::{BufRead, BufReader};
+
+    let dir = root("lent-live");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let bin = env!("CARGO_BIN_EXE_lakelands");
+    let run = |args: &[&str]| {
+        let out = Command::new(bin)
+            .arg("--root")
+            .arg(&dir)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {err}");
+    };
+    let bundle = |name: &str, file: &str, yaml: &str| {
+        let path = dir.join(name).join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, yaml).unwrap();
+        dir.join(name).to_str().unwrap().to_owned()
+    };
+    let part = |sku: &str, name: &str| {
+        let file = dir.join(format!("{sku}.ndjson"));
+        let line = format!(
+            "{{\"type\": \"part\", \"key\": \"{sku}\", \"fields\": {{\"sku\": \"{sku}\", \"name\": \"{name}\"}}}}\n"
+        );
+        fs::write(&file, line).unwrap();
+        run(&[
+            "ingest",
+            "--lake",
+            "lend",
+            file.to_str().unwrap(),
+            "--source",
+            "stock",
+        ]);
+    };
+    run(&["init"]);
+    run(&["lake", "new", "lend"]);
+    run(&["lake", "new", "shelf"]);
+    let kept = "name: part\nkey: [sku]\nfields:\n  sku: { type: text, authority: source }\n  name: { type: text, authority: source }\n";
+    let kept = bundle("lent", "types/part.yaml", kept);
+    run(&["apply", "--lake", "lend", &kept]);
+    let lent = "name: part\nlender: lend\nkey:\n  sku: text\n";
+    let lent = bundle("borrowing", "borrows/part.yaml", lent);
+    run(&["apply", "--lake", "shelf", &lent]);
+    part("p-1", "bolt");
+
+    let mut server = Command::new(bin)
+        .arg("--root")
+        .arg(&dir)
+        .args(["serve", "--lake", "shelf", "--mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut from = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |id: u32, lines: &[&str]| -> serde_json::Value {
+        for line in lines {
+            writeln!(to, "{line}").unwrap();
+        }
+        let answer: serde_json::Value =
+            serde_json::from_str(&from.next().unwrap().unwrap()).unwrap();
+        assert_eq!(answer["id"], id, "{answer}");
+        answer["result"].clone()
+    };
+    let get = |id: u32, sku: &str| {
+        let args = serde_json::json!({"type": "part", "read": "get", "key": sku});
+        let call = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "borrowed", "arguments": args}});
+        call.to_string()
+    };
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+    ask(1, &[hello]);
+    let r = ask(
+        2,
+        &[
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            &get(2, "p-1"),
+        ],
+    );
+    assert!(
+        r["isError"] != true && r.to_string().contains("bolt"),
+        "{r}"
+    );
+
+    part("p-2", "washer");
+    let r = ask(3, &[&get(3, "p-2")]);
+    assert!(
+        r["isError"] != true && r.to_string().contains("washer"),
+        "{r}"
+    );
+    drop(ask);
+    drop(to);
+    assert!(server.wait().unwrap().success());
 }

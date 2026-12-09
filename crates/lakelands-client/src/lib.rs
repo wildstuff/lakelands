@@ -50,10 +50,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use lakelands_api::error::{Error, Result};
+use lakelands_api::catalog::Resolved;
+use lakelands_api::error::{Case, Error, Result};
+use lakelands_api::expr::Condition;
 use lakelands_api::id::{Cursor, LakeId, Position, RecordKey, SourceId, TypeName};
 use lakelands_api::location::Limits;
-use lakelands_api::query::StatementAnswer;
+use lakelands_api::query::{Hits, Search, StatementAnswer};
+use lakelands_api::read::{Find, Found, Get, Reply};
+use lakelands_api::record::Record;
 use lakelands_api::seam::ChangeFeed;
 use lakelands_api::time::Timestamp;
 use lakelands_api::write::{
@@ -207,6 +211,75 @@ impl RemoteLake {
         doors
             .cypher(who, statement, params, at, None, Some(plan_id))
             .await
+    }
+
+    /// The record `get.key` of the borrowed type `ty`, as `who`, read in
+    /// its lender (`GET …/borrowed/<ty>/records/<key>`) and answered at the
+    /// lender's position; no version is sent to write against.
+    pub async fn borrowed_get(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        get: Get,
+    ) -> Result<Reply<Record>> {
+        let path = doors::key_path(&get.key)?;
+        let query = doors::members(&get, &["key"]);
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::GET, path.as_str());
+        doors.borrowed(who, ty, at, Some(query), None).await
+    }
+
+    /// A page of the borrowed type `ty`, as `who`, found in its lender
+    /// (`GET …/borrowed/<ty>/records`), with the arguments of a find.
+    pub async fn borrowed_find(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        find: Find,
+    ) -> Result<Reply<Found>> {
+        if let Some(Condition::Expr(_)) = find.filter {
+            return Err(Error::invalid(Case::FindWhereText));
+        }
+        let query = doors::members(&find, &[]);
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::GET, "records");
+        doors.borrowed(who, ty, at, Some(query), None).await
+    }
+
+    /// A search of the borrowed type `ty`, as `who`, run in its lender
+    /// (`POST …/borrowed/<ty>/search`); the search's own type is the
+    /// borrowed one, whatever it names.
+    pub async fn borrowed_search(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        mut search: Search,
+    ) -> Result<Reply<Hits>> {
+        search.ty = ty.clone();
+        let body = doors::members(&search, &["type"]);
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::POST, "search");
+        doors.borrowed(who, ty, at, None, Some(body)).await
+    }
+
+    /// The records `keys` of the borrowed type `ty`, as `who`, resolved in
+    /// its lender at `as_of`, a position of the lender's
+    /// (`POST …/borrowed/<ty>/resolve`): one entry per key, in order, each
+    /// the record or why it is not there.
+    pub async fn borrowed_resolve(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        keys: &[RecordKey],
+        as_of: Option<Position>,
+    ) -> Result<Reply<Vec<Resolved>>> {
+        let mut body = serde_json::json!({ "keys": keys });
+        if let Some(p) = as_of {
+            body["as_of"] = serde_json::json!(p);
+        }
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::POST, "resolve");
+        doors.borrowed(who, ty, at, None, Some(body)).await
     }
 
     /// As [`connect`](RemoteLake::connect), with another silence bound

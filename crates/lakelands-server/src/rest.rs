@@ -51,6 +51,7 @@ use lakelands_api::{Catalog, LakeStore, Principal, WriteContext};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
+use crate::borrowed::Lending;
 use crate::bounds::{Held, Limit, Over};
 use crate::doors::{self, Fault, to_json, unknown_argument};
 use crate::http::{
@@ -422,6 +423,8 @@ enum Report {
 
 enum Target {
     Door(Route),
+    /// A read of a borrowed type, answered by its lender.
+    Borrowed(Route),
     Ingest(SourceId),
     Feed,
     Quarantined,
@@ -493,8 +496,44 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             report,
         })
     };
+    let borrowed = |label, path: &[(&str, &str)], query, body| {
+        let path = path.iter().map(|(k, v)| ((*k).to_owned(), json!(v)));
+        Target::Borrowed(Route {
+            door: Door::Borrowed,
+            label,
+            path: path.collect(),
+            query,
+            body,
+            writes: Writes::No,
+            report: Report::Any,
+        })
+    };
     let (m, none) = (method.clone(), Map::new());
     let target = match (s.as_slice(), m) {
+        (["borrowed", ty, "records"], Method::GET) => borrowed(
+            "GET …/borrowed/<type>/records",
+            &[("type", ty), ("read", "find")],
+            &FIND,
+            BodyAs::Nothing,
+        ),
+        (["borrowed", ty, "records", key], Method::GET) => borrowed(
+            "GET …/borrowed/<type>/records/<key>",
+            &[("type", ty), ("read", "get"), ("key", key)],
+            &GET,
+            BodyAs::Nothing,
+        ),
+        (["borrowed", ty, "search"], Method::POST) => borrowed(
+            "POST …/borrowed/<type>/search",
+            &[("type", ty), ("read", "search")],
+            &[],
+            BodyAs::Args,
+        ),
+        (["borrowed", ty, "resolve"], Method::POST) => borrowed(
+            "POST …/borrowed/<type>/resolve",
+            &[("type", ty), ("read", "resolve")],
+            &[],
+            BodyAs::Args,
+        ),
         (["types", ty, "records"], Method::GET) => r(
             Door::Find { ty: (*ty).into() },
             "GET …/types/<type>/records",
@@ -788,16 +827,23 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
     let host = host_of(&state.hosts, &key);
     // The request is counted against the principal's bounds until it is
     // answered, an ingest until its last window is committed (095).
-    let (who, cx, held) = match host {
+    let (who, cx, held, credential) = match host {
         Some(h) => forwarded(state, h, &lake, req.headers()).await,
         None => match no_link_headers(req.headers()) {
             Ok(()) => resolve(state, &lake, key)
                 .await
-                .map(|(w, held)| (w, WriteContext::default(), held)),
+                .map(|(w, held, c)| (w, WriteContext::default(), held, c)),
             Err(t) => Err(t),
         },
     }
     .map_err(turned)?;
+    // A borrowed type is read in its lender as the caller, a forwarded
+    // caller only where the host may forward for it there.
+    let lending = Lending::new(state.open.clone(), state.resolver.clone(), credential);
+    let lending = match host {
+        Some(h) => lending.through(h),
+        None => lending,
+    };
     let store = (state.open)(&lake).map_err(contract)?;
     // A forwarded call goes to the writer and nowhere further: a host
     // that is not it says so before the body is read, and the forwarder
@@ -812,7 +858,8 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
     }
     let most = state.gate.bounds.body_bytes;
     let answer = match route(req.method(), rest) {
-        Ok(Target::Door(r)) => door(&store, &who, cx, r, req, most).await,
+        Ok(Target::Door(r)) => door(&store, &who, cx, r, req, most, None).await,
+        Ok(Target::Borrowed(r)) => door(&store, &who, cx, r, req, most, Some(&lending)).await,
         Ok(Target::Ingest(source)) => ingest(&store, &who, cx, source, req, held, most).await,
         Ok(Target::Feed) => feed(state, &store, &who, req).await,
         Ok(Target::Quarantined) => quarantined(&store, &who, cx, req, most).await,
@@ -900,6 +947,8 @@ fn once_headers(h: &HeaderMap, door: &Door, a: &mut Map<String, Value>) -> Resul
     Ok(())
 }
 
+/// One door's route, answered by the lake; a borrowed read's by its
+/// lender through `lending`.
 async fn door(
     store: &Arc<dyn LakeStore>,
     who: &Principal,
@@ -907,6 +956,7 @@ async fn door(
     r: Route,
     req: Request<Incoming>,
     most: Limit,
+    lending: Option<&Lending>,
 ) -> Result<Answer, Stop> {
     let mut a = r.path;
     a.extend(query_args(req.uri().query(), r.query, r.label)?);
@@ -987,9 +1037,11 @@ async fn door(
             }
         }
     }
-    let v = doors::run(catalog.as_ref(), who, &r.door, r.label, (a, None))
-        .await
-        .map_err(fault_answer)?;
+    let v = match lending {
+        Some(l) => l.read(catalog.as_ref(), who, r.label, a).await,
+        None => doors::run(catalog.as_ref(), who, &r.door, r.label, (a, None)).await,
+    }
+    .map_err(fault_answer)?;
     let status = if v["outcome"] == "proposed" {
         StatusCode::ACCEPTED
     } else {
@@ -997,9 +1049,11 @@ async fn door(
     };
     let mut answer = json_reply(status, &v);
     // A read answers the record's version in `data`, a write the version
-    // it made in the outcome.
+    // it made in the outcome; a borrowed record's version is its lender's,
+    // which no write here could name.
     let version = match r.door {
         Door::Get { .. } => v["data"]["version"].as_u64(),
+        Door::Borrowed => None,
         _ => v["version"].as_u64(),
     };
     if let Some(version) = version {
@@ -1013,6 +1067,10 @@ async fn door(
     let position = match (&r.door, v.as_array().and_then(|all| all.last())) {
         (Door::AcceptMany, Some(last)) => last["position"].as_u64().map(Position),
         (Door::AcceptMany, None) => Some(store.head().await.map_err(contract)?),
+        // A borrowed type's answer is read at the lender's position, which
+        // its body names; the header names the lake addressed, as on every
+        // other route, so a client's positions stay this lake's.
+        (Door::Borrowed, _) => Some(store.head().await.map_err(contract)?),
         _ => v["position"].as_u64().map(Position),
     };
     Ok(with_position(answer, position))

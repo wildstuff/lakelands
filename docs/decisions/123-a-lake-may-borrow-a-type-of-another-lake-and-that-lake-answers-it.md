@@ -2,13 +2,13 @@
 
 ## What is decided
 
-**Accepted** on lakelands#1925 (2026-12-08, by the operator). The
-borrowing side is built (lakelands#1930): the `borrow` declaration, the
-reference across lakes and the log format 27. The lender's read is not;
-until it lands, a reference across lakes is declared and
-checked as an address, and answers no more than that
-(`docs/decisions/042-water-crosses-only-as-a-mirror.md` stands for
-everything else).
+**Accepted** on lakelands#1925 (2026-12-08, by the operator). It is
+built: the borrowing side (lakelands#1930: the `borrow` declaration, the
+reference across lakes and the log format 27), the lender's read
+(lakelands#1931), and the doors and pages (lakelands#1932,
+lakelands#1933): REST, MCP and the client read a borrowed type, and
+`docs/decisions/042-water-crosses-only-as-a-mirror.md` and
+`docs/decisions/032-a-reference-names-a-live-record.md` are restated.
 
 One host keeps a lake per business domain of one company: one lake
 holds the customers, and a second lake holds work about them. That

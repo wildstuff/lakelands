@@ -75,6 +75,10 @@ impl Sight<'_> {
             Declaration::ObjectSet(s) if listed(d) => Some(s.clone()),
             _ => None,
         });
+        let borrows = each(&declared, |d| match &d.declaration {
+            Declaration::Borrow(b) => Some(b.clone()),
+            _ => None,
+        });
         LakeDescription {
             lake: lake.clone(),
             types,
@@ -85,6 +89,7 @@ impl Sight<'_> {
             triggers,
             object_sets,
             settings: Default::default(),
+            borrows,
             may: LakeRights {
                 review: who.grants.review,
                 schema: who.grants.schema,

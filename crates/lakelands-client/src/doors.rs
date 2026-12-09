@@ -112,6 +112,27 @@ impl RemoteCatalog {
         self.go(who, call).await
     }
 
+    /// A read of the borrowed type `ty` over `…/borrowed/<ty>/…`, answered
+    /// by its lender: `path` under the type, its query and its body.
+    pub(crate) async fn borrowed<T: serde::de::DeserializeOwned>(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        (method, path): (Method, &str),
+        query: Option<Value>,
+        body: Option<Value>,
+    ) -> Result<T> {
+        let ty = seg(ty.as_str(), Segment::Type)?;
+        let mut call = Call::new(method, format!("borrowed/{ty}/{path}"));
+        if let Some(q) = query {
+            call = call.query(query_of(&q));
+        }
+        if let Some(b) = body {
+            call = call.json(&b);
+        }
+        self.go(who, call).await
+    }
+
     /// An ingest whose source is held in `slot` and read only once the
     /// answer's head says the door took the call; refused, the source is
     /// still in `slot`, unread, for the next door.
@@ -215,6 +236,11 @@ impl Stream for Held {
     }
 }
 
+/// The path under a type of one of its records.
+pub(crate) fn key_path(key: &RecordKey) -> Result<String> {
+    Ok(format!("records/{}", seg(key.as_str(), Segment::Key)?))
+}
+
 fn record(ty: &TypeName, key: &RecordKey) -> Result<String> {
     Ok(format!(
         "types/{}/records/{}",
@@ -233,7 +259,7 @@ fn link(ty: &TypeName, key: &RecordKey, relation: &RelationName, to: &RecordKey)
 }
 
 /// The members of a value, as JSON, less those the path carries.
-fn members<T: serde::Serialize>(v: &T, less: &[&str]) -> Value {
+pub(crate) fn members<T: serde::Serialize>(v: &T, less: &[&str]) -> Value {
     let mut v = serde_json::to_value(v).expect("contract types serialise");
     if let Some(o) = v.as_object_mut() {
         for k in less {

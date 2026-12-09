@@ -14,7 +14,7 @@ use crate::ontology::{
     RelationDecl, RetiredBy, Risk, TriggerDecl, ValueTypeDecl, VerbScope, ViewDecl,
 };
 use crate::principal::Access;
-use crate::write::{FunctionDecl, ObjectSetDecl};
+use crate::write::{BorrowDecl, FunctionDecl, ObjectSetDecl};
 
 /// What a lake holds, as one principal may see it. Types, fields and
 /// verbs the principal holds no grant for are absent, not listed as
@@ -53,6 +53,12 @@ pub struct LakeDescription {
     /// type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<SettingValue>,
+    /// The types this lake borrows from a lender, each with the lake that
+    /// lends it and the key its records are referred to by: listed to
+    /// every principal of the lake, as the `borrowed` door reads them.
+    /// The declaration as declared stays a `schema` holder's to list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub borrows: Vec<BorrowDecl>,
     /// What the principal may do beyond the per-type doors.
     pub may: LakeRights,
 }

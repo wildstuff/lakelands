@@ -1181,6 +1181,103 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
    `sealed_apart` makes one more key for each record that would seal,
    the duplicates too, and each is kept until its source is destroyed.
 
+## One lake per domain, and what crosses between lakes
+
+A lake is one world: one log, one writer, one map, and every answer
+checked against its own log. A host that keeps one company's data in
+several lakes, one per business domain, cuts them along the lines it
+already thinks in, and decides at that cut what each lake holds; the
+store moves nothing between them by itself.
+
+### How a host cuts lakes
+
+The cut is made when a lake is created, and it is final for that log:
+
+- **A lake is born whole.** `lake_created` opens its log, and every
+  event after it names the lake (`docs/log-format.md`, `lake`), so the
+  lake's name is in every hash of its chain.
+- **An import is a birth, never a merge.** `lakelands_store::import`
+  goes only into a lake that holds nothing, and every event of the
+  export must belong to the lake it makes
+  (`docs/decisions/030-a-lake-directory-verifies-without-its-engine.md`).
+- **No act splits a log or merges two.** A dataset that outgrows one
+  writer becomes several lakes the host adds up, not partitions of one
+  (`docs/decisions/076-a-lake-keeps-one-writer-and-a-dataset-that-outgrows-it-becomes-several-lakes.md`).
+
+What a host can do later, and what each way loses:
+
+- **Export, leave a source out, and import as a new lake.** The new lake
+  holds what the host kept, under another name, and starts its own
+  history; what was left out is gone from it, and a reader of the old
+  lake's positions reads them in the old lake only. Forgetting a source
+  in place (`docs/decisions/058-a-source-may-be-forgotten.md`) keeps the
+  lake and its history, and erases that source's values.
+- **Mirror the current state into another lake.** The copy carries its
+  provenance by reference (`upstream`: the source lake and the position
+  of the state it reflects), and starts from what the source holds when
+  the mirror starts; the source's history is not replayed into it.
+
+### Three ways to share records
+
+1. **One lake, with grants that admit some records.** A grant's `only`
+   admits the records that hold its pairs
+   (`docs/decisions/051-a-grant-may-admit-only-some-records.md`), so each
+   party reads its own part of one lake. It fits parties that share one
+   map and one writer, and may know each other is there. Some things
+   show through on purpose: a version that moves on a hidden change, a
+   key a create finds taken, a cardinality refusal that says a record
+   exists, and the counts a value type's renames report
+   (`docs/decisions/109-what-is-hidden-answers-as-what-is-not-declared.md`,
+   "Some things are still told, on purpose").
+2. **A lake each, with a mirror.** The target holds a copy of the types
+   it maps, so its own writes, sets, triggers and kept views act on them,
+   and a read does not depend on the source being there. It fits data
+   the target must act on; the cost is every value held twice, under two
+   sets of grants, retentions and erasures (`docs/seams.md`, the mirror).
+3. **A lake each, with a borrowed type.** The borrowing lake holds
+   addresses of the lender's records and nothing of their state, and the
+   lender answers what is read through them
+   (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+   It fits a record that should live in one place, under one set of
+   grants, one retention and one erasure, which another lake's readers
+   see beside their own records. It is no join, no integrity at the
+   write and no transaction across lakes, and nothing is fed, written or
+   granted across them.
+
+### Reading a borrowed type
+
+- **The lender is a lake the process holds, or opens to read.** `serve`
+  over HTTP reads a lender among the lakes it serves; `serve --mcp`
+  opens every other lake of the root read-only by its `Location`, which
+  takes no lease, anew for each borrowed read, so a read sees the lender
+  as it is then and no lender is held open across the session. A lender
+  neither can reach, or one that does not open, answers
+  `lender_unreachable` (503 over REST) for the whole call, and the
+  cause goes to the server's standard error, never into the answer. No
+  lender served by another server is named: a host reads that one
+  through its own REST route.
+- **The caller is resolved in the lender, with its own credential.**
+  The key a REST call carries, the principal a host forwards for, or the
+  local user `serve --mcp` acts as (the owner, or the entry `--as`
+  names) is resolved in the lender as a call to it would be, and the
+  lender's grants decide. A forwarded caller is read in a lender only
+  where the forwarding host may forward to that lake. A caller who
+  holds nothing in the lender, or is not shown the type, gets each key
+  `borrowed_not_shown`.
+- **The answers are the lender's.** `get`, `find`, `search` and
+  `resolve` of a borrowed type pass through what the lender answers,
+  at the lender's position; `as_of` pins the lender. A key the lender
+  shows no record at is `borrowed_gone` in its entry; a lender that now
+  keys the type otherwise refuses the whole call `borrowed_rekeyed`
+  (422 over REST). A `get` carries no ETag. `docs/rest.md` has the
+  routes, and the MCP `borrowed` tool the same reads.
+- **Resolution is per page.** A host reads a page of the borrowing
+  lake's records at that lake's position, then resolves the keys the
+  page names in one call, at most the lender's `max_limit` of them. The two answers
+  stand at two positions, one per lake, and no cut across lakes is
+  promised. A dangling reference is listed with `eq` or `in` over the
+  field, resolved, and read as `borrowed_gone`.
+
 ## Serving a lake from more than one process
 
 A lake has one writer: the process that holds its lease. Another process
@@ -1438,9 +1535,11 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   held by a lease; one process may write many lakes. See
   `docs/decisions/008-one-writer-per-lake.md`.
 - **No query across lakes.** A lake is one world with one truth; a host
-  that needs data from two lakes reads each of them, or mirrors the types
-  one lake needs from the other. A mirror carries its provenance, and a
-  lake whose types many lakes share is mirrored into each of them.
+  that needs data from two lakes reads each of them, mirrors the types
+  one lake needs from the other, or borrows a type and resolves its
+  addresses in the lender. A mirror carries its provenance, and a
+  lake whose types many lakes share is mirrored into each of them. See
+  "One lake per domain, and what crosses between lakes" above.
 - **A set over a large type is declared within a bound.** A set's
   declaration decides the records already there in one append, at most
   `max_set_changes` of them (20 000 unless the location sets it). Past

@@ -51,6 +51,24 @@ its own, and sealed apart each delivery has a key of its own
 **lake** — one tenant's store: a single log with one writing process and its
 projection (`docs/decisions/076-a-lake-keeps-one-writer-and-a-dataset-that-outgrows-it-becomes-several-lakes.md`).
 
+**lender** — the lake that holds a type another lake borrows, and answers
+every read of it, with the caller resolved in the lender and the lender's
+grants deciding
+(`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+
+**borrowing lake** — a lake that declares a borrowed type and holds
+addresses of the lender's records, nothing of their state (123).
+
+**borrowed type** — a type a lake declares by its name, its lender and its
+key's shape, and nothing else: no fields, no records, no grant; a read of
+it is a read of the lender (123).
+
+**reference across lakes** — a `reference` field whose target is a borrowed
+type: it holds a record's key, checked for its shape at the write and
+resolved in the lender at a read, which says per key why a record is not
+there (`borrowed_not_shown`, `borrowed_gone`) (123,
+`docs/decisions/032-a-reference-names-a-live-record.md`).
+
 **mirror** — a process that copies chosen types from one lake into another,
 carrying their provenance, and stops a type when the two declarations
 disagree (`docs/seams.md`, the mirror).

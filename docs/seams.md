@@ -1729,9 +1729,29 @@ writer.
 **The mirror** is the third, in `lakelands-cli`: it copies types of one
 lake of the root into another, the only way water crosses between lakes
 (`docs/decisions/042-water-crosses-only-as-a-mirror.md`). There is no
-query across lakes and no reference into another lake. A
+query across lakes. A
 root that shares a common lake's types with many lakes mirrors those
-types into each of them. `lakelands serve` runs one mirror per
+types into each of them.
+
+A **borrowed type** is the other way one lake uses another's records,
+and it moves no water: the borrowing lake holds addresses, and the
+lender answers each read of them
+(`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+Which one to use:
+
+- **Borrow** when the borrowing lake's readers need to see the lender's
+  record beside their own, and the record should live in one place,
+  under one set of grants, one retention and one erasure. An erasure or
+  a retirement in the lender shows at the next resolution. The cost: a
+  read of the record is a second call, at the lender's position, that
+  answers `lender_unreachable` while the lender cannot be opened; and
+  the borrowing lake can neither filter, sort nor sum by a field of it,
+  nor walk, keep a view or fire a trigger through it.
+- **Mirror** when the target lake's own writes, sets, triggers or kept
+  views must act on the values, or a read must not depend on the source
+  being reachable. The cost: every value is held twice, under the
+  target's grants, retention and erasure, and the copy lags the source by
+  its poll. `lakelands serve` runs one mirror per
 connection of the `mirror` section whose target lake it holds, and
 refuses to start when it holds that lake but not as its writer.
 

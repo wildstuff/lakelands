@@ -13,11 +13,11 @@
 //! the borrowing lake's declaration states.
 
 use async_trait::async_trait;
-use lakelands_api::LakeId;
 use lakelands_api::catalog::Resolved;
 use lakelands_api::read::Get;
 use lakelands_api::seam::{Credential, PrincipalResolver};
 use lakelands_api::write::{BorrowDecl, BorrowedKeyField};
+use lakelands_api::{LakeId, WriteContext};
 
 use crate::borrow::Lender;
 use crate::conformance::fixture::{no_such_field, reference, said_like};
@@ -49,7 +49,7 @@ check!(
 
 check!(
     REKEYED = a_lender_that_keys_the_type_otherwise_refuses_the_whole_call_as_rekeyed,
-    "123, lakelands#1931: where the lender no longer keys the type as the borrow states, a key field gone, a field no longer the key, or a key field holding a value of another kind, a caller shown the type is refused `borrowed_rekeyed` for the whole call, naming the lake and the type; a caller not shown it is told `borrowed_not_shown` and learns nothing of the key",
+    "123, lakelands#1931: where the lender no longer keys the type as the borrow states, a key field gone, a field no longer the key, or a key field holding a value of another kind, a caller shown the type is refused `borrowed_rekeyed` for the whole call, on `get`, `find`, `search` and `resolve` alike, naming the lake and the type; a caller not shown it is told `borrowed_not_shown` and learns nothing of the key",
     given
 );
 
@@ -67,7 +67,7 @@ check!(
 
 check!(
     MALFORMED = keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked,
-    "123, lakelands#1931: where no key asked can be one of the borrowed type's, the lender is asked only whether the caller is shown the type, no key, and every entry is `borrowed_gone`, at the lender's head; a caller not shown it is told `borrowed_not_shown` for each",
+    "123, lakelands#1931: where no key asked can be one of the borrowed type's, the lender is asked only the one read every borrowed read asks first, whether the caller is shown the type and it keys it as declared, no key, and every entry is `borrowed_gone`, at the lender's head; a caller not shown it is told `borrowed_not_shown` for each",
     given
 );
 
@@ -550,6 +550,7 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
         .await?;
     let b = borrow(&store, "partner", &[("id", StorageKind::Text)]);
     let known = Known(vec![("owner", l.own.clone())]);
+    swept(&store, &l.own, "partner", &fails).await?;
     let asked = keys(&["p-1"]);
     let get: Get = parsed(json!({"key": "p-1"}))?;
     // No lender, and a lender whose credential resolution is busy.
@@ -739,12 +740,22 @@ async fn a_lender_that_keys_the_type_otherwise_refuses_the_whole_call_as_rekeyed
             credential,
             borrow: &b,
         };
-        let answer = lender(&reader).resolve(&keys(&[at]), None).await;
         let rekeyed =
             json!({"code": "borrowed_rekeyed", "lake": store.lake().as_str(), "type": ty});
-        if !invalid_like(&answer, &rekeyed) {
+        let r = lender(&reader);
+        let got = r.get(parsed(json!({"key": at}))?).await;
+        let found = r.find(Find::default()).await;
+        let hits = r.search(searched(ty, SearchMode::lexical("n"), 10)).await;
+        let res = r.resolve(&keys(&[at]), None).await;
+        let reads = [
+            ("get", invalid_like(&got, &rekeyed), format!("{got:?}")),
+            ("find", invalid_like(&found, &rekeyed), format!("{found:?}")),
+            ("search", invalid_like(&hits, &rekeyed), format!("{hits:?}")),
+            ("resolve", invalid_like(&res, &rekeyed), format!("{res:?}")),
+        ];
+        if let Some((read, _, answer)) = reads.iter().find(|(_, held, _)| !held) {
             return Err(Failure::new(format!(
-                "`{ty}` borrowed keyed by `{by}` as {kind:?}: expected {rekeyed} for a caller shown it, got {answer:?}"
+                "`{ty}` borrowed keyed by `{by}` as {kind:?}: expected {rekeyed} from a borrowed `{read}` for a caller shown it, got {answer}"
             )));
         }
         let answer = lender(&kept).resolve(&keys(&[at]), None).await;
@@ -844,6 +855,28 @@ async fn a_borrowed_type_keyed_by_a_decimal_is_answered_by_the_key_as_written(
     own_positions(&store, &twin, answer.position, None, "decimal keys").await
 }
 
+/// Has the lake's first `find` and the look for chosen order indexes beside
+/// it (041) done, so a view's fault planted next meets the read it is for.
+async fn swept(store: &Store, who: &Principal, ty: &str, fails: &super::forgotten::Fails) -> Held {
+    const MANY: u32 = 1 << 20;
+    fails[16].store(MANY, Ordering::SeqCst);
+    let (catalog, ty) = (store.catalog(WriteContext::default()), TypeName::from(ty));
+    let found = catalog.find(who, &ty, Find::default()).await;
+    found.must("the lake's first find")?;
+    let had = || MANY - fails[16].load(Ordering::SeqCst);
+    let began = std::time::Instant::now();
+    while had() < 2 && began.elapsed() < std::time::Duration::from_secs(10) {
+        crate::conformance::fixture::pause(std::time::Duration::from_millis(2)).await;
+    }
+    let had = MANY - fails[16].swap(0, Ordering::SeqCst);
+    match had {
+        2.. => Ok(()),
+        _ => Err(Failure::new(format!(
+            "the lake's first find: expected its read and the look for chosen indexes beside it, two views, got {had}"
+        ))),
+    }
+}
+
 async fn keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked(
     store: Store,
     given: Given,
@@ -865,6 +898,7 @@ async fn keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked(
         &[("row", StorageKind::Text), ("n", StorageKind::Number)],
     );
     let twin = borrower(&store, &given, &b).await?;
+    swept(&store, &l.own, "seat", &fails).await?;
     let known = Known(vec![("owner", l.own.clone())]);
     let lender = Lender {
         store: Some(store.as_ref()),
@@ -873,7 +907,8 @@ async fn keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked(
         borrow: &b,
     };
     // The one view had is the one that settles whether the caller is
-    // shown the type; a second, which asking a key would take, fails.
+    // shown the type, keyed as declared; a second, which asking a key
+    // would take, fails.
     fails[16].store(1, Ordering::SeqCst);
     fails[14].store(1, Ordering::SeqCst);
     let answer = lender

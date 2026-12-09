@@ -45,12 +45,12 @@ use lakelands_api::read::{
 };
 use lakelands_api::seam::{FeedBatch, FeedFilter};
 use lakelands_api::write::{
-    AgeReport, Breach, Carried, Carrier, CompactReport, DecidedAt, Declaration, DeclarationKind,
-    FieldConversion, FieldFill, FunctionDecl, InForce, Migration, MigrationReport, Misfit,
-    ObjectSetDecl, Proposal, ProposalFilter, ProposalKind, ProposalState, ProposedWrite,
-    PurgeReport, RecordRef, ReferenceRewrite, Rekeyed, RelationRename, Restated, RuleRun, Thin,
-    ThinReport, TypeRetired, ValueRenamed, ValueTypeMigration, ValueTypeReport, ValueTypeUse,
-    Withdrawal,
+    AgeReport, BorrowDecl, BorrowedKeyField, Breach, Carried, Carrier, CompactReport, DecidedAt,
+    Declaration, DeclarationKind, FieldConversion, FieldFill, FunctionDecl, InForce, Migration,
+    MigrationReport, Misfit, ObjectSetDecl, Proposal, ProposalFilter, ProposalKind, ProposalState,
+    ProposedWrite, PurgeReport, RecordRef, ReferenceRewrite, Rekeyed, RelationRename, Restated,
+    RuleRun, Thin, ThinReport, TypeRetired, ValueRenamed, ValueTypeMigration, ValueTypeReport,
+    ValueTypeUse, Withdrawal,
 };
 use lakelands_api::{
     Access, After, Committed, Cursor, Error, FieldMeta, Find, Found, Get, Grants, IngestOpts,
@@ -1727,6 +1727,14 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 triggers: vec![trigger_decl()],
                 object_sets: vec![object_set_decl()],
                 settings: vec![setting_value()],
+                borrows: vec![BorrowDecl {
+                    name: "part".into(),
+                    lender: "lend".into(),
+                    key: vec![BorrowedKeyField {
+                        name: "sku".into(),
+                        kind: StorageKind::Text,
+                    }],
+                }],
                 may: LakeRights::default(),
             }),
         ),
