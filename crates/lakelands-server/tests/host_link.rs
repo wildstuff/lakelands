@@ -126,3 +126,55 @@ async fn a_host_acts_for_the_principal_it_names_and_no_caller_does() {
     }
     task.abort();
 }
+
+/// `GET /lakes/finance/feed?from=0` with `key` and `principal` named: the
+/// status and, when it streams, the id of its first event.
+async fn feed_opened(addr: SocketAddr, key: &str, principal: &str) -> (u16, Option<u64>) {
+    let head = format!(
+        "GET /lakes/finance/feed?from=0 HTTP/1.1\r\nhost: {addr}\r\n\
+         authorization: Bearer {key}\r\nlakelands-principal: {principal}\r\n\r\n"
+    );
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    let mut buf = [0; 4096];
+    // A refusal ends with its head and body; a stream goes on.
+    while !String::from_utf8_lossy(&raw).contains("\nid: ")
+        && !(raw.starts_with(b"HTTP/1.1 4") && raw.windows(4).any(|w| w == b"\r\n\r\n"))
+    {
+        let n = tokio::time::timeout(WAIT, stream.read(&mut buf))
+            .await
+            .expect("an answer within the wait")
+            .unwrap();
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+    }
+    let raw = String::from_utf8_lossy(&raw).into_owned();
+    let status = raw.split(' ').nth(1).unwrap().parse().unwrap();
+    let id = raw
+        .split_once("id: ")
+        .and_then(|(_, r)| r.lines().next()?.trim().parse().ok());
+    (status, id)
+}
+
+/// A host's feed read is judged as the principal it names: the clerk's
+/// stream starts where the clerk's own feed does, the owner's at the log's
+/// start, and a principal the host may not name is refused.
+#[tokio::test]
+async fn a_hosts_feed_is_read_as_the_principal_it_names() {
+    let (addr, task) = serve().await;
+    assert_eq!(feed_opened(addr, "h-any", "owner").await, (200, Some(0)));
+    let (status, first) = feed_opened(addr, "h-any", "clerk").await;
+    assert_eq!(status, 200);
+    assert!(
+        first.is_some_and(|id| id > 0),
+        "judged: starts at {first:?}"
+    );
+    let (status, _) = feed_opened(addr, "h-narrow", "clerk").await;
+    assert_eq!(status, 200);
+    assert_eq!(feed_opened(addr, "h-narrow", "owner").await.0, 403);
+    assert_eq!(feed_opened(addr, "h-any", "nobody").await.0, 403);
+    task.abort();
+}

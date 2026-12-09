@@ -433,6 +433,70 @@ async fn poll_reads_what_the_stores_own_feed_reads() {
     assert_eq!(remote.head().await.unwrap(), written.position());
 }
 
+/// A poll over the wire under a narrowed principal answers what the
+/// store's own feed answers for it, a refusal included: the server judges
+/// the stream as its reader (lakelands#1957).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrowed_poll_reads_what_the_stores_own_feed_reads_for_it() {
+    let store = common::memory_lake("finance", Limits::default()).await;
+    let (addr, keys) = common::serve(store.clone()).await;
+    let remote = common::remote(addr, store.lake(), keys);
+    let f = setup(store.clone()).await;
+    for (k, field, v) in [
+        ("INV-1", "status", "open"),
+        ("INV-1", "secret", "s"),
+        ("INV-2", "note", "n"),
+        ("INV-2", "status", "paid"),
+    ] {
+        let (ty, key, patch) = ("invoice".into(), k.into(), patch(&[(field, json!(v))]));
+        f.catalog
+            .upsert(&f.cast.owner, &ty, &key, patch, WriteOpts::default())
+            .await
+            .expect("the write applies");
+    }
+    let of = |types: &[&str]| FeedFilter {
+        types: types.iter().map(|t| TypeName::from(*t)).collect(),
+        ..FeedFilter::default()
+    };
+    let filters = [of(&[]), of(&["invoice"]), of(&["nowhere"])];
+    let head = store.head().await.unwrap();
+    let (theirs, ours) = (store.feed(), remote.feed());
+    let all = theirs
+        .poll(&f.cast.owner, Position(0), &filters[0], 256)
+        .await
+        .unwrap();
+    for who in [&f.cast.clerk, &f.cast.stranger] {
+        for filter in &filters {
+            for from in [0, 1, head.0, head.0 + 1] {
+                let want = theirs.poll(who, Position(from), filter, 256).await;
+                let got = ours.poll(who, Position(from), filter, 256).await;
+                let at = format!("{}, from {from}, filter {filter:?}", who.id);
+                match (got, want) {
+                    (Ok(got), Ok(want)) => assert_eq!(got, want, "{at}"),
+                    (Err(got), Err(want)) => assert_eq!(got.to_string(), want.to_string(), "{at}"),
+                    (got, want) => panic!("{at}: got {got:?}, want {want:?}"),
+                }
+            }
+        }
+        // One event at a time, the same events are followed to the head.
+        let want = theirs
+            .poll(who, Position(0), &filters[0], 256)
+            .await
+            .unwrap();
+        assert!(want.events.len() < all.events.len(), "{}", who.id);
+        let (mut got, mut from) = (Vec::new(), Position(0));
+        while from <= head {
+            let batch = ours.poll(who, from, &filters[0], 1).await.unwrap();
+            assert!(batch.next > from, "{}: no progress at {from}", who.id);
+            got.extend(batch.events);
+            from = batch.next;
+        }
+        assert_eq!(got, want.events, "{}", who.id);
+        let waited = ours.wait(who, Position(0), std::time::Duration::from_secs(5));
+        assert!(waited.await.unwrap() <= head);
+    }
+}
+
 /// A wait over the wire holds the feed's stream until the lake's next
 /// append, which the server's tail waits for: it ends at the append,
 /// whatever the server's pause, and one that nothing moves ends at its
@@ -445,8 +509,9 @@ async fn a_wait_over_the_wire_ends_at_the_next_append() {
     let remote = common::remote(addr, store.lake(), keys);
     let f = setup(store.clone()).await;
     let (head, feed) = (store.head().await.unwrap(), remote.feed());
+    let who = Principal::store(remote.lake());
     let (t, bound) = (Instant::now(), Duration::from_millis(300));
-    let idle = feed.wait(head, bound).await.unwrap();
+    let idle = feed.wait(&who, head, bound).await.unwrap();
     let idled = t.elapsed();
     assert!(idle == head && idled >= bound, "{idle} after {idled:?}");
     let t = Instant::now();
@@ -458,7 +523,7 @@ async fn a_wait_over_the_wire_ends_at_the_next_append() {
             .upsert(at.0, at.1, at.2, status, WriteOpts::default())
             .await
     };
-    let (woke, written) = tokio::join!(feed.wait(head, Duration::from_secs(30)), write);
+    let (woke, written) = tokio::join!(feed.wait(&who, head, Duration::from_secs(30)), write);
     let (woke, written, after) = (woke.unwrap(), written.unwrap().position(), t.elapsed());
     assert!(
         woke == written && after < Duration::from_secs(2),

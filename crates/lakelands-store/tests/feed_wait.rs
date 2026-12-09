@@ -30,21 +30,17 @@ async fn a_read_only_handles_wait_follows_the_writer() {
     let reader: Arc<dyn LakeStore> = open(OpenMode::Read).await.expect("a read-only handle");
     let head = reader.head().await.expect("its head");
     let bound = Duration::from_millis(300);
+    let who = lakelands_api::Principal::store(reader.lake());
     let (feed, t) = (reader.feed(), Instant::now());
     let (woke, written) = tokio::join!(
-        feed.wait(head, bound),
+        feed.wait(&who, head, bound),
         l.upsert("note", "n1", json!({"text": "hello"}))
     );
     let (woke, waited) = (woke.expect("waiting"), t.elapsed());
     let written = written.expect("writing").position();
     let all = FeedFilter::default();
     let batch = feed
-        .poll(
-            &lakelands_api::Principal::store(reader.lake()),
-            head.next(),
-            &all,
-            10,
-        )
+        .poll(&who, head.next(), &all, 10)
         .await
         .expect("polling");
     let polled: Vec<_> = batch.events.iter().map(|e| e.position).collect();
@@ -54,7 +50,10 @@ async fn a_read_only_handles_wait_follows_the_writer() {
          {woke} after {waited:?}, and its poll answers {polled:?}"
     );
     let t = Instant::now();
-    let quiet = feed.wait(written, bound).await.expect("waiting again");
+    let quiet = feed
+        .wait(&who, written, bound)
+        .await
+        .expect("waiting again");
     assert!(
         quiet == written && t.elapsed() >= bound,
         "with nothing appended, the wait past {written} answered {quiet} after {:?}",

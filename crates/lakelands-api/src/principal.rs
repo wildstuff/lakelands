@@ -292,9 +292,9 @@ impl Grants {
     /// records included: the lake default reads, every type's default and
     /// every field grant reads, no type admits only some records or hides
     /// a field on some, and
-    /// `restricted` is held. Only such a
-    /// principal may read the change feed through a door, since the feed
-    /// is the log unmasked
+    /// `restricted` is held. Such a
+    /// principal's poll of the change feed is the log as it is; any
+    /// other's is judged
     /// (`docs/decisions/037-the-feed-over-a-network-door.md`).
     pub fn reads_everything(&self) -> bool {
         self.restricted

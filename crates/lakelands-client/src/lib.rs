@@ -24,8 +24,9 @@
 //!   `checkpoint`, `age`, `purge_source` — belong to the host that holds
 //!   the store, and no network door offers them: each is `Unbound`,
 //!   naming the operation.
-//! - **The feed** is the log itself, unmasked, so it is read as the
-//!   configured `feed_key` principal, one that reads everything
+//! - **The feed** is read as its reader, with that principal's key, and
+//!   judged by the server; a reader that reads everything and has no key
+//!   of its own reads with the configured `feed_key`
 //!   (`docs/decisions/037-the-feed-over-a-network-door.md`).
 //! - **A forwarding handle** ([`ForwardingLake`]) is the other way to
 //!   hold a lake another process writes: it reads the lake's engine
@@ -109,8 +110,9 @@ pub struct RemoteConfig {
     pub lake: LakeId,
     /// One API key per principal id the caller may act as.
     pub keys: BTreeMap<String, ApiKey>,
-    /// The principal id whose key reads the feed and the head; one that
-    /// reads everything.
+    /// The principal id whose key reads the head, and the feed for a
+    /// reader that reads everything and has none; one that reads
+    /// everything.
     pub feed_key: Option<String>,
     /// The certificate authorities an `https` server is verified
     /// against; the first system bundle at a well-known path when absent.

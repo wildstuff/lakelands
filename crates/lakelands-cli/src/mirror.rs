@@ -973,7 +973,10 @@ impl Mirror {
     /// fails, wait `poll_millis` out.
     async fn caught_up(&self) {
         let waited = match self.caught {
-            Some(head) => self.source.feed().wait(head, self.poll).await.is_ok(),
+            Some(head) => {
+                let who = lakelands_api::Principal::store(self.source.lake());
+                self.source.feed().wait(&who, head, self.poll).await.is_ok()
+            }
             None => false,
         };
         if !waited {
