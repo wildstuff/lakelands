@@ -1094,6 +1094,7 @@ belongs in the suite, not beside one engine:
 - `a_pattern_and_a_walk_that_order_a_reference_across_lakes_are_refused_naming_the_field` — 123, lakelands#1930: a pattern whose start filter, and a walk whose step filter, orders or ranges a reference to a borrowed type is refused at the catalog door, naming the field; equality answers
 - `a_borrow_is_withdrawn_once_no_field_refers_to_it` — 123, lakelands#1930: withdrawing a borrow a field of the lake still refers to is refused `withdrawn_in_use`, appending nothing; once the field's type is withdrawn the borrow is withdrawn, and its name is free
 - `a_grant_that_names_a_borrowed_type_is_refused_naming_the_type` — 123, lakelands#1930: a grant in the borrowing lake that names a borrowed type is refused at the grant, naming the type
+- `describe_lists_borrows_to_every_reader` — 123, lakelands#1932: `describe` lists the lake's borrows to every reader, one without the `schema` grant too, so a reader knows which lake answers a reference; a proposed `borrow` declaration is told only to a reviewer who holds `schema`, to another its entry is listed without its write
 
 **lender**
 
