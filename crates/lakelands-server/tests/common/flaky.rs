@@ -140,8 +140,8 @@ impl ChangeFeed for Feed {
     async fn ack(&self, consumer: &str, through: Position) -> Result<()> {
         self.inner.ack(consumer, through).await
     }
-    async fn wait(&self, after: Position, within: Duration) -> Result<Position> {
-        self.inner.wait(after, within).await
+    async fn wait(&self, who: &Principal, after: Position, within: Duration) -> Result<Position> {
+        self.inner.wait(who, after, within).await
     }
 }
 

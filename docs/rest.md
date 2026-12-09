@@ -451,12 +451,18 @@ stated) is the most often the log is read for it, counted from the end
 of the last such read, so a busy lake's appends reach it in batches
 (lakelands#1061). The streams and MCP sessions that follow one lake with
 the same kinds and types share one read of the log; a stream's `key`s
-are applied to it by the stream (lakelands#1113).
+are applied to it by the stream (lakelands#1113). Only the streams of
+principals that read everything share it.
 
-The feed is the log itself, unmasked, so only a principal that reads
-every field of every record, withheld records included
-(`Grants::reads_everything`), may open it
-(`docs/decisions/037-the-feed-over-a-network-door.md`).
+The stream is read as the principal the request resolves to, a host's
+`Lakelands-Principal` included, and judged as that principal's poll of
+the store's own feed is (`docs/decisions/037-the-feed-over-a-network-door.md`).
+One that reads everything (`Grants::reads_everything`) gets the log as
+it is. Any other is told the events about types it may read and records
+it may get, and none about no type; `: next` moves past what it is not
+told. A filter naming a type it may not read is answered as `may_read`
+refuses it, as an HTTP status before the stream starts. Such a stream
+reads the log by itself and shares no read with another.
 
 ## Health and readiness
 
@@ -491,11 +497,17 @@ contract's `LakeStore`, its catalog and its feed each door's route, so a
 program holds a remote lake as it holds one in its own process. It is
 given the base URL (`http` or `https`, without user-info), the lake, one
 API key per principal id it may act as, and the principal whose key
-reads the feed. It reads no file but the certificate bundle it is
+reads the head, and the feed for a host's own consumer. It reads no file but the certificate bundle it is
 named, and nothing from the environment.
 
 - A call as a principal sends that principal's key; a principal the
   client holds no key for is refused before anything is sent.
+- A poll or a wait sends its reader's key, and is judged as the stream
+  of that principal is. A reader of the same lake that reads everything
+  and has no key of its own reads with the feed's. The limit counts the
+  events the server sends, so a narrowed reader's batches may be cut
+  elsewhere than a store's poll cuts them; followed to the head they
+  hold the same events.
 - The feed is read as server-sent events until the limit, at most
   `FEED_EXAMINED` events as a store's poll answers, or until the
   stream says `: next`. The server reads on, a bounded poll at a time,

@@ -1842,7 +1842,13 @@ impl ChangeFeed for Feed {
         Ok(())
     }
 
-    async fn wait(&self, after: Position, within: std::time::Duration) -> Result<Position> {
+    async fn wait(
+        &self,
+        who: &Principal,
+        after: Position,
+        within: std::time::Duration,
+    ) -> Result<Position> {
+        same_lake(&self.lake, who)?;
         if self.lake.is_writer() {
             return Ok(self.lake.wait_past(after, within).await);
         }

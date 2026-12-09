@@ -408,7 +408,10 @@ impl Deliverer {
                 Ok(true) => {}
                 Ok(false) => {
                     let waited = match self.caught {
-                        Some(head) => store.feed().wait(head, self.poll).await.is_ok(),
+                        Some(head) => {
+                            let who = Principal::store(store.lake());
+                            store.feed().wait(&who, head, self.poll).await.is_ok()
+                        }
                         None => false,
                     };
                     if !waited {

@@ -368,18 +368,17 @@ pub trait ChangeFeed: Send + Sync {
     /// a consumer caught up at `next` waits on `next - 1` and polls again.
     /// A feed that cannot wait answers at once, as this default does
     /// (`docs/decisions/004-the-change-feed-is-the-log.md`).
-    /// The default reads only the head, as the feed itself: a feed that
-    /// judges its reader's lake answers `wait` on its own.
-    async fn wait(&self, after: Position, within: std::time::Duration) -> Result<Position> {
+    /// It is asked as `who`, the reader its `poll` is asked as, and refused
+    /// as that poll would be.
+    async fn wait(
+        &self,
+        who: &Principal,
+        after: Position,
+        within: std::time::Duration,
+    ) -> Result<Position> {
         let _ = within;
-        let itself = Principal {
-            kind: crate::principal::PrincipalKind::System,
-            id: "feed".into(),
-            lake: LakeId::new(""),
-            grants: crate::principal::Grants::owner(),
-        };
         Ok(self
-            .poll(&itself, after.next(), &FeedFilter::default(), 0)
+            .poll(who, after.next(), &FeedFilter::default(), 0)
             .await?
             .head)
     }

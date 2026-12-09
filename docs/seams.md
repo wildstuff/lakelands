@@ -1490,8 +1490,8 @@ extended).
 
 ## `ChangeFeed`
 
-`poll(from, filter, limit) -> batch`, `ack(consumer, through)` and
-`wait(after, within) -> head`. The feed is the log filtered by kind and
+`poll(who, from, filter, limit) -> batch`, `ack(consumer, through)` and
+`wait(who, after, within) -> head`. The feed is the log filtered by kind and
 type, read from a position
 (`docs/decisions/004-the-change-feed-is-the-log.md`). `poll` answers at
 once, possibly empty, never waiting for new events. `wait` is how a
@@ -1507,7 +1507,7 @@ a read-only handle with many feed streams open costs its engine about a
 hundred small queries a second for each of them while the lake is
 quiet; a host serving many subscribers serves them from the writer, or
 fans one feed out to them. The trait's
-own `wait` answers at once, so a feed written elsewhere keeps working. A filter that names
+own `wait` polls as `who` and answers at once, so a feed written elsewhere keeps working. A filter that names
 something is answered from the projection's index of the log up to the
 view's position (`ProjectionView::matching`): only the events it names
 are read from the log, each opened, verified and checked again by the
@@ -1845,9 +1845,8 @@ refuses to start when it holds that lake but not as its writer.
   once, when there are none, and is renamed `<connection>.json.seeded`;
   it is never read again.
 - **The source is a lake of the same root.** A source served elsewhere
-  is not offered: the feed at a network door opens only to a principal
-  that reads everything (`docs/decisions/037-the-feed-over-a-network-door.md`),
-  and the mirror's reads must be the connection's principal.
+  is not offered: the mirror reads the log whole, and its reads must be
+  the connection's principal.
 - **Checked when the root opens:** every lake a connection names is one
   the root holds, and its principal one the root lists, with the write
   grant on `sys.mirror`; every connection

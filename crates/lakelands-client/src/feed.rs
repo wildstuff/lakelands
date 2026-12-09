@@ -18,7 +18,7 @@ use lakelands_api::id::Position;
 use lakelands_api::principal::Principal;
 use lakelands_api::seam::{ChangeFeed, FEED_EXAMINED, FeedBatch, FeedFilter};
 
-use crate::wire::{Call, Wire, enc, not_granted, position_of};
+use crate::wire::{Call, Wire, enc, position_of};
 
 /// The change feed of a lake another process serves.
 pub(crate) struct RemoteFeed {
@@ -158,23 +158,6 @@ impl ChangeFeed for RemoteFeed {
         limit: u32,
     ) -> Result<FeedBatch> {
         let wire = &self.wire;
-        // The door reads the feed only as a principal of its lake that
-        // reads everything, and as the configured `feed_key`: any other
-        // reader is refused here, before anything is sent, as the door
-        // would refuse it.
-        if who.lake != wire.lake || !who.grants.reads_everything() {
-            return Err(not_granted());
-        }
-        if limit == 0 {
-            let head = wire.head().await?;
-            return Ok(FeedBatch {
-                events: Vec::new(),
-                next: from,
-                head,
-                overruled: Vec::new(),
-                appends: Vec::new(),
-            });
-        }
         // An empty key would be an empty `key=`, which the door refuses;
         // it is refused here, before anything is sent.
         if filter.keys.iter().any(|k| k.as_str().is_empty()) {
@@ -183,7 +166,7 @@ impl ChangeFeed for RemoteFeed {
                 lakelands_api::Refusal::Invalid(Box::new(Case::FilterKeyEmpty.into())),
             ));
         }
-        let key = wire.feed_key()?;
+        let key = key(wire, who)?;
         // As the store's poll, at most `FEED_EXAMINED` events; the server
         // examines up to the head, one bounded poll at a time.
         let limit = limit.min(FEED_EXAMINED);
@@ -201,6 +184,15 @@ impl ChangeFeed for RemoteFeed {
             query.push_str(&format!("&key={}", enc(k.as_str())));
         }
         let mut stream = Stream::open(wire, key, query).await?;
+        if limit == 0 {
+            return Ok(FeedBatch {
+                events: Vec::new(),
+                next: from,
+                head: stream.head,
+                overruled: Vec::new(),
+                appends: Vec::new(),
+            });
+        }
         let (mut events, mut overruled): (Vec<Event>, Vec<Position>) = (Vec::new(), Vec::new());
         let mut appends: Vec<Position> = Vec::new();
         let next = loop {
@@ -244,10 +236,15 @@ impl ChangeFeed for RemoteFeed {
     /// The feed's stream from `after + 1`, held open until it sends an
     /// event or a `next` past that, or until `within` has passed: the
     /// server's tail waits on its lake for the next append
-    /// (lakelands#1061).
-    async fn wait(&self, after: Position, within: std::time::Duration) -> Result<Position> {
+    /// (lakelands#1061). The stream is `who`'s, as a poll's is.
+    async fn wait(
+        &self,
+        who: &Principal,
+        after: Position,
+        within: std::time::Duration,
+    ) -> Result<Position> {
         let wire = &self.wire;
-        let key = wire.feed_key()?;
+        let key = key(wire, who)?;
         let query = format!("from={}", after.next().0);
         let mut stream = Stream::open(wire, key, query).await?;
         let past = async {
@@ -264,6 +261,18 @@ impl ChangeFeed for RemoteFeed {
         let head = head.unwrap_or(Ok(Position(0)))?;
         Ok(head.max(stream.head))
     }
+}
+
+/// The key `who`'s feed is read with: its own, so the server judges the
+/// stream as that principal; for one that reads everything and has none
+/// configured, such as the store itself, the `feed_key`'s.
+fn key<'w>(wire: &'w Wire, who: &Principal) -> Result<&'w crate::ApiKey> {
+    wire.key_of(who).or_else(|refused| {
+        match who.lake == wire.lake && who.grants.reads_everything() {
+            true => wire.feed_key(),
+            false => Err(refused),
+        }
+    })
 }
 
 /// The feed's stream, as the server sends it from the position asked.

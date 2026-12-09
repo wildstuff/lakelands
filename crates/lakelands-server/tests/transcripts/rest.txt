@@ -515,14 +515,15 @@
 < {"delivery":"d29","duplicates":0,"position":29,"records":1}
 < {"error":"refused","message":"refused: line 3 is not a record `ingest` takes: not JSON, at column 2","reason":{"code":"line_not_record","column":2,"fault":"syntax","line":3,"message":"line 3 is not a record `ingest` takes: not JSON, at column 2","refusal":"invalid"},"todo":"correct that line and send the body again; what came before it is committed, and sending it again appends nothing","what":"line 3 is not a record `ingest` takes: not JSON, at column 2"}
 
-# The feed is the unmasked log: the clerk may not open it. A position
-# past the head is out of range.
-> GET /lakes/finance/feed
+# The feed is judged as its reader: the clerk's filter on a type the lake
+# does not hold is refused, as a read of it is. A position past the head is
+# out of range.
+> GET /lakes/finance/feed?types=nowhere
 > authorization: Bearer k-clerk
-< 403
+< 404
 < content-type: application/json
 < lakelands-position: 29
-< {"error":"refused","message":"refused: you hold no grant for this","reason":{"refusal":"not_granted"},"todo":"act as a principal whose grants allow it, or ask the lake's owner for a grant","what":"refused: you hold no grant for this"}
+< {"error":"not_found","message":"there is no type `nowhere`","missing":{"kind":"type","name":"nowhere"},"todo":"check the name, or apply the declaration that introduces it first","what":"there is no type `nowhere`"}
 
 > GET /lakes/finance/feed?from=999
 > authorization: Bearer k-owner

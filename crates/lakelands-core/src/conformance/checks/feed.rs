@@ -88,7 +88,7 @@ async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
 
 check!(
     AS_ITS_READER = a_poll_answers_what_its_reader_may_read,
-    "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself"
+    "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself; and a wait is asked as a reader too (lakelands#1963): one confined to one type, waiting past a write of a type it may not read, gets a head no further than the head its own poll then reads, and a principal of another lake is refused the wait as it is refused the poll"
 );
 
 check!(
@@ -101,12 +101,13 @@ async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
     let (long, short) = (Duration::from_secs(30), Duration::from_millis(300));
     let l = invoices(store.as_ref()).await?;
     let feed = store.feed();
+    let who = Principal::store(store.lake());
     let head = store.head().await.must("reading the head")?;
     let t = Instant::now();
-    let behind = feed.wait(Position(head.0 - 1), long).await;
+    let behind = feed.wait(&who, Position(head.0 - 1), long).await;
     let (behind, at_once) = (behind.must("waiting behind the head")?, t.elapsed());
     let t = Instant::now();
-    let idle = feed.wait(head, short).await;
+    let idle = feed.wait(&who, head, short).await;
     let (idle, idled) = (idle.must("waiting with nothing written")?, t.elapsed());
     ensure!(
         behind == head && at_once < long / 3 && idle == head && idled >= short && idled < long / 3,
@@ -115,7 +116,10 @@ async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
     );
     let t = Instant::now();
     let waiter: Caller<'_, Result<(Position, Duration), Failure>> = Box::pin(async {
-        let woke = feed.wait(head, long).await.must("waiting past the head")?;
+        let woke = feed
+            .wait(&who, head, long)
+            .await
+            .must("waiting past the head")?;
         Ok((woke, t.elapsed()))
     });
     let writer: Caller<'_, Result<(Position, Duration), Failure>> = Box::pin(async {
@@ -129,12 +133,7 @@ async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
         .expect("two callers");
     let ((woke, after), (written, at)) = (woke?, written?);
     let batch = feed
-        .poll(
-            &lakelands_api::Principal::store(store.lake()),
-            head.next(),
-            &FeedFilter::default(),
-            10,
-        )
+        .poll(&who, head.next(), &FeedFilter::default(), 10)
         .await;
     let batch = batch.must("polling from where the wait began")?;
     let polled: Vec<_> = batch.events.iter().map(|e| e.position).collect();
@@ -786,7 +785,45 @@ async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
         }
     }
     ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
-    overruled_as_its_reader(&l, s).await
+    overruled_as_its_reader(&l, s).await?;
+    waits_as_its_reader(&l, s).await
+}
+
+/// A reader of `claim` alone waits past a write of `dossier`: the head it
+/// gets is no further than the one its own poll reads.
+async fn waits_as_its_reader(l: &Lake, s: &dyn LakeStore) -> Held {
+    use super::only::holder;
+    let who = holder(
+        s,
+        "claims",
+        json!({"default": "none", "types": {"claim": {"default": "read"}}}),
+    );
+    let (feed, bound) = (s.feed(), std::time::Duration::from_secs(30));
+    let before = s.head().await.must("reading the head")?;
+    l.upsert("dossier", "x2", json!({"n": "hidden"})).await?;
+    let woke = feed.wait(&who, before, bound).await;
+    let woke = woke.must("waiting as the reader of one type")?;
+    let polled = feed
+        .poll(&who, before.next(), &filter(&[], &["claim"], &[]), 10)
+        .await;
+    let polled = polled.must("polling as the reader of one type")?;
+    ensure!(
+        woke > before && woke <= polled.head && polled.events.is_empty(),
+        "the wait past {before} answered {woke}; the reader's poll reads up to {} and was \
+         told {:?}",
+        polled.head,
+        polled.events
+    );
+    let stranger = Principal::store(&lakelands_api::id::LakeId::new("elsewhere"));
+    let all = FeedFilter::default();
+    let poll = feed.poll(&stranger, before, &all, 1).await.err();
+    let wait = feed.wait(&stranger, before, bound).await.err();
+    let (poll, wait) = (poll.map(|e| e.to_string()), wait.map(|e| e.to_string()));
+    ensure!(
+        poll.is_some() && wait == poll,
+        "a principal of another lake: its poll answered {poll:?}, its wait {wait:?}"
+    );
+    Ok(())
 }
 
 /// A firing an act overrules is named overruled to a reader only with the

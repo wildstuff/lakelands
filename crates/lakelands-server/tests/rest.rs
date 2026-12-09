@@ -387,8 +387,8 @@ impl Events {
 }
 
 /// The feed sends the log from a position, waits at the head for what is
-/// written next, and resumes after `Last-Event-ID`. Only a principal that
-/// reads everything opens it.
+/// written next, and resumes after `Last-Event-ID`. It is judged as the
+/// principal that opens it.
 #[tokio::test]
 async fn the_feed_streams_the_log_and_resumes() {
     for backend in BACKENDS {
@@ -401,12 +401,32 @@ async fn the_feed_streams_the_log_and_resumes_on(backend: Backend) {
     let head = store.head().await.unwrap().0;
     let (addr, task) = serve(store.clone()).await;
 
-    let (status, _, _) = Events::open(
+    // The clerk's stream sends what the lake's own feed answers it, and
+    // passes over the rest.
+    let clerk = lakelands_door_checks::checks::Cast::of(store.lake()).clerk;
+    let theirs = store
+        .feed()
+        .poll(&clerk, Position(0), &FeedFilter::default(), 1000)
+        .await
+        .unwrap();
+    assert!(
+        (theirs.events.len() as u64) < head + 1,
+        "{backend:?}: the clerk is narrowed"
+    );
+    let (status, _, events) = Events::open(
         addr,
-        &["GET /lakes/finance/feed", "authorization: Bearer k-clerk"],
+        &[
+            "GET /lakes/finance/feed?from=0",
+            "authorization: Bearer k-clerk",
+        ],
     )
     .await;
-    assert_eq!(status, "403", "{backend:?}: the clerk reads masked fields");
+    assert_eq!(status, "200", "{backend:?}");
+    let mut events = events.unwrap();
+    for e in &theirs.events {
+        let (id, _, data, _) = events.next().await;
+        assert_eq!((id, data), (e.position.0, serde_json::to_value(e).unwrap()));
+    }
 
     let (status, reply, events) = Events::open(
         addr,

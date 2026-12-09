@@ -506,7 +506,8 @@ a converted field kept members its filter no longer holds for.
 ### A consumer waits on the feed
 
 A consumer that has caught up waits for the next append with
-`wait(after, within)`, instead of sleeping and polling again. The wait
+`wait(who, after, within)`, instead of sleeping and polling again. It
+is asked as the principal that polls, and the trait makes none up. The wait
 answers the head once the log is past `after`, or once `within` has
 passed. It never answers past the head a poll reads, so a poll after it
 answers what woke it. The lake knows the moment it appends, and every
@@ -646,3 +647,5 @@ own pace, and adding one changes nothing in the lake.
 - A poll is asked as its reader and judged as its other reads are; the
   feed answered every caller as an owner before, and a door that judged
   nothing could not hand it to a narrower one (lakelands#1914).
+- A wait takes its reader as a poll does; the trait's own `wait` had
+  made up an owner to poll as (lakelands#1963).

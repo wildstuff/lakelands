@@ -101,6 +101,11 @@ fn filter(kinds: &[&str], types: &[&str], keys: &[&str]) -> FeedFilter {
     }
 }
 
+/// The hub a follower shares.
+fn hub(f: &Follow) -> &Arc<super::Hub> {
+    &f.shared.as_ref().expect("a follower with a hub").0
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn followers_of_one_kinds_and_types_share_a_hub_and_apply_their_keys() {
     let store = lake().await;
@@ -118,12 +123,12 @@ async fn followers_of_one_kinds_and_types_share_a_hub_and_apply_their_keys() {
         .await
         .unwrap();
     assert!(
-        Arc::ptr_eq(&a.hub, &b.hub),
+        Arc::ptr_eq(hub(&a), hub(&b)),
         "keys are a follower's, not its hub's"
     );
-    assert!(!Arc::ptr_eq(&a.hub, &c.hub), "types choose the hub");
+    assert!(!Arc::ptr_eq(hub(&a), hub(&c)), "types choose the hub");
     assert!(
-        !Arc::ptr_eq(&a.hub, &d.hub),
+        !Arc::ptr_eq(hub(&a), hub(&d)),
         "a lake's handle chooses the hub"
     );
     // Each keyed follower is served its own keys from the one hub's reads.
@@ -173,7 +178,7 @@ async fn a_new_lake_never_joins_a_dropped_lakes_hub() {
         .await
         .unwrap();
     assert!(
-        !Arc::ptr_eq(&old.hub, &new.hub),
+        !Arc::ptr_eq(hub(&old), hub(&new)),
         "a new lake joined a dropped lake's hub"
     );
 }

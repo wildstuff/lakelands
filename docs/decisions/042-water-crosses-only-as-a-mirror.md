@@ -71,8 +71,8 @@ Two further rules follow from the tree:
   passes over as nothing to retire. The operator takes the mark off the
   target type, or mirrors into one that is not marked (lakelands#1148).
 
-The mirror reads the feed for order and position only. The feed is the
-log unmasked, not filtered per principal
+The mirror reads the feed for order and position only. The mirror
+polls it as the store, which is the log unmasked
 (`docs/decisions/037-the-feed-over-a-network-door.md`), so values are
 read through the doors, as the principal, at the position the feed
 names. Delivery is at least once, in
