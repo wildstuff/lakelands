@@ -1,4 +1,4 @@
-use lakelands_api::error::Case;
+use lakelands_api::error::{Case, Situation};
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::KeyStore;
 use lakelands_api::{Error, LakeId, SourceId};
@@ -630,5 +630,107 @@ fn the_database_holds_nothing_a_selection_reads() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(layout, 1, "the database says its own format version");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A restore undone takes the database and every journal beside it: one
+/// left behind would belong to a database that is gone.
+#[test]
+fn a_restore_undone_leaves_no_journal() {
+    let (dir, copies) = (scratch("undone"), scratch("undone-copies"));
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    let copy = FileKeyring::new(&copies);
+    copy.create(&lake, &crm).unwrap();
+    let ring = FileKeyring::new(&dir);
+    assert!(ring.restore(&lake, &copies).unwrap());
+    let names = ["", "-journal", "-wal", "-shm"].map(|j| format!("orders.keys.db{j}"));
+    for name in &names[1..] {
+        std::fs::write(dir.join(name), b"left").unwrap();
+    }
+    ring.unrestore(&lake).unwrap();
+    for name in &names {
+        assert!(!dir.join(name).exists(), "{name} is gone");
+    }
+    for d in [dir, copies] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A keyring's own file that does not open as this layout is not one it
+/// holds: a restore refuses it in words and leaves it. A database not laid
+/// out holds no key, so a restore fills it.
+#[test]
+fn a_file_that_is_no_keyring_is_not_held() {
+    let (dir, copies) = (scratch("not-held"), scratch("not-held-copies"));
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    let one = FileKeyring::new(&copies).create(&lake, &crm).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("orders.keys.db");
+    std::fs::write(&db, [0x5a; 4096]).unwrap();
+    let ring = FileKeyring::new(&dir);
+    let said = format!("{:?}", ring.restore(&lake, &copies).unwrap_err());
+    assert!(said.contains("SQLite 26"), "{said}");
+    assert_eq!(std::fs::read(&db).unwrap(), [0x5a; 4096], "left as it was");
+
+    std::fs::remove_file(&db).unwrap();
+    let newer = rusqlite::Connection::open(&db).unwrap();
+    newer.execute_batch("PRAGMA user_version = 2").unwrap();
+    let said = format!("{:?}", ring.restore(&lake, &copies).unwrap_err());
+    assert!(said.contains("of layout 2, newer than layout 1"), "{said}");
+
+    std::fs::write(&db, b"").unwrap();
+    assert!(ring.restore(&lake, &copies).unwrap(), "nothing was held");
+    assert_eq!(ring.ids(&lake, &crm).unwrap(), [one]);
+    for d in [dir, copies] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A damaged copy, of either form, is refused as damaged, which waiting
+/// does not mend, and nothing is written.
+#[test]
+fn a_damaged_copy_is_refused_as_damaged() {
+    let (dir, copies) = (scratch("bad-copy"), scratch("bad-copies"));
+    let lake = LakeId::from("orders");
+    std::fs::create_dir_all(&copies).unwrap();
+    let short = serde_json::json!({"sources": {"crm": {"keys": [["11", "ab"]]}}}).to_string();
+    for (name, bytes) in [
+        ("orders.keys.db", &[0x5a; 4096][..]),
+        ("orders.keys.db", b""),
+        ("orders.keys.json", b"{"),
+        ("orders.keys.json", b"{}"),
+        ("orders.keys.json", short.as_bytes()),
+    ] {
+        let _ = std::fs::remove_file(copies.join("orders.keys.db"));
+        std::fs::write(copies.join(name), bytes).unwrap();
+        let refused = FileKeyring::new(&dir).restore(&lake, &copies).unwrap_err();
+        let damaged = matches!(refused.situation(), Some(Situation::Damaged { .. }));
+        assert!(damaged, "{name}: {refused:?}");
+        assert!(!dir.join("orders.keys.db").exists(), "nothing is written");
+    }
+    for d in [dir, copies] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// A keyring whose file can grow no further says there is no room, not
+/// that its storage failed, and still holds the keys it held.
+#[test]
+fn a_full_file_is_refused_as_no_room() {
+    let dir = scratch("full");
+    let (lake, crm) = (LakeId::from("orders"), SourceId::from("crm"));
+    let ring = FileKeyring::new(&dir);
+    let one = ring.create(&lake, &crm).unwrap();
+    // The cap is the connection's own: at the pages it holds now.
+    let cap = |conn: &rusqlite::Connection| {
+        let pages: i64 = conn.pragma_query_value(None, "page_count", |r| r.get(0))?;
+        conn.pragma_update(None, "max_page_count", pages)
+    };
+    cap(&ring.open.lock().unwrap()[&lake]).unwrap();
+    let many = vec![crm.clone(); 1000];
+    let refused = ring.create_apart_many(&lake, &many).err().unwrap();
+    let full = matches!(refused.situation(), Some(Situation::NoRoom { .. }));
+    assert!(full, "{refused:?}");
+    assert!(ring.key(&lake, &crm, &one).unwrap().is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }

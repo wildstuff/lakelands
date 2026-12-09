@@ -51,7 +51,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use lakelands_api::error::{Case, Detail, Doing, Part, Situation};
+use lakelands_api::error::{Case, Detail, Doing, Flaw, Part, Situation};
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::{DataKey, KeyStore};
 use lakelands_api::{Error, LakeId, Result, SourceId};
@@ -220,10 +220,27 @@ impl FileKeyring {
         Ok((conn, laid))
     }
 
-    /// Whether this keyring holds a file for `lake`: its database, or the
-    /// JSON file a first use moves.
-    fn holds(&self, lake: &LakeId) -> bool {
-        db_path(&self.dir, lake).exists() || json_path(&self.dir, lake).exists()
+    /// Whether this keyring holds a file for `lake`: its database, laid
+    /// out, or the JSON file a first use moves. A file that does not open
+    /// as this layout is not held: it is refused in words and left.
+    fn holds(&self, lake: &LakeId) -> Result<bool> {
+        let db = db_path(&self.dir, lake);
+        if db.exists() {
+            // Opened to write, so a journal left hot is rolled back first.
+            let conn = open_file(&self.dir, &db)?;
+            let layout: i64 = conn
+                .pragma_query_value(None, "user_version", |r| r.get(0))
+                .map_err(|e| sql(Doing::Open, &e))?;
+            match layout {
+                0 => {}
+                LAYOUT => return Ok(true),
+                _ => {
+                    let why = Detail::scrubbed(not_this_layout(layout));
+                    return Err(failed(Doing::Open, why));
+                }
+            }
+        }
+        Ok(json_path(&self.dir, lake).exists())
     }
 
     /// Copy `lake`'s database into `dir`, a consistent copy taken in one
@@ -279,39 +296,41 @@ impl FileKeyring {
     }
 
     /// Remove `lake`'s database, which [`Self::restore`] put back for an
-    /// import that was then refused.
+    /// import that was then refused, and the journals beside it.
     pub fn unrestore(&self, lake: &LakeId) -> Result<()> {
         let mut open = lakelands_core::lock(&self.open);
         drop(open.remove(lake));
-        let path = db_path(&self.dir, lake);
-        fs::remove_file(&path).map_err(|e| failed(Doing::Write, Detail::io(&e)))?;
-        let journal = self.dir.join(format!("{lake}.keys.db-journal"));
-        match fs::remove_file(journal) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(failed(Doing::Write, Detail::io(&e)))
+        // The journals go first: one outliving its database would be read
+        // beside the next file of that name.
+        for journal in ["-journal", "-wal", "-shm"] {
+            match fs::remove_file(self.dir.join(format!("{lake}.keys.db{journal}"))) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(failed(Doing::Write, Detail::io(&e)));
+                }
+                _ => {}
             }
-            _ => sync_dir(&self.dir),
         }
+        let path = db_path(&self.dir, lake);
+        fs::remove_file(path).map_err(|e| failed(Doing::Write, Detail::io(&e)))?;
+        sync_dir(&self.dir)
     }
 
     /// Put `lake`'s keys back from the copy in `dir` (the database
     /// [`Self::back_up`] writes, or the JSON file an earlier release
     /// wrote), into a database of this keyring's, only where this keyring
     /// holds no file: its own file holds destroys an older copy may not.
-    /// `false`, and nothing written, where it holds one.
+    /// `false`, and nothing written, where it holds one. A copy that does
+    /// not read as a keyring is refused as damaged.
     pub fn restore(&self, lake: &LakeId, dir: &Path) -> Result<bool> {
         let mut open = lakelands_core::lock(&self.open);
-        if self.holds(lake) {
+        if self.holds(lake)? {
             return Ok(false);
         }
         let (db, json) = (db_path(dir, lake), json_path(dir, lake));
         let held = match db.exists() {
             true => read_db(&db)?,
             // A copy that is not there restores nothing, rather than no keys.
-            false => {
-                fs::metadata(&json).map_err(|e| failed(Doing::Read, Detail::io(&e)))?;
-                read_json(&json)?
-            }
+            false => parse_json(&read_bytes(&json)?).map_err(damaged_copy)?,
         };
         let (conn, laid) = self.connect(lake, || Ok(Some(held)))?;
         open.insert(lake.clone(), conn);
@@ -428,12 +447,14 @@ fn read_db(path: &Path) -> Result<Held> {
     let conn = Connection::open_with_flags(path, flags).map_err(|e| sql(Doing::Read, &e))?;
     let layout: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
-        .map_err(|e| sql(Doing::Read, &e))?;
+        .map_err(|e| not_copied(&e))?;
     if layout != LAYOUT {
-        return Err(failed(
-            Doing::Read,
-            Detail::scrubbed(not_this_layout(layout)),
-        ));
+        let why = Detail::scrubbed(not_this_layout(layout));
+        // A copy is always laid out; another layout is another release's.
+        return Err(match layout {
+            0 => damaged_copy(why),
+            _ => failed(Doing::Read, why),
+        });
     }
     let read = || -> rusqlite::Result<Held> {
         let tx = conn.unchecked_transaction()?;
@@ -467,18 +488,48 @@ fn read_db(path: &Path) -> Result<Held> {
         }
         Ok(held)
     };
-    read().map_err(|e| sql(Doing::Read, &e))
+    read().map_err(|e| not_copied(&e))
 }
 
-/// Every key of a JSON file an earlier release wrote. A file of the wrong
-/// shape is refused in words that name the form and never a value.
+/// A failed read of a database copy: the copy itself where it is not a
+/// database, or holds what a keyring does not write.
+fn not_copied(e: &rusqlite::Error) -> Error {
+    use rusqlite::Error as E;
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    let damaged = matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase))
+        || matches!(
+            e,
+            E::InvalidColumnType(..) | E::FromSqlConversionFailure(..) | E::Utf8Error(..)
+        );
+    match damaged {
+        true => damaged_copy(said(e)),
+        false => sql(Doing::Read, e),
+    }
+}
+
+/// A copy of a keyring that does not read as one, which reading it again
+/// does not mend.
+fn damaged_copy(detail: Detail) -> Error {
+    let what = "keys".to_owned();
+    lakelands_core::damaged(Part::File, None, Flaw::Unreadable { what, detail })
+}
+
+/// Every key of a JSON file an earlier release wrote.
 fn read_json(path: &Path) -> Result<Held> {
+    parse_json(&read_bytes(path)?).map_err(|why| failed(Doing::Read, why))
+}
+
+fn read_bytes(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
     let bytes = fs::read(path).map_err(|e| failed(Doing::Read, Detail::io(&e)))?;
-    let bytes = Zeroizing::new(bytes);
-    let value = serde_json::from_slice::<serde_json::Value>(&bytes)
-        .map_err(|e| failed(Doing::Read, Detail::json(&e)))?;
-    let ring: Ring = lakelands_api::strict::from_value(value)
-        .map_err(|e| failed(Doing::Read, Detail::shape(e.inner())))?;
+    Ok(Zeroizing::new(bytes))
+}
+
+/// The keys the bytes of a JSON file hold. A file of the wrong shape is
+/// refused in words that name the form and never a value.
+fn parse_json(bytes: &[u8]) -> std::result::Result<Held, Detail> {
+    let value = serde_json::from_slice::<serde_json::Value>(bytes).map_err(|e| Detail::json(&e))?;
+    let ring: Ring =
+        lakelands_api::strict::from_value(value).map_err(|e| Detail::shape(e.inner()))?;
     let mut held = Held::default();
     for (source, versions) in &ring.sources {
         if versions.destroyed {
@@ -489,7 +540,7 @@ fn read_json(path: &Path) -> Result<Held> {
         for ((id, hex), apart) in all {
             let key = from_hex(hex).ok_or_else(|| {
                 let not_a_key = std::io::ErrorKind::InvalidData.into();
-                failed(Doing::Read, Detail::io(&not_a_key))
+                Detail::io(&not_a_key)
             })?;
             let (source, id) = (source.clone(), id.clone());
             held.keys.push(Kept {
@@ -582,7 +633,16 @@ fn failed(doing: Doing, detail: Detail) -> Error {
 /// name no bound value, so never a key; a disk with no room is named as
 /// that. Of a driver error, only its kind.
 fn sql(doing: Doing, e: &rusqlite::Error) -> Error {
-    let detail = Detail::scrubbed(match e {
+    let detail = said(e);
+    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+        let part = Some(Part::File);
+        return Error::unavailable(Situation::NoRoom { part, detail });
+    }
+    failed(doing, detail)
+}
+
+fn said(e: &rusqlite::Error) -> Detail {
+    Detail::scrubbed(match e {
         rusqlite::Error::SqliteFailure(f, message) => {
             let message = message.clone().unwrap_or_else(|| f.to_string());
             format!("SQLite {}: {message}", f.extended_code)
@@ -592,12 +652,7 @@ fn sql(doing: Doing, e: &rusqlite::Error) -> Error {
             let kind = kind.split(|c: char| !c.is_alphanumeric()).next();
             kind.unwrap_or_default().to_owned()
         }
-    });
-    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
-        let part = Some(Part::File);
-        return Error::unavailable(Situation::NoRoom { part, detail });
-    }
-    failed(doing, detail)
+    })
 }
 
 impl KeyStore for FileKeyring {

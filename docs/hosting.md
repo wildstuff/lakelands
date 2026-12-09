@@ -880,7 +880,10 @@ read — a whole archive of another release is refused as its lake is,
 and is not damaged — 3 not checked). `lakelands restore <dir>` is
 `import` of the directory, with `--keys-from <dir>` putting the lake's
 keyring file back first, only where the root's keyring has none, and
-taking it out again where the import is refused. Both `--keys-to` and
+taking it out again where the import is refused. A copy that does not
+read as a keyring is refused as damaged: take another copy. A file of the
+root's keyring that does not open as one is refused in words and left as
+it is. Both `--keys-to` and
 `--keys-from` need the root's file keyring named in its
 `lakelands.json`, `"keys": {"keyring": "<directory>"}`, which
 `lakelands init` does not write; without it each is refused, and a
