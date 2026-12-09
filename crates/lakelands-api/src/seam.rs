@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::engine::EngineOpener;
-use crate::error::{Case, Place, Refusal, Result, Said};
+use crate::error::{Case, Error, Place, Refusal, Result, Said, Situation};
 use crate::event::Event;
 use crate::id::{KeyId, LakeId, Position, RecordKey, SourceId, TypeName, VerbName};
 use crate::ontology::TypeDecl;
@@ -440,8 +440,9 @@ impl std::fmt::Debug for DataKey {
 /// The host's key store: one data key per source of a lake, in versions,
 /// kept outside the lake (`docs/decisions/058-a-source-may-be-forgotten.md`).
 /// Synchronous: the writer asks it on the store's blocking threads, at a
-/// source's first sealed value of an open lake, and keeps the key in
-/// memory while the lake is open.
+/// source's first sealed value of an open lake, and keeps the version in
+/// memory while the lake is open. A key apart it keeps no longer than the
+/// ingest window that made it, and asks for again where it reads one.
 pub trait KeyStore: Send + Sync {
     /// Make a new version of the source's key and answer its id.
     fn create(&self, lake: &LakeId, source: &SourceId) -> Result<KeyId>;
@@ -492,13 +493,26 @@ pub trait KeyStore: Send + Sync {
 
     /// [`Self::create_apart`] for each entry, in order, a source named
     /// once per key it needs: a window's new keys in one request. It
-    /// answers once they are all kept as durably as any key, so a key
+    /// answers the keys it made, which the writer keeps for its call
+    /// alone, once they are all kept as durably as any key, so a key
     /// store that keeps keys durably may keep them with one sync; this
-    /// default asks [`Self::create_apart`] for each.
-    fn create_apart_many(&self, lake: &LakeId, sources: &[SourceId]) -> Result<Vec<KeyId>> {
-        (sources.iter())
-            .map(|s| self.create_apart(lake, s))
-            .collect()
+    /// default asks [`Self::create_apart`], then [`Self::key`], for each.
+    fn create_apart_many(
+        &self,
+        lake: &LakeId,
+        sources: &[SourceId],
+    ) -> Result<Vec<(KeyId, DataKey)>> {
+        let made = |source: &SourceId| {
+            let id = self.create_apart(lake, source)?;
+            match self.key(lake, source, &id)? {
+                Some(key) => Ok((id, key)),
+                None => {
+                    let (source, key) = (source.clone(), id);
+                    Err(Error::unavailable(Situation::KeyMissing { source, key }))
+                }
+            }
+        };
+        sources.iter().map(made).collect()
     }
 
     /// Destroy the key `id` [`Self::create_apart`] made, and no other. One

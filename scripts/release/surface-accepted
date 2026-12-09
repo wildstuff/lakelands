@@ -11,3 +11,4 @@ lakelands-api	trait_method_parameter_count_changed	ChangeFeed::poll now takes 4 
 lakelands-api	trait_method_signature_changed	trait method ChangeFeed::poll
 lakelands-api	trait_method_parameter_count_changed	ChangeFeed::wait now takes 3 instead of 2 parameters
 lakelands-api	trait_method_signature_changed	trait method ChangeFeed::wait
+lakelands-api	trait_method_signature_changed	trait method KeyStore::create_apart_many
