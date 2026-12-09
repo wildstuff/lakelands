@@ -782,6 +782,8 @@ pub const ALL: &[Check] = &[
     lender::UNREACHABLE,
     lender::REKEYED,
     lender::COMPOSITE_KEY,
+    lender::READ,
+    lender::MALFORMED,
     derived_relations::BOTH_WAYS,
     derived_relations::EDGE_MOVES,
     derived_relations::NULL_NEVER_MATCHES,

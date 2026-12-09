@@ -122,7 +122,11 @@ lender. The function resolves them in one call. It is given:
 It reads them with one `find` of the lender, filtered by `in` over the
 key, or by an `or` of `eq` per key where the key has several fields.
 Both filters exist today. A set larger than the bound is refused
-`too_large`, never cut.
+`too_large`, never cut. A key the declared key cannot hold (a composite
+key with the wrong number of parts, or a part that is not of its kind)
+is never asked: its entry is `borrowed_gone`. Where no key is left, no
+`find` is asked of the lender; the answer carries the lender's head, or
+the `as_of` asked.
 
 **A re-key is found in the lender's own answer.** The lender's store
 facade answers no declaration except to a principal: its one read of a
@@ -135,13 +139,19 @@ names and holds values of the declared kinds. The lender judges that
 - if the caller is not shown the type, the lender answers as it does to
   any such caller, and every key's entry is `borrowed_not_shown`. Nothing
   about the key's shape is judged, so nothing of it is told;
-- if a declared key field is gone, or holds another kind, the lender
-  refuses the filter;
+- if a declared key field is gone, the lender refuses the filter as
+  `unknown_field` naming that field. That refusal, and only it, is read
+  as a re-key; every other refusal of the lender passes through
+  unchanged;
+- if a key field holds another kind, the function finds it in the rows
+  answered: a value the declared kind cannot hold. The kinds are judged
+  as the answer's JSON shows them, so a text, a date and a decimal
+  written as text read alike, and a change among them is not seen;
 - if the fields are still there but are no longer the key, the function
   compares the key of each record answered with the key it asked for,
   and finds they differ.
 
-The last two refuse the whole resolution as `invalid`,
+The three refuse the whole resolution as `invalid`,
 `borrowed_rekeyed`, naming the lake and the borrowed type by the
 borrowing lake's own name. They are
 reached only by a caller the lender has shown the type to. The host

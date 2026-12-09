@@ -78,17 +78,54 @@ fn a_key_that_cannot_be_the_borrowed_types_is_never_asked() {
     assert_eq!(of(":true"), None);
 }
 
+struct Nobody;
+
+#[async_trait::async_trait]
+impl PrincipalResolver for Nobody {
+    async fn resolve(&self, _: &LakeId, _: &Credential) -> Result<Principal> {
+        Err(Error::refused(None, Refusal::NotGranted))
+    }
+}
+
 #[test]
 fn a_lender_not_there_is_unreachable_naming_the_lake_and_the_type() {
     let b = borrowed(&[("id", StorageKind::Text)]);
-    let e = unreachable(&b).to_string();
+    let credential = Credential::ApiKey("k".to_owned());
+    let lender = Lender {
+        store: None,
+        principals: &Nobody,
+        credential: &credential,
+        borrow: &b,
+    };
+    let e = lender.unreachable().to_string();
     assert!(
         e.contains("the lake `north` that lends `partner` cannot answer now"),
         "{e}"
     );
-    let e = rekeyed(&b).to_string();
+    let e = lender.rekeyed().to_string();
     assert!(
         e.contains("the lake `north` no longer keys `partner` as this lake borrows it"),
         "{e}"
     );
+}
+
+#[test]
+fn a_key_field_holds_only_values_of_its_kind_as_json_shows_them() {
+    use serde_json::json;
+    let fits = [
+        (StorageKind::Number, json!(1), true),
+        (StorageKind::Number, json!("1"), false),
+        (StorageKind::Decimal, json!("1.5"), true),
+        (StorageKind::Decimal, json!(1.5), true),
+        (StorageKind::Decimal, json!(true), false),
+        (StorageKind::Boolean, json!(false), true),
+        (StorageKind::Boolean, json!("false"), false),
+        (StorageKind::Text, json!("x"), true),
+        (StorageKind::Text, json!(7), false),
+        (StorageKind::Date, json!("2026-01-01"), true),
+        (StorageKind::Reference, json!(7), false),
+    ];
+    for (kind, value, expected) in fits {
+        assert_eq!(holds(kind, &value), expected, "{kind:?} {value}");
+    }
 }
