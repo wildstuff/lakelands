@@ -1171,8 +1171,9 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
    (`docs/decisions/058-a-source-may-be-forgotten.md`). Use it when the
    people are few enough to be sources of their own; for many, keep a
    few sources and a delivery per person under them. A delivery per
-   person has its own limit: a sealed-apart ingest grows the serving
-   process by its records times the keys held (lakelands#1937).
+   person has its own cost, in the keyring: sending a call again under
+   `sealed_apart` makes one more key for each record that would seal,
+   the duplicates too, and each is kept until its source is destroyed.
 
 ## Serving a lake from more than one process
 

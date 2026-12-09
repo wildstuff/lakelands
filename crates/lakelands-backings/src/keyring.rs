@@ -320,7 +320,12 @@ impl FileKeyring {
 
     /// Make a key of each of `sources`, a version or one apart, as `apart`
     /// says, in one transaction.
-    fn made(&self, lake: &LakeId, sources: &[SourceId], apart: bool) -> Result<Vec<KeyId>> {
+    fn made(
+        &self,
+        lake: &LakeId,
+        sources: &[SourceId],
+        apart: bool,
+    ) -> Result<Vec<(KeyId, DataKey)>> {
         let random = ring::rand::SystemRandom::new();
         let mut made = Vec::with_capacity(sources.len());
         for _ in sources {
@@ -353,7 +358,8 @@ impl FileKeyring {
                 }
             }
             tx.commit().map_err(|e| sql(Doing::Create, &e))?;
-            Ok(made.iter().map(|(id, _)| id.clone()).collect())
+            let of = |(id, key): &(KeyId, Zeroizing<[u8; 32]>)| (id.clone(), DataKey(**key));
+            Ok(made.iter().map(of).collect())
         })?;
         Ok(made.expect("a keyring asked to make one is opened"))
     }
@@ -597,7 +603,7 @@ fn sql(doing: Doing, e: &rusqlite::Error) -> Error {
 impl KeyStore for FileKeyring {
     fn create(&self, lake: &LakeId, source: &SourceId) -> Result<KeyId> {
         let made = self.made(lake, std::slice::from_ref(source), false)?;
-        Ok(made.into_iter().next().expect("one key made"))
+        Ok(made.into_iter().next().expect("one key made").0)
     }
 
     fn key(&self, lake: &LakeId, source: &SourceId, id: &KeyId) -> Result<Option<DataKey>> {
@@ -689,11 +695,15 @@ impl KeyStore for FileKeyring {
 
     fn create_apart(&self, lake: &LakeId, source: &SourceId) -> Result<KeyId> {
         let made = self.made(lake, std::slice::from_ref(source), true)?;
-        Ok(made.into_iter().next().expect("one key made"))
+        Ok(made.into_iter().next().expect("one key made").0)
     }
 
     /// Every key in one transaction, so a window's keys cost one commit.
-    fn create_apart_many(&self, lake: &LakeId, sources: &[SourceId]) -> Result<Vec<KeyId>> {
+    fn create_apart_many(
+        &self,
+        lake: &LakeId,
+        sources: &[SourceId],
+    ) -> Result<Vec<(KeyId, DataKey)>> {
         self.made(lake, sources, true)
     }
 

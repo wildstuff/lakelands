@@ -241,12 +241,13 @@ fn keys_apart_made_in_one_request_are_kept_whole_or_not_at_all() {
     let asked = [crm.clone(), erp.clone(), crm.clone()];
     let made = ring.create_apart_many(&lake, &asked).unwrap();
     assert_eq!(made.len(), 3);
-    assert!(made[0] != made[2], "{made:?}");
+    assert!(made[0].0 != made[2].0, "{made:?}");
     let again = FileKeyring::new(&dir);
-    for (source, id) in asked.iter().zip(&made) {
-        assert!(again.key(&lake, source, id).unwrap().is_some(), "{id}");
+    for (source, (id, key)) in asked.iter().zip(&made) {
+        let kept = again.key(&lake, source, id).unwrap().expect("kept");
+        assert_eq!(kept.0, key.0, "{id}");
     }
-    assert!(again.key(&lake, &crm, &made[1]).unwrap().is_none());
+    assert!(again.key(&lake, &crm, &made[1].0).unwrap().is_none());
     again.destroy(&lake, &erp).unwrap();
     let refused = again
         .create_apart_many(&lake, &[crm.clone(), erp])

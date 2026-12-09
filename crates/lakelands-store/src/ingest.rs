@@ -46,6 +46,7 @@ use lakelands_api::quarantine::{
     QuarantineState, Quarantined, Quarantining,
 };
 use lakelands_api::record::Origin;
+use lakelands_api::seam::DataKey;
 use lakelands_api::write::{Committed, IngestOpts};
 use lakelands_api::{
     DeliveryId, Error, Missing, Position, Principal, RecordKey, Result, SourceId, SourceRecord,
@@ -68,7 +69,7 @@ const WINDOW: Duration = Duration::from_millis(2);
 /// The keys of a call sealed apart, one per source and delivery it writes
 /// for, none naming the call's own, made before the first window that
 /// seals a value of the pair and kept for its every window (065, 087).
-pub type Apart = std::sync::Mutex<BTreeMap<Pair, KeyId>>;
+pub type Apart = std::sync::Mutex<BTreeMap<Pair, (KeyId, DataKey)>>;
 
 /// A source and the delivery a record names, none for the call's.
 type Pair = (SourceId, Option<DeliveryId>);
@@ -113,7 +114,7 @@ fn window(
 ) -> Result<(Committed, Vec<QuarantineId>)> {
     crate::writes::check_context(lake, &context, who)?;
     let mut w = lake.for_write()?;
-    lake.keys.window();
+    let _window = lake.keys.window();
     // Under the writer, so through every rename the lake has folded, and
     // with its references as the head's types show them (024, extended).
     let who = (lake
@@ -722,6 +723,10 @@ fn sealing(
     // A delivery sealed apart seals under its version and its own key,
     // composed (065).
     let apart = apart.map(|a| apart_key((lake, w), a, pair)).transpose()?;
+    let apart = apart.map(|(id, k)| {
+        lake.keys.lend(source, &id, k);
+        id
+    });
     Ok(Some(Sealed {
         key,
         source: None,
@@ -945,15 +950,15 @@ fn stated(r: &SourceRecord) -> Result<()> {
     }
 }
 
-/// The key the pair's values of the call are sealed apart under, by id:
-/// the one `apart` keeps, else a new one the key store makes, kept there.
-fn apart_key((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Result<KeyId> {
+/// The key the pair's values of the call are sealed apart under: the one
+/// `apart` keeps, else a new one the key store makes, kept there.
+fn apart_key((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Result<(KeyId, DataKey)> {
     match kept((lake, w), apart, pair) {
-        Some(id) => Ok(id),
+        Some(key) => Ok(key),
         None => {
-            let (id, _) = lake.keys.apart(&pair.0)?;
-            lakelands_core::lock(apart).insert(pair.clone(), id.clone());
-            Ok(id)
+            let key = lake.keys.apart(&pair.0)?;
+            lakelands_core::lock(apart).insert(pair.clone(), key.clone());
+            Ok(key)
         }
     }
 }
@@ -962,12 +967,12 @@ fn apart_key((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Result<
 /// since, which a writer knows from the act it met or made, is not sealed
 /// under again: what the call writes after the act is not the act's, so
 /// it takes a key of its own (065).
-fn kept((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Option<KeyId> {
+fn kept((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Option<(KeyId, DataKey)> {
     let source = &pair.0;
     let taken = |id: &KeyId| {
         lake.keys.doomed(source, id) || w.removals.iter().any(|r| r.destroyed(source, id))
     };
-    (lakelands_core::lock(apart).get(pair).cloned()).filter(|id| !taken(id))
+    (lakelands_core::lock(apart).get(pair).cloned()).filter(|(id, _)| !taken(id))
 }
 
 /// Ask the key store, in one request, for a key of every pair of the
@@ -1003,8 +1008,8 @@ fn ask_apart(
         return;
     }
     let sources: Vec<SourceId> = pairs.iter().map(|(s, _)| s.clone()).collect();
-    if let Ok(ids) = lake.keys.apart_many(&sources) {
-        lakelands_core::lock(apart).extend(pairs.into_iter().zip(ids));
+    if let Ok(keys) = lake.keys.apart_many(&sources) {
+        lakelands_core::lock(apart).extend(pairs.into_iter().zip(keys));
     }
 }
 
