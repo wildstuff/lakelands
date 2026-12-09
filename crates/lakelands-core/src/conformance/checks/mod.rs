@@ -777,6 +777,7 @@ pub const ALL: &[Check] = &[
     borrowed::NOT_WALKED,
     borrowed::WITHDRAWN,
     borrowed::NOT_GRANTED,
+    borrowed::LISTED,
     lender::ANSWERED_IN_ORDER,
     lender::NOT_SHOWN,
     lender::UNREACHABLE,

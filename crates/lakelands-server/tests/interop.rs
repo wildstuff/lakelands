@@ -34,9 +34,12 @@ async fn exercise(client: &RunningService<RoleClient, ()>) {
 
     let tools = client.list_all_tools().await.unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
-    for expected in lakelands_api::tools::GENERIC_TOOLS {
+    // The fixture borrows nothing, so it lists every generic tool but
+    // the one that reads a borrowed type.
+    let generic = lakelands_api::tools::GENERIC_TOOLS.iter();
+    for expected in generic.filter(|n| !n.starts_with("borrow")) {
         assert!(
-            names.contains(&expected),
+            names.contains(expected),
             "{expected} missing from {names:?}"
         );
     }

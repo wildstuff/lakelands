@@ -1258,6 +1258,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "lakelands-api",
+ "lakelands-core",
  "lakelands-cypher",
  "lakelands-door-checks",
  "lakelands-engine-mem",

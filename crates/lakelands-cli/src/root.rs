@@ -1063,6 +1063,15 @@ impl Root {
         }
     }
 
+    /// The CLI's caller as any lake of the root resolves it: the owner, or
+    /// the entry `act_as` names.
+    pub fn acting(&self, act_as: Option<&str>) -> Arc<dyn PrincipalResolver> {
+        Arc::new(Acting {
+            owner: act_as.is_none().then(|| self.config.owner.clone()),
+            entries: StaticResolver::new(self.config.principals.clone()),
+        })
+    }
+
     /// The principal the CLI acts as in a lake: the owner, or the entry
     /// `--as` names, resolved by the default resolver.
     pub async fn principal(
@@ -1084,5 +1093,31 @@ impl Root {
                     ),
                 )
             })
+    }
+}
+
+/// The CLI's caller in a lake: the root's owner, or else the entry the
+/// credential names.
+struct Acting {
+    owner: Option<String>,
+    entries: StaticResolver,
+}
+
+#[async_trait::async_trait]
+impl PrincipalResolver for Acting {
+    async fn resolve(
+        &self,
+        lake: &LakeId,
+        credential: &Credential,
+    ) -> lakelands_api::Result<Principal> {
+        match &self.owner {
+            Some(id) => Ok(Principal {
+                kind: PrincipalKind::Human,
+                id: id.clone(),
+                lake: lake.clone(),
+                grants: Grants::owner(),
+            }),
+            None => self.entries.resolve(lake, credential).await,
+        }
     }
 }

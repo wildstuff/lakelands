@@ -208,3 +208,58 @@ fn serve_runs_on_the_servers_threads_and_every_other_command_on_one() {
         assert_eq!(on(other).0, RuntimeFlavor::CurrentThread, "{other:?}");
     }
 }
+
+/// With a door, every lake beside the primary is opened to write before
+/// the stdio session borrows from it: a lake is opened once per process,
+/// so a lender opened to read first would leave the door read-only there.
+#[test]
+fn the_door_opens_its_other_lakes_to_write_before_any_is_lent() {
+    use std::sync::Mutex;
+    static MODES: Mutex<Vec<OpenMode>> = Mutex::new(Vec::new());
+
+    let port = free_port();
+    let dir = made("lent", port);
+    let bin = env!("CARGO_BIN_EXE_lakelands");
+    let made = Command::new(bin)
+        .arg("--root")
+        .arg(&dir)
+        .args(["lake", "new", "parts"])
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    // The other lake records the mode it is opened in and does not open,
+    // so the command ends at the first open the door needs and fails.
+    let open = |l: Location, m: OpenMode, s: Seams| -> Opening {
+        if l.lake.as_str() != "parts" {
+            return lakelands_cli::open_store(l, m, s);
+        }
+        MODES.lock().unwrap().push(m);
+        Box::pin(async move {
+            Err(lakelands_api::Error::unavailable(
+                lakelands_api::error::Situation::Busy {
+                    lake: "parts".into(),
+                },
+            ))
+        })
+    };
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let root = dir.to_str().unwrap();
+    let argv = [
+        "lakelands",
+        "--root",
+        root,
+        "--lake",
+        "finance",
+        "serve",
+        "--mcp",
+    ];
+    let code = block_on(lakelands_cli::run(argv, &mut out, &mut err, &open));
+    assert_eq!(code, 1, "{}", String::from_utf8_lossy(&err));
+    let modes = MODES.lock().unwrap().clone();
+    assert!(!modes.is_empty(), "the door never opened its other lake");
+    assert!(!modes.contains(&OpenMode::Read), "{modes:?}");
+}

@@ -17,7 +17,8 @@
 //! `proposals`, `accept`, `reject`, `declare_type`, `add_field`, `recompute`,
 //! `migrate`, `thin`, each only if the principal may use it, and the MCP session's
 //! doors: `pin`, for `as_of` across a turn, and `subscribe` and `unsubscribe`,
-//! for being told of changes. How many tools a lake offers follows the
+//! for being told of changes. Where the lake borrows a type: `borrowed`,
+//! a read of a borrowed type in the lake that lends it. How many tools a lake offers follows the
 //! types, relations and verbs the principal may use; this module keeps no
 //! count of them.
 //!
@@ -118,6 +119,12 @@ crate::tagged_enum! {
         Cypher,
         /// `search`.
         Search,
+        /// `borrowed`: a read of a type the lake borrows, asked of the lake
+        /// that lends it; the type and the read are among the arguments
+        /// (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+        /// A door of the transport, which holds the way to the lender; the
+        /// catalog refuses it.
+        Borrowed,
         /// `propose`.
         Propose,
         /// `proposals`.
@@ -208,6 +215,7 @@ const UNSUBSCRIBE: &str = "unsubscribe";
 const QUERY: &str = "query";
 const CYPHER: &str = "cypher";
 const SEARCH: &str = "search";
+const BORROWED: &str = "borrowed";
 
 /// The second stage a search or a pattern's start asks for.
 fn rerank_schema() -> Value {
@@ -242,7 +250,7 @@ pub const CHANGE_KINDS: [&str; 7] = [
 
 /// The names of the generic tools, which no type or verb may produce.
 /// The generator emits these constants and no other generic name.
-pub const GENERIC_TOOLS: [&str; 16] = [
+pub const GENERIC_TOOLS: [&str; 17] = [
     DESCRIBE,
     PIN,
     SUBSCRIBE,
@@ -250,6 +258,7 @@ pub const GENERIC_TOOLS: [&str; 16] = [
     QUERY,
     CYPHER,
     SEARCH,
+    BORROWED,
     PROPOSE,
     PROPOSALS,
     ACCEPT,
@@ -1189,6 +1198,65 @@ const STEP_OPTIONAL: &str = "Keep the row where the step has no match: its name'
 /// [`STEP_FROM`] for an absent step.
 const STEP_ABSENT: &str = "Keep the row only where the step has no match from its `from`; with `join`, only where no walk reaches the joined record. It binds no name and takes no `as`.";
 
+/// `borrowed`: one read of a type the lake borrows, asked of its lender.
+/// The arguments of each read are those its own door takes; the lender
+/// refuses what does not fit, and owns the type's fields, so none are
+/// listed here.
+fn borrowed_tool(lake: &LakeDescription) -> ToolSpec {
+    let text = |d: &str| json!({"type": "string", "description": d});
+    let mut p = props([
+        (
+            "type",
+            one_of(lake.borrows.iter().map(|b| b.name.to_string())),
+        ),
+        (
+            "read",
+            json!({"enum": ["get", "find", "search", "resolve"],
+                   "description": "get: the record at `key`. find: the records `where` selects, as `<type>_find` takes it. search: as `search` takes it. resolve: the records at `keys`, each answered or said why not."}),
+        ),
+        ("key", text("get: the record's key in the lender.")),
+        (
+            "keys",
+            json!({"type": "array", "items": {"type": "string"},
+                   "description": "resolve: the keys, at most the lender's `limits.max_limit`."}),
+        ),
+        (
+            "where",
+            text("find and search: the condition, over the lender's fields."),
+        ),
+        (
+            "order_by",
+            json!({"type": "array", "items": {"type": "object"}}),
+        ),
+        ("limit", json!({"type": "integer", "minimum": 1})),
+        ("cursor", json!({"type": "string"})),
+        ("offset", json!({"type": "integer", "minimum": 0})),
+        ("total", json!({"type": "boolean"})),
+        ("retired", json!({"type": "boolean"})),
+        ("with_meta", json!({"type": "boolean"})),
+        ("mode", json!({"enum": ["lexical", "vector", "hybrid"]})),
+        ("text", text("search: the words ranked, or embedded.")),
+        (
+            "fields",
+            json!({"type": "array", "items": {"type": "string"}, "minItems": 1}),
+        ),
+        ("field", text("search: the vector field searched.")),
+        ("k", json!({"type": "integer", "minimum": 1})),
+    ]);
+    time_axes(&mut p);
+    p["as_of"]["description"] =
+        json!("The lender's position to read at, never this lake's; its head when left out.");
+    ToolSpec {
+        name: BORROWED.into(),
+        description: "Read a type this lake borrows, in the lake that lends it and under that lake's rules: its records as you may see them there, at its position. resolve answers each key with its record, or `borrowed_not_shown` where the lender does not show you the type, or `borrowed_gone` where it holds no record at the key.".into(),
+        input_schema: obj(p, &["type", "read"]),
+        // resolve answers a list, one entry per key; the other reads their
+        // own door's object.
+        output_schema: reply_schema(json!({"type": ["object", "array"]})),
+        door: Door::Borrowed,
+    }
+}
+
 fn generic_tools(lake: &LakeDescription, out: &mut Vec<ToolSpec>) {
     let names = |pick: fn(&TypeDescription) -> bool| -> Value {
         one_of(
@@ -1478,6 +1546,10 @@ fn generic_tools(lake: &LakeDescription, out: &mut Vec<ToolSpec>) {
                 "axes": {"type": "array"}, "next_cursor": {"type": "string"}}})),
             door: Door::Search,
         });
+    }
+
+    if !lake.borrows.is_empty() {
+        out.push(borrowed_tool(lake));
     }
 
     if lake.types.iter().any(|t| t.may.upsert || t.may.retire) || !lake.verbs.is_empty() {

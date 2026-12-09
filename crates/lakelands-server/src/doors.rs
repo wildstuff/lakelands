@@ -542,8 +542,10 @@ pub(crate) fn unknown_argument(spec: &ToolSpec, arguments: &Map<String, Value>) 
 /// Run one catalog door with its arguments, as `who`. `label` names the
 /// door in a refusal of the arguments. [`Door::Pin`], [`Door::Subscribe`] and
 /// [`Door::Unsubscribe`] belong to the MCP session, which answers them
-/// itself; here they are refused. A read is clocked by `clock` where the
-/// session keeps one (`ReadAt::clock`, a pin of the head).
+/// itself, and [`Door::Borrowed`] to the session's lending
+/// ([`crate::borrowed`]), read in another lake; here they are refused. A
+/// read is clocked by `clock` where the session keeps one (`ReadAt::clock`,
+/// a pin of the head).
 pub(crate) async fn run(
     c: &dyn Catalog,
     who: &Principal,
@@ -698,7 +700,7 @@ pub(crate) async fn run(
             let tool = label.into();
             return Err(Fault::arguments(Case::NoSessionToPin { tool }));
         }
-        Door::Subscribe | Door::Unsubscribe => {
+        Door::Subscribe | Door::Unsubscribe | Door::Borrowed => {
             let tool = label.into();
             return Err(Fault::arguments(Case::NoSession { tool }));
         }

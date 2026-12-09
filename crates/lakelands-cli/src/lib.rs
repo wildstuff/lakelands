@@ -1024,7 +1024,10 @@ async fn dispatch(
                 settings::list(out, &lake, &listed, &root.config)
             }
         },
-        "serve" => serve(&root, (store, door, standing), who, open).await,
+        "serve" => {
+            let act_as = text(sub, "as");
+            serve(&root, (store, door, standing), (who, act_as), open).await
+        }
         other => unreachable!("clap knows no command `{other}`"),
     }
 }
@@ -1339,12 +1342,30 @@ async fn serve(
         Option<Door>,
         Vec<lakelands_store::Standing>,
     ),
-    who: lakelands_api::Principal,
+    (who, act_as): (lakelands_api::Principal, Option<String>),
     open: &Opener<'_>,
 ) -> std::result::Result<(), Failure> {
+    // The primary lake is open already; with a door the others open now,
+    // to write, before the stdio session borrows from them: a lake is
+    // opened once per process, and the first open's mode is the one kept.
+    let mut standing = standing;
+    let mut lakes = BTreeMap::from([(store.lake().clone(), store.clone())]);
+    if let Some(door) = &door {
+        for name in root.lakes() {
+            let location = root.location(Some(&name))?;
+            if !lakes.contains_key(&location.lake) {
+                let seams = door.seams(root, &location.lake);
+                lakes.insert(
+                    location.lake.clone(),
+                    serving_open(root, location, seams, open, &mut standing).await?,
+                );
+            }
+        }
+    }
+    let lending = lending(root, &lakes, act_as, open).await?;
     // A standby serves its stdio client while it stands by, as its door
     // does, and ends when that client closes, before it takes a lease.
-    let stdio = lakelands_server::serve_stdio(store.clone(), who);
+    let stdio = lakelands_server::serve_stdio_lending(store.clone(), who, lending);
     tokio::pin!(stdio);
     let Some(mut door) = door else {
         let held = [store];
@@ -1358,19 +1379,6 @@ async fn serve(
         root.mirror(&held, open).await?;
         return stdio.await.map_err(stopped);
     };
-    // The primary lake is open already; the others open now.
-    let mut standing = standing;
-    let mut lakes = BTreeMap::from([(store.lake().clone(), store.clone())]);
-    for name in root.lakes() {
-        let location = root.location(Some(&name))?;
-        if !lakes.contains_key(&location.lake) {
-            let seams = door.seams(root, &location.lake);
-            lakes.insert(
-                location.lake.clone(),
-                serving_open(root, location, seams, open, &mut standing).await?,
-            );
-        }
-    }
     let held: Vec<Arc<dyn LakeStore>> = lakes.values().cloned().collect();
     root.tell_undeclared(&held, None).await;
     // A standby's door serves reads at once and is not ready until every
@@ -1401,6 +1409,47 @@ async fn serve(
             .unwrap_or_else(|e| Err(std::io::Error::other(e)))
             .map_err(stopped),
     }
+}
+
+/// What the stdio session reads a borrowed type through: the lakes the
+/// command holds open already (`served`, the door's), every other lake of
+/// the root opened to read, without a lease, and the caller named as the
+/// command acts — the owner, or the entry `--as` names — resolved in the
+/// lender. A lender the root does not hold, or one that did not open,
+/// answers `lender_unreachable` when a borrowed type is read.
+async fn lending(
+    root: &root::Root,
+    served: &BTreeMap<LakeId, Arc<dyn LakeStore>>,
+    act_as: Option<String>,
+    open: &Opener<'_>,
+) -> std::result::Result<lakelands_server::Lending, Failure> {
+    let mut lakes: BTreeMap<LakeId, Result<Arc<dyn LakeStore>>> = served
+        .iter()
+        .map(|(lake, store)| (lake.clone(), Ok(store.clone())))
+        .collect();
+    for name in root.lakes() {
+        let location = root.location(Some(&name))?;
+        if !lakes.contains_key(&location.lake) {
+            let lake = location.lake.clone();
+            lakes.insert(lake, open(location, OpenMode::Read, root.seams()).await);
+        }
+    }
+    let opener = move |lake: &LakeId| -> Result<Arc<dyn LakeStore>> {
+        lakes.get(lake).cloned().unwrap_or_else(|| {
+            let lake = lake.to_string();
+            Err(Error::unavailable(
+                lakelands_api::error::Situation::NotServed { lake },
+            ))
+        })
+    };
+    let name = act_as.clone().unwrap_or_else(|| root.config.owner.clone());
+    let resolver = root.acting(act_as.as_deref());
+    let credential = lakelands_api::seam::Credential::LocalUser(name);
+    Ok(lakelands_server::Lending::new(
+        Arc::new(opener),
+        resolver,
+        credential,
+    ))
 }
 
 /// A standby's takeover failed: the command ends with its error, as a

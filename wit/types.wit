@@ -1607,6 +1607,9 @@ interface types {
         /// The listed lake settings, told to a holder of the schema
         /// grant.
         settings: list<setting-value>,
+        /// The types this lake borrows, listed to every principal of the
+        /// lake (123).
+        borrows: list<borrow-decl>,
         may: lake-rights,
     }
 

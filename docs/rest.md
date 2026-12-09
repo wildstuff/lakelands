@@ -143,6 +143,10 @@ key may hold any character.
 | `POST …/query` | the pattern query | body: the query tool's arguments |
 | `POST …/cypher` | an openCypher statement, run as the pattern or the one write door call it translates to | body: `statement`, `params`, `cursor`, `as_of`, `valid_at`, `plan_id` |
 | `POST …/search` | search | body: the search tool's arguments; `text_as_of: true` with `as_of` and `where` ranks the text the records held at `as_of` |
+| `GET …/borrowed/<type>/records` | borrowed (`find` in the lender) | query: as `GET …/types/<type>/records` |
+| `GET …/borrowed/<type>/records/<key>` | borrowed (`get` in the lender); no `ETag` | query: as `GET …/types/<type>/records/<key>` |
+| `POST …/borrowed/<type>/search` | borrowed (`search` in the lender) | body: the search tool's arguments, without `type` |
+| `POST …/borrowed/<type>/resolve` | borrowed (the records some keys address in the lender) | body: `keys`, `as_of` (optional) |
 | `GET …/describe` | describe the lake | query: `as_of`, `valid_at` |
 | `GET …/describe/<type>` | describe one type | query: `as_of`, `valid_at` |
 | `GET …/purge/<source>` | a purge's preflight, asked as a write is judged: what the purge would take and what it would strand, changing nothing | query: `type` (optional) |
@@ -201,6 +205,33 @@ of the link type, so the version `If-Match` names is the link's.
   - unlinking a pair with no link is `not_found` (404).
 - **Reading links:** use `find` on the link type,
   `GET …/types/sys.link.<type>.<relation>/records`.
+
+The four `borrowed` routes read a type the lake borrows
+(`docs/decisions/123-*`) in the lake that lends it, opened read-only,
+as the caller's own credential resolves there: a forwarded caller only
+where the forwarding host holds the lender too. Nothing is written in
+either lake, and no pin of this lake applies. `describe` lists the
+lake's `borrows` to every reader. `as_of` on `…/resolve` is a position
+of the lender, and the answer's body `position` is the lender's at
+which it was read; the `Lakelands-Position` header names this lake's
+head, as on every route, and a borrowed `get` sends no `ETag`, since no
+write here could name the lender's version. MCP offers the same reads
+as one `borrowed` tool, `read` choosing among `get`, `find`, `search`
+and `resolve`, listed where the lake borrows a type. The lender's
+answers pass through unchanged:
+
+- `lender_unreachable` (503): the lender cannot be opened here; the
+  whole call is answered so, and the cause is logged by the server,
+  never told to the caller.
+- `borrowed_rekeyed` (`invalid`, 422): the lender no longer keys the
+  type as the borrow declares; the whole call.
+- `borrowed_not_shown` and `borrowed_gone`, per key in `…/resolve`'s
+  200: an entry `{"unresolved": {…}}` beside `{"record": {…}}`. The
+  first is every key's entry where the caller holds nothing in the
+  lender or is not shown the type there, the same whatever the key; the
+  second is a key's where no live record is under it there.
+- a `…/resolve` of more keys than the lender's `max_limit` is
+  `too_large` (422).
 
 `describe` answers a type as the principal may see it. A host's
 `annotations` on a type, a field, a relation and a value type come back
@@ -312,6 +343,10 @@ order by the position of each record's latest change —
 `order_by=-due_date,known_at(status)`, or `order_by=-latest()` for the
 most recently changed first. `kinds` and `types` are words
 separated by commas.
+
+The parameters of `GET …/types/<type>/records` and `…/<key>` apply
+unchanged to `GET …/borrowed/<type>/records` and `…/<key>`, read in the
+lender: `as_of` there is a position of the lender.
 
 `params` is the JSON object of the values a read binds to a view's
 parameters, one member per parameter, every parameter bound:

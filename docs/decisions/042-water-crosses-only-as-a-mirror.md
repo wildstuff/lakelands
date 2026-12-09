@@ -4,7 +4,7 @@
 
 ### Types cross from one lake into another only as a mirror
 
-A lake is one world with one truth, and nothing reads across lakes.
+A lake is one world with one truth, and no query reads across lakes.
 Types cross from one lake into another only as a **mirror**: a host
 component that follows the source lake's change feed and ingests the
 records of the types a connection maps into the target lake, with their
@@ -104,6 +104,24 @@ crossing would reset it, and it would run without end.
 A snapshot copies what the source holds at its head, a standing state
 and no chain in flight, so it crosses at depth 0.
 
+### A lake may hold another lake's address, and nothing of its state
+
+A lake may borrow a type of another lake
+(`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+What that changes here:
+
+- a lake may hold the address of a record of another lake, and nothing
+  of its state;
+- no answer of a lake rests on another lake's state: the lender answers
+  a read of the borrowed type, at its own position, and the borrowing
+  lake answers its own records, addresses included, at its own;
+- a lake stays whole when it is exported, imported or moved. Its
+  references across lakes are addresses that resolve where the lender
+  is reachable, and say so where it is not (`lender_unreachable`).
+
+There is still no query across lakes, and the mirror stays the way to
+keep what a lake's own writes, sets, triggers or kept views act on.
+
 ## Why
 
 One truth per lake is what makes every answer in it checkable against
@@ -126,8 +144,9 @@ resumes from the position it stopped at once the target admits it.
 
 ## What it is not
 
-- **No query across lakes, and no reference into another lake.** A read
-  in one lake never reads another.
+- **No query across lakes.** A read in one lake never reads another.
+  A reference across lakes is an address, resolved by a second call the
+  lender answers (123), never a step of the borrowing lake's read.
 - **No two homes for a field**, and no merge of two sources into one type:
   a view over two copies is a view's business.
 - **Not replication.** Only the mapped types cross, and only what the
@@ -152,3 +171,5 @@ resumes from the position it stopped at once the target admits it.
   whose links are authored (lakelands#902).
 - A target type only its verbs retire stops the crossing of a
   retirement, as it refuses `retire` (lakelands#1148).
+- A lake may hold another lake's address and nothing of its state; "no
+  reference into another lake" became that, with 123 (lakelands#1933).

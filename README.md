@@ -68,7 +68,10 @@ belongs to whoever stands on it; the life on top is Wildstuff's product.
 - **Lakes.** A lake is one world with one truth. Your invoices, your
   partners, your transactions live in one lake; another tenant's world
   is another lake. There is no query across lakes, and water only
-  crosses between them as a mirror that carries its provenance. Many
+  crosses between them as a mirror that carries its provenance. A lake
+  may also borrow a type of another lake: it holds the address of a
+  record there and nothing of its state, and the lender answers what is
+  read through it, under the caller's own grants in the lender. Many
   lakes live in one process; each has one writer, one log, one map.
 - **Ontology.** The map of a lake. Types, fields, relations that can
   carry their own fields, value types with constraints, derived fields
@@ -154,7 +157,13 @@ terrain Lakelands is built for, and where it is not the right tool.
   through its one writing process; past what one writer takes (about
   5 000 writes a second on SQLite), throughput comes from more lakes.
 - **you need queries across tenants.** There is no query across lakes;
-  data crosses only as a mirror that carries its provenance.
+  data crosses only as a mirror that carries its provenance. A borrowed
+  type lets one lake name another's records: a reference across lakes is
+  an address the lender answers, in a second call at the lender's
+  position. It is not a join (no filter, sort or sum by a borrowed
+  field), it checks no integrity at the write (a reference may dangle,
+  and says so when resolved), and it is no transaction across lakes;
+  nothing is fed, written or granted across lakes.
 - **you ingest high-volume raw event streams.** A tick kept as a record
   costs about 1 840 B on SQLite and 2 870 B on PostgreSQL
   (`docs/decisions/098-a-lake-stores-what-it-cannot-derive.md`); the

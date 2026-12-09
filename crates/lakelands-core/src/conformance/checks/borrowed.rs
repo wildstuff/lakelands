@@ -48,6 +48,11 @@ check!(
     "123, lakelands#1930: a grant in the borrowing lake that names a borrowed type is refused at the grant, naming the type"
 );
 
+check!(
+    LISTED = describe_lists_borrows_to_every_reader,
+    "123, lakelands#1932: `describe` lists the lake's borrows to every reader, one without the `schema` grant too, so a reader knows which lake answers a reference; a proposed `borrow` declaration is told only to a reviewer who holds `schema`, to another its entry is listed without its write"
+);
+
 fn borrow(name: &str, lender: &str) -> Value {
     json!({"declare": "borrow", "name": name, "lender": lender,
            "key": [{"name": "id", "kind": "text"}]})
@@ -360,4 +365,55 @@ async fn a_grant_that_names_a_borrowed_type_is_refused_naming_the_type(store: St
         l.cat.find(&who, &"invoice".into(), Find::default()).await,
         &json!({"code": "borrowed_grant", "type": "partner"}),
     )
+}
+
+async fn describe_lists_borrows_to_every_reader(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    lake_with_invoice(&l).await?;
+    let who = |id, schema| {
+        let grants = json!({"default": "read", "review": true, "schema": schema});
+        super::only::holder(store.as_ref(), id, grants)
+    };
+    let (plain, schema) = (who("plain", false), who("designer", true));
+    for p in [&plain, &schema] {
+        let d = l.cat.describe(p, Default::default()).await;
+        let borrows = d.must("describing")?.data.borrows;
+        let names: Vec<_> = borrows.iter().map(|b| b.name.to_string()).collect();
+        ensure!(
+            names == ["partner"],
+            "`describe` lists the borrow to `{}`: it listed {names:?}",
+            p.id
+        );
+    }
+    let stock: Declaration = serde_json::from_value(borrow("stock", "south"))
+        .map_err(|e| Failure::new(format!("the check's declaration does not read: {e}")))?;
+    let write = ProposedWrite::Declare {
+        declarations: vec![stock],
+        plan: None,
+    };
+    let proposed = l.cat.propose(&l.own, write, "later".into()).await;
+    proposed.must("proposing a borrow")?;
+    for (p, shown) in [(&plain, false), (&schema, true)] {
+        let all = l.cat.proposals(p, ProposalFilter::default()).await;
+        let all = all.must("listing proposals")?.data;
+        let [entry] = all.as_slice() else {
+            return Err(Failure::new(format!(
+                "the proposal is listed once to `{}`: it was {} times",
+                p.id,
+                all.len()
+            )));
+        };
+        let told = matches!(
+            &entry.write,
+            Some(ProposedWrite::Declare { declarations, .. })
+                if matches!(declarations.as_slice(), [Declaration::Borrow(b)] if b.name.as_str() == "stock")
+        );
+        ensure!(
+            told == shown && entry.more != shown,
+            "the proposed borrow is told to `{}` only where it holds `schema`: told {told}, more {}",
+            p.id,
+            entry.more
+        );
+    }
+    Ok(())
 }
