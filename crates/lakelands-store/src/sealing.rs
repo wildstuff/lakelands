@@ -37,9 +37,10 @@ use lakelands_core::lock;
 use sha2::{Digest as _, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
-/// The sources' keys an open lake was given, asked of the host's key store
-/// once and never written anywhere: by the writer, which seals and folds,
-/// and by a read that computes through a kept step.
+/// The sources' keys an open lake was given, never written anywhere: by the
+/// writer, which seals and folds, and by a read that computes through a kept
+/// step. A version is asked of the host's key store once and held; a key
+/// apart is held no longer than the ingest window that made it.
 pub struct Keys {
     lake: LakeId,
     store: Option<Arc<dyn KeyStore>>,
@@ -70,6 +71,19 @@ struct Held {
     /// The sources whose sealing key was asked of the key store again
     /// since the last ingest window began ([`Keys::window`]).
     asked: BTreeSet<SourceId>,
+    /// The keys apart the running window seals under ([`Keys::lend`]),
+    /// for its judgement, stamp and fold: none outlasts it.
+    lent: BTreeMap<(SourceId, KeyId), DataKey>,
+}
+
+/// A running ingest window: dropped, what it lent is held no more.
+#[must_use]
+pub struct Window<'a>(&'a Keys);
+
+impl Drop for Window<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.held).lent.clear();
+    }
 }
 
 /// The list [`USED`] keeps for a source, read once: as kept, and each
@@ -229,8 +243,16 @@ impl Keys {
 
     /// Begin an ingest window: each source's sealing key is asked of the
     /// key store again before the window seals ([`Self::sealing`]).
-    pub fn window(&self) {
+    pub fn window(&self) -> Window<'_> {
         lock(&self.held).asked.clear();
+        Window(self)
+    }
+
+    /// Give the window the key apart `id` it seals under, which its call
+    /// keeps: it is not asked of the key store while the window lasts.
+    pub fn lend(&self, source: &SourceId, id: &KeyId, key: DataKey) {
+        let at = (source.clone(), id.clone());
+        lock(&self.held).lent.insert(at, key);
     }
 
     /// `source`'s key `id` to seal with, asked again once a window: one
@@ -264,21 +286,21 @@ impl Keys {
 
     /// A new key of `source` outside its versions, for the delivery an
     /// ingest seals apart (065): refused as unbound where the key store
-    /// makes none.
+    /// makes none. The caller keeps it: the lake holds no key apart.
     pub fn apart(&self, source: &SourceId) -> Result<(KeyId, DataKey)> {
-        let id = self.store()?.create_apart(&self.lake, source)?;
-        let key = self.key(source, &id)?;
+        let store = self.store()?;
+        let id = store.create_apart(&self.lake, source)?;
+        let Some(key) = store.key(&self.lake, source, &id)? else {
+            let (source, key) = (source.clone(), id);
+            return Err(Error::unavailable(Situation::KeyMissing { source, key }));
+        };
         Ok((id, key))
     }
 
     /// [`Self::apart`] for each of `sources`, in order, asked of the key
     /// store in one request (087).
-    pub fn apart_many(&self, sources: &[SourceId]) -> Result<Vec<KeyId>> {
-        let ids = self.store()?.create_apart_many(&self.lake, sources)?;
-        for (source, id) in sources.iter().zip(&ids) {
-            self.key(source, id)?;
-        }
-        Ok(ids)
+    pub fn apart_many(&self, sources: &[SourceId]) -> Result<Vec<(KeyId, DataKey)>> {
+        self.store()?.create_apart_many(&self.lake, sources)
     }
 
     /// The key `sealed` names of `source`: its version, composed with the
@@ -321,17 +343,23 @@ impl Keys {
 
     /// The key of `source` of version `id`, or `None` where the key store
     /// gives none: destroyed, which only a forgetting in the log makes an
-    /// erasure ([`FORGOTTEN`]). It is held once proven ([`Self::prove`]).
+    /// erasure ([`FORGOTTEN`]). A version is held once proven
+    /// ([`Self::prove`]); a key apart is asked of the key store each time,
+    /// so what is held grows with versions, not with deliveries.
     pub fn opened(&self, source: &SourceId, id: &KeyId) -> Result<Option<DataKey>> {
         let at = (source.clone(), id.clone());
-        if let Some(k) = lock(&self.held).by.get(&at) {
-            return Ok(Some(k.clone()));
+        {
+            let held = lock(&self.held);
+            if let Some(k) = held.by.get(&at).or_else(|| held.lent.get(&at)) {
+                return Ok(Some(k.clone()));
+            }
         }
         let Some(k) = self.store()?.key(&self.lake, source, id)? else {
             return Ok(None);
         };
-        self.prove(source, id, &k)?;
-        lock(&self.held).by.insert(at, k.clone());
+        if self.prove(source, id, &k)? {
+            lock(&self.held).by.insert(at, k.clone());
+        }
         Ok(Some(k))
     }
 
@@ -340,10 +368,10 @@ impl Keys {
     /// one of those is destroyed, the next value whose apart keys stand,
     /// up to the next version's first use; else it is `key_other`. A
     /// version with no value left to open has nothing to open wrongly and
-    /// is taken; the apart keys that opened are held, proven with it.
-    fn prove(&self, source: &SourceId, id: &KeyId, key_of: &DataKey) -> Result<()> {
+    /// is taken. Answers whether `id` is a version the log used.
+    fn prove(&self, source: &SourceId, id: &KeyId, key_of: &DataKey) -> Result<bool> {
         let Some(log) = &self.log else {
-            return Ok(());
+            return Ok(false);
         };
         let list = self.listed(&*log.view(None)?, source)?;
         let Some((i, list)) =
@@ -351,7 +379,7 @@ impl Keys {
         else {
             // INTERIM: lakelands#1883 — a key apart is never in `firsts`,
             // so it is taken unproven here and fails only at its value.
-            return Ok(());
+            return Ok(false);
         };
         let (mut at, until) = (list.firsts[i].1, list.firsts.get(i + 1).map(|(_, p)| *p));
         // Without a value sealed apart the first value proves: one read.
@@ -363,12 +391,12 @@ impl Keys {
         loop {
             let read = log.read(at, page)?;
             let Some(last) = read.last() else {
-                return Ok(());
+                return Ok(true);
             };
             at = last.position.next();
             for stored in &read {
                 if until.is_some_and(|u| stored.position >= u) {
-                    return Ok(());
+                    return Ok(true);
                 }
                 let e = crate::log::open(stored)?;
                 let mut e = lifted(&e).unwrap_or(e);
@@ -395,14 +423,10 @@ impl Keys {
                     };
                     return Err(Error::unavailable(other));
                 }
-                let mut held = lock(&self.held);
-                for (a, k) in sealed.apart.iter().zip(apart) {
-                    held.by.entry((source.clone(), a.clone())).or_insert(k);
-                }
-                return Ok(());
+                return Ok(true);
             }
             if until.is_some_and(|u| at >= u) || page == 1 {
-                return Ok(());
+                return Ok(true);
             }
         }
     }

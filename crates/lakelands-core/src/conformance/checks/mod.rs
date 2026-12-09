@@ -936,6 +936,8 @@ pub const ALL: &[Check] = &[
     sealed_apart::APART_KEPT,
     sealed_apart::APART_PER_DELIVERY,
     sealed_apart::APART_ASKED_ONCE,
+    sealed_apart::APART_MADE_NOT_READ,
+    sealed_apart::APART_KEYS_NOT_HELD,
     seen_before::SEEN_BEFORE,
     seen_before::SEEN_SHREDDED,
     seen_before::SEEN_PREFIX,
