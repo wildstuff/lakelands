@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run --release -p lakelands-cli --example ingest_window -- <scratch dir> [rows [mode commit]]
 //! cargo run --release -p lakelands-cli --example ingest_window -- <scratch dir> <items> items
-//! cargo run --release -p lakelands-cli --example ingest_window -- <scratch dir> <rows> --calls <n>
+//! cargo run --release -p lakelands-cli --example ingest_window -- <scratch dir> <rows> --calls <n> [--dup]
 //! ```
 //!
 //! `items` writes that many one-record deliveries sealed apart under the
@@ -14,7 +14,9 @@
 //!
 //! `--calls <n>` instead makes `n` calls over one open lake, each of
 //! `rows` new one-record deliveries sealed apart, and prints the `key`
-//! reads and the resident memory after each call.
+//! reads, the keyring's size and the resident memory after each call.
+//! With `--dup` every call sends the same `rows` deliveries again, so
+//! that all but the first are duplicates.
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -152,6 +154,11 @@ async fn open_with(dir: &Path, commit: u32, keys: Option<Arc<dyn KeyStore>>) -> 
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() {
     let mut a: Vec<String> = std::env::args().skip(1).collect();
+    let dup = a
+        .iter()
+        .position(|x| x == "--dup")
+        .map(|at| a.remove(at))
+        .is_some();
     let calls = a.iter().position(|x| x == "--calls").map(|at| {
         let n: usize = a[at + 1].parse().unwrap();
         a.drain(at..at + 2);
@@ -161,7 +168,7 @@ async fn main() {
     let rows: usize = a.get(1).map_or(20_000, |n| n.parse().unwrap());
     // Optional: only this mode and commit window, for a profiler.
     if let Some(calls) = calls {
-        return held(&scratch, rows, calls).await;
+        return held(&scratch, rows, calls, dup).await;
     }
     if a.get(2).is_some_and(|m| m == "items") {
         return items(&scratch, rows).await;
@@ -273,7 +280,7 @@ async fn items(scratch: &Path, total: usize) {
 /// `calls` calls over one open lake, each of `rows` new one-record
 /// deliveries sealed apart: the `key` reads and the resident memory
 /// after each, which grows with what the lake holds.
-async fn held(scratch: &Path, rows: usize, calls: usize) {
+async fn held(scratch: &Path, rows: usize, calls: usize, dup: bool) {
     let dir = scratch.join(format!("held-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let keys = Arc::new(Counted(
@@ -284,7 +291,8 @@ async fn held(scratch: &Path, rows: usize, calls: usize) {
     let store = open_with(&dir, 256, Some(keys.clone())).await;
     let cat = store.catalog(WriteContext::default());
     for call in 0..calls {
-        let recs = (call * rows..(call + 1) * rows).map(|n| SourceRecord {
+        let first = if dup { 0 } else { call * rows };
+        let recs = (first..first + rows).map(|n| SourceRecord {
             delivery: Some(format!("item-{n}").into()),
             ..rec(n)
         });
@@ -297,16 +305,30 @@ async fn held(scratch: &Path, rows: usize, calls: usize) {
             .await
             .expect("ingests");
         println!(
-            "call {:>3}: {} deliveries, {} key reads, VmRSS {} kB",
+            "call {:>3}: {} deliveries, {} key reads, keyring {} kB, VmRSS {} kB",
             call + 1,
             (call + 1) * rows,
             keys.2.load(Ordering::Relaxed),
+            keyring_kb(&dir),
             rss_kb(),
         );
     }
     drop(cat);
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The size of the keyring's files in `dir`, in kB.
+fn keyring_kb(dir: &Path) -> u64 {
+    let files = std::fs::read_dir(dir.join("keys"))
+        .into_iter()
+        .flatten()
+        .flatten();
+    files
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum::<u64>()
+        / 1024
 }
 
 /// This process's resident memory in kB: Linux's `VmRSS`, else `ps`'s.
