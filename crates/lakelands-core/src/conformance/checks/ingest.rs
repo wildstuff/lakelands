@@ -548,10 +548,7 @@ async fn a_record_delivered_twice_in_two_windows_is_written_once(store: Store) -
             |e| matches!(&e.body, EventBody::RecordIngested { key, .. } if key.as_str() == "twice"),
         )
         .count();
-    ensure!(
-        twice == 1,
-        "the feed must hold one event for `twice`; it holds {twice}"
-    );
+    is!(twice, 1, "the feed must hold one event for `twice`");
     Ok(())
 }
 

@@ -338,10 +338,7 @@ async fn a_forgotten_sources_values_read_as_erased_at_every_position(
     lake(&l).await?;
     let before = people(store.as_ref(), &l).await?;
     let p2 = read(&l, "p2", "loud").await?;
-    ensure!(
-        p2 == json!("Bob"),
-        "before the act `p2`'s `loud` reads Bob; it reads {p2}"
-    );
+    is!(p2, json!("Bob"), "before the act `p2`'s `loud` reads Bob");
     let crm: SourceId = "crm".into();
     let k = super::erasable::first(&keys, store.as_ref(), "crm")?;
     let report = store.forget_preflight(&crm).await.must("the preflight")?;
@@ -1933,7 +1930,7 @@ async fn several_sources_are_forgotten_in_one_act(
         "as of before the act, `p3` holds no name of erp's: {p3:?}"
     );
     let p6 = read(&l, "p6", "name").await?;
-    ensure!(p6 == json!("Fay"), "web's `p6` reads Fay; it reads {p6}");
+    is!(p6, json!("Fay"), "web's `p6` reads Fay");
     for source in ["crm", "erp"] {
         let dee = source_record("person", "p4", json!({"id": "p4", "name": "Dee"}));
         refused_like(

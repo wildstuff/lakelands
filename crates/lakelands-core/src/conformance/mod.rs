@@ -110,6 +110,20 @@ macro_rules! ensure {
     }};
 }
 
+/// Fails the check unless `got == want`. The message is the claim,
+/// then both values: "<claim>: got {got:?}, want {want:?}".
+macro_rules! is {
+    ($got:expr, $want:expr, $($claim:tt)+) => {{
+        $crate::conformance::tally();
+        let (got, want) = (&$got, &$want);
+        if !(*got == *want) {
+            return Err($crate::conformance::Failure::new(format!(
+                "{}: got {:?}, want {:?}", format_args!($($claim)+), got, want
+            )));
+        }
+    }};
+}
+
 /// Fails the check unless the answer is a refusal as invalid whose case
 /// matches the pattern:
 /// `refused_as!(what, answer, Case::UnknownField { field, .. } if field == "x")`.
@@ -692,7 +706,7 @@ thread_local! {
 }
 
 /// Counts one assertion of the check being run, at the place that wrote
-/// it: `ensure!`, `refused_as!` and [`Must`](fixture::Must) call it.
+/// it: `ensure!`, `is!`, `refused_as!` and [`Must`](fixture::Must) call it.
 #[track_caller]
 pub fn tally() {
     let at = std::panic::Location::caller();

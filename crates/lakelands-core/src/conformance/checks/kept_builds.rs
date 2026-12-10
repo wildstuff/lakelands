@@ -303,16 +303,15 @@ async fn a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept(
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     let kept = groups(&l, "by_s").await?;
     let late = l.read("by_s", "late").await?;
-    ensure!(
-        late.fields.get("c") == Some(&json!(2)),
-        "the group `late` must count the two records written beside the build once: it says \
-         {:?}",
-        late.fields.get("c")
+    is!(
+        late.fields.get("c"),
+        Some(&json!(2)),
+        "the group `late` must count the two records written beside the build once"
     );
-    ensure!(
-        late.fields.get("total") == Some(&json!(3)),
-        "the group `late` must sum `1` and `2`: it says {:?}",
-        late.fields.get("total")
+    is!(
+        late.fields.get("total"),
+        Some(&json!(3)),
+        "the group `late` must sum `1` and `2`"
     );
     // The kept view answers what it computes with the setting taken back:
     // every group the lake held before, and the write's beside them.
@@ -485,10 +484,10 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
     );
     let after = groups(&l, "by_s").await?;
     let late: Vec<&String> = after.iter().filter(|g| g.starts_with("late ")).collect();
-    ensure!(
-        late.len() == 1,
-        "the record written after the restart must be in one group, `late`; the view answers \
-         {after:?}"
+    is!(
+        late.len(),
+        1,
+        "the record written after the restart must be in one group, `late`"
     );
     let before_again: Vec<String> = after
         .iter()
@@ -501,10 +500,10 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
          before answer as they did.\n  before: {before:?}\n  after:  {before_again:?}"
     );
     let late = l.read("by_s", "late").await?;
-    ensure!(
-        late.fields.get("c") == Some(&json!(1)),
-        "the group `late` must count the record written after the restart once: it says {:?}",
-        late.fields.get("c")
+    is!(
+        late.fields.get("c"),
+        Some(&json!(1)),
+        "the group `late` must count the record written after the restart once"
     );
     Ok(())
 }
@@ -604,13 +603,12 @@ async fn a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean(
         "once the setting is taken back, every read answers what it answered before it: \
          {before:?} became {after:?}"
     );
-    ensure!(
-        keeping(&l, "by_s").await?
-            == Some(Kept::Computed {
-                why: NotKept::NotAsked
-            }),
-        "a setting taken back leaves the view computed, not asked; `describe_type` says {:?}",
-        keeping(&l, "by_s").await?
+    is!(
+        keeping(&l, "by_s").await?,
+        Some(Kept::Computed {
+            why: NotKept::NotAsked
+        }),
+        "a setting taken back leaves the view computed, not asked; `describe_type`"
     );
     Ok(())
 }
@@ -787,11 +785,11 @@ async fn a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_n
         keeping(&l, "by_s").await?
     );
     let s0 = l.read("by_s", "s0").await?;
-    ensure!(
-        s0.fields.get("lo") == Some(&json!(0)),
-        "the group `s0` keeps its smallest from the order the build walked, `0`, once the \
-         record written beside it left; it says {:?}",
-        s0.fields.get("lo")
+    is!(
+        s0.fields.get("lo"),
+        Some(&json!(0)),
+        "the group `s0` keeps its smallest from the order the build walked, `0`, once the record  \
+         written beside it left"
     );
     ensure!(
         s0.fields.get("hi") == Some(&json!(size + 1)),
@@ -1097,10 +1095,10 @@ async fn a_copy_taken_beside_a_kept_build_imports_kept(store: Store, given: Give
     .await
     .must("ingesting a record into the copy")?;
     let late = i.read("by_s", "late").await?;
-    ensure!(
-        late.fields.get("c") == Some(&json!(1)),
-        "a record written to the copy after its setting is in its group once: it says {:?}",
-        late.fields.get("c")
+    is!(
+        late.fields.get("c"),
+        Some(&json!(1)),
+        "a record written to the copy after its setting is in its group once"
     );
     Ok(())
 }

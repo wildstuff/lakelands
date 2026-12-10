@@ -271,12 +271,7 @@ async fn a_purged_record_is_still_read_as_of_before_the_purge(store: Store) -> H
         .await
         .must("reading `p1` as of before the purge, after it")?
         .data;
-    ensure!(
-        still.fields == then.fields,
-        "as of before the purge, `p1` reads {:?}; it read {:?}",
-        still.fields,
-        then.fields
-    );
+    is!(still.fields, then.fields, "as of before the purge, `p1`");
     let retired = events_after(store.as_ref(), before)
         .await?
         .into_iter()
@@ -2100,10 +2095,10 @@ async fn an_act_a_stopped_writer_left_is_resumed_at_the_next_open(
         "a purge after the open's act is whole",
     )
     .await?;
-    ensure!(
-        repeat.retired == 0,
-        "once the open's act is whole, the purge after it answers a selection of nothing; it \
-         answered {repeat:?}"
+    is!(
+        repeat.retired,
+        0,
+        "once the open's act is whole, the purge after it answers a selection of nothing"
     );
     let act = events_after(store.as_ref(), start).await?;
     let kinds: Vec<&str> = act.iter().map(|e| e.body.kind()).collect();
@@ -2671,7 +2666,7 @@ async fn a_value_preflight_answers_only_one_that_reads_what_it_reaches(store: St
     let got = l.cat.remove_values_preflight(&writer, &s, &all).await;
     let got = got.must("`writer` asking the value preflight of `s`")?;
     let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
-    ensure!(n == 1, "`writer`'s value preflight retires `m1`: {got:?}");
+    is!(n, 1, "`writer`'s value preflight retires `m1`");
     head_unmoved(store.as_ref(), before, "a principal's value preflight").await
 }
 
@@ -2772,7 +2767,7 @@ async fn a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder(store: S
     let got = l.cat.remove_values_preflight(&w, &s3, &all).await;
     let got = got.must("`w` asking the value preflight of `s3`")?;
     let n = got.retired.iter().map(|r| r.retired).sum::<u32>();
-    ensure!(n == 1, "`w`'s value preflight retires `c3`: {got:?}");
+    is!(n, 1, "`w`'s value preflight retires `c3`");
     let hidden = hidden_claim(s);
     let mut answers = Vec::new();
     for source in ["s1", "s2"].map(SourceId::from) {

@@ -1009,11 +1009,11 @@ impl Size<'_> {
         let QueryResult::Rows { rows, .. } = &reply.data else {
             return Err(Failure::new("a pattern projecting rows answered a graph"));
         };
-        ensure!(
-            rows.len() == 1,
-            "a pattern started on the group `g = {}` of `ticks` holds it alone; it held {}",
-            records / 2,
-            rows.len()
+        is!(
+            rows.len(),
+            1,
+            "a pattern started on the group `g = {}` of `ticks` holds it alone",
+            records / 2
         );
         let what = format!("a pattern started on one of {records} kept groups");
         self.row(
