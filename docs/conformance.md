@@ -430,7 +430,7 @@ belongs in the suite, not beside one engine:
 - `at_ingest_admit_is_not_judged_at_ingest` — 124: a set rule declared `at_ingest: admit` is not judged at ingest
 - `a_member_not_answered_under_only_is_not_granted` — 124: a writer not answered one member of the set by an `only` grant is refused `not_granted`: it may not judge what it cannot read
 - `an_unreadable_parent_field_is_not_granted` — 124: a writer kept from a parent field the rule reads is refused `not_granted`
-- `dry_runs_judge_the_set_rule` — 124: `upsert_preflight` answers what `upsert` answers for a write judged by a set rule and appends nothing, and `apply_dry_run` refuses a set rule added to a type that holds records as `apply` does
+- `dry_runs_judge_the_set_rule` — 124: `upsert_preflight` answers what `upsert` answers for a write judged by a set rule and appends nothing, `judge` judges a candidate as the write would, and `apply_dry_run` refuses a set rule added to a type that holds records as `apply` does
 - `take_back_and_erase_report_set_rules_left_breaking` — 124, 065 and 115: taking values back and erasing them are not refused for leaving a set broken; their reports list the rule under `breaches` with the keys of the parents
 
 **write judged**

@@ -2,6 +2,7 @@
 //! call accepted whole, rights, the dry runs and the acts that take values
 //! away. Its declaration and migration are in `set_rules`.
 
+use lakelands_api::judge::{Judge, Rules, Subject};
 use lakelands_api::write::{Declaration, ProposedWrite};
 use lakelands_api::{DeliveryId, IngestOpts};
 
@@ -81,7 +82,7 @@ check!(
 
 check!(
     SET_DRY_RUNS = dry_runs_judge_the_set_rule,
-    "124: `upsert_preflight` answers what `upsert` answers for a write judged by a set rule and appends nothing, and `apply_dry_run` refuses a set rule added to a type that holds records as `apply` does"
+    "124: `upsert_preflight` answers what `upsert` answers for a write judged by a set rule and appends nothing, `judge` judges a candidate as the write would, and `apply_dry_run` refuses a set rule added to a type that holds records as `apply` does"
 );
 
 check!(
@@ -524,6 +525,38 @@ async fn dry_runs_judge_the_set_rule(store: Store) -> Held {
                 "the preflight names the broken set; it answered {judged:?}"
             );
         }
+    }
+    // The judge: a candidate over the head, as the write would be judged.
+    l.declare_json(fed("refuse")).await?;
+    feed(&l, "fed", "F-1", "E-2", 10)
+        .await
+        .must("feeding F-1")?;
+    for (amount, breaks) in [(5, true), (10, false)] {
+        let head = store.head().await.must("reading the head")?;
+        let r = source_record(
+            "fed",
+            "F-1",
+            json!({"id": "F-1", "entry": "E-2", "amount": amount}),
+        );
+        let judge = Judge {
+            subject: Subject::Candidates(vec![r]),
+            rules: Rules::Declared { names: None },
+            at: Default::default(),
+        };
+        let said = l.cat.judge(&l.own, &"fed".into(), judge).await;
+        let said = said.must("a judge of a candidate")?.data;
+        let refusals = &said.records[0].refusals;
+        ensure!(
+            refusals
+                .iter()
+                .any(|r| format!("{r:?}").contains("SetRuleBroken"))
+                == breaks,
+            "a candidate of {amount} under a total of 10 is judged broken: {breaks}; it answered {refusals:?}"
+        );
+        ensure!(
+            store.head().await.must("reading the head")? == head,
+            "a judge appends nothing"
+        );
     }
     // A set rule added to a type that holds records: the dry run says as the apply does.
     let rule = json!([{"name": "cap", "over": "entry", "holds": "count() <= 9"}]);
