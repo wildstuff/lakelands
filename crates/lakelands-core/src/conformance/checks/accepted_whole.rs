@@ -156,7 +156,7 @@ async fn proposed(
                 .must(ENTRIES[i])?
             {
                 Outcome::Proposed { proposal, .. } => pair.push(proposal),
-                other => return Err(Failure::new(format!("{}: {other:?}", ENTRIES[i]))),
+                other => fail!("{}: {other:?}", ENTRIES[i]),
             }
         }
         ids.push([pair[0].clone(), pair[1].clone()]);
@@ -190,7 +190,7 @@ async fn a_reviewer_accepts_only_what_it_is_listed_whole(store: Store, given: Gi
                     ..Default::default()
                 };
                 let twin = (given.twin)(lake.clone(), seams).await;
-                twin.map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?
+                twin.doing("the harness opened no lake")?
             }
         };
         let l = Lake::of(store.as_ref());

@@ -209,7 +209,7 @@ async fn a_migration_with_its_views_left_unapplied_leaves_both_old(
     // The writer goes between the preflight and the apply.
     drop(l);
     let store = (given.reopen)(store, Default::default()).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let l = Lake::of(store.as_ref());
     // The open appends its lease, and nothing of the migration.
     let head = store.head().await.must("the head")?;

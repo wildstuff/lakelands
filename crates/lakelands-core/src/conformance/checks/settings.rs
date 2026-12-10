@@ -83,7 +83,7 @@ async fn a_restricted_setting_stays_what_the_lake_computes_with(
         .await?;
     let open = readings(store.as_ref()).await?;
     let again = reopen(store, Seams::default()).await;
-    let store = again.map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+    let store = again.doing("opening the lake again failed")?;
     Lake::of(store.as_ref())
         .upsert("line", "c", json!({"kind": "k", "net": 3}))
         .await?;
@@ -485,7 +485,7 @@ async fn settings_are_paged_counted_and_written_as_told(store: Store, given: Giv
     };
     let l = lakes(store.as_ref(), true).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let t = lakes(twin.as_ref(), false).await?;
     l.declare(type_decl("secret", vec![number("x")])).await?;
     l.declare(type_decl("bare", vec![number("n")])).await?;
@@ -528,8 +528,8 @@ async fn settings_are_paged_counted_and_written_as_told(store: Store, given: Giv
         while cut.len() <= told.len() {
             let what = format!("a graph of the settings at limit {limit}");
             let asked = json!({"start": {"type": ty}, "project": {"as": "graph"}, "limit": limit});
-            let mut p: Pattern = serde_json::from_value(asked)
-                .map_err(|e| Failure::new(format!("{what} is no pattern: {e}")))?;
+            let mut p: Pattern =
+                serde_json::from_value(asked).doing(format!("{what} is no pattern"))?;
             p.cursor = cursor.take();
             let QueryResult::Graph {
                 nodes,
@@ -538,7 +538,7 @@ async fn settings_are_paged_counted_and_written_as_told(store: Store, given: Giv
                 ..
             } = l.cat.query(&arch, p).await.must(&what)?.data
             else {
-                return Err(Failure::new(format!("{what} answered another shape")));
+                fail!("{what} answered another shape");
             };
             paged.extend(keys(&nodes));
             cut.push(truncated);
@@ -652,7 +652,7 @@ async fn a_condition_reads_a_setting_as_its_reader_is_told_it(store: Store, give
     // is asked for.
     let (here, fired) = conditions_told(store.as_ref(), true).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let (there, _) = conditions_told(twin.as_ref(), false).await?;
     ensure!(
         fired == ["t", "tv"],
@@ -821,7 +821,7 @@ async fn a_setting_is_read_on_the_day_asked(store: Store, reopen: Reopen) -> Hel
     store.rebuild().await.must("rebuilding the projection")?;
     let rebuilt = vats(store.as_ref()).await?;
     let again = reopen(store, Seams::default()).await;
-    let store = again.map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+    let store = again.doing("opening the lake again failed")?;
     let reopened = vats(store.as_ref()).await?;
     let want = "again 19, early 16, july 19, june 16; issued at 0.16: 4";
     ensure!(
@@ -1034,7 +1034,7 @@ async fn a_record_keeps_the_period_of_its_write(store: Store, reopen: Reopen) ->
     store.rebuild().await.must("rebuilding the projection")?;
     let rebuilt = vat(store.as_ref()).await?;
     let again = reopen(store, Seams::default()).await;
-    let store = again.map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+    let store = again.doing("opening the lake again failed")?;
     let reopened = vat(store.as_ref()).await?;
     let l = Lake::of(store.as_ref());
     l.upsert("invoice", "july", july).await?;

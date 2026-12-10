@@ -281,10 +281,10 @@ async fn an_export_writes_one_file_per_segment_of_canonical_lines(
     let listed = match &all[sealed_at.0 as usize].body {
         EventBody::Checkpoint { segments, .. } => segments.clone(),
         other => {
-            return Err(Failure::new(format!(
+            fail!(
                 "the event at {sealed_at} is the checkpoint, and it is {}",
                 other.kind()
-            )));
+            );
         }
     };
     let digest = canonical::hex(&Sha256::digest(restored(&dir, &want[0])?));
@@ -2615,23 +2615,23 @@ async fn a_framed_export_whose_stored_form_breaks_is_refused_naming_the_flaw(
         Stood::Block(head, lines) => Some((k, head.clone(), lines.clone())),
         Stood::Line(_) => None,
     }) else {
-        return Err(Failure::new(format!(
+        fail!(
             "{file} of an export of a lake that ingested records in one delivery holds a block, \
              and it holds none"
-        )));
+        );
     };
     let frame: Option<Value> = lines.first().and_then(|l| serde_json::from_slice(l).ok());
     let (Some(p), Some(frame)) = (
         head["block"]["first"].as_u64(),
         frame.filter(crate::log::is_frame),
     ) else {
-        return Err(Failure::new(format!(
+        fail!(
             "the block of {file} names its first position, and its events, which share \
              `known_at`, begin with a frame line; they are {head} and {:?}",
             lines
                 .first()
                 .map(|l| String::from_utf8_lossy(l).into_owned())
-        )));
+        );
     };
     let known_at = frame["frame"]["known_at"].clone();
     let second = 2;
@@ -2789,9 +2789,7 @@ async fn a_backup_stopped_among_a_frames_lines_writes_its_run_again_whole(
     let last = files(&whole)?.pop().unwrap_or_default();
     let lines = copy_lines(&whole, &last)?;
     let Some((start, _)) = lines.last().and_then(|l| l.block) else {
-        return Err(Failure::new(format!(
-            "the last event of {last} is in a block, the last delivery's, and it is not"
-        )));
+        fail!("the last event of {last} is in a block, the last delivery's, and it is not");
     };
     let bytes = read(&whole, &last)?;
     let start = start as usize;
@@ -2816,7 +2814,7 @@ async fn a_backup_stopped_among_a_frames_lines_writes_its_run_again_whole(
 /// writes, and restores the lake at its head.
 pub(super) async fn stopped_and_run_again(
     s: &dyn LakeStore,
-    given: &crate::conformance::Given,
+    given: &Given,
     (whole, scratch): (&Path, &Scratch),
     tear: impl Fn(&Path) -> Held,
     what: &str,
@@ -2868,10 +2866,10 @@ async fn an_append_torn_between_its_blocks_is_refused_and_a_backup_writes_it_aga
             .and_then(|l| l.block)
     };
     let (Some((cut, end)), Some((first, _))) = (at(second), at(before.next())) else {
-        return Err(Failure::new(format!(
+        fail!(
             "the delivery of {last} is stored in two blocks, the second from {second}, and it \
              is not"
-        )));
+        );
     };
     ensure!(
         first < cut && end == delivered && head == delivered.next(),

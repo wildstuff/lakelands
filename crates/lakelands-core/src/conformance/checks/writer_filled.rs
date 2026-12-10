@@ -89,7 +89,7 @@ async fn a_record_holds_the_writer_that_made_it(store: Store) -> Held {
     };
     let proposed = l.cat.propose(&bob, write, "a note".into()).await;
     let Ok(Outcome::Proposed { proposal, .. }) = proposed else {
-        return Err(Failure::new(format!("`bob` proposes `n4`: {proposed:?}")));
+        fail!("`bob` proposes `n4`: {proposed:?}");
     };
     accept(&l, &l.own, &proposal).await.must("accepting n4")?;
     let [n1, n3, n4] = [
@@ -340,7 +340,7 @@ async fn a_migration_fills_the_writer_of_each_live_record(store: Store) -> Held 
     };
     let proposed = l.cat.propose(&bob, write, "a memo".into()).await;
     let Ok(Outcome::Proposed { proposal, .. }) = proposed else {
-        return Err(Failure::new(format!("`bob` proposes `m5`: {proposed:?}")));
+        fail!("`bob` proposes `m5`: {proposed:?}");
     };
     // Declared, it reshapes; migrated, each live record takes its maker.
     let was = l.describe_type("memo").await?.lifecycle.schema_hash;
@@ -459,14 +459,12 @@ async fn a_reaction_import_and_catch_up_hold_the_writer_a_rebuild_does(
         .await
         .must("exporting the lake")?;
     let imported = (given.import)(from, store.lake().clone(), None, Seams::default()).await;
-    let imported = imported.map_err(|e| Failure::new(format!("importing the export: {e}")))?;
+    let imported = imported.doing("importing the export")?;
     let of_import = every(&Lake::of(imported.store.as_ref()), "note", None).await?;
     let as_is: crate::conformance::Wrap = Arc::new(|inner| inner);
     let try_every = Duration::from_millis(20);
     let standby = (given.standby)(store.lake().clone(), Seams::default(), try_every, as_is);
-    let (standby, _standing) = standby
-        .await
-        .map_err(|e| Failure::new(format!("opening a standby beside the writer: {e}")))?;
+    let (standby, _standing) = standby.await.doing("opening a standby beside the writer")?;
     let head = s.head().await.must("the head")?;
     standby
         .reaches(head, Duration::from_secs(30))

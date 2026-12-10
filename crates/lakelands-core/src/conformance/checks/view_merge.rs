@@ -302,7 +302,7 @@ async fn a_merged_sources_fields_are_probed_as_a_read_of_it(store: Store) -> Hel
         let d = l.cat.describe(who, Default::default());
         let d = d
             .await
-            .map_err(|e| Failure::new(format!("describing the lake as `{}`: {e}", who.id)))?
+            .doing(format!("describing the lake as `{}`", who.id))?
             .data;
         let shown = d
             .types

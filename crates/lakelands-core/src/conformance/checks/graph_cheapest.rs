@@ -158,9 +158,7 @@ async fn walked(
 ) -> Result<Vec<String>, Failure> {
     let reply = cat.query(who, p).await.must(what)?;
     let QueryResult::Rows { rows, next_cursor } = reply.data else {
-        return Err(Failure::new(format!(
-            "{what} answered something other than rows"
-        )));
+        fail!("{what} answered something other than rows");
     };
     ensure!(
         next_cursor.is_none(),
@@ -287,7 +285,7 @@ async fn equal_costs_take_fewest_hops_then_the_least_predecessor_whatever_order_
 ) -> Held {
     lake(store.as_ref(), &ties()).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let mut reversed = ties();
     reversed.reverse();
     lake(twin.as_ref(), &reversed).await?;
@@ -303,7 +301,7 @@ async fn equal_costs_take_fewest_hops_then_the_least_predecessor_whatever_order_
             let reply = cat.query(&own, p).await.must(&what)?;
             answers.push(serde_json::to_string(&reply.data).expect("an answer serialises"));
             let QueryResult::Rows { rows, .. } = reply.data else {
-                return Err(Failure::new(format!("{what} answered no rows")));
+                fail!("{what} answered no rows");
             };
             let got: Vec<String> = rows.iter().map(show).collect();
             ensure!(
@@ -558,7 +556,7 @@ async fn a_cheapest_walk_past_max_graph_nodes_is_refused_too_large(
     };
     let p = || cheap("a", "b", vec![road(Walk::Both, 3)], "km");
     let store = (given.relimit)(store, Seams::default(), limits(5)).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let got = walked(
         doors(store.as_ref()).as_ref(),
         &owner(store.as_ref()),
@@ -571,7 +569,7 @@ async fn a_cheapest_walk_past_max_graph_nodes_is_refused_too_large(
         "under a ceiling of 5 the cheapest a to b is the road between them; it answered {got:?}"
     );
     let store = (given.relimit)(store, Seams::default(), limits(4)).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let err = doors(store.as_ref())
         .query(&owner(store.as_ref()), p())
         .await

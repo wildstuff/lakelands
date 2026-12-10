@@ -106,9 +106,9 @@ fn backed_seams() -> Seams {
 }
 
 /// A lake alike to `store`'s in everything but what a check does in it.
-async fn twin_of(store: &Store, given: &crate::conformance::Given) -> Result<Store, Failure> {
+async fn twin_of(store: &Store, given: &Given) -> Result<Store, Failure> {
     let twin = (given.twin)(store.lake().clone(), backed_seams()).await;
-    twin.map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))
+    twin.doing("the harness opened no lake")
 }
 
 /// Every proposal `who` is shown, in the order they were made.
@@ -471,10 +471,7 @@ async fn a_declaration_or_recompute_proposes_its_sweep_as_one(store: Store) -> H
     Ok(())
 }
 
-async fn a_call_is_decided_once_whatever_proposed_it(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_call_is_decided_once_whatever_proposed_it(store: Store, given: Given) -> Held {
     let reopen = given.reopen.clone();
     let token = "call_decided_once";
     let config = json!({"token": token, "echo": "subject", "fail_on": "boom"});
@@ -631,7 +628,7 @@ async fn a_call_is_decided_once_whatever_proposed_it(
     let seams = backed_seams();
     let store = (reopen)(store, seams)
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+        .doing("opening the lake again failed")?;
     let (l, rev) = (Lake::of(store.as_ref()), reviewer(store.as_ref(), false));
     let after = pending(&l, &rev).await?.len();
     ensure!(
@@ -661,11 +658,10 @@ async fn a_call_is_decided_once_whatever_proposed_it(
     let seams = backed_seams();
     let lake = store.lake().clone();
     let imported = (given.import)(from, lake, None, seams.clone()).await;
-    let imported = imported
-        .map_err(|e| Failure::new(format!("importing the export into a fresh lake: {e}")))?;
+    let imported = imported.doing("importing the export into a fresh lake")?;
     let writer = (imported.writer)(imported.store, seams)
         .await
-        .map_err(|e| Failure::new(format!("opening the imported lake for writing: {e}")))?;
+        .doing("opening the imported lake for writing")?;
     let (l, rev) = (Lake::of(writer.as_ref()), reviewer(writer.as_ref(), false));
     let after = pending(&l, &rev).await?.len();
     let d2 = l.read("ticket", "d2").await?;
@@ -902,10 +898,7 @@ async fn a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record(store: 
     Ok(())
 }
 
-async fn a_sweeps_being_owed_tells_nothing_of_a_record_held(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_sweeps_being_owed_tells_nothing_of_a_record_held(store: Store, given: Given) -> Held {
     let token = "sweep_existence";
     store.head().await.must("reading the head")?;
     // Two lakes alike but for a record: one holds h2, whose call failed,
@@ -948,10 +941,7 @@ async fn a_sweeps_being_owed_tells_nothing_of_a_record_held(
     Ok(())
 }
 
-async fn a_decision_on_a_held_records_call_tells_nothing_of_it(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_decision_on_a_held_records_call_tells_nothing_of_it(store: Store, given: Given) -> Held {
     let token = "decision_per_record";
     store.head().await.must("reading the head")?;
     let twin = twin_of(&store, &given).await?;
@@ -1033,10 +1023,7 @@ async fn a_decision_on_a_held_records_call_tells_nothing_of_it(
     Ok(())
 }
 
-async fn a_record_made_again_reads_none_of_its_keys_decisions(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_record_made_again_reads_none_of_its_keys_decisions(store: Store, given: Given) -> Held {
     let token = "made_again_decides_anew";
     store.head().await.must("reading the head")?;
     let twin = twin_of(&store, &given).await?;
@@ -1205,7 +1192,7 @@ async fn a_rekey_closes_a_moved_records_pending_call(store: Store) -> Held {
 
 async fn a_call_a_rekey_moved_away_is_not_listed_with_the_record_moved_in(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let token = "moved_call_not_listed";
     store.head().await.must("reading the head")?;
@@ -1489,7 +1476,7 @@ async fn an_expr_function_declares_no_risk_and_a_risk_is_described(store: Store)
                 "inputs": [{"name": "net", "type": {"kind": "decimal"}}],
                 "expr": "net * 1.19"
             }))
-            .map_err(|e| Failure::new(format!("the check's function does not read: {e}")))?,
+            .doing("the check's function does not read")?,
         )
         .await;
     ensure!(

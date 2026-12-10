@@ -444,7 +444,7 @@ async fn a_write_by_the_source_between_the_report_and_the_act_is_taken_in(
     };
     let store = (given.relimit)(store, seams, few)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     l.declare(person()).await?;
     let p = |k: &str, name: &str| {
@@ -943,7 +943,7 @@ async fn a_source_with_plaintext_values_in_the_log_is_not_forgotten(
 
 async fn an_export_imports_with_its_keys_or_with_its_forgetting(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
@@ -1001,7 +1001,7 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
         refused.as_ref().map(|_| ())
     );
     let keyed = import(export("sealed"), with(&keys)).await;
-    let keyed = keyed.map_err(|e| Failure::new(format!("importing with the key store: {e}")))?;
+    let keyed = keyed.doing("importing with the key store")?;
     let name = (keyed.store.catalog(Default::default()))
         .get(&l.own, &"person".into(), get_at("p1", None))
         .await
@@ -1021,8 +1021,7 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
         .await
         .must("exporting again")?;
     let keyless = import(export("forgot"), Seams::default()).await;
-    let keyless = keyless
-        .map_err(|e| Failure::new(format!("importing the forgetting with no key store: {e}")))?;
+    let keyless = keyless.doing("importing the forgetting with no key store")?;
     let p1 = (keyless.store.catalog(Default::default()))
         .get(&l.own, &"person".into(), get_at("p1", Some(before)))
         .await;
@@ -1034,7 +1033,7 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
     );
     // A backup of the key store from before the act still holds crm's key.
     let restored = import(export("forgot"), with(&backup)).await;
-    let restored = restored.map_err(|e| Failure::new(format!("importing with the backup: {e}")))?;
+    let restored = restored.doing("importing with the backup")?;
     let p1 = (restored.store.catalog(Default::default()))
         .get(&l.own, &"person".into(), get_at("p1", Some(before)))
         .await;
@@ -1161,7 +1160,7 @@ struct ReclaimsOpener {
 }
 
 /// What makes of the harness's engine one whose reclaims and clears fail
-/// as `fails` says, for a [`crate::conformance::Given::fault`].
+/// as `fails` says, for a [`Given::fault`].
 pub fn failing(fails: &Fails) -> crate::conformance::Wrap {
     let fails = fails.clone();
     Arc::new(move |inner| {
@@ -1488,10 +1487,7 @@ fn owing(store: &dyn LakeStore, said: Result<&Option<String>, &Error>) -> bool {
     said.is_ok_and(|o| o.is_some() && *o == store.reclaim_owed())
 }
 
-async fn a_reclaim_that_fails_keeps_no_writer_out(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_reclaim_that_fails_keeps_no_writer_out(store: Store, given: Given) -> Held {
     let keys = Arc::new(Keys::default());
     let seams = || with(&keys);
     let fails: Fails = Arc::default();
@@ -1500,7 +1496,7 @@ async fn a_reclaim_that_fails_keeps_no_writer_out(
         let (open, what) = ((given.fault)(store, seams(), wrap.clone()), what.to_owned());
         async move {
             open.await
-                .map_err(|e| Failure::new(format!("the writer's open {what} was refused: {e}")))
+                .doing(format!("the writer's open {what} was refused"))
         }
     };
     let mut store = fault(store, "with a key store").await?;
@@ -1636,7 +1632,7 @@ async fn a_reclaim_that_fails_keeps_no_writer_out(
     fails[1].store(2, Ordering::SeqCst);
     let stopped = store.forget_source(&"crm2".into(), None).await;
     let opened = (given.fault)(store, seams(), wrap.clone()).await;
-    let opened = opened.map_err(|e| Failure::new(format!("the writer's open was refused: {e}")))?;
+    let opened = opened.doing("the writer's open was refused")?;
     settles(6_000, Duration::from_millis(10), || async {
         ensure!(
             fails[1].load(Ordering::SeqCst) == 0,
@@ -1662,10 +1658,7 @@ async fn a_reclaim_that_fails_keeps_no_writer_out(
     Ok(())
 }
 
-async fn the_expected_time_follows_the_lakes_last_rebuild(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn the_expected_time_follows_the_lakes_last_rebuild(store: Store, given: Given) -> Held {
     let keys = Arc::new(Keys::default());
     // An engine that states one event a second: the act's time read from
     // it is the log's events in seconds, far from any measured fold.
@@ -1767,10 +1760,7 @@ async fn the_expected_time_follows_the_lakes_last_rebuild(
     Ok(())
 }
 
-async fn several_sources_are_forgotten_in_one_act(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn several_sources_are_forgotten_in_one_act(store: Store, given: Given) -> Held {
     let keys = Arc::new(Keys::default());
     let fails: Fails = Arc::default();
     let opened = |e: Error| Failure::new(format!("the writer's open was refused: {e}"));
@@ -1951,10 +1941,7 @@ async fn several_sources_are_forgotten_in_one_act(
     Ok(())
 }
 
-async fn a_set_beside_a_forgotten_source_forgets_what_it_owes(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_set_beside_a_forgotten_source_forgets_what_it_owes(store: Store, given: Given) -> Held {
     let keys = Arc::new(Keys::default());
     let fails: Fails = Arc::default();
     let opened = |e: Error| Failure::new(format!("the writer's open was refused: {e}"));
@@ -2132,7 +2119,7 @@ async fn a_forgotten_source_takes_what_a_stamp_marked(store: Store) -> Held {
 
 async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
@@ -2188,8 +2175,7 @@ async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
         "the lake restored through {declared} has that head; it has {head}"
     );
     let after = restore(acted).await;
-    let after = after
-        .map_err(|e| Failure::new(format!("restoring through the act's position {acted}: {e}")))?;
+    let after = after.doing(format!("restoring through the act's position {acted}"))?;
     let p1 = (after.store.catalog(Default::default()))
         .get(&l.own, &"person".into(), get_at("p1", Some(sealed)))
         .await;

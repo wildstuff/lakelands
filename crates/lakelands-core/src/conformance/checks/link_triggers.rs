@@ -201,9 +201,7 @@ async fn a_trigger_on_the_link_type_of_a_reference_relation_is_refused(store: St
         ..
     } = &e
     else {
-        return Err(Failure::new(format!(
-            "a trigger on `{on}` was refused as {e:?}, not as invalid"
-        )));
+        fail!("a trigger on `{on}` was refused as {e:?}, not as invalid");
     };
     // The case whose sentence says to watch `invoice` with `changed(billed)`.
     let watch = matches!(&said.case, Case::WatchesViaLinks { via, owner, .. }

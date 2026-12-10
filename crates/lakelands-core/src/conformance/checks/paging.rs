@@ -452,7 +452,7 @@ async fn a_read_that_names_no_limit_takes_the_smaller_bound(store: Store, given:
         ..limits()
     };
     let reopened = (given.relimit)(store, Seams::default(), max).await;
-    let store = reopened.map_err(|e| Failure::new(format!("reopening at max_limit 5: {e}")))?;
+    let store = reopened.doing("reopening at max_limit 5")?;
     let Lake { cat, own } = Lake::of(store.as_ref());
     let (rows, next, _) = one_page(cat.as_ref(), &own, "counter", Find::default()).await?;
     ensure!(

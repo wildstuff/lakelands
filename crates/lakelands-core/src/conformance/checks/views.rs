@@ -140,11 +140,12 @@ async fn view_rows(
     let mut out = BTreeMap::new();
     for rec in l.all_found(view, Find::default()).await? {
         let Some(partner) = rec.fields.get("partner").and_then(Value::as_str) else {
-            return Err(Failure::new(format!(
+            fail!(
                 "a record of the view `{view}` (key `{}`) does not carry its group field \
                  `partner`: {:?}",
-                rec.key, rec.fields
-            )));
+                rec.key,
+                rec.fields
+            );
         };
         out.insert(partner.to_owned(), rec.fields.clone());
     }
@@ -372,7 +373,7 @@ async fn nodes(l: &Lake, p: Pattern, far: &str) -> Result<Vec<String>, Failure> 
             .map(|k| format!("{far}:{k}"))
             .collect(),
         QueryResult::Groups { .. } => {
-            return Err(Failure::new(format!("{what} answered groups")));
+            fail!("{what} answered groups");
         }
     };
     got.sort();

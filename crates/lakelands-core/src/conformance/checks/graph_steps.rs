@@ -138,7 +138,7 @@ async fn graph(
         next_cursor,
     } = cat.query(who, p).await.must(what)?.data
     else {
-        return Err(Failure::new(format!("{what} answered another shape")));
+        fail!("{what} answered another shape");
     };
     ensure!(
         truncated == next_cursor.is_some(),
@@ -352,7 +352,7 @@ async fn a_chain_graph_past_max_graph_nodes_is_refused_too_large(
             ..crate::conformance::fixture::limits()
         };
         let opened = (given.relimit)(store, Seams::default(), limits).await;
-        store = opened.map_err(|e| Failure::new(format!("opening at a cap of {max}: {e}")))?;
+        store = opened.doing(format!("opening at a cap of {max}"))?;
         let (cat, own) = (doors(store.as_ref()), owner(store.as_ref()));
         let before = store.head().await.must("reading the head")?;
         let answer = cat.query(&own, chain(max == 3)).await;
@@ -786,7 +786,7 @@ async fn reach_answers_each_record_at_the_first_step_that_reaches_it(store: Stor
             loop {
                 let reply = cat.query(&who, p.clone()).await.must(what)?.data;
                 let QueryResult::Rows { rows, next_cursor } = reply else {
-                    return Err(Failure::new(format!("{what} answered another shape")));
+                    fail!("{what} answered another shape");
                 };
                 let row = |r: &BTreeMap<String, Value>| {
                     format!("{}/{}/{}", r["step"], r["depth"], r["key"])

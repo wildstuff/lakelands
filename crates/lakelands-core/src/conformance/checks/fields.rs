@@ -173,11 +173,11 @@ async fn changing_an_input_keeps_a_dependent_field_declared_keep_and_shows_it_ol
         value(&rec, "verdict")
     );
     let (Some(v), Some(amt)) = (rec.meta.get("verdict"), rec.meta.get("amount")) else {
-        return Err(Failure::new(format!(
+        fail!(
             "a read with with_meta must carry provenance for every field with a value; \
              it carried it for {:?}",
             rec.meta.keys().collect::<Vec<_>>()
-        )));
+        );
     };
     ensure!(
         v.position < amt.position && v.known_at <= amt.known_at,

@@ -1216,10 +1216,10 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
         ..
     } = &first
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "an external verb answers `applied` with its executor's output; `dispatch` \
              answered {first:?}"
-        )));
+        );
     };
     ensure!(
         *output == json!({"done": "dispatch", "record": key}) && executed(key) == 1,
@@ -1383,10 +1383,10 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
             ..
         } = &first
         else {
-            return Err(Failure::new(format!(
+            fail!(
                 "an external verb whose executor errs answers `applied` with its output; \
                  `judge` answered {first:?} for `{flag}`"
-            )));
+            );
         };
         let wire = serde_json::from_value::<Error>(output.clone());
         let tells = match &expected {
@@ -1468,10 +1468,10 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
         ..
     } = &accepted
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "the acceptance of an external call answers `applied` with its output; it \
              answered {accepted:?}"
-        )));
+        );
     };
     let read = serde_json::from_value::<Error>(output.clone());
     ensure!(
@@ -1568,9 +1568,7 @@ async fn a_retried_external_verb_answers_its_call_though_a_host_write_names_it(
             ..
         } = &first
         else {
-            return Err(Failure::new(format!(
-                "`{verb}` answers `applied` with its output; it answered {first:?}"
-            )));
+            fail!("`{verb}` answers `applied` with its output; it answered {first:?}");
         };
         host_write(store.as_ref(), "retry-ext", *position).await?;
         let again = call_once(&l, verb, key, &once);
@@ -1596,9 +1594,7 @@ async fn a_retried_write_verb_answers_its_own_write_though_a_host_write_names_it
         ..
     } = &first
     else {
-        return Err(Failure::new(format!(
-            "`close` answers its write with the record's version; it answered {first:?}"
-        )));
+        fail!("`close` answers its write with the record's version; it answered {first:?}");
     };
     let called = log_events(store.as_ref())
         .await?
@@ -1801,10 +1797,10 @@ async fn a_call_sent_again_while_its_executor_runs_is_unanswered(store: Store) -
             },
         ) = first
         else {
-            return Err(Failure::new(format!(
+            fail!(
                 "{what} of an external verb answers `applied` with its output; it answered \
                  {first:?}"
-            )));
+            );
         };
         // An acceptance is named by its own position, before its call's.
         let by_call = *what == "the call";

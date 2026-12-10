@@ -146,9 +146,7 @@ async fn reached(
     let what = format!("walking {} from {:?}", p.steps[0].relation, p.start.key);
     let reply = cat.query(who, p).await.must(&what)?;
     let QueryResult::Rows { rows, .. } = reply.data else {
-        return Err(Failure::new(format!(
-            "{what} answered something other than rows"
-        )));
+        fail!("{what} answered something other than rows");
     };
     let mut keys: Vec<String> = rows
         .iter()

@@ -519,9 +519,7 @@ async fn a_lake_compacts_again_and_writes_on(store: Store) -> Held {
         version: Some(v), ..
     } = &o
     else {
-        return Err(Failure::new(format!(
-            "an upsert after a compact answers `applied` with a version; it answered {o:?}"
-        )));
+        fail!("an upsert after a compact answers `applied` with a version; it answered {o:?}");
     };
     ensure!(
         v.0 == was.0 + 1,

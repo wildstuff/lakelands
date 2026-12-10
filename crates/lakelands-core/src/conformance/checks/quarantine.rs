@@ -163,9 +163,7 @@ async fn a_refused_record_is_quarantined_and_the_stream_goes_on(store: Store) ->
         )
         .await?;
         let [q] = rows.as_slice() else {
-            return Err(Failure::new(format!(
-                "after {what}, the delivery lists {rows:?}"
-            )));
+            fail!("after {what}, the delivery lists {rows:?}");
         };
         let refused = matches!(
             &q.refusal,
@@ -291,7 +289,7 @@ async fn a_refusal_of_the_record_is_quarantined_and_one_of_the_call_ends_the_str
     };
     let store = (given.relimit)(store, Seams::default(), lower)
         .await
-        .map_err(|e| Failure::new(format!("opening the lake with a bound of 7: {e}")))?;
+        .doing("opening the lake with a bound of 7")?;
     let l = Lake::of(store.as_ref());
     l.declare(invoice()).await?;
     let feeder = holder(
@@ -662,9 +660,7 @@ async fn each_refusal_of_a_rule_of_the_record_is_quarantined_as_it_is_refused(
         };
         let without = fed(&l, who, "erp", plain, vec![record.clone()]).await;
         let Err(Error::Ingested { error, .. }) = &without else {
-            return Err(Failure::new(format!(
-                "{what} must end the stream without the option; it answered {without:?}"
-            )));
+            fail!("{what} must end the stream without the option; it answered {without:?}");
         };
         // The refusal's kind, or the case it names.
         let named = json!(error).to_string().contains(&format!("\"{want}\""));
@@ -901,7 +897,7 @@ async fn a_refusal_of_the_call_or_its_source_ends_the_stream_as_without_the_opti
     let fails: Fails = Arc::default();
     let store = (given.fault)(store, with(&other), failing(&fails))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again through a fault: {e}")))?;
+        .doing("opening the lake again through a fault")?;
     let l = Lake::of(store.as_ref());
     let records = vec![inv("o0", json!(1), None), refused("o1")];
     let mut answers = Vec::new();
@@ -1211,12 +1207,8 @@ async fn a_quarantined_record_is_sealed_and_closed_by_the_acts_on_its_source(
     crate::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
-    for entry in
-        std::fs::read_dir(&dir).map_err(|e| Failure::new(format!("reading the export: {e}")))?
-    {
-        let path = entry
-            .map_err(|e| Failure::new(format!("reading the export: {e}")))?
-            .path();
+    for entry in std::fs::read_dir(&dir).doing("reading the export")? {
+        let path = entry.doing("reading the export")?.path();
         let bytes = std::fs::read(&path).unwrap_or_default();
         let plain = [&b"Ada"[..], b"Ann"]
             .iter()
@@ -1384,7 +1376,7 @@ async fn a_quarantined_record_is_sealed_and_closed_by_the_acts_on_its_source(
         .must("exporting")?;
     let imported = (given.import)(dir, store.lake().clone(), None, with(&keys))
         .await
-        .map_err(|e| Failure::new(format!("importing: {e}")))?;
+        .doing("importing")?;
     let cat = imported.store.catalog(Default::default());
     let there = cat.quarantined(&l.own, QuarantineFilter::default()).await;
     let there = there.must("listing the imported lake")?.data;

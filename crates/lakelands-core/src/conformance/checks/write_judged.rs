@@ -105,7 +105,7 @@ async fn try_declare(l: &Lake, json: Value) -> Result<Answered, Failure> {
 /// What a declaration's JSON describes.
 fn decl<T: serde::de::DeserializeOwned>(mut json: Value) -> Result<T, Failure> {
     json.as_object_mut().map(|o| o.remove("declare"));
-    serde_json::from_value(json).map_err(|e| Failure::new(format!("it does not read: {e}")))
+    serde_json::from_value(json).doing("it does not read")
 }
 
 /// The report of a migration of a type to the declaration `json`.

@@ -214,7 +214,7 @@ async fn a_where_on_a_text_key_answers_every_occurrence_of_the_text(store: Store
         };
         let found = l.cat.find(&l.own, &TypeName::from("code"), find).await;
         let Found::Records { rows, total, .. } = found.must(filter)?.data else {
-            return Err(Failure::new(format!("`{filter}` answered groups")));
+            fail!("`{filter}` answered groups");
         };
         let got: Vec<u64> = rows
             .iter()

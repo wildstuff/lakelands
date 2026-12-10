@@ -322,8 +322,7 @@ async fn texts(store: &dyn LakeStore, keys: &[&str]) -> Result<Vec<(String, Stri
             .find(|r| r.key.as_str() == *key)
             .ok_or_else(|| Failure::new(format!("find did not answer `thing` `{key}`")))?;
         let text = |r: &Record| {
-            serde_json::to_string(&r.fields)
-                .map_err(|e| Failure::new(format!("`thing` `{key}` does not print: {e}")))
+            serde_json::to_string(&r.fields).doing(format!("`thing` `{key}` does not print"))
         };
         out.push((text(&got)?, text(in_find)?));
     }
@@ -831,9 +830,7 @@ async fn refused_case(
     .must_fail(&what)?;
     head_unmoved(store, before, &what).await?;
     let Some(("v", Refusal::Constraint(said))) = refused_on(&err) else {
-        return Err(Failure::new(format!(
-            "{what} must be refused as a constraint on field `v`; it answered {err:?}"
-        )));
+        fail!("{what} must be refused as a constraint on field `v`; it answered {err:?}");
     };
     ensure!(
         said.at.is_empty(),
@@ -977,10 +974,10 @@ async fn a_value_of_the_wrong_kind_says_the_kind_its_field_takes(store: Store) -
         .must_fail("declaring a vector field with no dimensions")?;
     head_unmoved(store.as_ref(), before, "a refused vector declaration").await?;
     let Some(said) = invalid_said(&err) else {
-        return Err(Failure::new(format!(
+        fail!(
             "declaring a vector field with no dimensions must be refused as invalid; it \
              answered {err:?}"
-        )));
+        );
     };
     ensure!(
         matches!(said.case, Case::VectorDimensions),

@@ -239,7 +239,7 @@ async fn owed(store: Store, given: &Given) -> Result<(Store, Position), Failure>
     let fails: Fails = Arc::default();
     let store = (given.fault)(store, Seams::default(), failing(&fails))
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     let kinds = [("at", StorageKind::DateTime), ("n", StorageKind::Number)];
     let fields = kinds.iter().map(|(n, k)| sourced(n, *k)).collect();
@@ -283,7 +283,7 @@ async fn a_killed_thinning_is_finished_by_the_writers_open(store: Store, given: 
         .must("a write between parts")?;
     let store = (given.reopen)(store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("the writer's open: {e}")))?;
+        .doing("the writer's open")?;
     let l = Lake::of(store.as_ref());
     settles(6_000, Duration::from_millis(5), || async {
         let after = events_after(store.as_ref(), start).await?;
@@ -344,9 +344,9 @@ async fn a_stopped_thinning_is_not_ended_by_another_acts_whole(store: Store, giv
     let c = (given.continued)(Some(store), lake, line, OpenMode::Write, Seams::default());
     let store = c
         .await
-        .map_err(|e| Failure::new(format!("appending another act's whole: {e}")))?
+        .doing("appending another act's whole")?
         .opened
-        .map_err(|e| Failure::new(format!("the writer's open: {e}")))?;
+        .doing("the writer's open")?;
     let l = Lake::of(store.as_ref());
     settles(6_000, Duration::from_millis(5), || async {
         let after = events_after(store.as_ref(), start).await?;
@@ -392,13 +392,13 @@ async fn an_export_between_parts_imports_and_its_writer_finishes(
         .must("an export between two parts")?;
     let imported = (given.import)(dir, store.lake().clone(), None, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("importing the export: {e}")))?;
+        .doing("importing the export")?;
     let writer = (imported.writer)(imported.store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("opening the import for writing: {e}")))?;
+        .doing("opening the import for writing")?;
     let store = (given.reopen)(store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("the writer's open: {e}")))?;
+        .doing("the writer's open")?;
     let (l, w) = (Lake::of(store.as_ref()), Lake::of(writer.as_ref()));
     settles(6_000, Duration::from_millis(5), || async {
         let (ours, theirs) = (keys(&l, None).await?, keys(&w, None).await?);
@@ -472,7 +472,7 @@ async fn a_zoned_views_stranded_groups_keep_the_copy_that_cut_them(
     for _ in 0..2 {
         store = (given.fault)(store, Seams::default(), wrap.clone())
             .await
-            .map_err(|e| Failure::new(format!("the writer's open: {e}")))?;
+            .doing("the writer's open")?;
     }
     let l = Lake::of(store.as_ref());
     let now = answers(&l, "daily", &["c", "t"]).await?;
@@ -804,7 +804,7 @@ async fn a_write_at_a_key_a_later_part_has_not_reached_is_refused(
         .must("a key the act does not take")?;
     let store = (given.reopen)(store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("the writer's open: {e}")))?;
+        .doing("the writer's open")?;
     let l = Lake::of(store.as_ref());
     settles(6_000, Duration::from_millis(5), || async {
         let after = events_after(store.as_ref(), start).await?;
@@ -943,7 +943,7 @@ async fn a_read_before_the_act_says_what_it_cannot_answer(store: Store, _given: 
     let grants = serde_json::from_value(
         json!({"default": "read", "types": {"daily": {"only": {"m": "d"}}}}),
     )
-    .map_err(|e| Failure::new(format!("reading the grants: {e}")))?;
+    .doing("reading the grants")?;
     let who = principal(store.as_ref(), PrincipalKind::Agent, "holder", grants);
     let t = TypeName::from("daily");
     let got = l.cat.get(&who, &t, get_at("a", Some(before))).await;

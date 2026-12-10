@@ -123,7 +123,7 @@ async fn a_borrowed_type_is_declared_and_a_reference_to_it_is_judged_by_the_shap
             .declare(
                 &l.own,
                 serde_json::from_value(borrow("invoice", "north"))
-                    .map_err(|e| Failure::new(format!("the declaration does not read: {e}")))?,
+                    .doing("the declaration does not read")?,
             )
             .await,
         &json!({"code": "borrow_name_taken", "type": "invoice"}),
@@ -386,7 +386,7 @@ async fn describe_lists_borrows_to_every_reader(store: Store) -> Held {
         );
     }
     let stock: Declaration = serde_json::from_value(borrow("stock", "south"))
-        .map_err(|e| Failure::new(format!("the check's declaration does not read: {e}")))?;
+        .doing("the check's declaration does not read")?;
     let write = ProposedWrite::Declare {
         declarations: vec![stock],
         plan: None,
@@ -397,11 +397,11 @@ async fn describe_lists_borrows_to_every_reader(store: Store) -> Held {
         let all = l.cat.proposals(p, ProposalFilter::default()).await;
         let all = all.must("listing proposals")?.data;
         let [entry] = all.as_slice() else {
-            return Err(Failure::new(format!(
+            fail!(
                 "the proposal is listed once to `{}`: it was {} times",
                 p.id,
                 all.len()
-            )));
+            );
         };
         let told = matches!(
             &entry.write,

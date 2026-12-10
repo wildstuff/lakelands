@@ -482,9 +482,7 @@ async fn a_description_says_only_what_its_reader_is_shown(store: Store) -> Held 
         let proposed = l.cat.propose(&far, write, why.into()).await;
         let proposed = proposed.must(&format!("`far` proposing {why}"))?;
         let lakelands_api::Outcome::Proposed { proposal, .. } = proposed else {
-            return Err(Failure::new(format!(
-                "{why} must be proposed: {proposed:?}"
-            )));
+            fail!("{why} must be proposed: {proposed:?}");
         };
         let listed = l.cat.proposals(&far, ProposalFilter::default()).await;
         let listed = listed.must("listing the proposals as `far`")?.data;
@@ -508,10 +506,7 @@ async fn a_description_says_only_what_its_reader_is_shown(store: Store) -> Held 
             .data;
         let names = |n: Vec<String>| n.join(" ");
         let Some(t) = lake.types.iter().find(|t| t.name.as_str() == "invoice") else {
-            return Err(Failure::new(format!(
-                "`{}` is not described `invoice`",
-                who.id
-            )));
+            fail!("`{}` is not described `invoice`", who.id);
         };
         let got = (
             t.access.searchable,
@@ -746,7 +741,7 @@ async fn a_reader_beside_the_writer_describes_its_declaration_at_once(
     let never = Duration::from_secs(3600);
     let (reader, _standing) = (given.standby)(store.lake().clone(), Seams::default(), never, as_is)
         .await
-        .map_err(|e| Failure::new(format!("opening a handle beside the writer: {e}")))?;
+        .doing("opening a handle beside the writer")?;
     reader
         .reaches(wrote, Duration::from_secs(30))
         .await

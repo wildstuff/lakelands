@@ -122,8 +122,7 @@ async fn ask(l: &Lake, who: &Principal, search: Value) -> Result<Hits, Failure> 
 
 fn read(mut search: Value) -> Result<lakelands_api::query::Search, Failure> {
     search["type"] = json!("doc");
-    serde_json::from_value(search)
-        .map_err(|e| Failure::new(format!("the check's search does not read: {e}")))
+    serde_json::from_value(search).doing("the check's search does not read")
 }
 
 /// The keys and scores of a page, as one line.
@@ -352,7 +351,7 @@ async fn the_reranker_is_handed_only_the_text_and_the_records_its_reader_reads(
         ..Default::default()
     };
     let twin = (given.twin)(store.lake().clone(), seams).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+    let twin = twin.doing("the harness opened no lake")?;
     let b = notes(twin.as_ref(), false).await?;
     let mut wrong = Vec::new();
     for (name, access) in [("masked", Access::Masked), ("hidden", Access::None)] {

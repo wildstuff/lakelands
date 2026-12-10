@@ -364,10 +364,10 @@ async fn each_record_reads_the_provenance_of_its_own_writes(store: Store, reopen
     let (&[a1, authored], &[b1, again], &[erp], &[d1], &[e1]) =
         (&a[..], &b[..], &c[..], &d[..], &e[..])
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "the log holds two writes of `a` and `b` and one of `c`, `d` and `e`; it holds \
              {a:?}, {b:?}, {c:?}, {d:?} and {e:?}"
-        )));
+        );
     };
     let head: Wanted = vec![
         (

@@ -47,16 +47,14 @@ async fn a_segment_past_its_bound_is_sealed_where_the_engine_weighs_it(
     let opened = (given.fault)(store, Seams::default(), failing(&fails));
     let store = opened
         .await
-        .map_err(|e| Failure::new(format!("opening the lake to weigh its segment: {e}")))?;
+        .doing("opening the lake to weigh its segment")?;
     let weighs = fails[7].load(Ordering::SeqCst) > 0;
     let bound = Limits {
         seal_after_bytes: 1,
         ..limits()
     };
     let opened = (given.relimit)(store, Seams::default(), bound);
-    let store = opened
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake at a bound of 1 MiB: {e}")))?;
+    let store = opened.await.doing("opening the lake at a bound of 1 MiB")?;
     notes(store.as_ref(), 4).await?;
     let sealed: Vec<_> = (log_events(store.as_ref()).await?.into_iter())
         .filter_map(|e| match e.body {
@@ -94,9 +92,7 @@ async fn a_segment_past_its_bound_is_sealed_where_the_engine_weighs_it(
         said.through
     );
     let opened = (given.relimit)(store, Seams::default(), limits());
-    let store = opened
-        .await
-        .map_err(|e| Failure::new(format!("opening the sealed lake again: {e}")))?;
+    let store = opened.await.doing("opening the sealed lake again")?;
     let n0 = json!("0".repeat(300 << 10));
     let head = store.head().await.must("reading the head")?;
     let read = Lake::of(store.as_ref()).read("note", "n0").await?;
@@ -119,7 +115,7 @@ async fn a_segment_past_its_bound_is_sealed_where_the_engine_weighs_it(
     written.await.must("exporting the sealed lake")?;
     let lake = store.lake().clone();
     let imported = (given.import)(out, lake, None, Seams::default()).await;
-    let imported = imported.map_err(|e| Failure::new(format!("importing the export: {e}")));
+    let imported = imported.doing("importing the export");
     let ImportedLake { store: copy, .. } = imported?;
     let said = copy.verify(None, None).await.must("verifying the import")?;
     let read = Lake::of(copy.as_ref()).read("note", "n0").await?;

@@ -66,7 +66,7 @@ fn reading() -> Value {
 async fn clocked(store: Store, given: &Given, at: &str) -> Result<Store, Failure> {
     use lakelands_api::engine::OpenMode;
     use lakelands_api::event::EventId;
-    let at = Timestamp::parse(at).map_err(|e| Failure::new(format!("{at}: {e}")))?;
+    let at = Timestamp::parse(at).doing(at)?;
     let lake = store.lake().clone();
     let events = log_events(store.as_ref()).await?;
     let taken = |e: &&Event| matches!(e.body, EventBody::LeaseTaken { .. });
@@ -91,9 +91,9 @@ async fn clocked(store: Store, given: &Given, at: &str) -> Result<Store, Failure
     let c = (given.continued)(Some(store), lake, line, OpenMode::Write, Seams::default());
     let c = c
         .await
-        .map_err(|e| Failure::new(format!("moving the clock to {at} below the store: {e}")))?;
+        .doing(format!("moving the clock to {at} below the store"))?;
     c.opened
-        .map_err(|e| Failure::new(format!("opening the lake for a write at {at}: {e}")))
+        .doing(format!("opening the lake for a write at {at}"))
 }
 
 /// The owner's reading `key` dated `datum`: the day it was written on, or
@@ -330,7 +330,7 @@ async fn a_read_cuts_today_in_the_zone_in_force_at_its_position(
     }
     let berlin = store.head().await.must("the head")?;
     l.set("zone", json!("America/New_York")).await?;
-    let probe = Timestamp::parse(PROBE).map_err(|e| Failure::new(format!("{PROBE}: {e}")))?;
+    let probe = Timestamp::parse(PROBE).doing(PROBE)?;
     let mut seen = Vec::new();
     for as_of in [Some(berlin), None] {
         let at = ReadAt {
@@ -356,7 +356,7 @@ async fn a_read_cuts_today_in_the_zone_in_force_at_its_position(
             lakelands_api::Found::Records { rows, .. } => {
                 rows.iter().map(|r| r.key.to_string()).collect()
             }
-            other => return Err(Failure::new(format!("a page of records: {other:?}"))),
+            other => fail!("a page of records: {other:?}"),
         };
         seen.push((day, keys));
     }

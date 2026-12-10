@@ -116,7 +116,7 @@ async fn a_series_setting_fills_its_pair_beside_writes_and_keeps_it(
     let fails: Fails = Arc::default();
     let store = (given.fault)(store, Seams::default(), failing(&fails))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+        .doing("opening the lake for writing")?;
     let l = rows(store.as_ref(), size).await?;
     let before = answers(&l, size).await?;
     // The build's first step fails: the pair is left building, owed in the
@@ -147,7 +147,7 @@ async fn a_series_setting_fills_its_pair_beside_writes_and_keeps_it(
     // answers when the pair is whole.
     l.set("series_index.row", setting())
         .await
-        .map_err(|e| Failure::new(format!("the setting's door, the pair whole: {e}")))?;
+        .doing("the setting's door, the pair whole")?;
     ensure!(
         pair(&l, &l.own).await? == Some(SeriesToldState::Kept),
         "the setting's door answers when its pair is whole, and `describe` must then tell it \
@@ -171,7 +171,7 @@ async fn a_series_build_stopped_between_turns_is_finished_by_the_next_open(
     let fails: Fails = Arc::default();
     let store = (given.fault)(store, Seams::default(), failing(&fails))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+        .doing("opening the lake for writing")?;
     let l = rows(store.as_ref(), size).await?;
     let before = answers(&l, size).await?;
     let lake = store.lake().clone();
@@ -197,10 +197,8 @@ async fn a_series_build_stopped_between_turns_is_finished_by_the_next_open(
     // owed in the mark and sends it, and waits for no read to ask.
     let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
     let continued = (given.continued)(None, lake, none, OpenMode::Write, Seams::default()).await;
-    let continued = continued.map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
-    let store = continued
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+    let continued = continued.doing("opening the lake again")?;
+    let store = continued.opened.doing("opening the lake again")?;
     let l = Lake::of(store.as_ref());
     let during = answers(&l, size).await?;
     ensure!(
@@ -230,7 +228,7 @@ async fn a_series_setting_taken_back_leaves_no_pair_and_no_answer_moved(
     let fails: Fails = Arc::default();
     let store = (given.fault)(store, Seams::default(), failing(&fails))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+        .doing("opening the lake for writing")?;
     let l = rows(store.as_ref(), size).await?;
     let before = answers(&l, size).await?;
     // The build's first step fails: the pair is left building, owed in the
@@ -252,7 +250,7 @@ async fn a_series_setting_taken_back_leaves_no_pair_and_no_answer_moved(
     // the setting lands while the pair is building.
     l.retire(SETTING_TYPE, "series_index.row")
         .await
-        .map_err(|e| Failure::new(format!("the take-back while the pair is building: {e}")))?;
+        .doing("the take-back while the pair is building")?;
     for i in 0..40 {
         let got = answers(&l, size).await?;
         ensure!(
@@ -341,7 +339,7 @@ async fn describe_tells_a_series_pair_to_a_holder_of_schema_reading_both_fields(
     let fails: Fails = Arc::default();
     let store = (given.fault)(store, Seams::default(), failing(&fails))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+        .doing("opening the lake for writing")?;
     let l = rows(store.as_ref(), size).await?;
     let schema = reviewer(store.as_ref(), true);
     let plain = reviewer(store.as_ref(), false);
@@ -398,7 +396,7 @@ async fn describe_tells_a_series_pair_to_a_holder_of_schema_reading_both_fields(
     // answers when the pair is whole.
     l.set("series_index.row", setting())
         .await
-        .map_err(|e| Failure::new(format!("the setting's door, the pair whole: {e}")))?;
+        .doing("the setting's door, the pair whole")?;
     let kept = vec![("s".to_string(), "n".to_string(), SeriesToldState::Kept)];
     ensure!(
         told(&l, &schema).await? == kept,
@@ -451,9 +449,7 @@ async fn a_series_build_owed_to_a_lease_the_writer_lost_is_finished_when_it_take
     // would open it without them, and the build this check stops is the
     // one its setting's write runs, whole or in parts alike.
     let opened = (given.fault)(store, Seams::default(), failing(&fails));
-    let store = opened
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+    let store = opened.await.doing("opening the lake for writing")?;
     let l = rows(store.as_ref(), size).await?;
     let before = answers(&l, size).await?;
     l.declare(type_of("note", &[("text", StorageKind::Text)]))
