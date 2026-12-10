@@ -209,7 +209,7 @@ pub(crate) fn unsealed(
 /// judgement itself, shared with the verifier of an archive, is core's.
 /// Answers the format the last event is written in, where the log holds
 /// one: a writer's open of an older one carries the lake up.
-pub fn one_format(
+pub(crate) fn one_format(
     lake: &LakeId,
     ends: Option<&(CanonicalEvent, CanonicalEvent)>,
 ) -> Result<Option<u64>> {
@@ -250,7 +250,7 @@ pub fn open(stored: &CanonicalEvent) -> Result<Event> {
 /// [`open`], the event restored by `restorer`, which keeps the last block
 /// it restored one from: what a reader of more than one event opens them
 /// with.
-pub fn open_with(restorer: &mut Restorer, stored: &CanonicalEvent) -> Result<Event> {
+pub(crate) fn open_with(restorer: &mut Restorer, stored: &CanonicalEvent) -> Result<Event> {
     let at = stored.position;
     let (value, whole) = restorer.restore(stored).map_err(|f| corrupt(at, f))?;
     let hash = hash_without_hash(value.clone());
@@ -292,7 +292,7 @@ pub fn open_with(restorer: &mut Restorer, stored: &CanonicalEvent) -> Result<Eve
 
 /// Check that events follow each other: consecutive positions, each
 /// naming the hash of the one before.
-pub fn check_link(before: Option<(&Position, &Digest)>, event: &Event) -> Result<()> {
+pub(crate) fn check_link(before: Option<(&Position, &Digest)>, event: &Event) -> Result<()> {
     let (want_pos, want_prev) = match before {
         Some((p, h)) => (p.next(), h.clone()),
         None => (Position::GENESIS, Digest::zero()),

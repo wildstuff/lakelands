@@ -47,7 +47,7 @@ impl Call<'_> {
     /// declared, at its next version, so that the fold does at this event
     /// what it does at any `declared` of it (022, extended). A deliberate
     /// act: nothing is compared, and the log shows it.
-    pub fn recompute(&self, what: &Recompute) -> Result<Outcome> {
+    pub(crate) fn recompute(&self, what: &Recompute) -> Result<Outcome> {
         self.enacting()?;
         let what = what.clone();
         self.make(
@@ -88,7 +88,7 @@ impl Call<'_> {
     /// names are checked over all of it; every problem is collected, and
     /// one refusal names them all. Of a set that is admitted, what is in
     /// force before it is not appended again (027, extended).
-    pub fn apply(&self, declarations: Vec<Declaration>) -> Result<Outcome> {
+    pub(crate) fn apply(&self, declarations: Vec<Declaration>) -> Result<Outcome> {
         self.enacting()?;
         let change = lakelands_api::write::Change::Declare { declarations };
         self.make(change, Against::default())
@@ -97,7 +97,7 @@ impl Call<'_> {
     /// `apply_dry_run`: `apply`'s gate, then its plan, which is its own
     /// path up to the append (062), so the set is refused as `apply`
     /// refuses it and nothing is appended.
-    pub fn apply_dry_run(
+    pub(crate) fn apply_dry_run(
         &self,
         declarations: Vec<Declaration>,
     ) -> Result<lakelands_api::read::Reply<lakelands_api::write::Plan>> {
@@ -346,7 +346,11 @@ impl Call<'_> {
     /// beside a report that does not fit, and the id is made over this.
     /// A report that renames values is never trimmed: one not shown every
     /// field it writes is not granted it ([`Call::renames_shown`]).
-    pub fn shown_value_type(&self, o: &Ontology, mut report: ValueTypeReport) -> ValueTypeReport {
+    pub(crate) fn shown_value_type(
+        &self,
+        o: &Ontology,
+        mut report: ValueTypeReport,
+    ) -> ValueTypeReport {
         // A use is shown in a field the caller reads, of a type it is
         // shown: one keyed by a reference it may not know of is not (024).
         let sees = Sight::held(self.who, o);
@@ -1133,7 +1137,7 @@ impl Call<'_> {
     }
 
     /// `add_field`.
-    pub fn add_field(&self, ty: &TypeName, field: FieldDecl) -> Result<Outcome> {
+    pub(crate) fn add_field(&self, ty: &TypeName, field: FieldDecl) -> Result<Outcome> {
         self.enacting()?;
         let (ty, field) = (ty.clone(), Box::new(field));
         self.make(
@@ -1152,7 +1156,7 @@ impl Call<'_> {
     /// counts the moves, with the closure and the references they take
     /// along (`crate::rekey`), and a collision or a missing key value makes
     /// it not lossless. One that takes every key field away is refused.
-    pub fn preflight(
+    pub(crate) fn preflight(
         &self,
         w: &Writer,
         view: &dyn ProjectionView,
