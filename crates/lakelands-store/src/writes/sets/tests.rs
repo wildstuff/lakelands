@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::Seams;
-use lakelands_api::write::{Declaration, IngestOpts, Migration, WriteOpts};
+use lakelands_api::write::{Declaration, IngestOpts, Migration, Selection, WriteOpts};
 use lakelands_api::{Catalog, LakeStore, Location, Patch, SourceId};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
@@ -31,12 +31,22 @@ fn line(name: &str, authority: &str, constraints: serde_json::Value) -> serde_js
 /// A memory lake with `invoice`, whose `limit` is authored, and `line`
 /// under `within`: the owner and its catalog.
 async fn lake(name: &str) -> (Principal, Arc<dyn Catalog>) {
+    let (owner, cat, _) = opened(name).await;
+    (owner, cat)
+}
+
+/// [`lake`], with the host's handle on it for the acts 065 and 115.
+async fn opened(name: &str) -> (Principal, Arc<dyn Catalog>, Store) {
     let seams = Seams {
         engines: vec![Arc::new(MemoryOpener::new())],
         ..Seams::default()
     };
     let lake = Lake::open(&Location::memory(name), seams, OpenMode::Create);
     let lake = Arc::new(lake.expect("the lake opens"));
+    let host = Store {
+        lake: lake.clone(),
+        owns: false,
+    };
     let cat = Store { lake, owns: false }.catalog(WriteContext::default());
     let owner = lakelands_core::conformance::fixture::owner_of(name);
     for d in [
@@ -47,7 +57,7 @@ async fn lake(name: &str) -> (Principal, Arc<dyn Catalog>) {
         let d: Declaration = serde_json::from_value(d).expect("a declaration");
         cat.declare(&owner, d).await.expect("declaring");
     }
-    (owner, cat)
+    (owner, cat, host)
 }
 
 fn patch(v: serde_json::Value) -> Patch {
@@ -272,5 +282,108 @@ async fn adding_a_set_rule_is_a_migration_that_walks_every_parent() {
     assert!(
         matches!(case_of(&over), Some(Case::SetRuleBroken { .. })),
         "{over:?}"
+    );
+}
+
+/// A source's line, `amount` of `I-1`, keyed `key`, of the delivery
+/// named `key` as well.
+fn sent(key: &str, amount: u32) -> SourceRecord {
+    SourceRecord {
+        source: None,
+        upstream: None,
+        ty: "fed".into(),
+        key: key.into(),
+        fields: patch(json!({"inv": "I-1", "amount": amount})),
+        seen_at: None,
+        delivery: Some(key.into()),
+        resubmits: None,
+        line: None,
+        expected_version: None,
+    }
+}
+
+/// A take-back (065) and an erase (115) never refuse: each report lists
+/// the set rule its act leaves breaking, with the parent whose set breaks
+/// it, and the act is done (124).
+#[tokio::test]
+async fn a_take_back_and_an_erase_report_the_set_they_leave_breaking() {
+    let (own, cat, host) = opened("left").await;
+    let floor = json!({"name": "floor", "over": "inv", "holds": "sum(amount) >= inv.limit",
+                       "at_ingest": "refuse"});
+    let d = line("fed", "source", json!([floor]));
+    let d: Declaration = serde_json::from_value(d).expect("a declaration");
+    cat.declare(&own, d).await.expect("declaring");
+    let cat = cat.as_ref();
+    upsert(cat, &own, ("invoice", "I-1"), json!({"limit": 0}))
+        .await
+        .expect("0 of at least 0");
+    let src = SourceId::from("dev");
+    let once = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    for r in [sent("F-1", 60), sent("F-2", 40)] {
+        lakelands_api::ingest_all_with(cat, &own, &src, once.clone(), vec![r])
+            .await
+            .expect("a line, each of its own delivery");
+    }
+    upsert(cat, &own, ("invoice", "I-1"), json!({"limit": 100}))
+        .await
+        .expect("100 of at least 100");
+    let floored = |breaches: &[lakelands_api::write::Breach]| {
+        let b = breaches.iter().find(|b| b.constraint.as_str() == "floor");
+        b.map(|b| (b.ty.to_string(), b.records, b.sample_keys.clone()))
+    };
+    let want = Some(("fed".to_owned(), 1, vec![RecordKey::from("I-1")]));
+    let taken = Selection::Delivery("F-2".into());
+    let report = LakeStore::remove_values(&host, &src, &taken, false, None)
+        .await
+        .expect("a take-back never refuses");
+    assert_eq!(floored(&report.breaches), want, "{report:?}");
+    let erased = Selection::Record {
+        ty: "fed".into(),
+        key: "F-1".into(),
+        field: Some("amount".into()),
+    };
+    let report = LakeStore::erase_values(&host, &erased, false, None, false)
+        .await
+        .expect("an erase never refuses");
+    assert_eq!(floored(&report.breaches), want, "{report:?}");
+}
+
+/// A list accepted at once is one unit to a set rule: a set it breaks is
+/// refused naming the last entry that touched it, not the list's last
+/// entry (117, 124).
+#[tokio::test]
+async fn accept_many_names_the_last_entry_that_touched_the_broken_set() {
+    let (own, cat) = lake("many").await;
+    let cat = cat.as_ref();
+    for (key, limit) in [("I-1", 100), ("I-2", 10)] {
+        upsert(cat, &own, ("invoice", key), json!({"limit": limit}))
+            .await
+            .expect("a parent");
+    }
+    let mut list = Vec::new();
+    for (key, inv, amount) in [
+        ("L-1", "I-1", 60),
+        ("L-2", "I-2", 5),
+        ("L-3", "I-1", 50),
+        ("L-4", "I-2", 5),
+    ] {
+        let write = json!({"write": "upsert", "type": "line", "key": key,
+                           "patch": {"inv": inv, "amount": amount}});
+        let write = serde_json::from_value(write).expect("a proposed write");
+        match cat.propose(&own, write, "review".into()).await {
+            Ok(lakelands_api::write::Outcome::Proposed { proposal, .. }) => list.push(proposal),
+            other => panic!("not proposed: {other:?}"),
+        }
+    }
+    let refused = cat.accept_many(&own, &list).await;
+    assert!(
+        matches!(&refused, Err(Error::Accepting { index: 2, proposal, error })
+            if *proposal == list[2]
+                && matches!(error.case().map(|s| &s.case), Some(Case::SetRuleBroken { parent, .. })
+                    if parent.key.as_str() == "I-1")),
+        "{refused:?}"
     );
 }

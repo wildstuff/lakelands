@@ -298,6 +298,15 @@ fn report_of(
             sample_keys: vec![key.clone()],
             field: Some(f.name.clone()),
         }));
+        // An erased member stays in its set, its erased fields null: each
+        // set rule that leaves breaking is listed with its parent (124).
+        if !fields.is_empty() {
+            let mut is = r.clone();
+            is.fields
+                .retain(|n, _| !fields.iter().any(|t| &t.ty == ty && &t.field == n));
+            let left = [((ty.clone(), key.clone()), Some(is))].into();
+            breaches.extend(crate::writes::left_breaking(w, view, &left)?);
+        }
     }
     let (mut recomputed, mut views) = (Vec::new(), Vec::new());
     for (name, entry) in &w.ontology.types {

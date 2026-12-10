@@ -15,9 +15,9 @@
 //! the set would hold or not: what is judged tells no value it may not
 //! read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use lakelands_api::engine::Scan;
+use lakelands_api::engine::{ProjectionView, Scan};
 use lakelands_api::write::RecordRef;
 use lakelands_core::expr::aggregate::{Folds, GroupScope, Grouping, Row};
 use lakelands_core::expr::eval::Result as Evaluated;
@@ -295,6 +295,101 @@ impl Decide<'_> {
         }
         Ok(())
     }
+}
+
+/// What an act that never refuses, taking back part of a source (065) or
+/// erasing values (115), leaves of the records it changes: what stays of
+/// each, `None` for one it retires.
+pub(crate) type Left = BTreeMap<(TypeName, RecordKey), Option<StoredRecord>>;
+
+/// The set rules `left` leaves breaking, each listed with the parents
+/// whose set breaks it, the first five keys in key order: the sets of a
+/// changed member's parent before the act and after it, and of a changed
+/// parent where the rule reads its fields, read at the head with `left`
+/// laid over it. Nothing is refused: the act lists them.
+pub(crate) fn left_breaking(
+    w: &Writer,
+    view: &dyn ProjectionView,
+    left: &Left,
+) -> Result<Vec<lakelands_api::write::Breach>> {
+    let o = &w.ontology;
+    // Each set rule of the lake: its type, its place and its parent's type.
+    let mut rules = Vec::new();
+    for e in o.types.values() {
+        let plan = w.plans.get(o, &e.decl);
+        for (i, rule) in plan.sets.iter().enumerate() {
+            if let Some(pty) = parent_type(&e.decl, rule) {
+                rules.push((e.decl.name.clone(), i, pty, plan.clone()));
+            }
+        }
+    }
+    let mut touched: BTreeMap<(TypeName, usize), BTreeSet<RecordKey>> = BTreeMap::new();
+    for ((ty, key), now) in left {
+        let was = view.get(ty, key)?;
+        for (mty, i, pty, plan) in &rules {
+            let rule = &plan.sets[*i];
+            let parents = touched.entry((mty.clone(), *i)).or_default();
+            if mty == ty {
+                let named = [was.as_ref(), now.as_ref()].into_iter().flatten();
+                parents.extend(named.filter_map(|r| parent_of(rule, r)));
+            }
+            if pty == ty && !rule.parent.is_empty() {
+                parents.insert(key.clone());
+            }
+        }
+    }
+    let mut breaches = Vec::new();
+    for (ty, i, pty, plan) in &rules {
+        let rule = &plan.sets[*i];
+        let Some(parents) = touched.remove(&(ty.clone(), *i)) else {
+            continue;
+        };
+        let (mut records, mut sample_keys) = (0u64, Vec::new());
+        for key in parents {
+            let parent = match left.get(&(pty.clone(), key.clone())) {
+                Some(now) => now.clone(),
+                None => view.get(pty, &key)?,
+            };
+            let Some(parent) = parent.filter(|p| !p.retired) else {
+                continue;
+            };
+            let named = Value::from(key.as_str());
+            let scan = Scan {
+                equal: vec![(rule.over.clone(), named.clone())],
+                ..crate::lake::every(false)
+            };
+            let head = view.scan(ty, &scan)?.into_iter();
+            let mut set: Vec<StoredRecord> = head
+                .filter(|r| !left.contains_key(&(ty.clone(), r.key.clone())))
+                .collect();
+            let laid = left
+                .iter()
+                .filter(|((t, _), _)| t == ty)
+                .filter_map(|(_, r)| r.as_ref());
+            set.extend(
+                laid.filter(|r| r.fields.get(&rule.over) == Some(&named))
+                    .cloned(),
+            );
+            set.retain(|r| !r.retired);
+            if set_holds(rule, &set, &parent, (&w.settings, w.last_known_at)) {
+                continue;
+            }
+            records += 1;
+            if sample_keys.len() < 5 {
+                sample_keys.push(key);
+            }
+        }
+        if records > 0 {
+            breaches.push(lakelands_api::write::Breach {
+                ty: ty.clone(),
+                constraint: rule.decl.name.clone(),
+                records,
+                sample_keys,
+                field: None,
+            });
+        }
+    }
+    Ok(breaches)
 }
 
 #[cfg(test)]
