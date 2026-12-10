@@ -1,6 +1,6 @@
 # Contributing to Lakelands
 
-Thank you for considering a contribution. The code is here: 0.36.0 is
+Thank you for considering a contribution. The code is here: 0.37.0 is
 released, and the next release is being built on `develop`. A contribution is a
 pull request against `develop`, every commit signed off (below). The
 pages under `docs/` are the specification, and the conformance suite

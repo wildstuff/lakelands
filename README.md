@@ -178,21 +178,21 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.36.0`.** Lakelands `0.36.0` is the `lakelands` CLI, its
+> **Status: `0.37.0`.** Lakelands `0.37.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1186 checks through the doors and 108 through the
-> engine seam), with 120 decision records and the event log at format
-> version 26, installable from the release. Its budgets: see
+> conformance suite (1207 checks through the doors and 108 through the
+> engine seam), with 123 decision records and the event log at format
+> version 27, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.35.0` held (the numbers are issues), a write's context
-> may name the door it was asked through (`WriteContext.asked_through`,
-> a host token held in clear, and in the WIT `asked-through`;
-> lakelands#1920), and a host that keeps many lakes open can give back a
-> lake's idle reader connections and close its writer
-> (`LakeEngine::release_idle`, lakelands#1921).
-> The log format is 26: a lake of `0.35.0` is read as it was, and a
-> lake of `0.23.0` through `0.34.0` is read and carried up by a writer's
+> Beside what `0.36.0` held (the numbers are issues), a lake may borrow
+> a type of another lake and that lake answers it, at every door
+> (`LakeDescription.borrows`, `Door::Borrowed`, the `borrowed` tool and the
+> REST routes under `/lakes/<lake>/borrowed/<type>`; lakelands#1932), and
+> the file keyring keeps a lake's keys in a SQLite file, moved from its
+> JSON at first use (lakelands#1940).
+> The log format is 27: a lake of `0.36.0` is read as it was, and a
+> lake of `0.23.0` through `0.35.0` is read and carried up by a writer's
 > open; nothing is ingested again. The lakes `0.23.0` and `0.24.0` made
 > through their doors stay kept, never edited, under
 > `docs/log-format/lakes/`.
@@ -319,7 +319,9 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.36.0` built what the status block above lists. `0.35.0` built
+milestones. `0.37.0` built what the status block above lists. `0.36.0` built
+a write's context naming its door and a lake's idle readers given back
+(lakelands#1920, lakelands#1921). `0.35.0` built
 a field declared a stamp, which makes no owner (lakelands#1910). `0.34.0` built
 a type kept whole from a principal refused by name unless declared
 `secret`, and a principal's preflight counting only the rows it is shown
