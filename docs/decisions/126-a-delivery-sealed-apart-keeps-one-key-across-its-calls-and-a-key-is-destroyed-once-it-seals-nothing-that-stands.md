@@ -375,15 +375,11 @@ open, so this is the cut found.
 - specification: 211 499 + 520 = 212 019, over its ceiling, and over
   212 000.
 
-Both need a raise by the rule of
-`docs/decisions/047-a-ceiling-is-raised-by-a-recorded-rule.md`. The decisive reason is item 1 of that
-rule: the code carries a contract a host depends on to run a lake. The
-keyring must not grow by a row per call and per duplicate, and an
-erase of a person's record must shred where the keys allow. Sized by
-item 3 from the measured lines of the pull requests and rounded up to
-the next 500, that is likely specification 211 500 → 212 500 and
-product 121 000 → 121 500. The rows are recorded in those pull
-requests, or the operator grants a reserve for the round on its issue.
+The round raises no ceiling (the operator's answer on lakelands#1977,
+2026-12-10, over records 124, 125 and 126). The build lands after
+lakelands#1958 and lakelands#1961 have made the room, and its pull
+requests measure their lines against it. Should the room not suffice,
+the operator names the part that waits.
 
 ## Open questions
 
@@ -408,9 +404,8 @@ These are the operator's. Each has a recommendation.
    alternative is a table of its own, with a read on `ProjectionView`
    and a write on `ProjectionStore`. That costs two seam methods at 116
    of 116, and so a raise of the seam width as well.
-4. **The raise.** Recommended: a reserve for the round of specification
-   211 500 → 212 500 and product 121 000 → 121 500. The pull requests
-   would record their measured rows against it.
+4. **The raise.** Answered on lakelands#1977 (2026-12-10): none; the
+   cuts pay the round.
 
 ## Why
 
