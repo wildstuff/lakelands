@@ -2,9 +2,12 @@
 
 ## What is decided
 
-**Proposed** on lakelands#1947 with lakelands#1955, for 0.38.0
-(lakelands#1977). The operator accepts it or sends it back. Nothing of
-it is built until it is accepted.
+**Accepted** on lakelands#1947 with lakelands#1955 (2026-12-10, by the
+operator), for 0.38.0 (lakelands#1977). Nothing of it is built yet; the
+build is filed under lakelands#1977. The reserve was answered on
+lakelands#1977 the same day: cuts alone, with no new reserve, so
+`highest` and `lowest` wait for the next round and the set rule is built
+without them.
 
 A constraint of
 `docs/decisions/059-a-type-declares-its-constraints.md` reads one
@@ -274,7 +277,10 @@ are shown:
 A dry run answers `set_rule_broken` or `not_granted` as the write
 would. It is never answered by a later write.
 
-### The highest or lowest held value is a function of the record's stream, and it is built this round
+### The highest or lowest held value is a function of the record's stream, and it waits for the next round
+
+It waits for the next round (the reserve answer on lakelands#1977); what
+follows is the shape it takes then.
 
 Two functions are added to the closed set of 017, `highest` and
 `lowest`: `highest(f, match…)` and `lowest(f, match…)`.
@@ -493,9 +499,10 @@ factor is shown here as a range, and nothing below rests on it.
   measures that much. The review that found its 98 items gave no line
   count, so that is not known today.
 
-Record 125 measures its own build against the same room. The question
-of the reserve is asked once, over both records, after both have been
-measured (lakelands#1977). It is not answered here.
+Record 125 measures its own build against the same room. The reserve
+was answered once, over both records, on lakelands#1977: cuts alone.
+This round builds the parts without `highest` and `lowest` (+770 /
++1 190), paid by the cuts.
 
 The decisive reason the rule of
 `docs/decisions/047-a-ceiling-is-raised-by-a-recorded-rule.md` asks
@@ -508,12 +515,14 @@ pull requests that build it. Item 4 is the row each of them adds.
 ## Open questions
 
 - **The product reserve: cuts alone, a new reserve, or both.**
+  **Answered (2026-12-10):** cuts alone, no new reserve.
   Recommended: both. Land the cuts first. Grant a product reserve of
   121 000 → 121 500, drawn on only for what lakelands#1961 does not
   pay. Grant no specification reserve, since lakelands#1958 pays it.
   The operator answers it once on lakelands#1977, after record 125 is
   measured.
-- **Whether `highest` and `lowest` are built this round.** Recommended:
+- **Whether `highest` and `lowest` are built this round.**
+  **Answered (2026-12-10):** they wait for the next round. Recommended:
   yes, as decided above. Should the answer on the reserve be "cuts
   alone" and lakelands#1961 measure under about 770 product lines,
   they are the part that waits for the next round. The set rule stands
