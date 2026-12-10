@@ -296,3 +296,6 @@ impl Decide<'_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

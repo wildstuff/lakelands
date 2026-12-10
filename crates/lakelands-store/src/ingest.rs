@@ -94,6 +94,10 @@ fn pair_of(r: &SourceRecord, source: &SourceId) -> Pair {
 /// them where the call is the host's door's, which ingests none.
 type Quarantine = (bool, Option<DeliveryId>, Option<Error>);
 
+/// How a window writes: its values sealed apart, its records compared
+/// whole, and the call written all or nothing.
+type Writes<'a> = (Option<&'a Apart>, bool, bool);
+
 /// Decide and append one window, in the call's `delivery` where one is
 /// named or decided already, its values sealed apart too where `apart`
 /// keeps the call's keys; `places` holds each record's place among the
@@ -106,7 +110,7 @@ fn window(
     (context, delivery, (apart, whole, once), (quarantine, run, host)): (
         WriteContext,
         Option<DeliveryId>,
-        (Option<&Apart>, bool, bool),
+        Writes<'_>,
         Quarantine,
     ),
     source: &SourceId,
@@ -421,7 +425,7 @@ fn judge(
         // A set is judged over a call written all or nothing: the door
         // refuses a record of a set outside one, quarantine or not (124).
         if let (false, Ok(decl)) = (all, d.at.sight.ty(&r.ty)) {
-            d.whole_call(&decl)
+            d.whole_call(decl)
                 .map_err(|e| ingested(e, index, first, r))?;
         }
         let pair = pair_of(r, source);

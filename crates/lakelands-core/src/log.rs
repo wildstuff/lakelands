@@ -245,9 +245,9 @@ fn set_rule_in(body: &EventBody) -> bool {
             declaration: Declaration::Type(t),
             ..
         } => vec![t],
-        EventBody::Migrated { migration, .. } => {
-            std::iter::once(&migration.to).chain(&migration.views).collect()
-        }
+        EventBody::Migrated { migration, .. } => std::iter::once(&migration.to)
+            .chain(&migration.views)
+            .collect(),
         _ => Vec::new(),
     };
     (types.iter()).any(|t| t.constraints.iter().any(|c| c.over.is_some()))
