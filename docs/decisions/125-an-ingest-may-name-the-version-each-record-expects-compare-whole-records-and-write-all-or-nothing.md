@@ -2,11 +2,13 @@
 
 ## What is decided
 
-**Proposed** on lakelands#1948 and lakelands#1968 (2026-12-10), under
-lakelands#1977. The operator decides its status. None of it is built.
-Until it is accepted, `docs/decisions/016-two-write-doors-by-origin.md`
-holds as it stands, and an ingest takes neither of the members nor the
-two switches named below.
+**Accepted** on lakelands#1948 and lakelands#1968 (2026-12-10, by the
+operator), under lakelands#1977. None of it is built yet; until it is
+built, `docs/decisions/016-two-write-doors-by-origin.md` holds as it
+stands and an ingest takes neither of the members nor the two switches
+named below. The reserve was answered on lakelands#1977 the same day:
+cuts alone, so the build lands after lakelands#1958 and lakelands#1961
+and raises no ceiling.
 
 `upsert` can be told "write this only if the record is still at the
 version I saw": `WriteOpts::expected_version`, compared under the write
@@ -270,7 +272,7 @@ the store would then know as one. A window cut by the store stays
 outside any answer, as 016 says. Whether 124's rule reads only
 all-or-nothing calls, or something else, is 124's to decide.
 
-### It costs no seam method, no log format step, and a raise of the specification budget
+### It costs no seam method, no log format step, and no raise: the cuts pay it
 
 No method is added to the store facade or to any `pub trait` in
 `engine.rs`. The seam width stands at 116 of 116 (develop `31652f33`),
@@ -317,19 +319,11 @@ lines), specification 211 499 of 211 500 (1 line).
 - **Specification** does not fit. Its cut is lakelands#1958 (an
   `is(what, got, want)` helper, builders and table-driven checks for the
   conformance suite), estimated in October at −2 900 to −3 400 lines.
-  That estimate must be re-measured before it is counted. If lakelands#1958
-  lands first, the build needs no raise. If not, the build needs a raise
-  of the specification ceiling by the rule of
-  `docs/decisions/047-a-ceiling-is-raised-by-a-recorded-rule.md`.
-  - The code is decisive: it carries a contract a host depends on,
-    named in lakelands#1968, where the host deletes its own
-    read-before-write check.
-  - The checks pin a refusal's kind and order: `conflict` after the
-    duplicate test, `from` 0 under `all_or_nothing`, and the two new
-    cases.
-  - The raise is sized to the measured lines, rounded up to the next
-    500: 211 500 → 212 500 at this estimate, recorded as one row of
-    `docs/budgets.md`.
+  That estimate must be re-measured before it is counted. The build
+  waits for lakelands#1958 to land and needs no raise of any ceiling:
+  the operator answered on lakelands#1977 (2026-12-10) that the cuts
+  alone pay it. Should the room still not suffice after the cuts, the
+  operator names further parts to defer.
 
 ### Four open questions, each with a recommendation
 
