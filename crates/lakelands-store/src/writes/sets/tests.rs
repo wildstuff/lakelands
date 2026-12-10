@@ -387,3 +387,68 @@ async fn accept_many_names_the_last_entry_that_touched_the_broken_set() {
         "{refused:?}"
     );
 }
+
+/// A `judge` of candidates answers `set_rule_broken` as the write would
+/// over the candidates it is shown, one that fits is judged clean, and a
+/// judge of stored keys answers as it did; nothing is appended (124).
+#[tokio::test]
+async fn a_judge_answers_a_set_rule_as_the_write_would() {
+    let (own, cat) = lake("judged").await;
+    let cat = cat.as_ref();
+    let d = line("fed", "source", json!([within("refuse")]));
+    let d: Declaration = serde_json::from_value(d).expect("a declaration");
+    cat.declare(&own, d).await.expect("declaring");
+    upsert(cat, &own, ("invoice", "I-1"), json!({"limit": 100}))
+        .await
+        .expect("the parent");
+    let judge = |subject: serde_json::Value| {
+        serde_json::from_value::<lakelands_api::judge::Judge>(json!({
+            "subject": subject,
+            "rules": {"kind": "declared"}}))
+        .expect("a judge")
+    };
+    let ty = TypeName::from("fed");
+    let candidates = |list: Vec<SourceRecord>| {
+        judge(json!({"candidates": serde_json::to_value(list).expect("records")}))
+    };
+    let over = cat
+        .judge(
+            &own,
+            &ty,
+            candidates(vec![sent("F-1", 60), sent("F-2", 50)]),
+        )
+        .await;
+    assert!(
+        matches!(case_of(&over), Some(Case::SetRuleBroken { constraint, parent, .. })
+            if constraint.as_str() == "within" && parent.key.as_str() == "I-1"),
+        "{over:?}"
+    );
+    let fits = cat
+        .judge(
+            &own,
+            &ty,
+            candidates(vec![sent("F-1", 60), sent("F-2", 40)]),
+        )
+        .await;
+    assert!(fits.is_ok(), "{fits:?}");
+    // A set rule that admits at ingest lets a source's lines in over the
+    // limit; judged by key, the stored lines are judged as a write that
+    // leaves them would judge them.
+    let d = line("held", "source", json!([within("admit")]));
+    let d: Declaration = serde_json::from_value(d).expect("a declaration");
+    cat.declare(&own, d).await.expect("declaring");
+    let held = |key: &str, amount: u32| SourceRecord {
+        ty: "held".into(),
+        ..sent(key, amount)
+    };
+    let src = SourceId::from("dev");
+    lakelands_api::ingest_all(cat, &own, &src, vec![held("H-1", 60), held("H-2", 50)])
+        .await
+        .expect("admitted over the limit");
+    let ty = TypeName::from("held");
+    let stored = cat.judge(&own, &ty, judge(json!({"keys": ["H-1"]}))).await;
+    assert!(
+        matches!(case_of(&stored), Some(Case::SetRuleBroken { ty, .. }) if ty.as_str() == "held"),
+        "{stored:?}"
+    );
+}
