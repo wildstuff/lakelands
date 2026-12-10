@@ -1247,7 +1247,12 @@ impl Call<'_> {
     }
 
     /// `reject`.
-    pub(crate) fn reject(&self, proposal: &ProposalId, asked: &Principal, why: String) -> Result<Outcome> {
+    pub(crate) fn reject(
+        &self,
+        proposal: &ProposalId,
+        asked: &Principal,
+        why: String,
+    ) -> Result<Outcome> {
         check_context(self.lake, &self.context, self.who)?;
         granted(self.who.grants.review)?;
         let mut w = self.writer()?;

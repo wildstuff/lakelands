@@ -254,7 +254,11 @@ pub fn digest(call: &Value) -> Digest {
 /// Such a call is its record's, so its proposal, its decision and its
 /// output reach no other record that makes the same call, a record made
 /// again at a retired key included (064).
-pub(crate) fn on_record(call: &Digest, ty: &TypeName, (key, made): (&RecordKey, Position)) -> Digest {
+pub(crate) fn on_record(
+    call: &Digest,
+    ty: &TypeName,
+    (key, made): (&RecordKey, Position),
+) -> Digest {
     digest(&json!({ "call": call, "record": [ty, key], "made": made }))
 }
 

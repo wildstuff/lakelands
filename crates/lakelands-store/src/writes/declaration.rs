@@ -346,7 +346,11 @@ impl Call<'_> {
     /// beside a report that does not fit, and the id is made over this.
     /// A report that renames values is never trimmed: one not shown every
     /// field it writes is not granted it ([`Call::renames_shown`]).
-    pub(crate) fn shown_value_type(&self, o: &Ontology, mut report: ValueTypeReport) -> ValueTypeReport {
+    pub(crate) fn shown_value_type(
+        &self,
+        o: &Ontology,
+        mut report: ValueTypeReport,
+    ) -> ValueTypeReport {
         // A use is shown in a field the caller reads, of a type it is
         // shown: one keyed by a reference it may not know of is not (024).
         let sees = Sight::held(self.who, o);

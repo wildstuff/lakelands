@@ -1083,7 +1083,10 @@ impl Lake {
 
     /// [`Lake::read_these`], each event with the last position of its
     /// append (`lakelands_core::log::append_end`).
-    pub(crate) fn read_these_ended(&self, positions: &[Position]) -> Result<Vec<(Event, Position)>> {
+    pub(crate) fn read_these_ended(
+        &self,
+        positions: &[Position],
+    ) -> Result<Vec<(Event, Position)>> {
         let mut out = Vec::with_capacity(positions.len());
         let (mut rest, mut restorer) = (positions, Restorer::default());
         while let Some(&first) = rest.first() {
@@ -2422,7 +2425,10 @@ impl Staged {
     }
 
     /// The records of one type written in this append.
-    pub(crate) fn of_type<'a>(&'a self, ty: &'a TypeName) -> impl Iterator<Item = &'a StoredRecord> + 'a {
+    pub(crate) fn of_type<'a>(
+        &'a self,
+        ty: &'a TypeName,
+    ) -> impl Iterator<Item = &'a StoredRecord> + 'a {
         self.records
             .range((ty.clone(), RecordKey::from(""))..)
             .take_while(move |((t, _), _)| t == ty)
