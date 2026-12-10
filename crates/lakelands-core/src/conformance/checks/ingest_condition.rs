@@ -592,7 +592,7 @@ async fn all_or_nothing_names_the_refused_record_from_zero(store: Store) -> Held
     for r in &mut stream {
         r.key = key(r.key.as_str()).into();
     }
-    for window in [Some(2), Some(8), None] {
+    for window in [Some(6), Some(8), None] {
         let before = store.head().await.must("reading the head")?;
         let said = fed(&l, &l.own, all_or_nothing(window), stream.clone()).await;
         let e = refused_unmoved(store.as_ref(), before, "an all-or-nothing call", said).await?;
