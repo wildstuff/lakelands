@@ -944,7 +944,7 @@ fn borrowed_use<'d>(o: &Ontology, t: &'d TypeDecl, owner: &[Place]) -> Result<()
     }
     let across = |r: &&RelationDecl| o.borrowed.contains_key(&r.target);
     if let Some(r) = t.relations.iter().find(across) {
-        let field = FieldName::from(r.name.to_string());
+        let field = (r.via.clone()).unwrap_or_else(|| r.name.to_string().into());
         let case = Case::BorrowedReference {
             field,
             ty: r.target.clone(),

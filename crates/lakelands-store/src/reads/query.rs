@@ -690,6 +690,10 @@ impl<'a> Reader<'a> {
         let ordered: Vec<Vec<_>> = (p.order_by.iter())
             .map(|o| path(o.field.as_str()))
             .collect::<Result<_>>()?;
+        for (t, f, _) in ordered.iter().flatten() {
+            let decl = self.shape.ontology.ty(t)?;
+            crate::declare::ordered_across(&self.shape.ontology, decl, f)?;
+        }
         let mut paths: Vec<Read> = ordered.into_iter().flatten().collect();
         let orders = paths.len();
         let shared: Vec<Shared> = (several.iter())

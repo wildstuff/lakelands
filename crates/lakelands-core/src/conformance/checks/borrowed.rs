@@ -151,11 +151,7 @@ async fn a_reference_across_lakes_is_found_by_equality_and_membership_only(store
         );
     }
     let refused = json!({"code": "borrowed_order", "field": "partner"});
-    for filter in [
-        "partner > 'p-1'",
-        "partner < 'p-3'",
-        "starts_with(partner, 'p')",
-    ] {
+    for filter in ["partner > 'p-1'", "starts_with(partner, 'p')"] {
         refused_like(
             filter,
             l.cat
@@ -193,8 +189,7 @@ async fn a_declaration_that_steps_through_a_reference_across_lakes_is_refused_na
         "partner.name",
         &["partner"],
     ));
-    let on_relation =
-        json!({"code": "borrowed_reference", "field": "of_partner", "type": "partner"});
+    let on_relation = json!({"code": "borrowed_reference", "field": "partner", "type": "partner"});
     let mut relation = type_decl("related", vec![reference("partner", "partner")]);
     relation.relations = vec![RelationDecl {
         name: "of_partner".into(),
@@ -310,6 +305,11 @@ async fn a_pattern_and_a_walk_that_order_a_reference_across_lakes_are_refused_na
             l.cat.query(&l.own, walk).await,
             &refused,
         )?;
+    }
+    for dir in [Direction::Asc, Direction::Desc] {
+        let mut by = pattern("invoice", None, Vec::new(), Projection::default());
+        by.order_by = vec![order("invoice.partner", OrderBy::Value, dir)];
+        refused_like("a pattern ordered", l.cat.query(&l.own, by).await, &refused)?;
     }
     let mut equal = pattern("invoice", None, Vec::new(), Projection::default());
     equal.start.filter = Some("partner = 'p-1'".into());

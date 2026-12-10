@@ -515,7 +515,7 @@ not tools, so the catalog does not list them. `HEAD` is answered like
 | `GET /readyz` | `503` | `not_ready` | A lake's handle does not hold its lease, or does not answer its head. A lease another writer took shows from the first write it refuses, on every engine (see below). |
 | `GET /readyz` | `503` | `starting` | The lakes are not all open yet, for instance while the open of an upgrade rebuilds a projection. |
 
-`lakelands serve` binds the door before it opens the lakes, so `/livez`
+`lakelands serve --mcp` binds the door before it opens the lakes, so `/livez`
 answers `200` and `/readyz` `503 starting` throughout an open. A lease
 lost to another writer, taken over the handle or gone with a PostgreSQL
 session, shows only once the engine has refused the handle something for
