@@ -1412,6 +1412,12 @@ impl Doors {
             let case = lakelands_api::error::Case::LimitRange { max };
             return Err(Error::invalid_at(&"commit_window".into(), case));
         }
+        // Keeping a refused record aside writes the rest: no call asks both
+        // (125).
+        if opts.all_or_nothing && opts.quarantine_refused {
+            let case = lakelands_api::error::Case::AllOrNothingQuarantine;
+            return Err(Error::invalid_at(&"all_or_nothing".into(), case));
+        }
         Ok(())
     }
 }
