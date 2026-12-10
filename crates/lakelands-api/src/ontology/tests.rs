@@ -136,6 +136,7 @@ fn a_constraint_reads_its_record_alone_as_declare_judges_it() {
             holds: holds.into(),
             description: None,
             at_ingest: AtIngest::Refuse,
+            over: None,
         };
         t.constraint_reach(&c, function).map(|_| ())
     };
@@ -265,4 +266,148 @@ fn a_state_move_is_written_only_where_declared_and_kept_with_the_shape() {
         "a reader who may not read the field still sees the move"
     );
     assert!(!FieldDecl::UNREAD.contains(&"state_move"));
+}
+
+#[test]
+fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge() {
+    let entry = ty(
+        "entry",
+        json!([
+            {"name": "total", "type": {"kind": "number"}},
+            {"name": "late", "type": {"kind": "number"}, "authority": "derived",
+             "derived": "total", "depends_on": ["total"], "computed_at": "read"},
+            {"name": "up", "type": {"kind": "reference", "target": "entry"}}
+        ]),
+    );
+    let line = ty(
+        "line",
+        json!([
+            {"name": "amount", "type": {"kind": "number"}},
+            {"name": "entry", "type": {"kind": "reference", "target": "entry"}},
+            {"name": "memo", "type": {"kind": "text"}}
+        ]),
+    );
+    let rule = |over: &str, holds: &str, parent: Option<&TypeDecl>| {
+        let c = ConstraintDecl {
+            name: "c".into(),
+            holds: holds.into(),
+            description: None,
+            at_ingest: AtIngest::Refuse,
+            over: Some(over.into()),
+        };
+        line.set_rule_reach(&c, parent, |_| None).map(|_| ())
+    };
+    let beyond =
+        |over: &str, holds: &str, parent: Option<&TypeDecl>| match rule(over, holds, parent) {
+            Err(Case::ConstraintReadsBeyond { reads, .. }) => Some(*reads),
+            _ => None,
+        };
+    let field = |name: &str| FieldName::from(name);
+    let p = Some(&entry);
+    for holds in [
+        "sum(amount) = entry.total",
+        "count() >= 2",
+        "max(amount) <= 100 and count() > 0",
+    ] {
+        assert_eq!(rule("entry", holds, p), Ok(()), "{holds}");
+    }
+    for (over, holds, parent, reads) in [
+        (
+            "nope",
+            "count() > 0",
+            p,
+            Beyond::OverNotReference {
+                field: field("nope"),
+            },
+        ),
+        (
+            "memo",
+            "count() > 0",
+            p,
+            Beyond::OverNotReference {
+                field: field("memo"),
+            },
+        ),
+        (
+            "entry",
+            "count() > 0",
+            None,
+            Beyond::OverBorrowed {
+                field: field("entry"),
+            },
+        ),
+        (
+            "entry",
+            "amount > 0",
+            p,
+            Beyond::MemberOutsideAggregate {
+                field: field("amount"),
+            },
+        ),
+        (
+            "entry",
+            "sum(amount) = entry.up.total",
+            p,
+            Beyond::BeyondOneStep,
+        ),
+        (
+            "entry",
+            "sum(amount) = entry.late",
+            p,
+            Beyond::ComputedAtRead {
+                field: field("late"),
+            },
+        ),
+        (
+            "entry",
+            "sum(amount) = changed(amount)",
+            p,
+            Beyond::OneRecordsWrite,
+        ),
+        (
+            "entry",
+            "sum(previous(amount)) = 0",
+            p,
+            Beyond::OneRecordsWrite,
+        ),
+        (
+            "entry",
+            "count() > 0 and now() > now()",
+            p,
+            Beyond::OneRecordsWrite,
+        ),
+        ("entry", "count() < 0", p, Beyond::NoSetPasses),
+        ("entry", "0 > count()", p, Beyond::NoSetPasses),
+    ] {
+        assert_eq!(
+            beyond(over, holds, parent),
+            Some(reads),
+            "{holds}: {:?}",
+            rule(over, holds, parent)
+        );
+    }
+    // An aggregate in a constraint without `over` is still `aggregate_here`.
+    let plain = ConstraintDecl {
+        name: "c".into(),
+        holds: "count() > 0".into(),
+        description: None,
+        at_ingest: AtIngest::Refuse,
+        over: None,
+    };
+    assert!(matches!(
+        line.constraint_reach(&plain, |_| None),
+        Err(Case::AggregateHere { .. })
+    ));
+}
+
+#[test]
+fn a_constraint_over_round_trips_and_is_absent_without_it() {
+    let with = json!({"name": "c", "holds": "count() > 0", "over": "entry"});
+    let c: ConstraintDecl = serde_json::from_value(with.clone()).unwrap();
+    assert_eq!(c.over, Some(FieldName::from("entry")));
+    assert_eq!(serde_json::to_value(&c).unwrap(), with);
+    let without = json!({"name": "c", "holds": "n > 0"});
+    let c: ConstraintDecl = serde_json::from_value(without.clone()).unwrap();
+    assert_eq!(c.over, None);
+    assert_eq!(serde_json::to_value(&c).unwrap(), without);
 }

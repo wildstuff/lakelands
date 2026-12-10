@@ -949,6 +949,87 @@ impl TypeDecl {
         Ok(e)
     }
 
+    /// The checks `declare` makes of a set rule, a constraint with `over`
+    /// (`docs/decisions/124-*`): `parent` is the type `over` references,
+    /// `None` where that is a borrowed type. The typed `holds`, or the first
+    /// thing it reads that a set cannot judge, refused as
+    /// `constraint_reads_beyond` naming the part: an `over` that is no
+    /// reference or is borrowed, a member field outside an aggregate, a
+    /// parent field computed at the read or outside the lake or read
+    /// beyond one step, `previous`, `changed`, the clock, `preceding`, or a
+    /// rule no set passes, the empty one included.
+    pub fn set_rule_reach<'f>(
+        &self,
+        c: &ConstraintDecl,
+        parent: Option<&TypeDecl>,
+        function: impl Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
+    ) -> Result<crate::expr::Expr, Case> {
+        let beyond = |reads| Case::ConstraintReadsBeyond {
+            constraint: c.name.clone(),
+            reads: Box::new(reads),
+        };
+        let over = c.over.clone().expect("a set rule names `over`");
+        let reference = self
+            .field(&over)
+            .is_some_and(|f| f.ty.kind == StorageKind::Reference);
+        if !reference {
+            return Err(beyond(Beyond::OverNotReference { field: over }));
+        }
+        let Some(parent) = parent else {
+            return Err(beyond(Beyond::OverBorrowed { field: over }));
+        };
+        let e = c
+            .holds
+            .checked(crate::expr::Place::Group)
+            .map_err(|case| match case {
+                Case::OnlyInWrite { .. } => beyond(Beyond::OneRecordsWrite),
+                other => other,
+            })?;
+        let funcs = [
+            Func::Previous,
+            Func::Changed,
+            Func::Now,
+            Func::Today,
+            Func::Preceding,
+        ];
+        if e.calls(&funcs) {
+            return Err(beyond(Beyond::OneRecordsWrite));
+        }
+        let backed = |n: &str| function(n).is_some_and(|f| f.backing != "expr");
+        let mut paths = Vec::new();
+        crate::expr::outside_aggregates(&e, &mut paths);
+        for path in paths {
+            let [first, rest @ ..] = path else { continue };
+            if first != &over || rest.len() > 1 {
+                let field = first.clone();
+                return Err(beyond(if first == &over {
+                    Beyond::BeyondOneStep
+                } else {
+                    Beyond::MemberOutsideAggregate { field }
+                }));
+            }
+            let Some(n) = rest.first() else {
+                let field = over.clone();
+                return Err(beyond(Beyond::MemberOutsideAggregate { field }));
+            };
+            let Some(f) = parent.field(n) else {
+                let (ty, field) = (parent.name.clone(), n.clone());
+                return Err(Case::UnknownField { ty, field });
+            };
+            let field = n.clone();
+            if f.at_read() {
+                return Err(beyond(Beyond::ComputedAtRead { field }));
+            }
+            if f.embed.is_some() || f.function.as_deref().is_some_and(backed) {
+                return Err(beyond(Beyond::ComputedOutside { field }));
+            }
+        }
+        if e.set_never_passes() {
+            return Err(beyond(Beyond::NoSetPasses));
+        }
+        Ok(e)
+    }
+
     /// Whether every `preceding` in `e`, a constraint or a trigger's
     /// `when` over this type, reads its series as `declare` takes it: a
     /// series matched on fields an exact-text index keeps, text or a
@@ -1429,6 +1510,12 @@ pub struct ConstraintDecl {
     /// record as its source sent it.
     #[serde(default, skip_serializing_if = "AtIngest::refuses")]
     pub at_ingest: AtIngest,
+    /// The reference field that makes this a set rule: the record it names
+    /// is the parent, and `holds` is read once per parent over the set of
+    /// live records of this type that share it
+    /// (`docs/decisions/124-*`). Not part of the schema hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<FieldName>,
 }
 
 /// What `ingest` does with a record that breaks a constraint.

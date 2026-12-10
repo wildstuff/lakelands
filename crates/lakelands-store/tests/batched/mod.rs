@@ -1092,6 +1092,7 @@ pub async fn an_ingest_window_closes_a_batch(place: &Place, name: &str) {
                 delivery: None,
                 resubmits: None,
                 line: None,
+                expected_version: None,
             };
             let source = SourceId::from("feed");
             let who = owner(&lake, "owner");

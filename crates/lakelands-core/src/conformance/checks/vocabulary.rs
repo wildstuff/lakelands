@@ -341,6 +341,7 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
         holds: "text = 'other'".into(),
         description: None,
         at_ingest: Default::default(),
+        over: None,
     };
     let constrained = |fields| TypeDecl {
         constraints: vec![plain()],
