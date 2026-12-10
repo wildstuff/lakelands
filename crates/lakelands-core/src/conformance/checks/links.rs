@@ -251,10 +251,10 @@ async fn a_link_is_written_and_walked_with_its_fields(store: Store) -> Held {
     let Lake { cat, own } = &l;
     link_ok(&l, "i1", "p1", json!({"since": SEPT})).await?;
     let out = walked(cat.as_ref(), own, "invoice", "i1", Walk::Out, None).await?;
-    ensure!(
-        pairs(&out) == ["i1>p1"],
-        "walking `approved_by` out of i1 must reach p1 over the link; it answered {:?}",
-        pairs(&out)
+    is!(
+        pairs(&out),
+        ["i1>p1"],
+        "walking `approved_by` out of i1 must reach p1 over the link"
     );
     ensure!(
         out[0].fields.get("since") == Some(&json!(SEPT)),
@@ -262,10 +262,10 @@ async fn a_link_is_written_and_walked_with_its_fields(store: Store) -> Held {
         out[0].fields
     );
     let inn = walked(cat.as_ref(), own, "partner", "p1", Walk::In, None).await?;
-    ensure!(
-        pairs(&inn) == ["i1>p1"],
-        "walking `approved_by` into p1 must come from i1; it answered {:?}",
-        pairs(&inn)
+    is!(
+        pairs(&inn),
+        ["i1>p1"],
+        "walking `approved_by` into p1 must come from i1"
     );
     Ok(())
 }
@@ -744,10 +744,10 @@ async fn link_records_are_made_through_the_link_doors_and_ingest_only(store: Sto
     let QueryResult::Graph { edges, .. } = reply.data else {
         return Err(Failure::new("a graph projection answered something else"));
     };
-    ensure!(
-        pairs(&edges) == ["i1>p2"],
-        "the ingested link is walked like any; the walk answered {:?}",
-        pairs(&edges)
+    is!(
+        pairs(&edges),
+        ["i1>p2"],
+        "the ingested link is walked like any"
     );
     Ok(())
 }
@@ -910,10 +910,10 @@ async fn a_relations_authority_changes_by_declaration_and_keeps_its_links(store:
          answered {by_door:?}"
     );
     let kept = walked(cat.as_ref(), own, "invoice", "i1", Walk::Out, None).await?;
-    ensure!(
-        pairs(&kept) == ["i1>p1"],
-        "the link written before the flip stays; the walk answered {:?}",
-        pairs(&kept)
+    is!(
+        pairs(&kept),
+        ["i1>p1"],
+        "the link written before the flip stays"
     );
     l.ingest(
         "registry",
@@ -926,10 +926,10 @@ async fn a_relations_authority_changes_by_declaration_and_keeps_its_links(store:
     .await
     .must("ingesting the link i2 → p2, its ends from the key")?;
     let arrived = walked(cat.as_ref(), own, "invoice", "i2", Walk::Out, None).await?;
-    ensure!(
-        pairs(&arrived) == ["i2>p2"],
-        "the ingested link, its ends read from its key, is walked; the walk answered {:?}",
-        pairs(&arrived)
+    is!(
+        pairs(&arrived),
+        ["i2>p2"],
+        "the ingested link, its ends read from its key, is walked"
     );
     let unlinked = unlink(&l, "i2", "p2").await;
     unlinked.must("unlinking the link a source wrote")?;
@@ -1151,10 +1151,10 @@ async fn a_restricted_link_is_walked_only_with_the_restricted_grant(store: Store
         pairs(&hidden)
     );
     let seen = walked(cat.as_ref(), own, "invoice", "i1", Walk::Out, None).await?;
-    ensure!(
-        pairs(&seen) == ["i1>p1"],
-        "the owner holds the `restricted` grant and walks the link; it answered {:?}",
-        pairs(&seen)
+    is!(
+        pairs(&seen),
+        ["i1>p1"],
+        "the owner holds the `restricted` grant and walks the link"
     );
     Ok(())
 }

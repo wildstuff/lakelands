@@ -377,10 +377,10 @@ fn a_scan_continues_strictly_after_its_keyset_position(engine: &dyn LakeEngine) 
         2,
     )
     .must("scanning after (2, b)")?;
-    ensure!(
-        next == ["c", "d"],
-        "after (n 2, key b) the scan answered {next:?}; strictly after that place come c (n 2, \
-         a greater key) and d"
+    is!(
+        next,
+        ["c", "d"],
+        "after (n 2, key b); strictly after that place come c (n 2, a greater key) and d"
     );
     let none = page(None, 0).must("scanning with limit 0")?;
     ensure!(
@@ -674,10 +674,10 @@ fn scan_honours_retired_restricted_and_valid_at(engine: &dyn LakeEngine) -> Held
     let ty = TypeName::from("t");
     let run = |scan: Scan| at.scan(&ty, &scan).map(|r| keys(&r));
     let live = run(scan_all()).must("scanning live records")?;
-    ensure!(
-        live == ["ended", "open", "undated"],
-        "a scan without flags answered {live:?}; retired and restricted records come only when \
-         asked for"
+    is!(
+        live,
+        ["ended", "open", "undated"],
+        "a scan without flags; retired and restricted records come only when asked for"
     );
     let all = run(scan_with(|s| (s.retired, s.restricted) = (true, true)))
         .must("scanning with both flags")?;
@@ -939,11 +939,7 @@ fn lexical_hits_are_the_pipelines_over_searchable_live_records(engine: &dyn Lake
         "the scores {hits:?} are not the one function's {one:?} over the live heads"
     );
     let one = lexical(engine, &ty, "run rivers", None, 1).must("searching for one")?;
-    ensure!(
-        hit_keys(&one) == ["two"],
-        "searching with k = 1 answered {:?}",
-        hit_keys(&one)
-    );
+    is!(hit_keys(&one), ["two"], "searching with k = 1");
     let none = lexical(engine, &ty, "ocean", None, 10).must("searching for nothing")?;
     ensure!(none.is_empty(), "searching `ocean` answered {none:?}");
     Ok(())
@@ -1159,12 +1155,12 @@ fn a_record_put_after_a_redeclaration_in_the_same_transaction_is_indexed_under_i
         p.put_record(&record("doc", "late", json!({"body": "river"}), 4))
     })?;
     let hits = lexical(engine, &TypeName::from("doc"), "river", None, 10).must("searching")?;
-    ensure!(
-        hit_keys(&hits) == ["early", "late"],
-        "one transaction declared `doc` with an unsearchable `body`, put `early`, declared it \
-         again with `body` searchable and put `late`, both with `river` in `body`; searching \
-         `river` answered {:?}, but under the declaration in force both are hits",
-        hit_keys(&hits)
+    is!(
+        hit_keys(&hits),
+        ["early", "late"],
+        "one transaction declared `doc` with an unsearchable `body`, put `early`, declared it  \
+         again with `body` searchable and put `late`, both with `river` in `body`; searching  \
+         `river`, but under the declaration in force both are hits"
     );
     Ok(())
 }
@@ -1655,11 +1651,11 @@ fn nearest_ranks_by_cosine_with_ties_by_key(engine: &dyn LakeEngine) -> Held {
             .must("putting a vector")?;
     }
     let hits = nearest(engine, &ty, "emb", &[2.0, 0.0], 4).must("searching the index")?;
-    ensure!(
-        hit_keys(&hits) == ["also-east", "east", "north-east", "north"],
-        "the nearest four to (2, 0) came as {:?}; by cosine the two eastward vectors tie at 1 \
-         (by key), then north-east, then north",
-        hit_keys(&hits)
+    is!(
+        hit_keys(&hits),
+        ["also-east", "east", "north-east", "north"],
+        "the nearest four to (2, 0); by cosine the two eastward vectors tie at 1 (by key), then  \
+         north-east, then north"
     );
     let expected = [1.0, 1.0, std::f64::consts::FRAC_1_SQRT_2, 0.0];
     ensure!(
@@ -1712,10 +1708,7 @@ fn put_replaces_a_vector_and_remove_forgets_it(engine: &dyn LakeEngine) -> Held 
         .put(&ty, &"a".into(), "emb", &[0.0, 2.0])
         .must("replacing a vector")?;
     let count = index.count(&ty, "emb").must("counting")?;
-    ensure!(
-        count == 2,
-        "after a replacing put the field counts {count}; it holds two"
-    );
+    is!(count, 2, "after a replacing put, the field holds two");
     let best = nearest(engine, &ty, "emb", &[0.0, 1.0], 2).must("searching")?;
     ensure!(
         best.iter().all(|(_, s)| (s - 1.0).abs() < 1e-9),
@@ -1729,10 +1722,7 @@ fn put_replaces_a_vector_and_remove_forgets_it(engine: &dyn LakeEngine) -> Held 
         .remove(&ty, &"absent".into(), "emb")
         .must("removing an absent vector")?;
     let count = index.count(&ty, "emb").must("counting")?;
-    ensure!(
-        count == 1,
-        "after removing `b` the field counts {count}; it holds one"
-    );
+    is!(count, 1, "after removing `b`, the field holds one");
     Ok(())
 }
 
@@ -2325,10 +2315,7 @@ fn proposals_filter_by_state_and_type_newest_first(engine: &dyn LakeEngine) -> H
             .map(|ps| ps.into_iter().map(|p| p.id.to_string()).collect::<Vec<_>>())
     };
     let all = ids(ProposalFilter::default()).must("listing proposals")?;
-    ensure!(
-        all == ["p3", "p2", "p1"],
-        "all proposals came as {all:?}; newest first"
-    );
+    is!(all, ["p3", "p2", "p1"], "all proposals; newest first");
     let pending = ids(ProposalFilter {
         state: Some(Pending),
         ..Default::default()
@@ -2359,10 +2346,10 @@ fn proposals_filter_by_state_and_type_newest_first(engine: &dyn LakeEngine) -> H
             ..Default::default()
         })
         .must("listing proposals at 3")?;
-    ensure!(
-        before.len() == 3,
-        "at position 3 all three proposals were pending; the view answered {}",
-        before.len()
+    is!(
+        before.len(),
+        3,
+        "at position 3 all three proposals were pending"
     );
     Ok(())
 }
@@ -2504,10 +2491,10 @@ fn edges_over_a_link_relation_come_from_the_live_link_records_at_the_views_posit
             })
     };
     let then = edges(Some(Position(3)), "invoice", "i1", Walk::Out)?;
-    ensure!(
-        then == ["i1>p1@2026-09-01T00:00:00.000000Z"],
-        "at 3 the link i1 → p1 is live: out of i1 the engine answers it with its `since`; \
-         it answered {then:?}"
+    is!(
+        then,
+        ["i1>p1@2026-09-01T00:00:00.000000Z"],
+        "at 3 the link i1 → p1 is live: out of i1 the engine answers it with its `since`"
     );
     let now = edges(None, "invoice", "i1", Walk::Out)?;
     ensure!(
@@ -2521,10 +2508,7 @@ fn edges_over_a_link_relation_come_from_the_live_link_records_at_the_views_posit
         "at the head only i2's link points into p1; the engine answered {into:?}"
     );
     let both = edges(Some(Position(3)), "partner", "p1", Walk::In)?;
-    ensure!(
-        both.len() == 2,
-        "at 3 both links point into p1; the engine answered {both:?}"
-    );
+    is!(both.len(), 2, "at 3 both links point into p1");
     Ok(())
 }
 
@@ -2679,11 +2663,11 @@ fn a_sort_setting_for_the_settings_type_orders_the_settings_put_after_it(
     let page = view(engine, None)?
         .scan(&TypeName::from(SETTING_TYPE), &by_key)
         .must("a page of the settings ordered by `key`")?;
-    ensure!(
-        keys(&page) == ["sort_index.sys.setting", "a.two", "a.one"],
-        "one transaction put the setting `a.one`, then `sort_index.sys.setting` asking for \
-         `key`, then `a.two`; the settings by `key`, descending, came as {:?}",
-        keys(&page)
+    is!(
+        keys(&page),
+        ["sort_index.sys.setting", "a.two", "a.one"],
+        "one transaction put the setting `a.one`, then `sort_index.sys.setting` asking for `key`,  \
+         then `a.two`; the settings by `key`, descending"
     );
     Ok(())
 }
@@ -4535,11 +4519,11 @@ fn a_bound_of_one_rank_alone_narrows_the_window(engine: &dyn LakeEngine) -> Held
         });
         let rows = head.scan(&ty, &scan).must(what)?;
         let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
-        ensure!(
-            keys(&rows) == whole,
-            "{what} answered {:?}; one scan over every state answers {whole:?}, and a bound \
-             of another rank or field must narrow nothing",
-            keys(&rows)
+        is!(
+            keys(&rows),
+            whole,
+            "{what}; one scan over every state, and a bound of another rank or field must narrow  \
+             nothing"
         );
     }
     Ok(())
@@ -5048,11 +5032,10 @@ fn a_window_walk_answers_each_key_once_in_its_indexs_order(engine: &dyn LakeEngi
                 .must("a window's records a chunk at a time")?,
         );
     }
-    ensure!(
-        keys(&chunked) == key_order,
-        "reading the window's keys sorted, five at a time, answered {:?}; in key order they \
-         are {key_order:?}",
-        keys(&chunked)
+    is!(
+        keys(&chunked),
+        key_order,
+        "reading the window's keys sorted, five at a time; in key order"
     );
     // A key page's first ten are the scan's first ten by key.
     let first: Vec<RecordKey> = sorted.iter().take(10).cloned().collect();
@@ -5065,11 +5048,10 @@ fn a_window_walk_answers_each_key_once_in_its_indexs_order(engine: &dyn LakeEngi
             s.limit = 10;
         }),
     );
-    ensure!(
-        keys(&page) == keys(&whole),
-        "a key page's first ten records are {:?}; one scan ordered by key answers {:?}",
+    is!(
         keys(&page),
-        keys(&whole)
+        keys(&whole),
+        "a key page's first ten records; one scan ordered by key"
     );
     Ok(())
 }
@@ -5230,10 +5212,7 @@ fn a_number_read_under_the_lookup_is_handed_its_holders(engine: &dyn LakeEngine)
         let (rows, _, read) = walks_of(head.as_ref(), &ty, &scan, false, what)?;
         let got = keys(&rows);
         let whole = keys(&crate::engines::scan(Some(t), &held, &scan));
-        ensure!(
-            got == whole,
-            "{what} answered {got:?}; one scan over every state answers {whole:?}"
-        );
+        is!(got, whole, "{what}; one scan over every state");
         Ok((got, read))
     };
     let (seven, read) = ask("v = 7", "a filter `= 7` after the put and the drop")?;
@@ -5301,26 +5280,20 @@ fn a_number_field_is_looked_up_by_one_token(engine: &dyn LakeEngine) -> Held {
         let rows = head.scan(&ty, &scan).must(text)?;
         let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
         let got = keys(&rows);
-        ensure!(
-            got == whole,
-            "`{text}` answered {got:?}; one scan over every state answers {whole:?}"
-        );
+        is!(got, whole, "`{text}`; one scan over every state");
         Ok(got)
     };
     for text in ["d = 7", "d = 7.00", "d = '7'"] {
         let got = find(text)?;
-        ensure!(
-            got == ["a", "b"],
-            "`{text}` answered {got:?}; the tokens `7` and `7.00` are one, the set the \
-             comparison finds"
+        is!(
+            got,
+            ["a", "b"],
+            "`{text}`; the tokens `7` and `7.00` are one, the set the comparison finds"
         );
     }
     for text in ["d = 0", "d = -0", "d = '0.0'"] {
         let got = find(text)?;
-        ensure!(
-            got == ["c", "e"],
-            "`{text}` answered {got:?}; `-0` and `0` are one"
-        );
+        is!(got, ["c", "e"], "`{text}`; `-0` and `0` are one");
     }
     let none = find("d = 'abc'")?;
     ensure!(
@@ -5395,10 +5368,7 @@ fn a_number_field_outside_the_setting_reads_as_today(engine: &dyn LakeEngine) ->
             .map(|(scan, what)| {
                 let rows = keys(&head.scan(&ty, &scan).must(what)?);
                 let want = keys(&crate::engines::scan(Some(t), &states, &scan));
-                ensure!(
-                    rows == want,
-                    "{what} answered {rows:?}; one scan over every state answers {want:?}"
-                );
+                is!(rows, want, "{what}; one scan over every state");
                 Ok(rows)
             })
             .collect()
@@ -5826,10 +5796,10 @@ fn a_series_read_puts_its_records_without_a_value_last(engine: &dyn LakeEngine) 
         });
         let (rows, walked, read) = walks_of(head.as_ref(), &ty, &scan, true, what)?;
         let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
-        ensure!(
-            keys(&rows) == whole,
-            "{what}, {dir:?}, answered {:?}; one scan over every state answers {whole:?}",
-            keys(&rows)
+        is!(
+            keys(&rows),
+            whole,
+            "{what}, {dir:?}; one scan over every state"
         );
         ensure!(
             walked == read,
