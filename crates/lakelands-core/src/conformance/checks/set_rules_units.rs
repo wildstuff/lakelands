@@ -544,14 +544,18 @@ async fn dry_runs_judge_the_set_rule(store: Store) -> Held {
             at: Default::default(),
         };
         let said = l.cat.judge(&l.own, &"fed".into(), judge).await;
-        let said = said.must("a judge of a candidate")?.data;
-        let refusals = &said.records[0].refusals;
+        // As the write would answer: `set_rule_broken`, or a clean report.
+        let broke = match &said {
+            Err(e) => format!("{e:?}").contains("SetRuleBroken"),
+            Ok(r) => r.data.records.iter().any(|x| {
+                x.refusals
+                    .iter()
+                    .any(|r| format!("{r:?}").contains("SetRuleBroken"))
+            }),
+        };
         ensure!(
-            refusals
-                .iter()
-                .any(|r| format!("{r:?}").contains("SetRuleBroken"))
-                == breaks,
-            "a candidate of {amount} under a total of 10 is judged broken: {breaks}; it answered {refusals:?}"
+            broke == breaks && (breaks || said.is_ok()),
+            "a candidate of {amount} under a total of 10 is judged broken: {breaks}; it answered {said:?}"
         );
         ensure!(
             store.head().await.must("reading the head")? == head,
