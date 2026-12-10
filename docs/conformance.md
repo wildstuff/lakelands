@@ -1371,6 +1371,24 @@ belongs in the suite, not beside one engine:
 - `an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused` — seams, EmbedBackend, and TypeDecl::embedding_problem: an embed field is a derived vector with dimensions, made from distinct text fields of its type other than itself, sensitive where a source is; anything else is refused as invalid, whatever backend is bound
 - `no_request_carries_more_than_sixty_four_texts` — seams, EmbedBackend: the store sends the due texts of one model in batches of at most 64, however many records one declaration makes due, so its memory per drain stays bounded
 
+**ingest condition**
+
+- `expected_version_zero_writes_a_free_key` — 125: a record that expects `Version(0)` is written where its key holds none, and refused `conflict` naming `expected` 0 and the version found where one stands, as `upsert` spells it
+- `a_wrong_expected_version_is_conflict_with_index_and_record` — 125: a record whose expected version is not the key's is refused `conflict` with `expected` and `actual`, wrapped with its `index`, `from` and `record` as every ingest refusal is, and its window appends nothing; at the right version it is written and moves the version by one
+- `a_retired_record_counts` — 125: the version compared is the one held at the key, a retired record's included, so `Version(0)` and an earlier version are refused `conflict` naming it
+- `an_earlier_record_of_the_window_sets_the_version` — 125: a record judged after another of its key in the same window is compared with the version that earlier record gives the key
+- `an_unadmitted_record_is_compared_as_none` — 125 and 051: a record its caller is not admitted to is a free key to it and is compared as `Version(0)`, so the refusal is the one a key that does not exist gets
+- `a_held_record_is_held_whatever_its_version` — 125: a record already held is answered as held before its version is compared, whatever version it names; one that is not unchanged, at a version it does not hold, is refused `conflict`
+- `whole_records_equal_is_held_and_indexed` — 125: under `whole_records` a record of an `insert_only` type equal to the held one is already held: nothing is written, it is counted in `duplicates` and its stream index is in `held`, which holds as many entries as `duplicates`, across windows alike
+- `whole_records_differing_either_way_is_written_once` — 125: under `whole_records` a record with a field fewer or a field more than the held one is refused `written_once` and appends nothing, while without the switch a record with fewer fields is a duplicate as before
+- `an_absent_field_equals_a_null_one` — 125: under `whole_records` two values are equal where neither holds one, a field absent and a field `null` alike, on either side
+- `authored_fields_compared_only_when_named` — 125 and 069: under `whole_records` an authored field that admits the source is compared only where the record names it, so an author's value does not make a whole record differ
+- `insert_only_order_duplicate_then_version_then_standing` — 125 and 016: on an `insert_only` type a record is judged as a duplicate first, then by its expected version, then by the record that stands: `Version(0)` on a standing key is `conflict`, the right version is `written_once`
+- `all_or_nothing_writes_one_position_or_nothing` — 125: a call under `all_or_nothing` is one window however its `commit_window` would cut it: one answer at the head, or, where a record is refused, nothing of the call written and the head unmoved
+- `all_or_nothing_names_the_refused_record_from_zero` — 125: a call under `all_or_nothing` refused at a record names the first such record by `index` and `record`, with `from` 0 whatever its `commit_window`, `conflict` and `written_once` alike, and nothing of it is written
+- `all_or_nothing_over_bound` — 125: a call under `all_or_nothing` holds at most its `commit_window`, else the lake's `limits.commit_window_max`; the record one past is refused `all_or_nothing_over` naming the bound, with `from` 0, and nothing is written
+- `all_or_nothing_with_quarantine_is_invalid` — 125: a call that asks both `all_or_nothing` and `quarantine_refused` is refused `all_or_nothing_quarantine` as invalid, and appends nothing
+
 **aging**
 
 - `a_rule_moves_only_the_records_holding_from_whose_condition_holds` — 036: `age` moves every record of the rule's type, restricted ones included, whose field holds `from` and whose `when` holds, and no other
