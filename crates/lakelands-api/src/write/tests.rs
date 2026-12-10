@@ -45,3 +45,28 @@ fn an_outcome_carries_what_it_set_off_flat_and_only_when_there_is_some() {
     assert_eq!(serde_json::to_value(&fired).unwrap(), wire);
     assert_eq!(serde_json::from_value::<Outcome>(wire).unwrap(), fired);
 }
+
+/// The ingest options and the acknowledgement of 125 are written only
+/// where set.
+#[test]
+fn ingest_options_and_an_acknowledgement_carry_the_new_members_only_when_set() {
+    let opts: IngestOpts =
+        serde_json::from_value(json!({"whole_records": true, "all_or_nothing": true})).unwrap();
+    assert!(opts.whole_records && opts.all_or_nothing);
+    assert_eq!(
+        serde_json::to_value(&opts).unwrap(),
+        json!({"whole_records": true, "all_or_nothing": true})
+    );
+    assert_eq!(
+        serde_json::to_value(IngestOpts::default()).unwrap(),
+        json!({})
+    );
+    let held = json!({"position": 4, "records": 1, "duplicates": 2, "held": [0, 3]});
+    let c: Committed = serde_json::from_value(held.clone()).unwrap();
+    assert_eq!(c.held, vec![0, 3]);
+    assert_eq!(serde_json::to_value(&c).unwrap(), held);
+    let none = json!({"position": 4, "records": 1, "duplicates": 0});
+    let c: Committed = serde_json::from_value(none.clone()).unwrap();
+    assert!(c.held.is_empty());
+    assert_eq!(serde_json::to_value(&c).unwrap(), none);
+}

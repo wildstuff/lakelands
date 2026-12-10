@@ -756,6 +756,7 @@ impl Desk {
                         delivery: None,
                         resubmits: None,
                         line: None,
+                        expected_version: None,
                     })
                     .collect();
                 let s: lakelands_api::SourceStream = Box::pin(Stream(records.into_iter()));

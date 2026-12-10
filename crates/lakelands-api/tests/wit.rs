@@ -316,6 +316,7 @@ fn constraint_decl() -> ConstraintDecl {
         holds: cond(),
         description: Some("d".into()),
         at_ingest: AtIngest::Admit,
+        over: None,
     }
 }
 
@@ -1335,6 +1336,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     index: 1,
                 }),
                 line: Some(7),
+                expected_version: None,
             }),
         ),
         ("order", members(&order())),
@@ -1392,6 +1394,8 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 commit_window: Some(1024),
                 quarantine_refused: true,
                 run: Some("run-1".into()),
+                all_or_nothing: false,
+                whole_records: false,
             }),
         ),
         // The `applied` record is the variant's members beside its tag.
@@ -1503,6 +1507,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 duplicates: 0,
                 delivery: Some("d1".into()),
                 quarantined: vec![1],
+                held: Vec::new(),
             }),
         ),
         ("depth", members(&Depth { min: 1, max: 2 })),

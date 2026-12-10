@@ -1271,6 +1271,7 @@ pub fn source_record(ty: &str, key: &str, fields: Value) -> SourceRecord {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     }
 }
 
