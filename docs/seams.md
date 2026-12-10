@@ -1751,7 +1751,7 @@ Which one to use:
   views must act on the values, or a read must not depend on the source
   being reachable. The cost: every value is held twice, under the
   target's grants, retention and erasure, and the copy lags the source by
-  its poll. `lakelands serve` runs one mirror per
+  its poll. `lakelands serve --mcp` runs one mirror per
 connection of the `mirror` section whose target lake it holds, and
 refuses to start when it holds that lake but not as its writer.
 
@@ -1955,8 +1955,8 @@ reserves only the system types its own fold reads: `sys.source`,
 (`docs/decisions/003-reservation-by-namespace.md`). Today the fold reads
 `sys.setting` and `age` reads `sys.aging_rule`; the other two are
 reserved ahead of their readers. The default adds none and allows those
-four everywhere. Lakelands' own first host of the seam is `lakelands
-serve`, whose vocabulary gives the target lakes of its mirror
+four everywhere. Lakelands' own first host of the seam is
+`lakelands serve --mcp`, whose vocabulary gives the target lakes of its mirror
 connections the host type `sys.mirror`, the state of each connection and
 source type (`docs/decisions/042-water-crosses-only-as-a-mirror.md`).
 
@@ -2284,7 +2284,7 @@ such a lake; and that writes wait for a rule's run is one of the
 `concurrency` checks. What `lakelands apply` and `lakelands age` print
 is held by the CLI's tests.
 
-**The ticker** is `lakelands serve`'s caller of `age`, configured by
+**The ticker** is `lakelands serve --mcp`'s caller of `age`, configured by
 the `aging` section of the root's `lakelands.json`:
 
 ```json

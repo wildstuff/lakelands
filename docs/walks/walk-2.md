@@ -26,8 +26,8 @@ the files below and from the fake's rules. An answer that differs is a
 to it: by the export and by `lakelands age --today 2026-12-01`. The
 answers below hold on any day the walk is run. Only `known_at`, the
 time a fact was written, differs from run to run. This holds because the
-walk's `lakelands.json` has no `aging` section: with one, `lakelands
-serve` runs the ticker and ages each lake by the host's clock
+walk's `lakelands.json` has no `aging` section: with one,
+`lakelands serve --mcp` runs the ticker and ages each lake by the host's clock
 (`docs/seams.md`, the ticker), which would move `status` on its own. The
 walk leaves the ticker out and ages by hand.
 

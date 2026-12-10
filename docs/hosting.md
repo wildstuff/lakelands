@@ -127,7 +127,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   `Unbound`, and a reranker that fails makes it `Unavailable`; neither
   falls back to the first stage. `limits.max_rerank_top` (100) bounds
   `top`. Bind it at open in `Seams::rerank` or later with
-  `LakeStore::bind_rerank`. A stock `lakelands serve` binds none, so
+  `LakeStore::bind_rerank`. A stock `lakelands serve --mcp` binds none, so
   there `rerank` is refused as `unbound` until a host binds one. See
   `docs/seams.md` §`Reranker`.
 - **`VerbExecutor`.** A verb declared `low` runs at once; any other
@@ -160,7 +160,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   It acknowledges on its own side. The host keeps the
   position it has read up to; the store keeps no consumer state. A relay onto a message bus is the
   host's code, never Lakelands'; the dedup key of a change is
-  `{lake}:{position}`. For webhooks, `lakelands serve` has a consumer of
+  `{lake}:{position}`. For webhooks, `lakelands serve --mcp` has a consumer of
   its own: the `deliver` section of the root's `lakelands.json` names
   endpoints, and the process that writes a lake posts its fired triggers
   and object-set changes to them, in order, signed and retried, keeping
@@ -264,7 +264,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   The aging rules run when the host calls `LakeStore::age(today)`, once
   a day, with the date (`docs/decisions/036-aging-runs-by-date-once.md`);
   `lakelands age --today <YYYY-MM-DD>` is the same call from the CLI, and
-  `lakelands serve` makes it daily when the root's `lakelands.json` has an
+  `lakelands serve --mcp` makes it daily when the root's `lakelands.json` has an
   `aging` section: the day of the lake's calendar, read in the zone its
   `zone` setting names (101), once at start and at each rollover
   (`docs/seams.md` §aging). A rule moves the records whose field holds
@@ -607,7 +607,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   Lakelands (`docs/decisions/030-a-lake-directory-verifies-without-its-engine.md`);
   an export is the whole log, unmasked, so it is handed over as the
   lake itself would be. An export only reads: it needs no writer, appends
-  nothing, and runs beside a `lakelands serve` that holds the lake.
+  nothing, and runs beside a `lakelands serve --mcp` that holds the lake.
   Opening a lake on SQLite reads the end of each log segment's index
   and the first line of each after the first, not the index: what an
   open costs follows the number of segments, one
@@ -816,7 +816,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   seals, queue, tip, fold, lease and the times of its appends, folds,
   commits and reads, labelled with the lake and its engine, and keeps no
   number of its own. A meter that panics loses that number and nothing
-  else. `lakelands serve` binds its own where `server.metrics` is set
+  else. `lakelands serve --mcp` binds its own where `server.metrics` is set
   (below; `docs/seams.md`, `Meter`).
 
 **Moving a lake to another engine.** An installation runs one engine,
@@ -1246,10 +1246,10 @@ What a host can do later, and what each way loses:
 
 ### Reading a borrowed type
 
-- **The lender is a lake the process holds, or opens to read.** `serve`
-  over HTTP reads a lender among the lakes it serves; `serve --mcp`
-  opens every other lake of the root read-only by its `Location`, which
-  takes no lease, anew for each borrowed read, so a read sees the lender
+- **The lender is a lake the process holds, or opens to read.** The HTTP
+  door of `serve --mcp` (`server.bind` set in the root's config) reads a
+  lender among the lakes it serves; its stdio session opens every other
+  lake of the root read-only by its `Location`, which takes no lease, anew for each borrowed read, so a read sees the lender
   as it is then and no lender is held open across the session. A lender
   neither can reach, or one that does not open, answers
   `lender_unreachable` (503 over REST) for the whole call, and the
@@ -1354,7 +1354,7 @@ write to the writer over the writer's REST door, the link between hosts.
   gives the lease up again, what the try appended stays in the log, and
   the future `standby` answers beside the store answers its error.
   Where the root has a `standby` section (`try_millis`, 1 000 ms),
-  `lakelands serve` opens every lake that way: its door serves reads at
+  `lakelands serve --mcp` opens every lake that way: its door serves reads at
   once and `/readyz` answers `not_ready` until it holds every lake's
   lease, its stdio session is served from the start, and the command
   ends when that client closes, standing by or not; deliveries, ticker,
@@ -1880,7 +1880,9 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   survives this and is recorded by that write. While another writer
   holds the lease, every write, rebuild and compaction is refused with
   the lease's situation and appends nothing, and the handle reads on.
-- **Health and readiness of `lakelands serve`.** With the `server`
+- **Health and readiness of `lakelands serve --mcp`.** `serve` refuses to
+  run without `--mcp`; it serves HTTP as well when the root's `server`
+  section sets `bind` (`docs/settings.md`), else stdio only. With that
   section configured, the HTTP door answers `GET /livez` (`200`, the
   process is up) and `GET /readyz` (`200` when every lake it serves is
   open, holding its writer lease as its handle knows it, and answering
@@ -1894,7 +1896,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   or a position (`docs/rest.md`, Health and readiness). A host that embeds
   `lakelands-server` tells the door when its lakes are open with
   `HttpServer::health().serving(lakes)`; until then it is `starting`.
-- **Metrics of `lakelands serve` (lakelands#1371).** With
+- **Metrics of `lakelands serve --mcp` (lakelands#1371).** With
   `"server": {"metrics": {"bind": "127.0.0.1:9464"}}` in the root's
   `lakelands.json`, `serve` binds a meter to every lake it opens and
   answers `GET /metrics` at that address in the Prometheus text format,
@@ -1919,7 +1921,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   `docs/decisions/079-a-lake-is-measured-through-a-meter-the-host-binds.md`).
   A host that embeds the store binds its own `Meter` in `Seams::meter`
   instead (`docs/seams.md`).
-- **The threads of `lakelands serve` (lakelands#1373).** `serve` runs
+- **The threads of `lakelands serve --mcp` (lakelands#1373).** `serve` runs
   on a multi-threaded runtime: as many threads as the `server` section's
   `workers` names, or the machine's cores, at most 8; every other
   command runs on one. The threads run the doors, the sessions and their
@@ -2110,7 +2112,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   - **Told:** `describe_type` tells a holder of `schema` who reads the
     field what the lake chose, in `chosen`, and what it still sorts
     whole, in `sorted_whole`, with its pages and their time; `lakelands
-    serve` prints a line when one grows. A reader-only process counts
+    serve --mcp` prints a line when one grows. A reader-only process counts
     its pages for `sorted_whole` but builds nothing.
   See `docs/decisions/041-a-sorted-page-reads-its-page.md`.
 - **A view that is read often may be kept.** A view's read walks its
@@ -2233,7 +2235,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
 ## What a market tick costs
 
 `crates/lakelands-cli/examples/tick_bench.rs` measures a tick workload through
-`lakelands serve` (build and flags in its header). A tick has `symbol`, `at`
+`lakelands serve --mcp` (build and flags in its header). A tick has `symbol`, `at`
 (under an order index), `price`, `size` and `seq`, keyed by all three; 5 000 series
 of uneven size (weight `1 / (rank + 1)^0.9`) get their ticks in time order. The
 first 20 000 records are written by 16 callers, an `upsert` each (writes a second, p99
