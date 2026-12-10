@@ -51,7 +51,7 @@ check!(
 
 check!(
     BUILD_RESTART_FINISHES = a_build_stopped_between_turns_is_finished_by_the_next_open,
-    "099, R7: a setting's build whose writer goes between two of its turns is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake answers as before at once, a write and a setting sent beside it are both answered in either order, and once that setting is whole no field is building and the field's page is the whole type with every key in its place",
+    "099, R7: a setting's build whose writer goes between two of its turns is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake answers as before at once, a write and a setting of another field sent beside it are both answered in either order, the owed build alone takes the field out of `building`, and then the field's page is the whole type with every key in its place",
     given
 );
 
@@ -934,11 +934,11 @@ async fn a_build_stopped_between_turns_is_finished_by_the_next_open(
         "a lake reopened with a build owed answers at once as it answered before the \
          setting: {before:?} became {during:?}"
     );
-    // A write and a setting go beside the owed build. The open sends it
-    // once it has answered, off the writer, so the road may hold it in
-    // front of either door, behind both, or have finished it: their order
-    // is not promised. Both answer, and the setting's door waits for its
-    // own build, which leaves no field of the type building.
+    // A write and a setting that builds another field go beside the owed
+    // build. The open sends it once it has answered, off the writer, so the
+    // road may hold it in front of either door, behind both, or have
+    // finished it: their order is not promised, so both answer in either.
+    // Neither door builds `n`, so only the build the open sent clears it.
     let writer = async {
         let late = source_record("row", "late", json!({"n": size + 5, "s": "late"}));
         let wrote = l.ingest("late", vec![late]).await;
@@ -946,15 +946,22 @@ async fn a_build_stopped_between_turns_is_finished_by_the_next_open(
             .must("ingesting a record beside the restarted build")
             .map(drop)
     };
-    let setter = async { l.set("sort_index.row", json!(["n", "s"])).await.map(drop) };
+    let setter = async { l.set("lookup_index.row", json!(["s"])).await.map(drop) };
     for out in join_all(vec![Box::pin(writer), Box::pin(setter)]).await {
         out?;
     }
-    let building = l.describe_type("row").await?.lifecycle.building;
+    let mut building = Vec::new();
+    for _ in 0..10_000 {
+        building = l.describe_type("row").await?.lifecycle.building;
+        if !building.iter().any(|f| f.as_str() == "n") {
+            break;
+        }
+        pause(Duration::from_millis(1)).await;
+    }
     ensure!(
-        building.is_empty(),
-        "a sort setting's door answers once its build is whole, the one the open owed \
-         with it; `describe` still names {building:?} building"
+        !building.iter().any(|f| f.as_str() == "n"),
+        "the open sends the build it owes, and nothing else here builds `n`; \
+         `describe` still names {building:?} building"
     );
     let after = answers(&l, size).await?;
     ensure!(
