@@ -1969,7 +1969,7 @@ catalog! {
         VerbTypeTakesNoKey { verb: VerbName, #[serde(rename = "type")] ty: TypeName } => "verb `{verb}` is called on the type `{ty}`, not on a record: it takes no key",
         /// A verb's assignment computing what its field does not take.
         VerbValueUnfit { verb: VerbName, field: FieldName } => "verb `{verb}` computes a value that does not fit `{field}`",
-        /// An ingest of a record an insert-only type holds already.
+        /// An ingest of a record an insert-only type holds already, or that differs from it as a whole under `whole_records`.
         WrittenOnce { #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "`{ty}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired",
         /// A pinned proposal's accept after its record or type changed.
         WriteChangedSinceProposed { #[serde(rename = "type")] ty: TypeName, #[serde(default, skip_serializing_if = "Option::is_none")] key: Option<RecordKey> } => "`{ty}`[ `{key}`] changed since this write was proposed; propose it again",

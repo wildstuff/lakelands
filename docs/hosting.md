@@ -1681,6 +1681,42 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   admits is named in the value type's or the migration's report, in
   `breaches`, with its type. See
   `docs/decisions/059-a-type-declares-its-constraints.md`.
+- **A rule over several records is a set rule the store holds
+  (lakelands#1977).** A constraint that names `over`, a reference field
+  of its type, is a set rule: its `holds` is read once per parent over
+  that parent's set, every live record of the type that names it, with
+  `count`, `sum`, `min`, `max`, `avg`, `first` and `last` standing in
+  it. It is declared on the type that holds the reference. A host that
+  kept such a rule at its own door (the legs of an entry sum to zero and
+  are at least two) drops it, and a writer that goes past that door is
+  judged too. The set is every held record that shares the reference,
+  never a commit window's records, and a unit's own writes are laid over
+  the head. A set rule is judged once, at the end of the unit, for each
+  parent the unit touches, under the write. The unit per door: one
+  record for `upsert`, `retire`, `link`, `unlink`, a verb's `call` and
+  `accept`; the list for `accept_many`; the call for `ingest` and
+  `ingest_with` that asks `all_or_nothing`; the walk for a migration and
+  `apply`. A set rule that needs two members cannot be passed by a unit
+  of one record, so the host writes it through `accept_many` or an
+  all-or-nothing ingest. **What it costs.** A judge looks up the parent's
+  set in the exact-text index of the reference, which every engine keeps,
+  then reads each member's latest state: one `equal` Scan per touched
+  parent, and time in proportion to the set's size. That is cheap for an
+  entry's few legs and costly for an account's millions of postings; a
+  rule over the second is a kept view's work. **The bound.** An
+  all-or-nothing ingest is one window, at most the call's `commit_window`
+  or else `limits.commit_window_max` (4096 unless set); a call with more
+  records is refused `all_or_nothing_over`, so the host splits it, and
+  no call spans two windows. A broken set is refused `set_rule_broken`,
+  naming the rule, the type and the parent, never a value, and a writer
+  kept from a member or a field the rule reads is refused
+  `not_granted`. A set a host already holds broken keeps serving reads
+  and is judged at the next unit that touches it; a migration that
+  adds or changes a set rule walks every parent with members and is
+  refused `constraint_left_broken` where one breaks. See
+  `docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`
+  and
+  `docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`.
 - **A host asks whether a record write would land without writing it
   (lakelands#1329).** `LakeStore::upsert_preflight(who, context, ty,
   key, patch, expected)` is `upsert`'s own decision at the head,

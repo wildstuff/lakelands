@@ -128,7 +128,7 @@ the stream handed out) and the place of the first record of its window
 outage names no record, since it is no record's. An authored `upsert` is
 different on purpose: a write is a write, even with the same values.
 
-**A window is the store's, and no answer turns on it** (lakelands#886).
+**A window is the store's, and no answer turns on it** (lakelands#886), except the one window a host asks for with `all_or_nothing`: one window to the end of the stream, bounded by `commit_window` or `limits.commit_window_max`, refused whole with `from` 0 (125).
 The store cuts a stream where it chooses, and a host cannot make two
 records share a window: over the wire they arrive as the socket brings
 them. So no rule is judged over a window. A record is judged over the
@@ -321,8 +321,9 @@ then of a delivery the record names in place of the call's (`invalid`,
 record of a link type no relation carries, its relation renamed or
 removed, is `invalid`, naming the type (lakelands#761); then the
 duplicate test, which counts a record and checks nothing further; then
-the record checks from the empty patch on, the expected version
-excepted; then a link of a relation carried by link records holds its
+the record checks from the empty patch on, where a record that names
+an `expected_version` is compared at check 9 as `upsert` compares it
+(`conflict`, wrapped as every ingest refusal; 125); then a link of a relation carried by link records holds its
 cardinality, once the record its writer leaves is admitted (051): a
 link from its `from` is looked for over the lake's live links and then
 the window's earlier ones, and only then a link to its `to`, in the
@@ -426,4 +427,5 @@ is just another caller later, not a change to the contract.
 - An authored field may admit named sources, `admits`, which `ingest` writes it under where no other hand's value stands (069, lakelands#1264).
 - A type's records may be retired by its verbs alone, `retired_by: verbs`; `retire`, a proposed `retire` and its accept are refused as `verbs_only`, naming the retire verbs its writer is shown, or `wrong_door`, and the system's retirements stay (lakelands#1148).
 - An ingest may ask its own commit window, `commit_window`, up to the lake's `limits.commit_window_max`; record writes sharing one append keep the lake's `commit_window_events` (lakelands#1496).
+- An ingest record may name its `expected_version`, compared at check 9, and a call may ask `all_or_nothing` and `whole_records` (125, lakelands#1994).
 - One ingest may carry many deliveries: a record may name its own `delivery`, which its event takes in place of the call's, its form judged as the call's beside the record's source form (087, lakelands#1528).

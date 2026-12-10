@@ -249,6 +249,16 @@ is refused `not_granted`, naming nothing, before any record is read. No
 constraint its author is not told is counted for it, so neither
 `lossless` nor `more` answers by a value it may not read.
 
+### A set rule is walked by a migration too
+
+A constraint that names `over` is a set rule
+(`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
+Added or changed, it needs a migration as any constraint does, and the
+migration walks every parent that has members and judges its set, not
+each record alone. A broken set refuses the migration
+`constraint_left_broken`, with sample keys that are the parents' keys. A
+set rule that admits at ingest is listed in `breaches` as any other.
+
 ### Every walk that changes stored records holds them
 
 The lake changes stored records without a write of them in three more

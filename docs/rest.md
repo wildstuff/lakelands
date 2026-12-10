@@ -456,6 +456,49 @@ answer cut short, not a refusal. The ingest stops there, every window
 before it committed, so sending the body again resumes it: a window
 already committed is answered as a duplicate and not written twice.
 
+**Versions, whole records, and all or nothing**
+(`docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`).
+These are decided; they bind a lake once the build of lakelands#1977
+lands, and a lake before it refuses each of them (below).
+
+- A line may carry `"expected_version"`, a number, absent where the
+  record names none. The record is written only if the record at its key
+  is at that version, a retired one's included, and `0` means no record
+  at the key. A mismatch is refused `conflict` (`expected`, `actual`),
+  wrapped as every ingest refusal is, with `index`, `from` and `record`.
+  A record already held is answered as held before its version is
+  compared, so a body sent again is safe.
+- `?whole_records` compares each record of an `insert_only` type whole,
+  over its `source` and `shared` fields, absent and `null` alike. Equal
+  is held; any difference, fewer fields included, is refused
+  `written_once` (`type`, `key`). Records of other types are compared as
+  without it.
+- `?all_or_nothing` makes the call one commit window, closed when the
+  body ends and appended once. A refusal of any record refuses the call
+  with `from` 0: nothing of it is written. The window holds at most the
+  call's `?commit_window=`, else `limits.commit_window_max`; one record
+  past it refuses the call `all_or_nothing_over` (`max`) and writes
+  nothing. A call that asks it with `?quarantine_refused` is refused
+  `all_or_nothing_quarantine`, before any record is taken.
+- Each window's line carries `"held"`: the index of each of its records
+  the window found already held, from 0 as `quarantined` counts, absent
+  where empty, as many as `duplicates`. A record of a window was
+  appended, is in `held`, or is in `quarantined`; the refusal that ends
+  a stream names the one refused. `held` is always sent, so a client
+  that sends a large body again reads while it writes, as above.
+- A lake that predates it fails closed: an unknown query parameter is
+  refused `no_parameter`, and a line with a member a source record does
+  not have is refused `invalid`.
+
+A set rule of a type
+(`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`)
+is judged over an ingest whose call is whole, at its end, over the sets
+the call touched; a refusal is `set_rule_broken` (`constraint`, `type`,
+`parent`), status and body those of `constraint_broken`, naming the
+rule, the type and the parent and no value. Where the call is not whole,
+a record of a type with a set rule that is `at_ingest: refuse` is
+refused `set_rule_needs_whole_call`.
+
 ### The change feed
 
 `GET …/feed` answers `text/event-stream`: every event of the log from

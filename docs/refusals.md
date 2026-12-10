@@ -769,7 +769,7 @@ What a refusal is about.
 | `verb_type_no_version` | `verb` (VerbName), `type` (TypeName) | verb `{verb}` is called on the type `{type}`: there is no record version to compare | A verb on its type called with a version. |
 | `verb_type_takes_no_key` | `verb` (VerbName), `type` (TypeName) | verb `{verb}` is called on the type `{type}`, not on a record: it takes no key | A verb on its type called with a key. |
 | `verb_value_unfit` | `verb` (VerbName), `field` (FieldName) | verb `{verb}` computes a value that does not fit `{field}` | A verb's assignment computing what its field does not take. |
-| `written_once` | `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired | An ingest of a record an insert-only type holds already. |
+| `written_once` | `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired | An ingest of a record an insert-only type holds already, or that differs from it as a whole under `whole_records`. |
 | `write_changed_since_proposed` | `type` (TypeName), `key` (RecordKey, optional) | `{type}`[ `{key}`] changed since this write was proposed; propose it again | A pinned proposal's accept after its record or type changed. |
 | `writer_nul` | — | a principal's id holds no NUL character | A principal whose id holds a NUL. |
 | `aging_authority` | `type` (TypeName), `field` (FieldName) | `{type}`.`{field}` is not `authored`, `shared` or `verb`; aging writes it as `upsert` or a verb does | An aging rule's field that its door does not write. |
