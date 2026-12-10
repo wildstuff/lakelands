@@ -130,8 +130,7 @@ pub async fn legs_that_do_not_sum_to_zero_are_refused_naming_the_parent(store: A
             WriteOpts::default(),
         )
         .await
-        .err()
-        .expect("one leg of five does not balance");
+        .expect_err("one leg of five does not balance");
     let Refusal::Constraint(said) = refusal(&e).1 else {
         panic!("expected a constraint refusal, got {e:?}");
     };
@@ -171,8 +170,7 @@ pub async fn an_ingest_answers_a_stale_version_and_what_it_held(store: Arc<dyn L
     };
     let e = lakelands_api::ingest_all(f.catalog.as_ref(), importer, &bank, vec![stale])
         .await
-        .err()
-        .expect("a stale version is a conflict");
+        .expect_err("a stale version is a conflict");
     match &e {
         Error::Ingested { record, error, .. } => {
             assert!(record.to_string().contains("INV-W1"), "{e:?}");

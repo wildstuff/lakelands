@@ -1269,7 +1269,8 @@ async fn an_ingest_line_written_as_a_sequence_is_refused_with_no_column() {
 async fn ingest_takes_the_set_rule_flags_and_an_older_server_refuses_them_closed() {
     let store = rest_lake(Backend::Memory).await;
     let (addr, task) = serve(store.clone()).await;
-    let line = r#"{"type":"invoice","key":"INV-S1","fields":{"amount":"1.00"},"expected_version":0}"#;
+    let line =
+        r#"{"type":"invoice","key":"INV-S1","fields":{"amount":"1.00"},"expected_version":0}"#;
     let post = |query: &str| {
         let start = format!("POST /lakes/finance/ingest/bank{query}");
         let line = line.to_owned();
