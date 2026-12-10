@@ -283,6 +283,11 @@ Rows rewritten in place:
 - `a_delivery_a_record_names_is_sealed_under_a_key_of_its_own`: one key
   per pair within a call, as before, and the same key at a later call.
 - `an_apart_key_is_destroyed` (erase): a record selection too.
+- `an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row`
+  (`crates/lakelands-store/src/sealing/tests.rs`): the name `sys:apart` is
+  also an output name there, over a leftover 0.19 row keyed by source and
+  position. The new row is keyed by source and delivery id, so the two
+  do not collide, but the test is rewritten to say so.
 
 New rows, each on every engine:
 
