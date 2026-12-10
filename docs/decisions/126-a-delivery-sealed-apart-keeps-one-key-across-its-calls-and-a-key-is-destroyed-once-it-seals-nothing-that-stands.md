@@ -2,8 +2,8 @@
 
 ## What is decided
 
-**Proposed** on lakelands#1938, with lakelands#1941 and lakelands#1935,
-for the operator to accept. It amends
+**Accepted** on lakelands#1938, with lakelands#1941 and lakelands#1935
+(2026-12-10, by the operator). It amends
 `docs/decisions/065-part-of-a-source-may-be-taken-back.md` (each call
 makes a key of its own for a delivery; a key that sealed nothing is
 destroyed with the source; a redelivery is its own) and
@@ -18,6 +18,9 @@ quarantined row.
 Nothing of it is built in this release. The record decides the rules
 and sizes the build for the release after; the last sections say what
 it costs and what the operator is asked.
+
+The operator accepted it without a raise of any ceiling: the budget for
+its build is decided in the round after this one (lakelands#1977).
 
 The rules are stated over records, fields, references, versions and
 commit windows. A held write, a piece of bookkeeping or a delivered fact
@@ -387,7 +390,7 @@ round raises no ceiling.
 
 These are the operator's. Each has a recommendation.
 
-1. **Keys of earlier releases that seal nothing.** Duplicates and
+1. **Keys of earlier releases that seal nothing.** **Answered (2026-12-10): as recommended.** Duplicates and
    refused records made keys in the release being cut (0.37.0,
    lakelands#1972) and before. Telling them
    apart means a walk of the whole log against the keyring. Recommended:
@@ -396,12 +399,12 @@ These are the operator's. Each has a recommendation.
    60 000 keys (lakelands#1967). So 18 000 keys are about 3 MB, and
    each new call stops adding to them. A sweep, if one is ever wanted,
    is a command of its own in a later release.
-2. **An operator command for `erase_values`.** 115 gave erase no door
+2. **An operator command for `erase_values`.** **Answered (2026-12-10): as recommended.** 115 gave erase no door
    and no CLI command. Its siblings `lakelands forget`,
    `lakelands values remove` and `lakelands thin` have one.
    Recommended: not in this round. It is a door, not a key rule, and the
    budgets have no room for it. It goes to an issue of its own.
-3. **Where the row lives.** Recommended: under the reserved name
+3. **Where the row lives.** **Answered (2026-12-10): as recommended.** Recommended: under the reserved name
    `sys:apart` beside the store's other rows, for no seam method. The
    alternative is a table of its own, with a read on `ProjectionView`
    and a write on `ProjectionStore`. That costs two seam methods at 116
