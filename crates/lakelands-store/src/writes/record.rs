@@ -1244,7 +1244,9 @@ impl<'a> Asked<'a> {
         let view = self.lake.engine.view(None)?;
         let w = self.lake.reading(view.as_ref())?;
         let mut d = self.decide(&w, view.as_ref(), w.last_known_at, 0);
-        d.plan(Op::Upsert(ty, key, patch), expected).map(drop)
+        d.plan(Op::Upsert(ty, key, patch), expected)?;
+        // Its sets too, as the write would judge them (124).
+        d.sets_hold()
     }
 }
 
@@ -1319,6 +1321,7 @@ impl Call<'_> {
             return Ok(first);
         }
         let mut drafts = d.0.plan(op, opts.expected_version)?.drafts;
+        d.0.sets_hold()?;
         self.keyed(&mut drafts[0], key);
         Ok(Decided::Drafts(drafts))
     }

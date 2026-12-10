@@ -766,7 +766,9 @@ impl Call<'_> {
             Vec<RecordKey>,
             bool,
         );
-        let breaking = (m.to.constraints.iter()).filter(|c| !untold.contains(&c.name));
+        // A set rule is judged over each set, below (124).
+        let breaking =
+            (m.to.constraints.iter()).filter(|c| !untold.contains(&c.name) && c.over.is_none());
         let breaking =
             breaking.map(|c| Ok(parse(c)?.walked().map(|e| (c, e, 0, Vec::new(), false))));
         let breaking = breaking.filter_map(Result::transpose);
@@ -886,6 +888,68 @@ impl Call<'_> {
                 sample_keys,
                 field: None,
             });
+        }
+        // Each set rule `to` declares, told to its author: every parent
+        // that has members, its set as the migration leaves it read with
+        // one `equal` read of the head (124).
+        let told_set =
+            |r: &&record::SetRule| r.members.iter().all(|f| sees.reads_both(&before, m, f));
+        for rule in shape.sets.iter().filter(told_set) {
+            let Some(pty) = m.to.field(&rule.over).and_then(|f| f.ty.target.clone()) else {
+                continue;
+            };
+            let held_over = was(&rule.over);
+            let mut parents = BTreeSet::new();
+            crate::lake::walk(view, &before.name, true, |r| {
+                let key = r.fields.get(&held_over).and_then(Value::as_str);
+                if let (false, Some(key)) = (r.retired, key) {
+                    parents.insert(RecordKey::from(key));
+                }
+                Ok(())
+            })?;
+            let (mut records, mut sample_keys) = (0u64, Vec::new());
+            for key in parents {
+                let Some(mut parent) = view.get(&pty, &key)? else {
+                    continue;
+                };
+                if parent.retired {
+                    continue;
+                }
+                if pty == m.to.name {
+                    parent = migrated(
+                        &BTreeMap::new(),
+                        &m.to,
+                        &parent,
+                        convert(&before, m, &parent)?,
+                    )?;
+                }
+                let scan = lakelands_api::engine::Scan {
+                    equal: vec![(held_over.clone(), Value::from(key.as_str()))],
+                    ..crate::lake::every(false)
+                };
+                let set = (view.scan(&before.name, &scan)?.into_iter())
+                    .filter(|r| !r.retired)
+                    .map(|r| migrated(&BTreeMap::new(), &m.to, &r, convert(&before, m, &r)?))
+                    .collect::<Result<Vec<_>>>()?;
+                if super::sets::set_holds(rule, &set, &parent, (&w.settings, judged_at)) {
+                    continue;
+                }
+                let shown = crate::reads::answered(view, &sees, &pty, &key)?;
+                records += u64::from(shown);
+                if sample_keys.len() < 5 && shown {
+                    sample_keys.push(key);
+                }
+            }
+            report.lossless &= !rule.decl.at_ingest.refuses() || records == 0;
+            if records > 0 {
+                report.breaches.push(Breach {
+                    ty: m.to.name.clone(),
+                    constraint: rule.decl.name.clone(),
+                    records,
+                    sample_keys,
+                    field: None,
+                });
+            }
         }
         let mut others = Vec::new();
         for decl in decls().filter(|t| t.name != m.to.name) {

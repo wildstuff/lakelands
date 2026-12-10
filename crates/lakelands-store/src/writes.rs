@@ -82,6 +82,7 @@ mod migrate;
 mod plan;
 mod propose;
 mod record;
+mod sets;
 mod stands;
 mod touched;
 mod viewed;
@@ -605,6 +606,13 @@ pub(crate) struct Pending {
     /// so that a candidate is judged after them as the ingest window
     /// judges a delivery's records in turn (lakelands#1849).
     earlier: BTreeMap<(TypeName, RecordKey), StoredRecord>,
+    /// The records the unit being judged has written, each with what was
+    /// at its key before the unit's first write of it (`None`: the head's)
+    /// and the step of its last write: the sets a set rule judges at the
+    /// unit's end are those these reach (124).
+    changed: BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)>,
+    /// The step the unit is at: of an `accept_many`, its proposal's index.
+    pub(crate) step: usize,
 }
 
 /// Of each type and series, its `by` and then its matched fields, the
@@ -687,6 +695,9 @@ impl Pending {
             Some(r) => self.records.insert(at.clone(), r),
             None => self.records.remove(&at),
         };
+        let step = self.step;
+        let entry = self.changed.entry(at.clone());
+        entry.or_insert_with(|| (prior.clone(), step)).1 = step;
         let now = self.records.get(&at);
         for ((_, fields), index) in of {
             if let Some(m) = prior.as_ref().and_then(|p| matched(p, fields))
@@ -699,6 +710,34 @@ impl Pending {
             }
         }
         prior
+    }
+
+    /// What the unit being judged has written, each with what was at its
+    /// key before and the step of its last write; the next unit starts
+    /// with none.
+    pub(crate) fn take_changed(
+        &mut self,
+    ) -> BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)> {
+        std::mem::take(&mut self.changed)
+    }
+
+    /// The records of `ty` this append has written, live or retired.
+    pub(crate) fn of_type<'p>(&'p self, ty: &TypeName) -> impl Iterator<Item = &'p StoredRecord> {
+        let from = (ty.clone(), RecordKey::from(""));
+        let ty = ty.clone();
+        (self.records.range(from..))
+            .take_while(move |((t, _), _)| *t == ty)
+            .map(|(_, r)| r)
+    }
+
+    /// A record as the head holds it, read once for the append's fold.
+    pub(crate) fn head(
+        &self,
+        view: &dyn ProjectionView,
+        ty: &TypeName,
+        key: &RecordKey,
+    ) -> Result<Option<StoredRecord>> {
+        self.reads.get(view, ty, key)
     }
 
     /// Whether this append has written the record of `ty` at `key`.
@@ -761,6 +800,7 @@ impl Pending {
             apart: self.apart.clone(),
             calls: self.calls.clone(),
             viewed: self.viewed.is_some(),
+            changed: std::mem::take(&mut self.changed),
         }
     }
 
@@ -776,6 +816,7 @@ impl Pending {
         (self.records, self.members) = (m.records, m.members);
         self.series = RefCell::new(m.series);
         (self.sealed, self.apart, self.calls) = (m.sealed, m.apart, m.calls);
+        self.changed = m.changed;
         match (&mut self.viewed, m.viewed) {
             (Some(v), true) => v.close(false),
             (viewed, _) => *viewed = None,
@@ -808,6 +849,9 @@ pub(crate) struct Mark {
     calls: Option<BTreeMap<(TypeName, RecordKey), Vec<ProposalId>>>,
     /// Whether it held what the views read, then opened to be put back.
     viewed: bool,
+    /// What the unit before the job had written, which a job put back
+    /// does not change.
+    changed: BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)>,
 }
 
 /// A record write, decided: the event to append and the record it makes.
