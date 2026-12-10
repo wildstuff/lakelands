@@ -52,6 +52,12 @@ use serde_json::json;
 
 use crate::stream;
 
+// The slice walks (`crate::walks`) run with the door checks.
+pub use crate::walks::{
+    an_ingest_answers_a_stale_version_and_what_it_held,
+    legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
+};
+
 /// Expands to one `#[test]` per door check.
 ///
 /// `$new` is called once per check and gives a fresh, empty lake as an
@@ -273,7 +279,9 @@ macro_rules! door_checks {
             #[own_principals]
             describe_names_no_verb_or_function_its_reader_is_not_shown,
             #[own_principals]
-            a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable);
+            a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable,
+            legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
+            an_ingest_answers_a_stale_version_and_what_it_held);
     };
     (@each $at:ident, $new:expr, $block_on:path;
         $($(#[$mark:ident])? $name:ident),* $(,)?) => {
@@ -329,7 +337,7 @@ macro_rules! door_checks {
 const INVOICE: &str = "invoice";
 const PARTNER: &str = "partner";
 
-fn text(name: &str) -> FieldDecl {
+pub(crate) fn text(name: &str) -> FieldDecl {
     FieldDecl {
         annotations: Default::default(),
         name: name.into(),
@@ -656,11 +664,11 @@ pub fn patch(pairs: &[(&str, Value)]) -> Patch {
         .collect()
 }
 
-fn ty(name: &str) -> TypeName {
+pub(crate) fn ty(name: &str) -> TypeName {
     TypeName::from(name)
 }
 
-fn key(k: &str) -> RecordKey {
+pub(crate) fn key(k: &str) -> RecordKey {
     RecordKey::from(k)
 }
 
@@ -728,7 +736,7 @@ fn of_field(name: &str) -> Place {
     Place::Field { name: name.into() }
 }
 
-fn refusal(e: &Error) -> (&Option<FieldName>, &Refusal) {
+pub(crate) fn refusal(e: &Error) -> (&Option<FieldName>, &Refusal) {
     match e {
         Error::Refused { field, reason, .. } => (field, reason),
         other => panic!("expected a refusal, got {other:?}"),

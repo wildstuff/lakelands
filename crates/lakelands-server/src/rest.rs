@@ -1277,6 +1277,8 @@ async fn ingest(
             ("commit_window", Kind::Int),
             ("quarantine_refused", Kind::Flag),
             ("run", Kind::Text),
+            ("whole_records", Kind::Flag),
+            ("all_or_nothing", Kind::Flag),
         ],
         "POST …/ingest/<source>",
     )?;
@@ -1290,8 +1292,8 @@ async fn ingest(
             .map(|w| u32::try_from(w).unwrap_or(u32::MAX)),
         quarantine_refused: args.get("quarantine_refused").and_then(Value::as_bool) == Some(true),
         run: args.get("run").and_then(Value::as_str).map(Into::into),
-        all_or_nothing: false,
-        whole_records: false,
+        all_or_nothing: args.get("all_or_nothing").and_then(Value::as_bool) == Some(true),
+        whole_records: args.get("whole_records").and_then(Value::as_bool) == Some(true),
     };
     if let Some(ct) = header(req.headers(), CONTENT_TYPE.as_str())
         && ![

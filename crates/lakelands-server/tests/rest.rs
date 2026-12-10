@@ -1261,6 +1261,36 @@ async fn an_ingest_line_written_as_a_sequence_is_refused_with_no_column() {
     assert_eq!(store.head().await.unwrap(), head, "nothing was committed");
 }
 
+/// `?whole_records` and `?all_or_nothing` are flags of the ingest, and a
+/// line takes `expected_version`; a parameter or a member this server does
+/// not know is refused `no_parameter` or `invalid`, as an older server
+/// refuses these (`docs/decisions/125-*`).
+#[tokio::test]
+async fn ingest_takes_the_set_rule_flags_and_an_older_server_refuses_them_closed() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let line = r#"{"type":"invoice","key":"INV-S1","fields":{"amount":"1.00"},"expected_version":0}"#;
+    let post = |query: &str| {
+        let start = format!("POST /lakes/finance/ingest/bank{query}");
+        let line = line.to_owned();
+        async move {
+            let block = [
+                start.as_str(),
+                "authorization: Bearer k-owner",
+                "content-type: application/x-ndjson",
+                line.as_str(),
+            ];
+            exchange(addr, &block).await
+        }
+    };
+    let (status, _, body) = post("?whole_records&all_or_nothing").await;
+    assert_eq!(status, "200", "{body}");
+    let (status, _, body) = post("?no_such_flag").await;
+    assert_eq!(status, "400", "{body}");
+    assert!(body.contains("no_parameter"), "{body}");
+    task.abort();
+}
+
 /// `?quarantine_refused` carries the option to the store: the refused
 /// record is quarantined and the stream goes on, a line's own `delivery`
 /// naming the record's where the query names the call's; `GET …/quarantined`
