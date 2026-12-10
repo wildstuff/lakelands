@@ -255,27 +255,6 @@ impl SqliteTuning {
         mmap_mb: 256,
         wal_autocheckpoint_pages: 20_000,
     };
-
-    /// Tuning sized to a host's memory, for a host that wants its caches
-    /// to follow the machine: smaller below 17 GiB, the defaults up to
-    /// 48 GiB, larger above. The reader cache grows slowest because it
-    /// multiplies by the readers open; mapped pages are the operating
-    /// system's to reclaim, so they grow a little faster.
-    pub fn for_total_memory(bytes: u64) -> SqliteTuning {
-        let (writer_mb, reader_mb, mmap_mb) = match bytes >> 30 {
-            0..=8 => (16, 4, 64),
-            9..=16 => (32, 8, 128),
-            17..=48 => return SqliteTuning::DEFAULT,
-            49..=96 => (96, 24, 384),
-            _ => (128, 32, 512),
-        };
-        SqliteTuning {
-            writer_cache_kb: writer_mb * 1024,
-            reader_cache_kb: reader_mb * 1024,
-            mmap_mb,
-            ..SqliteTuning::DEFAULT
-        }
-    }
 }
 
 impl Default for SqliteTuning {
