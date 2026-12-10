@@ -379,7 +379,9 @@ The round raises no ceiling (the operator's answer on lakelands#1977,
 2026-12-10, over records 124, 125 and 126). The build lands after
 lakelands#1958 and lakelands#1961 have made the room, and its pull
 requests measure their lines against it. Should the room not suffice,
-the operator names the part that waits.
+the operator names the part that waits. The budget for building this
+record is decided in the round after this one (lakelands#1977); this
+round raises no ceiling.
 
 ## Open questions
 
@@ -405,7 +407,9 @@ These are the operator's. Each has a recommendation.
    and a write on `ProjectionStore`. That costs two seam methods at 116
    of 116, and so a raise of the seam width as well.
 4. **The raise.** Answered on lakelands#1977 (2026-12-10): none; the
-   cuts pay the round.
+   cuts pay the round. The budget for building record 126 is decided
+   in the round after this one (lakelands#1977); this round raises no
+   ceiling.
 
 ## Why
 
