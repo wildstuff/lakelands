@@ -341,11 +341,11 @@ async fn a_grant_holds_a_field_under_every_name_it_has_borne(store: Store, given
     fut.await.must("exporting the lake")?;
     let lake = store.lake().clone();
     let imported = (given.import)(from, lake, None, Seams::default()).await;
-    let imported = imported.map_err(|e| Failure::new(format!("importing the export: {e}")));
+    let imported = imported.doing("importing the export");
     let ImportedLake { store: copy, .. } = imported?;
     let of_copy = kept(copy.as_ref(), before).await;
     let store = (given.reopen)(store, Seams::default()).await;
-    let store = store.map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+    let store = store.doing("opening the lake again failed")?;
     let reopened = kept(store.as_ref(), before).await;
     store.rebuild().await.must("rebuilding")?;
     let rebuilt = kept(store.as_ref(), before).await;

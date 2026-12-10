@@ -128,7 +128,7 @@ async fn a_measure_its_field_would_not_take_written_refuses_the_read(store: Stor
         view(name, expr, kind).await?;
         let rows = match read(name, Find::default()).await.map(|r| r.data) {
             Ok(Found::Records { rows, .. }) => rows,
-            other => return Err(Failure::new(format!("`{name}` is answered: {other:?}"))),
+            other => fail!("`{name}` is answered: {other:?}"),
         };
         let v = rows
             .iter()
@@ -206,9 +206,7 @@ async fn a_measure_its_field_would_not_take_written_refuses_the_read(store: Stor
     let rows = match read("past53", Find::default()).await.map(|r| r.data) {
         Ok(Found::Records { rows, .. }) => rows,
         other => {
-            return Err(Failure::new(format!(
-                "`past53` is answered once `a` is retired: {other:?}"
-            )));
+            fail!("`past53` is answered once `a` is retired: {other:?}");
         }
     };
     let p = rows
@@ -234,9 +232,7 @@ async fn a_measure_its_field_would_not_take_written_refuses_the_read(store: Stor
     find.at = find_at(Some(then)).at;
     let groups = read("entry", find).await.must("aggregating `entry`")?.data;
     let Found::Groups { rows, .. } = &groups else {
-        return Err(Failure::new(format!(
-            "an aggregate answers groups: {groups:?}"
-        )));
+        fail!("an aggregate answers groups: {groups:?}");
     };
     let s = rows
         .iter()

@@ -45,10 +45,10 @@ check!(
 const VECTOR: &str = include_str!("../../../../../docs/log-format/vectors/27/schema-hash.json");
 
 async fn the_schema_hash_of_the_log_formats_vector_is_the_one_it_pins(store: Store) -> Held {
-    let vector: Value = serde_json::from_str(VECTOR)
-        .map_err(|e| Failure::new(format!("the schema-hash vector does not parse: {e}")))?;
+    let vector: Value =
+        serde_json::from_str(VECTOR).doing("the schema-hash vector does not parse")?;
     let decl: TypeDecl = serde_json::from_value(vector["declaration"].clone())
-        .map_err(|e| Failure::new(format!("the vector's declaration does not read: {e}")))?;
+        .doing("the vector's declaration does not read")?;
     let want = vector["schema_hash"].as_str().unwrap_or_default();
 
     let l = Lake::of(store.as_ref());
@@ -182,7 +182,7 @@ async fn declare_refuses_bad_names_unknown_references_and_tool_name_collisions(
             "declare": "verb", "name": name, "on": "memo", "risk": "low",
             "effect": "write", "set": [{"field": "title", "value": "'x'"}]
         }))
-        .map_err(|e| Failure::new(format!("the check's verb does not read: {e}")))
+        .doing("the check's verb does not read")
     };
     // The colliding names come from the one generator, never spelled here.
     let generic = GENERIC_TOOLS[0];
@@ -231,7 +231,7 @@ async fn a_derived_relation_takes_no_tool_name(store: Store) -> Held {
         }
         let fields = json!([{"name": "ref", "type": {"kind": "text"}}]);
         serde_json::from_value(json!({"name": name, "fields": fields, "relations": [r]}))
-            .map_err(|e| Failure::new(format!("the check's type does not read: {e}")))
+            .doing("the check's type does not read")
     };
     let link_door = |t: &ToolSpec| matches!(t.door, Door::Link { .. } | Door::Unlink { .. });
     // Three characters, the relation and the unlink door's suffix: one
@@ -717,8 +717,7 @@ async fn a_declaration_answers_how_it_stands_in_force(store: Store, given: Given
     for step in ["live", "reopened", "rebuilt"] {
         if step == "reopened" {
             let reopened = (given.reopen)(store, Seams::default()).await;
-            store = reopened
-                .map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+            store = reopened.doing("opening the lake again failed")?;
         }
         if step == "rebuilt" {
             store.rebuild().await.must("rebuilding")?;

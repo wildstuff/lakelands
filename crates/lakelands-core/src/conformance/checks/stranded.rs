@@ -80,9 +80,8 @@ async fn thin(
     let c = (given.continued)(Some(store), lake, line, OpenMode::Write, seams);
     let c = c
         .await
-        .map_err(|e| Failure::new(format!("appending the thinning of {keys:?}: {e}")))?;
-    c.opened
-        .map_err(|e| Failure::new(format!("opening the lake after the thinning: {e}")))
+        .doing(format!("appending the thinning of {keys:?}"))?;
+    c.opened.doing("opening the lake after the thinning")
 }
 
 /// `tick`, its instants `at`, its group `m` and its value `n`, with

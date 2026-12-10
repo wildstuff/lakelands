@@ -170,10 +170,8 @@ impl Keys {
     /// The keys a file keyring's file holds for `lake` (`<lake>.keys.json`,
     /// 058): each source's versions as hex, a destroyed source's none.
     pub(super) fn from_file(path: &std::path::Path, lake: &LakeId) -> Result<Keys, Failure> {
-        let text =
-            std::fs::read(path).map_err(|e| Failure::new(format!("reading the key file: {e}")))?;
-        let ring: Value = serde_json::from_slice(&text)
-            .map_err(|e| Failure::new(format!("the key file is no JSON: {e}")))?;
+        let text = std::fs::read(path).doing("reading the key file")?;
+        let ring: Value = serde_json::from_slice(&text).doing("the key file is no JSON")?;
         let key = |k: &Value| {
             let (id, hex) = (k[0].as_str()?, k[1].as_str()?);
             let byte = |i: usize| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok();
@@ -321,7 +319,7 @@ pub(in crate::conformance) async fn again(
 ) -> Result<Store, Failure> {
     (reopen)(store, seams)
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again {what} failed: {e}")))
+        .doing(format!("opening the lake again {what} failed"))
 }
 
 async fn a_sources_value_of_an_erasable_field_is_sealed_in_the_log_and_read_plain(
@@ -346,9 +344,7 @@ async fn a_sources_value_of_an_erasable_field_is_sealed_in_the_log_and_read_plai
         .must("ingesting p1")?;
     let events = ingested(store.as_ref(), before).await?;
     let [e] = events.as_slice() else {
-        return Err(Failure::new(format!(
-            "one `record_ingested` was expected, the log holds {events:?}"
-        )));
+        fail!("one `record_ingested` was expected, the log holds {events:?}");
     };
     let k = first(&keys, store.as_ref(), "crm")?;
     let sealed = e.sealed.as_ref().map(|s| (&s.key, s.fields.clone()));
@@ -437,9 +433,8 @@ async fn a_records_sealed_members_are_sealed_in_one_box(store: Store, reopen: Re
         source_record("person", "p1", ada)
     };
     l.ingest("crm", vec![ada()]).await.must("ingesting p1")?;
-    let kept = std::fs::read(&file).map_err(|e| Failure::new(format!("reading {file:?}: {e}")))?;
-    let kept: Value =
-        serde_json::from_slice(&kept).map_err(|e| Failure::new(format!("{file:?}: {e}")))?;
+    let kept = std::fs::read(&file).doing(format!("reading {file:?}"))?;
+    let kept: Value = serde_json::from_slice(&kept).doing(format!("{file:?}"))?;
     let wrote: Vec<Value> = (events_after(store.as_ref(), before).await?.iter())
         .filter_map(|e| match &e.body {
             EventBody::Declared { schema_hash, .. } => schema_hash.as_ref().map(|h| json!(h)),
@@ -458,9 +453,7 @@ async fn a_records_sealed_members_are_sealed_in_one_box(store: Store, reopen: Re
     );
     let events = ingested(store.as_ref(), before).await?;
     let [e] = events.as_slice() else {
-        return Err(Failure::new(format!(
-            "one `record_ingested` was expected, the log holds {events:?}"
-        )));
+        fail!("one `record_ingested` was expected, the log holds {events:?}");
     };
     let mut fields = e
         .sealed
@@ -720,9 +713,7 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
         .filter(|e| matches!(&e.body, EventBody::OutputRecorded { seam, .. } if seam.ends_with(":shout")))
         .collect();
     let [e] = outputs.as_slice() else {
-        return Err(Failure::new(format!(
-            "one `output_recorded` of `shout` was expected; the log holds {events:?}"
-        )));
+        fail!("one `output_recorded` of `shout` was expected; the log holds {events:?}");
     };
     let k = first(&keys, store.as_ref(), "crm")?;
     let sealed = (e.sealed.as_ref()).map(|s| {

@@ -701,7 +701,7 @@ async fn describe_tells_writes_only_and_offers_no_refused_write(store: Store) ->
         let Ok(Outcome::Proposed { proposal, .. }) =
             cat.propose(&who, de(write), "a memo".into()).await
         else {
-            return Err(Failure::new(format!("`{id}`'s memo must be proposed")));
+            fail!("`{id}`'s memo must be proposed");
         };
         ids.push(proposal);
     }

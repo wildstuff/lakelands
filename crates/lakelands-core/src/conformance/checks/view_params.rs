@@ -360,9 +360,7 @@ async fn a_pattern_started_on_a_view_binds_its_parameters(store: Store) -> Held 
         let p = start_on("account_window", key, filter, anchor(date));
         let reply = l.cat.query(&l.own, p).await.must(&what)?;
         let QueryResult::Graph { nodes, .. } = reply.data else {
-            return Err(Failure::new(format!(
-                "{what} answered something other than a graph"
-            )));
+            fail!("{what} answered something other than a graph");
         };
         let got = json!(nodes.iter().map(|n| &n.fields).collect::<Vec<_>>());
         ensure!(
@@ -381,9 +379,7 @@ async fn a_pattern_started_on_a_view_binds_its_parameters(store: Store) -> Held 
         let what = format!("`degree` over `window` started on `account_window` at key {key:?}");
         let reply = l.cat.query(&l.own, degree(key)).await.must(&what)?;
         let QueryResult::Rows { rows: got, .. } = reply.data else {
-            return Err(Failure::new(format!(
-                "{what} answered something other than rows"
-            )));
+            fail!("{what} answered something other than rows");
         };
         rows.push(got);
     }

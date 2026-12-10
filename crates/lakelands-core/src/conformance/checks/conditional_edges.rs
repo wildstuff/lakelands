@@ -126,7 +126,7 @@ async fn reached(
     p.at.as_of = as_of;
     let what = format!("walking {relation} from {key}");
     let QueryResult::Rows { rows, .. } = cat.query(who, p).await.must(&what)?.data else {
-        return Err(Failure::new(format!("{what} answered no rows")));
+        fail!("{what} answered no rows");
     };
     let mut keys: Vec<String> = (rows.iter())
         .filter_map(|r| r.get(&format!("{far}.key")).and_then(Value::as_str))

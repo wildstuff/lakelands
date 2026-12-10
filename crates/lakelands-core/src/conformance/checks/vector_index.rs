@@ -783,7 +783,7 @@ async fn an_upgrade_rebuilds_the_graphs_beside_with_answers_unchanged(
         (given.lower)(location);
     }
     let store = (given.reopen)(store, Seams::default()).await;
-    let store = store.map_err(|e| Failure::new(format!("the upgrade's open: {e}")))?;
+    let store = store.doing("the upgrade's open")?;
     let after = read(Lake::of(store.as_ref()), store.clone()).await?;
     ensure!(
         before == after,

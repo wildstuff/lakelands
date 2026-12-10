@@ -198,7 +198,7 @@ async fn a_read_past_its_window_ceiling_answers_as_one_inside_it(
     small.window_keys = 4;
     let store = (given.relimit)(store, Seams::default(), small)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let tight = answers(store.as_ref(), &ty).await?;
     ensure!(
         tight == wide,

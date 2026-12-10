@@ -269,7 +269,7 @@ async fn a_verify_between_two_parts_passes(store: Store, given: Given) -> Held {
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, Seams::default(), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     visits(&l).await?;
     // More records than a turn's room, so the act appends in parts.
@@ -328,7 +328,7 @@ async fn an_export_between_two_parts_imports_and_its_writer_finishes_the_act(
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, Seams::default(), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     visits(&l).await?;
     // More records than a turn's room, so the act appends in parts.
@@ -372,7 +372,7 @@ async fn an_export_between_two_parts_imports_and_its_writer_finishes_the_act(
     // The import holds the act owed, and its writer finishes it.
     let imported = (given.import)(dir, store.lake().clone(), None, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("importing the export: {e}")))?;
+        .doing("importing the export")?;
     let fed = log_events(imported.store.as_ref()).await?;
     ensure!(
         first_of(&fed, "act_whole").is_none() && first_of(&fed, "values_removed").is_some(),
@@ -382,7 +382,7 @@ async fn an_export_between_two_parts_imports_and_its_writer_finishes_the_act(
     );
     let writer = (imported.writer)(imported.store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("opening the import for writing: {e}")))?;
+        .doing("opening the import for writing")?;
     settles(6_000, Duration::from_millis(5), || async {
         ensure!(
             first_of(
@@ -429,7 +429,7 @@ async fn a_poll_stops_before_a_reaction_the_projection_cannot_decide(
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, Seams::default(), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     visits(&l).await?;
     // More records than a turn's room, so the act appends in parts.
@@ -524,7 +524,7 @@ async fn an_act_outrun_by_the_writer_answers_unavailable_and_appends_nothing(
     few.part_tail = 1;
     let store = (given.relimit)(store, Seams::default(), few)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     visits(&l).await?;
     let records: Vec<(String, u32)> = (0..100).map(|i| (format!("v{i}"), i)).collect();
@@ -572,9 +572,7 @@ async fn an_act_outrun_by_the_writer_answers_unavailable_and_appends_nothing(
     let overran = match &done {
         Err(e) => e.situation().cloned(),
         Ok(report) => {
-            return Err(Failure::new(format!(
-                "an act outrun by the writer must answer unavailable; it answered {report:?}"
-            )));
+            fail!("an act outrun by the writer must answer unavailable; it answered {report:?}");
         }
     };
     ensure!(
@@ -976,7 +974,7 @@ async fn a_write_between_an_acts_parts_reads_through_to_the_restate(
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, super::erasable::with(&keys), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     let text = json!({"kind": "text"});
     l.declare_json(

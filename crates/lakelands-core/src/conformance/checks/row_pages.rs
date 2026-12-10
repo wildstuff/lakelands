@@ -292,7 +292,7 @@ async fn rows_read_whole_past_the_lakes_max_graph_nodes_are_refused(
         ..crate::conformance::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits).await;
-    let store = store.map_err(|e| Failure::new(format!("opening again with a cap of 30: {e}")))?;
+    let store = store.doing("opening again with a cap of 30")?;
     let l = Lake::of(store.as_ref());
     let far = rows("", true, None, Some(("cust.name", Direction::Asc)));
     let mut measured = rows("", true, None, None);

@@ -407,7 +407,7 @@ async fn a_text_weight_of_a_field_not_shown_is_answered_as_never_declared(
 ) -> Held {
     let l = memos(store.as_ref(), true).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let t = memos(twin.as_ref(), false).await?;
     l.set(
         "search_weights.memo",
@@ -601,7 +601,7 @@ async fn a_searchs_weight_of_a_field_not_shown_is_answered_as_never_declared(
 ) -> Held {
     let l = memos(store.as_ref(), true).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let t = memos(twin.as_ref(), false).await?;
     let set = json!({"text_fields": {"title": 4, "heading": 2}});
     l.set("search_weights.memo", set).await?;

@@ -349,7 +349,7 @@ async fn a_weight_that_cannot_weigh_or_a_field_named_twice_is_refused_naming_it(
         (json!([1e300, 0]), Aimless::NotFinite),
     ] {
         let aimless: Vec<f32> = serde_json::from_value(written.clone())
-            .map_err(|e| Failure::new(format!("{written} does not read as `f32`s: {e}")))?;
+            .doing(format!("{written} does not read as `f32`s"))?;
         let (mut also, mut hybrid) = (along(None, "w", None), weighed(None, None));
         if let SearchMode::Vector { also: terms, .. } = &mut also {
             terms[0].vector = aimless.clone();

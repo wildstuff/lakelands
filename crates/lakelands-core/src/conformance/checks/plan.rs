@@ -539,9 +539,7 @@ async fn a_plan_refuses_what_its_act_refuses(store: Store, given: Given) -> Held
         match (&planned, &made) {
             (Err(a), Err(b)) if wire(a) == wire(b) && wire(a).contains("too_large") => {}
             _ => {
-                return Err(Failure::new(format!(
-                    "{what}: planned {planned:?}, made {made:?}"
-                )));
+                fail!("{what}: planned {planned:?}, made {made:?}");
             }
         }
     }
@@ -1007,7 +1005,7 @@ async fn a_proposal_is_accepted_against_its_plan(store: Store) -> Held {
     let proposed = c.propose(&agent, proposing.clone(), "why".into()).await;
     let mut said = vec![format!("proposed: {}", class(&proposed))];
     let Ok(lakelands_api::Outcome::Proposed { proposal, .. }) = proposed else {
-        return Err(Failure::new(format!("proposing `f`: {proposed:?}")));
+        fail!("proposing `f`: {proposed:?}");
     };
     let change = proposing.change().expect("a declaration is a change");
     // The plan the proposal keeps, as its listing shows it to `who`.
@@ -1062,7 +1060,7 @@ async fn a_proposal_is_accepted_against_its_plan(store: Store) -> Held {
     };
     let proposed = c.propose(&agent, upsert, "why".into()).await;
     let Ok(lakelands_api::Outcome::Proposed { proposal, .. }) = proposed else {
-        return Err(Failure::new(format!("proposing `k8`: {proposed:?}")));
+        fail!("proposing `k8`: {proposed:?}");
     };
     let nothing = c.accept_planned(&l.own, &proposal, "any").await;
     said.push(format!(
@@ -1075,7 +1073,7 @@ async fn a_proposal_is_accepted_against_its_plan(store: Store) -> Held {
     };
     let proposed = c.propose(&agent, back, "why".into()).await;
     let Ok(lakelands_api::Outcome::Proposed { proposal, .. }) = proposed else {
-        return Err(Failure::new(format!("proposing `f` back: {proposed:?}")));
+        fail!("proposing `f` back: {proposed:?}");
     };
     said.push(format!(
         "accepted: {}",
@@ -1120,7 +1118,7 @@ async fn a_proposal_is_accepted_against_its_plan(store: Store) -> Held {
     }
     for (n, proposed) in ["", "2"].into_iter().zip(twins) {
         let Ok(lakelands_api::Outcome::Proposed { proposal, .. }) = proposed else {
-            return Err(Failure::new(format!("proposing `fh{n}`: {proposed:?}")));
+            fail!("proposing `fh{n}`: {proposed:?}");
         };
         said.push(format!(
             "accepted fh{n}: {}",
@@ -1153,7 +1151,7 @@ async fn a_proposal_is_accepted_against_its_plan(store: Store) -> Held {
     let proposed = c.propose(&agent, rekey.clone(), "why".into()).await;
     said.push(format!("rekey proposed: {}", class(&proposed)));
     let Ok(lakelands_api::Outcome::Proposed { proposal, .. }) = proposed else {
-        return Err(Failure::new(format!("proposing the re-key: {proposed:?}")));
+        fail!("proposing the re-key: {proposed:?}");
     };
     let change = rekey.change().expect("a migration is a change");
     // A reader kept from `pay.ac` is told nothing of `pay`.

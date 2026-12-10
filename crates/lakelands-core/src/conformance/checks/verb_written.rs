@@ -400,9 +400,7 @@ async fn a_refusal_names_only_the_verbs_its_writer_is_shown(store: Store) -> Hel
         match l.cat.propose(&l.own, write, "by hand".into()).await {
             Ok(lakelands_api::Outcome::Proposed { proposal, .. }) => early.push(proposal),
             other => {
-                return Err(Failure::new(format!(
-                    "a proposal of {ty} k1's `state`: {other:?}"
-                )));
+                fail!("a proposal of {ty} k1's `state`: {other:?}");
             }
         }
         l.declare_json(ledger(ty, "verb")).await?;

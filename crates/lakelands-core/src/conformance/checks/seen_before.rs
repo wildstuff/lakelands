@@ -213,9 +213,7 @@ async fn a_time_seen_shreds_only_where_a_key_seals_nothing_else(
         .filter(|k| !old.contains(k))
         .collect();
     let ([old], [mixed]) = (old.as_slice(), mixed.as_slice()) else {
-        return Err(Failure::new(format!(
-            "each delivery sealed apart makes one key: {old:?}, {mixed:?}"
-        )));
+        fail!("each delivery sealed apart makes one key: {old:?}, {mixed:?}");
     };
     for k in ["p1", "p2", "p3", "p4", "p5"] {
         l.upsert("person", k, json!({"note": "kept"})).await?;

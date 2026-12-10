@@ -1212,7 +1212,7 @@ async fn plain(
         };
         match l.cat.propose(&l.own, write, "the grid".into()).await {
             Ok(Outcome::Proposed { proposal, .. }) => ids.push((key, proposal)),
-            other => return Err(Failure::new(format!("the owner's proposal was {other:?}"))),
+            other => fail!("the owner's proposal was {other:?}"),
         }
     }
     // And, in a pair of values, a call on each link, its label sent: in a
@@ -1229,7 +1229,7 @@ async fn plain(
         };
         match l.cat.propose(&l.own, write, "the grid".into()).await {
             Ok(Outcome::Proposed { proposal, .. }) => ids.push((key, proposal)),
-            other => return Err(Failure::new(format!("the owner's call was {other:?}"))),
+            other => fail!("the owner's call was {other:?}"),
         }
     }
     // A set over each field a claim hides, and a set of each, declared
@@ -1340,7 +1340,7 @@ async fn twins(
                     ..Default::default()
                 };
                 let twin = (given.twin)(lake.clone(), seams).await;
-                twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?
+                twin.doing("the harness opened no twin")?
             }
         };
         let l = Lake::of(store.as_ref());

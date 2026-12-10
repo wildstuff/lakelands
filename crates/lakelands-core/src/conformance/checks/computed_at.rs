@@ -123,9 +123,7 @@ async fn a_field_computed_at_the_read_means_its_expression_in_every_read(store: 
         by.at = read_at(as_of);
         let groups = c.find(own, &"invoice".into(), by).await.map(|g| g.data);
         let Ok(Found::Groups { rows, .. }) = groups else {
-            return Err(Failure::new(format!(
-                "grouping by `overdue` answered {groups:?}"
-            )));
+            fail!("grouping by `overdue` answered {groups:?}");
         };
         let counted: Vec<(Value, Value)> = (rows.iter())
             .map(|g| (g.by["overdue"].clone(), g.values["n"].clone()))
@@ -360,20 +358,17 @@ async fn when_a_field_is_computed_is_said_and_kept_from_stored_reads(store: Stor
         let f = json!({"declare": "function", "name": name, "backing": backing, "inputs": input});
         l.declare_json(over(f, &json!({"expr": expr}))).await?;
     }
-    let json =
-        |s: &str| serde_json::from_str::<Value>(s).map_err(|e| Failure::new(format!("`{s}`: {e}")));
+    let json = |s: &str| serde_json::from_str::<Value>(s).doing(format!("`{s}`"));
     for row in REFUSED.trim().lines() {
         let [what, change, more, rest, case] = row.split(" | ").collect::<Vec<_>>()[..] else {
-            return Err(Failure::new(format!(
-                "the row `{row}` has not five columns"
-            )));
+            fail!("the row `{row}` has not five columns");
         };
         let mut fields: Vec<Value> = serde_json::from_value(json(more)?).unwrap_or_default();
         if change != "-" {
             fields.push(over(late(), &json(change)?));
         }
         let d = serde_json::from_value(t(&fields, json(rest)?))
-            .map_err(|e| Failure::new(format!("the row `{what}` does not read: {e}")))?;
+            .doing(format!("the row `{what}` does not read"))?;
         let said = l.cat.declare(&l.own, d).await;
         let what = format!("a field computed at the read, {what},");
         refused_like(&what, said, &json(case)?)?;

@@ -251,7 +251,7 @@ async fn after_resumes_where_the_cursor_would(store: Store) -> Held {
             serde_json::from_value::<Aggregate>(
                 json!({"measures": [{"name": "c", "func": "count"}]}),
             )
-            .map_err(|e| Failure::new(format!("the aggregate does not read: {e}")))?,
+            .doing("the aggregate does not read")?,
         ),
         ..whole.clone()
     };

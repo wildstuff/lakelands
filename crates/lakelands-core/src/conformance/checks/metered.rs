@@ -166,7 +166,7 @@ async fn a_bound_meter_is_told_a_lease_another_writer_took(store: Store, given: 
     };
     let store = (given.fault)(store, seams, failing(&fails))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again with a meter: {e}")))?;
+        .doing("opening the lake again with a meter")?;
     let l = Lake::of(store.as_ref());
     l.declare(type_of("note", &[("text", StorageKind::Text)]))
         .await?;

@@ -294,8 +294,8 @@ async fn a_relation_stays_while_a_verb_is_declared_on_its_link_type(store: Store
     let again = cat.link(own, &ty, &from, &rel, &to, Default::default(), keyed());
     let gone = json!({"code": "no_link_relation"});
     refused_like("the `link` sent again under its key", again.await, &gone)?;
-    let late: Declaration = serde_json::from_value(verb("late", LT, "ok"))
-        .map_err(|e| Failure::new(format!("the check's verb does not read: {e}")))?;
+    let late: Declaration =
+        serde_json::from_value(verb("late", LT, "ok")).doing("the check's verb does not read")?;
     let late = cat.declare(own, late).await;
     let undeclared = json!({"code": "undeclared", "type": LT});
     refused_like(
@@ -617,8 +617,8 @@ async fn a_declaration_reads_only_fields_its_type_has(store: Store) -> Held {
         (("object_set", "s"), set("ghost = 'x'")),
     ] {
         let what = format!("declaring {d}");
-        let d: Declaration = serde_json::from_value(d)
-            .map_err(|e| Failure::new(format!("the check's declaration does not read: {e}")))?;
+        let d: Declaration =
+            serde_json::from_value(d).doing("the check's declaration does not read")?;
         let (kind, name) = reader;
         let case = json!({"code": "unknown_field", "field": "ghost", "at": at(kind, name)});
         refused_like(&what, l.cat.declare(&l.own, d.clone()).await, &case)?;

@@ -103,7 +103,7 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
     keys.give((&lake, &crm), &k, Some(right));
     let store = reopen(store.clone(), with(&keys))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake with its key store failed: {e}")))?;
+        .doing("opening the lake with its key store failed")?;
 
     // A version whose first value was sealed apart, its key apart destroyed.
     let l = Lake::of(store.as_ref());

@@ -6,7 +6,7 @@
 //! The helpers that can fail answer a [`Failure`] naming what was being
 //! done; [`Must`] does the same for any call a check makes itself.
 
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::future::Future;
 use std::pin::Pin;
 use std::str::FromStr;
@@ -237,6 +237,20 @@ impl<T: Debug> Must<T> for lakelands_api::Result<T> {
             ))),
             Err(e) => Ok(e),
         }
+    }
+}
+
+/// Turns the result of the suite's own work, a file read or written or a
+/// line parsed, into the check's own result.
+pub trait Doing<T> {
+    /// The value, or a failure saying `what` the check was doing and why
+    /// it failed.
+    fn doing(self, what: impl Display) -> Result<T, Failure>;
+}
+
+impl<T, E: Display> Doing<T> for Result<T, E> {
+    fn doing(self, what: impl Display) -> Result<T, Failure> {
+        self.map_err(|e| Failure::new(format!("{what}: {e}")))
     }
 }
 

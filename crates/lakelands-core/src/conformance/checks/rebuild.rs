@@ -416,7 +416,7 @@ async fn after_a_rebuild_every_index_answers_as_before(store: Store) -> Held {
                 nodes.into_iter().map(|n| n.key.0).collect::<Vec<_>>(),
                 serde_json::to_value(&edges).unwrap_or_default(),
             ),
-            other => return Err(Failure::new(format!("a graph walk answered {other:?}"))),
+            other => fail!("a graph walk answered {other:?}"),
         };
         Ok::<_, Failure>(serde_json::json!({
             "found": found.iter().map(|r| r.key.0.clone()).collect::<Vec<_>>(),

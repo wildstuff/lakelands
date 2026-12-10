@@ -708,9 +708,7 @@ async fn an_ingest_refusal_names_its_record_and_where_its_window_began(store: St
         records.push(refused);
         let fed = lakelands_api::ingest_all(l.cat.as_ref(), who, &"wire".into(), records).await;
         let Err(e @ Error::Ingested { index, from, .. }) = &fed else {
-            return Err(Failure::new(format!(
-                "{what}: the stream must be refused naming the record; it answered {fed:?}"
-            )));
+            fail!("{what}: the stream must be refused naming the record; it answered {fed:?}");
         };
         let mut wire = serde_json::to_value(e).map_err(|x| Failure::new(x.to_string()))?;
         let inner = serde_json::to_value(e.unwrapped()).map_err(|x| Failure::new(x.to_string()))?;
@@ -956,9 +954,7 @@ async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held
     match (&held[0], &held[1]) {
         (Err(m), Err(p)) => alike_renamed("a held key", m, p, ("feed", "plain"))?,
         _ => {
-            return Err(Failure::new(format!(
-                "a held key must be refused alike: {held:?}"
-            )));
+            fail!("a held key must be refused alike: {held:?}");
         }
     }
     // Marked while it holds `p1`, and the mark taken off again.

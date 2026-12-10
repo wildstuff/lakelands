@@ -72,12 +72,8 @@ async fn a_whole_page_beside_a_lookup_build_is_weighed(store: Store, given: Give
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read beside the build: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("a read beside the build")?;
     let (d, during) = beside
         .lock()
         .expect("the read beside the build")

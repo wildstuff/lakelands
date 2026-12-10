@@ -588,12 +588,8 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
     let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
     let lake = s.lake().clone();
     let c = (given.continued)(Some(store), lake, none, OpenMode::Read, Seams::default());
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake read-only: {e}")))?;
-    let ro = c
-        .opened
-        .map_err(|e| Failure::new(format!("the read-only open: {e}")))?;
+    let c = c.await.doing("opening the lake read-only")?;
+    let ro = c.opened.doing("the read-only open")?;
     let at = ro.head().await.must("the head")?;
     let report = ro.purge_preflight(&source, None).await;
     ensure!(
@@ -610,7 +606,7 @@ async fn a_set_across_an_edge_is_judged_with_what_it_reads(store: Store, given: 
     };
     let store = (given.relimit)(store, backed, limits())
         .await
-        .map_err(|e| Failure::new(format!("opening with the backings: {e}")))?;
+        .doing("opening with the backings")?;
     let (s, l) = (store.as_ref(), lake(&store).await?);
     graded(&l).await?;
     let echo = json!({"declare": "function", "name": "echo",
@@ -1084,12 +1080,8 @@ async fn a_log_holding_a_set_that_reads_the_clock_opens_and_replays(
         OpenMode::Rebuild,
         Seams::default(),
     );
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("rebuilding the lake: {e}")))?;
-    let store = c
-        .opened
-        .map_err(|e| Failure::new(format!("the rebuild: {e}")))?;
+    let c = c.await.doing("rebuilding the lake")?;
+    let store = c.opened.doing("the rebuild")?;
     let l = Lake::of(store.as_ref());
     let rebuilt = members(Lake::of(store.as_ref())).await?;
     ensure!(

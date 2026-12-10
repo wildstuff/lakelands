@@ -216,7 +216,7 @@ async fn a_verbs_requires_reads_the_calls_payload_in_the_write_it_guards(store: 
         .await
     {
         Ok(Outcome::Proposed { proposal, .. }) => proposal,
-        other => return Err(Failure::new(format!("`vet` is proposed; {other:?}"))),
+        other => fail!("`vet` is proposed; {other:?}"),
     };
     l.upsert("invoice", "i2", json!({"paid": 50})).await?;
     let before = store.head().await.must("reading the head")?;
@@ -429,7 +429,7 @@ async fn a_precondition_is_read_as_requires_is(store: Store) -> Held {
         .await
     {
         Ok(Outcome::Proposed { proposal, .. }) => proposal,
-        other => return Err(Failure::new(format!("`vet` is proposed; {other:?}"))),
+        other => fail!("`vet` is proposed; {other:?}"),
     };
     // `amount` is read by the precondition alone.
     let mut kept = field_access(s, "kept", "invoice", &[("amount", Access::None)]);

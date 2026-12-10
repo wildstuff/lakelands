@@ -83,15 +83,14 @@ fn invoice(name: &str, authority: &str, at_ingest: &str) -> Value {
 /// The type a declaration's JSON describes, its `declare` tag dropped.
 fn type_of(mut json: Value) -> Result<TypeDecl, Failure> {
     json.as_object_mut().map(|o| o.remove("declare"));
-    serde_json::from_value(json)
-        .map_err(|e| Failure::new(format!("the check's type does not read: {e}")))
+    serde_json::from_value(json).doing("the check's type does not read")
 }
 
 /// The declaration `json` describes, its answer as it came if it is an
 /// outcome or a refusal.
 async fn try_declare(l: &Lake, json: Value) -> Result<lakelands_api::Result<Outcome>, Failure> {
-    let d: Declaration = serde_json::from_value(json)
-        .map_err(|e| Failure::new(format!("the check's declaration does not read: {e}")))?;
+    let d: Declaration =
+        serde_json::from_value(json).doing("the check's declaration does not read")?;
     let a = l.cat.declare(&l.own, d).await;
     match &a {
         Err(e) if reason(&a).is_none() => Err(Failure::new(format!("declaring failed: {e}"))),

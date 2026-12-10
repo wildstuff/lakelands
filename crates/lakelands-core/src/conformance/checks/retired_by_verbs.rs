@@ -111,9 +111,7 @@ async fn a_type_only_its_verbs_retire_is_refused_at_retire(store: Store) -> Held
     let early = match early.await.must("proposing the retirement of o4")? {
         Outcome::Proposed { proposal, .. } => proposal,
         other => {
-            return Err(Failure::new(format!(
-                "a proposal of o4's retirement: {other:?}"
-            )));
+            fail!("a proposal of o4's retirement: {other:?}");
         }
     };
     // Marking it is a change of meaning.
@@ -352,9 +350,7 @@ async fn a_retire_refusal_names_only_the_verbs_its_writer_is_shown(store: Store)
         match l.cat.propose(&l.own, write, "by hand".into()).await {
             Ok(Outcome::Proposed { proposal, .. }) => early.push(proposal),
             other => {
-                return Err(Failure::new(format!(
-                    "a proposal of {ty} k2's retirement: {other:?}"
-                )));
+                fail!("a proposal of {ty} k2's retirement: {other:?}");
             }
         }
         l.declare_json(typed(ty, "verbs")).await?;

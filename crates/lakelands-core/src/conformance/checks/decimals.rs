@@ -43,9 +43,7 @@ async fn sum(l: &Lake, ty: &str, field: &str, what: &str) -> Result<Vec<Group>, 
     };
     let reply = l.cat.find(&l.own, &TypeName::from(ty), find).await;
     let Found::Groups { rows, .. } = reply.must(what)?.data else {
-        return Err(Failure::new(format!(
-            "{what}: `find` with an aggregate must answer groups; it answered records"
-        )));
+        fail!("{what}: `find` with an aggregate must answer groups; it answered records");
     };
     Ok(rows)
 }
@@ -79,7 +77,7 @@ async fn a_decimal_reads_back_exactly_as_it_was_written(store: Store) -> Held {
     for (i, amount) in AMOUNTS.iter().enumerate() {
         let key = format!("m{i}");
         let Some(rec) = rows.iter().find(|r| r.key.as_str() == key) else {
-            return Err(Failure::new(format!("`find` did not list payment `{key}`")));
+            fail!("`find` did not list payment `{key}`");
         };
         ensure!(
             value(rec, "amount") == Some(&json!(amount)),
@@ -107,10 +105,10 @@ async fn a_sum_over_decimals_is_exact(store: Store) -> Held {
     )
     .await?;
     let [group] = rows.as_slice() else {
-        return Err(Failure::new(format!(
+        fail!(
             "a sum without `group_by` is one group; `find` answered {}",
             rows.len()
-        )));
+        );
     };
     let total = group.values.get("total");
     ensure!(

@@ -93,7 +93,7 @@ async fn a_function_of_a_backing_kind_nobody_bound_is_refused_at_declare(store: 
         "inputs": [{"name": "address", "type": {"kind": "text"}}],
         "config": {"url": "https://geo.example/lookup"}
     }))
-    .map_err(|e| Failure::new(format!("the check's function does not read: {e}")))?;
+    .doing("the check's function does not read")?;
     let answer = cat.declare(own, function.clone()).await;
     // The declaration's own checks before its backing (028, extended).
     let Declaration::Function(mut misnamed) = function else {
@@ -143,10 +143,10 @@ async fn a_backed_field_is_filled_from_the_output_the_store_records(store: Store
 
     let recorded = recorded_outputs(store.as_ref()).await?;
     let [event] = recorded.as_slice() else {
-        return Err(Failure::new(format!(
+        fail!(
             "one call was made, so the log holds one `output_recorded`; it holds {}",
             recorded.len()
-        )));
+        );
     };
     let EventBody::OutputRecorded {
         seam,

@@ -823,7 +823,7 @@ async fn a_guard_between_an_acts_parts_reads_through(store: Store, given: Given)
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, super::erasable::with(&keys), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     let (text, number, time) = (
         json!({"kind": "text"}),

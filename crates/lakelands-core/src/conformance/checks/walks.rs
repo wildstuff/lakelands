@@ -244,7 +244,7 @@ async fn a_row_binds_each_record_under_its_name(store: Store) -> Held {
     let p = from("zed", vec![up(1, 1), top]);
     let rows = match cat.query(own, p).await.map(|r| r.data) {
         Ok(QueryResult::Rows { rows, .. }) => rows,
-        other => return Err(Failure::new(format!("zed's chain answered {other:?}"))),
+        other => fail!("zed's chain answered {other:?}"),
     };
     let names: Vec<_> = ["person.name", "boss.name", "top.name"]
         .iter()
@@ -1981,7 +1981,7 @@ async fn a_field_holding_an_array_of_keys_links_once_to_each_distinct_string(
     drop(l);
     let store = reopen(store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+        .doing("opening the lake again")?;
     let l = Lake::of(store.as_ref());
     let w = walks_from(&l, &l.own, None, &want).await?;
     wrong.extend(w.into_iter().map(|w| format!("after a reopen: {w}")));
@@ -2108,7 +2108,7 @@ async fn every_reader_of_the_graph_sees_one_edge_per_key_of_an_array(store: Stor
             let what = format!("{p:?}");
             let QueryResult::Rows { rows, .. } = l.cat.query(&l.own, p).await.must(&what)?.data
             else {
-                return Err(Failure::new(format!("{what} answered no rows")));
+                fail!("{what} answered no rows");
             };
             let got: Vec<String> = (rows.iter())
                 .map(|r| {

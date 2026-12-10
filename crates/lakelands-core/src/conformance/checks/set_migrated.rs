@@ -246,7 +246,7 @@ async fn a_migration_computes_again_what_it_changes_and_decides_its_sets(
     };
     let (seams, lower) = reopen(1);
     let store = (given.relimit)(store, seams, lower).await;
-    let store = store.map_err(|e| Failure::new(format!("opening at a ceiling of one: {e}")))?;
+    let store = store.doing("opening at a ceiling of one")?;
     let (l, before) = (
         Lake::of(store.as_ref()),
         store.head().await.must("the head")?,
@@ -267,7 +267,7 @@ async fn a_migration_computes_again_what_it_changes_and_decides_its_sets(
     head_unmoved(store.as_ref(), before, "the refused migration").await?;
     let (seams, normal) = reopen(limits().max_set_changes);
     let store = (given.relimit)(store, seams, normal).await;
-    let store = store.map_err(|e| Failure::new(format!("opening again: {e}")))?;
+    let store = store.doing("opening again")?;
     let l = Lake::of(store.as_ref());
     let moved = |at: Position| {
         let store = store.clone();

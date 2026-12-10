@@ -156,7 +156,7 @@ async fn a_write_made_for_a_person_names_them_beside_its_writer(
     store.rebuild().await.must("rebuilding the lake")?;
     let rebuilt = written(&l).await?;
     let store = (given.reopen)(store, Default::default()).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let reopened = written(&Lake::of(store.as_ref())).await?;
     ensure!(
         rebuilt == seen && reopened == seen,

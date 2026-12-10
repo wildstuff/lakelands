@@ -542,7 +542,7 @@ async fn a_record_the_host_refused_keeps_its_cells_protected(store: Store, given
     crate::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
-    let files = std::fs::read_dir(&dir).map_err(|e| Failure::new(format!("the export: {e}")))?;
+    let files = std::fs::read_dir(&dir).doing("the export")?;
     for path in files.flatten().map(|e| e.path()) {
         let bytes = std::fs::read(&path).unwrap_or_default();
         let held = bytes.windows(3).any(|w| w == b"Ada");

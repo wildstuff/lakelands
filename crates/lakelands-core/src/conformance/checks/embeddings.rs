@@ -200,7 +200,7 @@ async fn a_vector_the_log_holds_is_named_by_its_position_not_carried_again(
     let lake = store.lake().clone();
     let imported = (given.import)(dir, lake, None, with_embedder(None))
         .await
-        .map_err(|e| Failure::new(format!("importing the export into a fresh lake: {e}")))?;
+        .doing("importing the export into a fresh lake")?;
     all_east(imported.store.as_ref(), "imported from an export").await?;
     ensure!(
         texts.map(embedded) == calls && calls == [1, 1],
@@ -320,10 +320,10 @@ async fn a_write_embeds_its_text_and_records_the_vector(store: Store) -> Held {
     );
     let recorded = recorded_outputs(store.as_ref()).await?;
     let [event] = recorded.as_slice() else {
-        return Err(Failure::new(format!(
+        fail!(
             "one text was embedded, so the log holds one `output_recorded`; it holds {}",
             recorded.len()
-        )));
+        );
     };
     let EventBody::OutputRecorded {
         seam, field: named, ..
@@ -2000,7 +2000,7 @@ async fn a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_w
     held?;
     let output = match rung? {
         Some(Outcome::Applied { output, .. }) => output,
-        other => return Err(Failure::new(format!("`ring` answered {other:?}"))),
+        other => fail!("`ring` answered {other:?}"),
     };
     let want = json!({"done": "ring", "record": bell});
     ensure!(

@@ -235,7 +235,7 @@ async fn a_change_to_records_is_refused_whole(store: Store, given: Given) -> Hel
     few.max_change_records = 3;
     let store = (given.relimit)(store, Seams::default(), few)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let (l, s) = (Lake::of(store.as_ref()), store.as_ref());
     let c = l.cat.as_ref();
     staff(&l).await?;
@@ -452,9 +452,7 @@ async fn a_change_to_records_is_proposed_whole(store: Store) -> Held {
         only, plan: shown, ..
     } = &write
     else {
-        return Err(Failure::new(format!(
-            "the proposal must hold the change: {write:?}"
-        )));
+        fail!("the proposal must hold the change: {write:?}");
     };
     let told = line(shown);
     ensure!(

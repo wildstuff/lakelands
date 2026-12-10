@@ -601,9 +601,7 @@ async fn a_co_owned_purge_names_the_count_and_the_first_ten(store: Store) -> Hel
         .await
         .must_fail("purging `bulk`, all twelve of whose records a person also wrote")?;
     let Some((count, named)) = shared(&e) else {
-        return Err(Failure::new(format!(
-            "the purge was refused as {e:?}; invalid, the purge shared, was expected"
-        )));
+        fail!("the purge was refused as {e:?}; invalid, the purge shared, was expected");
     };
     // The store finds them in key order, so the first ten are b00 to b09.
     let first_ten: Vec<&str> = keys.iter().take(10).map(String::as_str).collect();
@@ -629,7 +627,7 @@ async fn a_value_a_backing_filled_makes_no_owner(store: Store) -> Held {
         "inputs": [{"name": "code", "type": {"kind": "text"}}],
         "config": {"token": "purge_backed", "echo": "code"}
     }))
-    .map_err(|e| Failure::new(format!("the check's function does not read: {e}")))?;
+    .doing("the check's function does not read")?;
     let fut = cat.declare(own, function);
     fut.await.must("declaring `lookup`")?;
     let code = sourced("code", StorageKind::Text);
@@ -842,8 +840,8 @@ async fn state_move_is_declared_on_an_authored_field_of_a_types_own(store: Store
             "state_move_not_authored",
         ),
     ] {
-        let d: Declaration = serde_json::from_value(d)
-            .map_err(|e| Failure::new(format!("the declaration {what} does not read: {e}")))?;
+        let d: Declaration =
+            serde_json::from_value(d).doing(format!("the declaration {what} does not read"))?;
         let what = format!("declaring `state_move` {what}");
         let want =
             json!({"code": case, "at": [{"code": "field", "name": "f"}, {"code": "state_move"}]});
@@ -1040,8 +1038,8 @@ async fn a_stamp_is_declared_on_a_field_of_a_types_own(store: Store) -> Held {
         ("on a key's field", key, "stamp_key"),
         ("on a derived field", derived, "stamp_derived"),
     ] {
-        let d: Declaration = serde_json::from_value(d)
-            .map_err(|e| Failure::new(format!("the declaration {what} does not read: {e}")))?;
+        let d: Declaration =
+            serde_json::from_value(d).doing(format!("the declaration {what} does not read"))?;
         let what = format!("declaring `stamp` {what}");
         let want = json!({"code": case, "at": [{"code": "field", "name": "f"}, {"code": "stamp"}]});
         refused_like(&what, l.cat.declare(&l.own, d).await, &want)?;
@@ -1388,7 +1386,7 @@ async fn a_preflights_id_holds_across_an_open_and_not_across_a_write(
                 ..limits()
             };
             let opened = (given.relimit)(store, with(&keys), low).await;
-            opened.map_err(|e| Failure::new(format!("opening the lake at 1 MiB failed: {e}")))?
+            opened.doing("opening the lake at 1 MiB failed")?
         } else {
             again(&given.reopen, store, with(&keys), "after a preflight").await?
         };
@@ -2039,7 +2037,7 @@ fn stopped(
 
 async fn an_act_a_stopped_writer_left_is_resumed_at_the_next_open(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use lakelands_api::engine::OpenMode;
     lake(store.as_ref()).await?;
@@ -2049,18 +2047,14 @@ async fn an_act_a_stopped_writer_left_is_resumed_at_the_next_open(
         .map_or(Timestamp(0), |e| e.known_at);
     let (line, lake) = stopped(store.as_ref(), known_at);
     let c = (given.continued)(Some(store), lake, line, OpenMode::Write, Seams::default());
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("continuing the lake below the store: {e}")))?;
+    let c = c.await.doing("continuing the lake below the store")?;
     let at = c
         .before
         .tip
         .as_ref()
         .map(|(p, _)| *p)
         .ok_or_else(|| Failure::new("the owed act's `source_purged` is at the log's tip"))?;
-    let store = c
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+    let store = c.opened.doing("opening the lake again")?;
     let l = Lake::of(store.as_ref());
     // The open resumes the act beside the writer: poll the log, bounded,
     // for its `act_whole` before any verb is called, so that the resume is
@@ -2131,7 +2125,7 @@ async fn a_purge_appends_in_parts_of_at_most_part_events(store: Store, given: Gi
     few.part_events = 2;
     let store = (given.relimit)(store, Seams::default(), few)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let before = store.head().await.must("reading the head")?;
     purge(store.as_ref(), "crm").await?;
     let ends = super::export::append_ends(store.as_ref()).await?;

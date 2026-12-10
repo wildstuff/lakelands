@@ -616,7 +616,7 @@ impl Size<'_> {
                 }),
             )
             .await
-            .map_err(|e| Failure::new(format!("{what} was refused: {e}")))?;
+            .doing(format!("{what} was refused"))?;
         // A consumer that reads no answer: the store may read on only
         // until its answers back up.
         pause(UNREAD).await;
@@ -774,7 +774,7 @@ impl Size<'_> {
             log.checkpoints
         );
         let bytes: u64 = fs::read_dir(dir.join("log"))
-            .map_err(|e| Failure::new(format!("listing the export: {e}")))?
+            .doing("listing the export")?
             .filter_map(|e| e.ok()?.metadata().ok())
             .map(|m| m.len())
             .sum();
@@ -895,9 +895,7 @@ impl Size<'_> {
                 .must(&format!("grouping `{ty}` by site"))?;
             let (heap, _) = m.stop();
             let Found::Groups { rows, .. } = &reply.data else {
-                return Err(Failure::new(format!(
-                    "an aggregate over `{ty}` answered records"
-                )));
+                fail!("an aggregate over `{ty}` answered records");
             };
             let n =
                 |g: &lakelands_api::read::Group| g.values.get("n")?.as_str()?.parse::<u64>().ok();
@@ -1154,10 +1152,10 @@ impl Size<'_> {
         let mut off = limits();
         off.choose_order_index = false;
         let store = (self.given.relimit)(store, seams(), off).await;
-        let store = store.map_err(|e| Failure::new(format!("opening the lake failed: {e}")))?;
+        let store = store.doing("opening the lake failed")?;
         self.sorted_pages(store.as_ref(), records).await?;
         let store = (self.given.relimit)(store, seams(), limits()).await;
-        store.map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))
+        store.doing("opening the lake again failed")
     }
 
     /// Walk the first pages of `reading` ordered by its `note`, a text field
@@ -1364,7 +1362,7 @@ impl Size<'_> {
                 }),
             )
             .await
-            .map_err(|e| Failure::new(format!("{what} was refused: {e}")))?;
+            .doing(format!("{what} was refused"))?;
         let mut got = 0u64;
         while let Some(w) = next(&mut commits).await {
             got += u64::from(w.must(&what)?.records);
@@ -1703,7 +1701,7 @@ impl Size<'_> {
         let m = Measure::start(&self.given.meter, false);
         let store = (self.given.reopen)(store, seams())
             .await
-            .map_err(|e| Failure::new(format!("opening the large lake again failed: {e}")))?;
+            .doing("opening the large lake again failed")?;
         let measured = m.stop();
         let again = store.head().await.must("reading the head")?;
         let after = answers(store.as_ref(), &self.own).await?;
