@@ -1153,7 +1153,22 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
 2. **The host keeps which deliveries are whose.** The lake knows
    deliveries, not people: the host's own table says that person P is
    delivery `d1` and `d7`. Nothing in the lake can recover it.
-3. **The act.** `remove_values(source, Selection::Deliveries(ids),
+3. **Cut a delivery at the smallest unit that must ever be destroyed.**
+   A key is sealed per delivery, so nothing finer than one delivery can be
+   shredded. When a host needs both to erase one customer and to take back
+   one whole import, name a delivery for each customer and import, such as
+   `customer-42/2026-12`, each sealed apart. Erasing a customer is taking
+   back every delivery of that customer in one act (`Selection::Deliveries`;
+   `lakelands values remove --source ID --delivery customer-42/2026-11
+   --delivery customer-42/2026-12 --require-shredded`); taking back an
+   import is the same act over every customer's delivery of that import.
+   The selection is a list, not a prefix, so the host's table of step 2
+   keeps every delivery id it wrote. The cost is in the keyring: about
+   170 bytes a key (measured: 10.2 MB at 60 000 keys, lakelands#1967), so
+   100 000 customer and import pairs are about 17 MB. The CLI repeats
+   `--delivery`; `a_set_of_deliveries_shreds_what_it_takes_whole` proves a
+   set is taken whole.
+4. **The act.** `remove_values(source, Selection::Deliveries(ids),
    require_shredded: true, report_id)`; the CLI line is `lakelands
    values remove --source ID --delivery d1 --delivery d7
    --require-shredded --preflight`, then the same with `--report <id>`.
@@ -1162,17 +1177,17 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
    `ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone`.
    `require_shredded` refuses a delivery that was not sealed apart
    (`remove_not_shredded`), shown by the same CLI check.
-4. **What the report says.** `RemoveReport::said`: the values taken,
+5. **What the report says.** `RemoveReport::said`: the values taken,
    those shredded and those redacted only, the records retired, what is
    kept of another hand, and the keys destroyed. Read the preflight's
    first; the act is a rebuild, as the cost note above says.
-5. **What stays plaintext whatever is done.** Key fields, reference
+6. **What stays plaintext whatever is done.** Key fields, reference
    fields and source ids: a person named in a key, a reference or the
    source's id is not erased by this act. Keep people out of them (a
    surrogate key), or erase the record's other values with
    `erase_values`, which also keeps them
    (`keys_and_references_are_never_taken`).
-6. **When a source per person is the simpler fit.** `forget_source`
+7. **When a source per person is the simpler fit.** `forget_source`
    destroys a source's keys whole and needs no table
    (`docs/decisions/058-a-source-may-be-forgotten.md`). Use it when the
    people are few enough to be sources of their own; for many, keep a
