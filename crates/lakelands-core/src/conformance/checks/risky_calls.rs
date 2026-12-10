@@ -1391,6 +1391,7 @@ async fn a_backing_is_told_the_write_that_set_its_call_off(store: Store) -> Held
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     l.ingest("crm", vec![rec]).await.must("ingesting c2")?;
     let c = causes(token).last().cloned().flatten();

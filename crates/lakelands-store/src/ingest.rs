@@ -203,6 +203,7 @@ fn window(
         duplicates,
         delivery,
         quarantined,
+        held: Vec::new(),
     };
     Ok((committed, ids))
 }

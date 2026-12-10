@@ -70,6 +70,7 @@ pub(crate) fn rules(sight: &Sight, decl: &TypeDecl, rules: &Rules) -> Result<Vec
                 holds: asked.clone(),
                 description: None,
                 at_ingest: Default::default(),
+                over: None,
             };
             Ok(vec![Rule { decl, holds }])
         }
