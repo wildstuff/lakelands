@@ -738,6 +738,10 @@ What a refusal is about.
 | `erase_report_stale` | — | that report is not of this erase at its position; run the preflight again | An erase's report of another erase, or of a selection the log has moved past. |
 | `required` | `type` (TypeName), `field` (FieldName) | `{type}` requires a value for `{field}` | A record with no value for a required field. |
 | `constraint_broken` | `constraint` (ConstraintName), `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` would break the constraint `{constraint}` | A write that would leave a record breaking its type's constraint. |
+| `set_rule_broken` | `constraint` (ConstraintName), `type` (TypeName), `parent` (RecordRef) | the `{type}` records of {parent} would break the constraint `{constraint}` | A write that would leave the set of records sharing a parent breaking a set rule; the parent is named, never its values. |
+| `set_rule_needs_whole_call` | `constraint` (ConstraintName) | the constraint `{constraint}` is read over a whole set, so its records are written in one call | A set rule asked of a write that cannot hold the whole set. |
+| `all_or_nothing_over` | `max` (u32) | an ingest that writes all or nothing holds at most {max} records, one window; nothing is written | An all-or-nothing ingest with more records than one window holds. |
+| `all_or_nothing_quarantine` | — | an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest | An all-or-nothing ingest that also quarantines. |
 | `candidate_of_another_type` | `named` (TypeName), `carried` (TypeName) | the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type | A judge's candidate whose own type is not the type the call names; nothing of the call is judged (113). |
 | `constraint_left_broken` | `constraint` (ConstraintName), `type` (TypeName), `records` (u64) | {records} record(s) of `{type}` would be left breaking the constraint `{constraint}`; fix them first | Records a walk of the lake would leave breaking their type's constraint: a declaration's or a migration's computing again, a re-key's rewritten references, a value type's renames. |
 | `requires_unmet` | `verb` (VerbName), `type` (TypeName), `key` (RecordKey), `part` (Printed, optional) | verb `{verb}` requires what `{type}` `{key}` does not hold[: `{part}`] | A verb's `requires` that does not hold, and the part of it the record fails: of a conjunction, its first conjunct that does not hold; else the whole condition (006). Said within the precondition it is of, for one of a verb's preconditions. |
@@ -1018,6 +1022,12 @@ What a constraint reads that can change without a write of its record (lakelands
 | `exists` | — | `exists` | A relation's links. |
 | `computed_outside` | `field` (FieldName) | `{field}`, computed outside the lake | A field computed outside the lake. |
 | `computed_at_read` | `field` (FieldName) | `{field}`, computed at the read | A field computed at the read. |
+| `over_not_reference` | `field` (FieldName) | `over` `{field}`, which is no reference field of the type | A set rule's `over` that names no reference field. |
+| `over_borrowed` | `field` (FieldName) | `over` `{field}`, which names a borrowed type | A set rule's `over` that names a borrowed type. |
+| `member_outside_aggregate` | `field` (FieldName) | `{field}`, a member field read outside an aggregate | A set rule's member field read outside an aggregate. |
+| `beyond_one_step` | — | a path of more than one step from the parent | A set rule's path to the parent that goes past one step. |
+| `one_records_write` | — | `previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write | What reads one record's write or the clock. |
+| `no_set_passes` | — | a rule no set passes, the empty set included | A set rule no set can pass, the empty one included. |
 
 ## `Revision`
 
@@ -1373,6 +1383,8 @@ its own sentence. The other types:
 - **`Value`**: a JSON value the caller gave;
 - **`Printed`**: a part of a declared condition in its text form, a
   string;
+- **`RecordRef`**: a record by its type and key, an object with `type`
+  and `key`, said "`t` `k`";
 - **`Error`**: a nested error, as the error's own JSON;
 - **`bool`**: a flag, said only by the segment it switches.
 

@@ -650,6 +650,7 @@ async fn the_host_operations_that_need_the_lease_are_read_only() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let mut acks = (f.catalog)
         .ingest(&f.cast.importer, &"bank".into(), stream::of(vec![banked]))

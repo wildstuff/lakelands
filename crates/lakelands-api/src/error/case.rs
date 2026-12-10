@@ -475,6 +475,18 @@ impl Param for Printed {
     fn names(&self, _: &mut Named) {}
 }
 
+/// A record by its type and key: `` `t` `k` ``.
+impl Param for crate::write::RecordRef {
+    fn said(&self) -> Option<String> {
+        Some(format!("`{}` `{}`", self.ty, self.key))
+    }
+
+    fn names(&self, n: &mut Named) {
+        n.types.push(self.ty.clone());
+        n.keys.push(self.key.clone());
+    }
+}
+
 /// A cardinality by its name in a declaration: `many_to_one`.
 impl Param for Cardinality {
     fn said(&self) -> Option<String> {
@@ -1879,6 +1891,15 @@ catalog! {
         /// A write that would leave a record breaking its type's
         /// constraint.
         ConstraintBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "`{ty}` `{key}` would break the constraint `{constraint}`",
+        /// A write that would leave the set of records sharing a parent
+        /// breaking a set rule; the parent is named, never its values.
+        SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef> } => "the `{ty}` records of {parent} would break the constraint `{constraint}`",
+        /// A set rule asked of a write that cannot hold the whole set.
+        SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
+        /// An all-or-nothing ingest with more records than one window holds.
+        AllOrNothingOver { max: u32 } => "an ingest that writes all or nothing holds at most {max} records, one window; nothing is written",
+        /// An all-or-nothing ingest that also quarantines.
+        AllOrNothingQuarantine => "an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest",
         /// A judge's candidate whose own type is not the type the call
         /// names; nothing of the call is judged (113).
         CandidateOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type",
@@ -2475,6 +2496,18 @@ catalog! {
         ComputedOutside { field: FieldName } => "`{field}`, computed outside the lake",
         /// A field computed at the read.
         ComputedAtRead { field: FieldName } => "`{field}`, computed at the read",
+        /// A set rule's `over` that names no reference field.
+        OverNotReference { field: FieldName } => "`over` `{field}`, which is no reference field of the type",
+        /// A set rule's `over` that names a borrowed type.
+        OverBorrowed { field: FieldName } => "`over` `{field}`, which names a borrowed type",
+        /// A set rule's member field read outside an aggregate.
+        MemberOutsideAggregate { field: FieldName } => "`{field}`, a member field read outside an aggregate",
+        /// A set rule's path to the parent that goes past one step.
+        BeyondOneStep => "a path of more than one step from the parent",
+        /// What reads one record's write or the clock.
+        OneRecordsWrite => "`previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write",
+        /// A set rule no set can pass, the empty one included.
+        NoSetPasses => "a rule no set passes, the empty set included",
     }
 }
 

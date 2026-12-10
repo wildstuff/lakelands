@@ -85,6 +85,14 @@ pub struct IngestOpts {
     /// record's `line` keys it in place of its place (085, extended).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<DeliveryId>,
+    /// Compare an `insert_only` record whole, not by its ingest id
+    /// (`docs/decisions/125-*`). Off by default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_records: bool,
+    /// Write the call's records all or none, in one commit window
+    /// (`docs/decisions/125-*`). Off by default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_or_nothing: bool,
 }
 
 /// What a write did. A writer never has to know in advance whether its
@@ -1945,6 +1953,10 @@ pub struct Committed {
     /// The stream index of each record the window quarantined, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<u64>,
+    /// The stream index of each record the window found already held, in
+    /// order: as many as `duplicates`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<u64>,
 }
 
 /// How many refused moves a rule's run lists (`RuleRun::refusals`); the
