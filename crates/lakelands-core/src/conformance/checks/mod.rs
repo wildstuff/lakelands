@@ -154,6 +154,7 @@ mod set_migrated;
 mod set_names;
 mod set_rewritten;
 mod set_rules;
+mod set_rules_units;
 mod sets_across;
 mod sets_at_read;
 mod settings;
@@ -368,6 +369,21 @@ pub const ALL: &[Check] = &[
     set_rules::SET_RULE_MIGRATION_NAMES_PARENT,
     set_rules::SET_RULE_MIGRATION_APPLIES,
     set_rules::SET_RULE_OVER_CHANGED_IS_NEW,
+    set_rules_units::SET_BROKEN_NAMES_RULE_AND_PARENT,
+    set_rules_units::SET_BROKEN_FIRST_IN_KEY_ORDER,
+    set_rules_units::SET_JUDGED_AFTER_THE_UNIT,
+    set_rules_units::SET_ACCEPT_MANY_NAMES_LAST,
+    set_rules_units::SET_PARENT_WRITE_TOUCHES,
+    set_rules_units::SET_RETIRED_PARENT_NOT_JUDGED,
+    set_rules_units::SET_MEMBERS_LEAVE,
+    set_rules_units::SET_ERASED_STAY,
+    set_rules_units::SET_INGEST_NEEDS_WHOLE_CALL,
+    set_rules_units::SET_INGEST_WHOLE,
+    set_rules_units::SET_ADMIT_NOT_AT_INGEST,
+    set_rules_units::SET_MEMBER_NOT_ANSWERED,
+    set_rules_units::SET_PARENT_FIELD_UNREADABLE,
+    set_rules_units::SET_DRY_RUNS,
+    set_rules_units::SET_ACTS_REPORT,
     write_judged::CLOCK_JUDGED_AT_THE_WRITE,
     write_judged::PRECEDING_JUDGED_AT_THE_WRITE,
     write_judged::WALK_JUDGES_NO_WRITE_PART,

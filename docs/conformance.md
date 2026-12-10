@@ -415,6 +415,24 @@ belongs in the suite, not beside one engine:
 - `a_migration_whose_sets_hold_applies` — 124: a migration adding a set rule judges every parent that has members and no other: one whose sets hold is lossless and applies, a parent with no member is not judged, and the rule judges the writes after it
 - `changing_over_declares_a_new_rule` — 124: a rule of the same name over another field is a new rule: refused `constraint_needs_migrate` by `declare` on a type that holds records, and walked by the migration over the new sets
 
+**set rules units**
+
+- `a_write_leaving_a_set_broken_is_refused_naming_rule_and_parent` — 124: a write leaving a set broken is refused `set_rule_broken`, naming the rule, the member type and the parent, and no value; nothing is appended
+- `the_first_parent_in_key_order_is_named` — 124: of several parents a unit leaves broken, the first in key order is named
+- `a_set_is_judged_after_the_last_write_of_its_unit` — 124: a set is judged once, after the last write of its unit: two lines that together make a sum hold are accepted by `accept_many`, and each alone is refused
+- `accept_many_names_the_last_proposal_touching_the_set` — 124: `accept_many` refusing a set names the place of the last proposal of the list that touches it
+- `writing_the_parent_touches_its_set` — 124: a write of the parent touches its set where the rule reads a parent field: lowering the total under the sum is refused
+- `a_retired_parent_is_not_judged` — 124: a retired parent is not judged: its set may break once it is retired
+- `retired_moved_and_taken_back_members_leave_the_set` — 124: a member retired, moved to another parent or taken back (065) is no longer in the set; a move touches both parents and names the one it left broken
+- `erased_members_stay_with_null_fields` — 124 and 115: an erased member stays in the set, counted, with its erased fields null, which an aggregate skips
+- `an_ingest_not_whole_is_refused_set_rule_needs_whole_call` — 124: an ingest of a type with a set rule that refuses at ingest, and not all or nothing, is refused `set_rule_needs_whole_call`, naming the rule
+- `an_all_or_nothing_ingest_is_judged_whole` — 124: an all-or-nothing ingest is one unit: records that together hold the rule are accepted, and one that leaves a set broken is refused whole
+- `at_ingest_admit_is_not_judged_at_ingest` — 124: a set rule declared `at_ingest: admit` is not judged at ingest
+- `a_member_not_answered_under_only_is_not_granted` — 124: a writer not answered one member of the set by an `only` grant is refused `not_granted`: it may not judge what it cannot read
+- `an_unreadable_parent_field_is_not_granted` — 124: a writer kept from a parent field the rule reads is refused `not_granted`
+- `dry_runs_judge_the_set_rule` — 124: `upsert_preflight` answers what `upsert` answers for a write judged by a set rule and appends nothing, and `apply_dry_run` refuses a set rule added to a type that holds records as `apply` does
+- `take_back_and_erase_report_set_rules_left_breaking` — 124, 065 and 115: taking values back and erasing them are not refused for leaving a set broken; their reports list the rule under `breaches` with the keys of the parents
+
 **write judged**
 
 - `a_constraint_compares_the_record_with_the_write_s_clock` — 059, extended (lakelands#1556): a constraint `datum <= today()` reads the write's clock; a write dated ahead is refused `constraint_broken` at `upsert`, at `ingest`, at a verb's write and at a proposal, and one dated today lands, also at an accept; a write that does not move `datum` is not judged, a migration that adds the constraint over a record dated ahead lists no breach and is lossless, and a declaration that computes the field it reads again is not refused for it; `now()` or `today()` other than as a clock term on one side of a comparison whose other side is a field, either with or without a duration literal added or taken away, as in `today() > '2027-01-01' or datum <= today()`, `now() > now()` or `today() > datum - datum + '2027-01-01'`, is refused `clock_not_compared`
