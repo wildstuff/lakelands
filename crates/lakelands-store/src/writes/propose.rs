@@ -592,6 +592,7 @@ impl Call<'_> {
         // so the one append folds the declarations once, in order (117).
         let began = w.ontology.clone();
         let decided = list.iter().enumerate().try_for_each(|(index, proposal)| {
+            b.pending.step = index;
             let first = b.done.insert(proposal.clone(), index as u64);
             let refused = |e| {
                 let (index, proposal, error) = (index as u64, proposal.clone(), Box::new(e));
@@ -612,6 +613,27 @@ impl Call<'_> {
         let Some(lease) = b.lease else {
             return Ok(Vec::new());
         };
+        // The list is one unit to a set rule: each set it touched is judged
+        // once, after its last entry, as the reviewer sees it, and a broken
+        // one names the last entry that touched it (124).
+        let broken = {
+            let view = self.lake.engine.view(None)?;
+            let mut d = self.decide(w, view.as_ref(), clock(w), 1);
+            std::mem::swap(&mut d.pending, &mut b.pending);
+            let broken = d.sets_broken();
+            std::mem::swap(&mut d.pending, &mut b.pending);
+            broken?
+        };
+        if let Some((index, error)) = broken {
+            let (proposal, error) = (list[index].clone(), Box::new(error));
+            w.ontology = began;
+            let index = index as u64;
+            return Err(Error::Accepting {
+                index,
+                proposal,
+                error,
+            });
+        }
         w.ontology = began;
         let stamped = (lease, b.events, b.stored);
         let events = (self.lake).append_stamped(w, stamped, Reads::default())?;
@@ -1079,6 +1101,10 @@ impl Call<'_> {
             ProposedWrite::Compute { .. } | ProposedWrite::ComputeSweep { .. } => {
                 unreachable!("a proposed call is accepted above")
             }
+        }
+        // An accept alone is its own unit; a list's is judged at its end.
+        if batch.is_none() {
+            d.sets_hold()?;
         }
         if let Some(b) = batch {
             std::mem::swap(&mut d.pending, &mut b.pending);

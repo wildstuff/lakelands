@@ -103,10 +103,10 @@ type Quarantine = (bool, Option<DeliveryId>, Option<Error>);
 fn window(
     lake: &Turn<'_>,
     who: &Principal,
-    (context, delivery, (apart, whole), (quarantine, run, host)): (
+    (context, delivery, (apart, whole, once), (quarantine, run, host)): (
         WriteContext,
         Option<DeliveryId>,
-        (Option<&Apart>, bool),
+        (Option<&Apart>, bool, bool),
         Quarantine,
     ),
     source: &SourceId,
@@ -151,7 +151,7 @@ fn window(
     let mut asks = Asks::default();
     let judged = loop {
         let judged = judge(
-            (&call, (apart, whole), quarantine),
+            (&call, (apart, whole, once), quarantine),
             &w,
             (view.as_ref(), now),
             (source, first, &records, &places),
@@ -346,7 +346,11 @@ fn resubmitted(
 }
 
 fn judge(
-    (call, (apart, whole), quarantine): (&Call<'_>, (Option<&Apart>, bool), Option<Asked<'_>>),
+    (call, (apart, whole, all), quarantine): (
+        &Call<'_>,
+        (Option<&Apart>, bool, bool),
+        Option<Asked<'_>>,
+    ),
     w: &Writer,
     (view, now): (&dyn ProjectionView, Timestamp),
     (source, first, records, places): (&SourceId, u64, &[SourceRecord], &[u64]),
@@ -414,6 +418,12 @@ fn judge(
     let (mut quarantined, mut ids) = (Vec::new(), Vec::new());
     for (i, (r, place)) in records.iter().zip(places).enumerate() {
         let index = first + i as u64;
+        // A set is judged over a call written all or nothing: the door
+        // refuses a record of a set outside one, quarantine or not (124).
+        if let (false, Ok(decl)) = (all, d.at.sight.ty(&r.ty)) {
+            d.whole_call(&decl)
+                .map_err(|e| ingested(e, index, first, r))?;
+        }
         let pair = pair_of(r, source);
         // The record's own source, else the call's: its event and its id.
         let source = r.source.as_ref().unwrap_or(source);
@@ -426,6 +436,7 @@ fn judge(
         let judged = host.map(|e| gate(&d, r, source, &forgotten).and(Err(e.clone())));
         let judged = judged.unwrap_or_else(|| {
             let insert_only = d.at.sight.ty(&r.ty)?.insert_only;
+            d.pending.step = i;
             let ledger = Ledger {
                 now,
                 apart,
@@ -510,6 +521,10 @@ fn judge(
                 }
             }
         }
+    }
+    // The call's sets, judged once its last record is (124).
+    if let Some((i, e)) = d.sets_broken()? {
+        return Err(ingested(e, first + i as u64, first, &records[i]));
     }
     let reads = d.pending.into_reads();
     Ok(Judged {
@@ -1178,7 +1193,12 @@ pub fn run(
                 })
                 .collect();
             let run = move |t: &Turn<'_>| {
-                let how = (context, d, (a.as_deref(), whole), (quarantine, r, None));
+                let how = (
+                    context,
+                    d,
+                    (a.as_deref(), whole, once),
+                    (quarantine, r, None),
+                );
                 crate::lake::owing(|| window(t, &w, how, &s, (first, batch, at)))
             };
             let mut answer = exec::write(&lake, run).await;
@@ -1245,7 +1265,7 @@ pub async fn host(
         let how = (
             context,
             opts.delivery,
-            (apart.as_ref(), opts.whole_records),
+            (apart.as_ref(), opts.whole_records, false),
             (true, opts.run, Some(refusal)),
         );
         crate::lake::owing(|| window(t, &who, how, &source, (0, vec![record], vec![0])))
@@ -1317,6 +1337,7 @@ pub(crate) fn judge_candidates(
     let mut judging = crate::reads::Judging::of(rules);
     let once = BTreeSet::new();
     d.pending = Default::default();
+    let mut admitted_all = Vec::new();
     for (i, r) in records.iter().enumerate() {
         let at = (i as u32, ty, &r.key);
         let (mut reached, mut broke, mut stops, mut left) = (false, false, false, None);
@@ -1357,7 +1378,18 @@ pub(crate) fn judge_candidates(
         // would admit leave in a series it reads: the record it would
         // leave at its key, where no rule that refuses at ingest broke.
         let left = left.filter(|_| admitted);
+        admitted_all.extend(left.clone().map(|r| (i, r)));
         d.pending = std::mem::take(&mut d.pending).next_candidate(left);
+    }
+    // The sets the candidates the window would admit leave, judged over
+    // them whole as a call written all or nothing judges them (124).
+    d.pending = Default::default();
+    for (i, r) in admitted_all {
+        d.pending.step = i;
+        d.pending.put((r.ty.clone(), r.key.clone()), Some(r));
+    }
+    if let Some((_, e)) = d.sets_broken()? {
+        return Err(e);
     }
     let position = view.position().unwrap_or(Position::GENESIS);
     Ok((position, judging.report))
