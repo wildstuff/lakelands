@@ -23,9 +23,10 @@ The rules are stated over records, fields, references, versions and
 commit windows. A held write, a piece of bookkeeping or a delivered fact
 is only an example of what a record may be.
 
-Since 0.37.0 the store holds an apart key no longer than the window
-that uses it (lakelands#1937, lakelands#1967), and the keyring is one
-SQLite file per lake with one row per key (lakelands#1940). What is
+On `develop`, for the release now being cut, the store holds an apart
+key no longer than the window that uses it (lakelands#1937,
+lakelands#1967), and the keyring is one SQLite file per lake with one
+row per key (lakelands#1940). What is
 left is how many keys there are. Every ingest call made a new key for
 each (source, delivery) it sealed, so a delivery sent again, in whole
 or in part, made a key again. A duplicate made one too, though it seals
@@ -59,8 +60,8 @@ and does not make one.
   the delivery id as its input. The projection holds no delivery id in
   the clear for this, and a rebuild folds the same rows from the same
   log.
-- **The keyring learns nothing new.** `KeyStore` keeps its shape of
-  0.37.0. It still makes a key for a source with `create_apart_many`,
+- **The keyring learns nothing new.** `KeyStore` keeps the shape it
+  has on `develop`. It still makes a key for a source with `create_apart_many`,
   gives it by its id and destroys it by its id. A keyring row still
   holds no delivery id and no position. A delivery id is often a
   person's, and a second record of what an act takes, kept beside the
@@ -84,7 +85,8 @@ and does not make one.
   of removal (065) or an erase (115) that destroys a key also makes the
   row stale. The window sees that the key is destroyed or doomed, as
   `kept` sees it today, and asks for a new key. What it writes after
-  the act is not the act's.
+  the act is not the act's. For an erase this holds only through the
+  next section's rule on the act's source.
 
 ### Two calls racing for the first key of one delivery cannot both keep one
 
@@ -146,19 +148,34 @@ The keyring grows by one row per (source, delivery) that sealed at
 least one value, plus one per act that cut through a pair still being
 written. It no longer grows by one per call or per duplicate.
 
-### A redelivery under a kept key is a duplicate by its id
+### A redelivery is still found by the unchanged test, not by its id
 
-The nonce of a box comes from the source, the type, the key and the
-version before (083). The ingest id covers the box (§3 of the log
-format). So the same values, against the same state, sealed under the
-same composed key, make the same box and the same id. Under reuse,
-redelivering a delivery whose key is kept is a duplicate by its id,
-counted before the unchanged test, as any duplicate is. 065's "a
-redelivery is its own" now holds only where the key changed: after an
-act took it, in a lake written before 126, or across a new version of
-the source's key. There the unchanged test still finds the duplicate,
-as today. A redelivery that changes a value is a new write under the
-kept key.
+lakelands#1938 asked whether, under the same key, a redelivered
+unchanged record seals to the same box and so is a duplicate by its id.
+It does not. The nonce of a box is made from the source, the type, the
+record key and `version - 1` (`docs/log-format.md`, the nonce). The
+ingest id covers that same version before and the box (§3). A
+redelivery meets the record at the version the first write made, not
+at the one before it. So even under the kept key, its box and its id
+differ from the first write's. It counts as a duplicate because the
+unchanged test finds its values equal to what stands, and a met id
+plays no part. That is how 065 and 087 count it today, and 126 does not
+change it.
+
+065's "a redelivery is its own" stays true of everything but the key.
+A redelivery has an id of its own and is judged by the unchanged test.
+A redelivery that changes nothing writes nothing, as before. Under 126
+it also makes no key where its delivery has a live one, because the row
+answers before the request. A redelivery that changes a value writes
+under the delivery's kept key, not a new one. The id is the same only
+for a retry of the same call against the same state, which was already
+so before 126.
+
+So the cut this record first counted is withdrawn: −40 specification
+lines from rewriting the rows of 065 and 087. The rows that pin a
+redelivery are kept as they stand, because their answer does not
+change. The rows that pin a key per call are rewritten in place, but
+their saving is not counted (see the sizing).
 
 An output is sealed under the oldest version composed with every apart
 key that sealed a value it reads (065). It reads which keys those are
@@ -196,8 +213,29 @@ a quarantined row:
   `apart`, the apart keys it destroys. A record selection fills that
   member too. Each key named there is named in the `sealed.apart` of
   one of the selected writes, and that write's `source` is the key's
-  source. The act's finish and an owed finish read the source there,
-  so the event needs no new member.
+  source. So the event needs no new member.
+- **The act's source is known per key, on every path that guards a
+  write.** Today the writer learns that a key is taken through three
+  paths: the act it meets (`Removal::destroyed`), the doom it lays at a
+  reopen for an owed act (`tell_owed`), and the `kept` check of a
+  window. All three key on the act's one source, which `owner` gives
+  only for a quarantined row. For a record or field selection that
+  source is none, so all three would pass a key the erase names.
+  Without reuse this was harmless, because no later call wrote under an
+  erased key. With reuse it is not. Suppose a writer crashes between
+  the `values_erased` append and the key's destruction. The next window
+  reads the `sys:apart` row, finds the key still in the keyring, and
+  seals new values under it. Then the owed finish destroys the key, and
+  those values are lost. So each apart key an erase names carries its
+  source, read from the selected writes that name it. The act's own
+  writer reads that source from the walk it already makes. A reopen
+  reads it once per owed act, from the `source` and `sealed.apart` of
+  the selected writes. The doom, `destroyed` and `tell_owed` paths all
+  take it from there. `owner` keeps its meaning for versions: a record's
+  versions are many sources', and none is destroyed. The writer dooms
+  the act's keys before its append, as for 065's act. A window that
+  meets a doomed or destroyed key takes a new one, whichever act named
+  it. The crash row below pins this.
 - **`require_shredded`.** It answers per value, as 115 states. A value
   counts as shredded where a version that sealed it is destroyed or an
   apart key that sealed it is destroyed. A record whose values are
@@ -222,7 +260,52 @@ meaning, "the apart keys it destroys", for a record selection as for a
 quarantined one. A destroyed key that is not named reads as it reads
 today. `docs/log-format.md` gains one sentence at `values_erased`: the
 source of each named key is the source of a selected write that names
-it. That sentence specifies the reading, and does not change it.
+it. That sentence specifies the reading, and does not change it. The
+page also says, where it lists the store's own rows, that `sys:apart`
+is folded from `record_ingested` and from `record_quarantined`.
+
+### The conformance rows and pages that change once it is built
+
+Rows kept as they stand:
+
+- `ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert`
+- the redelivery row of `removed.rs`
+- `a_call_writing_past_an_act_takes_a_new_key_apart`
+- `require_shredded_refuses_a_plaintext_value`
+
+Rows rewritten in place:
+
+- `a_window_asks_for_its_keys_apart_in_one_request`: a pair whose row
+  names a live key is not asked for.
+- `a_delivery_a_record_names_is_sealed_under_a_key_of_its_own`: one key
+  per pair within a call, as before, and the same key at a later call.
+- `an_apart_key_is_destroyed` (erase): a record selection too.
+
+New rows, each on every engine:
+
+- a later call under one delivery seals under the key the first wrote,
+  and so does a reopen between the calls;
+- a call of duplicates only asks the key store for no key;
+- a key a window made and its append does not name (refused, a
+  duplicate with no row, a rolled-back append) is gone from the keyring
+  after the window, and a named one is not;
+- an act of removal and an erase each make the next call take a new
+  key;
+- an erase of a record sealed under a delivery of its own (087) shreds
+  it and passes `require_shredded`; one written together with another
+  record destroys no key and redacts;
+- **the crash row**: erase a record sealed apart under delivery `d`,
+  with the key store failing to destroy (the act owed); reopen; write
+  again under `d`; run the owed finish; the new values still open, and
+  the erased ones read as erased.
+
+Pages:
+
+- 065 and 087, already marked as amended;
+- 115, for the record selection's apart keys;
+- `docs/log-format.md` at `values_erased` and at the store's own rows;
+- the ingest guide's paragraph on `sealed_apart` and delivery ids,
+  which states the per-call key.
 
 `KeyStore` stays as it is. The row takes no method on `ProjectionView`
 or `ProjectionStore`, because it uses the reserved-name rows that exist.
@@ -251,19 +334,20 @@ The key that seals nothing, destroyed after its window:
 | this part | +30 | +100 |
 
 The erase of a record destroying apart keys. This changes the walk's
-tally to keys by source for every selection, adds the box rule for a
-field, and has the finish read the source:
+tally to keys by source for every selection and adds the box rule for a
+field. It also carries each key's source into the doom, `destroyed` and
+`tell_owed` paths, and adds the crash row:
 
 | Like | Product | Specification |
 |---|---:|---:|
 | the erase act, whole (lakelands#1801), the upper bound | +826 | +879 |
-| this part | +60 | +160 |
+| this part | +75 | +200 |
 
 **The sum.**
 
 | | Product | Specification |
 |---|---:|---:|
-| the parts | +170 | +480 |
+| the parts | +185 | +520 |
 | count at `31652f33` | 120 836 | 211 499 |
 | ceiling | 121 000 | 211 500 |
 | room | 164 | 1 |
@@ -271,34 +355,33 @@ field, and has the finish read the source:
 These parts are estimates. lakelands#1967 itself ran to +43 against an
 estimate of +10 to +20, and +149 against +80 to +110. At the ×1.35 the
 operator's reserves were reckoned at (`docs/budgets.md`), the parts
-would be about +230 and +648. The factor is shown only as a range, and
+would be about +250 and +702. The factor is shown only as a range, and
 nothing below rests on it.
 
-**Cutting comes first.** Two cuts can pay:
+**Cutting comes first.** One cut pays:
 
 | Cut | Product | Specification |
 |---|---:|---:|
 | `kept` and the call's map fold into the row's read: one lookup, not two | −15 | 0 |
-| the rows of 065 and 087 that pin a new key per call (the second call under one delivery, a duplicate's key) are rewritten, not added beside | 0 | −40 |
-| both | −15 | −40 |
 
-No item in the core crates is deprecated, and no diet inventory of
-either budget is open, so these are the cuts found.
+The cut of −40 specification lines this record first counted is
+withdrawn, because the redelivery rows stand (see above). No item in the
+core crates is deprecated, and no diet inventory of either budget is
+open, so this is the cut found.
 
-**What is left after them:**
+**What is left after it:**
 
-- product: 120 836 + 170 − 15 = 120 991, inside its ceiling by 9 lines
-  at the estimate and over it at the factor;
-- specification: 211 499 + 480 − 40 = 211 939, over its ceiling.
+- product: 120 836 + 185 − 15 = 121 006, over its ceiling by 6 lines;
+- specification: 211 499 + 520 = 212 019, over its ceiling, and over
+  212 000.
 
-The specification needs a raise by the rule of
-`docs/decisions/047-a-ceiling-is-raised-by-a-recorded-rule.md`, and the
-product will likely need one too. The decisive reason is item 1 of that
+Both need a raise by the rule of
+`docs/decisions/047-a-ceiling-is-raised-by-a-recorded-rule.md`. The decisive reason is item 1 of that
 rule: the code carries a contract a host depends on to run a lake. The
 keyring must not grow by a row per call and per duplicate, and an
 erase of a person's record must shred where the keys allow. Sized by
 item 3 from the measured lines of the pull requests and rounded up to
-the next 500, that is likely specification 211 500 → 212 000 and
+the next 500, that is likely specification 211 500 → 212 500 and
 product 121 000 → 121 500. The rows are recorded in those pull
 requests, or the operator grants a reserve for the round on its issue.
 
@@ -307,9 +390,12 @@ requests, or the operator grants a reserve for the round on its issue.
 These are the operator's. Each has a recommendation.
 
 1. **Keys of earlier releases that seal nothing.** Duplicates and
-   refused records made keys under 0.37.0 and before. Telling them
+   refused records made keys in the release being cut (0.37.0,
+   lakelands#1972) and before. Telling them
    apart means a walk of the whole log against the keyring. Recommended:
-   leave them. At about 170 bytes a key, 18 000 keys are about 3 MB, and
+   leave them. The keyring's capacity figure (lakelands#1941, item 6) is
+   measured: about 170 bytes a key in the SQLite file, from 10.2 MB at
+   60 000 keys (lakelands#1967). So 18 000 keys are about 3 MB, and
    each new call stops adding to them. A sweep, if one is ever wanted,
    is a command of its own in a later release.
 2. **An operator command for `erase_values`.** 115 gave erase no door
@@ -323,7 +409,7 @@ These are the operator's. Each has a recommendation.
    and a write on `ProjectionStore`. That costs two seam methods at 116
    of 116, and so a raise of the seam width as well.
 4. **The raise.** Recommended: a reserve for the round of specification
-   211 500 → 212 000 and product 121 000 → 121 500. The pull requests
+   211 500 → 212 500 and product 121 000 → 121 500. The pull requests
    would record their measured rows against it.
 
 ## Why
