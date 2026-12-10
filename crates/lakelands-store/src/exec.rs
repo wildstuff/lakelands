@@ -137,7 +137,7 @@ pub(crate) fn hold_turn(lake: &Arc<Lake>) -> std::sync::mpsc::Sender<()> {
 }
 
 /// How many entries wait in `lake`'s queue.
-pub(crate) fn queued(lake: &Lake) -> usize {
+pub fn queued(lake: &Lake) -> usize {
     lakelands_core::lock(&lake.queue).entries.len()
 }
 

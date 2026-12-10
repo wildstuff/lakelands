@@ -244,7 +244,7 @@ impl Lake {
     /// the whole log again, told the acts, as a rebuild does, so the
     /// scratch holds nothing an act erased. Refused as unbound by an
     /// engine that keeps no scratch.
-    pub fn build_ahead(location: &Location, seams: Seams) -> Result<Built> {
+    pub(crate) fn build_ahead(location: &Location, seams: Seams) -> Result<Built> {
         let opener = opener(location, &seams)?;
         log::one_format(&location.lake, opener.log_ends(location)?.as_ref())?;
         let mut scratch = Lake::scratch(location, &seams)?.ok_or_else(keeps_no_scratch)?;
@@ -273,7 +273,7 @@ impl Lake {
     /// writer's open will swap in is the operator's to remove (071).
     /// Answers whether one was marked built. Refused `rebuilding` while a
     /// builder holds it, and as unbound by an engine that keeps no scratch.
-    pub fn discard_ahead(location: &Location, seams: Seams) -> Result<bool> {
+    pub(crate) fn discard_ahead(location: &Location, seams: Seams) -> Result<bool> {
         let opener = opener(location, &seams)?;
         // Opening it removes one another layout marked, and one unfit.
         let scratch = opener.open_scratch(location)?;
@@ -476,7 +476,7 @@ impl Turn<'_> {
     /// types keep going through `declare`, which still refuses a
     /// reserved name. A later open lays the marks of the vocabulary it
     /// is given.
-    pub fn lay_own_marks_again(
+    pub(crate) fn lay_own_marks_again(
         &self,
         vocabulary: &dyn lakelands_api::seam::SystemVocabulary,
     ) -> Result<Option<Position>> {

@@ -66,7 +66,7 @@ use crate::ontology::{Entry, Ontology};
 /// records a page. The drain holds one batch at a time, however many
 /// records a backfill makes due, so its memory stays bounded; the backend
 /// may split a batch further.
-pub const EMBED_BATCH: usize = 64;
+pub(crate) const EMBED_BATCH: usize = 64;
 
 /// What a due call asks of which seam.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,7 +127,7 @@ pub struct Due {
 /// calls it makes due. The write path, which sees the record a write will
 /// produce before it appends, looks in the same place and hands out
 /// nothing.
-pub struct Outputs<'a> {
+pub(crate) struct Outputs<'a> {
     /// The projection before the append.
     pub view: &'a dyn ProjectionView,
     /// Outputs recorded earlier in the same fold, not in the view yet.
@@ -153,7 +153,7 @@ pub struct Outputs<'a> {
 
 /// The outputs one transaction recorded, by seam and input: every
 /// recording with its position, in the order of the log.
-pub type Recorded = BTreeMap<(String, Digest), Vec<(Position, Value)>>;
+pub(crate) type Recorded = BTreeMap<(String, Digest), Vec<(Position, Value)>>;
 
 impl Outputs<'_> {
     /// The outputs a plan reads: what `view` holds, and no call made due.
@@ -209,14 +209,14 @@ impl Outputs<'_> {
 }
 
 /// True for a function computed outside the store.
-pub fn is_backed(f: &FunctionDecl) -> bool {
+pub(crate) fn is_backed(f: &FunctionDecl) -> bool {
     f.backing != EXPR
 }
 
 /// Whether a type has a field computed outside the lake: an embedding, or
 /// a field computed by a function with a backing. Such a type is settled
 /// again at every `declared` of it (022, extended).
-pub fn computed_outside(o: &crate::ontology::Ontology, t: &TypeDecl) -> bool {
+pub(crate) fn computed_outside(o: &crate::ontology::Ontology, t: &TypeDecl) -> bool {
     let backed = |n: &str| o.functions.get(n).is_some_and(|f| is_backed(&f.decl));
     (t.fields.iter()).any(|f| f.embed.is_some() || f.function.as_deref().is_some_and(backed))
 }
@@ -254,14 +254,14 @@ pub fn digest(call: &Value) -> Digest {
 /// Such a call is its record's, so its proposal, its decision and its
 /// output reach no other record that makes the same call, a record made
 /// again at a retired key included (064).
-pub fn on_record(call: &Digest, ty: &TypeName, (key, made): (&RecordKey, Position)) -> Digest {
+pub(crate) fn on_record(call: &Digest, ty: &TypeName, (key, made): (&RecordKey, Position)) -> Digest {
     digest(&json!({ "call": call, "record": [ty, key], "made": made }))
 }
 
 /// What a recorded output makes of a field: its value, or why it holds
 /// none. `{"error": "<why>"}` is a failure; so is an output that is not a
 /// value of the field's type.
-pub fn read_output(
+pub(crate) fn read_output(
     ontology: &Ontology,
     decl: &TypeDecl,
     field: &FieldDecl,
@@ -307,7 +307,7 @@ pub fn embed_seam(model: &str) -> String {
 /// The text an embedding's `from` fields join to: their values in the
 /// declared order, one blank line between them, empty ones left out.
 /// `None` when no field holds any.
-pub fn embed_text(e: &EmbedDecl, fields: &BTreeMap<FieldName, Value>) -> Option<String> {
+pub(crate) fn embed_text(e: &EmbedDecl, fields: &BTreeMap<FieldName, Value>) -> Option<String> {
     let parts: Vec<&str> = e
         .from
         .iter()
@@ -604,7 +604,7 @@ pub(crate) fn computed_reads(o: &Ontology, f: &FieldDecl) -> Option<BTreeSet<Fie
 /// with the computed fields each reads. One graph for derived expressions
 /// and function-computed fields alike: a cycle in it is an error naming
 /// its fields, and the declaration that would close it is refused.
-pub fn computed_order(
+pub(crate) fn computed_order(
     o: &Ontology,
     t: &TypeDecl,
 ) -> std::result::Result<Vec<(FieldName, BTreeSet<FieldName>)>, Case> {
@@ -649,7 +649,7 @@ pub fn computed_order(
 /// input for good. It is settled by the fill's own pass. Answers the
 /// fields it changed.
 #[allow(clippy::too_many_arguments)]
-pub fn settle_fields(
+pub(crate) fn settle_fields(
     ontology: &Ontology,
     lake: &LakeId,
     decl: &TypeDecl,
@@ -813,7 +813,7 @@ pub fn settle_fields(
 /// recorded digest now, on the record `key` made at `made` where the call
 /// waits for a decision ([`on_record`]). Answers whether the field changed.
 #[allow(clippy::too_many_arguments)]
-pub fn put_output(
+pub(crate) fn put_output(
     ontology: &Ontology,
     decl: &TypeDecl,
     (key, made, field): (&RecordKey, Position, &FieldName),
@@ -913,7 +913,7 @@ pub struct Decided {
 }
 
 /// How many keys a sweep's proposal names, the first in key order.
-pub const FIRST_KEYS: usize = 10;
+pub(crate) const FIRST_KEYS: usize = 10;
 
 /// What an [`Owed`] entry names.
 #[derive(Clone, Debug, PartialEq)]
@@ -939,7 +939,7 @@ pub enum Of {
 
 impl Owed {
     /// What the event `e` leaves owed of the type `ty`.
-    pub fn new(e: &Event, ty: TypeName, of: Of) -> Owed {
+    pub(crate) fn new(e: &Event, ty: TypeName, of: Of) -> Owed {
         let (cause, mut context) = (e.cause.unwrap_or(e.position), e.context.clone());
         // The envelope holds whom the write was for; the deferred writes
         // it leaves owed are made for the same principal.
@@ -966,7 +966,7 @@ impl Owed {
     /// proposal names as its cause. Of a `compute` its record alone, since
     /// a decision holds for its record; of a sweep every record of its type
     /// the sweep owes a call. None for any other proposal (064).
-    pub fn decided(e: &Event, write: &ProposedWrite, by: &Event) -> Option<Owed> {
+    pub(crate) fn decided(e: &Event, write: &ProposedWrite, by: &Event) -> Option<Owed> {
         let (ty, function, only, of) = match write {
             ProposedWrite::Compute {
                 ty,
@@ -1280,7 +1280,7 @@ fn empty_on(fields: &[FieldName]) -> Expr {
 /// first record again, for the backend bound now), and [`apart`] makes
 /// the waiting calls. A call that failed is not made again; `recompute`
 /// makes it.
-pub fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
+pub(crate) fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
     if let Ok(own) = owe_waiting(turn) {
         apart(lake, own);
     }
@@ -1292,7 +1292,7 @@ pub fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
 /// a runtime, or once a batch fails, what is left stays owed, made as
 /// orphans by the writes after. A handle the host drops gives its lease
 /// up once the batch in flight is recorded.
-pub fn apart(lake: &Arc<Lake>, own: BTreeSet<Position>) {
+pub(crate) fn apart(lake: &Arc<Lake>, own: BTreeSet<Position>) {
     if own.is_empty() {
         return;
     }
@@ -1416,7 +1416,7 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
 /// `own` is what [`crate::lake::owing`] answered for the write. Answers
 /// the lake's head read once nothing of it is left, whoever recorded the
 /// computed fields; `None` when it owed nothing.
-pub async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result<Option<Position>> {
+pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result<Option<Position>> {
     if own.is_empty() {
         return Ok(None);
     }
@@ -1475,7 +1475,7 @@ impl Drop for Waits<'_> {
 /// waiting. The failure is not lost: where a recording's fold failed the
 /// writer is behind, and the next write catches up first or is answered
 /// `unavailable`; what was not recorded stays owed, its answer held.
-pub async fn settle_after(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Option<Position> {
+pub(crate) async fn settle_after(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Option<Position> {
     settle(lake, own).await.unwrap_or(None)
 }
 

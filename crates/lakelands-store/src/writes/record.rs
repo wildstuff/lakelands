@@ -95,7 +95,7 @@ impl<'a> At<'a> {
 
     /// The sights a record read for a judgement must be answered in: the
     /// judged principal's, and at an accept the reviewer's.
-    pub fn sights(&self) -> impl Iterator<Item = &Sight<'a>> {
+    pub(crate) fn sights(&self) -> impl Iterator<Item = &Sight<'a>> {
         std::iter::once(&self.sight).chain(&self.reviewer)
     }
 }
@@ -1018,7 +1018,7 @@ impl Decide<'_> {
     /// next: a `record_quarantined` stages the first use of its key's
     /// version and its keys sealed apart as a record's does, and a
     /// `quarantine_closed` nothing (085).
-    pub(crate) fn alone(&mut self, d: Draft) -> Result<Draft> {
+    pub fn alone(&mut self, d: Draft) -> Result<Draft> {
         let next = self.next;
         if let Some((at, list)) = self.kept(&d)? {
             self.pending
@@ -1232,7 +1232,7 @@ impl<'a> Asked<'a> {
     /// nothing. It reads as a preflight does, with no turn and under no
     /// lock: the writer that decides the write later may find a head that
     /// has moved.
-    pub fn upsert_preflight(
+    pub(crate) fn upsert_preflight(
         self,
         ty: &TypeName,
         key: &RecordKey,

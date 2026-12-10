@@ -17,7 +17,7 @@ impl Lake {
     /// [`Self::append`], for drafts decided over the records in `reads`:
     /// the fold takes each from there instead of reading it again, while
     /// its view is at the position they were read at.
-    pub fn append_after(
+    pub(crate) fn append_after(
         &self,
         w: &mut Writer,
         drafts: Vec<Draft>,

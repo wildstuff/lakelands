@@ -376,7 +376,7 @@ impl Doors {
     }
 
     /// One record write decided and appended alone ([`crate::batch`]).
-    pub(crate) async fn alone(
+    pub async fn alone(
         &self,
         who: &Principal,
         write: writes::Write,

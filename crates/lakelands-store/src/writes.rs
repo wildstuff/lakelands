@@ -500,7 +500,7 @@ fn token_form(s: &str, max: usize) -> bool {
 /// host's `cause` is checked where the write appends, under the writer:
 /// that it is at or below the head, then the ceiling of the trigger whose
 /// firing it names ([`crate::lake::Lake::append_after`]).
-pub fn check_context(lake: &Lake, context: &WriteContext, who: &Principal) -> Result<()> {
+pub(crate) fn check_context(lake: &Lake, context: &WriteContext, who: &Principal) -> Result<()> {
     let max = lake.limits.max_reactive_depth;
     if context.depth > max {
         return Err(Error::refused(None, Refusal::TooDeep { max }));
@@ -577,7 +577,7 @@ pub struct Shown {
 
 /// The record events of one append that are not in the projection yet.
 #[derive(Default)]
-pub struct Pending {
+pub(crate) struct Pending {
     records: BTreeMap<(TypeName, RecordKey), StoredRecord>,
     /// Its records in each series a `preceding` has read, by their matched
     /// values, kept as they are written: a long append of one type reads
@@ -714,7 +714,7 @@ impl Pending {
     }
 
     /// A record as this append leaves it, or as the projection holds it.
-    pub fn record(
+    pub(crate) fn record(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -729,7 +729,7 @@ impl Pending {
     /// Reads the records of `ty` at `keys` together, ahead of the writes
     /// that will read them one by one; a record this append already
     /// planned at one of them is still answered as planned.
-    pub fn prime(
+    pub(crate) fn prime(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -739,7 +739,7 @@ impl Pending {
     }
 
     /// The records this append read from the projection, for its fold.
-    pub fn into_reads(self) -> crate::lake::Reads {
+    pub(crate) fn into_reads(self) -> crate::lake::Reads {
         if let Some(v) = self.viewed {
             self.reads.extend(v.into_reads());
         }
@@ -811,7 +811,7 @@ pub(crate) struct Mark {
 }
 
 /// A record write, decided: the event to append and the record it makes.
-pub struct RecordPlan {
+pub(crate) struct RecordPlan {
     /// The record event.
     pub draft: Draft,
     /// The record after it.
@@ -854,7 +854,7 @@ pub(crate) struct Plan {
 /// the host's context. A preflight decides through one with no turn, as
 /// it takes no writer.
 #[derive(Clone, Copy)]
-pub(crate) struct Asked<'a> {
+pub struct Asked<'a> {
     pub lake: &'a Lake,
     pub who: &'a Principal,
     pub context: &'a WriteContext,
@@ -1328,7 +1328,7 @@ fn with_declared(
 }
 
 /// Check and normalise the values a patch carries against their fields.
-pub fn check_values(
+pub(crate) fn check_values(
     lake_types: &Ontology,
     decl: &TypeDecl,
     patch: &Patch,
@@ -1647,12 +1647,12 @@ pub(crate) struct Target {
 impl Target {
     /// The record as the principal's write judges it, retired or not;
     /// another's is none.
-    pub fn own(&self) -> Option<&StoredRecord> {
+    pub(crate) fn own(&self) -> Option<&StoredRecord> {
         self.before.as_ref().filter(|_| self.mine)
     }
 
     /// The live record the principal reaches.
-    pub fn live(&self) -> Option<&StoredRecord> {
+    pub(crate) fn live(&self) -> Option<&StoredRecord> {
         self.own().filter(|b| !b.retired)
     }
 }
@@ -2667,7 +2667,7 @@ impl Call<'_> {
 /// other end of the link that holds is named only where a record holds
 /// its key and the principal of `sees` is answered that link: by its ends,
 /// as deep as they go, and by `only` on the link type itself (006, 051).
-pub fn cardinality(
+pub(crate) fn cardinality(
     (view, sees): (&dyn ProjectionView, &Sight),
     pending: &Pending,
     (ty, r): (&TypeName, &RelationDecl),
@@ -2871,7 +2871,7 @@ pub fn record_output(
 }
 
 /// A host-side retention hold (`LakeStore::restrict` / `unrestrict`).
-pub fn restrict(
+pub(crate) fn restrict(
     lake: &Turn<'_>,
     ty: &TypeName,
     key: &RecordKey,
