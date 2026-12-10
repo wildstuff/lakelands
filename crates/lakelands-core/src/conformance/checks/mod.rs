@@ -70,6 +70,7 @@ mod host_cause;
 mod host_settings;
 mod in_force;
 mod ingest;
+mod ingest_condition;
 mod initial;
 mod judge;
 mod judged;
@@ -993,6 +994,21 @@ pub const ALL: &[Check] = &[
     ingest::REFUSAL_NAMES,
     ingest::OWN_WINDOW,
     ingest::INSERT_ONLY,
+    ingest_condition::ZERO_IS_FREE,
+    ingest_condition::WRONG_VERSION,
+    ingest_condition::RETIRED_COUNTS,
+    ingest_condition::EARLIER_IN_WINDOW,
+    ingest_condition::UNADMITTED_IS_NONE,
+    ingest_condition::HELD_WHATEVER_VERSION,
+    ingest_condition::WHOLE_EQUAL_IS_HELD,
+    ingest_condition::WHOLE_DIFFERS,
+    ingest_condition::ABSENT_EQUALS_NULL,
+    ingest_condition::AUTHORED_ONLY_NAMED,
+    ingest_condition::INSERT_ONLY_ORDER,
+    ingest_condition::ALL_ONE_POSITION,
+    ingest_condition::ALL_NAMES_FIRST,
+    ingest_condition::ALL_OVER_BOUND,
+    ingest_condition::ALL_NO_QUARANTINE,
     ingest::REFERENCE_WITH_NUL,
     aging::MOVES_WHAT_HOLDS_FROM,
     aging::TWICE_IS_ONCE,

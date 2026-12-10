@@ -1385,7 +1385,7 @@ fn satisfies(vt: &ValueTypeDecl, checked: &Value) -> Result<bool> {
 /// On a create, set the key fields the patch leaves out from the key's
 /// components, an occurrence apart (`docs/log-format.md` §2.3), each read in
 /// its field's kind.
-fn fill_key_fields(
+pub(crate) fn fill_key_fields(
     o: &Ontology,
     decl: &TypeDecl,
     key: &RecordKey,
@@ -1609,7 +1609,7 @@ pub(crate) fn check_delivery(d: &lakelands_api::DeliveryId) -> Result<()> {
     Ok(())
 }
 
-fn cas(expected: Option<Version>, before: Option<&StoredRecord>) -> Result<()> {
+pub(crate) fn cas(expected: Option<Version>, before: Option<&StoredRecord>) -> Result<()> {
     let actual = before.map_or(Version(0), |b| b.version);
     match expected {
         Some(e) if e != actual => Err(Error::Conflict {

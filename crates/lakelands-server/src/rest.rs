@@ -1290,6 +1290,8 @@ async fn ingest(
             .map(|w| u32::try_from(w).unwrap_or(u32::MAX)),
         quarantine_refused: args.get("quarantine_refused").and_then(Value::as_bool) == Some(true),
         run: args.get("run").and_then(Value::as_str).map(Into::into),
+        all_or_nothing: false,
+        whole_records: false,
     };
     if let Some(ct) = header(req.headers(), CONTENT_TYPE.as_str())
         && ![
