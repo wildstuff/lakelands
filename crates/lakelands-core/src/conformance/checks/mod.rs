@@ -153,6 +153,7 @@ mod set_declared;
 mod set_migrated;
 mod set_names;
 mod set_rewritten;
+mod set_rules;
 mod sets_across;
 mod sets_at_read;
 mod settings;
@@ -354,6 +355,19 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
+    set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
+    set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
+    set_rules::SET_RULE_OVER_BORROWED,
+    set_rules::SET_RULE_ONE_STEP,
+    set_rules::SET_RULE_NOT_COMPUTED_AT_READ,
+    set_rules::SET_RULE_NOT_ONE_RECORDS_WRITE,
+    set_rules::SET_RULE_NO_SET_PASSES,
+    set_rules::SET_RULE_COUNT_AT_LEAST_TWO,
+    set_rules::SET_RULE_AGGREGATE_STAYS_HERE,
+    set_rules::SET_RULE_NEEDS_MIGRATE,
+    set_rules::SET_RULE_MIGRATION_NAMES_PARENT,
+    set_rules::SET_RULE_MIGRATION_APPLIES,
+    set_rules::SET_RULE_OVER_CHANGED_IS_NEW,
     write_judged::CLOCK_JUDGED_AT_THE_WRITE,
     write_judged::PRECEDING_JUDGED_AT_THE_WRITE,
     write_judged::WALK_JUDGES_NO_WRITE_PART,
@@ -1112,6 +1126,7 @@ pub const ALL: &[Check] = &[
     export::IMPORT_CONTEXT_CAUSE,
     export::ON_BEHALF_OF_PLACE,
     export::ASKED_THROUGH_IN_FORMAT_25,
+    export::OVER_IN_FORMAT_27,
     export::IMPORT_ID_FORM,
     compact::ANSWERS_AS_BEFORE,
     compact::APPENDS_NOTHING,
