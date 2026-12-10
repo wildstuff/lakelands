@@ -421,3 +421,7 @@ them.
 - Amended by 123 (lakelands#1930): format 27; a `borrow` declaration is
   a new kind of `declare`, which a reader of 26 refuses as damage. Lakes
   of 23 to 26 are read and carried up to it by a writer's open.
+- Amended by 124 (lakelands#1989): format 28; a constraint's `over`
+  makes it a set rule, which a reader refuses as damage on an event of
+  27 or earlier. Lakes of 23 to 27 are read and carried up to it by a
+  writer's open.
