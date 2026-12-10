@@ -102,6 +102,26 @@ fn parent_type(decl: &TypeDecl, rule: &SetRule) -> Option<TypeName> {
     decl.field(&rule.over)?.ty.target.clone()
 }
 
+impl Asked<'_> {
+    /// The sets of stored `keys` of `ty` judged as a write that leaves
+    /// them as they stand would judge them, over the head and under the
+    /// rules the caller is shown; a judge of stored keys appends nothing
+    /// (124).
+    pub(crate) fn judge_stored_sets(self, ty: &TypeName, keys: &[RecordKey]) -> Result<()> {
+        check_context(self.lake, self.context, self.who)?;
+        let view = self.lake.engine.view(None)?;
+        let w = self.lake.reading(view.as_ref())?;
+        let mut d = self.decide(&w, view.as_ref(), w.last_known_at, 0);
+        for (i, key) in keys.iter().enumerate() {
+            if let Some(r) = d.pending.record(view.as_ref(), ty, key)? {
+                d.pending.step = i;
+                d.pending.put((ty.clone(), key.clone()), Some(r));
+            }
+        }
+        d.sets_hold()
+    }
+}
+
 /// A set a unit touched: its parent's type and key, then its members'
 /// type and the rule's place among the type's set rules. Ordered so, the
 /// first broken is the first parent in key order.
