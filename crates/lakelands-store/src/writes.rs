@@ -103,6 +103,7 @@ pub(crate) use record::Envelope;
 pub use record::Write;
 pub(crate) use record::{Decide, Hold};
 pub(crate) use record::{Job, write_many};
+pub(crate) use sets::{Left, left_breaking};
 pub(crate) use stands::overruled;
 pub(crate) use touched::{Folding, Zone};
 
