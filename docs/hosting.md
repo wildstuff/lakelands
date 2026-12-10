@@ -2112,7 +2112,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   - **Told:** `describe_type` tells a holder of `schema` who reads the
     field what the lake chose, in `chosen`, and what it still sorts
     whole, in `sorted_whole`, with its pages and their time; `lakelands
-    serve` prints a line when one grows. A reader-only process counts
+    serve --mcp` prints a line when one grows. A reader-only process counts
     its pages for `sorted_whole` but builds nothing.
   See `docs/decisions/041-a-sorted-page-reads-its-page.md`.
 - **A view that is read often may be kept.** A view's read walks its

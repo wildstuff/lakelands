@@ -1955,8 +1955,8 @@ reserves only the system types its own fold reads: `sys.source`,
 (`docs/decisions/003-reservation-by-namespace.md`). Today the fold reads
 `sys.setting` and `age` reads `sys.aging_rule`; the other two are
 reserved ahead of their readers. The default adds none and allows those
-four everywhere. Lakelands' own first host of the seam is `lakelands
-serve`, whose vocabulary gives the target lakes of its mirror
+four everywhere. Lakelands' own first host of the seam is
+`lakelands serve --mcp`, whose vocabulary gives the target lakes of its mirror
 connections the host type `sys.mirror`, the state of each connection and
 source type (`docs/decisions/042-water-crosses-only-as-a-mirror.md`).
 
