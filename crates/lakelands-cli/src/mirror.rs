@@ -1189,6 +1189,7 @@ impl Mirror {
                             delivery: None,
                             resubmits: None,
                             line: None,
+                            expected_version: None,
                         },
                     ));
                 }
@@ -1299,6 +1300,7 @@ impl Mirror {
                     delivery: None,
                     resubmits: None,
                     line: None,
+                    expected_version: None,
                 },
             ));
         }

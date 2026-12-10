@@ -817,6 +817,7 @@ async fn csv(
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         });
     }
     Ok(out)

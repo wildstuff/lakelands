@@ -103,10 +103,10 @@ type Quarantine = (bool, Option<DeliveryId>, Option<Error>);
 fn window(
     lake: &Turn<'_>,
     who: &Principal,
-    (context, delivery, apart, (quarantine, run, host)): (
+    (context, delivery, (apart, whole), (quarantine, run, host)): (
         WriteContext,
         Option<DeliveryId>,
-        Option<&Apart>,
+        (Option<&Apart>, bool),
         Quarantine,
     ),
     source: &SourceId,
@@ -151,7 +151,7 @@ fn window(
     let mut asks = Asks::default();
     let judged = loop {
         let judged = judge(
-            (&call, apart, quarantine),
+            (&call, (apart, whole), quarantine),
             &w,
             (view.as_ref(), now),
             (source, first, &records, &places),
@@ -177,6 +177,7 @@ fn window(
         committed,
         duplicates,
         quarantined,
+        held,
         ids,
     } = judged?;
     drop(view);
@@ -203,6 +204,7 @@ fn window(
         duplicates,
         delivery,
         quarantined,
+        held,
     };
     Ok((committed, ids))
 }
@@ -231,13 +233,14 @@ impl Asks {
 
 /// The window's records judged: their drafts, the reads they rest on, how
 /// many were written and counted duplicates, the stream index of each
-/// it quarantined, and the id of each it quarantined or found so.
+/// it quarantined and of each it found already held, and the id of each it quarantined or found so.
 struct Judged {
     drafts: Vec<Draft>,
     reads: Reads,
     committed: u32,
     duplicates: u32,
     quarantined: Vec<u64>,
+    held: Vec<u64>,
     ids: Vec<QuarantineId>,
 }
 
@@ -343,7 +346,7 @@ fn resubmitted(
 }
 
 fn judge(
-    (call, apart, quarantine): (&Call<'_>, Option<&Apart>, Option<Asked<'_>>),
+    (call, (apart, whole), quarantine): (&Call<'_>, (Option<&Apart>, bool), Option<Asked<'_>>),
     w: &Writer,
     (view, now): (&dyn ProjectionView, Timestamp),
     (source, first, records, places): (&SourceId, u64, &[SourceRecord], &[u64]),
@@ -359,6 +362,7 @@ fn judge(
     let mut drafts = Vec::new();
     let mut committed = 0u32;
     let mut duplicates = 0u32;
+    let mut held = Vec::new();
     // The window's records as the projection holds them, read a type at a
     // time rather than one by one; a key the window names twice is read
     // once, and its second record still reads the first as planned. Only
@@ -429,6 +433,7 @@ fn judge(
                 ciphers: &mut ciphers,
                 seen: &seen,
                 asks: &mut *asks,
+                whole,
             };
             let hold: &mut Hold<'_> =
                 &mut |d, decl, live, after, sent| d.constraints_hold(decl, live, after, sent);
@@ -436,6 +441,7 @@ fn judge(
             let stepped = step(&mut d, had, (r, Some(source), &once), Some(ledger), hold)?;
             let Some((plan, id)) = stepped else {
                 duplicates += 1;
+                held.push(index);
                 return Ok(());
             };
             let planned = d.planned(plan)?.drafts.into_iter();
@@ -497,7 +503,10 @@ fn judge(
                         drafts.push(draft);
                         quarantined.push(index);
                     }
-                    None => duplicates += 1,
+                    None => {
+                        duplicates += 1;
+                        held.push(index);
+                    }
                 }
             }
         }
@@ -509,8 +518,42 @@ fn judge(
         committed,
         duplicates,
         quarantined,
+        held,
         ids,
     })
+}
+
+/// Whether the record an `insert_only` patch would make on a free key —
+/// the patch, its key fields and its `initial` values — is the one held,
+/// compared whole: every `source` and `shared` field holds the same value
+/// in both, absent and `null` alike, and an authored field it names holds
+/// what it names (125).
+fn held_whole(
+    d: &Decide<'_>,
+    o: &crate::ontology::Ontology,
+    (decl, key): (&lakelands_api::ontology::TypeDecl, &RecordKey),
+    patch: &lakelands_api::Patch,
+    held: &lakelands_api::record::StoredRecord,
+) -> Result<bool> {
+    let mut made = patch.clone();
+    let door = (d.door, d.envelope.source.as_ref());
+    crate::writes::fill_key_fields(o, decl, key, &mut made, door, &d.at.sight)?;
+    for f in &decl.fields {
+        if let (None, Some(v)) = (made.get(&f.name), crate::record::initial_of(o, f)) {
+            made.insert(f.name.clone(), v);
+        }
+    }
+    let null = serde_json::Value::Null;
+    let same = |f, v: Option<&serde_json::Value>| {
+        v.unwrap_or(&null) == held.fields.get(f).unwrap_or(&null)
+    };
+    use lakelands_api::ontology::Authority::{Shared, Source};
+    let facts = decl
+        .fields
+        .iter()
+        .filter(|f| matches!(f.authority, Source | Shared));
+    Ok(facts.into_iter().all(|f| same(&f.name, made.get(&f.name)))
+        && patch.iter().all(|(f, v)| same(f, Some(v))))
 }
 
 /// What only a window keeps of the records it writes: its clock, the
@@ -522,6 +565,8 @@ struct Ledger<'l> {
     ciphers: &'l mut crate::sealing::Ciphers,
     seen: &'l BTreeSet<EventId>,
     asks: &'l mut Asks,
+    /// The call compares an `insert_only` record whole (`whole_records`).
+    whole: bool,
 }
 
 /// One record judged as a window judges it, up to its plan, its
@@ -581,12 +626,16 @@ fn step(
         (Some(l), Some(_)) => sealing((lake, w, view, l.now), l.apart, l.pair, (decl, &patch))?,
         _ => None,
     };
-    let unchanged = t.live().is_some_and(|b| {
-        patch.iter().all(|(f, v)| match b.fields.get(f) {
-            Some(stored) => stored == v,
-            None => v.is_null(),
-        })
-    });
+    let whole = decl.insert_only && ledger.as_ref().is_some_and(|l| l.whole);
+    let unchanged = match t.live() {
+        Some(b) if whole => held_whole(d, &w.ontology, (decl, &r.key), &patch, b)?,
+        live => live.is_some_and(|b| {
+            patch.iter().all(|(f, v)| match b.fields.get(f) {
+                Some(stored) => stored == v,
+                None => v.is_null(),
+            })
+        }),
+    };
     let (id, met) = match (ledger, source) {
         (Some(l), Some(source)) => {
             let id = match &sealed {
@@ -629,6 +678,10 @@ fn step(
         };
         lakelands_core::check_admitted(decl, (t.live(), source), &patch, made)?;
     }
+    // The version it expects, compared once it is not already held and
+    // before `insert_only`'s mark: a record standing at the key answers
+    // `conflict` before `written_once` (125).
+    crate::writes::cas(r.expected_version, t.own())?;
     // An insert-only type's key is written once: a record stands
     // at it, live or retired, or this window wrote it. Another's
     // record and a held one are judged as before, so the mark
@@ -1055,7 +1108,15 @@ pub fn run(
     let by_run = run.is_some();
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Committed>>(4);
     let lakes = lake.limits.commit_window_events;
-    let size = opts.commit_window.unwrap_or(lakes).max(1) as usize;
+    let whole = opts.whole_records;
+    // A call that writes all or nothing is one window, closed by the
+    // stream's end alone and bounded by the most any window holds (125).
+    let once = opts.all_or_nothing;
+    let bound = opts.commit_window.unwrap_or(lake.limits.commit_window_max);
+    let size = match once {
+        true => bound as usize + 1,
+        false => opts.commit_window.unwrap_or(lakes).max(1) as usize,
+    };
     tokio::spawn(async move {
         let (mut ended, mut next) = (false, 0u64);
         while !ended {
@@ -1082,8 +1143,15 @@ pub fn run(
                             let _ = tx.send(Err(e)).await;
                             return;
                         }
+                        if once && batch.len() == bound as usize {
+                            let e = Error::invalid(Case::AllOrNothingOver { max: bound });
+                            let _ = tx.send(Err(ingested(e, bound.into(), 0, &r))).await;
+                            return;
+                        }
                         batch.push(r);
-                        deadline.get_or_insert_with(|| tokio::time::Instant::now() + WINDOW);
+                        if !once {
+                            deadline.get_or_insert_with(|| tokio::time::Instant::now() + WINDOW);
+                        }
                     }
                     Some(None) => {
                         ended = true;
@@ -1110,7 +1178,7 @@ pub fn run(
                 })
                 .collect();
             let run = move |t: &Turn<'_>| {
-                let how = (context, d, a.as_deref(), (quarantine, r, None));
+                let how = (context, d, (a.as_deref(), whole), (quarantine, r, None));
                 crate::lake::owing(|| window(t, &w, how, &s, (first, batch, at)))
             };
             let mut answer = exec::write(&lake, run).await;
@@ -1177,7 +1245,7 @@ pub async fn host(
         let how = (
             context,
             opts.delivery,
-            apart.as_ref(),
+            (apart.as_ref(), opts.whole_records),
             (true, opts.run, Some(refusal)),
         );
         crate::lake::owing(|| window(t, &who, how, &source, (0, vec![record], vec![0])))
