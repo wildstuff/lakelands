@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [develop, main]
+  # The merge queue's temporary branch: develop with the pull request, and
+  # the ones queued before it, merged in. The `gate` job judges that tree,
+  # so two pull requests that each fit a budget and together do not are
+  # refused before they land (docs/development.md, Merge queue).
+  merge_group:
   # release.yml runs these same checks on a tag before it builds.
   workflow_call:
 
@@ -321,5 +326,5 @@ jobs:
           G: ${{ matrix.gate }}
       - run: scripts/gates/${{ matrix.gate }}.sh
         env:
-          GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GATE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           PR_TITLE: ${{ github.event.pull_request.title }}

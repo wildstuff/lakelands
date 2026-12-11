@@ -230,6 +230,31 @@ rm -rf ~/.cache/cargo-target-lakelands-<x>
 `worktree remove` refuses when the worktree still has uncommitted work, so
 look before you add `--force`.
 
+## Merge queue
+
+The gates judge a pull request at its own head, which stands on the
+develop it last merged, not on the develop it lands on. Two pull requests
+in different files can each take the last of a budget's room (`core-size`,
+`cfg-budget`, `seam-width`) with no conflict to show it: lakelands#2006
+and lakelands#2007 each passed `core-size` at their heads and the tree
+they made together did not.
+
+`ci.yml` therefore runs on `merge_group` too. In the queue the `gate`
+job, every `gate (<name>)` check of the matrix, runs on the queue's tree
+(develop, this pull request and those queued before it) with the queue's
+base as `GATE_BASE`; the other jobs of the workflow run there as well,
+since a queue requires the checks the ruleset names. A merge whose
+combined tree breaks a budget is refused before it lands.
+
+The repository's ruleset ("develop and main are merged, never pushed")
+has no merge-queue rule yet and does not require a branch to be up to
+date, so until a maintainer adds the rule (merge method: merge commit,
+the same checks required) the `merge_group` trigger is inert and a pull
+request is still judged at its head. Short of the queue, the pull
+request's own `pull_request` run sees only the merge ref as it stood when
+the run began; requiring branches to be up to date is the other way to
+make the head the combined tree, at the cost of a rebase per merge.
+
 ## Releasing
 
 Consumers pin Lakelands by tag, never by bare revision.
