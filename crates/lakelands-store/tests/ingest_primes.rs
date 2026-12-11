@@ -80,8 +80,12 @@ async fn a_window_asks_no_key_of_a_type_no_thinning_touched() {
     let window: Vec<_> = (0..30)
         .map(|i| source_record("c", &format!("c{i}"), json!({"a": "x"})))
         .collect();
-    probe.thinned_asked.store(0, std::sync::atomic::Ordering::SeqCst);
+    probe
+        .thinned_asked
+        .store(0, std::sync::atomic::Ordering::SeqCst);
     l.ingest("feed", window).await.unwrap();
-    let asked = probe.thinned_asked.load(std::sync::atomic::Ordering::SeqCst);
+    let asked = probe
+        .thinned_asked
+        .load(std::sync::atomic::Ordering::SeqCst);
     assert_eq!(asked, 0, "keys asked of a type no thinning touched");
 }

@@ -11,8 +11,8 @@ use lakelands_api::query::{Projection, Walk};
 use lakelands_api::write::{DeclarationKind, Withdrawal};
 
 use crate::conformance::fixture::{
-    all_found, derived, field, find_where, get_at, searched, object_set_on, order, pattern, principal, reference,
-    step, trigger_on, try_upsert, type_decl, view_of,
+    all_found, derived, field, find_where, get_at, object_set_on, order, pattern, principal,
+    reference, searched, step, trigger_on, try_upsert, type_decl, view_of,
 };
 use crate::conformance::prelude::*;
 
@@ -432,9 +432,11 @@ async fn an_own_read_of_a_borrowed_type_names_the_lender(store: Store) -> Held {
         Err(lakelands_api::Error::NotFound {
             missing: Missing::Borrowed { ty, lender },
         }) if ty == "partner" && lender.as_str() == "north" => Ok(()),
-        other => Err(Failure { message: format!(
-            "{what} of a borrowed type: want `borrowed` naming `north`, got {other:?}"
-        ) }),
+        other => Err(Failure {
+            message: format!(
+                "{what} of a borrowed type: want `borrowed` naming `north`, got {other:?}"
+            ),
+        }),
     };
     let got = l.cat.get(&l.own, &partner, get_at("p-1", None)).await;
     borrowed("a get", &got.map(|_| ()))?;
@@ -447,13 +449,24 @@ async fn an_own_read_of_a_borrowed_type_names_the_lender(store: Store) -> Held {
     borrowed("a search", &got.map(|_| ()))?;
     let got = l
         .cat
-        .query(&l.own, pattern("partner", None, vec![], Projection::default()))
+        .query(
+            &l.own,
+            pattern("partner", None, vec![], Projection::default()),
+        )
         .await;
     borrowed("a query", &got.map(|_| ()))?;
     // A name nobody declares is still no type.
-    let got = l.cat.get(&l.own, &"nobody".into(), get_at("p-1", None)).await;
+    let got = l
+        .cat
+        .get(&l.own, &"nobody".into(), get_at("p-1", None))
+        .await;
     ensure!(
-        matches!(got, Err(lakelands_api::Error::NotFound { missing: Missing::Type { .. } })),
+        matches!(
+            got,
+            Err(lakelands_api::Error::NotFound {
+                missing: Missing::Type { .. }
+            })
+        ),
         "an undeclared type: want `type`, got {got:?}"
     );
     Ok(())
