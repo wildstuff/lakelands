@@ -16,7 +16,7 @@ use lakelands_api::location::Limits;
 use lakelands_api::read::Get;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::{FEED_EXAMINED, FeedFilter};
-use lakelands_api::write::{MigrationReport, WriteOpts};
+use lakelands_api::write::{IngestOpts, MigrationReport, WriteOpts};
 use lakelands_api::{LakeId, LakeStore, Principal, Timestamp, WriteContext};
 use lakelands_client::{ApiKey, RemoteConfig, RemoteLake};
 use lakelands_door_checks::checks::{Cast, patch, setup};
@@ -195,6 +195,54 @@ async fn every_error_comes_back_as_the_error_the_server_answered() {
         let got = c.get(&owner(&lake), &"invoice".into(), get("INV-1")).await;
         assert_eq!(got.unwrap_err(), e);
     }
+}
+
+/// A server that does not know the ingest's set-rule flags refuses the
+/// parameter `no_parameter`, as an older server does. The client gives
+/// that refusal to its caller and sends nothing again: it does not ask a
+/// second time without the flag, which would write the call as the
+/// caller did not ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_server_refusing_a_set_rule_flag_is_not_asked_again_without_it() {
+    let case = Case::NoParameter {
+        route: "ingest".into(),
+        parameter: "all_or_nothing".into(),
+        takes: None,
+    };
+    let refused = Error::invalid(Said::from(case));
+    let mut body = serde_json::to_value(&refused).unwrap();
+    body["what"] = json!("a sentence");
+    body["todo"] = json!("another");
+    let (addr, taken) = fake(vec![
+        (400, "application/json", body.to_string()),
+        (200, "application/x-ndjson", String::new()),
+    ])
+    .await;
+    let lake = LakeId::from("finance");
+    let remote = common::remote(addr, &lake, keys(&["owner", "importer"]));
+    let c = remote.catalog(WriteContext::default());
+    let who = Cast::of(&lake).importer;
+    let line = SourceRecord {
+        source: None,
+        upstream: None,
+        ty: "invoice".into(),
+        key: "INV-1".into(),
+        fields: patch(&[("amount", json!("1.00"))]),
+        seen_at: None,
+        delivery: None,
+        resubmits: None,
+        line: None,
+        expected_version: None,
+    };
+    let opts = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    let got =
+        lakelands_api::ingest_all_with(c.as_ref(), &who, &"bank".into(), opts, vec![line]).await;
+    assert_eq!(got.unwrap_err(), refused);
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(taken.load(Ordering::SeqCst), 1, "the call was sent again");
 }
 
 /// An answer that is not the contract's is `Unavailable`, naming the

@@ -18,7 +18,7 @@ use lakelands_api::write::{Declaration, WriteOpts};
 use lakelands_api::{IngestOpts, LakeStore};
 use serde_json::json;
 
-use crate::checks::{Fixture, key, patch, refusal, setup, text, ty};
+use crate::checks::{Fixture, get, key, patch, refusal, setup, text, ty};
 
 /// The ledger: an `entry`, and its `leg`s, which sum to zero and are two
 /// at least. The `entry` is written once by its source.
@@ -221,4 +221,62 @@ pub async fn an_ingest_answers_a_stale_version_and_what_it_held(store: Arc<dyn L
     let held: Vec<u64> = again.iter().flat_map(|w| w.held.clone()).collect();
     let landed: u32 = again.iter().map(|w| w.records).sum();
     assert_eq!((held, landed), (vec![0], 1), "{again:?}");
+}
+
+/// An ingest with `all_or_nothing` whose last line is refused writes no
+/// line of the call, read back from the lake. The call holds more good
+/// lines than one commit window, so the same call without the flag lands
+/// its first window: the flag is what kept it out.
+pub async fn an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it(
+    store: Arc<dyn LakeStore>,
+) {
+    let f = setup(store).await;
+    let importer = &f.cast.importer;
+    let bank = SourceId::from("bank");
+    let call = |opts: IngestOpts, prefix: &str| {
+        let events = lakelands_api::location::Limits::default().commit_window_events as usize;
+        let mut lines: Vec<_> = (0..=events)
+            .map(|i| {
+                let key = format!("{prefix}-{i}");
+                source_record("invoice", &key, &[("amount", json!("1.00"))])
+            })
+            .collect();
+        lines.push(source_record(
+            "invoice",
+            "INV-BAD",
+            &[("amount", json!("2.00")), ("status", json!("x"))],
+        ));
+        let lines = crate::stream::of(lines);
+        let cat = f.catalog.clone();
+        let (who, bank) = (importer.clone(), bank.clone());
+        async move {
+            let mut commits = cat.ingest_with(&who, &bank, opts, lines).await?;
+            while let Some(window) = crate::stream::next(&mut commits).await {
+                window?;
+            }
+            Ok::<(), Error>(())
+        }
+    };
+    let held = |k: &'static str| {
+        let (cat, who) = (f.catalog.clone(), f.cast.owner.clone());
+        async move { cat.get(&who, &ty("invoice"), get(k)).await.is_ok() }
+    };
+    let head = f.store.head().await.unwrap();
+    let whole = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    call(whole, "AON")
+        .await
+        .expect_err("the refused line refuses the call");
+    assert_eq!(f.store.head().await.unwrap(), head, "nothing was written");
+    assert!(!held("AON-0").await, "the first line is not held");
+
+    call(IngestOpts::default(), "PART")
+        .await
+        .expect_err("the refused line ends the call");
+    assert!(
+        held("PART-0").await,
+        "without the flag the first window lands"
+    );
 }
