@@ -4,7 +4,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::{Declaration, IngestOpts, Migration, Selection, WriteOpts};
-use lakelands_api::{Catalog, LakeStore, Location, Patch, SourceId};
+use lakelands_api::{Catalog, LakeStore, Location, Patch, Refusal, SourceId};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 
@@ -264,6 +264,19 @@ async fn adding_a_set_rule_is_a_migration_that_walks_every_parent() {
     assert_eq!(breach.records, 1);
     assert_eq!(breach.sample_keys, [RecordKey::from("I-1")]);
     assert!(!report.lossless);
+    let lossy = cat.migrate_apply(&own, to(), &report.report_id).await;
+    let told = match &lossy {
+        Err(Error::Refused {
+            reason: Refusal::Migration { report },
+            ..
+        }) => report
+            .breaches
+            .iter()
+            .find(|b| b.constraint.as_str() == "within"),
+        _ => None,
+    };
+    let told = told.map(|b| b.sample_keys.as_slice());
+    assert_eq!(told, Some(&[RecordKey::from("I-1")][..]), "{lossy:?}");
     upsert(cat, &own, ("bare", "B-1"), json!({"amount": 10}))
         .await
         .expect("10 of 10");
@@ -283,6 +296,161 @@ async fn adding_a_set_rule_is_a_migration_that_walks_every_parent() {
         matches!(case_of(&over), Some(Case::SetRuleBroken { .. })),
         "{over:?}"
     );
+}
+
+/// `who` of `own`'s lake, under `grants`.
+fn granted_to(own: &Principal, id: &str, grants: serde_json::Value) -> Principal {
+    Principal {
+        id: id.into(),
+        grants: serde_json::from_value(grants).expect("grants"),
+        ..own.clone()
+    }
+}
+
+/// `bare` with a line of 30 over `I-1`, whose limit is 10, and one of 5
+/// over `I-2`, whose limit is 20; and `within` as a migration of it.
+async fn unruled(cat: &dyn Catalog, own: &Principal) -> Migration {
+    let d: Declaration =
+        serde_json::from_value(line("bare", "authored", json!([]))).expect("a declaration");
+    cat.declare(own, d).await.expect("declaring");
+    for (inv, limit, key, amount) in [("I-1", 10, "B-1", 30), ("I-2", 20, "B-2", 5)] {
+        upsert(cat, own, ("invoice", inv), json!({"limit": limit}))
+            .await
+            .expect("the parent");
+        upsert(
+            cat,
+            own,
+            ("bare", key),
+            json!({"inv": inv, "amount": amount}),
+        )
+        .await
+        .expect("no rule yet");
+    }
+    let mut to = line("bare", "authored", json!([within("refuse")]));
+    to.as_object_mut().map(|o| o.remove("declare"));
+    Migration::to(serde_json::from_value(to).expect("a type"))
+}
+
+/// A set that breaks under a parent held from the migration's author:
+/// an author whose `only` holds back some parents changes no shape at
+/// all, and a proposer the restricted parent is held from is told a
+/// lossless report that names it for none, while the accept, which reads
+/// every parent, is refused (124).
+#[tokio::test]
+async fn a_set_broken_under_a_hidden_parent_is_never_applied() {
+    let (own, cat, host) = opened("hidden").await;
+    let cat = cat.as_ref();
+    let to = unruled(cat, &own).await;
+    let only = json!({"default": "write", "schema": true, "restricted": true,
+                      "types": {"invoice": {"only": {"limit": 20}}}});
+    let author = granted_to(&own, "author", only);
+    let refused = cat.migrate(&author, to.clone()).await;
+    assert!(
+        matches!(
+            &refused,
+            Err(Error::Refused {
+                reason: Refusal::NotGranted,
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    host.restrict(&"invoice".into(), &"I-1".into(), "held".into())
+        .await
+        .expect("restricting");
+    let proposer = granted_to(
+        &own,
+        "proposer",
+        json!({"default": "write", "schema": true}),
+    );
+    let write = json!({"write": "migrate", "migration": to});
+    let write = serde_json::from_value(write).expect("a proposed write");
+    let proposal = match cat.propose(&proposer, write, "review".into()).await {
+        Ok(lakelands_api::write::Outcome::Proposed { proposal, .. }) => proposal,
+        other => panic!("not proposed: {other:?}"),
+    };
+    let accepted = cat.accept(&own, &proposal).await;
+    assert!(
+        matches!(
+            &accepted,
+            Err(Error::Refused {
+                reason: Refusal::Migration { .. },
+                ..
+            })
+        ),
+        "{accepted:?}"
+    );
+}
+
+/// A refusing set rule a migration adds is not granted to an author who
+/// may not read what it reads of the members, as a constraint is not
+/// (124).
+#[tokio::test]
+async fn a_set_rule_over_an_unread_member_field_is_not_granted_to_migrate() {
+    let (own, cat) = lake("unread").await;
+    let cat = cat.as_ref();
+    let to = unruled(cat, &own).await;
+    let blind = json!({"default": "write", "schema": true, "restricted": true,
+                       "types": {"bare": {"fields": {"amount": "write_only"}}}});
+    let author = granted_to(&own, "author", blind);
+    let report = cat.migrate(&author, to).await;
+    assert!(
+        matches!(
+            &report,
+            Err(Error::Refused {
+                reason: Refusal::NotGranted,
+                ..
+            })
+        ),
+        "{report:?}"
+    );
+}
+
+/// A write whose set its writer may not judge in full is not granted: a
+/// member field it may not read, a parent field it may not read, a member
+/// its `only` hides (124).
+#[tokio::test]
+async fn a_set_its_writer_may_not_read_in_full_is_not_granted() {
+    let (own, cat) = lake("rights").await;
+    let cat = cat.as_ref();
+    upsert(cat, &own, ("invoice", "I-1"), json!({"limit": 10}))
+        .await
+        .expect("the parent");
+    upsert(
+        cat,
+        &own,
+        ("line", "L-1"),
+        json!({"inv": "I-1", "amount": 2}),
+    )
+    .await
+    .expect("2 of 10");
+    for (id, grants) in [
+        (
+            "member",
+            json!({"line": {"fields": {"amount": "write_only"}}}),
+        ),
+        ("parent", json!({"invoice": {"fields": {"limit": "none"}}})),
+        ("only", json!({"line": {"only": {"amount": 1}}})),
+    ] {
+        let who = granted_to(&own, id, json!({"default": "write", "types": grants}));
+        let wrote = upsert(
+            cat,
+            &who,
+            ("line", "L-2"),
+            json!({"inv": "I-1", "amount": 1}),
+        )
+        .await;
+        assert!(
+            matches!(
+                &wrote,
+                Err(Error::Refused {
+                    reason: Refusal::NotGranted,
+                    ..
+                })
+            ),
+            "{id}: {wrote:?}"
+        );
+    }
 }
 
 /// A source's line, `amount` of `I-1`, keyed `key`, of the delivery
