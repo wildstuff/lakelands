@@ -298,7 +298,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             at_ingest: AtIngest::Refuse,
             over: Some(over.into()),
         };
-        line.set_rule_reach(&c, parent, |n| (n == "fx").then_some(&fx))
+        line.set_rule_reach(&c, &over.into(), parent, |n| (n == "fx").then_some(&fx))
             .map(|_| ())
     };
     let beyond =
@@ -309,6 +309,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
     let not_ref = |f: &str| Beyond::OverNotReference { field: f.into() };
     let member = |f: &str| Beyond::MemberOutsideAggregate { field: f.into() };
     let outside = |f: &str| Beyond::ComputedOutside { field: f.into() };
+    let one = || Beyond::OneRecordsWrite;
     let p = Some(&entry);
     for holds in [
         "sum(amount) = entry.total",
@@ -347,31 +348,17 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
                 field: "late".into(),
             },
         ),
-        (
-            "entry",
-            "sum(amount) = changed(amount)",
-            p,
-            Beyond::OneRecordsWrite,
-        ),
-        (
-            "entry",
-            "sum(previous(amount)) = 0",
-            p,
-            Beyond::OneRecordsWrite,
-        ),
-        (
-            "entry",
-            "count() > 0 and now() > now()",
-            p,
-            Beyond::OneRecordsWrite,
-        ),
+        ("entry", "sum(amount) = changed(amount)", p, one()),
+        ("entry", "sum(previous(amount)) = 0", p, one()),
+        ("entry", "count() > 0 and now() > now()", p, one()),
         ("entry", "sum(amount) = entry.v", p, outside("v")),
         ("entry", "sum(amount) = entry.fx", p, outside("fx")),
+        ("entry", "count() > 0 and today() > today()", p, one()),
         (
             "entry",
-            "count() > 0 and today() > today()",
+            "sum(preceding(amount, amount, memo)) > 0",
             p,
-            Beyond::OneRecordsWrite,
+            one(),
         ),
         ("entry", "count() = 1.5", p, Beyond::NoSetPasses),
         ("entry", "count() < 0", p, Beyond::NoSetPasses),

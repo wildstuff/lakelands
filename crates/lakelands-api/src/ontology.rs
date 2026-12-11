@@ -954,7 +954,8 @@ impl TypeDecl {
     }
 
     /// The checks `declare` makes of a set rule, a constraint with `over`
-    /// (`docs/decisions/124-*`): `parent` is the type `over` references,
+    /// (`docs/decisions/124-*`): `over` is the rule's, which the caller
+    /// takes out of `c`, and `parent` is the type it references,
     /// `None` where that is a borrowed type. The typed `holds`, or the first
     /// thing it reads that a set cannot judge, refused as
     /// `constraint_reads_beyond` naming the part: an `over` that is no
@@ -966,6 +967,7 @@ impl TypeDecl {
     pub fn set_rule_reach<'f>(
         &self,
         c: &ConstraintDecl,
+        over: &FieldName,
         parent: Option<&TypeDecl>,
         function: impl Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
     ) -> Result<crate::expr::Expr, Case> {
@@ -973,7 +975,7 @@ impl TypeDecl {
             constraint: c.name.clone(),
             reads: Box::new(reads),
         };
-        let over = c.over.clone().expect("a set rule names `over`");
+        let over = over.clone();
         let reference = self
             .field(&over)
             .is_some_and(|f| f.ty.kind == StorageKind::Reference);
@@ -987,7 +989,7 @@ impl TypeDecl {
             .holds
             .checked(crate::expr::Place::Group)
             .map_err(|case| match case {
-                Case::OnlyInWrite { .. } => beyond(Beyond::OneRecordsWrite),
+                Case::OnlyInWrite { .. } | Case::PrecedingHere => beyond(Beyond::OneRecordsWrite),
                 other => other,
             })?;
         if e.calls(&[Func::Now, Func::Today]) {
