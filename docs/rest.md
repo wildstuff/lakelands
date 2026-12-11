@@ -484,8 +484,7 @@ lands, and a lake before it refuses each of them (below).
   the window found already held, from 0 as `quarantined` counts, absent
   where empty, as many as `duplicates`. A record of a window was
   appended, is in `held`, or is in `quarantined`; the refusal that ends
-  a stream names the one refused. `held` is always sent, so a client
-  that sends a large body again reads while it writes, as above.
+  a stream names the one refused.
 - A lake that predates it fails closed: an unknown query parameter is
   refused `no_parameter`, and a line with a member a source record does
   not have is refused `invalid`.
