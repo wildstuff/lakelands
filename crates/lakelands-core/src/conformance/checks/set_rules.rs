@@ -1,0 +1,376 @@
+//! A set rule: a constraint read over the records that name a parent
+//! (record 124), declared and added by a migration.
+//!
+//! A constraint whose `over` names a reference field of its type holds
+//! once per parent, over the set of the type's records naming it. The
+//! members are read only in an aggregate (`count`, `sum`, `min`, `max`,
+//! `avg`, `first`, `last`); outside one the rule reads literals and the
+//! parent's stored fields, one step through `over`. Adding a set rule to
+//! a type that holds records is a migration whose walk judges every
+//! parent that has members. Judging at the write is in `set_rules_units`.
+
+use lakelands_api::error::Beyond;
+use lakelands_api::write::{Migration, MigrationReport};
+
+use super::constraints::{case_of, try_declare, type_of};
+use crate::conformance::fixture::{Answer, head_unmoved};
+use crate::conformance::prelude::*;
+
+check!(
+    SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE = a_set_rule_reads_its_members_only_in_an_aggregate,
+    "124: a member's field read outside an aggregate in a set rule is refused at the declaration `constraint_reads_beyond`, naming the field (`member_outside_aggregate`)"
+);
+
+check!(
+    SET_RULE_OVER_NOT_A_REFERENCE = a_set_rule_over_what_is_no_reference_is_refused,
+    "124: a set rule whose `over` names a field that is no reference of its type, or none at all, is refused `constraint_reads_beyond`, naming the field (`over_not_reference`)"
+);
+
+check!(
+    SET_RULE_OVER_BORROWED = a_set_rule_over_a_borrowed_type_is_refused,
+    "124 and 123: a set rule over a reference to a borrowed type is refused `constraint_reads_beyond`, naming the field (`over_borrowed`): the parent's fields are another lake's"
+);
+
+check!(
+    SET_RULE_ONE_STEP = a_set_rule_reads_the_parent_one_step_only,
+    "124: a set rule that reads a field of the parent's parent is refused `constraint_reads_beyond` (`beyond_one_step`)"
+);
+
+check!(
+    SET_RULE_NOT_COMPUTED_AT_READ = a_set_rule_does_not_read_a_field_computed_at_the_read,
+    "124: a set rule that reads a parent's field computed at the read is refused `constraint_reads_beyond`, naming the field (`computed_at_read`)"
+);
+
+check!(
+    SET_RULE_NOT_ONE_RECORDS_WRITE = a_set_rule_does_not_read_one_records_write,
+    "124: a set rule that reads what one record's write changed (`changed`, `previous`) or the clock is refused `constraint_reads_beyond` (`one_records_write`)"
+);
+
+check!(
+    SET_RULE_NO_SET_PASSES = a_set_rule_no_set_can_pass_is_refused,
+    "124: a set rule no set can pass, `count() < 0` or `0 > count()`, is refused `constraint_reads_beyond` (`no_set_passes`)"
+);
+
+check!(
+    SET_RULE_COUNT_AT_LEAST_TWO = count_at_least_two_is_declared,
+    "124: `count() >= 2`, a sum equal to the parent's field and a bound with a count are declared as set rules: a rule that only some sets can pass is a rule"
+);
+
+check!(
+    SET_RULE_AGGREGATE_STAYS_HERE = an_aggregate_without_over_stays_aggregate_here,
+    "124: an aggregate in a constraint with no `over` is refused `aggregate_here`: a record has no set to aggregate"
+);
+
+check!(
+    SET_RULE_NEEDS_MIGRATE = a_set_rule_needs_migrate,
+    "124: a set rule added by `declare` to a type that holds records is refused `constraint_needs_migrate`, and the same rule on a type with none is declared; declared again as it is, it is no change"
+);
+
+check!(
+    SET_RULE_MIGRATION_NAMES_PARENT = a_migration_leaving_a_set_broken_names_its_parent,
+    "124: the preflight of a migration adding a set rule lists it under `breaches` with the keys of the parents whose sets break it, not the members' and not a value, and is not lossless; its apply is refused as a migration, appending nothing"
+);
+
+check!(
+    SET_RULE_MIGRATION_APPLIES = a_migration_whose_sets_hold_applies,
+    "124: a migration adding a set rule judges every parent that has members and no other: one whose sets hold is lossless and applies, a parent with no member is not judged, and the rule judges the writes after it"
+);
+
+check!(
+    SET_RULE_OVER_CHANGED_IS_NEW = changing_over_declares_a_new_rule,
+    "124: a rule of the same name over another field is a new rule: refused `constraint_needs_migrate` by `declare` on a type that holds records, and walked by the migration over the new sets"
+);
+
+/// `entry`: a `total`, a field computed at the read and a reference to
+/// another `entry`.
+pub(super) fn entry() -> Value {
+    json!({"declare": "type", "name": "entry", "fields": [
+        {"name": "total", "type": {"kind": "number"}},
+        {"name": "late", "type": {"kind": "number"}, "authority": "derived",
+         "derived": "total", "depends_on": ["total"], "computed_at": "read"},
+        {"name": "up", "type": {"kind": "reference", "target": "entry"}}]})
+}
+
+/// `line`: two references to `entry`, an `amount` and a `memo`, with
+/// `constraints`.
+pub(super) fn line(constraints: Value) -> Value {
+    json!({"declare": "type", "name": "line", "fields": [
+        {"name": "entry", "type": {"kind": "reference", "target": "entry"}},
+        {"name": "other", "type": {"kind": "reference", "target": "entry"}},
+        {"name": "amount", "type": {"kind": "number"}},
+        {"name": "memo", "type": {"kind": "text"}}],
+        "constraints": constraints})
+}
+
+/// The rule `lines_sum`: a parent's lines sum to its `total`.
+pub(super) fn lines_sum() -> Value {
+    json!([{"name": "lines_sum", "over": "entry", "holds": "sum(amount) = entry.total"}])
+}
+
+/// A lake holding `entry`.
+async fn with_entry(store: &Store) -> Result<Lake, Failure> {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(entry()).await?;
+    Ok(l)
+}
+
+/// Each of `rules` (`over`, `holds`) declared on `line` is refused
+/// `constraint_reads_beyond` for the `Beyond` beside it.
+async fn refused_beyond(l: &Lake, rules: Vec<(&str, &str, Beyond)>) -> Held {
+    for (over, holds, beyond) in rules {
+        let rule = json!([{"name": "r", "over": over, "holds": holds}]);
+        let a = try_declare(l, line(rule)).await?;
+        ensure!(
+            matches!(invalid_case(&a), Some(Case::ConstraintReadsBeyond { reads, .. })
+                if **reads == beyond),
+            "`{holds}` over `{over}` must be refused as reading {beyond:?}; it answered {a:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `json`, a type declaration, under another `name`.
+fn named(mut json: Value, name: &str) -> Value {
+    json["name"] = json!(name);
+    json
+}
+
+/// Whether `a` is refused `constraint_needs_migrate`.
+pub(super) fn needs_migrate(a: &impl Answer) -> bool {
+    matches!(invalid_case(a), Some(Case::ConstraintNeedsMigrate { .. }))
+}
+
+/// The report of a migration of `line` to `json`.
+async fn preview(l: &Lake, json: Value) -> Result<MigrationReport, Failure> {
+    Ok(l.cat
+        .migrate(&l.own, to(json)?)
+        .await
+        .doing("previewing")?
+        .data)
+}
+
+/// The apply of `m`, as `report` says.
+async fn applied(l: &Lake, m: Migration, report: &MigrationReport) -> lakelands_api::Result<()> {
+    let applied = l.cat.migrate_apply(&l.own, m, &report.report_id);
+    applied.await.map(drop)
+}
+
+fn field_of(name: &str) -> lakelands_api::FieldName {
+    name.into()
+}
+
+async fn a_set_rule_reads_its_members_only_in_an_aggregate(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let beyond = Beyond::MemberOutsideAggregate {
+        field: field_of("amount"),
+    };
+    refused_beyond(&l, vec![("entry", "amount > 0", beyond)]).await
+}
+
+async fn a_set_rule_over_what_is_no_reference_is_refused(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let not = |f: &str| Beyond::OverNotReference { field: field_of(f) };
+    let rules = vec![
+        ("nope", "count() > 0", not("nope")),
+        ("memo", "count() > 0", not("memo")),
+    ];
+    refused_beyond(&l, rules).await
+}
+
+async fn a_set_rule_over_a_borrowed_type_is_refused(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let borrow = json!({"declare": "borrow", "name": "partner", "lender": "north",
+        "key": [{"name": "id", "kind": "text"}]});
+    l.declare_json(borrow).await?;
+    let rule = json!([{"name": "r", "over": "partner", "holds": "count() > 0"}]);
+    let d = json!({"declare": "type", "name": "invoice", "fields": [
+        {"name": "partner", "type": {"kind": "reference", "target": "partner"}}],
+        "constraints": rule});
+    let a = try_declare(&l, d).await?;
+    let want = Beyond::OverBorrowed {
+        field: field_of("partner"),
+    };
+    ensure!(
+        matches!(invalid_case(&a), Some(Case::ConstraintReadsBeyond { reads, .. }) if **reads == want),
+        "a set rule over a reference to a borrowed type must be refused as {want:?}; it answered {a:?}"
+    );
+    Ok(())
+}
+
+async fn a_set_rule_reads_the_parent_one_step_only(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let rules = vec![(
+        "entry",
+        "sum(amount) = entry.up.total",
+        Beyond::BeyondOneStep,
+    )];
+    refused_beyond(&l, rules).await
+}
+
+async fn a_set_rule_does_not_read_a_field_computed_at_the_read(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let late = Beyond::ComputedAtRead {
+        field: field_of("late"),
+    };
+    refused_beyond(&l, vec![("entry", "sum(amount) = entry.late", late)]).await
+}
+
+async fn a_set_rule_does_not_read_one_records_write(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let one = || Beyond::OneRecordsWrite;
+    let rules = vec![
+        ("entry", "sum(amount) = changed(amount)", one()),
+        ("entry", "sum(previous(amount)) = 0", one()),
+        ("entry", "count() > 0 and now() > now()", one()),
+    ];
+    refused_beyond(&l, rules).await
+}
+
+async fn a_set_rule_no_set_can_pass_is_refused(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let none = || Beyond::NoSetPasses;
+    let rules = vec![
+        ("entry", "count() < 0", none()),
+        ("entry", "0 > count()", none()),
+    ];
+    refused_beyond(&l, rules).await
+}
+
+async fn count_at_least_two_is_declared(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let rule = |holds: &str| json!([{"name": "r", "over": "entry", "holds": holds}]);
+    let rules = [
+        "count() >= 2",
+        "sum(amount) = entry.total",
+        "max(amount) <= 100 and count() > 0",
+    ];
+    for (i, holds) in rules.into_iter().enumerate() {
+        let d = named(line(rule(holds)), &format!("line{i}"));
+        let a = try_declare(&l, d).await?;
+        ensure!(
+            a.is_ok(),
+            "the set rule `{holds}` is declared; it answered {a:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn an_aggregate_without_over_stays_aggregate_here(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let d = line(json!([{"name": "r", "holds": "count() > 0"}]));
+    let a = try_declare(&l, d).await?;
+    ensure!(
+        matches!(invalid_case(&a), Some(Case::AggregateHere { .. })),
+        "an aggregate with no `over` is refused `aggregate_here`; it answered {a:?}"
+    );
+    Ok(())
+}
+
+/// Two entries and `line` under no rule: `E-1` of `total` 10 and `E-2` of
+/// 5, a line of `amount` 10 on `E-1` and one of `amount` `second` on
+/// `E-2`.
+async fn bare_lines(store: &Store, second: u32) -> Result<Lake, Failure> {
+    let l = with_entry(store).await?;
+    l.declare_json(line(json!([]))).await?;
+    l.upsert("entry", "E-1", json!({"total": 10})).await?;
+    l.upsert("entry", "E-2", json!({"total": 5})).await?;
+    l.upsert("line", "L-1", json!({"entry": "E-1", "amount": 10}))
+        .await?;
+    l.upsert("line", "L-2", json!({"entry": "E-2", "amount": second}))
+        .await?;
+    Ok(l)
+}
+
+async fn a_set_rule_needs_migrate(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let fresh = || named(line(lines_sum()), "audit");
+    let a = try_declare(&l, fresh()).await?;
+    ensure!(
+        a.is_ok(),
+        "the rule on a type with no record is declared; it answered {a:?}"
+    );
+    let again = try_declare(&l, fresh()).await?;
+    ensure!(
+        again.is_ok(),
+        "the rule declared again as it is is no change; it answered {again:?}"
+    );
+    l.declare_json(line(json!([]))).await?;
+    l.upsert("entry", "E-1", json!({"total": 0})).await?;
+    l.upsert("line", "L-1", json!({"entry": "E-1", "amount": 1}))
+        .await?;
+    let added = try_declare(&l, line(lines_sum())).await?;
+    ensure!(
+        needs_migrate(&added),
+        "a set rule added by `declare` to a type that holds records is refused \
+         `constraint_needs_migrate`; it answered {added:?}"
+    );
+    Ok(())
+}
+
+fn to(json: Value) -> Result<Migration, Failure> {
+    type_of(json).map(Migration::to)
+}
+
+async fn a_migration_leaving_a_set_broken_names_its_parent(store: Store) -> Held {
+    let l = bare_lines(&store, 30).await?;
+    let report = preview(&l, line(lines_sum())).await?;
+    let rows: Vec<_> = report
+        .breaches
+        .iter()
+        .map(|b| (b.constraint.to_string(), b.records, b.sample_keys.clone()))
+        .collect();
+    ensure!(
+        rows == vec![("lines_sum".to_string(), 1, vec![RecordKey::from("E-2")])],
+        "the preflight lists `lines_sum` with the one parent E-2; it listed {rows:?}"
+    );
+    ensure!(
+        !report.lossless,
+        "a migration leaving a set broken is not lossless"
+    );
+    let head = store.head().await.must("reading the head")?;
+    let a = applied(&l, to(line(lines_sum()))?, &report).await;
+    a.must_fail("applying a migration that leaves a set broken")?;
+    head_unmoved(store.as_ref(), head, "a refused apply").await?;
+    Ok(())
+}
+
+async fn a_migration_whose_sets_hold_applies(store: Store) -> Held {
+    let l = bare_lines(&store, 5).await?;
+    l.upsert("entry", "E-3", json!({"total": 99})).await?;
+    let report = preview(&l, line(lines_sum())).await?;
+    ensure!(
+        report.breaches.is_empty(),
+        "no set breaks the rule; it listed {:?}",
+        report.breaches
+    );
+    ensure!(report.lossless, "a migration whose sets hold is lossless");
+    let a = applied(&l, to(line(lines_sum()))?, &report).await;
+    ensure!(a.is_ok(), "the apply is accepted; it answered {a:?}");
+    let fields = json!({"entry": "E-1", "amount": 1});
+    let w = try_upsert(l.cat.as_ref(), &l.own, "line", "L-3", fields).await;
+    ensure!(
+        matches!(case_of(&w), Some(Case::SetRuleBroken { .. })),
+        "the rule judges the writes after the migration; it answered {w:?}"
+    );
+    Ok(())
+}
+
+async fn changing_over_declares_a_new_rule(store: Store) -> Held {
+    let l = bare_lines(&store, 5).await?;
+    let by = |over: &str| json!([{"name": "same", "over": over, "holds": "count() >= 0"}]);
+    let r = preview(&l, line(by("entry"))).await?;
+    applied(&l, to(line(by("entry")))?, &r)
+        .await
+        .doing("applying")?;
+    let same = try_declare(&l, line(by("entry"))).await?;
+    ensure!(
+        same.is_ok(),
+        "the rule declared again as it is is no change; it answered {same:?}"
+    );
+    let moved = try_declare(&l, line(by("other"))).await?;
+    ensure!(
+        needs_migrate(&moved),
+        "the same name over another field is a new rule, refused `constraint_needs_migrate`; it answered {moved:?}"
+    );
+    Ok(())
+}

@@ -70,6 +70,7 @@ mod host_cause;
 mod host_settings;
 mod in_force;
 mod ingest;
+mod ingest_condition;
 mod initial;
 mod judge;
 mod judged;
@@ -152,6 +153,8 @@ mod set_declared;
 mod set_migrated;
 mod set_names;
 mod set_rewritten;
+mod set_rules;
+mod set_rules_units;
 mod sets_across;
 mod sets_at_read;
 mod settings;
@@ -353,6 +356,34 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
+    set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
+    set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
+    set_rules::SET_RULE_OVER_BORROWED,
+    set_rules::SET_RULE_ONE_STEP,
+    set_rules::SET_RULE_NOT_COMPUTED_AT_READ,
+    set_rules::SET_RULE_NOT_ONE_RECORDS_WRITE,
+    set_rules::SET_RULE_NO_SET_PASSES,
+    set_rules::SET_RULE_COUNT_AT_LEAST_TWO,
+    set_rules::SET_RULE_AGGREGATE_STAYS_HERE,
+    set_rules::SET_RULE_NEEDS_MIGRATE,
+    set_rules::SET_RULE_MIGRATION_NAMES_PARENT,
+    set_rules::SET_RULE_MIGRATION_APPLIES,
+    set_rules::SET_RULE_OVER_CHANGED_IS_NEW,
+    set_rules_units::SET_BROKEN_NAMES_RULE_AND_PARENT,
+    set_rules_units::SET_BROKEN_FIRST_IN_KEY_ORDER,
+    set_rules_units::SET_JUDGED_AFTER_THE_UNIT,
+    set_rules_units::SET_ACCEPT_MANY_NAMES_LAST,
+    set_rules_units::SET_PARENT_WRITE_TOUCHES,
+    set_rules_units::SET_RETIRED_PARENT_NOT_JUDGED,
+    set_rules_units::SET_MEMBERS_LEAVE,
+    set_rules_units::SET_ERASED_STAY,
+    set_rules_units::SET_INGEST_NEEDS_WHOLE_CALL,
+    set_rules_units::SET_INGEST_WHOLE,
+    set_rules_units::SET_ADMIT_NOT_AT_INGEST,
+    set_rules_units::SET_MEMBER_NOT_ANSWERED,
+    set_rules_units::SET_PARENT_FIELD_UNREADABLE,
+    set_rules_units::SET_DRY_RUNS,
+    set_rules_units::SET_ACTS_REPORT,
     write_judged::CLOCK_JUDGED_AT_THE_WRITE,
     write_judged::PRECEDING_JUDGED_AT_THE_WRITE,
     write_judged::WALK_JUDGES_NO_WRITE_PART,
@@ -993,6 +1024,21 @@ pub const ALL: &[Check] = &[
     ingest::REFUSAL_NAMES,
     ingest::OWN_WINDOW,
     ingest::INSERT_ONLY,
+    ingest_condition::ZERO_IS_FREE,
+    ingest_condition::WRONG_VERSION,
+    ingest_condition::RETIRED_COUNTS,
+    ingest_condition::EARLIER_IN_WINDOW,
+    ingest_condition::UNADMITTED_IS_NONE,
+    ingest_condition::HELD_WHATEVER_VERSION,
+    ingest_condition::WHOLE_EQUAL_IS_HELD,
+    ingest_condition::WHOLE_DIFFERS,
+    ingest_condition::ABSENT_EQUALS_NULL,
+    ingest_condition::AUTHORED_ONLY_NAMED,
+    ingest_condition::INSERT_ONLY_ORDER,
+    ingest_condition::ALL_ONE_POSITION,
+    ingest_condition::ALL_NAMES_FIRST,
+    ingest_condition::ALL_OVER_BOUND,
+    ingest_condition::ALL_NO_QUARANTINE,
     ingest::REFERENCE_WITH_NUL,
     aging::MOVES_WHAT_HOLDS_FROM,
     aging::TWICE_IS_ONCE,
@@ -1096,6 +1142,7 @@ pub const ALL: &[Check] = &[
     export::IMPORT_CONTEXT_CAUSE,
     export::ON_BEHALF_OF_PLACE,
     export::ASKED_THROUGH_IN_FORMAT_25,
+    export::OVER_IN_FORMAT_27,
     export::IMPORT_ID_FORM,
     compact::ANSWERS_AS_BEFORE,
     compact::APPENDS_NOTHING,

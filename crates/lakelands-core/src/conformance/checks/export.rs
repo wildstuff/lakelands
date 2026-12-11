@@ -171,6 +171,12 @@ check!(
 );
 
 check!(
+    OVER_IN_FORMAT_27 = an_over_in_format_27_is_damage,
+    "124 and 054: a lake of format 27 whose type declaration carries a constraint's `over`, its hashes and `lake_created` made right, is refused by its verification and by its import at that event's position, as damage naming the member and the two formats (`member_since`)",
+    given
+);
+
+check!(
     ON_BEHALF_OF_PLACE = an_on_behalf_of_out_of_its_place_is_refused_naming_it,
     "088 (lakelands#1489) and log-format §1.1: `on_behalf_of` sits in the envelope, never inside `context`; an export whose line carries it in `context`, its hash made right, is refused by its verification and its import at that position, naming the member",
     given
@@ -1428,6 +1434,35 @@ async fn an_asked_through_in_format_25_is_damage(store: Store, given: Given) -> 
         ensure!(
             ok,
             "{door} of a format-25 lake carrying `asked_through` is damage at {head}; it answered {e:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn an_over_in_format_27_is_damage(store: Store, given: Given) -> Held {
+    let scratch = Scratch::new(given.scratch.clone());
+    let l = Lake::of(store.as_ref());
+    l.declare(type_of("entry", &[("total", Number)])).await?;
+    let line = json!({"declare": "type", "name": "line", "fields": [
+        {"name": "entry", "type": {"kind": "reference", "target": "entry"}},
+        {"name": "amount", "type": {"kind": "number"}}],
+        "constraints": [{"name": "lines_sum", "over": "entry",
+                         "holds": "sum(amount) = entry.total"}]});
+    l.declare_json(line).await?;
+    let declared = store.head().await.must("reading the head")?;
+    l.upsert("entry", "e1", json!({"total": 0})).await?;
+    let dir = scratch.dir("from");
+    write(store.as_ref(), &dir).await?;
+    let active = only_file(&dir)?;
+    as_format(&dir, &active, 27)?;
+    let what = "a lake of format 27 carrying a constraint's `over`";
+    for (door, e) in both_doors(&given, dir, store.lake(), what).await? {
+        let ok = matches!(e.as_ref().and_then(Error::situation),
+            Some(Situation::Damaged { position: Some(p), flaw: Flaw::MemberSince { member, v: 27, since: 28 }, .. })
+                if *p == declared && member == "over");
+        ensure!(
+            ok,
+            "{door} of a format-27 lake carrying `over` is damage at {declared}; it answered {e:?}"
         );
     }
     Ok(())
