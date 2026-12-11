@@ -54,6 +54,13 @@ pub trait InForce {
     /// beside the types is judged, since one that holds them otherwise
     /// lists them anew.
     fn declared(&self) -> Cow<'_, [Declared]>;
+    /// The lake that lends `name`, where it is a type this lake borrows.
+    fn lender(&self, name: &TypeName) -> Option<lakelands_api::LakeId> {
+        self.declared().iter().find_map(|d| match &d.declaration {
+            Declaration::Borrow(b) if &b.name == name => Some(b.lender.clone()),
+            _ => None,
+        })
+    }
     /// Whether `name` is a type borrowed from another lake.
     fn borrows(&self, name: &TypeName) -> bool {
         self.declared()
@@ -207,7 +214,15 @@ impl<'o> Sight<'o> {
                 shown
             })
         });
-        let missing = || Missing::Type { name: name.clone() };
+        // A borrowed type is not absent: its lender answers it, by the
+        // borrowed read, and the answer says so.
+        let missing = || match self.force.lender(name) {
+            Some(lender) => Missing::Borrowed {
+                ty: name.clone(),
+                lender: Box::new(lender),
+            },
+            None => Missing::Type { name: name.clone() },
+        };
         let named = |t: &'o TypeDecl| !describe::secret(t, &find);
         match (shown, t) {
             (Some(t), _) => Ok(t),

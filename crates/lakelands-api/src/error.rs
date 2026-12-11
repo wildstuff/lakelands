@@ -685,6 +685,15 @@ crate::tagged_enum! {
             /// Its name, as the caller gave it.
             name: crate::id::ConstraintName,
         },
+        /// A type this lake borrows: its records are the lender's, read by
+        /// the borrowed read, never by the lake's own reads.
+        Borrowed {
+            /// The type's name.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The lake that lends it.
+            lender: Box<crate::id::LakeId>,
+        },
         /// A thing of a kind this build does not know, said by its error's
         /// sentence.
         #[serde(skip)]
@@ -718,6 +727,10 @@ impl fmt::Display for Missing {
             Missing::Proposal { id } => write!(f, "there is no proposal `{id}`"),
             Missing::Quarantined { id } => write!(f, "there is no quarantined record `{id}`"),
             Missing::Constraint { name } => write!(f, "there is no constraint `{name}`"),
+            Missing::Borrowed { ty, lender } => write!(
+                f,
+                "`{ty}` is borrowed from the lake `{lender}`: this lake's own reads do not hold it; use the borrowed read of `{ty}`"
+            ),
             Missing::Unknown(u) => f.write_str(u.message()),
         }
     }

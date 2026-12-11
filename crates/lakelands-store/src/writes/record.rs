@@ -124,6 +124,9 @@ pub(crate) struct Decide<'a> {
     /// What kind of change its retirements are to a trigger: a forget's
     /// and a purge's say so; `retired` otherwise.
     pub retiring_as: ChangeKind,
+    /// Whether the view holds a thinning act of a type, asked once of the
+    /// view per type: a type none ever thinned has no key a thinning took.
+    thinned: std::cell::RefCell<BTreeMap<TypeName, bool>>,
 }
 
 /// What judges the constraints over the record a write makes, given it
@@ -160,6 +163,16 @@ impl Decide<'_> {
         }
     }
 
+    /// Whether the view holds an act that thinned `ty`, asked of it once.
+    fn thinned_type(&self, ty: &TypeName) -> Result<bool> {
+        if let Some(held) = self.thinned.borrow().get(ty) {
+            return Ok(*held);
+        }
+        let held = !self.at.view().thinned_acts(ty)?.is_empty();
+        self.thinned.borrow_mut().insert(ty.clone(), held);
+        Ok(held)
+    }
+
     /// The record of `decl` at `key`, as the drafts so far leave it, for
     /// the judged principal.
     pub(crate) fn target(&self, decl: &TypeDecl, key: &RecordKey) -> Result<Target> {
@@ -167,7 +180,11 @@ impl Decide<'_> {
         // A key a thinning took holds no state to correct, compare or
         // retire: its tombstone names the horizon that took it, and the
         // log keeps what it held (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`).
-        if let Some(before) = view.thinned_at(&decl.name, key)? {
+        // A type no act ever thinned has none, so the view is asked of a
+        // key only for a type it holds an act of, and of that once.
+        if self.thinned_type(&decl.name)?
+            && let Some(before) = view.thinned_at(&decl.name, key)?
+        {
             return Err(Error::invalid(Case::Thinned {
                 ty: decl.name.clone(),
                 key: key.clone(),
@@ -1225,6 +1242,7 @@ impl<'a> Asked<'a> {
             envelope: Envelope::of(Origin::Authored),
             bound: true,
             retiring_as: ChangeKind::Retired,
+            thinned: Default::default(),
         }
     }
 

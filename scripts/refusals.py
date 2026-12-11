@@ -89,6 +89,12 @@ from one writer is one write, and a retry under a renamed writer is a
 second write. A host drains the retries it may still send under a
 writer's name before it renames the writer
 (`docs/decisions/118-a-rename-ends-an-idempotency-keys-reach.md`).
+
+A refusal of `not_found` names what is missing by its `kind`. One of them
+is `borrowed` (`type`, `lender`): the lake's own `get`, `find`, `search` or
+`query` of a type it borrows is answered with the type and the lake that
+lends it, and the caller reads that type by the borrowed read, which the
+lender answers. A name no lake declares stays `type`.
 """
 
 

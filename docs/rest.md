@@ -233,6 +233,10 @@ answers pass through unchanged:
 - a `…/resolve` of more keys than the lender's `max_limit` is
   `too_large` (422).
 
+The lake's own routes of a borrowed type (`…/types/<type>/…`) answer
+`not_found` (404) of kind `borrowed`, naming the type and its lender, so
+a caller knows to use the borrowed route above.
+
 `describe` answers a type as the principal may see it. A host's
 `annotations` on a type, a field, a relation and a value type come back
 as they were declared, in canonical form. A field the principal may not read, a

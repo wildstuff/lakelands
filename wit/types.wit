@@ -1766,6 +1766,14 @@ interface types {
         quarantined(quarantine-id),
         /// A constraint of the type, among those its caller is shown (113).
         constraint(constraint-name),
+        /// A type this lake borrows, asked of its own reads.
+        borrowed(borrowed-ref),
+    }
+
+    /// A borrowed type and the lake that lends it.
+    record borrowed-ref {
+        %type: type-name,
+        lender: lake-id,
     }
 
     /// A quarantined record's id: its source, the delivery that first

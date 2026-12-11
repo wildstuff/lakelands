@@ -11,8 +11,8 @@ use lakelands_api::query::{Projection, Walk};
 use lakelands_api::write::{DeclarationKind, Withdrawal};
 
 use crate::conformance::fixture::{
-    all_found, derived, field, find_where, object_set_on, order, pattern, principal, reference,
-    step, trigger_on, try_upsert, type_decl, view_of,
+    all_found, derived, field, find_where, get_at, object_set_on, order, pattern, principal,
+    reference, searched, step, trigger_on, try_upsert, type_decl, view_of,
 };
 use crate::conformance::prelude::*;
 
@@ -51,6 +51,11 @@ check!(
 check!(
     LISTED = describe_lists_borrows_to_every_reader,
     "123, lakelands#1932: `describe` lists the lake's borrows to every reader, one without the `schema` grant too, so a reader knows which lake answers a reference; a proposed `borrow` declaration is told only to a reviewer who holds `schema`, to another its entry is listed without its write"
+);
+
+check!(
+    OWN_READ_REFUSED = an_own_read_of_a_borrowed_type_names_the_lender,
+    "lakelands#1976: a lake's own `get`, `find`, `search` and `query` of a type it borrows is refused `not_found` of kind `borrowed`, naming the type and its lender, so a caller reads it by the borrowed read; a name no lake declares stays `type`"
 );
 
 fn borrow(name: &str, lender: &str) -> Value {
@@ -415,5 +420,54 @@ async fn describe_lists_borrows_to_every_reader(store: Store) -> Held {
             entry.more
         );
     }
+    Ok(())
+}
+
+async fn an_own_read_of_a_borrowed_type_names_the_lender(store: Store) -> Held {
+    use lakelands_api::error::Missing;
+    let l = Lake::of(store.as_ref());
+    lake_with_invoice(&l).await?;
+    let partner = TypeName::from("partner");
+    let borrowed = |what: &str, ty: &Result<(), lakelands_api::Error>| match ty {
+        Err(lakelands_api::Error::NotFound {
+            missing: Missing::Borrowed { ty, lender },
+        }) if ty == "partner" && lender.as_str() == "north" => Ok(()),
+        other => Err(Failure {
+            message: format!(
+                "{what} of a borrowed type: want `borrowed` naming `north`, got {other:?}"
+            ),
+        }),
+    };
+    let got = l.cat.get(&l.own, &partner, get_at("p-1", None)).await;
+    borrowed("a get", &got.map(|_| ()))?;
+    let got = l.cat.find(&l.own, &partner, Find::default()).await;
+    borrowed("a find", &got.map(|_| ()))?;
+    let got = l
+        .cat
+        .search(&l.own, searched("partner", SearchMode::lexical("x"), 5))
+        .await;
+    borrowed("a search", &got.map(|_| ()))?;
+    let got = l
+        .cat
+        .query(
+            &l.own,
+            pattern("partner", None, vec![], Projection::default()),
+        )
+        .await;
+    borrowed("a query", &got.map(|_| ()))?;
+    // A name nobody declares is still no type.
+    let got = l
+        .cat
+        .get(&l.own, &"nobody".into(), get_at("p-1", None))
+        .await;
+    ensure!(
+        matches!(
+            got,
+            Err(lakelands_api::Error::NotFound {
+                missing: Missing::Type { .. }
+            })
+        ),
+        "an undeclared type: want `type`, got {got:?}"
+    );
     Ok(())
 }
