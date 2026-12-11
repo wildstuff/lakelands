@@ -10,9 +10,10 @@
 //! parent that has members. Judging at the write is in `set_rules_units`.
 
 use lakelands_api::error::Beyond;
-use lakelands_api::write::Migration;
+use lakelands_api::write::{Migration, MigrationReport};
 
 use super::constraints::{case_of, try_declare, type_of};
+use crate::conformance::fixture::{Answer, head_unmoved};
 use crate::conformance::prelude::*;
 
 check!(
@@ -134,6 +135,26 @@ fn named(mut json: Value, name: &str) -> Value {
     json
 }
 
+/// Whether `a` is refused `constraint_needs_migrate`.
+pub(super) fn needs_migrate(a: &impl Answer) -> bool {
+    matches!(invalid_case(a), Some(Case::ConstraintNeedsMigrate { .. }))
+}
+
+/// The report of a migration of `line` to `json`.
+async fn preview(l: &Lake, json: Value) -> Result<MigrationReport, Failure> {
+    Ok(l.cat
+        .migrate(&l.own, to(json)?)
+        .await
+        .doing("previewing")?
+        .data)
+}
+
+/// The apply of `m`, as `report` says.
+async fn applied(l: &Lake, m: Migration, report: &MigrationReport) -> lakelands_api::Result<()> {
+    let applied = l.cat.migrate_apply(&l.own, m, &report.report_id);
+    applied.await.map(drop)
+}
+
 fn field_of(name: &str) -> lakelands_api::FieldName {
     name.into()
 }
@@ -158,11 +179,9 @@ async fn a_set_rule_over_what_is_no_reference_is_refused(store: Store) -> Held {
 
 async fn a_set_rule_over_a_borrowed_type_is_refused(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
-    l.declare_json(
-        json!({"declare": "borrow", "name": "partner", "lender": "north",
-                          "key": [{"name": "id", "kind": "text"}]}),
-    )
-    .await?;
+    let borrow = json!({"declare": "borrow", "name": "partner", "lender": "north",
+        "key": [{"name": "id", "kind": "text"}]});
+    l.declare_json(borrow).await?;
     let rule = json!([{"name": "r", "over": "partner", "holds": "count() > 0"}]);
     let d = json!({"declare": "type", "name": "invoice", "fields": [
         {"name": "partner", "type": {"kind": "reference", "target": "partner"}}],
@@ -281,10 +300,7 @@ async fn a_set_rule_needs_migrate(store: Store) -> Held {
         .await?;
     let added = try_declare(&l, line(lines_sum())).await?;
     ensure!(
-        matches!(
-            invalid_case(&added),
-            Some(Case::ConstraintNeedsMigrate { .. })
-        ),
+        needs_migrate(&added),
         "a set rule added by `declare` to a type that holds records is refused \
          `constraint_needs_migrate`; it answered {added:?}"
     );
@@ -297,12 +313,7 @@ fn to(json: Value) -> Result<Migration, Failure> {
 
 async fn a_migration_leaving_a_set_broken_names_its_parent(store: Store) -> Held {
     let l = bare_lines(&store, 30).await?;
-    let report = l
-        .cat
-        .migrate(&l.own, to(line(lines_sum()))?)
-        .await
-        .must("previewing")?
-        .data;
+    let report = preview(&l, line(lines_sum())).await?;
     let rows: Vec<_> = report
         .breaches
         .iter()
@@ -317,46 +328,26 @@ async fn a_migration_leaving_a_set_broken_names_its_parent(store: Store) -> Held
         "a migration leaving a set broken is not lossless"
     );
     let head = store.head().await.must("reading the head")?;
-    let a = l
-        .cat
-        .migrate_apply(&l.own, to(line(lines_sum()))?, &report.report_id)
-        .await;
+    let a = applied(&l, to(line(lines_sum()))?, &report).await;
     a.must_fail("applying a migration that leaves a set broken")?;
-    ensure!(
-        store.head().await.must("reading the head")? == head,
-        "a refused apply appends nothing"
-    );
+    head_unmoved(store.as_ref(), head, "a refused apply").await?;
     Ok(())
 }
 
 async fn a_migration_whose_sets_hold_applies(store: Store) -> Held {
     let l = bare_lines(&store, 5).await?;
     l.upsert("entry", "E-3", json!({"total": 99})).await?;
-    let report = l
-        .cat
-        .migrate(&l.own, to(line(lines_sum()))?)
-        .await
-        .must("previewing")?
-        .data;
+    let report = preview(&l, line(lines_sum())).await?;
     ensure!(
         report.breaches.is_empty(),
         "no set breaks the rule; it listed {:?}",
         report.breaches
     );
     ensure!(report.lossless, "a migration whose sets hold is lossless");
-    let a = l
-        .cat
-        .migrate_apply(&l.own, to(line(lines_sum()))?, &report.report_id)
-        .await;
+    let a = applied(&l, to(line(lines_sum()))?, &report).await;
     ensure!(a.is_ok(), "the apply is accepted; it answered {a:?}");
-    let w = try_upsert(
-        l.cat.as_ref(),
-        &l.own,
-        "line",
-        "L-3",
-        json!({"entry": "E-1", "amount": 1}),
-    )
-    .await;
+    let fields = json!({"entry": "E-1", "amount": 1});
+    let w = try_upsert(l.cat.as_ref(), &l.own, "line", "L-3", fields).await;
     ensure!(
         matches!(case_of(&w), Some(Case::SetRuleBroken { .. })),
         "the rule judges the writes after the migration; it answered {w:?}"
@@ -367,17 +358,10 @@ async fn a_migration_whose_sets_hold_applies(store: Store) -> Held {
 async fn changing_over_declares_a_new_rule(store: Store) -> Held {
     let l = bare_lines(&store, 5).await?;
     let by = |over: &str| json!([{"name": "same", "over": over, "holds": "count() >= 0"}]);
-    let first = to(line(by("entry")))?;
-    let r = l
-        .cat
-        .migrate(&l.own, first.clone())
+    let r = preview(&l, line(by("entry"))).await?;
+    applied(&l, to(line(by("entry")))?, &r)
         .await
-        .must("previewing")?
-        .data;
-    l.cat
-        .migrate_apply(&l.own, first, &r.report_id)
-        .await
-        .must("applying")?;
+        .doing("applying")?;
     let same = try_declare(&l, line(by("entry"))).await?;
     ensure!(
         same.is_ok(),
@@ -385,10 +369,7 @@ async fn changing_over_declares_a_new_rule(store: Store) -> Held {
     );
     let moved = try_declare(&l, line(by("other"))).await?;
     ensure!(
-        matches!(
-            invalid_case(&moved),
-            Some(Case::ConstraintNeedsMigrate { .. })
-        ),
+        needs_migrate(&moved),
         "the same name over another field is a new rule, refused `constraint_needs_migrate`; it answered {moved:?}"
     );
     Ok(())

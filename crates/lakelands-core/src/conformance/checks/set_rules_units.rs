@@ -2,13 +2,13 @@
 //! call accepted whole, rights, the dry runs and the acts that take values
 //! away. Its declaration and migration are in `set_rules`.
 
+use lakelands_api::IngestOpts;
 use lakelands_api::judge::{Judge, Rules, Subject};
-use lakelands_api::write::{Declaration, ProposedWrite};
-use lakelands_api::{DeliveryId, IngestOpts};
+use lakelands_api::write::{Declaration, ProposedWrite, RemoveReport};
 
 use super::constraints::case_of;
 use super::only::holder;
-use super::set_rules::{entry, line};
+use super::set_rules::{entry, line, needs_migrate};
 use lakelands_api::principal::WriteContext;
 
 use crate::conformance::fixture::{head_unmoved, source_record};
@@ -118,9 +118,31 @@ async fn ledger(store: &Store, holds: &str) -> Result<Lake, Failure> {
     Ok(l)
 }
 
+async fn set(l: &Lake, ty: &str, key: &str, fields: Value) -> lakelands_api::Result<Outcome> {
+    try_upsert(l.cat.as_ref(), &l.own, ty, key, fields).await
+}
+
 async fn put(l: &Lake, key: &str, parent: &str, amount: u32) -> lakelands_api::Result<Outcome> {
-    let fields = json!({"entry": parent, "amount": amount});
-    try_upsert(l.cat.as_ref(), &l.own, "line", key, fields).await
+    set(l, "line", key, json!({"entry": parent, "amount": amount})).await
+}
+
+async fn total(l: &Lake, n: u32) -> lakelands_api::Result<Outcome> {
+    set(l, "entry", "E-1", json!({"total": n})).await
+}
+
+/// A `fed` record `key` of `amount` under `parent`.
+fn fed_record(key: &str, parent: &str, amount: u32) -> SourceRecord {
+    let fields = json!({"id": key, "entry": parent, "amount": amount});
+    source_record("fed", key, fields)
+}
+
+/// Takes delivery `key` of the `wire` source back.
+async fn take_back(store: &Store, key: &str, what: &str) -> Result<RemoveReport, Failure> {
+    let (src, by) = (SourceId::from("wire"), Selection::Delivery(key.into()));
+    store
+        .remove_values(&src, &by, false, None)
+        .await
+        .doing(what)
 }
 
 /// The id of a proposal to write line `key`.
@@ -139,9 +161,7 @@ async fn proposed(l: &Lake, key: &str, parent: &str, amount: u32) -> Result<Prop
 
 async fn a_write_leaving_a_set_broken_is_refused_naming_rule_and_parent(store: Store) -> Held {
     let l = ledger(&store, "sum(amount) <= entry.total").await?;
-    put(&l, "L-1", "E-1", 60)
-        .await
-        .must("a line within the total")?;
+    lands(&l, "L-1", "E-1", 60, "a line within the total").await?;
     let head = store.head().await.must("reading the head")?;
     let a = put(&l, "L-2", "E-1", 50).await;
     ensure!(
@@ -157,10 +177,7 @@ async fn a_write_leaving_a_set_broken_is_refused_naming_rule_and_parent(store: S
             "the refusal names no value: {said}"
         );
     }
-    ensure!(
-        store.head().await.must("reading the head")? == head,
-        "a refused write appends nothing"
-    );
+    head_unmoved(store.as_ref(), head, "a refused write").await?;
     Ok(())
 }
 
@@ -219,12 +236,12 @@ async fn accept_many_names_the_last_proposal_touching_the_set(store: Store) -> H
 async fn writing_the_parent_touches_its_set(store: Store) -> Held {
     let l = ledger(&store, "sum(amount) <= entry.total").await?;
     put(&l, "L-1", "E-1", 80).await.must("a line")?;
-    let a = try_upsert(l.cat.as_ref(), &l.own, "entry", "E-1", json!({"total": 50})).await;
+    let a = total(&l, 50).await;
     ensure!(
         broken(a.as_ref().err(), "within", "line", "E-1"),
         "a total of 50 under lines of 80 must be refused at E-1; it answered {a:?}"
     );
-    let ok = try_upsert(l.cat.as_ref(), &l.own, "entry", "E-1", json!({"total": 90})).await;
+    let ok = total(&l, 90).await;
     ensure!(ok.is_ok(), "a total of 90 holds; it answered {ok:?}");
     Ok(())
 }
@@ -234,14 +251,7 @@ async fn a_retired_parent_is_not_judged(store: Store) -> Held {
     put(&l, "L-1", "E-2", 5).await.must("a line")?;
     l.retire("line", "L-1").await?;
     l.retire("entry", "E-2").await?;
-    let a = try_upsert(
-        l.cat.as_ref(),
-        &l.own,
-        "line",
-        "L-1",
-        json!({"amount": 500}),
-    )
-    .await;
+    let a = set(&l, "line", "L-1", json!({"amount": 500})).await;
     ensure!(
         !is_broken(&a, "within", "E-2"),
         "a retired parent is not judged; it answered {a:?}"
@@ -259,6 +269,11 @@ fn fed(at_ingest: &str) -> Value {
             "holds": "sum(amount) >= entry.total", "at_ingest": at_ingest}]})
 }
 
+/// Line `key` of `amount` under `parent`, landed.
+async fn lands(l: &Lake, key: &str, parent: &str, amount: u32, what: &str) -> Held {
+    put(l, key, parent, amount).await.doing(what).map(drop)
+}
+
 /// Feeds one `fed` record as delivery `key`, all or nothing.
 async fn feed(
     l: &Lake,
@@ -267,11 +282,8 @@ async fn feed(
     parent: &str,
     amount: u32,
 ) -> lakelands_api::Result<()> {
-    let mut r = source_record(
-        ty,
-        key,
-        json!({"id": key, "entry": parent, "amount": amount}),
-    );
+    let mut r = fed_record(key, parent, amount);
+    r.ty = ty.into();
     r.delivery = Some(key.into());
     feed_all(l, vec![r]).await
 }
@@ -292,10 +304,10 @@ async fn funded(l: &Lake, parent: &str, a: &str, b: &str) -> Held {
     l.upsert("entry", parent, json!({"total": 0})).await?;
     feed(l, "fed", a, parent, 60)
         .await
-        .must("feeding the first line")?;
+        .doing("feeding the first line")?;
     feed(l, "fed", b, parent, 40)
         .await
-        .must("feeding the second line")?;
+        .doing("feeding the second line")?;
     l.upsert("entry", parent, json!({"total": 100})).await?;
     Ok(())
 }
@@ -338,22 +350,13 @@ async fn retired_moved_and_taken_back_members_leave_the_set(store: Store) -> Hel
     // Taken back under 065: the fed lines leave the set.
     l.declare_json(fed("refuse")).await?;
     funded(&l, "E-1", "F-1", "F-2").await?;
-    let src: SourceId = "wire".into();
-    store
-        .remove_values(
-            &src,
-            &Selection::Delivery(DeliveryId::from("F-2")),
-            false,
-            None,
-        )
-        .await
-        .must("taking the second delivery back")?;
-    let ok = try_upsert(l.cat.as_ref(), &l.own, "entry", "E-1", json!({"total": 60})).await;
+    take_back(&store, "F-2", "taking the second delivery back").await?;
+    let ok = total(&l, 60).await;
     ensure!(
         ok.is_ok(),
         "the set holds 60 once F-2 is taken back; it answered {ok:?}"
     );
-    let a = try_upsert(l.cat.as_ref(), &l.own, "entry", "E-1", json!({"total": 61})).await;
+    let a = total(&l, 61).await;
     ensure!(
         broken(a.as_ref().err(), "floor", "fed", "E-1"),
         "a total of 61 over the 60 left is refused; it answered {a:?}"
@@ -370,9 +373,7 @@ async fn erased_members_stay_with_null_fields(store: Store) -> Held {
     l.declare_json(line(rules)).await?;
     l.upsert("entry", "E-1", json!({"total": 100})).await?;
     for (key, amount) in [("L-1", 60), ("L-2", 0), ("L-3", 40)] {
-        put(&l, key, "E-1", amount)
-            .await
-            .must("a line that holds")?;
+        lands(&l, key, "E-1", amount, "a line that holds").await?;
     }
     store
         .erase_values(&record("line", "L-2", Some("amount")), false, None, false)
@@ -394,12 +395,7 @@ async fn erased_members_stay_with_null_fields(store: Store) -> Held {
 async fn an_ingest_not_whole_is_refused_set_rule_needs_whole_call(store: Store) -> Held {
     let l = ledger(&store, "count() >= 0").await?;
     l.declare_json(fed("refuse")).await?;
-    let r = source_record(
-        "fed",
-        "F-1",
-        json!({"id": "F-1", "entry": "E-2", "amount": 60}),
-    );
-    let a = l.ingest("wire", vec![r]).await;
+    let a = l.ingest("wire", vec![fed_record("F-1", "E-2", 60)]).await;
     ensure!(
         matches!(case_of(&a), Some(Case::SetRuleNeedsWholeCall { constraint }) if constraint.as_str() == "floor"),
         "an ingest that is not all or nothing is refused `set_rule_needs_whole_call`; it answered {a:?}"
@@ -410,13 +406,7 @@ async fn an_ingest_not_whole_is_refused_set_rule_needs_whole_call(store: Store) 
 async fn an_all_or_nothing_ingest_is_judged_whole(store: Store) -> Held {
     let l = ledger(&store, "count() >= 0").await?;
     l.declare_json(fed("refuse")).await?;
-    let one = |key: &str, amount: u32| {
-        source_record(
-            "fed",
-            key,
-            json!({"id": key, "entry": "E-2", "amount": amount}),
-        )
-    };
+    let one = |key: &str, amount: u32| fed_record(key, "E-2", amount);
     let head = store.head().await.must("reading the head")?;
     let a = feed_all(&l, vec![one("F-1", 6)]).await;
     ensure!(
@@ -437,16 +427,7 @@ async fn at_ingest_admit_is_not_judged_at_ingest(store: Store) -> Held {
         a.is_ok(),
         "an `admit` rule is not judged at ingest: 1 under 100 is accepted; it answered {a:?}"
     );
-    let a = l
-        .ingest(
-            "wire",
-            vec![source_record(
-                "fed",
-                "F-2",
-                json!({"id": "F-2", "entry": "E-1", "amount": 1}),
-            )],
-        )
-        .await;
+    let a = l.ingest("wire", vec![fed_record("F-2", "E-1", 1)]).await;
     ensure!(
         a.is_ok(),
         "nor does it need the whole call; it answered {a:?}"
@@ -456,9 +437,7 @@ async fn at_ingest_admit_is_not_judged_at_ingest(store: Store) -> Held {
 
 async fn a_member_not_answered_under_only_is_not_granted(store: Store) -> Held {
     let l = ledger(&store, "sum(amount) <= entry.total").await?;
-    put(&l, "L-1", "E-1", 10)
-        .await
-        .must("a member of another memo")?;
+    lands(&l, "L-1", "E-1", 10, "a member of another memo").await?;
     let who = holder(
         store.as_ref(),
         "clerk",
@@ -530,16 +509,11 @@ async fn dry_runs_judge_the_set_rule(store: Store) -> Held {
     l.declare_json(fed("refuse")).await?;
     feed(&l, "fed", "F-1", "E-2", 10)
         .await
-        .must("feeding F-1")?;
+        .doing("feeding F-1")?;
     for (amount, breaks) in [(5, true), (10, false)] {
         let head = store.head().await.must("reading the head")?;
-        let r = source_record(
-            "fed",
-            "F-1",
-            json!({"id": "F-1", "entry": "E-2", "amount": amount}),
-        );
         let judge = Judge {
-            subject: Subject::Candidates(vec![r]),
+            subject: Subject::Candidates(vec![fed_record("F-1", "E-2", amount)]),
             rules: Rules::Declared { names: None },
             at: Default::default(),
         };
@@ -557,25 +531,15 @@ async fn dry_runs_judge_the_set_rule(store: Store) -> Held {
             broke == breaks && (breaks || said.is_ok()),
             "a candidate of {amount} under a total of 10 is judged broken: {breaks}; it answered {said:?}"
         );
-        ensure!(
-            store.head().await.must("reading the head")? == head,
-            "a judge appends nothing"
-        );
+        head_unmoved(store.as_ref(), head, "a judge").await?;
     }
     // A set rule added to a type that holds records: the dry run says as the apply does.
     let rule = json!([{"name": "cap", "over": "entry", "holds": "count() <= 9"}]);
-    let d: Declaration = serde_json::from_value(line(rule))
-        .map_err(|e| Failure::new(format!("reading the declaration: {e}")))?;
+    let d: Declaration = serde_json::from_value(line(rule)).doing("reading the declaration")?;
     let dry = l.cat.apply_dry_run(&l.own, vec![d.clone()]).await;
     let real = l.cat.apply(&l.own, vec![d]).await;
     ensure!(
-        matches!(
-            invalid_case(&dry),
-            Some(Case::ConstraintNeedsMigrate { .. })
-        ) && matches!(
-            invalid_case(&real),
-            Some(Case::ConstraintNeedsMigrate { .. })
-        ),
+        needs_migrate(&dry) && needs_migrate(&real),
         "the dry run and the apply both refuse `constraint_needs_migrate`; they answered {dry:?} and {real:?}"
     );
     Ok(())
@@ -587,7 +551,6 @@ async fn take_back_and_erase_report_set_rules_left_breaking(store: Store) -> Hel
     l.declare_json(fed("refuse")).await?;
     funded(&l, "E-1", "F-1", "F-2").await?;
     funded(&l, "E-2", "F-3", "F-4").await?;
-    let src: SourceId = "wire".into();
     let listed = |breaches: &[lakelands_api::write::Breach], parent: &str| {
         breaches.iter().any(|b| {
             b.constraint.as_str() == "floor"
@@ -605,15 +568,8 @@ async fn take_back_and_erase_report_set_rules_left_breaking(store: Store) -> Hel
         "the erase report lists `floor` at E-1; it listed {:?}",
         erased.breaches
     );
-    let taken = store
-        .remove_values(
-            &src,
-            &Selection::Delivery(DeliveryId::from("F-4")),
-            false,
-            None,
-        )
-        .await
-        .must("taking a delivery back, which is not refused for the set it leaves broken")?;
+    let what = "taking a delivery back, which is not refused for the set it leaves broken";
+    let taken = take_back(&store, "F-4", what).await?;
     ensure!(
         listed(&taken.breaches, "E-2"),
         "the take-back report lists `floor` at E-2; it listed {:?}",
