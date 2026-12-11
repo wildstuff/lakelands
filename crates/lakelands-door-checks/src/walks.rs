@@ -11,7 +11,7 @@ use lakelands_api::error::{Case, Error, Refusal};
 use lakelands_api::expr::Condition;
 use lakelands_api::id::{SourceId, Version};
 use lakelands_api::ontology::{
-    AtIngest, ConstraintDecl, FieldDecl, FieldType, StorageKind, TypeDecl,
+    AtIngest, Authority, ConstraintDecl, FieldDecl, FieldType, StorageKind, TypeDecl,
 };
 use lakelands_api::record::SourceRecord;
 use lakelands_api::write::{Declaration, WriteOpts};
@@ -26,7 +26,13 @@ async fn ledger(store: Arc<dyn LakeStore>, with_legs: bool) -> Fixture {
     let f = setup(store).await;
     let entry = TypeDecl {
         name: "entry".into(),
-        fields: vec![text("memo")],
+        fields: vec![FieldDecl {
+            authority: match with_legs {
+                true => Authority::Authored,
+                false => Authority::Source,
+            },
+            ..text("memo")
+        }],
         insert_only: true,
         ..plain()
     };
@@ -193,10 +199,9 @@ pub async fn an_ingest_answers_a_stale_version_and_what_it_held(store: Arc<dyn L
         ..Default::default()
     };
     let entry = |k: &str| source_record("entry", k, &[("memo", json!("rent"))]);
-    let owner = &f.cast.owner;
     let first = lakelands_api::ingest_all_with(
         f.catalog.as_ref(),
-        owner,
+        importer,
         &bank,
         opts.clone(),
         vec![entry("E-1")],
@@ -206,7 +211,7 @@ pub async fn an_ingest_answers_a_stale_version_and_what_it_held(store: Arc<dyn L
     assert_eq!(first.iter().map(|w| w.records).sum::<u32>(), 1, "{first:?}");
     let again = lakelands_api::ingest_all_with(
         f.catalog.as_ref(),
-        owner,
+        importer,
         &bank,
         opts,
         vec![entry("E-1"), entry("E-2")],

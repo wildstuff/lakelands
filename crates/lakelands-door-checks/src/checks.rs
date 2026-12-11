@@ -533,6 +533,14 @@ impl Cast {
     pub fn of(lake: &LakeId) -> Cast {
         let mut importer = invoice_grants(Access::None, &[("amount", Access::Write)]);
         importer.ingest = true;
+        // The ledger walk ingests `entry` records as the importer too.
+        importer.types.insert(
+            ty("entry"),
+            TypeGrants {
+                default: Some(Access::Write),
+                ..Default::default()
+            },
+        );
         let mut clerk = invoice_grants(
             Access::Read,
             &[
