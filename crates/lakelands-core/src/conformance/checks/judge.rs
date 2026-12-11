@@ -8,76 +8,20 @@ use lakelands_api::judge::{Judge, JudgeReport, Rules, Subject, Unjudged, Unjudge
 use crate::conformance::fixture::source_record;
 use crate::conformance::prelude::*;
 
-check!(
-    JUDGE_WRITES_NOTHING = a_judge_appends_nothing,
-    "113: a judge of stored keys, of candidates, and of a record that breaks a refusing rule appends nothing: the head, the log's length and every field.s meta are what they were, and a write of the same record is still refused"
-);
-
-check!(
-    JUDGE_SAYS_WHAT_THE_WRITE_SAYS = a_judge_refuses_as_the_write_does,
-    "113: for a record and a declared rule that refuses, the judge's refusal is the write's, word for word, naming the constraint, the type and the key; where the rule is not judged whole, the breaker it reports for the part it judged is that refusal, the unjudged part named beside it; an admitting rule the record breaks is reported too"
-);
-
-check!(
-    JUDGE_NAMES_WHAT_ONLY_A_WRITE_DECIDES = a_judge_names_what_only_a_write_decides,
-    "113: over stored records a rule reading `previous()` or `changed()` is answered `unjudged` `TheWriteAlone` once for the rule, never a pass, its other conjuncts still judged; a candidate is judged as the ingest window judges it, so none is `TheWriteAlone` for it"
-);
-
-check!(
-    JUDGE_JUDGES_WHAT_THE_WRITE_JUDGES = a_judge_judges_what_the_write_judges,
-    "113: a candidate for a stored record is judged by the rules its write would judge: a rule over `secret`, which a feed of `n` does not send, breaks the stored record and is not judged for the candidate; a candidate leaving the record as it stands is refused by none, though the stored record breaks the rule"
-);
-
-check!(
-    JUDGE_READS_AT_THE_READS_CLOCK = a_judge_reads_at_the_reads_clock,
-    "113, 052: a declared rule and a proposed rule reading `today()` over stored keys each break, at each of the read's clocks, exactly the keys a `find` of `not(<rule>)` answers there: one clock rule for both forms"
-);
-
-check!(
-    JUDGE_NAMES_WHAT_NO_SCOPE_ANSWERS = a_judge_names_what_no_scope_answers,
-    "113: a proposed rule calling `in_set()` is refused whole `invalid` with `InSetHere`; one calling `exists()` over a stored key and over a candidate alike answers `unjudged` `Unevaluable` with `ExistsHere`, named with each record and never a pass"
-);
-
-check!(
-    JUDGE_ANSWERS_NO_FIELD = a_judge_answers_no_field,
-    "113, 105: a declared rule the caller is not shown is neither judged nor named, and naming it is refused `not_found`; a proposed rule reading a masked field is refused `not_granted` naming the field; no stored value appears in an answer"
-);
-
-check!(
-    JUDGE_IS_BOUNDED = a_judge_is_bounded,
-    "113: more keys, or more candidates, than `limits.max_limit` is refused `too_large` on `records`, never cut; `max_limit` of them is judged whole"
-);
-
-check!(
-    JUDGE_JUDGES_ONE_TYPE = a_judge_judges_one_type,
-    "113: a key the named type does not hold is refused `not_found`; a rule the type does not declare is refused `not_found`; a candidate of another type is refused whole `invalid` with `CandidateOfAnotherType`, nothing judged"
-);
-
-check!(
-    JUDGE_IS_NO_TOOL = a_judge_is_no_tool,
-    "113: the catalog a principal receives names no tool that judges"
-);
-
-check!(
-    JUDGE_READS_EARLIER_CANDIDATES = a_judge_reads_the_earlier_candidates_as_the_window_does,
-    "113, 059, extended (lakelands#1849): a candidate is judged against the earlier candidates of its own call as the ingest window judges a delivery's second record against its first: of two readings of one meter, the second lower, the judge breaks the second by `never_lower` as the ingest refuses it, and not the first; the first alone, or the two sent the other way round, break nothing; a candidate that breaks a rule is not read, so a third above the second and below the first breaks too"
-);
-
-check!(
-    JUDGE_READS_WHAT_THE_WINDOW_ADMITS = a_judge_reads_an_earlier_candidate_the_window_admits,
-    "113, 059, extended (lakelands#1849): an earlier candidate that breaks only a rule admitted at ingest stays in the series a later candidate is judged against, as the ingest window stores it: under `never_lower` with `at_ingest: admit`, readings 400, 300 and 350 are all stored by the ingest, and the judge breaks the second alone, the third read against the second"
-);
-
-check!(
-    JUDGE_READS_PAST_A_RULE_NOT_ASKED = a_judge_reads_past_what_a_rule_not_asked_refuses,
-    "113, 059, extended (lakelands#1849): whether an earlier candidate stays in the series is judged by every rule that refuses at ingest, not only those asked: a reading above the meter's cap, which the ingest refuses, is not read by the one after it, though only `never_lower` is asked"
-);
-
-check!(
-    JUDGE_READS_THE_HEAD_PAST_AN_EARLIER_CANDIDATE =
-        a_judge_reads_the_head_past_what_an_earlier_candidate_moves,
-    "113, 059, extended (lakelands#1849): where an earlier candidate rewrites a record the head holds, a later candidate reads it as the candidate left it, not as the head holds it: a reading moved back to before a later one, higher, breaks the later as the ingest refuses it"
-);
+check! { JUDGE_WRITES_NOTHING = a_judge_appends_nothing, "113: a judge of stored keys, of candidates, and of a record that breaks a refusing rule appends nothing: the head, the log's length and every field.s meta are what they were, and a write of the same record is still refused" }
+check! { JUDGE_SAYS_WHAT_THE_WRITE_SAYS = a_judge_refuses_as_the_write_does, "113: for a record and a declared rule that refuses, the judge's refusal is the write's, word for word, naming the constraint, the type and the key; where the rule is not judged whole, the breaker it reports for the part it judged is that refusal, the unjudged part named beside it; an admitting rule the record breaks is reported too" }
+check! { JUDGE_NAMES_WHAT_ONLY_A_WRITE_DECIDES = a_judge_names_what_only_a_write_decides, "113: over stored records a rule reading `previous()` or `changed()` is answered `unjudged` `TheWriteAlone` once for the rule, never a pass, its other conjuncts still judged; a candidate is judged as the ingest window judges it, so none is `TheWriteAlone` for it" }
+check! { JUDGE_JUDGES_WHAT_THE_WRITE_JUDGES = a_judge_judges_what_the_write_judges, "113: a candidate for a stored record is judged by the rules its write would judge: a rule over `secret`, which a feed of `n` does not send, breaks the stored record and is not judged for the candidate; a candidate leaving the record as it stands is refused by none, though the stored record breaks the rule" }
+check! { JUDGE_READS_AT_THE_READS_CLOCK = a_judge_reads_at_the_reads_clock, "113, 052: a declared rule and a proposed rule reading `today()` over stored keys each break, at each of the read's clocks, exactly the keys a `find` of `not(<rule>)` answers there: one clock rule for both forms" }
+check! { JUDGE_NAMES_WHAT_NO_SCOPE_ANSWERS = a_judge_names_what_no_scope_answers, "113: a proposed rule calling `in_set()` is refused whole `invalid` with `InSetHere`; one calling `exists()` over a stored key and over a candidate alike answers `unjudged` `Unevaluable` with `ExistsHere`, named with each record and never a pass" }
+check! { JUDGE_ANSWERS_NO_FIELD = a_judge_answers_no_field, "113, 105: a declared rule the caller is not shown is neither judged nor named, and naming it is refused `not_found`; a proposed rule reading a masked field is refused `not_granted` naming the field; no stored value appears in an answer" }
+check! { JUDGE_IS_BOUNDED = a_judge_is_bounded, "113: more keys, or more candidates, than `limits.max_limit` is refused `too_large` on `records`, never cut; `max_limit` of them is judged whole" }
+check! { JUDGE_JUDGES_ONE_TYPE = a_judge_judges_one_type, "113: a key the named type does not hold is refused `not_found`; a rule the type does not declare is refused `not_found`; a candidate of another type is refused whole `invalid` with `CandidateOfAnotherType`, nothing judged" }
+check! { JUDGE_IS_NO_TOOL = a_judge_is_no_tool, "113: the catalog a principal receives names no tool that judges" }
+check! { JUDGE_READS_EARLIER_CANDIDATES = a_judge_reads_the_earlier_candidates_as_the_window_does, "113, 059, extended (lakelands#1849): a candidate is judged against the earlier candidates of its own call as the ingest window judges a delivery's second record against its first: of two readings of one meter, the second lower, the judge breaks the second by `never_lower` as the ingest refuses it, and not the first; the first alone, or the two sent the other way round, break nothing; a candidate that breaks a rule is not read, so a third above the second and below the first breaks too" }
+check! { JUDGE_READS_WHAT_THE_WINDOW_ADMITS = a_judge_reads_an_earlier_candidate_the_window_admits, "113, 059, extended (lakelands#1849): an earlier candidate that breaks only a rule admitted at ingest stays in the series a later candidate is judged against, as the ingest window stores it: under `never_lower` with `at_ingest: admit`, readings 400, 300 and 350 are all stored by the ingest, and the judge breaks the second alone, the third read against the second" }
+check! { JUDGE_READS_PAST_A_RULE_NOT_ASKED = a_judge_reads_past_what_a_rule_not_asked_refuses, "113, 059, extended (lakelands#1849): whether an earlier candidate stays in the series is judged by every rule that refuses at ingest, not only those asked: a reading above the meter's cap, which the ingest refuses, is not read by the one after it, though only `never_lower` is asked" }
+check! { JUDGE_READS_THE_HEAD_PAST_AN_EARLIER_CANDIDATE = a_judge_reads_the_head_past_what_an_earlier_candidate_moves, "113, 059, extended (lakelands#1849): where an earlier candidate rewrites a record the head holds, a later candidate reads it as the candidate left it, not as the head holds it: a reading moved back to before a later one, higher, breaks the later as the ingest refuses it" }
 
 /// `slip`, under `constraints`: `id` and `n` its source's, `secret`
 /// authored, `next` a link to another slip.

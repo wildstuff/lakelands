@@ -21,95 +21,24 @@ use crate::conformance::fixture::{
 };
 use crate::conformance::prelude::*;
 
-check!(
-    VIEW_KEY_IS_ITS_GROUP = a_view_record_is_keyed_by_its_group_by_fields,
-    "018 and the log format §2.3: a view record's key is made from its `group_by` fields as any record key is, each value with `%` and `:` escaped, joined by `:` in declared order"
-);
-
-check!(
-    UNGROUPED_HOLDS_ONE = an_ungrouped_view_holds_one_record_keyed_all_even_over_none,
-    "018, extended: a view without `group_by` holds exactly one record, keyed `all`, the totals over every source record its `where` keeps, even when it keeps none (a count and a sum of none are 0, a minimum null); `get` answers it by that key and no other, and a read's parameters and a merged source measure into the same record"
-);
-
-check!(
-    GROUPS_AND_SUMS = a_view_groups_its_source_and_sums_it_exactly,
-    "the ontology: a view type is computed from its source's records, one record per group, measures exact for decimals"
-);
-
-check!(
-    FAILING_MEASURE_REFUSES = a_measure_that_fails_over_a_group_refuses_the_read_of_its_view,
-    "023, extended (lakelands#925): a view's measure that fails over a group refuses the read of the view as invalid, naming the view, the measure and the group as one whose value does not land is named: where one group's measure divides by zero and another's computes, `find`, one filtered to the group that computes, a count, and `get` of either group are each refused naming the division, with the setting that asks for the view kept and without (a group whose measure fails is flagged and not exact, so the read computes and refuses), and once that group computes too `find` and the count answer and `get` reads the other group's quotient"
-);
-
-check!(
-    SAME_EITHER_WAY = a_view_is_the_same_whether_declared_before_or_after_its_source_was_written,
-    "the ontology: a view is a function of its source's state, so how the source got there cannot change a byte of it"
-);
-
-check!(
-    EMPTIED_GROUP_GOES = a_view_drops_a_group_whose_last_member_is_retired,
-    "the ontology: a view holds a record per group that has members; retiring a group's last member removes the group"
-);
-
-check!(
-    PATTERN_STARTS_ON_A_VIEW = a_pattern_started_on_a_view_holds_the_records_find_returns,
-    "018 and 026: a view is read like any other type, so a pattern started on it by key, by `where` or with neither has as its graph's nodes exactly the records `find` returns for that selection; a key with no group has none"
-);
-
-check!(
-    WALK_REACHES_A_VIEW = a_walk_over_a_derived_relation_reaches_a_views_records_both_ways,
-    "018, 026 and 044: a derived relation between a stored type and a view connects their records by matching values like any other, so a walk out from the stored type reaches the view's records, a step's `where` keeps those of them it holds for, and a walk in from the view reaches the stored ones"
-);
-
-check!(
-    VIEW_FIELD_NOT_SEARCHED = a_view_field_that_asks_to_be_searched_or_embedded_is_refused,
-    "018: a view is not searched, so `declare` refuses a view field that is searchable, carries an embedding or is a vector, naming the view and the field"
-);
-
-check!(
-    NO_TRIGGER_OR_SET_ON_A_VIEW = a_trigger_or_object_set_on_a_view_is_refused,
-    "018, extended: a view is never written, so `declare` and `apply` refuse a trigger on a view the lake does not keep, which no write would fire, and an object set over one, which no write would decide (066), naming both; nothing is appended"
-);
-
-check!(
-    VIEW_RELATIONS_DERIVED = a_relation_on_a_view_is_derived_or_refused,
-    "018, extended, and 035: a view's records are computed and never written, so `declare` and `apply` refuse a relation on a view carried by link records or by a `via` field, which could never hold an edge, naming the view and the relation; a relation derived from matching values is taken"
-);
-
-check!(
-    VIEW_READS_ITS_SOURCES = a_view_reading_a_field_its_source_lacks_is_refused,
-    "028 and 018: `declare` and `apply` refuse a view whose `where` names, or whose measures aggregate, a field its source or a merged source does not have, naming the view, the source and the field; a name outside an aggregate is an earlier measure or a grouping field, and is taken"
-);
-
-check!(
-    VIEW_NOT_SEARCHED = a_search_on_a_view_is_refused_naming_it,
-    "018: a view's records are computed on read and no index holds them, so a lexical, vector or hybrid search on a view is refused as invalid, naming the view, never answered empty"
-);
-
-check!(
-    SOURCE_CYCLE_REFUSED = a_view_closing_a_cycle_over_source_is_refused_naming_the_chain,
-    "018 and 028: a view may not read itself, directly or through other views, so `declare` refuses a view whose `source` closes a cycle of length 1, 2 or 3, and a set applied whole whose new views close one among themselves, naming the chain; the views keep what they read"
-);
-
-check!(
-    VIEW_FIELDS_DECLARED = a_view_declares_exactly_the_fields_it_computes,
-    "018 and 028: a read answers declared fields only, so `declare` refuses a view whose `group_by` field or measure has no declared field, or which declares a field nothing computes, naming it"
-);
-
-check!(
-    MEASURE_BY_NAME_DESCRIBED = a_view_whose_measure_reads_another_is_described_to_its_readers,
-    "024 and 018: `describe` answers a view's definition to a principal who reads every field of its source that it names; a measure that reads an earlier measure by name names no field, so it keeps the definition from no one, while a name inside an aggregate is the source's field, even where a measure has the same name"
-);
-
-check!(
-    CURRENT_AFTER_INGEST = a_view_over_an_ingested_source_is_current_once_the_ingest_is_committed,
-    "016 and the ontology: both write doors are folded by the same rules, so a view over ingested records is kept like any other"
-);
-
-check!(
-    REFUSED_ALIKE = every_door_that_writes_or_holds_a_record_refuses_a_view_alike,
-    "018, extended (lakelands#370): upsert, retire, link, unlink, ingest, propose, restrict and unrestrict each refuse a view as invalid naming it, as upsert does, before the grants; declaring a verb on a record of a view is refused naming both, while a verb on the view's type that reaches outside is taken"
-);
+check! { VIEW_KEY_IS_ITS_GROUP = a_view_record_is_keyed_by_its_group_by_fields, "018 and the log format §2.3: a view record's key is made from its `group_by` fields as any record key is, each value with `%` and `:` escaped, joined by `:` in declared order" }
+check! { UNGROUPED_HOLDS_ONE = an_ungrouped_view_holds_one_record_keyed_all_even_over_none, "018, extended: a view without `group_by` holds exactly one record, keyed `all`, the totals over every source record its `where` keeps, even when it keeps none (a count and a sum of none are 0, a minimum null); `get` answers it by that key and no other, and a read's parameters and a merged source measure into the same record" }
+check! { GROUPS_AND_SUMS = a_view_groups_its_source_and_sums_it_exactly, "the ontology: a view type is computed from its source's records, one record per group, measures exact for decimals" }
+check! { FAILING_MEASURE_REFUSES = a_measure_that_fails_over_a_group_refuses_the_read_of_its_view, "023, extended (lakelands#925): a view's measure that fails over a group refuses the read of the view as invalid, naming the view, the measure and the group as one whose value does not land is named: where one group's measure divides by zero and another's computes, `find`, one filtered to the group that computes, a count, and `get` of either group are each refused naming the division, with the setting that asks for the view kept and without (a group whose measure fails is flagged and not exact, so the read computes and refuses), and once that group computes too `find` and the count answer and `get` reads the other group's quotient" }
+check! { SAME_EITHER_WAY = a_view_is_the_same_whether_declared_before_or_after_its_source_was_written, "the ontology: a view is a function of its source's state, so how the source got there cannot change a byte of it" }
+check! { EMPTIED_GROUP_GOES = a_view_drops_a_group_whose_last_member_is_retired, "the ontology: a view holds a record per group that has members; retiring a group's last member removes the group" }
+check! { PATTERN_STARTS_ON_A_VIEW = a_pattern_started_on_a_view_holds_the_records_find_returns, "018 and 026: a view is read like any other type, so a pattern started on it by key, by `where` or with neither has as its graph's nodes exactly the records `find` returns for that selection; a key with no group has none" }
+check! { WALK_REACHES_A_VIEW = a_walk_over_a_derived_relation_reaches_a_views_records_both_ways, "018, 026 and 044: a derived relation between a stored type and a view connects their records by matching values like any other, so a walk out from the stored type reaches the view's records, a step's `where` keeps those of them it holds for, and a walk in from the view reaches the stored ones" }
+check! { VIEW_FIELD_NOT_SEARCHED = a_view_field_that_asks_to_be_searched_or_embedded_is_refused, "018: a view is not searched, so `declare` refuses a view field that is searchable, carries an embedding or is a vector, naming the view and the field" }
+check! { NO_TRIGGER_OR_SET_ON_A_VIEW = a_trigger_or_object_set_on_a_view_is_refused, "018, extended: a view is never written, so `declare` and `apply` refuse a trigger on a view the lake does not keep, which no write would fire, and an object set over one, which no write would decide (066), naming both; nothing is appended" }
+check! { VIEW_RELATIONS_DERIVED = a_relation_on_a_view_is_derived_or_refused, "018, extended, and 035: a view's records are computed and never written, so `declare` and `apply` refuse a relation on a view carried by link records or by a `via` field, which could never hold an edge, naming the view and the relation; a relation derived from matching values is taken" }
+check! { VIEW_READS_ITS_SOURCES = a_view_reading_a_field_its_source_lacks_is_refused, "028 and 018: `declare` and `apply` refuse a view whose `where` names, or whose measures aggregate, a field its source or a merged source does not have, naming the view, the source and the field; a name outside an aggregate is an earlier measure or a grouping field, and is taken" }
+check! { VIEW_NOT_SEARCHED = a_search_on_a_view_is_refused_naming_it, "018: a view's records are computed on read and no index holds them, so a lexical, vector or hybrid search on a view is refused as invalid, naming the view, never answered empty" }
+check! { SOURCE_CYCLE_REFUSED = a_view_closing_a_cycle_over_source_is_refused_naming_the_chain, "018 and 028: a view may not read itself, directly or through other views, so `declare` refuses a view whose `source` closes a cycle of length 1, 2 or 3, and a set applied whole whose new views close one among themselves, naming the chain; the views keep what they read" }
+check! { VIEW_FIELDS_DECLARED = a_view_declares_exactly_the_fields_it_computes, "018 and 028: a read answers declared fields only, so `declare` refuses a view whose `group_by` field or measure has no declared field, or which declares a field nothing computes, naming it" }
+check! { MEASURE_BY_NAME_DESCRIBED = a_view_whose_measure_reads_another_is_described_to_its_readers, "024 and 018: `describe` answers a view's definition to a principal who reads every field of its source that it names; a measure that reads an earlier measure by name names no field, so it keeps the definition from no one, while a name inside an aggregate is the source's field, even where a measure has the same name" }
+check! { CURRENT_AFTER_INGEST = a_view_over_an_ingested_source_is_current_once_the_ingest_is_committed, "016 and the ontology: both write doors are folded by the same rules, so a view over ingested records is kept like any other" }
+check! { REFUSED_ALIKE = every_door_that_writes_or_holds_a_record_refuses_a_view_alike, "018, extended (lakelands#370): upsert, retire, link, unlink, ingest, propose, restrict and unrestrict each refuse a view as invalid naming it, as upsert does, before the grants; declaring a verb on a record of a view is refused naming both, while a verb on the view's type that reaches outside is taken" }
 
 /// The source type, its `partner` and `amount` written by `authority`.
 fn invoices(authority: Authority) -> TypeDecl {

@@ -11,86 +11,22 @@ use super::removed::erased;
 use crate::conformance::fixture::{Answer, ingest, reviewer, source_record};
 use crate::conformance::prelude::*;
 
-check!(
-    GUARD_IN_FORCE_FIRES_ON_ITS_OWN_BOUND = a_guard_fires_on_a_tick_above_its_own_bound,
-    "100: `price > in_force(box.hi, box.from <= at, box.symbol = symbol)` declares, and fires on a tick above its symbol's bound, not on one below it, nor on another symbol's tick at the same price"
-);
-
-check!(
-    GUARD_IN_FORCE_CROSSING = a_guard_fires_on_the_crossing,
-    "100: with `preceding(price, at, symbol) <= in_force(…)` beside it, the guard fires on the tick that crosses the bound and not on the ticks after it above the bound; both calls read the bound in force at this tick's `at`, so a tick under a later, higher bound crosses it from a price above the bound before"
-);
-
-check!(
-    GUARD_IN_FORCE_BOX = a_box_fires_on_leaving_either_side,
-    "100: `price > in_force(box.hi, …) or price < in_force(box.lo, …)` fires on a tick above the box and on one below it, and not on one inside it"
-);
-
-check!(
-    GUARD_IN_FORCE_LATER_BOUND_AND_BACKDATED = a_later_bound_governs_from_its_from,
-    "100: a bound with a later `from` governs the ticks at or after it, one at `from` exactly included, and the bound before it the ticks before; a backdated tick, written after them, pairs the bound in force at its own `at`"
-);
-
-check!(
-    GUARD_IN_FORCE_LAID_OVER_IN_AN_APPEND = a_delivery_lays_its_bounds_over_in_its_order,
-    "100: in one delivery a bound before a tick governs it and one after it does not; a bound the delivery moves into another symbol no longer governs a tick of the old one after it, though its head version would; and a bound the delivery refuses and quarantines lays nothing over"
-);
-
-check!(
-    GUARD_IN_FORCE_NO_BOUND = a_tick_of_no_bound_reads_null,
-    "100: a tick of a symbol no bound has, or of no symbol, fires neither `price > in_force(…)` nor `not (price > in_force(…))` when strict, and fires `in_force(…) is null` and `not (price > in_force(…))` without `when_strict`; a tick above its bound fires the first strict or not"
-);
-
-check!(
-    GUARD_IN_FORCE_UNDER_A_HIDING = a_guard_pairs_in_its_writer_s_sight,
-    "100: a bound its writer's `only` does not answer is passed over and the older one paired; so is one whose `from` a hiding lowers; one whose `hi` a hiding lowers to `none` or to `masked` reads null to that writer, never the older bound's, and not to the owner; at an accept the bound one of the proposer's and the reviewer's sight passes over is passed over; and a write's answer does not name the trigger to a writer a hiding lowers a field it reads for, while the firing is logged"
-);
-
-check!(
-    GUARD_IN_FORCE_WITHOUT_A_GRANT = a_writer_without_a_grant_on_the_bound_reads_null,
-    "100: a writer with no read on `box`, on `box.from`, on `box.symbol` or on `box.hi`, or with `box.hi` masked, reads null, fires nothing and writes; the owner's write of the same tick fires"
-);
-
-check!(
-    GUARD_IN_FORCE_REFUSED = a_guard_s_pairing_is_refused_naming_the_trigger,
-    "100: said at the trigger, `in_force` in a trigger on a view is refused `in_force_here`; a bound by `>=` or `<`, a pairing with the trigger's own type or with a view `guard_in_force_form`; a matched pair on a number or of two kinds, an order pair of two kinds `guard_in_force_pair`; a type that is none `undeclared`, a field it lacks `unknown_field`, and a field of it computed at the read `reads_at_read`"
-);
-
-check!(
-    GUARD_IN_FORCE_KEEPS_ITS_FIELDS = the_fields_a_guard_pairs_by_are_kept,
-    "100: declaring `box` again or migrating it so that `from` goes, `symbol` becomes a number is refused `field_read_elsewhere` naming that field, and one that computes `hi` at the read `read_as_stored` naming `hi`, as for a field that pairs; migrating `tick` so that `at` becomes text is refused `guard_in_force_pair` at the trigger; and a trigger's author masked from `box.hi` is not granted the guard"
-);
-
-check!(
-    GUARD_IN_FORCE_KEEPS_ITS_TYPE = the_type_a_guard_pairs_is_kept,
-    "100: withdrawing `box` is refused `withdrawn_in_use`, naming the trigger that pairs it, then a field computed at the read that pairs it, and is applied once both have gone"
-);
-
-check!(
-    GUARD_IN_FORCE_READ_APART_FROM_PRECEDING = a_guard_reads_in_force_apart_from_preceding,
-    "100: a guard holding `in_force(box.hi, box.from <= at, box.symbol = symbol)` and `preceding(hi, box, from, at, symbol, symbol)`, whose series are spelled alike, reads each its own"
-);
-
-check!(
-    GUARD_IN_FORCE_LATER_WRITE_MOVES_NO_FIRING = a_later_bound_moves_no_firing,
-    "100: after a firing, a rewrite of the bound it paired, a new bound and the bound's retirement set nothing off, and the feed tells the firing as it was, overruled by nothing"
-);
-
-check!(
-    GUARD_IN_FORCE_BOUND_TAKEN_BACK_STANDS = a_bound_taken_back_overrules_no_firing,
-    "100 and 065: a removal of a source's values, a forget of a source and a purge of a source's bounds overrule no firing paired with a bound they take back, and the feed tells each; a removal of the source that wrote a tick overrules its firing; and of `price > in_force(…) and hand = 'a'`, a removal of the source of `hand` overrules the firing of its write while the firing of `price > in_force(…)` on that write stands"
-);
-
-check!(
-    GUARD_READS_THROUGH_AN_OWED_ACT = a_guard_between_an_acts_parts_reads_through,
-    "100 and 099: with the restate held back, a guard's `in_force` and `preceding` and a constraint's `preceding` read the record an owed act has not reached as the restate will leave it, its parts owed behind its `source_forgotten`: no erased value fires a guard or passes a constraint, while the projection still holds it, and once the act is whole the record reads as the restate left it",
-    given
-);
-
-check!(
-    GUARD_IN_FORCE_READS_ONE_PARTITION = a_guard_reads_its_partition_once,
-    "100: `price > in_force(box.hi, …) or price < in_force(box.lo, …)` is handed no more rows than the 40 bounds of its tick's symbol and one, though the type holds 121, and a symbol of one bound is handed that one; with `series_index.box` on `symbol` and `from`, both are handed at most two rows however many bounds the symbol has"
-);
+check! { GUARD_IN_FORCE_FIRES_ON_ITS_OWN_BOUND = a_guard_fires_on_a_tick_above_its_own_bound, "100: `price > in_force(box.hi, box.from <= at, box.symbol = symbol)` declares, and fires on a tick above its symbol's bound, not on one below it, nor on another symbol's tick at the same price" }
+check! { GUARD_IN_FORCE_CROSSING = a_guard_fires_on_the_crossing, "100: with `preceding(price, at, symbol) <= in_force(…)` beside it, the guard fires on the tick that crosses the bound and not on the ticks after it above the bound; both calls read the bound in force at this tick's `at`, so a tick under a later, higher bound crosses it from a price above the bound before" }
+check! { GUARD_IN_FORCE_BOX = a_box_fires_on_leaving_either_side, "100: `price > in_force(box.hi, …) or price < in_force(box.lo, …)` fires on a tick above the box and on one below it, and not on one inside it" }
+check! { GUARD_IN_FORCE_LATER_BOUND_AND_BACKDATED = a_later_bound_governs_from_its_from, "100: a bound with a later `from` governs the ticks at or after it, one at `from` exactly included, and the bound before it the ticks before; a backdated tick, written after them, pairs the bound in force at its own `at`" }
+check! { GUARD_IN_FORCE_LAID_OVER_IN_AN_APPEND = a_delivery_lays_its_bounds_over_in_its_order, "100: in one delivery a bound before a tick governs it and one after it does not; a bound the delivery moves into another symbol no longer governs a tick of the old one after it, though its head version would; and a bound the delivery refuses and quarantines lays nothing over" }
+check! { GUARD_IN_FORCE_NO_BOUND = a_tick_of_no_bound_reads_null, "100: a tick of a symbol no bound has, or of no symbol, fires neither `price > in_force(…)` nor `not (price > in_force(…))` when strict, and fires `in_force(…) is null` and `not (price > in_force(…))` without `when_strict`; a tick above its bound fires the first strict or not" }
+check! { GUARD_IN_FORCE_UNDER_A_HIDING = a_guard_pairs_in_its_writer_s_sight, "100: a bound its writer's `only` does not answer is passed over and the older one paired; so is one whose `from` a hiding lowers; one whose `hi` a hiding lowers to `none` or to `masked` reads null to that writer, never the older bound's, and not to the owner; at an accept the bound one of the proposer's and the reviewer's sight passes over is passed over; and a write's answer does not name the trigger to a writer a hiding lowers a field it reads for, while the firing is logged" }
+check! { GUARD_IN_FORCE_WITHOUT_A_GRANT = a_writer_without_a_grant_on_the_bound_reads_null, "100: a writer with no read on `box`, on `box.from`, on `box.symbol` or on `box.hi`, or with `box.hi` masked, reads null, fires nothing and writes; the owner's write of the same tick fires" }
+check! { GUARD_IN_FORCE_REFUSED = a_guard_s_pairing_is_refused_naming_the_trigger, "100: said at the trigger, `in_force` in a trigger on a view is refused `in_force_here`; a bound by `>=` or `<`, a pairing with the trigger's own type or with a view `guard_in_force_form`; a matched pair on a number or of two kinds, an order pair of two kinds `guard_in_force_pair`; a type that is none `undeclared`, a field it lacks `unknown_field`, and a field of it computed at the read `reads_at_read`" }
+check! { GUARD_IN_FORCE_KEEPS_ITS_FIELDS = the_fields_a_guard_pairs_by_are_kept, "100: declaring `box` again or migrating it so that `from` goes, `symbol` becomes a number is refused `field_read_elsewhere` naming that field, and one that computes `hi` at the read `read_as_stored` naming `hi`, as for a field that pairs; migrating `tick` so that `at` becomes text is refused `guard_in_force_pair` at the trigger; and a trigger's author masked from `box.hi` is not granted the guard" }
+check! { GUARD_IN_FORCE_KEEPS_ITS_TYPE = the_type_a_guard_pairs_is_kept, "100: withdrawing `box` is refused `withdrawn_in_use`, naming the trigger that pairs it, then a field computed at the read that pairs it, and is applied once both have gone" }
+check! { GUARD_IN_FORCE_READ_APART_FROM_PRECEDING = a_guard_reads_in_force_apart_from_preceding, "100: a guard holding `in_force(box.hi, box.from <= at, box.symbol = symbol)` and `preceding(hi, box, from, at, symbol, symbol)`, whose series are spelled alike, reads each its own" }
+check! { GUARD_IN_FORCE_LATER_WRITE_MOVES_NO_FIRING = a_later_bound_moves_no_firing, "100: after a firing, a rewrite of the bound it paired, a new bound and the bound's retirement set nothing off, and the feed tells the firing as it was, overruled by nothing" }
+check! { GUARD_IN_FORCE_BOUND_TAKEN_BACK_STANDS = a_bound_taken_back_overrules_no_firing, "100 and 065: a removal of a source's values, a forget of a source and a purge of a source's bounds overrule no firing paired with a bound they take back, and the feed tells each; a removal of the source that wrote a tick overrules its firing; and of `price > in_force(…) and hand = 'a'`, a removal of the source of `hand` overrules the firing of its write while the firing of `price > in_force(…)` on that write stands" }
+check! { GUARD_READS_THROUGH_AN_OWED_ACT = a_guard_between_an_acts_parts_reads_through, "100 and 099: with the restate held back, a guard's `in_force` and `preceding` and a constraint's `preceding` read the record an owed act has not reached as the restate will leave it, its parts owed behind its `source_forgotten`: no erased value fires a guard or passes a constraint, while the projection still holds it, and once the act is whole the record reads as the restate left it", given }
+check! { GUARD_IN_FORCE_READS_ONE_PARTITION = a_guard_reads_its_partition_once, "100: `price > in_force(box.hi, …) or price < in_force(box.lo, …)` is handed no more rows than the 40 bounds of its tick's symbol and one, though the type holds 121, and a symbol of one bound is handed that one; with `series_index.box` on `symbol` and `from`, both are handed at most two rows however many bounds the symbol has" }
 
 /// `in_force` of the bound's `f`, at the tick's `at`, of its symbol.
 fn paired(f: &str) -> String {

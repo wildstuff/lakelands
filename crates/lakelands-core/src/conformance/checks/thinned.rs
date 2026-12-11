@@ -23,77 +23,18 @@ use crate::conformance::fixture::{canonical_line, get_at, invalid_case, source_r
 use crate::conformance::prelude::*;
 use crate::export;
 
-check!(
-    THIN_TAKES_THE_RAW_ROWS = a_thinning_takes_the_rows_before_its_horizon,
-    "102 (lakelands#1747): of `t1` to `t3`, before the horizon, `t4` after it, `t5` with no instant and `t6` retired before it, the preflight counts four and appends nothing; the act takes the same four in one part and its `act_whole`, `find` of the type then finds `t4` and `t5` alone, at the head and as of the position before the act, `t1` is not read, and a thinning by a field of text is refused `thin_by`",
-    given
-);
-
-check!(
-    THIN_KEPT_VIEW_ANSWERS_AS_BEFORE = a_kept_view_answers_as_before_the_act,
-    "102 (lakelands#1747): the kept `daily` over `tick` answers each group after the act as it did before it, and again after a rebuild",
-    given
-);
-
-check!(
-    THIN_EXACT_GROUPS_ONLY = a_thinning_that_would_strand_an_inexact_group_is_refused,
-    "102 (lakelands#1747): a kept view over the type holding a group whose sum is not exact refuses the act and its preflight `kept_not_exact`, naming the view and the type, whether or not the act would strand the group, and nothing is appended",
-    given
-);
-
-check!(
-    THIN_PARTS_AND_WRITES = a_killed_thinning_is_finished_by_the_writers_open,
-    "102 (lakelands#1747): a thinning of 600 records appends parts of at most `part_events` keys; killed after its first part, the lake verifies, a write between the parts lands, and the writer's next open finishes the act with one `act_whole`, taking each record once and not the late one; the refusal of a write at a key a later part has not reached is S6's",
-    given
-);
-
-check!(
-    THIN_FOREIGN_WHOLE_KEEPS_IT_OWED = a_stopped_thinning_is_not_ended_by_another_acts_whole,
-    "102 (lakelands#1747): a thinning stopped after its first part, whose log's next event is another act's `act_whole`, is still owed: the writer's open finishes it, taking each key once, and the log verifies",
-    given
-);
-
-check!(
-    THIN_VERIFY_EXPORT_IMPORT_REBUILD = an_export_between_parts_imports_and_its_writer_finishes,
-    "102 (lakelands#1747): an export taken while a thinning is owed imports with the act unwhole; the imported writer finishes it and its type finds what the lake's finds once the lake's own writer finishes it; the log verifies, and a rebuild finds the same",
-    given
-);
-
-check!(
-    THIN_LATE_TICK_FOLDS = a_late_tick_folds_into_its_stranded_group,
-    "102 (lakelands#1747): after the act, a new `tick` before the horizon in a stranded group folds into it, and `describe_type` counts the same stranded groups",
-    given
-);
-
-check!(
-    THIN_ZONED_CARRIED = a_zoned_views_stranded_groups_keep_the_copy_that_cut_them,
-    "102 (lakelands#1746): a kept view grouped by a day of Europe/Berlin, two of whose groups a thinning stranded, is marked below the store as cut under the copy `2000a`; the writer's open makes it again, and it answers as before: the stranded groups carry their folds and name `2000a` as the copy that cut them, and the live group is cut again under the binary's copy; a read of the view and `describe` name `2000a` (lakelands#1749)",
-    given
-);
-
-check!(
-    THIN_CORRECTION_REFUSED = a_write_an_ingest_and_a_retirement_at_a_thinned_key_are_refused,
-    "102 (lakelands#1748): after a thinning takes `t1` and leaves `t2`, an upsert, an ingest and a retirement at `t1` are each refused `thinned`, naming the type, the key and the horizon; nothing is appended, and `tick` finds `t2` alone before and after",
-    given
-);
-
-check!(
-    THIN_VIEW_KEPT_AFTER_REFUSED = a_view_made_kept_over_a_thinned_type_is_refused,
-    "102 (lakelands#1748): a `view_kept` setting that would make a view over a thinned type kept, a declaration of it asked and not whole, and a migration whose step declares it again are each refused `kept_over_thinned`, naming the view and the type, and append nothing; a view over a view whose group the act stranded is declared again and is not refused",
-    given
-);
-
-check!(
-    THIN_OWED_ACT_REFUSES_A_LATER_KEY = a_write_at_a_key_a_later_part_has_not_reached_is_refused,
-    "102 (lakelands#1748): a thinning of 600 records stopped after its first part refuses an ingest at a key the act's selection at its first position holds and no part has reached, at the first and the last of those, and a retirement of one, each naming the type, the key and the horizon, and appends nothing; a key the selection does not hold lands, and the writer's open finishes the act, taking each of the 600 once and finding the late key alone",
-    given
-);
-
-check!(
-    THIN_AS_OF_SAYS_UNANSWERABLE = a_read_before_the_act_says_what_it_cannot_answer,
-    "102 (lakelands#1749, lakelands#1759): after the act, `daily`'s page at the head, and a kept view `held` over it, name the act and their stranded groups say so; as of the position before it, `daily` and a computed view `rolled` over it answer `d`, the group the act did not strand, and count the six `describe` counts stranded, `held` the four its own marks hold; a record that moved from `e` to `f` before the act strands both, and as of when it was in `e` `daily` leaves `e` out; a record whose restriction moved it off the open face before the act strands its group on both faces, and as of the position before the move a reader of each face leaves it out although a computation there finds only the member the act spares, and its `get` is refused; a `get` of a stranded group is refused `stranded_at_head_only` naming `daily`, of `rolled` and `held` too, a key no group held is `not_found`, and `t1` as of then is refused `thinned`; a holder admitted to `d` alone is answered `d` with no stranded count and a `get` of `a` `not_found`; `describe` of `tick` names the act",
-    given
-);
+check! { THIN_TAKES_THE_RAW_ROWS = a_thinning_takes_the_rows_before_its_horizon, "102 (lakelands#1747): of `t1` to `t3`, before the horizon, `t4` after it, `t5` with no instant and `t6` retired before it, the preflight counts four and appends nothing; the act takes the same four in one part and its `act_whole`, `find` of the type then finds `t4` and `t5` alone, at the head and as of the position before the act, `t1` is not read, and a thinning by a field of text is refused `thin_by`", given }
+check! { THIN_KEPT_VIEW_ANSWERS_AS_BEFORE = a_kept_view_answers_as_before_the_act, "102 (lakelands#1747): the kept `daily` over `tick` answers each group after the act as it did before it, and again after a rebuild", given }
+check! { THIN_EXACT_GROUPS_ONLY = a_thinning_that_would_strand_an_inexact_group_is_refused, "102 (lakelands#1747): a kept view over the type holding a group whose sum is not exact refuses the act and its preflight `kept_not_exact`, naming the view and the type, whether or not the act would strand the group, and nothing is appended", given }
+check! { THIN_PARTS_AND_WRITES = a_killed_thinning_is_finished_by_the_writers_open, "102 (lakelands#1747): a thinning of 600 records appends parts of at most `part_events` keys; killed after its first part, the lake verifies, a write between the parts lands, and the writer's next open finishes the act with one `act_whole`, taking each record once and not the late one; the refusal of a write at a key a later part has not reached is S6's", given }
+check! { THIN_FOREIGN_WHOLE_KEEPS_IT_OWED = a_stopped_thinning_is_not_ended_by_another_acts_whole, "102 (lakelands#1747): a thinning stopped after its first part, whose log's next event is another act's `act_whole`, is still owed: the writer's open finishes it, taking each key once, and the log verifies", given }
+check! { THIN_VERIFY_EXPORT_IMPORT_REBUILD = an_export_between_parts_imports_and_its_writer_finishes, "102 (lakelands#1747): an export taken while a thinning is owed imports with the act unwhole; the imported writer finishes it and its type finds what the lake's finds once the lake's own writer finishes it; the log verifies, and a rebuild finds the same", given }
+check! { THIN_LATE_TICK_FOLDS = a_late_tick_folds_into_its_stranded_group, "102 (lakelands#1747): after the act, a new `tick` before the horizon in a stranded group folds into it, and `describe_type` counts the same stranded groups", given }
+check! { THIN_ZONED_CARRIED = a_zoned_views_stranded_groups_keep_the_copy_that_cut_them, "102 (lakelands#1746): a kept view grouped by a day of Europe/Berlin, two of whose groups a thinning stranded, is marked below the store as cut under the copy `2000a`; the writer's open makes it again, and it answers as before: the stranded groups carry their folds and name `2000a` as the copy that cut them, and the live group is cut again under the binary's copy; a read of the view and `describe` name `2000a` (lakelands#1749)", given }
+check! { THIN_CORRECTION_REFUSED = a_write_an_ingest_and_a_retirement_at_a_thinned_key_are_refused, "102 (lakelands#1748): after a thinning takes `t1` and leaves `t2`, an upsert, an ingest and a retirement at `t1` are each refused `thinned`, naming the type, the key and the horizon; nothing is appended, and `tick` finds `t2` alone before and after", given }
+check! { THIN_VIEW_KEPT_AFTER_REFUSED = a_view_made_kept_over_a_thinned_type_is_refused, "102 (lakelands#1748): a `view_kept` setting that would make a view over a thinned type kept, a declaration of it asked and not whole, and a migration whose step declares it again are each refused `kept_over_thinned`, naming the view and the type, and append nothing; a view over a view whose group the act stranded is declared again and is not refused", given }
+check! { THIN_OWED_ACT_REFUSES_A_LATER_KEY = a_write_at_a_key_a_later_part_has_not_reached_is_refused, "102 (lakelands#1748): a thinning of 600 records stopped after its first part refuses an ingest at a key the act's selection at its first position holds and no part has reached, at the first and the last of those, and a retirement of one, each naming the type, the key and the horizon, and appends nothing; a key the selection does not hold lands, and the writer's open finishes the act, taking each of the 600 once and finding the late key alone", given }
+check! { THIN_AS_OF_SAYS_UNANSWERABLE = a_read_before_the_act_says_what_it_cannot_answer, "102 (lakelands#1749, lakelands#1759): after the act, `daily`'s page at the head, and a kept view `held` over it, name the act and their stranded groups say so; as of the position before it, `daily` and a computed view `rolled` over it answer `d`, the group the act did not strand, and count the six `describe` counts stranded, `held` the four its own marks hold; a record that moved from `e` to `f` before the act strands both, and as of when it was in `e` `daily` leaves `e` out; a record whose restriction moved it off the open face before the act strands its group on both faces, and as of the position before the move a reader of each face leaves it out although a computation there finds only the member the act spares, and its `get` is refused; a `get` of a stranded group is refused `stranded_at_head_only` naming `daily`, of `rolled` and `held` too, a key no group held is `not_found`, and `t1` as of then is refused `thinned`; a holder admitted to `d` alone is answered `d` with no stranded count and a `get` of `a` `not_found`; `describe` of `tick` names the act", given }
 
 fn by(field: &str) -> Thin {
     Thin {

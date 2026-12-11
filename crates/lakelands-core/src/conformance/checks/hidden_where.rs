@@ -13,90 +13,22 @@ use super::only::{de, finds, get, hit_keys, holder};
 use crate::conformance::fixture::{derived, reference, step};
 use crate::conformance::prelude::*;
 
-check!(
-    HIDDEN_NOT_ANSWERED = a_field_hidden_where_a_condition_holds_is_not_answered_on_those_records,
-    "006: a field a grant's `hide_where` lowers to `none` is not answered on a record whose condition field holds one of its values, nor is a derived field built from it; one lowered to `masked` is named masked there; on any other record the type's access stands"
-);
-
-check!(
-    HIDDEN_NOT_TOLD =
-        a_field_hidden_where_a_condition_holds_tells_nothing_through_a_filter_order_or_aggregate,
-    "006: a `where`, an order, a total and a measure over a field hidden on the selected records read it there as null, and a filter over a field no hiding lowers still answers those records"
-);
-
-check!(
-    HIDDEN_NO_LEXICAL = a_field_hidden_where_a_condition_holds_brings_no_lexical_match_or_rank,
-    "006 and 025: a lexical search, over every searchable field or over the hidden one named, matches a selected record through no hidden field, and the records it is told rank as they would without it: a selected record matched through another field scores as a twin that holds no hidden field"
-);
-
-check!(
-    HIDDEN_NO_VECTOR = a_vector_built_from_a_field_hidden_where_a_condition_holds_brings_no_hit,
-    "006 and 078: a vector hidden on the selected records brings none of them as a candidate of a vector search, and a hybrid search fuses the axes as told, so a record ranks among the vectors its reader is told"
-);
-
-check!(
-    HIDDEN_VIEW =
-        a_view_reading_a_field_hidden_where_a_condition_holds_is_computed_from_what_is_told,
-    "006 and 049: a view whose measure reads a field hidden on the selected records answers their holder, kept or not, the measure over the records as told, and the owner as kept"
-);
-
-check!(
-    HIDDEN_NOT_WRITTEN = a_field_hidden_where_a_condition_holds_is_not_written_on_those_records,
-    "006 and 012: a write of a field hidden on the record it writes, selected before the write or after it, is refused whole as not granted, naming the field, to a writer that writes it on every other record, appending nothing; a write of other fields of the record is made"
-);
-
-check!(
-    HIDING_UNAPPLIED = a_hiding_on_a_field_its_holder_may_not_read_is_not_applied,
-    "006: a hiding whose condition field its holder may not read, or that lowers its own condition field, a key field or one its `only` names, or that is held on a view, refuses `get`, `find` and `search` of the type as invalid, naming the type and never the field; a view that reads such a type is computed with every field the hiding names hidden on every record"
-);
-
-check!(
-    HIDDEN_DESCRIBED = describe_tells_the_holder_where_a_field_is_hidden,
-    "006: `describe_type` tells the holder of a hiding each field it lowers, and what is built from it, with the condition field and its values, the field's access kept as the type gives it, and a schema hash of its own; a reader without the hiding is told none"
-);
-
-check!(
-    HIDDEN_AS_OF = a_read_as_of_a_position_judges_a_hiding_by_the_condition_then,
-    "006: a read as of a position selects a record by its condition field then, so a record selected since is answered its field as of before and not at the head; the hiding follows a rename of its condition field"
-);
-
-check!(
-    HIDDEN_SEARCH_AS_OF =
-        a_search_as_of_a_position_matches_no_field_hidden_on_a_record_selected_then,
-    "006 and 025: a search as of a position, lexical or by vector, reaches no field on a record its condition field selects there or at the head: it is neither matched nor ranked by one, named in its matches or answered it, before the record was selected and after, its fields and its link type renamed since; every other record is found and answered as at any position"
-);
-
-check!(
-    HIDDEN_RERANKED =
-        a_reranked_window_neither_ranks_nor_reranks_by_a_field_hidden_where_a_condition_holds,
-    "006 and 067: a hybrid search with `rerank` ranks a selected record in its first stage and its second by its fields as told: it scores as a twin that holds no hidden field, is answered and named in its matches without it, and is handed the reranker without its text; its other fields still rank it"
-);
-
-check!(
-    HIDDEN_NO_EDGE = an_edge_built_from_a_field_hidden_where_a_condition_holds_is_not_walked_there,
-    "006 and 044: a walk over a relation derived from a field hidden on the selected records, or carried by a reference field hidden there, crosses no edge of a selected record, out or in; on any other record the edge stands"
-);
-
-check!(
-    HIDDEN_PROPOSED = a_proposal_over_a_field_hidden_where_a_condition_holds_is_decided_as_told,
-    "006 and 013: a reviewer holding a hiding is listed a proposed write of a selected record without the hidden fields in its patch, and its accept is refused not granted, appending nothing, the proposal pending; one on any other record is listed whole and accepted"
-);
-
-check!(
-    HIDDEN_CHANGED =
-        a_change_to_records_over_a_field_hidden_where_a_condition_holds_tells_nothing_of_it,
-    "006 and 081: a change to records whose condition reads a field hidden on the selected records reads it there as null, so their value of it neither selects them nor moves the plan's id; one that sets a field hidden on a record it selects is told refused not granted for that record and refuses its `enact` whole, appending nothing"
-);
-
-check!(
-    HIDDEN_QUERY_ORDER = a_query_orders_records_by_a_field_hidden_where_a_condition_holds_as_told,
-    "006: a pattern query ordered by a field hidden or masked on the selected records orders them by it as told, as `find` orders them, and never by the value they hold"
-);
-
-check!(
-    HIDDEN_NOT_REACTED = a_write_or_call_on_a_selected_record_tells_nothing_of_a_field_hidden_there,
-    "006 and 024: a write's answer to the holder of a hiding names no trigger fired, nor object set joined or left, whose condition reads a field the hiding lowers; and a verb that reads such a field is refused not granted where it reads it on a selected record, its own or one across a reference, its `requires` holding or not, appending nothing"
-);
+check! { HIDDEN_NOT_ANSWERED = a_field_hidden_where_a_condition_holds_is_not_answered_on_those_records, "006: a field a grant's `hide_where` lowers to `none` is not answered on a record whose condition field holds one of its values, nor is a derived field built from it; one lowered to `masked` is named masked there; on any other record the type's access stands" }
+check! { HIDDEN_NOT_TOLD = a_field_hidden_where_a_condition_holds_tells_nothing_through_a_filter_order_or_aggregate, "006: a `where`, an order, a total and a measure over a field hidden on the selected records read it there as null, and a filter over a field no hiding lowers still answers those records" }
+check! { HIDDEN_NO_LEXICAL = a_field_hidden_where_a_condition_holds_brings_no_lexical_match_or_rank, "006 and 025: a lexical search, over every searchable field or over the hidden one named, matches a selected record through no hidden field, and the records it is told rank as they would without it: a selected record matched through another field scores as a twin that holds no hidden field" }
+check! { HIDDEN_NO_VECTOR = a_vector_built_from_a_field_hidden_where_a_condition_holds_brings_no_hit, "006 and 078: a vector hidden on the selected records brings none of them as a candidate of a vector search, and a hybrid search fuses the axes as told, so a record ranks among the vectors its reader is told" }
+check! { HIDDEN_VIEW = a_view_reading_a_field_hidden_where_a_condition_holds_is_computed_from_what_is_told, "006 and 049: a view whose measure reads a field hidden on the selected records answers their holder, kept or not, the measure over the records as told, and the owner as kept" }
+check! { HIDDEN_NOT_WRITTEN = a_field_hidden_where_a_condition_holds_is_not_written_on_those_records, "006 and 012: a write of a field hidden on the record it writes, selected before the write or after it, is refused whole as not granted, naming the field, to a writer that writes it on every other record, appending nothing; a write of other fields of the record is made" }
+check! { HIDING_UNAPPLIED = a_hiding_on_a_field_its_holder_may_not_read_is_not_applied, "006: a hiding whose condition field its holder may not read, or that lowers its own condition field, a key field or one its `only` names, or that is held on a view, refuses `get`, `find` and `search` of the type as invalid, naming the type and never the field; a view that reads such a type is computed with every field the hiding names hidden on every record" }
+check! { HIDDEN_DESCRIBED = describe_tells_the_holder_where_a_field_is_hidden, "006: `describe_type` tells the holder of a hiding each field it lowers, and what is built from it, with the condition field and its values, the field's access kept as the type gives it, and a schema hash of its own; a reader without the hiding is told none" }
+check! { HIDDEN_AS_OF = a_read_as_of_a_position_judges_a_hiding_by_the_condition_then, "006: a read as of a position selects a record by its condition field then, so a record selected since is answered its field as of before and not at the head; the hiding follows a rename of its condition field" }
+check! { HIDDEN_SEARCH_AS_OF = a_search_as_of_a_position_matches_no_field_hidden_on_a_record_selected_then, "006 and 025: a search as of a position, lexical or by vector, reaches no field on a record its condition field selects there or at the head: it is neither matched nor ranked by one, named in its matches or answered it, before the record was selected and after, its fields and its link type renamed since; every other record is found and answered as at any position" }
+check! { HIDDEN_RERANKED = a_reranked_window_neither_ranks_nor_reranks_by_a_field_hidden_where_a_condition_holds, "006 and 067: a hybrid search with `rerank` ranks a selected record in its first stage and its second by its fields as told: it scores as a twin that holds no hidden field, is answered and named in its matches without it, and is handed the reranker without its text; its other fields still rank it" }
+check! { HIDDEN_NO_EDGE = an_edge_built_from_a_field_hidden_where_a_condition_holds_is_not_walked_there, "006 and 044: a walk over a relation derived from a field hidden on the selected records, or carried by a reference field hidden there, crosses no edge of a selected record, out or in; on any other record the edge stands" }
+check! { HIDDEN_PROPOSED = a_proposal_over_a_field_hidden_where_a_condition_holds_is_decided_as_told, "006 and 013: a reviewer holding a hiding is listed a proposed write of a selected record without the hidden fields in its patch, and its accept is refused not granted, appending nothing, the proposal pending; one on any other record is listed whole and accepted" }
+check! { HIDDEN_CHANGED = a_change_to_records_over_a_field_hidden_where_a_condition_holds_tells_nothing_of_it, "006 and 081: a change to records whose condition reads a field hidden on the selected records reads it there as null, so their value of it neither selects them nor moves the plan's id; one that sets a field hidden on a record it selects is told refused not granted for that record and refuses its `enact` whole, appending nothing" }
+check! { HIDDEN_QUERY_ORDER = a_query_orders_records_by_a_field_hidden_where_a_condition_holds_as_told, "006: a pattern query ordered by a field hidden or masked on the selected records orders them by it as told, as `find` orders them, and never by the value they hold" }
+check! { HIDDEN_NOT_REACTED = a_write_or_call_on_a_selected_record_tells_nothing_of_a_field_hidden_there, "006 and 024: a write's answer to the holder of a hiding names no trigger fired, nor object set joined or left, whose condition reads a field the hiding lowers; and a verb that reads such a field is refused not granted where it reads it on a selected record, its own or one across a reference, its `requires` holding or not, appending nothing" }
 
 /// `chunk` with the condition field `doc`, the text `body`, the derived
 /// `echo` of it, a number `n` and a vector `v`: k1 (open, taxi rome, 1),

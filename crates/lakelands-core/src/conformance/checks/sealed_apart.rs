@@ -17,77 +17,18 @@ use super::removed::{Whole, acts, at, erased};
 use crate::conformance::fixture::source_record;
 use crate::conformance::prelude::*;
 
-check!(
-    APART_SHREDDED = a_delivery_sealed_apart_is_shredded_alone,
-    "065 (lakelands#1214): `crm` writes `p1` under its first version, then the delivery `late`, sealed apart, writes `p2` and `p3`: each of its events names that version and one key of its own in `sealed.apart`, and `p1` none; after a second version `p4` is sealed under it alone; the preflight of taking `late` back names no version and that key, and counts `name` 2 redacted, 2 shredded and none redacted only; with `require_shredded` the act appends a `values_removed` naming the key in `apart` and no version, and the key store holds both versions and no key apart; `p2` reads its name erased and keeps its note, `p3`, which only `late` wrote, is retired, at the head and before the act, while `p1` and `p4`, under the older and the newer version, read Ada and Dee; a writer opened again and a rebuild each answer the same, the values erased, not lost; and forgetting `crm` destroys the key of a later delivery sealed apart with its versions",
-    reopens
-);
-
-check!(
-    APART_OUTPUT = an_output_over_an_apart_value_dies_with_either_key,
-    "065 (lakelands#1214): `both` is computed from `name` and `nick` by the suite's backing, answering the nick; `crm` writes `c1`'s and `c2`'s names in ordinary deliveries, `c1`'s under its first version and `c2`'s under its second, and their nicks each in a delivery sealed apart under the second: the output over `c1`'s values is sealed under the first version and `nicks`'s key, `c2`'s under the second alone before `nicks2` and with `nicks2`'s key after it, and `both` reads each nick; taking `nicks2` back destroys its key alone, and `c2` holds no `both` while its name reads Bea; taking back what `crm` wrote before `nicks` destroys the first version alone, and `c1` holds no `both` while its nick reads Countess under the second version and `nicks`'s key, which the key store still holds; no call is made again, after either act, after a reopen and after a rebuild",
-    reopens
-);
-
-check!(
-    APART_READ = an_output_reads_the_keys_apart_of_the_events_that_wrote_its_values,
-    "065 (lakelands#1423): `pair` computes `both` from `nick` and `city` by the suite's backing, answering the nick; `crm` writes `c2` with the nick Countess and the city Rome, its output sealed under `crm`'s version alone, then the delivery `nicks`, sealed apart, writes `c1`'s nick and then, in the same call, its city, which is not erasable, and an ordinary delivery writes its city again; only the two nicks' ingests are sealed, so each output over the nick takes `nicks`'s key from the event that wrote the nick: each is sealed under `crm`'s version and that key, the one over Rome not `c2`'s, so a set over `both` being Countess takes `c1` in only after `c1`'s own output is recorded, and `both` reads Countess; a writer opened again and a rebuild read the same and make no call again; taking `nicks` back destroys that key alone, and `c1` holds no `both` and no nick while its city reads Oslo, at the head, after a reopen and after a rebuild, no call made again",
-    reopens
-);
-
-check!(
-    APART_CUT = a_cut_by_time_takes_a_delivery_sealed_apart_with_its_version,
-    "065 (lakelands#1214): `crm` writes `p1`, then the delivery `late`, sealed apart, writes `p2`, both under its first version; after a second version `p3` is sealed under it alone; the preflight of taking back what `crm` wrote before `p3` names the first version and `late`'s key, and counts `name` 2 redacted, 2 shredded and none redacted only; with `require_shredded` the act appends a `values_removed` naming both, and the key store holds the second version alone and no key apart; `p1` and `p2` read their names erased and keep their notes, at the head and before the act, while `p3` reads Cy; a writer opened again and a rebuild each answer the same",
-    reopens
-);
-
-check!(
-    APART_SET = a_set_forgotten_destroys_the_keys_apart_of_each_source,
-    "065 and 058, extended (lakelands#1214): `crm` writes `p1` under its first version and the delivery `late`, sealed apart, writes `p2`, while `erp` writes `e1`, each record given a note by its owner; forgetting the set of `crm` and `erp` in one act appends a `source_forgotten` for each and destroys `late`'s key with both sources' versions; `p1`, `p2` and `e1` read their names erased under their sources and keep their notes, at the head and before the act; a writer opened again and a rebuild each answer the same",
-    reopens
-);
-
-check!(
-    APART_DELIVERIES = a_set_of_deliveries_shreds_what_it_takes_whole,
-    "065 (lakelands#1290): `crm` writes `p1` in the delivery `mon` and `p2` in `tue` under its one version, and `p3` in `late`, sealed apart; the preflight of taking back `mon` alone names no version and counts its name redacted only, while the set of `mon`, `tue` and `late` names the version and `late`'s key and counts `name` 3 redacted, 3 shredded and none redacted only; with `require_shredded` the set's act destroys both, the key store holding no version of `crm` and no key apart",
-    reopens
-);
-
-check!(
-    APART_STREAMING = a_call_writing_past_an_act_takes_a_new_key_apart,
-    "065, 099 (lakelands#1214): an ingest of the delivery `late`, sealed apart, writes `p2` in its first window and then waits; an act taking `late` back lands before its next window, its key store failing to destroy `late`'s key, so the act answers the failure with the key held; the call then writes `p3`, whose `sealed.apart` names a new key, not the one the act named, since the act did not select it; after the road beside the writer's next open finishes the act, `p2` reads its name erased and `p3` reads Cy, as do a writer opened again and a rebuild",
-    reopens
-);
-
-check!(
-    APART_OFF = an_ingest_not_sealed_apart_seals_as_before,
-    "065 (lakelands#1214): an ingest that does not ask `sealed_apart` seals under the source's version alone, `sealed` naming no `apart` and the key store making no key apart; one that asks it and writes no erasable value seals nothing and asks for no key; and with a key store that makes no key apart, one that asks it and writes an erasable value is refused as unbound (`key_apart`) and appends nothing, while the same records without it are written",
-    reopens
-);
-
-check!(
-    APART_KEPT = a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import,
-    "065, 099 (lakelands#1214): an act taking back the delivery `late`, sealed apart, whose key store fails to destroy its key appends its event and answers the failure, the key held; the road beside the writer's next open finishes it, destroying the key, `p2` reads its name erased before the act and at the head, and a repeat appends nothing; an export made after it imports with the key store as it is, `p2` erased and `p1` read; imported beside a key store that makes no key apart, the import opens, nothing asked of it to destroy; imported with a backup of the key store from before the act, the import's finish destroys the backup's key; and imported with no key store it is refused as unbound, `p1`'s version still needed",
-    given
-);
-
-check!(
-    APART_PER_DELIVERY = a_delivery_a_record_names_is_sealed_under_a_key_of_its_own,
-    "065, extended (lakelands#1528): one call of `crm` in `page`, sealed apart at a `commit_window` of 2, writes `a` and `b` in `item-1`, `c` in `item-2` and `d` in the call's, and quarantines `q` in `item-2`: three keys apart, `item-1`'s shared by `a` and `b` across two windows, and `q`'s cell sealed under `item-2`'s, as `c` is; taking `item-1` back with `require_shredded` destroys its key alone, `a` and `b` retired while `c` and `d` read their names, after a writer opened again and a rebuild too",
-    reopens
-);
-
-check!(
-    APART_ASKED_ONCE = a_window_asks_for_its_keys_apart_in_one_request,
-    "065, extended (lakelands#1528): under a key store that counts its requests, six one-record deliveries over two sources sealed apart at a `commit_window` of 6 make one request of six keys and no other, at 2 three requests of two; a window whose keys the call keeps already makes none; where the request answers five keys for six, the sixth record's is asked alone and the six are sealed under six keys apart; where the request fails and `create_apart` refuses `unbound` at the record at index 3, that record is refused with `from` 2 and nothing of its window is appended",
-    reopens
-);
-
-check!(
-    APART_MADE_NOT_READ = a_key_apart_a_call_made_is_not_read_back,
-    "065, extended (lakelands#1937): under a key store that answers the keys it made and counts the reads of them, six one-record deliveries sealed apart at a `commit_window` of 6, and six more at 2, read no key apart, while the twelve records are sealed under twelve; a writer opened again reads every name, asking the key store for the keys",
-    reopens
-);
+check! { APART_SHREDDED = a_delivery_sealed_apart_is_shredded_alone, "065 (lakelands#1214): `crm` writes `p1` under its first version, then the delivery `late`, sealed apart, writes `p2` and `p3`: each of its events names that version and one key of its own in `sealed.apart`, and `p1` none; after a second version `p4` is sealed under it alone; the preflight of taking `late` back names no version and that key, and counts `name` 2 redacted, 2 shredded and none redacted only; with `require_shredded` the act appends a `values_removed` naming the key in `apart` and no version, and the key store holds both versions and no key apart; `p2` reads its name erased and keeps its note, `p3`, which only `late` wrote, is retired, at the head and before the act, while `p1` and `p4`, under the older and the newer version, read Ada and Dee; a writer opened again and a rebuild each answer the same, the values erased, not lost; and forgetting `crm` destroys the key of a later delivery sealed apart with its versions", reopens }
+check! { APART_OUTPUT = an_output_over_an_apart_value_dies_with_either_key, "065 (lakelands#1214): `both` is computed from `name` and `nick` by the suite's backing, answering the nick; `crm` writes `c1`'s and `c2`'s names in ordinary deliveries, `c1`'s under its first version and `c2`'s under its second, and their nicks each in a delivery sealed apart under the second: the output over `c1`'s values is sealed under the first version and `nicks`'s key, `c2`'s under the second alone before `nicks2` and with `nicks2`'s key after it, and `both` reads each nick; taking `nicks2` back destroys its key alone, and `c2` holds no `both` while its name reads Bea; taking back what `crm` wrote before `nicks` destroys the first version alone, and `c1` holds no `both` while its nick reads Countess under the second version and `nicks`'s key, which the key store still holds; no call is made again, after either act, after a reopen and after a rebuild", reopens }
+check! { APART_READ = an_output_reads_the_keys_apart_of_the_events_that_wrote_its_values, "065 (lakelands#1423): `pair` computes `both` from `nick` and `city` by the suite's backing, answering the nick; `crm` writes `c2` with the nick Countess and the city Rome, its output sealed under `crm`'s version alone, then the delivery `nicks`, sealed apart, writes `c1`'s nick and then, in the same call, its city, which is not erasable, and an ordinary delivery writes its city again; only the two nicks' ingests are sealed, so each output over the nick takes `nicks`'s key from the event that wrote the nick: each is sealed under `crm`'s version and that key, the one over Rome not `c2`'s, so a set over `both` being Countess takes `c1` in only after `c1`'s own output is recorded, and `both` reads Countess; a writer opened again and a rebuild read the same and make no call again; taking `nicks` back destroys that key alone, and `c1` holds no `both` and no nick while its city reads Oslo, at the head, after a reopen and after a rebuild, no call made again", reopens }
+check! { APART_CUT = a_cut_by_time_takes_a_delivery_sealed_apart_with_its_version, "065 (lakelands#1214): `crm` writes `p1`, then the delivery `late`, sealed apart, writes `p2`, both under its first version; after a second version `p3` is sealed under it alone; the preflight of taking back what `crm` wrote before `p3` names the first version and `late`'s key, and counts `name` 2 redacted, 2 shredded and none redacted only; with `require_shredded` the act appends a `values_removed` naming both, and the key store holds the second version alone and no key apart; `p1` and `p2` read their names erased and keep their notes, at the head and before the act, while `p3` reads Cy; a writer opened again and a rebuild each answer the same", reopens }
+check! { APART_SET = a_set_forgotten_destroys_the_keys_apart_of_each_source, "065 and 058, extended (lakelands#1214): `crm` writes `p1` under its first version and the delivery `late`, sealed apart, writes `p2`, while `erp` writes `e1`, each record given a note by its owner; forgetting the set of `crm` and `erp` in one act appends a `source_forgotten` for each and destroys `late`'s key with both sources' versions; `p1`, `p2` and `e1` read their names erased under their sources and keep their notes, at the head and before the act; a writer opened again and a rebuild each answer the same", reopens }
+check! { APART_DELIVERIES = a_set_of_deliveries_shreds_what_it_takes_whole, "065 (lakelands#1290): `crm` writes `p1` in the delivery `mon` and `p2` in `tue` under its one version, and `p3` in `late`, sealed apart; the preflight of taking back `mon` alone names no version and counts its name redacted only, while the set of `mon`, `tue` and `late` names the version and `late`'s key and counts `name` 3 redacted, 3 shredded and none redacted only; with `require_shredded` the set's act destroys both, the key store holding no version of `crm` and no key apart", reopens }
+check! { APART_STREAMING = a_call_writing_past_an_act_takes_a_new_key_apart, "065, 099 (lakelands#1214): an ingest of the delivery `late`, sealed apart, writes `p2` in its first window and then waits; an act taking `late` back lands before its next window, its key store failing to destroy `late`'s key, so the act answers the failure with the key held; the call then writes `p3`, whose `sealed.apart` names a new key, not the one the act named, since the act did not select it; after the road beside the writer's next open finishes the act, `p2` reads its name erased and `p3` reads Cy, as do a writer opened again and a rebuild", reopens }
+check! { APART_OFF = an_ingest_not_sealed_apart_seals_as_before, "065 (lakelands#1214): an ingest that does not ask `sealed_apart` seals under the source's version alone, `sealed` naming no `apart` and the key store making no key apart; one that asks it and writes no erasable value seals nothing and asks for no key; and with a key store that makes no key apart, one that asks it and writes an erasable value is refused as unbound (`key_apart`) and appends nothing, while the same records without it are written", reopens }
+check! { APART_KEPT = a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import, "065, 099 (lakelands#1214): an act taking back the delivery `late`, sealed apart, whose key store fails to destroy its key appends its event and answers the failure, the key held; the road beside the writer's next open finishes it, destroying the key, `p2` reads its name erased before the act and at the head, and a repeat appends nothing; an export made after it imports with the key store as it is, `p2` erased and `p1` read; imported beside a key store that makes no key apart, the import opens, nothing asked of it to destroy; imported with a backup of the key store from before the act, the import's finish destroys the backup's key; and imported with no key store it is refused as unbound, `p1`'s version still needed", given }
+check! { APART_PER_DELIVERY = a_delivery_a_record_names_is_sealed_under_a_key_of_its_own, "065, extended (lakelands#1528): one call of `crm` in `page`, sealed apart at a `commit_window` of 2, writes `a` and `b` in `item-1`, `c` in `item-2` and `d` in the call's, and quarantines `q` in `item-2`: three keys apart, `item-1`'s shared by `a` and `b` across two windows, and `q`'s cell sealed under `item-2`'s, as `c` is; taking `item-1` back with `require_shredded` destroys its key alone, `a` and `b` retired while `c` and `d` read their names, after a writer opened again and a rebuild too", reopens }
+check! { APART_ASKED_ONCE = a_window_asks_for_its_keys_apart_in_one_request, "065, extended (lakelands#1528): under a key store that counts its requests, six one-record deliveries over two sources sealed apart at a `commit_window` of 6 make one request of six keys and no other, at 2 three requests of two; a window whose keys the call keeps already makes none; where the request answers five keys for six, the sixth record's is asked alone and the six are sealed under six keys apart; where the request fails and `create_apart` refuses `unbound` at the record at index 3, that record is refused with `from` 2 and nothing of its window is appended", reopens }
+check! { APART_MADE_NOT_READ = a_key_apart_a_call_made_is_not_read_back, "065, extended (lakelands#1937): under a key store that answers the keys it made and counts the reads of them, six one-record deliveries sealed apart at a `commit_window` of 6, and six more at 2, read no key apart, while the twelve records are sealed under twelve; a writer opened again reads every name, asking the key store for the keys", reopens }
 
 async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) -> Held {
     let counted = Arc::new(FailingApart::default());
@@ -146,11 +87,7 @@ async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) 
     Ok(())
 }
 
-check!(
-    APART_KEYS_NOT_HELD = a_lake_holds_no_key_apart_it_wrote_under,
-    "065, extended (lakelands#1937): ten calls of six new one-record deliveries sealed apart, then ten calls of the last six sent again, leave the writer holding no key apart: a rebuild by the same handle asks the key store for each of the sixty the log names",
-    reopens
-);
+check! { APART_KEYS_NOT_HELD = a_lake_holds_no_key_apart_it_wrote_under, "065, extended (lakelands#1937): ten calls of six new one-record deliveries sealed apart, then ten calls of the last six sent again, leave the writer holding no key apart: a rebuild by the same handle asks the key store for each of the sixty the log names", reopens }
 
 async fn a_lake_holds_no_key_apart_it_wrote_under(store: Store, reopen: Reopen) -> Held {
     let counted = Arc::new(FailingApart::default());
