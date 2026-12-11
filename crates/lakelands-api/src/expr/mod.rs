@@ -509,7 +509,74 @@ pub fn paths<'e>(e: &'e Expr, out: &mut Vec<&'e [FieldName]>) {
     children(e).for_each(|c| paths(c, out));
 }
 
+impl CmpOp {
+    /// The comparison with its sides swapped.
+    fn flipped(self) -> CmpOp {
+        match self {
+            CmpOp::Lt => CmpOp::Gt,
+            CmpOp::Le => CmpOp::Ge,
+            CmpOp::Gt => CmpOp::Lt,
+            CmpOp::Ge => CmpOp::Le,
+            same => same,
+        }
+    }
+}
+
+/// The paths of `e` read outside every aggregate. A path inside an
+/// aggregate's argument is not returned, so `sum(entry.up.total)` or an
+/// at-read parent field there is not found by it.
+pub fn outside_aggregates<'e>(e: &'e Expr, out: &mut Vec<&'e [FieldName]>) {
+    match e {
+        Expr::Call { func, .. } if func.is_aggregate() => {}
+        Expr::Path { path } => out.push(path),
+        _ => children(e).for_each(|c| outside_aggregates(c, out)),
+    }
+}
+
 impl Expr {
+    /// Whether no set of members passes it as a set rule, the empty one
+    /// included: found of a `count()` compared with a whole number that no
+    /// count can meet, in a conjunct, or in every branch of a disjunction.
+    pub fn set_never_passes(&self) -> bool {
+        match self {
+            Expr::And { args } => args.iter().any(Expr::set_never_passes),
+            Expr::Or { args } => args.iter().all(Expr::set_never_passes),
+            Expr::Cmp { cmp, lhs, rhs } => {
+                let count = |e: &Expr| {
+                    matches!(
+                        e,
+                        Expr::Call {
+                            func: Func::Count,
+                            ..
+                        }
+                    )
+                };
+                fn num(e: &Expr) -> Option<f64> {
+                    match e {
+                        Expr::Lit {
+                            value: Literal::Number(n),
+                        } => n.parse::<f64>().ok(),
+                        Expr::Neg { arg } => num(arg).map(|k| -k),
+                        _ => None,
+                    }
+                }
+                let (op, k) = match (count(lhs), count(rhs)) {
+                    (true, _) => (*cmp, num(rhs)),
+                    (_, true) => (cmp.flipped(), num(lhs)),
+                    _ => return false,
+                };
+                // Some count 0, 1, 2, ... meets `count op k`.
+                k.is_some_and(|k| match op {
+                    CmpOp::Lt => k <= 0.0,
+                    CmpOp::Le => k < 0.0,
+                    CmpOp::Eq => k < 0.0 || k.fract() != 0.0,
+                    CmpOp::Gt | CmpOp::Ge | CmpOp::Ne => false,
+                })
+            }
+            _ => false,
+        }
+    }
+
     /// Its parts as an `and` holds them, in order, an `and` among them
     /// split in turn; itself alone where it is no `and`.
     pub fn conjuncts(&self) -> Vec<&Expr> {

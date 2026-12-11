@@ -482,6 +482,7 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
                 holds,
                 description: c.description,
                 at_ingest: c.at_ingest,
+                over: None,
             }
         })
         .collect();

@@ -203,6 +203,11 @@ pub struct SourceRecord {
     /// records: the same `(run, line)` again is the same quarantined record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<u64>,
+    /// The version this record expects the key to be at: `Version(0)` for
+    /// no record. A different current version refuses the record as
+    /// `conflict` (`docs/decisions/125-*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_version: Option<Version>,
 }
 
 /// Where values read from another lake's log came from: that lake, and

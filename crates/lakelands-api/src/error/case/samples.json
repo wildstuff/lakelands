@@ -1830,6 +1830,26 @@
    "type": "t"
   },
   {
+   "code": "set_rule_broken",
+   "constraint": "c",
+   "parent": {
+    "key": "k",
+    "type": "t"
+   },
+   "type": "t"
+  },
+  {
+   "code": "set_rule_needs_whole_call",
+   "constraint": "c"
+  },
+  {
+   "code": "all_or_nothing_over",
+   "max": 1
+  },
+  {
+   "code": "all_or_nothing_quarantine"
+  },
+  {
    "carried": "t",
    "code": "candidate_of_another_type",
    "named": "t"
