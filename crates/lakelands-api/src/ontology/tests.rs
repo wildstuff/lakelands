@@ -390,6 +390,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             p,
             Beyond::OneRecordsWrite,
         ),
+        ("entry", "count() = 1.5", p, Beyond::NoSetPasses),
         ("entry", "count() < 0", p, Beyond::NoSetPasses),
         ("entry", "0 > count()", p, Beyond::NoSetPasses),
     ] {
@@ -398,14 +399,6 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             Some(reads),
             "{holds}: {:?}",
             rule(over, holds, parent)
-        );
-    }
-    for holds in ["count() = 1.5"] {
-        assert_eq!(
-            beyond("entry", holds, p),
-            Some(Beyond::NoSetPasses),
-            "{holds}: {:?}",
-            rule("entry", holds, p)
         );
     }
     // An aggregate in a constraint without `over` is still `aggregate_here`.
