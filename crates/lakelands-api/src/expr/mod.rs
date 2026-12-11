@@ -522,7 +522,9 @@ impl CmpOp {
     }
 }
 
-/// The paths of `e` read outside every aggregate.
+/// The paths of `e` read outside every aggregate. A path inside an
+/// aggregate's argument is not returned, so `sum(entry.up.total)` or an
+/// at-read parent field there is not found by it.
 pub fn outside_aggregates<'e>(e: &'e Expr, out: &mut Vec<&'e [FieldName]>) {
     match e {
         Expr::Call { func, .. } if func.is_aggregate() => {}

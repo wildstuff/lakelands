@@ -276,7 +276,8 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             {"name": "total", "type": {"kind": "number"}},
             {"name": "late", "type": {"kind": "number"}, "authority": "derived",
              "derived": "total", "depends_on": ["total"], "computed_at": "read"},
-            {"name": "up", "type": {"kind": "reference", "target": "entry"}}
+            {"name": "up", "type": {"kind": "reference", "target": "entry"}},
+            {"name": "v", "type": {"kind": "vector", "dimensions": 2}, "embed": {"from": ["total"], "model": "m"}}
         ]),
     );
     let line = ty(
@@ -373,6 +374,18 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
         (
             "entry",
             "count() > 0 and now() > now()",
+            p,
+            Beyond::OneRecordsWrite,
+        ),
+        (
+            "entry",
+            "sum(amount) = entry.v",
+            p,
+            Beyond::ComputedOutside { field: field("v") },
+        ),
+        (
+            "entry",
+            "count() > 0 and today() > today()",
             p,
             Beyond::OneRecordsWrite,
         ),
