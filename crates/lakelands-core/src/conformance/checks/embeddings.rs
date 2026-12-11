@@ -23,78 +23,18 @@ use crate::conformance::fixture::{
 };
 use crate::conformance::prelude::*;
 
-check!(
-    VECTOR_COVERAGE = vector_coverage_counts_embedded_and_due_records_at_the_head,
-    "022, extended, and lakelands#147: vector_coverage answers, per embedding field at the head, the live records holding a vector and those whose text is not embedded (never embedded, failed or waiting for a retry), not counting a record without text; a redeclaration's retry and a retire move the counts; an unknown type is not found and a type without embeddings answers none",
-    embedding
-);
-
-check!(
-    VECTOR_COVERAGE_ASKED = a_principals_coverage_counts_what_it_is_answered,
-    "022, extended, and 116 (lakelands#1595): a principal asks vector_coverage at the door and is answered the counts of the records it is answered, over the embedding fields it reads: a reader of everything is answered the host's counts, a holder of `only` its own records', one with a record's vector hidden that record as due, one that may not read the field no field, and a type it is not shown, declared `secret` (120), is not found",
-    embedding
-);
-
-check!(
-    EMBED_WRITE = a_write_embeds_its_text_and_records_the_vector,
-    "022, extended, and the log format: the store embeds the joined `from` text after the write, records the vector as `output_recorded` under `embed:<model>` naming the field, and the field holds it, its metadata naming the model as its procedure",
-    embedding
-);
-
-check!(
-    EMBED_ONCE = the_same_text_is_embedded_once_whichever_record_asks,
-    "002 and 022, extended: a vector recorded for a text under a model is read back for every later record with that text, and after a record's text changed and came back; the log holds one output per distinct text",
-    embedding
-);
-
-check!(
-    EMBED_REBUILD = a_rebuild_reads_the_vectors_back_without_embedding,
-    "001 and 002: a rebuild folds the recorded vectors; the fields read as before and nothing is embedded",
-    embedding
-);
-
-check!(
-    EMBED_OTHER_MODEL = an_embedding_whose_model_the_backend_does_not_make_is_refused_at_declare,
-    "022, extended: an embedding is declared only where the bound backend names its model and makes vectors of its dimensions; otherwise the declaration is refused as unbound",
-    embedding
-);
-
-check!(
-    EMBED_NO_BACKEND = an_embedding_without_a_backend_is_refused_at_declare,
-    "022, extended: with no embedding backend bound, declaring an embedding is refused as unbound, naming the model"
-);
-
-check!(
-    EMBED_REDECLARED =
-        a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_embeds_nothing_new,
-    "022, extended: a change of `from` or `model` is a redeclaration that makes the field due on every live record, one call per distinct text; declaring it again unchanged reads the recorded vectors back",
-    embedding
-);
-
-check!(
-    EMBED_NO_TEXT = a_record_with_nothing_to_embed_holds_no_vector_and_embeds_nothing,
-    "022, extended: with no `from` field holding text, the field holds no value and keeps metadata without an error, and nothing is called; the text written later makes it due",
-    embedding
-);
-
-check!(
-    EMBED_FAILURE_RETRIED = a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it,
-    "022, extended: a failure is recorded, clears the field and puts its reason in the metadata, which names the model; `recompute` calls again for that text once, the later output holds and the vector fills every record holding it",
-    embedding
-);
-
-check!(
-    EMBED_NAMED = a_vector_the_log_holds_is_named_by_its_position_not_carried_again,
-    "053 and log-format §2.5: an embedding declared over ten records sharing two texts leaves two `output_recorded` that carry a vector and eight that name their call's by `output_at`, which the feed answers at that position, carrying the vector, for the same seam and input; every record holds the vector, after a rebuild, a reopen without a backend and an export's import too, and nothing is embedded again",
-    given,
-    embedding
-);
-
-check!(
-    EMBED_NAMES_LATEST = a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried,
-    "053, and 022, extended: a failure is carried, and so is the answer of the retry `recompute` makes; a second record's fill of the same call then names the new answer, not the failure, and holds its vector",
-    embedding
-);
+check! { VECTOR_COVERAGE = vector_coverage_counts_embedded_and_due_records_at_the_head, "022, extended, and lakelands#147: vector_coverage answers, per embedding field at the head, the live records holding a vector and those whose text is not embedded (never embedded, failed or waiting for a retry), not counting a record without text; a redeclaration's retry and a retire move the counts; an unknown type is not found and a type without embeddings answers none", embedding }
+check! { VECTOR_COVERAGE_ASKED = a_principals_coverage_counts_what_it_is_answered, "022, extended, and 116 (lakelands#1595): a principal asks vector_coverage at the door and is answered the counts of the records it is answered, over the embedding fields it reads: a reader of everything is answered the host's counts, a holder of `only` its own records', one with a record's vector hidden that record as due, one that may not read the field no field, and a type it is not shown, declared `secret` (120), is not found", embedding }
+check! { EMBED_WRITE = a_write_embeds_its_text_and_records_the_vector, "022, extended, and the log format: the store embeds the joined `from` text after the write, records the vector as `output_recorded` under `embed:<model>` naming the field, and the field holds it, its metadata naming the model as its procedure", embedding }
+check! { EMBED_ONCE = the_same_text_is_embedded_once_whichever_record_asks, "002 and 022, extended: a vector recorded for a text under a model is read back for every later record with that text, and after a record's text changed and came back; the log holds one output per distinct text", embedding }
+check! { EMBED_REBUILD = a_rebuild_reads_the_vectors_back_without_embedding, "001 and 002: a rebuild folds the recorded vectors; the fields read as before and nothing is embedded", embedding }
+check! { EMBED_OTHER_MODEL = an_embedding_whose_model_the_backend_does_not_make_is_refused_at_declare, "022, extended: an embedding is declared only where the bound backend names its model and makes vectors of its dimensions; otherwise the declaration is refused as unbound", embedding }
+check! { EMBED_NO_BACKEND = an_embedding_without_a_backend_is_refused_at_declare, "022, extended: with no embedding backend bound, declaring an embedding is refused as unbound, naming the model" }
+check! { EMBED_REDECLARED = a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_embeds_nothing_new, "022, extended: a change of `from` or `model` is a redeclaration that makes the field due on every live record, one call per distinct text; declaring it again unchanged reads the recorded vectors back", embedding }
+check! { EMBED_NO_TEXT = a_record_with_nothing_to_embed_holds_no_vector_and_embeds_nothing, "022, extended: with no `from` field holding text, the field holds no value and keeps metadata without an error, and nothing is called; the text written later makes it due", embedding }
+check! { EMBED_FAILURE_RETRIED = a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it, "022, extended: a failure is recorded, clears the field and puts its reason in the metadata, which names the model; `recompute` calls again for that text once, the later output holds and the vector fills every record holding it", embedding }
+check! { EMBED_NAMED = a_vector_the_log_holds_is_named_by_its_position_not_carried_again, "053 and log-format §2.5: an embedding declared over ten records sharing two texts leaves two `output_recorded` that carry a vector and eight that name their call's by `output_at`, which the feed answers at that position, carrying the vector, for the same seam and input; every record holds the vector, after a rebuild, a reopen without a backend and an export's import too, and nothing is embedded again", given, embedding }
+check! { EMBED_NAMES_LATEST = a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried, "053, and 022, extended: a failure is carried, and so is the answer of the retry `recompute` makes; a second record's fill of the same call then names the new answer, not the failure, and holds its vector", embedding }
 
 /// The `output_recorded` events from `from` on: those that carry their
 /// output, and those that name one by `output_at`.
@@ -253,11 +193,7 @@ async fn a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried(stor
     Ok(())
 }
 
-check!(
-    EMBED_FILL_REACTS = an_embedded_vector_recomputes_the_derived_fields_that_read_it,
-    "012 and 022, extended: the field a vector fills is changed through the fold's ordinary path, so a derived field reading it is recomputed",
-    embedding
-);
+check! { EMBED_FILL_REACTS = an_embedded_vector_recomputes_the_derived_fields_that_read_it, "012 and 022, extended: the field a vector fills is changed through the fold's ordinary path, so a derived field reading it is recomputed", embedding }
 
 fn notes_with(vec: FieldDecl, extra: Vec<FieldDecl>) -> lakelands_api::ontology::TypeDecl {
     let mut fields = vec![
@@ -571,23 +507,9 @@ async fn an_embedded_vector_recomputes_the_derived_fields_that_read_it(store: St
     Ok(())
 }
 
-check!(
-    EMBED_BESIDE_BACKLOG = a_write_beside_a_backlog_waits_for_the_batch_in_flight_and_its_own,
-    "022, extended, and 008: while the embeddings a declaration made due over a type are being made, a write that owes nothing answers at once, and one that owes a call answers after the batch in flight and its own, its field visible from its answer, while the rest is still being made; the declaration answers once all of it is made, each text once",
-    embedding
-);
-
-check!(
-    EMBED_ORPHAN_SWEEP = an_abandoned_sweep_advances_one_batch_with_each_write_that_owes,
-    "022, extended: the embeddings a declaration whose caller went away left due wait for no one; a later write that owes a call answers after its own batch and one batch of them, with the head as it stood before that batch (lakelands#935), and each such write advances them by a batch",
-    embedding
-);
-
-check!(
-    EMBED_SWEEP_REKEYED = a_rekey_while_a_type_is_embedded_leaves_every_record_embedded_once,
-    "022, extended, and 027: a re-key that lands while the embeddings a declaration made due over its type are being made answers at once, and every record is then embedded under its new key, each text once",
-    embedding
-);
+check! { EMBED_BESIDE_BACKLOG = a_write_beside_a_backlog_waits_for_the_batch_in_flight_and_its_own, "022, extended, and 008: while the embeddings a declaration made due over a type are being made, a write that owes nothing answers at once, and one that owes a call answers after the batch in flight and its own, its field visible from its answer, while the rest is still being made; the declaration answers once all of it is made, each text once", embedding }
+check! { EMBED_ORPHAN_SWEEP = an_abandoned_sweep_advances_one_batch_with_each_write_that_owes, "022, extended: the embeddings a declaration whose caller went away left due wait for no one; a later write that owes a call answers after its own batch and one batch of them, with the head as it stood before that batch (lakelands#935), and each such write advances them by a batch", embedding }
+check! { EMBED_SWEEP_REKEYED = a_rekey_while_a_type_is_embedded_leaves_every_record_embedded_once, "022, extended, and 027: a re-key that lands while the embeddings a declaration made due over its type are being made answers at once, and every record is then embedded under its new key, each text once", embedding }
 
 /// `doc`, keyed by the writer, with `code` and `body`, holding `N` records
 /// fed before it has an embedding: `m000` on, `code` `a000` on. Answers
@@ -792,12 +714,7 @@ pub(super) fn reopen_failed(what: &str, e: Error) -> Failure {
     Failure::new(format!("opening the lake again {what} failed: {e} ({e:?})"))
 }
 
-check!(
-    EMBED_SEARCH_OTHER_BACKEND =
-        a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_unbound,
-    "seams, EmbedBackend: a hybrid search over an embed field whose model or dimensions are not the bound backend's is refused as unbound when it is made, not ranked with vectors of another space; a search as of an earlier position is held to the head's declaration and its fields' names, whose vectors the engines index",
-    reopens
-);
+check! { EMBED_SEARCH_OTHER_BACKEND = a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_unbound, "seams, EmbedBackend: a hybrid search over an embed field whose model or dimensions are not the bound backend's is refused as unbound when it is made, not ranked with vectors of another space; a search as of an earlier position is held to the head's declaration and its fields' names, whose vectors the engines index", reopens }
 
 async fn a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_unbound(
     store: Store,
@@ -863,12 +780,7 @@ async fn a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_un
     Ok(())
 }
 
-check!(
-    EMBED_SEARCH_JUDGED_FIRST =
-        a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text,
-    "024 and seams, EmbedBackend: a hybrid search without a vector is judged for its caller before its field's model is compared with the bound backend's and before its text is embedded: whatever backend is bound, a type not shown answers as one not declared, a field the caller may not know of, or one its vector is embedded from, as one not declared, and a masked one as not granted; a refused search calls nothing, the owner's over a type or field not declared or with a `where` on one included",
-    reopens
-);
+check! { EMBED_SEARCH_JUDGED_FIRST = a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text, "024 and seams, EmbedBackend: a hybrid search without a vector is judged for its caller before its field's model is compared with the bound backend's and before its text is embedded: whatever backend is bound, a type not shown answers as one not declared, a field the caller may not know of, or one its vector is embedded from, as one not declared, and a masked one as not granted; a refused search calls nothing, the owner's over a type or field not declared or with a `where` on one included", reopens }
 
 /// A hybrid search for `text` over `ty.field` by `who`, with `filter` as
 /// its `where`: how it ranked, or its error's words, and how often `text`
@@ -981,11 +893,7 @@ async fn a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text(
     Ok(())
 }
 
-check!(
-    EMBED_WAITS = a_due_embedding_waits_while_no_backend_makes_it,
-    "seams, EmbedBackend and 022, extended: a due embedding whose backend is gone or makes another model or other dimensions is not made; the field waits, with neither a value nor metadata, `vector_coverage` counting it due, and a writer's open with such a backend sends its text nowhere; a writer's open with the backend bound makes every waiting embedding of its model, each text sent once, and `vector_coverage` counts none due after",
-    reopens
-);
+check! { EMBED_WAITS = a_due_embedding_waits_while_no_backend_makes_it, "seams, EmbedBackend and 022, extended: a due embedding whose backend is gone or makes another model or other dimensions is not made; the field waits, with neither a value nor metadata, `vector_coverage` counting it due, and a writer's open with such a backend sends its text nowhere; a writer's open with the backend bound makes every waiting embedding of its model, each text sent once, and `vector_coverage` counts none due after", reopens }
 
 async fn a_due_embedding_waits_while_no_backend_makes_it(store: Store, reopen: Reopen) -> Held {
     let mut store = reopen(store, with_embedder(Some(backing::embedder())))
@@ -1071,17 +979,8 @@ async fn settled(store: &dyn LakeStore) -> Result<lakelands_api::read::VectorCov
     }
 }
 
-check!(
-    EMBED_BOUND_LATE = a_backend_bound_after_open_is_read_from_then_on,
-    "lakelands#641, lakelands#1296 and seams, EmbedBackend: `bind_embed` on an open lake appends nothing where nothing of its model waits, and from then on a declaration of its model is admitted, a write's embedding is made and a hybrid search embeds its text; a vector that fell due while none was bound is made once, in a task of the bind's own, `vector_coverage` counting none due after; a later bind replaces the backend, whatever its model",
-    reopens
-);
-
-check!(
-    EMBED_UNBOUND_KEPT = a_declaration_that_keeps_an_embedding_needs_no_backend,
-    "022, extended, and lakelands#641: with no backend bound, a declaration that keeps a type's embedding as in force is admitted (restated, alone or in a set, with a relation whose link type embeds; a field added beside it; a migration, one renaming the relation or the embedding and a field it is made from, or swapping two fields it is made from in its order, which carries the vectors), while one that adds an embedding or changes its model, dimensions or `from` is refused as unbound, naming the field, a migration at its preflight as at its apply (lakelands#1124), and so are one made from a name a rename frees and declares again and `recompute` of the type; a relation rename that changes its link embedding, or one onto a name whose links are stored beside an embedding added, is told so, not unbound; a set adding an embedding is refused as unbound",
-    reopens
-);
+check! { EMBED_BOUND_LATE = a_backend_bound_after_open_is_read_from_then_on, "lakelands#641, lakelands#1296 and seams, EmbedBackend: `bind_embed` on an open lake appends nothing where nothing of its model waits, and from then on a declaration of its model is admitted, a write's embedding is made and a hybrid search embeds its text; a vector that fell due while none was bound is made once, in a task of the bind's own, `vector_coverage` counting none due after; a later bind replaces the backend, whatever its model", reopens }
+check! { EMBED_UNBOUND_KEPT = a_declaration_that_keeps_an_embedding_needs_no_backend, "022, extended, and lakelands#641: with no backend bound, a declaration that keeps a type's embedding as in force is admitted (restated, alone or in a set, with a relation whose link type embeds; a field added beside it; a migration, one renaming the relation or the embedding and a field it is made from, or swapping two fields it is made from in its order, which carries the vectors), while one that adds an embedding or changes its model, dimensions or `from` is refused as unbound, naming the field, a migration at its preflight as at its apply (lakelands#1124), and so are one made from a name a rename frees and declares again and `recompute` of the type; a relation rename that changes its link embedding, or one onto a name whose links are stored beside an embedding added, is told so, not unbound; a set adding an embedding is refused as unbound", reopens }
 
 /// A hybrid search over `note.vec` for "quay", as the owner, as of `as_of`.
 async fn quay(
@@ -1376,11 +1275,7 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     Ok(())
 }
 
-check!(
-    EMBED_RULES = an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused,
-    "seams, EmbedBackend, and TypeDecl::embedding_problem: an embed field is a derived vector with dimensions, made from distinct text fields of its type other than itself, sensitive where a source is; anything else is refused as invalid, whatever backend is bound",
-    embedding
-);
+check! { EMBED_RULES = an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused, "seams, EmbedBackend, and TypeDecl::embedding_problem: an embed field is a derived vector with dimensions, made from distinct text fields of its type other than itself, sensitive where a source is; anything else is refused as invalid, whatever backend is bound", embedding }
 
 async fn an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused(
     store: Store,
@@ -1491,11 +1386,7 @@ async fn an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_ref
     Ok(())
 }
 
-check!(
-    EMBED_BATCH = no_request_carries_more_than_sixty_four_texts,
-    "seams, EmbedBackend: the store sends the due texts of one model in batches of at most 64, however many records one declaration makes due, so its memory per drain stays bounded",
-    reopens
-);
+check! { EMBED_BATCH = no_request_carries_more_than_sixty_four_texts, "seams, EmbedBackend: the store sends the due texts of one model in batches of at most 64, however many records one declaration makes due, so its memory per drain stays bounded", reopens }
 
 async fn no_request_carries_more_than_sixty_four_texts(store: Store, reopen: Reopen) -> Held {
     // A model of its own, so the sizes counted are this check's alone.
@@ -1534,17 +1425,8 @@ async fn no_request_carries_more_than_sixty_four_texts(store: Store, reopen: Reo
     Ok(())
 }
 
-check!(
-    EMBED_REFUSED_ALONE = a_text_the_backend_refuses_fails_alone_in_its_batch,
-    "lakelands#658 and seams, EmbedBackend: a request the backend refuses for what it carries is asked again in halves, so only the text refused alone records the refusal and the others in its batch are embedded; a later record with one of their texts reads its vector, and `recompute` sends the refused text alone",
-    embedding
-);
-
-check!(
-    EMBED_WEATHER = weather_fails_every_text_its_request_had_not_answered,
-    "lakelands#658 and seams, EmbedBackend: a failure that is not a refusal ends the asking and is recorded for every text not answered yet, while the texts answered before it keep their vectors and a text refused alone its refusal",
-    embedding
-);
+check! { EMBED_REFUSED_ALONE = a_text_the_backend_refuses_fails_alone_in_its_batch, "lakelands#658 and seams, EmbedBackend: a request the backend refuses for what it carries is asked again in halves, so only the text refused alone records the refusal and the others in its batch are embedded; a later record with one of their texts reads its vector, and `recompute` sends the refused text alone", embedding }
+check! { EMBED_WEATHER = weather_fails_every_text_its_request_had_not_answered, "lakelands#658 and seams, EmbedBackend: a failure that is not a refusal ends the asking and is recorded for every text not answered yet, while the texts answered before it keep their vectors and a text refused alone its refusal", embedding }
 
 /// Declare `pier` with records of `titles` (`p0`, `p1`, …), then its
 /// embedding, which makes every title due in one batch: the requests made.
@@ -1717,25 +1599,9 @@ async fn vector_coverage_counts_embedded_and_due_records_at_the_head(store: Stor
     Ok(())
 }
 
-check!(
-    EMBED_DEFERRED = a_write_that_defers_its_computed_fields_answers_before_them,
-    "022, extended: a write made with `defer_computed_fields` answers at its own position while its embedding is being made: there its record reads with its text and a `vec` holding no value and no error, a lexical search finds it at once and a vector search leaves it out without failing; a task of the lake's own then makes the embedding, no later write asked, and the vector search finds it; a write without the option answers with its vector filled",
-    embedding
-);
-
-check!(
-    EMBED_DEFERRED_UPDATE =
-        a_record_written_again_while_its_deferred_embedding_is_made_ends_with_its_latest_text,
-    "022, extended: a record written again with `defer_computed_fields` holds no vector of its earlier text while its new text's embedding is made, and one written again while that embedding is in flight ends with the vector of its latest text, though that vector was recorded before the earlier text's answer, or its latest text's call waited behind the one in flight",
-    embedding
-);
-
-check!(
-    EMBED_DEFERRED_VERB =
-        a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_waits,
-    "022, extended: a call of a verb that writes made with `defer_computed_fields` answers at its own position, the embedding of the text it wrote holding no value and no error there, and a task of the lake's own makes it; a call that hands an external verb to its executor waits for the executor as without the option and answers with its output",
-    embedding
-);
+check! { EMBED_DEFERRED = a_write_that_defers_its_computed_fields_answers_before_them, "022, extended: a write made with `defer_computed_fields` answers at its own position while its embedding is being made: there its record reads with its text and a `vec` holding no value and no error, a lexical search finds it at once and a vector search leaves it out without failing; a task of the lake's own then makes the embedding, no later write asked, and the vector search finds it; a write without the option answers with its vector filled", embedding }
+check! { EMBED_DEFERRED_UPDATE = a_record_written_again_while_its_deferred_embedding_is_made_ends_with_its_latest_text, "022, extended: a record written again with `defer_computed_fields` holds no vector of its earlier text while its new text's embedding is made, and one written again while that embedding is in flight ends with the vector of its latest text, though that vector was recorded before the earlier text's answer, or its latest text's call waited behind the one in flight", embedding }
+check! { EMBED_DEFERRED_VERB = a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_waits, "022, extended: a call of a verb that writes made with `defer_computed_fields` answers at its own position, the embedding of the text it wrote holding no value and no error there, and a task of the lake's own makes it; a call that hands an external verb to its executor waits for the executor as without the option and answers with its output", embedding }
 
 /// `note`, whose searchable `title` its `vec` embeds.
 fn quays() -> lakelands_api::ontology::TypeDecl {

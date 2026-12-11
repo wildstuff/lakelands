@@ -16,55 +16,16 @@ use crate::conformance::fixture::{
 };
 use crate::conformance::prelude::*;
 
-check!(
-    RETIRES_WHAT_IT_BROUGHT = a_purge_retires_every_record_the_source_brought_in_and_no_other,
-    "039: a purge retires, in one append, every live record the source brought in across every type it reached, and leaves other sources' and authored records; the report counts per type"
-);
-
-check!(
-    KEEPS_HISTORY = a_purged_record_is_still_read_as_of_before_the_purge,
-    "039 and 007: a purge retires, it does not erase: a read as of before it sees the records, and each retirement continues the record's version"
-);
-
-check!(
-    CO_OWNED_REFUSES = a_record_another_hand_also_wrote_refuses_the_whole_purge,
-    "039 and 058: a record the source brought in that another hand made, a principal or another source, though the source wrote over every value of it, or that one also wrote, refuses the whole purge and its preflight as invalid, naming it, and nothing is appended; forgetting the source keeps it, its preflight naming it co-owned, and retires the records the source made and alone brought"
-);
-
-check!(
-    LAKES_OWN_VALUES = derived_and_system_values_make_no_owner,
-    "039: a derived value and a value the lake itself wrote (an aging move) make no owner; a cleared authored field co-owns nothing"
-);
-
-check!(
-    RESTRICTED_PURGED = a_restricted_record_is_purged_too,
-    "039: a purge is the host's act over its lake, so a record under a retention hold is retired with the rest"
-);
-
-check!(
-    UNSEARCHED = a_type_that_keeps_no_provenance_is_named_and_not_searched,
-    "039 and 010: a type declared without per-field provenance cannot say who brought its records in; the purge names it as unsearched and leaves its records"
-);
-
-check!(
-    SECOND_PURGE = a_second_purge_appends_nothing_and_the_feed_can_come_back,
-    "039 and log-format §3: a second purge of the same source retires nothing and appends nothing; the same content ingested after a purge is a new ingest"
-);
-
-check!(
-    REACTS_AS_RETIRE = each_purged_record_reacts_as_a_retire_does_in_the_same_append,
-    "039 and 004: each retirement of a purge is written by `system:lakelands`, origin `system`, context `direct`, and fires the triggers and leaves the object sets a `retire` would, in the same append, caused by that retirement"
-);
-
-check!(
-    LINKS_STAY = another_sources_links_to_a_purged_record_stay_and_the_walk_skips_it,
-    "039, 035 and 032: the purged source's own link records are retired with it; link records another source brought in, pointing at purged records, stay, and a walk skips the retired end"
-);
-
-check!(
-    CLEARED_STAYS = a_record_whose_values_from_the_source_were_all_cleared_stays,
-    "039: whose a record is, is read over the fields that hold a value: a record whose values from the source were all cleared holds nothing of it and stays, whether the source brought it in or set and cleared a value on another source's record, while a record still holding one is purged"
-);
+check! { RETIRES_WHAT_IT_BROUGHT = a_purge_retires_every_record_the_source_brought_in_and_no_other, "039: a purge retires, in one append, every live record the source brought in across every type it reached, and leaves other sources' and authored records; the report counts per type" }
+check! { KEEPS_HISTORY = a_purged_record_is_still_read_as_of_before_the_purge, "039 and 007: a purge retires, it does not erase: a read as of before it sees the records, and each retirement continues the record's version" }
+check! { CO_OWNED_REFUSES = a_record_another_hand_also_wrote_refuses_the_whole_purge, "039 and 058: a record the source brought in that another hand made, a principal or another source, though the source wrote over every value of it, or that one also wrote, refuses the whole purge and its preflight as invalid, naming it, and nothing is appended; forgetting the source keeps it, its preflight naming it co-owned, and retires the records the source made and alone brought" }
+check! { LAKES_OWN_VALUES = derived_and_system_values_make_no_owner, "039: a derived value and a value the lake itself wrote (an aging move) make no owner; a cleared authored field co-owns nothing" }
+check! { RESTRICTED_PURGED = a_restricted_record_is_purged_too, "039: a purge is the host's act over its lake, so a record under a retention hold is retired with the rest" }
+check! { UNSEARCHED = a_type_that_keeps_no_provenance_is_named_and_not_searched, "039 and 010: a type declared without per-field provenance cannot say who brought its records in; the purge names it as unsearched and leaves its records" }
+check! { SECOND_PURGE = a_second_purge_appends_nothing_and_the_feed_can_come_back, "039 and log-format §3: a second purge of the same source retires nothing and appends nothing; the same content ingested after a purge is a new ingest" }
+check! { REACTS_AS_RETIRE = each_purged_record_reacts_as_a_retire_does_in_the_same_append, "039 and 004: each retirement of a purge is written by `system:lakelands`, origin `system`, context `direct`, and fires the triggers and leaves the object sets a `retire` would, in the same append, caused by that retirement" }
+check! { LINKS_STAY = another_sources_links_to_a_purged_record_stay_and_the_walk_skips_it, "039, 035 and 032: the purged source's own link records are retired with it; link records another source brought in, pointing at purged records, stay, and a walk skips the retired end" }
+check! { CLEARED_STAYS = a_record_whose_values_from_the_source_were_all_cleared_stays, "039: whose a record is, is read over the fields that hold a value: a record whose values from the source were all cleared holds nothing of it and stays, whether the source brought it in or set and cleared a value on another source's record, while a record still holding one is purged" }
 
 /// The key a record named by a refusal has.
 fn key_of(r: &RecordName) -> &str {
@@ -576,10 +537,7 @@ async fn a_record_whose_values_from_the_source_were_all_cleared_stays(store: Sto
     Ok(())
 }
 
-check!(
-    CO_OWNED_COUNTED = a_co_owned_purge_names_the_count_and_the_first_ten,
-    "039 and seams: a purge refused because records are co-owned names how many there are, and the first ten, never more"
-);
+check! { CO_OWNED_COUNTED = a_co_owned_purge_names_the_count_and_the_first_ten, "039 and seams: a purge refused because records are co-owned names how many there are, and the first ten, never more" }
 
 async fn a_co_owned_purge_names_the_count_and_the_first_ten(store: Store) -> Held {
     lake(store.as_ref()).await?;
@@ -613,10 +571,7 @@ async fn a_co_owned_purge_names_the_count_and_the_first_ten(store: Store) -> Hel
     Ok(())
 }
 
-check!(
-    BACKED_NO_OWNER = a_value_a_backing_filled_makes_no_owner,
-    "039: a backed output is the lake's own computation, like a derived value; it makes no owner, so the source's purge retires the record"
-);
+check! { BACKED_NO_OWNER = a_value_a_backing_filled_makes_no_owner, "039: a backed output is the lake's own computation, like a derived value; it makes no owner, so the source's purge retires the record" }
 
 async fn a_value_a_backing_filled_makes_no_owner(store: Store) -> Held {
     use crate::conformance::backing::KIND;
@@ -648,10 +603,7 @@ async fn a_value_a_backing_filled_makes_no_owner(store: Store) -> Held {
     Ok(())
 }
 
-check!(
-    INITIAL_NO_OWNER = a_field_that_declares_initial_makes_no_owner,
-    "039, extended, and 050 (lakelands#551): a field that declares `initial` makes no owner, whoever wrote it last: a record whose such field an author moved goes with its source's purge, whole or of one type, and the preflight and the purge name in `moved`, per type and field, how many such records they take and their first keys; another authored field still refuses the purge whole"
-);
+check! { INITIAL_NO_OWNER = a_field_that_declares_initial_makes_no_owner, "039, extended, and 050 (lakelands#551): a field that declares `initial` makes no owner, whoever wrote it last: a record whose such field an author moved goes with its source's purge, whole or of one type, and the preflight and the purge name in `moved`, per type and field, how many such records they take and their first keys; another authored field still refuses the purge whole" }
 
 async fn a_field_that_declares_initial_makes_no_owner(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
@@ -697,46 +649,14 @@ async fn a_field_that_declares_initial_makes_no_owner(store: Store) -> Held {
     Ok(())
 }
 
-check!(
-    STATE_MOVE_DECLARED = state_move_is_declared_on_an_authored_field_of_a_types_own,
-    "114: `state_move` is refused as invalid, naming the field and the place `state_move`, on a function's input (`state_move_not_of_type`), a view's field (`state_move_in_view`), a key's field (`state_move_key`) and a field a source writes (`state_move_not_authored`); it stands beside `initial`, on a field only verbs write and on a field that names a record; `describe` answers it, and adding or dropping it leaves the schema hash as it was and steps the declaration's version"
-);
-
-check!(
-    STATE_MOVE_PURGED = a_value_a_state_move_wrote_makes_no_owner,
-    "114: a source's invoice that a verb marked paid, writing `status` and `paid_date`, which declare `state_move`, goes with the source's purge; the purge names nothing in `moved`, and its preflight named the same records"
-);
-
-check!(
-    STATE_MOVE_HAND_EDIT = a_state_move_field_an_author_wrote_co_owns,
-    "114: a `state_move` field an author wrote after the move, through `upsert` or an accepted proposal, co-owns as an authored value does: the purge and its preflight are refused as invalid naming both records, and a later move puts the record back with its source"
-);
-
-check!(
-    STATE_MOVE_SHARED =
-        a_verbs_move_on_a_shared_field_goes_with_the_purge_and_a_redelivery_writes_over_it,
-    "114: `state_move` stands on a `shared` field, which a source feeds and a verb writes: the verb's mark makes no owner, so the source's purge takes the record and names nothing in `moved`, and a redelivery of the source writes over the mark"
-);
-
-check!(
-    STATE_MOVE_OTHER_VERB_WRITE = any_verbs_write_of_a_state_move_field_makes_no_owner,
-    "114: the marker is the write's procedure, not the move: a second verb that sets a `state_move` field outside the state change makes no owner either, so the record goes with its source's purge, which names nothing, as its preflight does"
-);
-
-check!(
-    STAMP_DECLARED = a_stamp_is_declared_on_a_field_of_a_types_own,
-    "121: `stamp` is refused as invalid, naming the field and the place `stamp`, on a function's input (`stamp_not_of_type`), a view's field (`stamp_in_view`), a key's field (`stamp_key`) and a derived field (`stamp_derived`); it stands on an authored field; `describe` answers it, and adding or dropping it leaves the schema hash as it was and steps the declaration's version"
-);
-
-check!(
-    STAMP_PURGED = a_stamp_makes_no_owner,
-    "121: a source's invoice a verb marked paid and stamped, and whose stamp an author wrote again, goes with the source's purge: the stamp is no owner, whoever wrote it, and the purge names nothing in `moved`, as its preflight does"
-);
-
-check!(
-    STAMP_HAND_EDIT = a_value_an_author_wrote_beside_a_stamp_co_owns,
-    "121: an author's write of a value field beside a stamp co-owns as before: the purge and its preflight are refused as invalid naming that record alone, and the record whose only foreign write is the stamp is not named"
-);
+check! { STATE_MOVE_DECLARED = state_move_is_declared_on_an_authored_field_of_a_types_own, "114: `state_move` is refused as invalid, naming the field and the place `state_move`, on a function's input (`state_move_not_of_type`), a view's field (`state_move_in_view`), a key's field (`state_move_key`) and a field a source writes (`state_move_not_authored`); it stands beside `initial`, on a field only verbs write and on a field that names a record; `describe` answers it, and adding or dropping it leaves the schema hash as it was and steps the declaration's version" }
+check! { STATE_MOVE_PURGED = a_value_a_state_move_wrote_makes_no_owner, "114: a source's invoice that a verb marked paid, writing `status` and `paid_date`, which declare `state_move`, goes with the source's purge; the purge names nothing in `moved`, and its preflight named the same records" }
+check! { STATE_MOVE_HAND_EDIT = a_state_move_field_an_author_wrote_co_owns, "114: a `state_move` field an author wrote after the move, through `upsert` or an accepted proposal, co-owns as an authored value does: the purge and its preflight are refused as invalid naming both records, and a later move puts the record back with its source" }
+check! { STATE_MOVE_SHARED = a_verbs_move_on_a_shared_field_goes_with_the_purge_and_a_redelivery_writes_over_it, "114: `state_move` stands on a `shared` field, which a source feeds and a verb writes: the verb's mark makes no owner, so the source's purge takes the record and names nothing in `moved`, and a redelivery of the source writes over the mark" }
+check! { STATE_MOVE_OTHER_VERB_WRITE = any_verbs_write_of_a_state_move_field_makes_no_owner, "114: the marker is the write's procedure, not the move: a second verb that sets a `state_move` field outside the state change makes no owner either, so the record goes with its source's purge, which names nothing, as its preflight does" }
+check! { STAMP_DECLARED = a_stamp_is_declared_on_a_field_of_a_types_own, "121: `stamp` is refused as invalid, naming the field and the place `stamp`, on a function's input (`stamp_not_of_type`), a view's field (`stamp_in_view`), a key's field (`stamp_key`) and a derived field (`stamp_derived`); it stands on an authored field; `describe` answers it, and adding or dropping it leaves the schema hash as it was and steps the declaration's version" }
+check! { STAMP_PURGED = a_stamp_makes_no_owner, "121: a source's invoice a verb marked paid and stamped, and whose stamp an author wrote again, goes with the source's purge: the stamp is no owner, whoever wrote it, and the purge names nothing in `moved`, as its preflight does" }
+check! { STAMP_HAND_EDIT = a_value_an_author_wrote_beside_a_stamp_co_owns, "121: an author's write of a value field beside a stamp co-owns as before: the purge and its preflight are refused as invalid naming that record alone, and the record whose only foreign write is the stamp is not named" }
 
 /// The invoice of decision 114: a sourced `amount`, `status` with an
 /// `initial` value and `paid_date`, both declaring `state_move` where
@@ -1131,10 +1051,7 @@ async fn a_value_an_author_wrote_beside_a_stamp_co_owns(store: Store) -> Held {
     Ok(())
 }
 
-check!(
-    SHARED_SINCE = a_field_declared_shared_since_is_ingested_and_purged_with_its_source,
-    "039 and 016 (lakelands#611): an authored field declared again as `shared`, with no migration, takes an ingest under a source, and that source's purge takes the record it brought in and leaves the records an author wrote before"
-);
+check! { SHARED_SINCE = a_field_declared_shared_since_is_ingested_and_purged_with_its_source, "039 and 016 (lakelands#611): an authored field declared again as `shared`, with no migration, takes an ingest under a source, and that source's purge takes the record it brought in and leaves the records an author wrote before" }
 
 async fn a_field_declared_shared_since_is_ingested_and_purged_with_its_source(
     store: Store,
@@ -1165,22 +1082,9 @@ async fn a_field_declared_shared_since_is_ingested_and_purged_with_its_source(
     Ok(())
 }
 
-check!(
-    PREFLIGHT =
-        a_preflight_appends_nothing_and_a_purge_that_repeats_its_id_is_stale_once_the_lake_moved,
-    "039, extended, and 099: `purge_preflight` appends nothing and answers the report the purge then answers, under an id that names the position the report was read at and the selection it read there; a purge under a string that is no report's, another source's, or whose position is past the head is refused as invalid, appending nothing; a write elsewhere since the report leaves its id good, and the purge under it takes the source's records and answers what the preflight said; a purge that repeats an id whose act is done is refused as invalid, appending nothing; a co-owned record refuses the preflight as it refuses the purge"
-);
-
-check!(
-    REPORT_HEAD = a_preflights_id_holds_across_an_open_and_not_across_a_write,
-    "039, 058, 065 and 099, extended (lakelands#1469): the lake opened again between `forget_preflight`, `remove_values_preflight` or `purge_preflight` and its act appends a lease, and at most a checkpoint, and the act goes through under the id; a forgetting's and a removal's id name the position each read and what it selected there, so a write elsewhere since, after such an open, leaves the id good and the act goes through; a purge's id names the selection its report read, so a write elsewhere since leaves it good too, and a write that reaches a record its selection took is refused as invalid, appending nothing",
-    given
-);
-
-check!(
-    REFERENCES_NAMED = a_purge_names_the_records_outside_it_that_refer_into_it,
-    "039, extended, 026 and 035: the preflight and the purge name, per relation, the live records the purge does not take that refer to a record it takes, by a `via` field or as a link record with an end inside, restricted ones included, by type and key only: how many, and the first ten in key order; a retired record, one the purge takes itself and a relation derived from matching values are not named, and the purge is not refused"
-);
+check! { PREFLIGHT = a_preflight_appends_nothing_and_a_purge_that_repeats_its_id_is_stale_once_the_lake_moved, "039, extended, and 099: `purge_preflight` appends nothing and answers the report the purge then answers, under an id that names the position the report was read at and the selection it read there; a purge under a string that is no report's, another source's, or whose position is past the head is refused as invalid, appending nothing; a write elsewhere since the report leaves its id good, and the purge under it takes the source's records and answers what the preflight said; a purge that repeats an id whose act is done is refused as invalid, appending nothing; a co-owned record refuses the preflight as it refuses the purge" }
+check! { REPORT_HEAD = a_preflights_id_holds_across_an_open_and_not_across_a_write, "039, 058, 065 and 099, extended (lakelands#1469): the lake opened again between `forget_preflight`, `remove_values_preflight` or `purge_preflight` and its act appends a lease, and at most a checkpoint, and the act goes through under the id; a forgetting's and a removal's id name the position each read and what it selected there, so a write elsewhere since, after such an open, leaves the id good and the act goes through; a purge's id names the selection its report read, so a write elsewhere since leaves it good too, and a write that reaches a record its selection took is refused as invalid, appending nothing", given }
+check! { REFERENCES_NAMED = a_purge_names_the_records_outside_it_that_refer_into_it, "039, extended, 026 and 035: the preflight and the purge name, per relation, the live records the purge does not take that refer to a record it takes, by a `via` field or as a link record with an end inside, restricted ones included, by type and key only: how many, and the first ten in key order; a retired record, one the purge takes itself and a relation derived from matching values are not named, and the purge is not refused" }
 
 async fn a_preflight_appends_nothing_and_a_purge_that_repeats_its_id_is_stale_once_the_lake_moved(
     store: Store,
@@ -1490,70 +1394,19 @@ async fn a_purge_names_the_records_outside_it_that_refer_into_it(store: Store) -
     Ok(())
 }
 
-check!(
-    PREFLIGHT_ASKED = a_principal_asks_a_purges_report_as_a_write_is_judged,
-    "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out, and the report says the purge may reach a type it is not shown (`beyond_sight`, lakelands#1892) exactly when the source may bring a value into one; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown, declared `secret` (120), is not found; asking appends nothing"
-);
-
-check!(
-    PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land,
-    "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown, declared `secret` (120) or not; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's"
-);
-
-check!(
-    PREFLIGHT_READS = a_value_preflight_answers_only_one_that_reads_what_it_reaches,
-    "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read, declared `secret` (120), is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing"
-);
-
-check!(
-    PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes,
-    "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), declared `secret` (120), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing"
-);
-
-check!(
-    PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether the source brought a record of it, one another hand wrote too, or none, the report but its id alike, leaving the type out, with what retiring it sets off, and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing"
-);
-
-check!(
-    PREFLIGHT_LISTING_BY_DECLARATION = a_preflight_judges_a_narrowing_on_what_the_source_may_bring,
-    "116, extended (lakelands#1890): a principal whose grant narrows a type and holds `key_or_listing_only` on it is answered `purge_preflight` naming no type and `remove_values_preflight` of a source no field of that type admits as one unnarrowed is answered, the same report; of a source a field of the type admits, both are refused `key_or_listing_only` on it, whether or not the source brought a record of it; asking appends nothing"
-);
-
-check!(
-    VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder,
-    "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; one not shown the type is answered the same report whether or not the selection reached a record of it, counted as if it held no record of the type, and saying the act may reach a type it is not shown (lakelands#1892); asking appends nothing"
-);
-
-check!(
-    ONE_TYPE = a_purge_that_names_a_type_retires_what_the_source_brought_into_it_alone,
-    "039, extended: a purge that names a type retires, in one append, the live records the source brought into that type, and leaves the source's records of its other types and other sources' records of that type; the report names the type, counts it alone and names no type unsearched"
-);
-
-check!(
-    CO_OWNED_IN_TYPE = a_co_owned_record_refuses_a_typed_purge_only_in_the_named_type,
-    "039, extended: a record of another type of the source that another hand also wrote does not refuse a purge that names a type; one in the named type refuses it whole as invalid, naming it and the type, and nothing is appended"
-);
-
-check!(
-    OWN_REFERENCES = a_typed_purge_names_the_sources_own_records_that_still_refer_into_it,
-    "039, extended: a typed purge leaves the source's records of its other types, and its report names those that refer to a record it takes, by a `via` field, as it names any other record outside the purge"
-);
-
-check!(
-    TYPED_LINKS = a_typed_purge_takes_the_links_of_the_named_types_relations_and_no_other,
-    "039, extended, and 035: a typed purge takes the source's link records of the relations the named type declares with its records; the source's link records of another type's relation that end at a purged record stay and are named in the report"
-);
-
-check!(
-    TYPED_ID = a_preflight_of_a_type_and_one_of_the_source_whole_answer_ids_of_their_own,
-    "039, extended: at one head the preflight of a source whole and the preflight of the source from one type answer different ids; each is refused as invalid by the other's purge, appending nothing, and taken by its own"
-);
-
-check!(
-    TYPE_REFUSED = a_purge_from_a_type_it_cannot_take_from_is_refused,
-    "039, extended, and 010: a purge and a preflight that name a type that is not declared are not found; ones that name a view, or a type that keeps no per-field provenance, are refused as invalid saying why; nothing is appended"
-);
+check! { PREFLIGHT_ASKED = a_principal_asks_a_purges_report_as_a_write_is_judged, "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out, and the report says the purge may reach a type it is not shown (`beyond_sight`, lakelands#1892) exactly when the source may bring a value into one; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown, declared `secret` (120), is not found; asking appends nothing" }
+check! { PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land, "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown, declared `secret` (120) or not; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's" }
+check! { PREFLIGHT_READS = a_value_preflight_answers_only_one_that_reads_what_it_reaches, "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read, declared `secret` (120), is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing" }
+check! { PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes, "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), declared `secret` (120), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing" }
+check! { PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder, "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether the source brought a record of it, one another hand wrote too, or none, the report but its id alike, leaving the type out, with what retiring it sets off, and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing" }
+check! { PREFLIGHT_LISTING_BY_DECLARATION = a_preflight_judges_a_narrowing_on_what_the_source_may_bring, "116, extended (lakelands#1890): a principal whose grant narrows a type and holds `key_or_listing_only` on it is answered `purge_preflight` naming no type and `remove_values_preflight` of a source no field of that type admits as one unnarrowed is answered, the same report; of a source a field of the type admits, both are refused `key_or_listing_only` on it, whether or not the source brought a record of it; asking appends nothing" }
+check! { VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder, "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; one not shown the type is answered the same report whether or not the selection reached a record of it, counted as if it held no record of the type, and saying the act may reach a type it is not shown (lakelands#1892); asking appends nothing" }
+check! { ONE_TYPE = a_purge_that_names_a_type_retires_what_the_source_brought_into_it_alone, "039, extended: a purge that names a type retires, in one append, the live records the source brought into that type, and leaves the source's records of its other types and other sources' records of that type; the report names the type, counts it alone and names no type unsearched" }
+check! { CO_OWNED_IN_TYPE = a_co_owned_record_refuses_a_typed_purge_only_in_the_named_type, "039, extended: a record of another type of the source that another hand also wrote does not refuse a purge that names a type; one in the named type refuses it whole as invalid, naming it and the type, and nothing is appended" }
+check! { OWN_REFERENCES = a_typed_purge_names_the_sources_own_records_that_still_refer_into_it, "039, extended: a typed purge leaves the source's records of its other types, and its report names those that refer to a record it takes, by a `via` field, as it names any other record outside the purge" }
+check! { TYPED_LINKS = a_typed_purge_takes_the_links_of_the_named_types_relations_and_no_other, "039, extended, and 035: a typed purge takes the source's link records of the relations the named type declares with its records; the source's link records of another type's relation that end at a purged record stay and are named in the report" }
+check! { TYPED_ID = a_preflight_of_a_type_and_one_of_the_source_whole_answer_ids_of_their_own, "039, extended: at one head the preflight of a source whole and the preflight of the source from one type answer different ids; each is refused as invalid by the other's purge, appending nothing, and taken by its own" }
+check! { TYPE_REFUSED = a_purge_from_a_type_it_cannot_take_from_is_refused, "039, extended, and 010: a purge and a preflight that name a type that is not declared are not found; ones that name a view, or a type that keeps no per-field provenance, are refused as invalid saying why; nothing is appended" }
 
 async fn a_purge_that_names_a_type_retires_what_the_source_brought_into_it_alone(
     store: Store,
@@ -1725,10 +1578,7 @@ async fn a_purge_from_a_type_it_cannot_take_from_is_refused(store: Store) -> Hel
     head_unmoved(store.as_ref(), before, what).await
 }
 
-check!(
-    CARRIED_LINKS_NAMED = a_purge_from_a_type_names_the_link_types_its_relations_carry,
-    "039, 044 and 035: a purge of a source from one type reads that type and the link types of the relations of it that link records carry; the migration that removes such a relation retires its links itself, so the preflight and the purge of the type take none after it, and none once the relation is declared again as derived, which has no link type"
-);
+check! { CARRIED_LINKS_NAMED = a_purge_from_a_type_names_the_link_types_its_relations_carry, "039, 044 and 035: a purge of a source from one type reads that type and the link types of the relations of it that link records carry; the migration that removes such a relation retires its links itself, so the preflight and the purge of the type take none after it, and none once the relation is declared again as derived, which has no link type" }
 
 async fn a_purge_from_a_type_names_the_link_types_its_relations_carry(store: Store) -> Held {
     lake(store.as_ref()).await?;
@@ -1785,10 +1635,7 @@ async fn a_purge_from_a_type_names_the_link_types_its_relations_carry(store: Sto
     Ok(())
 }
 
-check!(
-    REFERENCES_IN_AN_ARRAY = a_purge_names_a_record_whose_array_names_what_it_takes_once,
-    "039, extended by 091: the preflight and the purge name a live record outside the purge whose `via` field holds an array that names records it takes, once under its relation however many of them it names, and no record whose array names none of them"
-);
+check! { REFERENCES_IN_AN_ARRAY = a_purge_names_a_record_whose_array_names_what_it_takes_once, "039, extended by 091: the preflight and the purge name a live record outside the purge whose `via` field holds an array that names records it takes, once under its relation however many of them it names, and no record whose array names none of them" }
 
 async fn a_purge_names_a_record_whose_array_names_what_it_takes_once(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
@@ -1830,48 +1677,14 @@ async fn a_purge_names_a_record_whose_array_names_what_it_takes_once(store: Stor
     Ok(())
 }
 
-check!(
-    ACT_WHOLE_ENDS_THE_ACT = a_purge_ends_with_its_whole_and_leaves_nothing_after_it,
-    "039 and 099: a purge is one act in the log: its first event is its `source_purged`, its last its `act_whole`, and nothing of it follows the whole; the retirements lie between, whole and typed alike, and the report's position is the whole's"
-);
-
-check!(
-    PURGE_TAKES_A_WRITE_SINCE_ITS_REPORT = a_purge_takes_what_the_source_wrote_since_its_report,
-    "039 and 099: a report names the selection its position held; a record the source brought in since, or a record it made again since, is taken in all the same, and the purge under the report's id retires it beside the records the report named, answering the selection the act found rather than the one the report read"
-);
-
-check!(
-    PURGE_STALE_ON_A_SHARED_KEY = a_shared_write_since_its_report_stales_a_purge,
-    "039 and 099: a record the report named that another hand comes to share since, by a walk the report did not read, makes the report stale: the purge under its id is refused as invalid, appending nothing and leaving every record live; the preflight that follows says the record shared and refuses the purge whole"
-);
-
-check!(
-    ACT_RESUMES_AT_OPEN = an_act_a_stopped_writer_left_is_resumed_at_the_next_open,
-    "099: a log holding a purge's `source_purged` and none of its `act_whole`, as a writer stopped between its parts leaves it, is resumed by the next writer's open: the act takes the records the source brought in as they stand, retires them, ends with its `act_whole`, and leaves one `source_purged` and one whole in the log",
-    given
-);
-
-check!(
-    ACT_APPENDS_IN_PARTS = a_purge_appends_in_parts_of_at_most_part_events,
-    "099: a purge appends its act in parts, every append holding at most `limits.part_events` events, `act_whole` among them, but for one record's retirements, which are never split: the first append holds `source_purged`, more than one append retires records, and the last ends with `act_whole`",
-    given
-);
-
-check!(
-    PURGE_MADE_SINCE_SHARED = a_shared_write_on_a_record_made_since_the_report_answers_shared,
-    "039 and 099: a record the source made after the report's position that another hand has come to hold is not the report's selection, so it does not stale the report; the act refuses the purge shared, naming it and appending nothing, as a purge without an id does"
-);
-
-check!(
-    ACT_REPEAT_FINISHES_AND_APPENDS_NOTHING =
-        a_repeat_of_a_finished_act_answers_and_appends_nothing,
-    "099: a purge that is done is answered again by the same verb, which appends nothing; a purge after it answers a selection of nothing and appends nothing"
-);
-
-check!(
-    ACT_REBUILD_SAME_LAKE = a_rebuild_after_a_purge_answers_the_same_lake,
-    "039 and 099: a rebuild after the act answers the lake the act left, at the head and as of before the act, the purged records retired and the kept ones as they stood"
-);
+check! { ACT_WHOLE_ENDS_THE_ACT = a_purge_ends_with_its_whole_and_leaves_nothing_after_it, "039 and 099: a purge is one act in the log: its first event is its `source_purged`, its last its `act_whole`, and nothing of it follows the whole; the retirements lie between, whole and typed alike, and the report's position is the whole's" }
+check! { PURGE_TAKES_A_WRITE_SINCE_ITS_REPORT = a_purge_takes_what_the_source_wrote_since_its_report, "039 and 099: a report names the selection its position held; a record the source brought in since, or a record it made again since, is taken in all the same, and the purge under the report's id retires it beside the records the report named, answering the selection the act found rather than the one the report read" }
+check! { PURGE_STALE_ON_A_SHARED_KEY = a_shared_write_since_its_report_stales_a_purge, "039 and 099: a record the report named that another hand comes to share since, by a walk the report did not read, makes the report stale: the purge under its id is refused as invalid, appending nothing and leaving every record live; the preflight that follows says the record shared and refuses the purge whole" }
+check! { ACT_RESUMES_AT_OPEN = an_act_a_stopped_writer_left_is_resumed_at_the_next_open, "099: a log holding a purge's `source_purged` and none of its `act_whole`, as a writer stopped between its parts leaves it, is resumed by the next writer's open: the act takes the records the source brought in as they stand, retires them, ends with its `act_whole`, and leaves one `source_purged` and one whole in the log", given }
+check! { ACT_APPENDS_IN_PARTS = a_purge_appends_in_parts_of_at_most_part_events, "099: a purge appends its act in parts, every append holding at most `limits.part_events` events, `act_whole` among them, but for one record's retirements, which are never split: the first append holds `source_purged`, more than one append retires records, and the last ends with `act_whole`", given }
+check! { PURGE_MADE_SINCE_SHARED = a_shared_write_on_a_record_made_since_the_report_answers_shared, "039 and 099: a record the source made after the report's position that another hand has come to hold is not the report's selection, so it does not stale the report; the act refuses the purge shared, naming it and appending nothing, as a purge without an id does" }
+check! { ACT_REPEAT_FINISHES_AND_APPENDS_NOTHING = a_repeat_of_a_finished_act_answers_and_appends_nothing, "099: a purge that is done is answered again by the same verb, which appends nothing; a purge after it answers a selection of nothing and appends nothing" }
+check! { ACT_REBUILD_SAME_LAKE = a_rebuild_after_a_purge_answers_the_same_lake, "039 and 099: a rebuild after the act answers the lake the act left, at the head and as of before the act, the purged records retired and the kept ones as they stood" }
 
 async fn a_purge_ends_with_its_whole_and_leaves_nothing_after_it(store: Store) -> Held {
     lake(store.as_ref()).await?;

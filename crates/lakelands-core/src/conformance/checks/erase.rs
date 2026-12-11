@@ -19,113 +19,31 @@ use super::removed::{at, erased, tracked, visits};
 use crate::conformance::fixture::{refused_as, source_record};
 use crate::conformance::prelude::*;
 
-check!(
-    ERASE_RECORD = an_erase_by_record_erases_it_at_every_position,
-    "115: an erase by record erases every value of the record, authored and sourced, and no read returns one at the head or at an earlier position"
-);
-check!(
-    ERASE_FIELD = an_erase_by_field_leaves_the_other_values,
-    "115: an erase by field erases that field's values and leaves the record's other values standing"
-);
-check!(
-    ERASE_KEEPS = keys_and_references_are_never_taken,
-    "115: the key field and a reference field are never taken, still read, and the type is counted in `kept`"
-);
-check!(
-    ERASE_EVERY_HAND = an_erase_takes_every_hands_values,
-    "115: an erase takes an authored and a sourced value of the same record; `remove_values` still takes only its source's"
-);
-check!(
-    ERASE_STAYS_LIVE = an_erased_record_stays_live,
-    "115: a record left holding no erasable value stays live and reads with its values erased and its provenance kept"
-);
-check!(
-    ERASE_NOTHING = an_erase_of_nothing_appends_nothing,
-    "115: an erase that would take nothing appends nothing, leaves the head where it was and says so"
-);
-check!(
-    ERASE_QUARANTINED = an_erase_by_quarantine_id_closes_it_removed,
-    "115: an erase by quarantine id appends one `values_erased` and closes the open entry `removed` in the same append"
-);
-check!(
-    ERASE_CLOSED_ENTRY = erasing_a_closed_entry_appends_no_close,
-    "115: erasing a dismissed entry appends `values_erased` alone and the entry keeps its first close"
-);
-check!(
-    ERASE_SHREDDED = require_shredded_refuses_a_plaintext_value,
-    "115: `require_shredded` refuses an erase while a value is plaintext, as `erase_not_shredded` naming the count the report lists in `unshredded`, and appends nothing"
-);
-check!(
-    ERASE_APART = an_apart_key_is_destroyed,
-    "115: erasing a quarantined row its delivery sealed apart destroys that delivery's apart key, the report naming it, and the export still imports",
-    given
-);
-check!(
-    ERASE_NOT_REMOVE = remove_values_refuses_the_new_selections,
-    "115: `remove_values` refuses a record and a quarantined selection as `remove_erases`, naming `erase_values`, and appends nothing"
-);
-check!(
-    ERASE_ON_DISMISS = a_dismiss_erases_with_the_setting_on,
-    "115: with `erase_on_close` set, a dismiss appends `quarantine_closed` and then `values_erased` of the id"
-);
-check!(
-    ERASE_ON_LANDING = a_landing_erases_only_with_the_setting_on,
-    "115: with `erase_on_close` set, a close by landing erases the quarantined copy in the same append; with it unset, the close erases nothing"
-);
-check!(
-    ERASE_CARRIED = export_import_and_reopen_answer_the_erased_values,
-    "115: an export, its import and the lake opened again answer the same erased values as the lake",
-    given
-);
-check!(
-    ERASE_VERIFIES = an_export_with_values_erased_verifies,
-    "115: a verifier of an export holding `values_erased` answers it whole",
-    given
-);
-check!(
-    ERASE_SOURCES = the_report_names_the_sources,
-    "115: the report names each source that wrote a value of the erased record, and no author"
-);
-check!(
-    ERASE_NOT_AS_REMOVED = a_values_removed_of_a_record_is_damage,
-    "115: a `values_removed` whose selection is a record, its hash made right, is refused as damage by a verifier and by an import",
-    given
-);
-check!(
-    ERASE_IN_OLDEST_FORMAT = a_values_erased_in_the_oldest_format_is_damage,
-    "115 and 054: a lake of format 23 carrying a `values_erased`, a body format 23 has not, its hashes and `lake_created` made right, is refused by its verification and its import at the erase's position as damage, naming the body and the two formats",
-    given
-);
-check!(
-    ERASE_FOLLOWS_REKEY = an_erase_follows_the_records_keys_back,
-    "115: an erase by record follows the record backwards through a re-keying and erases the writes made at the key it held before"
-);
-check!(
-    ERASE_TAKEN_KEY = a_taken_key_ends_the_chain,
-    "115: a key another record took after a re-keying ends the chain: that record's writes are not selected and still read"
-);
-check!(
-    ERASE_NOT_SYS = a_sys_type_is_not_erased,
-    "115: a selection of a `sys.` type is refused as `not_found`, as an unknown type is, and the head does not move"
-);
-check!(
-    ERASE_PREFLIGHT = a_preflight_appends_nothing,
-    "115: a preflight appends nothing, leaves the head where it was and answers the counts the act answers; the act under its report id runs"
-);
-check!(
-    ERASE_ON_RESUBMIT = a_resubmission_erases_as_the_system,
-    "115: with `erase_on_close` set, a resubmission by a holder who may write and ingest and is not the erase's caller closes and erases in its append, the erase written by the system; with it unset, nothing is erased"
-);
-
-check!(
-    ERASE_NOT_ON_ACT = a_forget_and_a_purge_erase_no_second_time,
-    "115: with `erase_on_close` set, a forget and a purge close their source's open entries `forgotten` and `purged` and append no `values_erased`: such a close already erases through its own event"
-);
-check!(
-    ERASE_ON_CLOSE_APART = a_close_destroys_the_apart_key,
-    "115: with `erase_on_close` set, dismissing a row its delivery sealed apart erases it and destroys that delivery's apart key, as the act's erase of it does",
-    given
-);
+check! { ERASE_RECORD = an_erase_by_record_erases_it_at_every_position, "115: an erase by record erases every value of the record, authored and sourced, and no read returns one at the head or at an earlier position" }
+check! { ERASE_FIELD = an_erase_by_field_leaves_the_other_values, "115: an erase by field erases that field's values and leaves the record's other values standing" }
+check! { ERASE_KEEPS = keys_and_references_are_never_taken, "115: the key field and a reference field are never taken, still read, and the type is counted in `kept`" }
+check! { ERASE_EVERY_HAND = an_erase_takes_every_hands_values, "115: an erase takes an authored and a sourced value of the same record; `remove_values` still takes only its source's" }
+check! { ERASE_STAYS_LIVE = an_erased_record_stays_live, "115: a record left holding no erasable value stays live and reads with its values erased and its provenance kept" }
+check! { ERASE_NOTHING = an_erase_of_nothing_appends_nothing, "115: an erase that would take nothing appends nothing, leaves the head where it was and says so" }
+check! { ERASE_QUARANTINED = an_erase_by_quarantine_id_closes_it_removed, "115: an erase by quarantine id appends one `values_erased` and closes the open entry `removed` in the same append" }
+check! { ERASE_CLOSED_ENTRY = erasing_a_closed_entry_appends_no_close, "115: erasing a dismissed entry appends `values_erased` alone and the entry keeps its first close" }
+check! { ERASE_SHREDDED = require_shredded_refuses_a_plaintext_value, "115: `require_shredded` refuses an erase while a value is plaintext, as `erase_not_shredded` naming the count the report lists in `unshredded`, and appends nothing" }
+check! { ERASE_APART = an_apart_key_is_destroyed, "115: erasing a quarantined row its delivery sealed apart destroys that delivery's apart key, the report naming it, and the export still imports", given }
+check! { ERASE_NOT_REMOVE = remove_values_refuses_the_new_selections, "115: `remove_values` refuses a record and a quarantined selection as `remove_erases`, naming `erase_values`, and appends nothing" }
+check! { ERASE_ON_DISMISS = a_dismiss_erases_with_the_setting_on, "115: with `erase_on_close` set, a dismiss appends `quarantine_closed` and then `values_erased` of the id" }
+check! { ERASE_ON_LANDING = a_landing_erases_only_with_the_setting_on, "115: with `erase_on_close` set, a close by landing erases the quarantined copy in the same append; with it unset, the close erases nothing" }
+check! { ERASE_CARRIED = export_import_and_reopen_answer_the_erased_values, "115: an export, its import and the lake opened again answer the same erased values as the lake", given }
+check! { ERASE_VERIFIES = an_export_with_values_erased_verifies, "115: a verifier of an export holding `values_erased` answers it whole", given }
+check! { ERASE_SOURCES = the_report_names_the_sources, "115: the report names each source that wrote a value of the erased record, and no author" }
+check! { ERASE_NOT_AS_REMOVED = a_values_removed_of_a_record_is_damage, "115: a `values_removed` whose selection is a record, its hash made right, is refused as damage by a verifier and by an import", given }
+check! { ERASE_IN_OLDEST_FORMAT = a_values_erased_in_the_oldest_format_is_damage, "115 and 054: a lake of format 23 carrying a `values_erased`, a body format 23 has not, its hashes and `lake_created` made right, is refused by its verification and its import at the erase's position as damage, naming the body and the two formats", given }
+check! { ERASE_FOLLOWS_REKEY = an_erase_follows_the_records_keys_back, "115: an erase by record follows the record backwards through a re-keying and erases the writes made at the key it held before" }
+check! { ERASE_TAKEN_KEY = a_taken_key_ends_the_chain, "115: a key another record took after a re-keying ends the chain: that record's writes are not selected and still read" }
+check! { ERASE_NOT_SYS = a_sys_type_is_not_erased, "115: a selection of a `sys.` type is refused as `not_found`, as an unknown type is, and the head does not move" }
+check! { ERASE_PREFLIGHT = a_preflight_appends_nothing, "115: a preflight appends nothing, leaves the head where it was and answers the counts the act answers; the act under its report id runs" }
+check! { ERASE_ON_RESUBMIT = a_resubmission_erases_as_the_system, "115: with `erase_on_close` set, a resubmission by a holder who may write and ingest and is not the erase's caller closes and erases in its append, the erase written by the system; with it unset, nothing is erased" }
+check! { ERASE_NOT_ON_ACT = a_forget_and_a_purge_erase_no_second_time, "115: with `erase_on_close` set, a forget and a purge close their source's open entries `forgotten` and `purged` and append no `values_erased`: such a close already erases through its own event" }
+check! { ERASE_ON_CLOSE_APART = a_close_destroys_the_apart_key, "115: with `erase_on_close` set, dismissing a row its delivery sealed apart erases it and destroys that delivery's apart key, as the act's erase of it does", given }
 
 /// `visit` `v1` of `site` `s1`: `duration`, `place` and `site` from
 /// `tracker`, then an authored `note`. The head after the ingest.
