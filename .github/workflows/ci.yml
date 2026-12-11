@@ -262,6 +262,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-semver-checks@0.50.0
+      - run: scripts/release/surface-baseline.sh
       - run: scripts/release/surface-held-test.sh
       - run: scripts/release/surface-held.sh | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
