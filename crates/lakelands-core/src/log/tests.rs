@@ -802,3 +802,19 @@ fn a_running_digest_whose_event_did_not_restore_keeps_no_state() {
     assert!(digesting.digest().is_err());
     assert!(digesting.state().is_none());
 }
+
+/// A constraint naming `over` is a set rule, which format 28 brought: in
+/// a declaration of an earlier format it is refused (124).
+#[test]
+fn a_set_rule_is_refused_before_format_28() {
+    let declared = json!({"kind": "declared", "version": 1, "declaration": {"declare": "type", "name": "line",
+        "fields": [{"name": "inv", "type": {"kind": "reference", "target": "invoice"}}],
+        "constraints": [{"name": "one", "over": "inv", "holds": "count() <= 1"}]}});
+    match misplaced(&in_format(SET_RULE_SINCE - 1, declared.clone())) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("over", SET_RULE_SINCE));
+        }
+        other => panic!("`over` before format 28 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(SET_RULE_SINCE, declared)), None);
+}

@@ -46,7 +46,9 @@ pub(crate) fn rules(sight: &Sight, decl: &TypeDecl, rules: &Rules) -> Result<Vec
                     })
                     .collect::<Result<_>>()?,
             };
-            (chosen.into_iter())
+            // A set rule is judged over the candidates whole, not one by
+            // one (124).
+            (chosen.into_iter().filter(|c| c.over.is_none()))
                 .map(|c| {
                     let holds = crate::declare::typed(&c.holds, Eval::Constraint);
                     let holds = holds.map_err(Error::invalid)?;

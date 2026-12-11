@@ -1,8 +1,18 @@
-//! The kept lakes (record 054): the lake v0.36.0 made through its doors (`docs/log-format/lakes/26/`), the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
+//! The kept lakes (record 054): the lake v0.37.0 made through its doors (`docs/log-format/lakes/27/`), the lake v0.36.0 made through its doors (`docs/log-format/lakes/26/`), the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
 use crate::conformance::ImportedLake;
 use crate::conformance::fixture::{doors, get_at, owner};
 use crate::conformance::prelude::*;
 use lakelands_api::event::LOG_FORMAT_VERSION;
+
+check!(
+    LAKE_27_READ = the_lake_of_format_27_is_read_and_carried_up,
+    "054: the lake v0.37.0 made through its doors (`docs/log-format/lakes/27/`), in format 27, imported on this engine with the file keyring's file it ships, keeps its log, verifies, and answers as `answers.json` keeps the answers: its head and the position and kind of every event and every live record of each type it names with its fields; a writer's open carries it up to format 28 and says it carried it up from 27: the `lease_taken` it appends is the lake's first event of format 28, every event before it keeps format 27, the lake verifies, and it describes itself to its owner as it did imported; a second writer's open carries nothing up; and a rebuild of its log answers its records and describes the lake so again",
+    given
+);
+
+async fn the_lake_of_format_27_is_read_and_carried_up(_store: Store, given: Given) -> Held {
+    read_and_carried_up(given, 27).await
+}
 
 check!(
     LAKE_26_READ = the_lake_of_format_26_is_read_and_carried_up,

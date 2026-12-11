@@ -888,9 +888,24 @@ impl Catalog for Doors {
         let (ty, rules) = (ty.clone(), judge.rules);
         let records = match judge.subject {
             Subject::Keys(keys) => {
+                let (own, sets) = (ty.clone(), keys.clone());
                 let read =
                     move |r: &crate::reads::Reader<'_>| r.judge(&ty, &keys, &rules, &judge.at);
-                return self.read(who, (judge.at, None), read).await;
+                let report = self.read(who, (judge.at, None), read).await?;
+                // Its sets too, as the write would judge them (124).
+                let (lake, who) = (self.lake.clone(), who.clone());
+                exec::run(move || {
+                    let (who, ..) = seen(&lake, who)?;
+                    let context = WriteContext::default();
+                    let asked = writes::Asked {
+                        lake: &lake,
+                        who: &who,
+                        context: &context,
+                    };
+                    asked.judge_stored_sets(&own, &sets)
+                })
+                .await?;
+                return Ok(report);
             }
             Subject::Candidates(records) => records,
         };
