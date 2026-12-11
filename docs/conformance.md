@@ -399,40 +399,6 @@ belongs in the suite, not beside one engine:
 - `a_constraint_reads_its_record_alone_and_is_added_by_a_migration` — lakelands#1119: a constraint names itself once and reads its record alone, its own fields as stored or computed at the write, `previous` and `changed`; a path, `exists`, a setting or a field computed at the read is refused at the declaration, naming the constraint; a type that holds a constraint is declared again with it removed, restated in other words, described otherwise or moved to admit at ingest, and one added, changed or moved to refuse is refused naming `migrate`; `describe_type` tells a constraint to one who reads every field it reads
 - `a_migration_lists_the_records_its_constraints_would_find_broken` — lakelands#1119: a migration whose `to` declares a constraint lists in its preflight, per constraint, the live records it would leave breaking it, as converted, with the first keys its reader is answered; one that refuses makes the migration lossy and its apply is refused, one that admits is listed and applies; one who does not read every field a constraint reads, kept from one or masked, is not told its entry nor the constraint in `restated`, and no record is counted against it for them; a migration that may move a field such a constraint that refuses reads, converted, filled, renamed, added or computed again, is not granted to them, or refused `field_read_elsewhere` on a field it fills or computes again (lakelands#1124), decided before any record is read, so the answer is the same whatever the records hold; the constraint, which its declaration or migration leaves out, stands as declared
 
-**set rules**
-
-- `a_set_rule_reads_its_members_only_in_an_aggregate` — 124: a member's field read outside an aggregate in a set rule is refused at the declaration `constraint_reads_beyond`, naming the field (`member_outside_aggregate`)
-- `a_set_rule_over_what_is_no_reference_is_refused` — 124: a set rule whose `over` names a field that is no reference of its type, or none at all, is refused `constraint_reads_beyond`, naming the field (`over_not_reference`)
-- `a_set_rule_over_a_borrowed_type_is_refused` — 124 and 123: a set rule over a reference to a borrowed type is refused `constraint_reads_beyond`, naming the field (`over_borrowed`): the parent's fields are another lake's
-- `a_set_rule_reads_the_parent_one_step_only` — 124: a set rule that reads a field of the parent's parent is refused `constraint_reads_beyond` (`beyond_one_step`)
-- `a_set_rule_does_not_read_a_field_computed_at_the_read` — 124: a set rule that reads a parent's field computed at the read is refused `constraint_reads_beyond`, naming the field (`computed_at_read`)
-- `a_set_rule_does_not_read_one_records_write` — 124: a set rule that reads what one record's write changed (`changed`, `previous`) or the clock is refused `constraint_reads_beyond` (`one_records_write`)
-- `a_set_rule_no_set_can_pass_is_refused` — 124: a set rule no set can pass, `count() < 0` or `0 > count()`, is refused `constraint_reads_beyond` (`no_set_passes`)
-- `count_at_least_two_is_declared` — 124: `count() >= 2`, a sum equal to the parent's field and a bound with a count are declared as set rules: a rule that only some sets can pass is a rule
-- `an_aggregate_without_over_stays_aggregate_here` — 124: an aggregate in a constraint with no `over` is refused `aggregate_here`: a record has no set to aggregate
-- `a_set_rule_needs_migrate` — 124: a set rule added by `declare` to a type that holds records is refused `constraint_needs_migrate`, and the same rule on a type with none is declared; declared again as it is, it is no change
-- `a_migration_leaving_a_set_broken_names_its_parent` — 124: the preflight of a migration adding a set rule lists it under `breaches` with the keys of the parents whose sets break it, not the members' and not a value, and is not lossless; its apply is refused as a migration, appending nothing
-- `a_migration_whose_sets_hold_applies` — 124: a migration adding a set rule judges every parent that has members and no other: one whose sets hold is lossless and applies, a parent with no member is not judged, and the rule judges the writes after it
-- `changing_over_declares_a_new_rule` — 124: a rule of the same name over another field is a new rule: refused `constraint_needs_migrate` by `declare` on a type that holds records, and walked by the migration over the new sets
-
-**set rules units**
-
-- `a_write_leaving_a_set_broken_is_refused_naming_rule_and_parent` — 124: a write leaving a set broken is refused `set_rule_broken`, naming the rule, the member type and the parent, and no value; nothing is appended
-- `the_first_parent_in_key_order_is_named` — 124: of several parents a unit leaves broken, the first in key order is named
-- `a_set_is_judged_after_the_last_write_of_its_unit` — 124: a set is judged once, after the last write of its unit: two lines that together make a sum hold are accepted by `accept_many`, and each alone is refused
-- `accept_many_names_the_last_proposal_touching_the_set` — 124: `accept_many` refusing a set names the place of the last proposal of the list that touches it
-- `writing_the_parent_touches_its_set` — 124: a write of the parent touches its set where the rule reads a parent field: lowering the total under the sum is refused
-- `a_retired_parent_is_not_judged` — 124: a retired parent is not judged: its set may break once it is retired
-- `retired_moved_and_taken_back_members_leave_the_set` — 124: a member retired, moved to another parent or taken back (065) is no longer in the set; a move touches both parents and names the one it left broken
-- `erased_members_stay_with_null_fields` — 124 and 115: an erased member stays in the set, counted, with its erased fields null, which an aggregate skips
-- `an_ingest_not_whole_is_refused_set_rule_needs_whole_call` — 124: an ingest of a type with a set rule that refuses at ingest, and not all or nothing, is refused `set_rule_needs_whole_call`, naming the rule
-- `an_all_or_nothing_ingest_is_judged_whole` — 124: an all-or-nothing ingest is one unit: records that together hold the rule are accepted, and one that leaves a set broken is refused whole
-- `at_ingest_admit_is_not_judged_at_ingest` — 124: a set rule declared `at_ingest: admit` is not judged at ingest
-- `a_member_not_answered_under_only_is_not_granted` — 124: a writer not answered one member of the set by an `only` grant is refused `not_granted`: it may not judge what it cannot read
-- `an_unreadable_parent_field_is_not_granted` — 124: a writer kept from a parent field the rule reads is refused `not_granted`
-- `dry_runs_judge_the_set_rule` — 124: `upsert_preflight` answers what `upsert` answers for a write judged by a set rule and appends nothing, `judge` judges a candidate as the write would, and `apply_dry_run` refuses a set rule added to a type that holds records as `apply` does
-- `take_back_and_erase_report_set_rules_left_breaking` — 124, 065 and 115: taking values back and erasing them are not refused for leaving a set broken; their reports list the rule under `breaches` with the keys of the parents
-
 **write judged**
 
 - `a_constraint_compares_the_record_with_the_write_s_clock` — 059, extended (lakelands#1556): a constraint `datum <= today()` reads the write's clock; a write dated ahead is refused `constraint_broken` at `upsert`, at `ingest`, at a verb's write and at a proposal, and one dated today lands, also at an accept; a write that does not move `datum` is not judged, a migration that adds the constraint over a record dated ahead lists no breach and is lossless, and a declaration that computes the field it reads again is not refused for it; `now()` or `today()` other than as a clock term on one side of a comparison whose other side is a field, either with or without a duration literal added or taken away, as in `today() > '2027-01-01' or datum <= today()`, `now() > now()` or `today() > datum - datum + '2027-01-01'`, is refused `clock_not_compared`
@@ -1405,24 +1371,6 @@ belongs in the suite, not beside one engine:
 - `an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused` — seams, EmbedBackend, and TypeDecl::embedding_problem: an embed field is a derived vector with dimensions, made from distinct text fields of its type other than itself, sensitive where a source is; anything else is refused as invalid, whatever backend is bound
 - `no_request_carries_more_than_sixty_four_texts` — seams, EmbedBackend: the store sends the due texts of one model in batches of at most 64, however many records one declaration makes due, so its memory per drain stays bounded
 
-**ingest condition**
-
-- `expected_version_zero_writes_a_free_key` — 125: a record that expects `Version(0)` is written where its key holds none, and refused `conflict` naming `expected` 0 and the version found where one stands, as `upsert` spells it
-- `a_wrong_expected_version_is_conflict_with_index_and_record` — 125: a record whose expected version is not the key's is refused `conflict` with `expected` and `actual`, wrapped with its `index`, `from` and `record` as every ingest refusal is, and its window appends nothing; at the right version it is written and moves the version by one
-- `a_retired_record_counts` — 125: the version compared is the one held at the key, a retired record's included, so `Version(0)` and an earlier version are refused `conflict` naming it
-- `an_earlier_record_of_the_window_sets_the_version` — 125: a record judged after another of its key in the same window is compared with the version that earlier record gives the key
-- `an_unadmitted_record_is_compared_as_none` — 125 and 051: a record its caller is not admitted to is a free key to it and is compared as `Version(0)`, so the refusal is the one a key that does not exist gets
-- `a_held_record_is_held_whatever_its_version` — 125: a record already held is answered as held before its version is compared, whatever version it names; one that is not unchanged, at a version it does not hold, is refused `conflict`
-- `whole_records_equal_is_held_and_indexed` — 125: under `whole_records` a record of an `insert_only` type equal to the held one is already held: nothing is written, it is counted in `duplicates` and its stream index is in `held`, which holds as many entries as `duplicates`, across windows alike
-- `whole_records_differing_either_way_is_written_once` — 125: under `whole_records` a record with a field fewer or a field more than the held one is refused `written_once` and appends nothing, while without the switch a record with fewer fields is a duplicate as before
-- `an_absent_field_equals_a_null_one` — 125: under `whole_records` two values are equal where neither holds one, a field absent and a field `null` alike, on either side
-- `authored_fields_compared_only_when_named` — 125 and 069: under `whole_records` an authored field that admits the source is compared only where the record names it, so an author's value does not make a whole record differ
-- `insert_only_order_duplicate_then_version_then_standing` — 125 and 016: on an `insert_only` type a record is judged as a duplicate first, then by its expected version, then by the record that stands: `Version(0)` on a standing key is `conflict`, the right version is `written_once`
-- `all_or_nothing_writes_one_position_or_nothing` — 125: a call under `all_or_nothing` is one window however its `commit_window` would cut it: one answer at the head, or, where a record is refused, nothing of the call written and the head unmoved
-- `all_or_nothing_names_the_refused_record_from_zero` — 125: a call under `all_or_nothing` refused at a record names the first such record by `index` and `record`, with `from` 0 whatever its `commit_window`, `conflict` and `written_once` alike, and nothing of it is written
-- `all_or_nothing_over_bound` — 125: a call under `all_or_nothing` holds at most its `commit_window`, else the lake's `limits.commit_window_max`; the record one past is refused `all_or_nothing_over` naming the bound, with `from` 0, and nothing is written
-- `all_or_nothing_with_quarantine_is_invalid` — 125: a call that asks both `all_or_nothing` and `quarantine_refused` is refused `all_or_nothing_quarantine` as invalid, and appends nothing
-
 **aging**
 
 - `a_rule_moves_only_the_records_holding_from_whose_condition_holds` — 036: `age` moves every record of the rule's type, restricted ones included, whose field holds `from` and whose `when` holds, and no other
@@ -1582,7 +1530,6 @@ belongs in the suite, not beside one engine:
 - `an_import_refuses_a_context_carrying_cause_naming_it` — 021, extended, and log-format §1.1: a host's cause is the envelope's and never written inside `context`; an export whose line carries `cause` in its `context`, its hash made right, is refused on import naming the member, and a write through the doors carries no cause; so is one whose envelope carries the origin `initial`, a field's provenance alone (050, lakelands#551)
 - `an_on_behalf_of_out_of_its_place_is_refused_naming_it` — 088 (lakelands#1489) and log-format §1.1: `on_behalf_of` sits in the envelope, never inside `context`; an export whose line carries it in `context`, its hash made right, is refused by its verification and its import at that position, naming the member
 - `an_asked_through_in_format_25_is_damage` — 122 and 054: a lake of format 25 whose last event carries `context.asked_through`, its hashes and `lake_created` made right, is refused by its verification and by its import at that event's position, as damage naming the member and the two formats (`member_since`)
-- `an_over_in_format_27_is_damage` — 124 and 054: a lake of format 27 whose type declaration carries a constraint's `over`, its hashes and `lake_created` made right, is refused by its verification and by its import at that event's position, as damage naming the member and the two formats (`member_since`)
 - `an_import_refuses_an_id_not_of_its_form_naming_its_position` — 086 and log-format §3: an export whose line carries an `id` that is not 32 lower-case hex digits, its hash made right, is refused on import naming the flaw and the line's position, on every engine, as PostgreSQL keeps an id as its bytes
 - `an_export_holding_an_integer_no_reader_reads_exactly_is_damaged_at_its_position` — the log format §1.2 and §4.3: a log holds no number written as an integer beyond ±(2^53 − 1), whatever wrote it, so an export whose event holds one (`9007199254740993` in a patch, the line's hash made right) is refused by its verification as damaged at that position, naming the number, and an import of it is refused the same way; the line holding 2^53 − 1 is not
 
