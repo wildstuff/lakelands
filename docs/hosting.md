@@ -1701,7 +1701,10 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   all-or-nothing ingest. **What it costs.** A judge looks up the parent's
   set in the exact-text index of the reference, which every engine keeps,
   then reads each member's latest state: one `equal` Scan per touched
-  parent, and time in proportion to the set's size. That is cheap for an
+  parent, and time in proportion to the set's size. A set rule that
+  reads `previous`, `changed`, the clock or `preceding`, which belong to one
+  record's write, is refused `constraint_reads_beyond` (`one_records_write`)
+  at declaration, and `set_rule_reach` takes over from the caller. That is cheap for an
   entry's few legs and costly for an account's millions of postings; a
   rule over the second is a kept view's work. **The bound.** An
   all-or-nothing ingest is one window, at most the call's `commit_window`
