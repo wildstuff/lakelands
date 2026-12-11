@@ -313,6 +313,8 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
     for holds in [
         "sum(amount) = entry.total",
         "count() >= 2",
+        "count() = 0",
+        "count() <= 0",
         "max(amount) <= 100 and count() > 0",
         "count() < 0 or count() > 0",
     ] {
