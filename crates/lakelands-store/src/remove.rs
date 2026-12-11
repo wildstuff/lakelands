@@ -756,6 +756,11 @@ fn report_of(
     let mut types = Vec::new();
     let mut kept = Vec::new();
     let mut breaches: Vec<Breach> = Vec::new();
+    // What the act leaves of each record it changes, for the set rules
+    // (124): one it retires leaves its set.
+    let mut left: writes::Left = (retire.iter())
+        .map(|r| ((r.ty.clone(), r.key.clone()), None))
+        .collect();
     let host = lake.system("lakelands");
     let sight = Sight::held(&host, ontology);
     for (ty, holders) in &judged.holders {
@@ -783,6 +788,7 @@ fn report_of(
             }
             let mut is = h.r.clone();
             is.fields.retain(|f, _| !gone_fields.contains(f));
+            left.insert((ty.clone(), h.r.key.clone()), Some(is.clone()));
             judged_here.push((h.r.clone(), is, h.lost.clone()));
         }
         let moving: BTreeSet<FieldName> = (judged_here.iter())
@@ -821,6 +827,9 @@ fn report_of(
         types.extend(Some(holding).filter(|h| h.records > 0));
         kept.extend(Some(staying).filter(|s| s.records > 0));
     }
+    // Each set rule it leaves breaking is listed with its parents; the act
+    // does not refuse it.
+    breaches.extend(writes::left_breaking(w, view, &left)?);
     let mut retired: Vec<TypeRetired> = Vec::new();
     for r in &retire {
         match retired.last_mut() {

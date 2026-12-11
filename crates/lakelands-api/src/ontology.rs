@@ -963,7 +963,6 @@ impl TypeDecl {
     /// parent field computed at the read or outside the lake or read
     /// beyond one step, `previous`, `changed`, the clock, `preceding`, or a
     /// rule no set passes, the empty one included.
-    // INTERIM: lakelands#1989 — no caller until the store passes the parent.
     pub fn set_rule_reach<'f>(
         &self,
         c: &ConstraintDecl,
@@ -1522,8 +1521,6 @@ pub struct ConstraintDecl {
     /// is the parent, and `holds` is read once per parent over the set of
     /// live records of this type that share it
     /// (`docs/decisions/124-*`). Not part of the schema hash.
-    // INTERIM: lakelands#1989 — `constraint_reach` enforces it as a per-record
-    // constraint until the store passes the parent to `set_rule_reach`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub over: Option<FieldName>,
 }
