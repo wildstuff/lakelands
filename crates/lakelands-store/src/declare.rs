@@ -2169,7 +2169,7 @@ fn constraints(o: &Ontology, t: &TypeDecl) -> Result<()> {
             let target = t.field(over).and_then(|f| f.ty.target.as_ref());
             let parent = target.and_then(|n| o.types.get(n.as_str()).map(|e| &e.decl));
             let parent = parent.or_else(|| target.filter(|n| *n == &t.name).map(|_| t));
-            t.set_rule_reach(c, parent, function)
+            t.set_rule_reach(c, over, parent, function)
                 .map_err(|s| Error::invalid(at(&on, s)))?;
             continue;
         }
