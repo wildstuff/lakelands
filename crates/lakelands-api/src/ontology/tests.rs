@@ -309,6 +309,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
         "sum(amount) = entry.total",
         "count() >= 2",
         "max(amount) <= 100 and count() > 0",
+        "count() < 0 or count() > 0",
     ] {
         assert_eq!(rule("entry", holds, p), Ok(()), "{holds}");
     }
@@ -397,6 +398,14 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             Some(reads),
             "{holds}: {:?}",
             rule(over, holds, parent)
+        );
+    }
+    for holds in ["count() = 1.5"] {
+        assert_eq!(
+            beyond("entry", holds, p),
+            Some(Beyond::NoSetPasses),
+            "{holds}: {:?}",
+            rule("entry", holds, p)
         );
     }
     // An aggregate in a constraint without `over` is still `aggregate_here`.

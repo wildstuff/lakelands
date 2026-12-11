@@ -986,13 +986,8 @@ impl TypeDecl {
                 Case::OnlyInWrite { .. } => beyond(Beyond::OneRecordsWrite),
                 other => other,
             })?;
-        let funcs = [
-            Func::Previous,
-            Func::Changed,
-            Func::Now,
-            Func::Today,
-            Func::Preceding,
-        ];
+        // `preceding` never gets here: `checked` refuses it in a group.
+        let funcs = [Func::Previous, Func::Changed, Func::Now, Func::Today];
         if e.calls(&funcs) {
             return Err(beyond(Beyond::OneRecordsWrite));
         }
