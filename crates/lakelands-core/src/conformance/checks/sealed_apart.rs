@@ -525,9 +525,7 @@ async fn a_delivery_sealed_apart_is_shredded_alone(store: Store, reopen: Reopen)
     l.upsert("person", "p2", json!({"note": "kept"})).await?;
     let made = keys.apart(store.lake(), &crm);
     let [a] = made.as_slice() else {
-        return Err(Failure::new(format!(
-            "the delivery makes one key apart; the key store holds {made:?}"
-        )));
+        fail!("the delivery makes one key apart; the key store holds {made:?}");
     };
     let sealed = seals(store.as_ref(), mark).await?;
     let want = |k: &str| {
@@ -701,9 +699,7 @@ async fn an_output_over_an_apart_value_dies_with_either_key(store: Store, reopen
     let (a1, a2) = match (a1.as_slice(), all.as_slice()) {
         ([a1], [b1, a2]) if a1 == b1 => (a1.clone(), a2.clone()),
         _ => {
-            return Err(Failure::new(format!(
-                "each delivery makes one key: {all:?}"
-            )));
+            fail!("each delivery makes one key: {all:?}");
         }
     };
     let outputs = |sealed: Vec<(String, Sealed)>| -> Vec<Sealed> {
@@ -865,9 +861,7 @@ async fn an_output_reads_the_keys_apart_of_the_events_that_wrote_its_values(
     let v1 = first(&keys, store.as_ref(), "crm")?;
     let made = keys.apart(store.lake(), &crm);
     let [a] = made.as_slice() else {
-        return Err(Failure::new(format!(
-            "the delivery makes one key apart; the key store holds {made:?}"
-        )));
+        fail!("the delivery makes one key apart; the key store holds {made:?}");
     };
     let sealed = seals(store.as_ref(), mark).await?;
     let nick = |apart: &[KeyId]| Sealed {
@@ -943,9 +937,7 @@ async fn a_cut_by_time_takes_a_delivery_sealed_apart_with_its_version(
     }
     let made = keys.apart(store.lake(), &crm);
     let [a] = made.as_slice() else {
-        return Err(Failure::new(format!(
-            "the delivery makes one key apart; the key store holds {made:?}"
-        )));
+        fail!("the delivery makes one key apart; the key store holds {made:?}");
     };
     let v2 = keys
         .create(store.lake(), &crm)
@@ -1212,7 +1204,7 @@ async fn a_call_writing_past_an_act_takes_a_new_key_apart(store: Store, reopen: 
     let gated = Box::pin(Gate(gate.clone()));
     let mut commits = match l.cat.ingest_with(&l.own, &crm, opts, gated).await {
         Ok(c) => c,
-        Err(e) => return Err(Failure::new(format!("ingesting `late` sealed apart: {e}"))),
+        Err(e) => fail!("ingesting `late` sealed apart: {e}"),
     };
     let window = std::future::poll_fn(|cx| commits.as_mut().poll_next(cx)).await;
     window
@@ -1221,9 +1213,7 @@ async fn a_call_writing_past_an_act_takes_a_new_key_apart(store: Store, reopen: 
     l.upsert("person", "p2", json!({"note": "kept"})).await?;
     let made = keys.apart(store.lake(), &crm);
     let [a] = made.as_slice() else {
-        return Err(Failure::new(format!(
-            "the first window makes one key apart; the key store holds {made:?}"
-        )));
+        fail!("the first window makes one key apart; the key store holds {made:?}");
     };
     let before = store.head().await.must("reading the head")?;
     let late = Selection::Delivery("late".into());
@@ -1363,7 +1353,7 @@ async fn an_ingest_not_sealed_apart_seals_as_before(store: Store, reopen: Reopen
 
 async fn a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let keys = Arc::new(Keys::default());
     let failing = Arc::new(FailingApart {
@@ -1446,9 +1436,9 @@ async fn a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import(
     let import = |seams| (given.import)(base.clone(), lake.clone(), None, seams);
     let opened = async |seams: Seams, what: &str| {
         let imported = import(seams.clone()).await;
-        let imported = imported.map_err(|e| Failure::new(format!("importing {what}: {e}")))?;
+        let imported = imported.doing(format!("importing {what}"))?;
         let open = (imported.writer)(imported.store, seams).await;
-        open.map_err(|e| Failure::new(format!("opening the import {what}: {e}")))
+        open.doing(format!("opening the import {what}"))
     };
     let now = opened(with(&keys), "with the key store").await?;
     read(&Lake::of(now.as_ref()), "imported with the key store").await?;

@@ -764,7 +764,7 @@ async fn a_rule_is_skipped_when_its_field_is_dropped_or_its_value_no_longer_admi
     let Lake { cat, own } = &l;
     let stage_type = |one_of: &[&str]| -> Result<ValueTypeDecl, Failure> {
         serde_json::from_value(json!({"name": "stage", "kind": "text", "one_of": one_of}))
-            .map_err(|e| Failure::new(format!("the check's value type does not read: {e}")))
+            .doing("the check's value type does not read")
     };
     let stage = Declaration::ValueType(stage_type(&["open", "late", "closed"])?);
     l.declare_as(stage, "declaring the value type `stage`")

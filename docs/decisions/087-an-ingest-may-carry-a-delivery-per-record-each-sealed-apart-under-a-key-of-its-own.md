@@ -1,5 +1,7 @@
 # 087 — An ingest may carry a delivery per record, each sealed apart under a key of its own
 
+> Amended by 126 (lakelands#1938), accepted 2026-12-10, not yet built: a later call under the same delivery seals under the key the log names for it, a key that seals nothing is destroyed after its window, and an erase of a record destroys the apart keys whose every value it takes (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
+
 ## What is decided
 
 Decided on lakelands#1528 by the operator (2026-10-28), for 0.21.0. It needs no log format of its

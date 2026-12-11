@@ -110,6 +110,13 @@ macro_rules! ensure {
     }};
 }
 
+/// Fails the check at once with a formatted message.
+macro_rules! fail {
+    ($($msg:tt)+) => {
+        return Err($crate::conformance::Failure::new(format!($($msg)+)))
+    };
+}
+
 /// Fails the check unless `got == want`. The message is the claim,
 /// then both values: "<claim>: got {got:?}, want {want:?}".
 macro_rules! is {

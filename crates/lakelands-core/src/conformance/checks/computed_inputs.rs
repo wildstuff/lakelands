@@ -349,7 +349,7 @@ async fn a_computed_field_is_read_no_further_than_what_it_is_computed_from(
         ..Seams::default()
     };
     let again = reopen(store, seams).await;
-    let store = again.map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+    let store = again.doing("opening the lake again failed")?;
     let (l, red) = (Lake::of(store.as_ref()), leaks(store.as_ref()).await);
     l.upsert("mutual", "1", json!({"b": "Secret"})).await?;
     ensure!(

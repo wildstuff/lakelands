@@ -170,9 +170,7 @@ async fn a_field_hidden_where_a_condition_holds_is_not_answered_on_those_records
         .must("ann's `find` of `chunk`")?
         .data;
     let lakelands_api::read::Found::Records { rows, .. } = &found else {
-        return Err(Failure::new(format!(
-            "a find of records answered {found:?}"
-        )));
+        fail!("a find of records answered {found:?}");
     };
     let rows: Vec<String> = rows
         .iter()
@@ -945,7 +943,7 @@ async fn an_edge_built_from_a_field_hidden_where_a_condition_holds_is_not_walked
             let what = format!("{}'s walk over `{relation}` from {key}", who.id);
             let QueryResult::Graph { edges, .. } = l.cat.query(who, p).await.must(&what)?.data
             else {
-                return Err(Failure::new(format!("{what} answered no graph")));
+                fail!("{what} answered no graph");
             };
             let mut got: Vec<String> = (edges.iter())
                 .map(|e| format!("{}>{}", e.from.1, e.to.1))
@@ -978,7 +976,7 @@ async fn a_proposal_over_a_field_hidden_where_a_condition_holds_is_decided_as_to
         let write = json!({"write": "upsert", "type": "chunk", "key": key, "patch": patch});
         match cat.propose(&bob, de(write), "mine".into()).await {
             Ok(Outcome::Proposed { proposal, .. }) => ids.push(proposal),
-            other => return Err(Failure::new(format!("bob's proposal on {key}: {other:?}"))),
+            other => fail!("bob's proposal on {key}: {other:?}"),
         }
     }
     let hide = json!([{"field": "doc", "values": ["secret"], "fields": {"body": "none"}}]);
@@ -1082,7 +1080,7 @@ async fn query_keys(l: &Lake, who: &Principal, order: Value) -> Result<String, F
                       "project": {"as": "rows", "fields": ["chunk.key"]}}));
     let what = format!("{}'s query ordered by {order}", who.id);
     let QueryResult::Rows { rows, .. } = l.cat.query(who, p).await.must(&what)?.data else {
-        return Err(Failure::new(format!("{what} answers rows")));
+        fail!("{what} answers rows");
     };
     let key = |r: &BTreeMap<String, Value>| r["chunk.key"].as_str().unwrap_or("?").to_owned();
     Ok(rows.iter().map(key).collect::<Vec<_>>().join(" "))
@@ -1104,7 +1102,7 @@ async fn a_query_orders_records_by_a_field_hidden_where_a_condition_holds_as_tol
         let found = l.cat.find(&ann, &"chunk".into(), find).await;
         let found = found.must(&format!("ann's find ordered by {field}"))?.data;
         let Found::Records { rows, .. } = found else {
-            return Err(Failure::new(format!("a find by {field} answers records")));
+            fail!("a find by {field} answers records");
         };
         let found: Vec<&str> = rows.iter().map(|r| r.key.as_str()).collect();
         if queried != found.join(" ") || found[1] == "k2" {

@@ -827,7 +827,7 @@ fn settle(set: &mut ForgetSetReport) {
     }
 }
 
-pub(crate) fn alone(mut set: ForgetSetReport) -> ForgetReport {
+pub fn alone(mut set: ForgetSetReport) -> ForgetReport {
     settle(&mut set);
     let mut report = (set.sources.into_iter().next()).expect("a set of one has one report");
     report.reclaimed = set.reclaimed;

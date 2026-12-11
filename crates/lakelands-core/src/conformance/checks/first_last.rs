@@ -167,7 +167,7 @@ fn told(rows: &[lakelands_api::read::Group]) -> Vec<String> {
 /// of `as_of`: equal `by`s are taken in key order in both.
 async fn walked(l: &Lake, as_of: Option<Position>, grouped: bool) -> Result<Vec<String>, Failure> {
     let a = grouping(measured("reading."), grouped, "reading.");
-    let a = serde_json::from_value(a).map_err(|e| Failure::new(format!("the aggregate: {e}")))?;
+    let a = serde_json::from_value(a).doing("the aggregate")?;
     let mut p = pattern("reading", None, Vec::new(), Projection::Aggregate(a));
     p.at.as_of = as_of;
     let QueryResult::Groups { rows } = l.cat.query(&l.own, p).await.must("a pattern")?.data else {

@@ -1193,7 +1193,7 @@ fn grouped(ended: &[(Event, Option<Position>)]) -> Vec<(Option<Position>, Vec<Po
 
 async fn a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use crate::conformance::Lines;
     use lakelands_api::engine::OpenMode;
@@ -1230,12 +1230,8 @@ async fn a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends(
         (vec![crate::conformance::fixture::canonical_line(event)], 0)
     });
     let c = (given.continued)(Some(store), lake, line, OpenMode::Write, Seams::default());
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("continuing the lake below the store: {e}")))?;
-    let store = c
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake for a write after it: {e}")))?;
+    let c = c.await.doing("continuing the lake below the store")?;
+    let store = c.opened.doing("opening the lake for a write after it")?;
     let l = Lake::of(store.as_ref());
     let from = store.head().await.must("reading the head")?.next();
     let mut windows = Vec::new();

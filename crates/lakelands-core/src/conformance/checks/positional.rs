@@ -87,7 +87,7 @@ async fn a_grant_written_as_a_sequence_is_refused(store: Store, _given: Given) -
 /// Refuses `value` read as `T`, in `REFUSED`'s words, naming `names`.
 fn refused<T: DeserializeOwned>(value: Value, what: &str, names: &[&str]) -> Held {
     let said = match strict::from_value::<T>(value) {
-        Ok(_) => return Err(Failure::new(format!("{what} as a sequence read"))),
+        Ok(_) => fail!("{what} as a sequence read"),
         Err(e) => e.to_string(),
     };
     ensure!(

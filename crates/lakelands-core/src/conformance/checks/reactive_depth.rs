@@ -111,11 +111,11 @@ async fn a_chain_of_reactions_past_the_lakes_ceiling_is_refused_too_deep_and_app
         match react(store.as_ref(), depth).await {
             Ok(_) if depth <= max => {}
             Ok(o) => {
-                return Err(Failure::new(format!(
+                fail!(
                     "a reaction at depth {depth}, past the lake's ceiling of {max}, was \
                      written at {}; the store refuses it as too_deep",
                     o.position()
-                )));
+                );
             }
             Err(Error::Refused {
                 reason: Refusal::TooDeep { max: named },
@@ -129,10 +129,10 @@ async fn a_chain_of_reactions_past_the_lakes_ceiling_is_refused_too_deep_and_app
                 head_unmoved(store.as_ref(), head, "the reaction past the ceiling").await?;
             }
             Err(e) => {
-                return Err(Failure::new(format!(
+                fail!(
                     "a reaction at depth {depth} (the lake's ceiling is {max}) answered {e} \
                      ({e:?}); up to the ceiling it is written, past it refused as too_deep"
-                )));
+                );
             }
         }
     }

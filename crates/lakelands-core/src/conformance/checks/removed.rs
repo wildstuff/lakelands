@@ -596,13 +596,10 @@ async fn a_delivery_taken_back_reads_as_erased_and_a_later_one_stays(store: Stor
     Ok(())
 }
 
-async fn a_set_of_deliveries_counts_as_its_single_acts(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_set_of_deliveries_counts_as_its_single_acts(store: Store, given: Given) -> Held {
     store.head().await.must("reading the head")?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let tracker: SourceId = "tracker".into();
     let v = |k: &str, f: Value| source_record("visit", k, f);
     for s in [&store, &twin] {
@@ -669,14 +666,14 @@ async fn a_set_of_deliveries_counts_as_its_single_acts(
 
 async fn a_removal_a_crash_stopped_is_finished_by_the_next_writers_open(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use std::sync::atomic::Ordering;
     let fails: super::forgotten::Fails = std::sync::Arc::default();
     let wrap = super::forgotten::failing(&fails);
     let fault = async |store: Store| {
         let open = (given.fault)(store, Default::default(), wrap.clone()).await;
-        open.map_err(|e| Failure::new(format!("the writer's open was refused: {e}")))
+        open.doing("the writer's open was refused")
     };
     let mut store = fault(store).await?;
     let l = Lake::of(store.as_ref());
@@ -749,14 +746,14 @@ async fn a_removal_a_crash_stopped_is_finished_by_the_next_writers_open(
 
 async fn a_value_taken_from_a_hidden_field_is_told_as_one_never_written(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use lakelands_api::{Find, Found};
     // The lake first: a store that answers nothing says so before a twin
     // is asked for.
     store.head().await.must("reading the head")?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let reader = super::only::holder(
         store.as_ref(),
         "reader",
@@ -1059,7 +1056,7 @@ async fn a_version_whose_values_are_all_taken_is_destroyed_and_the_rest_redacted
 
 async fn a_shredding_act_imports_erased_and_destroys_a_backups_versions(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use super::erasable::{person, with};
     use lakelands_api::seam::KeyStore;
@@ -1096,7 +1093,7 @@ async fn a_shredding_act_imports_erased_and_destroys_a_backups_versions(
         Ok::<_, Failure>(said)
     };
     let now = import(with(&keys)).await;
-    let now = now.map_err(|e| Failure::new(format!("importing with the key store: {e}")))?;
+    let now = now.doing("importing with the key store")?;
     let p1 = read(&now.store).await?;
     ensure!(
         p1.iter().all(|r| r.as_ref().is_some_and(
@@ -1106,9 +1103,9 @@ async fn a_shredding_act_imports_erased_and_destroys_a_backups_versions(
          note, before the act and after: {p1:?}"
     );
     let restored = import(with(&backup)).await;
-    let restored = restored.map_err(|e| Failure::new(format!("importing with the backup: {e}")))?;
+    let restored = restored.doing("importing with the backup")?;
     let restored = (restored.writer)(restored.store, with(&backup)).await;
-    let restored = restored.map_err(|e| Failure::new(format!("opening the import: {e}")))?;
+    let restored = restored.doing("opening the import")?;
     let p1 = read(&restored).await?;
     let held = backup.ids(store.lake(), &crm).ok().unwrap_or_default();
     ensure!(
@@ -1465,7 +1462,7 @@ impl lakelands_api::seam::KeyStore for Failing {
 
 async fn a_shredding_act_a_crash_stopped_is_finished_at_each_step(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use super::erasable::{Keys, person};
     use lakelands_api::seam::{KeyStore, Seams};
@@ -1484,7 +1481,7 @@ async fn a_shredding_act_a_crash_stopped_is_finished_at_each_step(
             ..Seams::default()
         };
         let open = (given.fault)(store, seams, wrap.clone()).await;
-        open.map_err(|e| Failure::new(format!("the writer's open was refused: {e}")))
+        open.doing("the writer's open was refused")
     };
     let mut store = fault(store).await?;
     let l = Lake::of(store.as_ref());
@@ -1602,7 +1599,7 @@ check!(
 
 async fn a_writer_that_opened_while_an_act_is_owed_reads_through_it(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use super::erasable::{Keys, person};
     let keys = Arc::new(Keys::default());
@@ -1615,7 +1612,7 @@ async fn a_writer_that_opened_while_an_act_is_owed_reads_through_it(
         };
         (given.fault)(store, seams, wrap.clone())
             .await
-            .map_err(|e| Failure::new(format!("the writer's open was refused: {e}")))
+            .doing("the writer's open was refused")
     };
     let mut store = fault(store).await?;
     let l = Lake::of(store.as_ref());
@@ -1724,7 +1721,7 @@ fn micros_now() -> i64 {
 
 async fn an_acts_versions_seal_nothing_and_the_source_has_a_new_one(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let fails: super::forgotten::Fails = Arc::default();
@@ -1742,7 +1739,7 @@ async fn an_acts_versions_seal_nothing_and_the_source_has_a_new_one(
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, super::erasable::with(&keys), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     l.declare(super::erasable::person()).await?;
     let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
@@ -1886,13 +1883,13 @@ async fn a_removal_takes_an_event_of_its_delivery_written_since_its_report(store
 
 async fn a_removal_leaves_an_event_of_its_delivery_written_after_it(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let mut few = limits();
     few.part_events = 1;
     let store = (given.relimit)(store, Seams::default(), few)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     visits(&l).await?;
     let v = |k: &str, d: u32| json!({"id": k, "duration": d});
@@ -2192,7 +2189,7 @@ async fn a_tail_event_before_the_time_is_taken_and_one_after_is_not(
 
 async fn an_unselected_tail_write_keeps_the_version_it_was_sealed_under(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
@@ -2255,7 +2252,7 @@ async fn an_unselected_tail_write_keeps_the_version_it_was_sealed_under(
 
 async fn a_taken_value_under_a_kept_version_refuses_shredded_and_counts_unshredded(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
@@ -2387,7 +2384,7 @@ async fn a_report_whose_record_another_source_wrote_since_is_stale(store: Store)
 
 async fn a_report_before_the_first_act_is_stale_only_on_the_overlap(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());

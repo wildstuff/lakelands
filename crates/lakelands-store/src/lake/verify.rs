@@ -9,7 +9,7 @@ impl Lake {
     /// segment after the first begins with one, and that no event holds a
     /// number written as an integer beyond ±(2^53 − 1), which the seal
     /// lets none write and another reader would hash differently.
-    pub fn verify(
+    pub(crate) fn verify(
         &self,
         from: Option<Position>,
         through: Option<Position>,
@@ -105,7 +105,7 @@ impl Lake {
     /// is at or before `t`; none before the lake's first event. A binary
     /// search, reading one event per probe: `known_at` never decreases
     /// along the log (`docs/log-format.md` §1.3).
-    pub fn position_at(&self, t: Timestamp) -> Result<Option<Position>> {
+    pub(crate) fn position_at(&self, t: Timestamp) -> Result<Option<Position>> {
         self.position_through(t, Some(self.head()))
     }
 
@@ -153,7 +153,7 @@ impl Lake {
     /// a vector, from the engine's index, and those without one whose
     /// `embed.from` fields hold text, counted over pages of the records
     /// the engine selects by `<field> is null`, restricted ones included.
-    pub fn vector_coverage(
+    pub(crate) fn vector_coverage(
         &self,
         ty: &TypeName,
     ) -> Result<Vec<lakelands_api::read::VectorCoverage>> {
@@ -242,7 +242,7 @@ impl Lake {
 impl Turn<'_> {
     /// Seal the active segment and write the checkpoint that opens the
     /// next, as one step.
-    pub fn checkpoint(&self) -> Result<Position> {
+    pub(crate) fn checkpoint(&self) -> Result<Position> {
         // A segment is sealed only over events the projection has folded.
         self.seal(&mut *self.for_write()?)
     }
@@ -314,7 +314,7 @@ impl Turn<'_> {
     /// lost writer takes the lease again before it, as a write does: its
     /// `lease_taken` changes no answer. It is an act's own reclaim: one
     /// that runs clears a reclaim owed (lakelands#1179).
-    pub fn compact(&self) -> Result<lakelands_api::write::CompactReport> {
+    pub(crate) fn compact(&self) -> Result<lakelands_api::write::CompactReport> {
         let mut w = self.writer();
         self.regain(&mut w)?;
         if w.lease.is_none() {

@@ -530,9 +530,7 @@ async fn a_proposed_call_reaches_the_link_it_reads(store: Store) -> Held {
     };
     let proposed = l.cat.propose(&l.own, declare, "why".into()).await;
     let Ok(Outcome::Proposed { proposal: dp, .. }) = proposed else {
-        return Err(Failure::new(format!(
-            "the owner proposes `peek`; {proposed:?}"
-        )));
+        fail!("the owner proposes `peek`; {proposed:?}");
     };
     let partial = json!({"default": "read", "review": true, "restricted": true,
                          "types": {"term": {"fields": {"days": "none"}}}});

@@ -987,7 +987,7 @@ async fn a_value_type_is_listed_to_a_reader_shown_a_field_that_uses_it(store: St
     };
     let id = match cat.propose(own, write, "loosen band".into()).await {
         Ok(lakelands_api::write::Outcome::Proposed { proposal, .. }) => proposal,
-        other => return Err(Failure::new(format!("a proposal is due: {other:?}"))),
+        other => fail!("a proposal is due: {other:?}"),
     };
     for (who, write, more) in [(&hidden, false, true), (&schema, true, false)] {
         let all = cat.proposals(who, Default::default()).await;

@@ -78,9 +78,7 @@ async fn found(
     };
     let reply = cat.query(who, p).await.must(what)?;
     let QueryResult::Rows { rows, .. } = reply.data else {
-        return Err(Failure::new(format!(
-            "{what} answered something other than rows"
-        )));
+        fail!("{what} answered something other than rows");
     };
     let cell = |row: &BTreeMap<String, Value>, c: &str| match row.get(c) {
         Some(Value::String(s)) => s.clone(),
@@ -150,7 +148,7 @@ async fn communities_are_the_same_whatever_order_links_were_written_in_and_seeds
 ) -> Held {
     ring(store.as_ref(), false).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     ring(twin.as_ref(), true).await?;
     let all = || {
         let steps = ["to_next", "to_jump", "cites"].map(|r| step(r, Walk::Both));
@@ -166,9 +164,7 @@ async fn communities_are_the_same_whatever_order_links_were_written_in_and_seeds
             .await
             .must(&format!("communities of the ring {what}"))?;
         let QueryResult::Rows { rows, .. } = reply.data else {
-            return Err(Failure::new(format!(
-                "communities of the ring {what} answered something other than rows"
-            )));
+            fail!("communities of the ring {what} answered something other than rows");
         };
         let last = rows.last().and_then(|r| r.get("community"));
         ensure!(
@@ -247,7 +243,7 @@ async fn communities_past_max_graph_nodes_are_refused_too_large(
         ..crate::conformance::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits(9)).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let got = found(
         doors(store.as_ref()).as_ref(),
         &owner(store.as_ref()),
@@ -260,7 +256,7 @@ async fn communities_past_max_graph_nodes_are_refused_too_large(
         "under a ceiling of 9 communities hold the nine pages; they answered {got:?}"
     );
     let store = (given.relimit)(store, Seams::default(), limits(8)).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let before = store.head().await.must("reading the head")?;
     let err = doors(store.as_ref())
         .query(&owner(store.as_ref()), over_links(Projection::Communities))

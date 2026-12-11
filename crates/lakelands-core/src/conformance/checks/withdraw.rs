@@ -79,7 +79,7 @@ async fn withdrawn(
     what: &str,
 ) -> Result<(Position, InForce, bool), Failure> {
     let Outcome::Applied { declared, plan, .. } = answer.must(what)? else {
-        return Err(Failure::new(format!("{what} must be applied")));
+        fail!("{what} must be applied");
     };
     let still = plan.is_some_and(|p| p.types.is_empty() && p.value_types.is_empty() && p.lossless);
     let events = events_after(store, before).await?;
@@ -92,9 +92,7 @@ async fn withdrawn(
         "{what} must append one `declared` of the withdrawal: {events:?}"
     );
     let [d] = declared.as_slice() else {
-        return Err(Failure::new(format!(
-            "{what} must answer one declaration: {declared:?}"
-        )));
+        fail!("{what} must answer one declaration: {declared:?}");
     };
     Ok((events[0].position, d.clone(), still))
 }
@@ -189,7 +187,7 @@ async fn a_withdrawn_trigger_stops_firing_and_is_seen_as_of_before(
     );
     // Opened again, the as-of read reaches the engine's kept states.
     let store = (given.reopen)(store, Seams::default()).await;
-    let store = store.map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+    let store = store.doing("opening the lake again failed")?;
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
     gone_since(&l, DeclarationKind::Trigger, "capped", at).await?;

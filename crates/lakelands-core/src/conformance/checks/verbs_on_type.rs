@@ -140,10 +140,10 @@ async fn a_verb_on_its_type_runs_under_its_types_grants_and_records_its_output(
         ..
     } = &outcome
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "a low verb on its type answers `applied` with its executor's output; it answered \
              {outcome:?}"
-        )));
+        );
     };
     ensure!(
         *output == json!({"done": "create_payment", "record": null})
@@ -180,9 +180,7 @@ async fn a_verb_on_its_type_at_medium_risk_is_proposed_and_runs_when_accepted(
         position, proposal, ..
     } = &proposed
     else {
-        return Err(Failure::new(format!(
-            "a medium verb on its type is proposed; it answered {proposed:?}"
-        )));
+        fail!("a medium verb on its type is proposed; it answered {proposed:?}");
     };
     let events = events_from(store.as_ref(), *position).await?;
     ensure!(
@@ -231,10 +229,10 @@ async fn a_verb_on_its_type_without_write_on_its_type_is_not_granted(store: Stor
     match on_type(&l, &outsider, "settle_payment", json!({})).await {
         Err(e) if matches!(reason(&e), Some(Refusal::NotGranted)) => {}
         other => {
-            return Err(Failure::new(format!(
+            fail!(
                 "a principal that only reads `payment` is refused not_granted calling a verb on \
                  it; it answered {other:?}"
-            )));
+            );
         }
     }
     ensure!(
@@ -352,8 +350,8 @@ async fn a_verb_on_its_type_with_a_write_effect_or_requires_is_refused(store: St
         ),
     ] {
         let name = verb["name"].as_str().unwrap_or_default().to_owned();
-        let d: Declaration = serde_json::from_value(verb)
-            .map_err(|e| Failure::new(format!("the check's verb does not read: {e}")))?;
+        let d: Declaration =
+            serde_json::from_value(verb).doing("the check's verb does not read")?;
         let before = store.head().await.must("reading the head")?;
         let case = json!({"code": code, "type": "payment",
                           "at": [{"code": "verb", "name": name}]});
@@ -369,9 +367,7 @@ async fn a_feed_filtered_by_type_passes_none_of_a_verbs_events(store: Store) -> 
     let proposed = on_type(&l, &l.own, "open_ticket", json!({"amount": 3}));
     let proposed = proposed.await.must("calling `open_ticket` on its type")?;
     let Outcome::Proposed { proposal, .. } = &proposed else {
-        return Err(Failure::new(format!(
-            "a medium verb on its type is proposed; it answered {proposed:?}"
-        )));
+        fail!("a medium verb on its type is proposed; it answered {proposed:?}");
     };
     let filter = ProposalFilter {
         ty: Some("payment".into()),

@@ -158,8 +158,7 @@ fn borrow(lender: &Store, name: &str, key: &[(&str, StorageKind)]) -> BorrowDecl
 /// from the lender's, so a position names its lake.
 async fn borrower(lender: &Store, given: &Given, b: &BorrowDecl) -> Result<Store, Failure> {
     let twin = (given.twin)(LakeId::new("borrower"), Default::default()).await;
-    let twin =
-        twin.map_err(|e| Failure::new(format!("the harness opened no borrowing lake: {e}")))?;
+    let twin = twin.doing("the harness opened no borrowing lake")?;
     let l = Lake::of(twin.as_ref());
     let mut declared = serde_json::to_value(b).map_err(|e| Failure::new(e.to_string()))?;
     declared["declare"] = json!("borrow");
@@ -208,9 +207,9 @@ async fn own_positions(
         .position;
     let lent = as_of.unwrap_or(lender_head);
     if lender_head == borrower_head || own != borrower_head || said != lent {
-        return Err(Failure::new(format!(
+        fail!(
             "{what}: expected the lender's answer at {lent} and the borrowing lake's own at its head {borrower_head}, the heads apart; got {said} and {own}, the lender's head {lender_head}"
-        )));
+        );
     }
     Ok(())
 }
@@ -255,7 +254,7 @@ fn uncursored(answer: &lakelands_api::read::Reply<Found>) -> String {
 }
 
 fn parsed<T: serde::de::DeserializeOwned>(json: Value) -> Result<T, Failure> {
-    serde_json::from_value(json).map_err(|e| Failure::new(format!("a read the check writes: {e}")))
+    serde_json::from_value(json).doing("a read the check writes")
 }
 
 async fn a_borrowed_type_is_answered_by_its_lender_one_entry_per_key_in_order(
@@ -298,10 +297,10 @@ async fn a_borrowed_type_is_answered_by_its_lender_one_entry_per_key_in_order(
         gone.clone(),
     ];
     if entries(&answer.data) != expected {
-        return Err(Failure::new(format!(
+        fail!(
             "at the head, expected {expected:?}, got {:?}",
             entries(&answer.data)
-        )));
+        );
     }
     own_positions(&store, &twin, answer.position, None, "at the head").await?;
     let Some(Resolved::Unresolved(said)) = answer.data.get(1) else {
@@ -311,19 +310,17 @@ async fn a_borrowed_type_is_answered_by_its_lender_one_entry_per_key_in_order(
         said,
         &json!({"code": "borrowed_gone", "lake": store.lake().as_str(), "type": "partner", "key": "p-404"}),
     ) {
-        return Err(Failure::new(format!(
-            "`borrowed_gone` does not name the lake, the type and the key: {said:?}"
-        )));
+        fail!("`borrowed_gone` does not name the lake, the type and the key: {said:?}");
     }
     let answer = lender.resolve(&keys(&["p-3"]), Some(before)).await;
     let answer = answer.must("resolving a retired key before its retirement")?;
     let shown =
         matches!(answer.data.as_slice(), [Resolved::Record(row)] if row.key.as_str() == "p-3");
     if !shown {
-        return Err(Failure::new(format!(
+        fail!(
             "at {before}, `p-3` is expected as a record there, got {:?}",
             entries(&answer.data)
-        )));
+        );
     }
     own_positions(&store, &twin, answer.position, Some(before), "at `as_of`").await
 }
@@ -400,16 +397,14 @@ async fn get_find_and_search_of_a_borrowed_type_are_the_lenders_own(
         ..
     } = lent.data
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "a borrowed `find` of two of three records answers no next page and total: {:?}",
             lent.data
-        )));
+        );
     };
     let names: Vec<_> = rows.iter().map(|r| r.key.as_str().to_owned()).collect();
     if names != ["p-4", "p-2"] {
-        return Err(Failure::new(format!(
-            "a borrowed `find` by name answers {names:?}"
-        )));
+        fail!("a borrowed `find` by name answers {names:?}");
     }
     let next = Find {
         cursor: Some(cursor),
@@ -438,10 +433,7 @@ async fn get_find_and_search_of_a_borrowed_type_are_the_lenders_own(
         .must("the lender's `search`")?;
     same("`search`", format!("{lent:?}"), format!("{own:?}"))?;
     if lent.data.hits.len() != 2 {
-        return Err(Failure::new(format!(
-            "a borrowed `search` for `river` answers {:?}",
-            lent.data
-        )));
+        fail!("a borrowed `search` for `river` answers {:?}", lent.data);
     }
     own_positions(&store, &twin, lent.position, None, "`search`").await?;
 
@@ -449,9 +441,9 @@ async fn get_find_and_search_of_a_borrowed_type_are_the_lenders_own(
     let lent = lender.find(unknown.clone()).await;
     let own = l.cat.find(&reader, &partner, unknown).await;
     if !no_such_field(&lent, "nope") {
-        return Err(Failure::new(format!(
+        fail!(
             "a borrowed `find` on a field the lender lacks: expected its `unknown_field`, got {lent:?}"
-        )));
+        );
     }
     same("an unknown field", format!("{lent:?}"), format!("{own:?}"))
 }
@@ -511,10 +503,10 @@ async fn a_caller_the_lender_does_not_show_the_type_is_told_so_for_every_key(
                     .iter()
                     .all(|r| matches!(r, Resolved::Unresolved(said) if said_like(said, &lake)));
             if !alike {
-                return Err(Failure::new(format!(
+                fail!(
                     "`{ty}` for `{who}` asked {asked:?}: expected `borrowed_not_shown` naming the lender for every key, got {:?}",
                     answer.data
-                )));
+                );
             }
             let what = format!("`{ty}` not shown to `{who}` at {as_of:?}");
             own_positions(&store, &twin, answer.position, as_of, &what).await?;
@@ -527,9 +519,9 @@ async fn a_caller_the_lender_does_not_show_the_type_is_told_so_for_every_key(
                 ..
             })
         ) {
-            return Err(Failure::new(format!(
+            fail!(
                 "`{ty}` not shown to `{who}` at {past}, past the lender's head: expected `out_of_range`, got {answer:?}"
-            )));
+            );
         }
     }
     Ok(())
@@ -543,7 +535,7 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, Default::default(), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the lender's open was refused: {e}")))?;
+        .doing("the lender's open was refused")?;
     let l = Lake::of(store.as_ref());
     keyed_by_id(&l, "partner", false).await?;
     l.upsert("partner", "p-1", json!({"id": "p-1", "name": "n"}))
@@ -580,9 +572,9 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
             || !unreachable(&found, &b)
             || !unreachable(&searched, &b)
         {
-            return Err(Failure::new(format!(
+            fail!(
                 "{what}: expected `lender_unreachable` naming the lake and the type on every read, got {resolved:?}, {got:?}, {found:?}, {searched:?}"
-            )));
+            );
         }
     }
     // A live lender whose projection cannot answer now, then can (a
@@ -599,19 +591,19 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
     let found = lender.find(Find::default()).await;
     fails[14].store(0, Ordering::SeqCst);
     if !unreachable(&resolved, &b) || !unreachable(&found, &b) {
-        return Err(Failure::new(format!(
+        fail!(
             "a lender that cannot answer now: expected `lender_unreachable` naming the lake and the type, got {resolved:?}, {found:?}"
-        )));
+        );
     }
     let again = lender
         .resolve(&asked, None)
         .await
         .must("resolving once the lender answers")?;
     if !matches!(again.data.as_slice(), [Resolved::Record(_)]) {
-        return Err(Failure::new(format!(
+        fail!(
             "once the lender answers, `p-1` is expected as a record, got {:?}",
             again.data
-        )));
+        );
     }
     // Any other refusal of the lender is its own, passed on unchanged.
     fails[15].store(1, Ordering::SeqCst);
@@ -620,9 +612,9 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
     if !matches!(&refused, Err(Error::Refused { reason: Refusal::Invalid(said), .. })
         if matches!(&said.case, Case::UnknownField { field, .. } if field.as_str() == "planted"))
     {
-        return Err(Failure::new(format!(
+        fail!(
             "a lender refusing a field that is not the key: expected its `unknown_field` unchanged, got {refused:?}"
-        )));
+        );
     }
     // As many keys as the lender's `max_limit` are asked in one call,
     // more than its `default_limit` of them present: each is answered.
@@ -646,10 +638,10 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
         .filter(|r| matches!(r, Resolved::Record(_)))
         .count();
     if answer.data.len() != most.len() || records != present as usize {
-        return Err(Failure::new(format!(
+        fail!(
             "{max} keys, {present} present: expected {max} entries and {present} records, got {} and {records}",
             answer.data.len()
-        )));
+        );
     }
     let many: Vec<RecordKey> = (0..=max)
         .map(|n| RecordKey::from(format!("p-{n}").as_str()))
@@ -661,10 +653,10 @@ async fn a_lender_that_cannot_answer_refuses_the_whole_call_naming_the_lake_and_
             ..
         }) if said == max => {}
         other => {
-            return Err(Failure::new(format!(
+            fail!(
                 "{} keys: expected `too_large` at {max}, got {other:?}",
                 many.len()
-            )));
+            );
         }
     }
     // A credential that holds nothing learns nothing of the lender, not
@@ -754,9 +746,9 @@ async fn a_lender_that_keys_the_type_otherwise_refuses_the_whole_call_as_rekeyed
             ("resolve", invalid_like(&res, &rekeyed), format!("{res:?}")),
         ];
         if let Some((read, _, answer)) = reads.iter().find(|(_, held, _)| !held) {
-            return Err(Failure::new(format!(
+            fail!(
                 "`{ty}` borrowed keyed by `{by}` as {kind:?}: expected {rekeyed} from a borrowed `{read}` for a caller shown it, got {answer}"
-            )));
+            );
         }
         let answer = lender(&kept).resolve(&keys(&[at]), None).await;
         let answer = answer.must(&format!(
@@ -765,10 +757,10 @@ async fn a_lender_that_keys_the_type_otherwise_refuses_the_whole_call_as_rekeyed
         let not_shown = matches!(answer.data.as_slice(),
             [Resolved::Unresolved(said)] if code(said) == "borrowed_not_shown");
         if !not_shown {
-            return Err(Failure::new(format!(
+            fail!(
                 "`{ty}` borrowed keyed by `{by}`: expected `borrowed_not_shown` for a caller not shown it, got {:?}",
                 answer.data
-            )));
+            );
         }
     }
     let _ = given;
@@ -816,7 +808,7 @@ async fn a_borrowed_type_keyed_by_several_fields_is_answered_by_each_key(
         "borrowed_gone",
     ];
     if got != expected {
-        return Err(Failure::new(format!("expected {expected:?}, got {got:?}")));
+        fail!("expected {expected:?}, got {got:?}");
     }
     own_positions(&store, &twin, answer.position, None, "keys of two fields").await
 }
@@ -850,7 +842,7 @@ async fn a_borrowed_type_keyed_by_a_decimal_is_answered_by_the_key_as_written(
         .collect();
     let expected = ["12450.00", "7.5", "borrowed_gone", "borrowed_gone", "12450"];
     if got != expected {
-        return Err(Failure::new(format!("expected {expected:?}, got {got:?}")));
+        fail!("expected {expected:?}, got {got:?}");
     }
     own_positions(&store, &twin, answer.position, None, "decimal keys").await
 }
@@ -885,7 +877,7 @@ async fn keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked(
     let wrap = super::forgotten::failing(&fails);
     let store = (given.fault)(store, Default::default(), wrap)
         .await
-        .map_err(|e| Failure::new(format!("the lender's open was refused: {e}")))?;
+        .doing("the lender's open was refused")?;
     let l = Lake::of(store.as_ref());
     l.declare_json(json!({"declare": "type", "name": "seat",
         "fields": [{"name": "row", "type": {"kind": "text"}}, {"name": "n", "type": {"kind": "number"}}],
@@ -921,10 +913,10 @@ async fn keys_the_borrowed_key_cannot_hold_are_gone_and_never_asked(
     let answer = answer.must("resolving keys no borrowed key can be")?;
     let gone = entries(&answer.data);
     if !shown || !unasked || gone != ["borrowed_gone"; 4] {
-        return Err(Failure::new(format!(
+        fail!(
             "keys no borrowed key can be: expected four `borrowed_gone`, the caller's sight settled and no key asked, got {gone:?}, settled: {shown}, asked: {}",
             !unasked
-        )));
+        );
     }
     own_positions(
         &store,

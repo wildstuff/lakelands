@@ -148,7 +148,7 @@ pub struct Writer {
 /// What the lake declares at one position, as a read needs it and before
 /// any rule of who is shown what: nothing of a reader is in it. It is
 /// built once and shared by every read at a position of its range.
-pub struct Shape {
+pub(crate) struct Shape {
     /// The ontology.
     pub ontology: Ontology,
     /// Every declaration, as `Ontology::declared` lists them, each in
@@ -443,7 +443,7 @@ pub(crate) fn every(retired: bool) -> lakelands_api::engine::Scan {
 /// restriction hides the record from a reader; the value stays what the
 /// lake computes with, as the fold keeps it, so a read, a writer opened
 /// again and a rebuild agree.
-pub fn settings_in(
+pub(crate) fn settings_in(
     view: &dyn ProjectionView,
     ontology: &Ontology,
 ) -> Result<BTreeMap<String, Value>> {
@@ -748,7 +748,7 @@ impl Lake {
 
     /// A system principal of this lake, named `id`, with every grant: the
     /// store acting for itself, the host, or a proposer being applied.
-    pub(crate) fn system(&self, id: impl Into<String>) -> lakelands_api::Principal {
+    pub fn system(&self, id: impl Into<String>) -> lakelands_api::Principal {
         lakelands_api::Principal {
             kind: lakelands_api::PrincipalKind::System,
             id: id.into(),
@@ -758,23 +758,23 @@ impl Lake {
     }
 
     /// The embedding backend bound now, if any.
-    pub fn embed(&self) -> Option<Arc<dyn EmbedBackend>> {
+    pub(crate) fn embed(&self) -> Option<Arc<dyn EmbedBackend>> {
         lakelands_core::lock(&self.embed).clone()
     }
 
     /// Bind `backend` in place of the one bound now. A batch holds the
     /// backend it read when it asked, so this reaches the next batch.
-    pub fn bind_embed(&self, backend: Arc<dyn EmbedBackend>) {
+    pub(crate) fn bind_embed(&self, backend: Arc<dyn EmbedBackend>) {
         *lakelands_core::lock(&self.embed) = Some(backend);
     }
 
     /// The reranker bound now, if any.
-    pub fn rerank(&self) -> Option<Arc<dyn Reranker>> {
+    pub(crate) fn rerank(&self) -> Option<Arc<dyn Reranker>> {
         lakelands_core::lock(&self.rerank).clone()
     }
 
     /// Bind `backend` in place of the reranker bound now.
-    pub fn bind_rerank(&self, backend: Arc<dyn Reranker>) {
+    pub(crate) fn bind_rerank(&self, backend: Arc<dyn Reranker>) {
         *lakelands_core::lock(&self.rerank) = Some(backend);
     }
 
@@ -1032,7 +1032,7 @@ impl Lake {
 
     /// The log from a position, a page at a time, opened and checked: a
     /// caller holds one page, never the range (`Pages`).
-    pub fn pages(&self, from: Position) -> Pages<'_> {
+    pub(crate) fn pages(&self, from: Position) -> Pages<'_> {
         Pages {
             lake: self,
             at: Some(from),
@@ -1048,7 +1048,7 @@ impl Lake {
 
     /// [`Lake::read_events`], each event with the last position of its
     /// append (`lakelands_core::log::append_end`).
-    pub fn read_ended(&self, from: Position, limit: u32) -> Result<Vec<(Event, Position)>> {
+    pub(crate) fn read_ended(&self, from: Position, limit: u32) -> Result<Vec<(Event, Position)>> {
         let (mut out, mut restorer) = (Vec::new(), Restorer::default());
         let mut at = from;
         loop {
@@ -1076,14 +1076,17 @@ impl Lake {
     /// at most [`READ_THROUGH`] positions between two of them is read
     /// through rather than sought again, and the events in it are dropped
     /// unopened: nothing is answered from them.
-    pub fn read_these(&self, positions: &[Position]) -> Result<Vec<Event>> {
+    pub(crate) fn read_these(&self, positions: &[Position]) -> Result<Vec<Event>> {
         let read = self.read_these_ended(positions)?;
         Ok(read.into_iter().map(|(e, _)| e).collect())
     }
 
     /// [`Lake::read_these`], each event with the last position of its
     /// append (`lakelands_core::log::append_end`).
-    pub fn read_these_ended(&self, positions: &[Position]) -> Result<Vec<(Event, Position)>> {
+    pub(crate) fn read_these_ended(
+        &self,
+        positions: &[Position],
+    ) -> Result<Vec<(Event, Position)>> {
         let mut out = Vec::with_capacity(positions.len());
         let (mut rest, mut restorer) = (positions, Restorer::default());
         while let Some(&first) = rest.first() {
@@ -1588,17 +1591,17 @@ impl Lake {
     /// last one tried failed: the cause alone. The act answered, and the
     /// writer's open goes on without it (lakelands#1161); the next open, a
     /// repeat of the act or a compact that runs clears it.
-    pub fn reclaim_owed(&self) -> Option<String> {
+    pub(crate) fn reclaim_owed(&self) -> Option<String> {
         lakelands_core::lock(&self.reclaim_owed).clone()
     }
 
     /// Why the writer's open rebuilt the projection, where it did.
-    pub fn rebuilt_at_open(&self) -> Option<String> {
+    pub(crate) fn rebuilt_at_open(&self) -> Option<String> {
         self.rebuilt_at_open.clone()
     }
 
     /// The format the writer's open carried the lake up from, where it did.
-    pub fn upgraded_at_open(&self) -> Option<u32> {
+    pub(crate) fn upgraded_at_open(&self) -> Option<u32> {
         self.upgraded_at_open
     }
 
@@ -1630,7 +1633,7 @@ impl Lake {
     /// The head once it is past `after`, or when `within` has passed: what
     /// a feed's poll reads up to, so a wait wakes when a poll would answer
     /// more, and never before.
-    pub async fn wait_past(&self, after: Position, within: std::time::Duration) -> Position {
+    pub(crate) async fn wait_past(&self, after: Position, within: std::time::Duration) -> Position {
         let mut heads = self.heads.subscribe();
         let past = heads.wait_for(|h| *h > after.0);
         let _ = tokio::time::timeout(within, past).await;
@@ -1685,7 +1688,7 @@ impl Lake {
     }
 
     /// Whether this handle holds the lease.
-    pub fn is_writer(&self) -> bool {
+    pub(crate) fn is_writer(&self) -> bool {
         self.holds_lease.load(Ordering::Acquire)
     }
 
@@ -1713,7 +1716,7 @@ impl Lake {
 
     /// One more of the caller's handles: the store facade or the doors
     /// taken from it.
-    pub(crate) fn hold(&self) {
+    pub fn hold(&self) {
         if self.owned.load(Ordering::Acquire) {
             self.held.fetch_add(1, Ordering::AcqRel);
         }
@@ -1767,7 +1770,7 @@ impl Drop for Lake {
 }
 
 /// A proposal by id, from a view.
-pub fn find_proposal(view: &dyn ProjectionView, id: &ProposalId) -> Result<Proposal> {
+pub(crate) fn find_proposal(view: &dyn ProjectionView, id: &ProposalId) -> Result<Proposal> {
     view.proposals(&ProposalFilter {
         limit: Some(u32::MAX),
         ..Default::default()
@@ -1809,7 +1812,7 @@ pub(crate) fn read_only() -> Error {
 /// `PAGE` events, or more to finish a set of declarations, ending with it
 /// and read at most a chunk beyond it; opened and checked; the iteration
 /// ends after the tip, or after the first error.
-pub struct Pages<'a> {
+pub(crate) struct Pages<'a> {
     lake: &'a Lake,
     at: Option<Position>,
 }
@@ -1858,7 +1861,7 @@ impl Iterator for Pages<'_> {
 /// unless something else was folded in between; then nothing kept is
 /// used, since the position is part of the key.
 #[derive(Default)]
-pub struct Reads(
+pub(crate) struct Reads(
     RefCell<BTreeMap<ReadAt, Option<StoredRecord>>>,
     RefCell<BTreeMap<StateAt, Option<crate::kept::State>>>,
 );
@@ -1893,7 +1896,7 @@ impl Reads {
     }
 
     /// A record as `view` holds it, read from the view the first time.
-    pub fn get(
+    pub(crate) fn get(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -1910,7 +1913,7 @@ impl Reads {
 
     /// Reads together the records of `ty` at `keys` not read yet, so that
     /// [`Self::get`] answers each of them as it would have read it alone.
-    pub fn prime(
+    pub(crate) fn prime(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -2259,7 +2262,7 @@ impl crate::writes::Written for Staged {
 
 /// What one append has written so far, read before the projection.
 #[derive(Default)]
-pub struct Staged {
+pub(crate) struct Staged {
     /// The records this transaction wrote, each under the key and in the
     /// state it has now: ended only where the fold ended a kept view's
     /// record or a thinning took one, which `each` leaves out.
@@ -2333,7 +2336,7 @@ impl Staged {
     /// append folded: read at the key it had before them, or ended at the
     /// step it moved away at. What the append wrote always comes first; a
     /// read kept from before it never answers over it.
-    pub fn record(
+    pub(crate) fn record(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -2422,7 +2425,10 @@ impl Staged {
     }
 
     /// The records of one type written in this append.
-    pub fn of_type<'a>(&'a self, ty: &'a TypeName) -> impl Iterator<Item = &'a StoredRecord> + 'a {
+    pub(crate) fn of_type<'a>(
+        &'a self,
+        ty: &'a TypeName,
+    ) -> impl Iterator<Item = &'a StoredRecord> + 'a {
         self.records
             .range((ty.clone(), RecordKey::from(""))..)
             .take_while(move |((t, _), _)| t == ty)
@@ -2488,7 +2494,7 @@ impl Staged {
     }
 
     /// Remember a record written in this append.
-    pub fn put(&mut self, r: StoredRecord) {
+    pub(crate) fn put(&mut self, r: StoredRecord) {
         let at = (r.ty.clone(), r.key.clone());
         match &mut self.undo {
             Some(undo) => undo.record(at.clone(), self.records.insert(at, r)),

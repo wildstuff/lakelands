@@ -1163,7 +1163,7 @@ impl Call<'_> {
     /// nothing is answered at the head and appends nothing only where it
     /// fills no record (050), after every refusal, a stale report among
     /// them (027, extended).
-    pub fn migrate_apply(&self, m: Migration, report_id: &str) -> Result<Outcome> {
+    pub(crate) fn migrate_apply(&self, m: Migration, report_id: &str) -> Result<Outcome> {
         self.enacting()?;
         let against = Against {
             plan: None,
@@ -1729,7 +1729,7 @@ impl Call<'_> {
     /// Put a value type's migration in force against the report the caller
     /// was shown: without renames, one `declared` at the next version, no
     /// record changed; with them, the drafts of [`Self::value_type_drafts`].
-    pub fn migrate_value_type_apply(
+    pub(crate) fn migrate_value_type_apply(
         &self,
         m: ValueTypeMigration,
         report_id: &str,

@@ -220,9 +220,7 @@ async fn a_reference_a_record_computes_is_judged_as_one_its_writer_sends(store: 
             alike_renamed("an ingest of `sr` to `gone`", a, b, ("", ""))?
         }
         _ => {
-            return Err(Failure::new(format!(
-                "an ingest of `sr` to `gone`: {computed:?}; written: {written:?}"
-            )));
+            fail!("an ingest of `sr` to `gone`: {computed:?}; written: {written:?}");
         }
     }
     l.upsert("lt", "a", json!({"s": "x"})).await?;
@@ -243,9 +241,7 @@ async fn a_reference_a_record_computes_is_judged_as_one_its_writer_sends(store: 
             alike_renamed("a link whose `r` computes `gone`", a, b, ("lw", "lr"))?
         }
         _ => {
-            return Err(Failure::new(format!(
-                "a link whose `r` computes `gone`: {computed:?}; written: {written:?}"
-            )));
+            fail!("a link whose `r` computes `gone`: {computed:?}; written: {written:?}");
         }
     }
     // One who may not read the reference is told nothing of its key: a
@@ -363,9 +359,7 @@ async fn a_reference_a_record_computes_is_judged_as_one_its_writer_sends(store: 
                 alike_renamed("a guess of the key held", a, b, ("gone", "p2"))?
             }
             _ => {
-                return Err(Failure::new(format!(
-                    "`{ty}` `z1`, guessed by `m`: {held:?}; {gone:?}"
-                )));
+                fail!("`{ty}` `z1`, guessed by `m`: {held:?}; {gone:?}");
             }
         }
     }
@@ -456,9 +450,7 @@ async fn a_reference_a_record_computes_is_judged_as_one_its_writer_sends(store: 
             alike_renamed("`ir` `zr`, made again", a, b, ("", ""))?
         }
         _ => {
-            return Err(Failure::new(format!(
-                "`ir` `zr`, made again: {again:?}; written: {twin:?}"
-            )));
+            fail!("`ir` `zr`, made again: {again:?}; written: {twin:?}");
         }
     }
     // A field is sent for a reference that reads it through another.
@@ -468,9 +460,7 @@ async fn a_reference_a_record_computes_is_judged_as_one_its_writer_sends(store: 
             alike_renamed("`tr` `z1`, sent `p2` again", a, b, ("", ""))?
         }
         _ => {
-            return Err(Failure::new(format!(
-                "`tr` `z1`, sent `p2` again: {through:?}; written: {resent:?}"
-            )));
+            fail!("`tr` `z1`, sent `p2` again: {through:?}; written: {resent:?}");
         }
     }
     // What a proposed call reaches is what its record would compute.

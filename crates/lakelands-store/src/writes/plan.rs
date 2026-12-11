@@ -133,7 +133,7 @@ pub(crate) fn plan_at(
 
 impl Call<'_> {
     /// `plan`.
-    pub fn plan(&self, change: Changed) -> Result<lakelands_api::read::Reply<Plan>> {
+    pub(crate) fn plan(&self, change: Changed) -> Result<lakelands_api::read::Reply<Plan>> {
         check_context(self.lake, &self.context, self.who)?;
         let mut w = self.writer()?;
         let planned = self.planned(&mut w, change, When::Plan, Against::default())?;
@@ -144,7 +144,7 @@ impl Call<'_> {
     }
 
     /// `enact`: the change made against the plan its caller was shown.
-    pub fn enact(&self, change: Changed, plan_id: &str) -> Result<Outcome> {
+    pub(crate) fn enact(&self, change: Changed, plan_id: &str) -> Result<Outcome> {
         // A change to records is its caller's own writes (081).
         if !matches!(change, Changed::Records { .. }) {
             self.enacting()?;

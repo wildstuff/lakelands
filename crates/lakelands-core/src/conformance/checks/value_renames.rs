@@ -238,9 +238,7 @@ async fn a_value_type_migration_renames_a_value_in_every_record_in_one_event(sto
     );
     let migrated = events.first().map(|e| (&e.body, e.position));
     let Some((EventBody::ValueTypeMigrated { version, types, .. }, at)) = migrated else {
-        return Err(Failure::new(format!(
-            "the apply appends a `value_type_migrated` first; it appended {events:?}"
-        )));
+        fail!("the apply appends a `value_type_migrated` first; it appended {events:?}");
     };
     ensure!(
         *version == 2 && types == &[TypeName::from("task")] && events.len() == 1,
@@ -461,10 +459,7 @@ async fn what_reads_a_renamed_value_is_computed_again_and_an_old_literal_refuses
     head_unmoved(store.as_ref(), before, "a refused rename").await
 }
 
-async fn a_value_rename_decides_set_membership_in_its_append(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_value_rename_decides_set_membership_in_its_append(store: Store, given: Given) -> Held {
     let l = lake(store.as_ref(), &["open", "done"], vec![is_active()]).await?;
     for d in [
         object_set_on("active", "task", "state = 'active'"),

@@ -948,7 +948,7 @@ async fn what_a_set_of_a_kept_view_moves_is_held_to_the_ceiling(
     };
     let store = (given.relimit)(store, Seams::default(), two)
         .await
-        .map_err(|e| Failure::new(format!("opening at a ceiling of two: {e}")))?;
+        .doing("opening at a ceiling of two")?;
     holder_leaves_after_a_refusal(store.as_ref()).await
 }
 

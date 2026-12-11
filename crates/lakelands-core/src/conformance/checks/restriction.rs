@@ -650,7 +650,7 @@ async fn a_restricted_record_is_not_there_to_a_writer_without_the_grant(store: S
             .must("a proposal")?
         {
             Outcome::Proposed { proposal, .. } => ids.push(proposal),
-            other => return Err(Failure::new(format!("a proposal answered {other:?}"))),
+            other => fail!("a proposal answered {other:?}"),
         }
     }
     restrict(s, "partner", "late", "a hold").await?;
@@ -943,9 +943,7 @@ async fn a_link_with_a_held_end_is_not_there_and_an_accept_is_judged_by_what_it_
     {
         Outcome::Proposed { proposal, .. } => proposal,
         other => {
-            return Err(Failure::new(format!(
-                "the holder's proposal answered {other:?}"
-            )));
+            fail!("the holder's proposal answered {other:?}");
         }
     };
     // A proposal naming a record held from its reviewer is not there to it
@@ -982,7 +980,7 @@ async fn a_link_with_a_held_end_is_not_there_and_an_accept_is_judged_by_what_it_
     ] {
         let id = match c.propose(&holder, write, "why".into()).await.must(what)? {
             Outcome::Proposed { proposal, .. } => proposal,
-            other => return Err(Failure::new(format!("{what} answered {other:?}"))),
+            other => fail!("{what} answered {other:?}"),
         };
         let refused = c.accept(&reviewer, &id).await;
         let rejected = c.reject(&reviewer, &id, "no".into()).await;
@@ -1075,7 +1073,7 @@ async fn a_link_with_a_held_end_is_not_there_and_an_accept_is_judged_by_what_it_
             .await;
         match said.must(verb)? {
             Outcome::Proposed { proposal, .. } => later.push((verb, proposal)),
-            other => return Err(Failure::new(format!("`w`'s `{verb}` answered {other:?}"))),
+            other => fail!("`w`'s `{verb}` answered {other:?}"),
         }
     }
     l.set("tgt", json!("held")).await?;
@@ -1117,9 +1115,7 @@ async fn a_link_with_a_held_end_is_not_there_and_an_accept_is_judged_by_what_it_
         {
             Outcome::Proposed { proposal, .. } => retyped.push(proposal),
             other => {
-                return Err(Failure::new(format!(
-                    "`w`'s proposal on `tick` answered {other:?}"
-                )));
+                fail!("`w`'s proposal on `tick` answered {other:?}");
             }
         }
     }

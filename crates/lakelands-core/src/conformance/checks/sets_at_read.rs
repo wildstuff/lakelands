@@ -288,8 +288,7 @@ async fn what_a_write_decides_names_no_set_decided_at_the_read(store: Store) -> 
     ] {
         refused_like(what, l.cat.declare(&l.own, d).await, &case)?;
     }
-    let view: Declaration = serde_json::from_value(view)
-        .map_err(|e| Failure::new(format!("the view does not read: {e}")))?;
+    let view: Declaration = serde_json::from_value(view).doing("the view does not read")?;
     let declared = l.cat.declare(&l.own, view).await;
     refused_like("a view", declared, &named("type", "late_load"))?;
     let again = l

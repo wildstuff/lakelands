@@ -354,7 +354,7 @@ async fn what_would_unkeep_a_trigger_on_a_view_is_refused(store: Store) -> Held 
         let wrote = l.cat.upsert(&only, &ty, &key, open, WriteOpts::default());
         let fired = match wrote.await.must(&format!("`only` writing `{key}`"))? {
             lakelands_api::Outcome::Applied { set_off, .. } => set_off.fired,
-            other => return Err(Failure::new(format!("`{key}` answered {other:?}"))),
+            other => fail!("`{key}` answered {other:?}"),
         };
         answers.push(fired);
     }

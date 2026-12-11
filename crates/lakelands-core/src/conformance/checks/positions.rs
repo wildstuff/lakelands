@@ -374,7 +374,7 @@ async fn a_record_written_many_times_answers_each_state_at_its_position(store: S
                 let got = match l.cat.get(&l.own, &ty, get_at(key, Some(p))).await {
                     Ok(r) => value(&r.data, "n").and_then(|n| n.as_u64()),
                     Err(Error::NotFound { .. }) => None,
-                    Err(e) => return Err(Failure::new(format!("reading `{key}` as of {p}: {e}"))),
+                    Err(e) => fail!("reading `{key}` as of {p}: {e}"),
                 };
                 ensure!(
                     got == wanted.get(key).copied(),

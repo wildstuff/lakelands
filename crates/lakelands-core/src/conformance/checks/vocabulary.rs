@@ -208,9 +208,7 @@ async fn a_host_type_that_gains_a_field_is_declared_again_at_a_writers_open(
         OpenMode::Read,
         after.clone(),
     );
-    let read = read
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake read-only: {e}")))?;
+    let read = read.await.doing("opening the lake read-only")?;
     let refused = read.opened.err();
     ensure!(
         matches!(refused.as_ref().and_then(|e| e.situation()),
@@ -221,9 +219,7 @@ async fn a_host_type_that_gains_a_field_is_declared_again_at_a_writers_open(
          {refused:?}"
     );
     let write = (given.continued)(None, lake.clone(), none(), OpenMode::Write, after.clone());
-    let write = write
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+    let write = write.await.doing("opening the lake for writing")?;
     let store = write
         .opened
         .map_err(|e| reopened("that adds `tone` to `sys.host_note`", e))?;
@@ -256,15 +252,10 @@ async fn a_host_type_that_gains_a_field_is_declared_again_at_a_writers_open(
         OpenMode::Read,
         after.clone(),
     );
-    let read = read
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake read-only: {e}")))?;
-    read.opened
-        .map_err(|e| Failure::new(format!("a reader's open after the upgrade: {e}")))?;
+    let read = read.await.doing("opening the lake read-only")?;
+    read.opened.doing("a reader's open after the upgrade")?;
     let write = (given.continued)(None, lake.clone(), none(), OpenMode::Write, after);
-    let write = write
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+    let write = write.await.doing("opening the lake for writing")?;
     let store = write
         .opened
         .map_err(|e| reopened("once more with `tone`", e))?;
@@ -286,9 +277,7 @@ async fn a_host_type_that_gains_a_field_is_declared_again_at_a_writers_open(
         OpenMode::Read,
         hosting(vec![marked("acme.icon")]),
     );
-    let read = read
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake read-only: {e}")))?;
+    let read = read.await.doing("opening the lake read-only")?;
     read.opened.map_err(|e| {
         Failure::new(format!(
             "a reader whose vocabulary reorders `{NOTE}`'s fields and annotates it reads it as \
@@ -298,10 +287,7 @@ async fn a_host_type_that_gains_a_field_is_declared_again_at_a_writers_open(
     let opened =
         |vocabulary| (given.continued)(None, lake.clone(), none(), OpenMode::Write, vocabulary);
     let wrong = opened(hosting(vec![marked("icon")])).await;
-    let wrong = wrong
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?
-        .opened
-        .err();
+    let wrong = wrong.doing("opening the lake for writing")?.opened.err();
     ensure!(
         matches!(
             wrong.as_ref().and_then(invalid_case),
@@ -312,7 +298,7 @@ async fn a_host_type_that_gains_a_field_is_declared_again_at_a_writers_open(
     );
     let write = opened(hosting(vec![marked("acme.icon")]))
         .await
-        .map_err(|e| Failure::new(format!("opening the lake for writing: {e}")))?;
+        .doing("opening the lake for writing")?;
     let store = write
         .opened
         .map_err(|e| reopened("that reorders and annotates `sys.host_note`", e))?;
@@ -459,17 +445,17 @@ async fn a_vocabulary_naming_a_reserved_type_refuses_the_writers_open(
                 if matches!(invalid_case(&e), Some(Case::VocabularyReserved { ty, .. })
                 if ty == name) => {}
             Err(e) => {
-                return Err(Failure::new(format!(
+                fail!(
                     "a vocabulary naming `{name}`, and marking `{SETTING_TYPE}` with a key no \
                      door takes, is refused at the writer's open as invalid, naming the type as \
                      reserved; it answered {e} ({e:?})"
-                )));
+                );
             }
             Ok(_) => {
-                return Err(Failure::new(format!(
+                fail!(
                     "a vocabulary naming `{name}` is refused at the writer's open; the lake \
                      opened"
-                )));
+                );
             }
         }
         store = reopen(store.clone(), with(None))
@@ -535,16 +521,16 @@ async fn a_host_type_a_declaration_would_refuse_refuses_the_writers_open(
         match reopen(store.clone(), with(Some(vocabulary))).await {
             Err(e) if invalid_case(&e).is_some() && format!("{e}").contains(&name) => {}
             Err(e) => {
-                return Err(Failure::new(format!(
+                fail!(
                     "a vocabulary with `{name}`, which a declaration refuses, is refused at \
                      the writer's open as invalid, naming the type; it answered {e} ({e:?})"
-                )));
+                );
             }
             Ok(_) => {
-                return Err(Failure::new(format!(
+                fail!(
                     "a vocabulary with `{name}`, which a declaration refuses, is refused at \
                      the writer's open; the lake opened"
-                )));
+                );
             }
         }
         store = reopen(store.clone(), with(None))
@@ -797,9 +783,7 @@ async fn a_host_external_verb_on_its_own_system_type_is_admitted(
         .await
         .must("calling `archive`")?;
     let Outcome::Proposed { proposal, .. } = &high else {
-        return Err(Failure::new(format!(
-            "`archive` is high: it is proposed; it answered {high:?}"
-        )));
+        fail!("`archive` is high: it is proposed; it answered {high:?}");
     };
     let ran = backing::executed("job-966");
     let accepted = cat

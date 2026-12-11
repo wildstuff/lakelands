@@ -182,7 +182,7 @@ async fn a_group_key_reads_a_setting_as_a_where_reads_it(store: Store) -> Held {
         "measures": [{"name": "n", "func": "count"}],
         "group_by": [{"name": "t", "expr": "setting('threshold')"},
                      {"name": "over", "expr": "amount > setting('threshold')"}]}))
-    .map_err(|e| Failure::new(format!("reading the aggregate: {e}")))?;
+    .doing("reading the aggregate")?;
     let mut find = aggregate(Vec::new());
     find.aggregate = Some(by.clone());
     let reply = (l.cat).find(&l.own, &TypeName::from("bill"), find).await;
@@ -192,7 +192,7 @@ async fn a_group_key_reads_a_setting_as_a_where_reads_it(store: Store) -> Held {
     // A pattern's row holds `amount` as `bill.amount` (lakelands#720).
     by.group_by[1] = serde_json::from_value(json!({"name": "over",
         "expr": "bill.amount > setting('threshold')"}))
-    .map_err(|e| Failure::new(format!("reading the group key: {e}")))?;
+    .doing("reading the group key")?;
     let p = pattern("bill", None, Vec::new(), Projection::Aggregate(by));
     let reply = (l.cat).query(&l.own, p).await;
     let QueryResult::Groups { rows: walked } = reply.must("aggregating a pattern")?.data else {
@@ -383,8 +383,7 @@ async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held
         let mut find = crate::conformance::fixture::aggregate(Vec::new());
         find.aggregate = serde_json::from_value(named("amount > 10")).ok();
         let found = l.cat.find(&who, &TypeName::from("bill"), find).await;
-        let a = serde_json::from_value(named("bill.amount > 10"))
-            .map_err(|e| Failure::new(format!("reading the aggregate: {e}")))?;
+        let a = serde_json::from_value(named("bill.amount > 10")).doing("reading the aggregate")?;
         let p = pattern("bill", None, Vec::new(), Projection::Aggregate(a));
         let walked = l.cat.query(&who, p).await;
         let (f, w) = (reason(&found), reason(&walked));
@@ -434,7 +433,7 @@ async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held
         ),
     ] {
         let grants = serde_json::from_value(json!({"default": "read", "types": only}))
-            .map_err(|e| Failure::new(format!("reading the grants: {e}")))?;
+            .doing("reading the grants")?;
         let who = principal(store.as_ref(), PrincipalKind::Agent, "alice", grants);
         let got = groups(who, stepped, a.clone()).await;
         if got.as_deref() != Ok(want) {

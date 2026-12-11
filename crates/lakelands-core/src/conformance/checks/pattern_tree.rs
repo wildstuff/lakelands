@@ -609,9 +609,7 @@ async fn a_page_of_one_tree_never_continues_another(store: Store) -> Held {
         ..
     } = page
     else {
-        return Err(Failure::new(format!(
-            "two rows a row a page have a next: {page:?}"
-        )));
+        fail!("two rows a row a page have a next: {page:?}");
     };
     for (what, p) in [
         (
@@ -654,7 +652,7 @@ async fn a_tree_read_whole_past_max_graph_nodes_is_refused_too_large(
             ..crate::conformance::fixture::limits()
         };
         let opened = (given.relimit)(store, Seams::default(), limits).await;
-        store = opened.map_err(|e| Failure::new(format!("opening at a cap of {max}: {e}")))?;
+        store = opened.doing(format!("opening at a cap of {max}"))?;
         let (cat, own) = (doors(store.as_ref()), owner(store.as_ref()));
         let answer = cat.query(&own, tree.clone()).await;
         let rows = match &answer {

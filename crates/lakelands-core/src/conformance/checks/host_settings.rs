@@ -228,7 +228,7 @@ async fn a_declared_setting_is_written_by_its_group(store: Store, given: Given) 
     // as in its twin, a lake where nobody declared `embed_model`: a value
     // its kind refuses, a group guessed right or wrong.
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let t = Lake::of(twin.as_ref());
     t.set("embed_model", json!("small")).await?;
     let mut apart = Vec::new();
@@ -327,7 +327,7 @@ async fn a_declared_setting_is_written_by_its_group(store: Store, given: Given) 
     let proposed = l.cat.propose(&l.own, proposed, "rounding".into()).await;
     let id = match proposed.must("proposing `rounding`")? {
         lakelands_api::Outcome::Proposed { proposal, .. } => proposal,
-        other => return Err(Failure::new(format!("proposing answered {other:?}"))),
+        other => fail!("proposing answered {other:?}"),
     };
     l.declare_json(rounding("finance")).await?;
     let accepted = l.cat.accept(&l.own, &id).await;
@@ -516,7 +516,7 @@ async fn a_period_is_written_as_the_setting_is(store: Store, given: Given) -> He
          corrects it ({corrected:?})"
     );
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let t = Lake::of(twin.as_ref());
     t.set("fee", json!(1)).await?;
     let mut apart = Vec::new();

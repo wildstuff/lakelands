@@ -7,7 +7,7 @@ use lakelands_api::engine::{CanonicalEvent, Lease};
 use std::ops::RangeInclusive;
 
 /// An accept of a list: its outcome, and where its events stand.
-pub type Many = (Outcome, RangeInclusive<Position>);
+pub(crate) type Many = (Outcome, RangeInclusive<Position>);
 
 /// A view, and what a list's accepts before this one wrote past it.
 type Viewed<'a> = (&'a dyn ProjectionView, &'a Pending);
@@ -66,7 +66,7 @@ impl Call<'_> {
 
     /// `call`. Answers the outcome, and for an external verb that ran,
     /// the invocation the caller must hand its executor.
-    pub fn call(
+    pub(crate) fn call(
         &self,
         verb: &VerbName,
         key: Option<&RecordKey>,
@@ -133,7 +133,7 @@ impl Call<'_> {
     /// key fields filled — so the proposal holds the one written form of
     /// every value (`docs/log-format.md` §1.3), exactly as an applied write
     /// would.
-    pub fn propose(&self, mut write: ProposedWrite, why: String) -> Result<Outcome> {
+    pub(crate) fn propose(&self, mut write: ProposedWrite, why: String) -> Result<Outcome> {
         check_context(self.lake, &self.context, self.who)?;
         let mut w = self.writer()?;
         let view = self.lake.engine.view(None)?;
@@ -566,7 +566,7 @@ impl Call<'_> {
     }
 
     /// `accept`: apply a pending proposal's write, written as the proposer.
-    pub fn accept(
+    pub(crate) fn accept(
         &self,
         proposal: &ProposalId,
         asked: &Principal,
@@ -582,7 +582,7 @@ impl Call<'_> {
     /// `accept_many`: each proposal's accept decided after the ones before
     /// it, then all appended at once, or none where one is refused, which
     /// is answered naming it (117). Answers each outcome and its events.
-    pub fn accept_many(&self, list: &[ProposalId], asked: &Principal) -> Result<Vec<Many>> {
+    pub(crate) fn accept_many(&self, list: &[ProposalId], asked: &Principal) -> Result<Vec<Many>> {
         check_context(self.lake, &self.context, self.who)?;
         granted(self.who.grants.review)?;
         let (mut w, mut b) = (self.writer()?, Batch::default());
@@ -1247,7 +1247,12 @@ impl Call<'_> {
     }
 
     /// `reject`.
-    pub fn reject(&self, proposal: &ProposalId, asked: &Principal, why: String) -> Result<Outcome> {
+    pub(crate) fn reject(
+        &self,
+        proposal: &ProposalId,
+        asked: &Principal,
+        why: String,
+    ) -> Result<Outcome> {
         check_context(self.lake, &self.context, self.who)?;
         granted(self.who.grants.review)?;
         let mut w = self.writer()?;
@@ -1418,7 +1423,7 @@ impl Call<'_> {
     }
 
     /// `declare`.
-    pub fn declare(&self, declaration: Declaration) -> Result<Outcome> {
+    pub(crate) fn declare(&self, declaration: Declaration) -> Result<Outcome> {
         self.enacting()?;
         self.declare_granted(declaration)
     }

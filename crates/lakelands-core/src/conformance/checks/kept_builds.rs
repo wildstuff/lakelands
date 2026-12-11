@@ -149,9 +149,7 @@ async fn groups(l: &Lake, view: &str) -> Result<Vec<String>, Failure> {
         .await
         .must(&format!("a find of `{view}`"))?;
     let Found::Records { rows, .. } = reply.data else {
-        return Err(Failure::new(format!(
-            "a find of `{view}` answered no records"
-        )));
+        fail!("a find of `{view}` answered no records");
     };
     let line = |r: &Record| {
         let of = |name: &str| r.fields.get(name).cloned().unwrap_or(Value::Null);
@@ -373,12 +371,8 @@ async fn a_write_beside_a_kept_build_is_answered_before_the_setting_is(
         }
     };
     let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the write: {e}")))?;
+    out[1].as_ref().doing("the setting")?;
+    out[0].as_ref().doing("the write")?;
     let order = done.lock().expect("the order").clone();
     ensure!(
         order == ["write", "setting"],
@@ -426,10 +420,8 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
     // in the mark and sends it, and does not wait for it.
     let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
     let continued = (given.continued)(None, lake, none, OpenMode::Write, Seams::default()).await;
-    let continued = continued.map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
-    let store = continued
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+    let continued = continued.doing("opening the lake again")?;
+    let store = continued.opened.doing("opening the lake again")?;
     let l = Lake::of(store.as_ref());
     let during = groups(&l, "by_s").await?;
     ensure!(
@@ -580,15 +572,9 @@ async fn a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(taker), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the take-back: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the take-back")?;
+    out[2].as_ref().doing("a read")?;
     let during = seen.lock().expect("the answers").clone();
     for (i, got) in during.iter().enumerate() {
         ensure!(
@@ -673,15 +659,9 @@ async fn a_kept_setting_set_again_after_a_take_back_is_whole(store: Store, given
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(taker), Box::pin(again)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the take-back: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting again: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the take-back")?;
+    out[2].as_ref().doing("the setting again")?;
     ensure!(
         is_kept(&keeping(&l, "by_s").await?),
         "a setting set again is built whole: `describe_type` says `kept`; it says {:?}",
@@ -773,12 +753,8 @@ async fn a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_n
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(writer)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the write: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the write")?;
     ensure!(
         is_kept(&keeping(&l, "by_s").await?),
         "the build beside the write must be whole, so `describe_type` says `kept`; it says {:?}",
@@ -895,12 +871,8 @@ async fn a_kept_view_over_a_view_starts_after_its_inner_view_is_kept(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the settings: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read: {e}")))?;
+    out[0].as_ref().doing("the settings")?;
+    out[1].as_ref().doing("a read")?;
     let seen = seen.lock().expect("the answers").clone();
     let beside = seen.iter().filter(|(inner, _)| !*inner).count();
     ensure!(
@@ -990,15 +962,9 @@ async fn a_type_declared_again_beside_a_kept_build_is_whole_once_it_is(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(declarer), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the declaration: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the declaration")?;
+    out[2].as_ref().doing("a read")?;
     let during = seen.lock().expect("the answers").clone();
     for (i, got) in during.iter().enumerate() {
         ensure!(
@@ -1069,9 +1035,9 @@ async fn a_copy_taken_beside_a_kept_build_imports_kept(store: Store, given: Give
         ..Seams::default()
     };
     let imported = (given.import)(dir, store.lake().clone(), None, seams).await;
-    let imported = imported.map_err(|e| Failure::new(format!("importing the copy: {e}")))?;
+    let imported = imported.doing("importing the copy")?;
     let opened = (imported.writer)(imported.store, Seams::default()).await;
-    let opened = opened.map_err(|e| Failure::new(format!("opening the copy to write: {e}")))?;
+    let opened = opened.doing("opening the copy to write")?;
     let i = Lake::of(opened.as_ref());
     ensure!(
         is_kept(&keeping(&i, "by_s").await?),

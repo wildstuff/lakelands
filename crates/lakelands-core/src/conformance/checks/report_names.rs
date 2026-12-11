@@ -177,7 +177,7 @@ async fn a_migrations_report_is_answered_as_its_reader_may_know_it(store: Store)
         let o = l.cat.propose(&l.own, write, "why".into()).await;
         match o.must("proposing while lossless")? {
             Outcome::Proposed { proposal, .. } => ids.push(proposal),
-            other => return Err(Failure::new(format!("a proposal is due: {other:?}"))),
+            other => fail!("a proposal is due: {other:?}"),
         }
     }
     // Written since: values that do not convert, one on a record then

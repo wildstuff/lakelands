@@ -410,10 +410,10 @@ async fn a_reaction_past_its_triggers_max_depth_is_refused_naming_it(store: Stor
             );
         }
         other => {
-            return Err(Failure::new(format!(
+            fail!(
                 "a depth-2 reaction naming a firing of `once` (max_depth 1) must be refused \
                  too_deep with max 1; it answered {other:?}"
-            )));
+            );
         }
     }
     head_unmoved(
@@ -478,9 +478,7 @@ async fn a_trigger_max_depth_above_the_lakes_ceiling_is_refused(
         .await
         .must("proposing a trigger with max_depth at the ceiling")?;
     let Outcome::Proposed { proposal, .. } = pending else {
-        return Err(Failure::new(format!(
-            "a proposal answers `proposed`; it answered {pending:?}"
-        )));
+        fail!("a proposal answers `proposed`; it answered {pending:?}");
     };
     for (name, m) in [("at_ceiling", ceiling), ("never", 0)] {
         cat.declare(own, trigger(name, None, Some(m)))
@@ -493,7 +491,7 @@ async fn a_trigger_max_depth_above_the_lakes_ceiling_is_refused(
     };
     let store = (given.relimit)(store, Seams::default(), lower)
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again with a lower ceiling: {e}")))?;
+        .doing("opening the lake again with a lower ceiling")?;
     let l = Lake::of(store.as_ref());
     refused_like(
         &format!(
