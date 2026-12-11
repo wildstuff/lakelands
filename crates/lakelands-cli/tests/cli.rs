@@ -2568,7 +2568,7 @@ fn an_archive_of_an_older_log_format_is_refused_as_a_format_by_verify_restore_an
     assert_eq!(from.run(&["export", "--to", &dir]).code, 0);
     as_release_of_format_22(&dir);
     let format = "lake `finance` is written in log format 22, and this release reads log \
-                  formats 23 to 27 and writes 27";
+                  formats 23 to 28 and writes 28";
     let way_back = "a release that reads log format 22; it is not damaged";
 
     // `restore --check` verifies without opening: exit status 1, said as
@@ -2669,7 +2669,7 @@ fn the_first_writers_open_of_a_lake_of_format_23_says_it_carried_it_up() {
         "lakelands.json",
         r#"{"lakelands": 1, "owner": "owner", "keys": {"keyring": "keys"}}"#,
     );
-    let said = "lakelands: the lake was carried up from log format 23 to 27 at this open";
+    let said = "lakelands: the lake was carried up from log format 23 to 28 at this open";
     let imported = run(&["import", &kept.display().to_string()]);
     assert!(!imported.contains("carried up"), "{imported}");
     let first = run(&["compact"]);
