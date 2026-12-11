@@ -29,6 +29,20 @@ use tokio::net::TcpListener;
 async fn fake(
     answers: Vec<(u16, &'static str, String)>,
 ) -> (std::net::SocketAddr, Arc<AtomicUsize>) {
+    let (addr, taken, _) = fake_heard(answers).await;
+    (addr, taken)
+}
+
+/// `fake`, and the request lines it was sent, in order.
+async fn fake_heard(
+    answers: Vec<(u16, &'static str, String)>,
+) -> (
+    std::net::SocketAddr,
+    Arc<AtomicUsize>,
+    Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let said = heard.clone();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let taken = Arc::new(AtomicUsize::new(0));
@@ -47,6 +61,10 @@ async fn fake(
                 }
                 head.push(b[0]);
             }
+            let line = String::from_utf8_lossy(&head);
+            said.lock()
+                .unwrap()
+                .push(line.lines().next().unwrap_or_default().to_owned());
             let reply = format!(
                 "HTTP/1.1 {status} X\r\ncontent-type: {media}\r\ncontent-length: {}\r\nlakelands-position: 7\r\nconnection: close\r\n\r\n{body}",
                 body.len()
@@ -59,7 +77,7 @@ async fn fake(
             count.fetch_add(1, Ordering::SeqCst);
         }
     });
-    (addr, taken)
+    (addr, taken, heard)
 }
 
 fn owner(lake: &LakeId) -> Principal {
@@ -213,7 +231,7 @@ async fn an_older_server_refusing_a_set_rule_flag_is_not_asked_again_without_it(
     let mut body = serde_json::to_value(&refused).unwrap();
     body["what"] = json!("a sentence");
     body["todo"] = json!("another");
-    let (addr, taken) = fake(vec![
+    let (addr, taken, heard) = fake_heard(vec![
         (400, "application/json", body.to_string()),
         (200, "application/x-ndjson", String::new()),
     ])
@@ -241,6 +259,13 @@ async fn an_older_server_refusing_a_set_rule_flag_is_not_asked_again_without_it(
     let got =
         lakelands_api::ingest_all_with(c.as_ref(), &who, &"bank".into(), opts, vec![line]).await;
     assert_eq!(got.unwrap_err(), refused);
+    let heard = heard.lock().unwrap().clone();
+    assert!(
+        heard
+            .first()
+            .is_some_and(|l| l.contains("all_or_nothing=true")),
+        "the flag did not reach the wire: {heard:?}"
+    );
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     assert_eq!(taken.load(Ordering::SeqCst), 1, "the call was sent again");
 }
