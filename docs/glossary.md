@@ -72,3 +72,22 @@ there (`borrowed_not_shown`, `borrowed_gone`) (123,
 **mirror** — a process that copies chosen types from one lake into another,
 carrying their provenance, and stops a type when the two declarations
 disagree (`docs/seams.md`, the mirror).
+
+**set rule** — a constraint that names `over`, a reference field of its
+type: its `holds` is read once per parent over the parent's set, with the
+aggregates standing in it
+(`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
+
+**parent** — the record that a set rule's `over` field names (124).
+
+**set** — every live record of the declaring type whose `over` field
+names one parent; never the records of a commit window (124).
+
+**unit** — the writes of one call that the lake accepts or refuses whole:
+one record at most doors, the list for `accept_many`, the call for an
+all-or-nothing ingest, the walk for a migration (124).
+
+**held** — a record an ingest found already written, which writes
+nothing: counted in `duplicates` and, by its stream index, listed in a
+window's `held`
+(`docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`).
