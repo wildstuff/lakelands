@@ -36,6 +36,8 @@ pub mod lake;
 pub mod log;
 mod ontology;
 mod parts;
+#[allow(dead_code)]
+mod plant;
 mod purge;
 mod quarantine;
 mod reads;
