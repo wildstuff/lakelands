@@ -1040,13 +1040,14 @@ impl TypeDecl {
     /// Whether every `preceding` in `e`, a constraint or a trigger's
     /// `when` over this type, reads its series as `declare` takes it: a
     /// series matched on fields an exact-text index keeps, text or a
-    /// reference, so a write reads one series and never the type, and
-    /// ordered by a field of a kind with an order; never over a view's
+    /// reference, so a write reads one series and never the type unless
+    /// it matches on none (lakelands#1954), and ordered by a field of a
+    /// kind with an order; never over a view's
     /// rows, which a write stages apart from its records.
     pub fn series_read(&self, e: &crate::expr::Expr) -> Result<(), Case> {
         let kind = |n: &FieldName| self.field(n).map(|f| f.ty.kind);
         for series in e.series().into_keys() {
-            let (by, matched) = series.split_first().expect("three arguments or more");
+            let (by, matched) = series.split_first().expect("two arguments or more");
             if self.view.is_some() {
                 return Err(Case::PrecedingHere);
             }

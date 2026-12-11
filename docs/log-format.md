@@ -1538,12 +1538,13 @@ constraint that names `over`: each argument of one reads a field of
 each member of the set, and a path outside any reads the parent through
 `over`, one step; a `count` or `sum` of no member is 0, and the others
 are null (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
-`preceding`, with three or more arguments, each a path
+`preceding`, with two or more arguments, each a path
 of one identifier naming a field of the record's type, `preceding(f, by, match…)`: in a
 constraint and in the `when` of a trigger on a type that is no view
 (lakelands#1604), `f` on the live record of the type, other than this
 one, that holds this record's value in each `match` field and whose
 `by` is the greatest below this record's, the first by key among ties;
+with no `match` field the type is one series (lakelands#1954);
 null where none is (lakelands#1552,
 `docs/decisions/059-a-type-declares-its-constraints.md`).
 `in_force`, with three or more arguments,

@@ -1575,6 +1575,10 @@ catalog! {
         NoRelationAnywhere { relation: RelationName } => "no type has a relation `{relation}` to walk",
         /// A step over a relation that its type does not walk that way.
         NoRelationToWalk { #[serde(rename = "type")] ty: TypeName, relation: RelationName, walk: Walk } => "`{ty}` has no relation `{relation}` to walk {walk}",
+        /// A text search, naming no `fields`, of a type with no searchable
+        /// field its principal reads: said alike whether the type declares
+        /// none or only ones hidden from it.
+        NoSearchableField { #[serde(rename = "type")] ty: TypeName } => "`{ty}` has no searchable field this search reads; rank by a vector field, or list its records",
         /// A field a search, or a `search_weights` setting's `text_fields`,
         /// names that is not searchable.
         NotSearchable {

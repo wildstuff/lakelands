@@ -1256,10 +1256,17 @@ impl Sight<'_> {
     /// declared, readable and searchable, judged in that order, so the
     /// refusal never tells a principal whether a field it may not read is
     /// searchable.
+    ///
+    /// A `lexical` search naming no `fields`, with no searchable field its
+    /// principal reads, could only answer no hits: it is refused naming the
+    /// type. That is judged by `searched_fields`, never by the declaration,
+    /// so a type declaring none and one whose searchable fields are all
+    /// hidden from the principal are refused alike. A hybrid search still
+    /// ranks by its vector half, and is not refused.
     pub fn check_search(
         &self,
         decl: &TypeDecl,
-        fields: Option<&[FieldName]>,
+        (fields, lexical): (Option<&[FieldName]>, bool),
         vector_fields: &[&FieldName],
     ) -> Result<(), Error> {
         let vectors = vector_fields.iter().flat_map(|v| {
@@ -1268,7 +1275,12 @@ impl Sight<'_> {
             embed.into_iter().flat_map(|e| e.from.iter()).chain([*v])
         });
         let Some(named) = fields else {
-            return self.check_probe(decl, self.searched_fields(decl).chain(vectors));
+            self.check_probe(decl, self.searched_fields(decl).chain(vectors))?;
+            if lexical && self.searched_fields(decl).next().is_none() {
+                let ty = decl.name.clone();
+                return Err(Error::invalid(Case::NoSearchableField { ty }));
+            }
+            return Ok(());
         };
         if named.is_empty() {
             return Err(Error::invalid(Case::SearchFieldsEmpty));

@@ -12960,7 +12960,8 @@ pub async fn a_vector_ranking_reads_a_vector_field(store: Arc<dyn LakeStore>) {
 /// those its caller reads, and the vector field it names. A named field
 /// the caller may not read refuses the search whole, naming the field, in
 /// every mode; one it does not name is never searched, so a hybrid search
-/// is then answered from its vector half alone
+/// is then answered from its vector half alone, and a lexical one is
+/// refused as over no searchable field
 /// (`docs/decisions/024-probing-a-field-needs-the-right-to-read-it.md`).
 pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_mode(
     store: Arc<dyn LakeStore>,
@@ -13110,12 +13111,23 @@ pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_m
             ),
         }
     }
-    // Naming none, it searches no field: only the vector half answers.
+    // Naming none, it searches no field: a lexical search is refused as
+    // over no searchable field, blind to the masked `body` (lakelands#1949),
+    // and only the vector half of a hybrid one answers.
     for ((what, mode), want) in modes(None).into_iter().zip([&[][..], &[], &["a"]]) {
         if matches!(mode, SearchMode::Hybrid { vector: None, .. }) {
             continue;
         }
         let found = f.catalog.search(&f.cast.clerk, search(mode)).await;
+        if what == "lexical" {
+            assert!(
+                matches!(&found, Err(Error::Refused { reason: Refusal::Invalid(said), .. })
+                    if matches!(said.case, Case::NoSearchableField { .. })),
+                "the clerk's lexical search naming no field is refused: {:?}",
+                found.map(drop)
+            );
+            continue;
+        }
         let found = found.unwrap_or_else(|e| panic!("the clerk's {what} search answers: {e:?}"));
         let keys: Vec<&str> = found
             .data
