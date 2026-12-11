@@ -90,6 +90,9 @@ impl Call<'_> {
         let mut d = self.decide(&w, view.as_ref(), now, usize::from(!low));
         let mut drafts = d.plan(Op::Call(&decl, key, &payload), expected)?.drafts;
         if low {
+            // A call that runs is one unit, its sets judged at its end;
+            // a proposed one is judged when accepted (124).
+            d.sets_hold()?;
             self.keyed(&mut drafts[0], &opts.idempotency_key);
         } else {
             let write = ProposedWrite::Call {

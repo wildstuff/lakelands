@@ -620,3 +620,94 @@ async fn a_judge_answers_a_set_rule_as_the_write_would() {
         "{stored:?}"
     );
 }
+
+/// A call is one unit, judged at its end as the upsert it makes would be:
+/// a verb whose write breaks the set is refused naming the parent, one
+/// that keeps it runs (124).
+#[tokio::test]
+async fn a_call_is_one_unit_judged_as_its_write_would_be() {
+    let (own, cat) = lake("called").await;
+    let put = json!({"declare": "verb", "name": "put", "on": "line", "risk": "low",
+        "effect": "write", "payload": [{"name": "amount", "type": {"kind": "number"}}],
+        "set": [{"field": "amount", "value": "payload.amount"}]});
+    let put: Declaration = serde_json::from_value(put).expect("a verb");
+    cat.declare(&own, put).await.expect("declaring");
+    let cat = cat.as_ref();
+    upsert(cat, &own, ("invoice", "I-1"), json!({"limit": 100}))
+        .await
+        .expect("the parent");
+    for (key, amount) in [("L-1", 60), ("L-2", 30)] {
+        upsert(
+            cat,
+            &own,
+            ("line", key),
+            json!({"inv": "I-1", "amount": amount}),
+        )
+        .await
+        .expect("90 of 100");
+    }
+    let own = &own;
+    let call = |amount: u32| {
+        let key = RecordKey::from("L-2");
+        let payload = patch(json!({"amount": amount}));
+        async move {
+            cat.call(
+                own,
+                &"put".into(),
+                Some(&key),
+                payload,
+                WriteOpts::default(),
+            )
+            .await
+        }
+    };
+    let over = call(50).await;
+    assert!(
+        matches!(case_of(&over), Some(Case::SetRuleBroken { constraint, parent, .. })
+            if constraint.as_str() == "within" && parent.key.as_str() == "I-1"),
+        "{over:?}"
+    );
+    call(40).await.expect("100 of 100");
+}
+
+/// A link and an unlink are units of their own link record: they judge
+/// no member's set, even one a source left broken, which a write to its
+/// parent is still refused over (035, 124).
+#[tokio::test]
+async fn a_link_and_an_unlink_judge_no_member_set() {
+    let (own, cat) = lake("linked").await;
+    let mut d = line("fed", "source", json!([within("admit")]));
+    d["relations"] = json!([{"name": "cites", "target": "invoice",
+                             "cardinality": "many_to_many"}]);
+    let d: Declaration = serde_json::from_value(d).expect("a declaration");
+    cat.declare(&own, d).await.expect("declaring");
+    let cat = cat.as_ref();
+    upsert(cat, &own, ("invoice", "I-1"), json!({"limit": 100}))
+        .await
+        .expect("the parent");
+    let src = SourceId::from("dev");
+    let mut r = sent("F-1", 120);
+    r.delivery = None;
+    lakelands_api::ingest_all(cat, &own, &src, vec![r])
+        .await
+        .expect("120 of 100, admitted");
+    let (ty, key, to) = (
+        TypeName::from("fed"),
+        RecordKey::from("F-1"),
+        RecordKey::from("I-1"),
+    );
+    let cites = RelationName::from("cites");
+    let opts = WriteOpts::default;
+    cat.link(&own, &ty, &key, &cites, &to, patch(json!({})), opts())
+        .await
+        .expect("a link judges no member's set");
+    cat.unlink(&own, &ty, &key, &cites, &to, opts())
+        .await
+        .expect("nor does an unlink");
+    let parent = upsert(cat, &own, ("invoice", "I-1"), json!({"limit": 110})).await;
+    assert!(
+        matches!(case_of(&parent), Some(Case::SetRuleBroken { parent, .. })
+            if parent.key.as_str() == "I-1"),
+        "{parent:?}"
+    );
+}
