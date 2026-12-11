@@ -242,8 +242,9 @@ async fn a_type_made_of_another_is_shown_only_with_it(store: Store) -> Held {
         format!("given: {hidden}"),
         format!(
             "some: named true, the set true, the trigger true, the proposed one true; {}, \
-             refused, not found",
-            ["answers"; 11].join(", ")
+             refused, {}, refused, not found",
+            ["answers"; 3].join(", "),
+            ["answers"; 7].join(", ")
         ),
         "closed: named false, the set false, the trigger false, the proposed one false; not \
          found, not found, not found, not found, not found, answers, answers, answers, answers, \

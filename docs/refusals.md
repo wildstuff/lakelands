@@ -638,6 +638,7 @@ What a refusal is about.
 | `rerank_without_search` | — | `rerank` is the second stage of a search, and the start has no `search` | A start's `rerank` beside no `search`. |
 | `no_relation_anywhere` | `relation` (RelationName) | no type has a relation `{relation}` to walk | A step over a relation no type declares, where the start names no type. |
 | `no_relation_to_walk` | `type` (TypeName), `relation` (RelationName), `walk` (Walk) | `{type}` has no relation `{relation}` to walk {walk} | A step over a relation that its type does not walk that way. |
+| `no_searchable_field` | `type` (TypeName) | `{type}` has no searchable field this search reads; rank by a vector field, or list its records | A text search, naming no `fields`, of a type with no searchable field its principal reads: said alike whether the type declares none or only ones hidden from it. |
 | `not_searchable` | `field` (FieldName), `type` (TypeName) | `{field}` of `{type}` is not searchable | A field a search, or a `search_weights` setting's `text_fields`, names that is not searchable. |
 | `offset_beside` | `other` (String) | `offset` and `{other}` both say where the answer starts; give one | An `offset` beside another start of the answer. |
 | `only_unappliable` | `type` (TypeName) | the grant's `only` on `{type}` cannot be applied here; the host's grants need fixing | A grant's `only` that cannot be applied to the read. |
