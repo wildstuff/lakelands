@@ -44,6 +44,7 @@ fn intent(e: &Error) -> &'static str {
             Missing::Proposal { .. } => "no such proposal",
             Missing::Quarantined { .. } => "no such quarantined record open to the caller",
             Missing::Constraint { .. } => "no such constraint shown to the caller",
+            Missing::Borrowed { .. } => "a type of another lake, asked of this lake's own reads",
             Missing::Unknown(_) => "a thing a newer lake knows: its message says it",
         },
         Error::Conflict { .. } => "the record moved: retry against its version",

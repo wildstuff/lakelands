@@ -2290,7 +2290,8 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
             | Missing::Function { .. }
             | Missing::Proposal { .. }
             | Missing::Quarantined { .. }
-            | Missing::Constraint { .. } => {}
+            | Missing::Constraint { .. }
+            | Missing::Borrowed { .. } => {}
             // A newer lake's kind, said by its error's message.
             Missing::Unknown(_) => {}
         }
@@ -2316,6 +2317,10 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     },
                 },
                 Missing::Constraint { name: "c".into() },
+                Missing::Borrowed {
+                    ty: "t".into(),
+                    lender: Box::new("l".into()),
+                },
             ],
             Some("kind"),
         ),
