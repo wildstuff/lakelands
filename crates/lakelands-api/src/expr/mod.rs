@@ -551,12 +551,15 @@ impl Expr {
                         }
                     )
                 };
-                let num = |e: &Expr| match e {
-                    Expr::Lit {
-                        value: Literal::Number(n),
-                    } => n.parse::<f64>().ok(),
-                    _ => None,
-                };
+                fn num(e: &Expr) -> Option<f64> {
+                    match e {
+                        Expr::Lit {
+                            value: Literal::Number(n),
+                        } => n.parse::<f64>().ok(),
+                        Expr::Neg { arg } => num(arg).map(|k| -k),
+                        _ => None,
+                    }
+                }
                 let (op, k) = match (count(lhs), count(rhs)) {
                     (true, _) => (*cmp, num(rhs)),
                     (_, true) => (cmp.flipped(), num(lhs)),

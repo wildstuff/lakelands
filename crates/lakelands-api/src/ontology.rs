@@ -948,11 +948,7 @@ impl TypeDecl {
         if !e.clock_compared() {
             return Err(Case::ClockNotCompared { constraint });
         }
-        let declared = |n: &&FieldName| self.has_field(n);
-        if let Some(n) = e.fields_read().into_iter().find(|n| !declared(n)) {
-            let (ty, field) = (self.name.clone(), n.clone());
-            return Err(Case::UnknownField { ty, field });
-        }
+        self.reads_declared(&e)?;
         self.series_read(&e)?;
         Ok(e)
     }
@@ -994,9 +990,7 @@ impl TypeDecl {
                 Case::OnlyInWrite { .. } => beyond(Beyond::OneRecordsWrite),
                 other => other,
             })?;
-        // `preceding` never gets here: `checked` refuses it in a group.
-        let funcs = [Func::Previous, Func::Changed, Func::Now, Func::Today];
-        if e.calls(&funcs) {
+        if e.calls(&[Func::Now, Func::Today]) {
             return Err(beyond(Beyond::OneRecordsWrite));
         }
         let mut paths = Vec::new();
@@ -1023,10 +1017,23 @@ impl TypeDecl {
                 return Err(beyond(reads));
             }
         }
+        self.reads_declared(&e)?;
         if e.set_never_passes() {
             return Err(beyond(Beyond::NoSetPasses));
         }
         Ok(e)
+    }
+
+    /// `e`, refused as `unknown_field` where the first segment of one of
+    /// its paths is a field this type does not declare.
+    fn reads_declared(&self, e: &crate::expr::Expr) -> Result<(), Case> {
+        match e.fields_read().into_iter().find(|n| !self.has_field(n)) {
+            Some(n) => Err(Case::UnknownField {
+                ty: self.name.clone(),
+                field: n.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// Whether every `preceding` in `e`, a constraint or a trigger's
