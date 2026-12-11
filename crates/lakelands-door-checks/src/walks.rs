@@ -22,7 +22,7 @@ use crate::checks::{Fixture, key, patch, refusal, setup, text, ty};
 
 /// The ledger: an `entry`, and its `leg`s, which sum to zero and are two
 /// at least. The `entry` is written once by its source.
-async fn ledger(store: Arc<dyn LakeStore>, with_legs: bool) -> Fixture {
+pub async fn ledger(store: Arc<dyn LakeStore>, with_legs: bool) -> Fixture {
     let f = setup(store).await;
     let entry = TypeDecl {
         name: "entry".into(),

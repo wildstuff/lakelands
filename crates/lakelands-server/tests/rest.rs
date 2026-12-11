@@ -1292,6 +1292,38 @@ async fn ingest_takes_the_set_rule_flags_and_an_older_server_refuses_them_closed
     task.abort();
 }
 
+/// `?all_or_nothing` is carried to the store: a call whose second record is
+/// refused lands nothing, where without it the first record lands in its own
+/// window.
+#[tokio::test]
+async fn all_or_nothing_over_rest_lands_the_call_whole_or_not_at_all() {
+    for backend in BACKENDS {
+        let store = rest_lake(backend).await;
+        let (addr, task) = serve(store.clone()).await;
+        let post = |query: &'static str, key: &'static str| async move {
+            let start = format!("POST /lakes/finance/ingest/bank{query}");
+            let good =
+                format!(r#"{{"type":"invoice","key":"{key}","fields":{{"amount":"1.00"}}}}"#);
+            let bad =
+                r#"{"type":"invoice","key":"INV-BAD","fields":{"amount":"2.00","status":"x"}}"#;
+            let block = [
+                start.as_str(),
+                "authorization: Bearer k-owner",
+                "content-type: application/x-ndjson",
+                good.as_str(),
+                bad,
+            ];
+            exchange(addr, &block).await
+        };
+        let head = store.head().await.unwrap();
+        let (_, _, body) = post("?all_or_nothing", "INV-AON").await;
+        assert_eq!(store.head().await.unwrap(), head, "{backend:?}: {body}");
+        let (_, _, body) = post("", "INV-PART").await;
+        assert_ne!(store.head().await.unwrap(), head, "{backend:?}: {body}");
+        task.abort();
+    }
+}
+
 /// `?quarantine_refused` carries the option to the store: the refused
 /// record is quarantined and the stream goes on, a line's own `delivery`
 /// naming the record's where the query names the call's; `GET …/quarantined`
