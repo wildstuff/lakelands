@@ -345,7 +345,13 @@ pub(crate) fn left_breaking(
     }
     let mut touched: BTreeMap<(TypeName, usize), BTreeSet<RecordKey>> = BTreeMap::new();
     for ((ty, key), now) in left {
-        let was = view.get(ty, key)?;
+        // The head's version is read only of a member of a set rule: an act
+        // runs this in its walk, and a read of every record it changes adds
+        // a round trip each on an engine behind a network (099).
+        let was = match rules.iter().any(|(mty, ..)| mty == ty) {
+            true => view.get(ty, key)?,
+            false => None,
+        };
         for (mty, i, pty, plan) in &rules {
             let rule = &plan.sets[*i];
             let parents = touched.entry((mty.clone(), *i)).or_default();
