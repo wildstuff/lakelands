@@ -182,7 +182,7 @@ caller asks for it.
   still one unit, so 016's sentence stands: the rule is judged over the
   caller's call, never over a window.
 - **Where record 125 answers no,** a record of a type with a set rule
-  `at_ingest: refuse` is refused `set_rule_needs_whole_call` at the
+  `at_ingest: refuse`, or of that rule's parent type, is refused `set_rule_needs_whole_call` at the
   ingest door, naming the rule. That refusal keeps any answer from
   turning on the store's cut.
 

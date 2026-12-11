@@ -2162,6 +2162,17 @@ fn constraints(o: &Ontology, t: &TypeDecl) -> Result<()> {
             return wrong(Case::ConstraintNamedTwice { constraint });
         }
         let function = |n: &str| o.functions.get(n).map(|f| &f.decl);
+        // A set rule reads the records that share its reference and the
+        // one record they name (124); its parent is the reference's
+        // target, none where that is borrowed.
+        if let Some(over) = &c.over {
+            let target = t.field(over).and_then(|f| f.ty.target.as_ref());
+            let parent = target.and_then(|n| o.types.get(n.as_str()).map(|e| &e.decl));
+            let parent = parent.or_else(|| target.filter(|n| *n == &t.name).map(|_| t));
+            t.set_rule_reach(c, over, parent, function)
+                .map_err(|s| Error::invalid(at(&on, s)))?;
+            continue;
+        }
         let e = t
             .constraint_reach(c, function)
             .map_err(|s| Error::invalid(at(&on, s)))?;
@@ -2302,7 +2313,10 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             let parsed = |c: &ConstraintDecl| typed(&c.holds, Eval::Constraint).ok();
             let loosens = |c: &ConstraintDecl, h: &ConstraintDecl| {
                 h.name == c.name
+                    && h.over == c.over
                     && parsed(h) == parsed(c)
+                    // A set rule's condition reads the set, not a record.
+                    && (c.over.is_none() || h.holds == c.holds)
                     && (h.at_ingest == c.at_ingest || !c.at_ingest.refuses())
             };
             let held = o.types.get(&t.name).map(|e| &e.decl.constraints);

@@ -81,8 +81,22 @@ pub struct Plan {
     /// The function that computes a field, by field: its name and
     /// version.
     procedures: BTreeMap<FieldName, Procedure>,
-    /// Its constraints, parsed once (lakelands#1119).
+    /// Its constraints, parsed once (lakelands#1119), set rules apart.
     pub(crate) constraints: Vec<Constraint>,
+    /// Its set rules, each judged over the records that share a parent
+    /// (124).
+    pub(crate) sets: Vec<SetRule>,
+}
+
+/// A type's set rule as the end of a unit judges it: typed over a group,
+/// with the fields of a member it reads and those of the parent it reads
+/// through `over`, each of which its writer reads or is not granted.
+pub(crate) struct SetRule {
+    pub(crate) decl: ConstraintDecl,
+    pub(crate) over: FieldName,
+    pub(crate) holds: Expr,
+    pub(crate) members: BTreeSet<FieldName>,
+    pub(crate) parent: BTreeSet<FieldName>,
 }
 
 /// A type's constraint as the write path judges it: parsed, with the
@@ -105,6 +119,24 @@ pub(crate) struct Walk {
     pub(crate) holds: Expr,
     pub(crate) reads: BTreeSet<FieldName>,
     pub(crate) fed: BTreeSet<FieldName>,
+}
+
+impl SetRule {
+    fn of(c: &ConstraintDecl) -> Option<SetRule> {
+        let over = c.over.clone()?;
+        let place = lakelands_core::expr::Place::Group;
+        let holds = crate::declare::typed(&c.holds, place).ok()?;
+        let mut paths = Vec::new();
+        lakelands_api::expr::outside_aggregates(&holds, &mut paths);
+        let parent = paths.iter().filter_map(|p| p.get(1)).cloned().collect();
+        Some(SetRule {
+            decl: c.clone(),
+            over,
+            members: derive::reads(&holds),
+            parent,
+            holds,
+        })
+    }
 }
 
 impl Plan {
@@ -131,9 +163,14 @@ impl Plan {
             settled: backed::computed_order(o, raw),
             procedures: procedures.collect(),
             constraints: Vec::new(),
+            sets: Vec::new(),
             decl,
         };
+        plan.sets = (plan.decl.constraints.iter())
+            .filter_map(SetRule::of)
+            .collect();
         let declared = (plan.decl.constraints.iter()).filter_map(|c| {
+            c.over.is_none().then_some(())?;
             let place = lakelands_core::expr::Place::Constraint;
             let holds = crate::declare::typed(&c.holds, place).ok()?;
             Some(plan.constraint(c.clone(), holds))

@@ -100,10 +100,18 @@ fn request(method: &str, path: &str, key: Option<&str>, body: Option<&Value>) ->
 
 /// Send `requests` one after another on one connection, and answer each.
 async fn on_one(addr: SocketAddr, requests: &[String]) -> Vec<Answer> {
-    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let mut stream = TcpStream::connect(addr)
+        .await
+        .unwrap_or_else(|e| panic!("the door at {addr} takes a connection: {e}"));
     let mut answers = Vec::new();
-    for r in requests {
-        stream.write_all(r.as_bytes()).await.unwrap();
+    for (i, r) in requests.iter().enumerate() {
+        stream.write_all(r.as_bytes()).await.unwrap_or_else(|e| {
+            panic!(
+                "request {} of {} is taken whole: {e}",
+                i + 1,
+                requests.len()
+            )
+        });
         answers.push(read_one(&mut stream).await);
     }
     answers
@@ -272,7 +280,9 @@ async fn a_request_refused_before_its_principal_is_known_counts_for_none() {
 /// A `POST …/query` whose body has not come: its request is in flight
 /// until it does, or until the connection closes.
 async fn hold(addr: SocketAddr, key: &str) -> TcpStream {
-    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let mut stream = TcpStream::connect(addr)
+        .await
+        .unwrap_or_else(|e| panic!("the door at {addr} takes a connection: {e}"));
     let head = format!(
         "POST /lakes/finance/query HTTP/1.1\r\nhost: lake\r\nauthorization: Bearer {key}\r\n\
          content-type: application/json\r\ncontent-length: 1000\r\n\r\n{{"
@@ -437,7 +447,9 @@ fn post_head(path: &str, key: &str, length: usize) -> String {
 async fn writes_all_then_reads(addr: SocketAddr, head: &str, what: &str) -> String {
     const BODY: usize = 32 << 20;
     let chunk = vec![b' '; 64 << 10];
-    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let mut stream = TcpStream::connect(addr)
+        .await
+        .unwrap_or_else(|e| panic!("the door at {addr} takes a connection: {e}"));
     stream.write_all(head.as_bytes()).await.unwrap();
     for _ in 0..BODY / chunk.len() {
         (stream.write_all(&chunk).await)
@@ -524,7 +536,9 @@ async fn a_refusal_of_the_framing_reaches_a_client_that_writes_everything_first(
 #[tokio::test]
 async fn a_client_that_never_ends_a_refused_request_is_let_go() {
     let addr = serve(Bounds::default()).await;
-    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let mut stream = TcpStream::connect(addr)
+        .await
+        .unwrap_or_else(|e| panic!("the door at {addr} takes a connection: {e}"));
     let head = post_head("/lakes/finance/query", "k-unknown", 1 << 30);
     stream.write_all(head.as_bytes()).await.unwrap();
     let mut raw = Vec::new();
@@ -727,7 +741,9 @@ async fn an_ingest_holds_its_slot_until_its_last_window_is_committed() {
         ..Bounds::OFF
     })
     .await;
-    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let mut stream = TcpStream::connect(addr)
+        .await
+        .unwrap_or_else(|e| panic!("the door at {addr} takes a connection: {e}"));
     let head = "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: lake\r\n\
         connection: close\r\nauthorization: Bearer k-owner\r\n\
         content-type: application/x-ndjson\r\ntransfer-encoding: chunked\r\n\r\n";

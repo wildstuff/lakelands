@@ -1,6 +1,6 @@
 # The log format
 
-**Format version 27.** Reviewed so that a verifier can be written from
+**Format version 28.** Reviewed so that a verifier can be written from
 this document alone (lakelands#14). A release writes one format version,
 this one, and reads the formats from 23 to it: a new lake carries this
 one from position 0, a lake of an older of them is carried up by a
@@ -381,7 +381,7 @@ is taken as given. So a wrong key store fails at the open or the write,
 not at a later rebuild. A key apart is not proven yet: other bytes under
 one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/27/` holds
+each sealed member, or of its box. `docs/log-format/vectors/28/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -1266,6 +1266,15 @@ and none may carry a `borrow`: a reader refuses it on an event of an
 earlier format as damage (`kind_since`). Lakes of formats 23 to 26 are
 read, and carried up to 27 by a writer's open.
 
+**Format 28** adds a constraint's `over` (§2.2, `declared` and
+`migrated`), a set rule
+(`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`),
+and the aggregates in its `holds` (Appendix B). Nothing else changes, so
+an event of format 23 to 27 reads as format 28 reads it, and none may
+carry an `over`: a reader refuses it on an event of an earlier format as
+damage (`member_since`). Lakes of formats 23 to 27 are read, and carried
+up to 28 by a writer's open.
+
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
 first line, or, for a lake carried up, on its newest. A backup is the way back.
@@ -1300,7 +1309,7 @@ with that declaration's members beside it. Every member not marked
 
 | Declaration | Members (default when absent) |
 |---|---|
-| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`)) |
+| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash)) |
 | a field (in `fields`, a relation's `fields`, a verb's `payload`, a function's `inputs`; an input may leave `type` out, and is bound by a field of any kind) | `name` and `type` (required, but for such an input), `required` (`false`), `authority` (`authored`), `admits` (`[]`: the source ids an `ingest` may write the field under, on a type's own `authored` field alone), `derived` (none), `computed_at` (none), `depends_on` (`[]`), `on_input_change` (`keep`), `initial` (none; on a type's own field alone), `erasable` (`false`; on a type's own field alone), `state_move` (`false`; on a type's own field alone), `stamp` (`false`; on a type's own field alone), `sensitive` (`false`), `searchable` (`false`), `description`, `label` (none), `annotations` (`{}`) |
 | a field's `type` | `kind` (required), `value_type`, `target`, `dimensions` (none) |
 | a relation | `name` and `target` (required), `cardinality` (`many_to_one`), `authority` (`authored`; who writes its links, when link records carry it), `inverse`, `via` (none), `fields` (`[]`), `description` (none), `annotations` (`{}`), `derived` (none: `{ "match": [ { "from", "to" } ], "where" }`, a field of the owner and one of the target per pair, and `where` (none) a condition over `from.<field>` and `to.<field>`) |
@@ -1523,6 +1532,12 @@ its members are ordered by: the first argument on the member whose
 second is the least (`first`) or the greatest (`last`), equal ones
 taken in key order; null where that member's first argument is null
 and where no member's second argument holds a value (lakelands#1603).
+The aggregates `count`, `sum`, `min`, `max`, `avg`, `first` and `last`
+stand in a view's measures and, from format 28, in the `holds` of a
+constraint that names `over`: each argument of one reads a field of
+each member of the set, and a path outside any reads the parent through
+`over`, one step; a `count` or `sum` of no member is 0, and the others
+are null (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
 `preceding`, with three or more arguments, each a path
 of one identifier naming a field of the record's type, `preceding(f, by, match…)`: in a
 constraint and in the `when` of a trigger on a type that is no view
@@ -1564,7 +1579,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/27/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/28/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration
