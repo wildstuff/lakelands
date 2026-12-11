@@ -296,7 +296,9 @@ stands, the next pull request sets the file's `baseline` to it and
 empties the list, and `scripts/release/surface-baseline.sh` (the first
 step of the `host-surface` job) refuses a baseline that is not the newest
 minor tag merged into the branch; a tag at the commit itself is the
-release being cut and does not count. The job pins `cargo-semver-checks` and its compiler
+release being cut and does not count; `surface-baseline-test.sh` holds
+it to a throwaway repository. After each minor tag the job is red on
+every pull request until the one that bumps the baseline merges. The job pins `cargo-semver-checks` and its compiler
 (the one `rust-toolchain.toml` pins) together (`ci.yml`, `host-surface`):
 the tool reads only the rustdoc formats it ships, so one moves with the
 other, in one pull request that shows the job green on both. The job
