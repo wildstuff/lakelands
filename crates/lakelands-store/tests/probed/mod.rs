@@ -86,6 +86,8 @@ pub struct Probe {
     pub gets: Mutex<std::collections::BTreeMap<TypeName, usize>>,
     /// Of `gets`, the keys each type was read at by a `get` of one alone.
     pub alone: Mutex<std::collections::BTreeMap<TypeName, usize>>,
+    /// How many times a view was asked whether a key was thinned.
+    pub thinned_asked: AtomicUsize,
     /// The last record put under each kept name and key.
     pub kept: Mutex<std::collections::BTreeMap<(TypeName, RecordKey), StoredRecord>>,
     /// The entries of the kept views' orders put since the last clear, by
@@ -383,6 +385,7 @@ impl ProjectionView for ProbedView<'_> {
         ty: &TypeName,
         key: &RecordKey,
     ) -> Result<Option<lakelands_api::time::Timestamp>> {
+        self.probe.thinned_asked.fetch_add(1, Ordering::SeqCst);
         self.inner.thinned_at(ty, key)
     }
 }

@@ -59,3 +59,29 @@ async fn no_target_of_a_written_reference_is_read_alone() {
     let case = refused.unwrap_err().case().map(|s| s.case.clone());
     assert!(matches!(case, Some(Case::NotLive { .. })), "{case:?}");
 }
+
+/// A window asks the view whether a key was thinned only for a type a
+/// thinning act took keys of, and the answer for a type none thinned is
+/// asked of no key (lakelands#1981).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_window_asks_no_key_of_a_type_no_thinning_touched() {
+    let probe = Arc::new(Probe::default());
+    let seams = Seams {
+        engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
+        ..Seams::default()
+    };
+    let store = lakelands_store::open(Location::memory("thinned-asks"), seams, OpenMode::Create)
+        .await
+        .unwrap();
+    let l = Lake::of(store.as_ref());
+    l.declare(type_decl("c", vec![sourced("a", Text)]))
+        .await
+        .unwrap();
+    let window: Vec<_> = (0..30)
+        .map(|i| source_record("c", &format!("c{i}"), json!({"a": "x"})))
+        .collect();
+    probe.thinned_asked.store(0, std::sync::atomic::Ordering::SeqCst);
+    l.ingest("feed", window).await.unwrap();
+    let asked = probe.thinned_asked.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(asked, 0, "keys asked of a type no thinning touched");
+}
