@@ -33,7 +33,7 @@ check!(
 
 check!(
     PRECEDING_SERIES_CHOSEN = the_record_before_is_chosen_in_its_series,
-    "059, extended (lakelands#1552): `preceding(stand, at, line, site)`, matched on a text and a reference, reads among records of `at` tied the first by key; a record of another `line` or `site` is no predecessor; `upsert_preflight` answers `constraint_broken` as `upsert` does; a retired record is passed over; a write that moves a record into another series is judged against the record before it there; and a restricted record is passed over for a writer not granted `restricted`, though not for one granted it"
+    "059, extended (lakelands#1552): `preceding(stand, at, line, site)`, matched on a text and a reference, reads among records of `at` tied the first by key; a record of another `line` or `site` is no predecessor; `upsert_preflight` answers `constraint_broken` as `upsert` does; a retired record is passed over; a write that moves a record into another series is judged against the record before it there; and a restricted record is passed over for a writer not granted `restricted`, though not for one granted it; extended (lakelands#1954): `preceding(n, at)`, matched on nothing, reads the type as one series, so an `entry` whose `n` is not above the one before it is refused at `upsert` and within one delivery, and a first, a rising and a backdated lower one land"
 );
 
 check!(
@@ -447,6 +447,24 @@ async fn the_record_before_is_chosen_in_its_series(store: Store) -> Held {
         "the first of a tie by key, `upsert_preflight`, a move into another series and one \
          granted `restricted` against a restricted record are judged: {tied:?}, {judged:?}, \
          {moved:?}, {held:?}"
+    );
+    // Two arguments: the type is one series (lakelands#1954).
+    let rule = "preceding(n, at) is null or n > preceding(n, at)";
+    let rise = json!([{"name": "rises", "holds": rule}]);
+    declare(&l, typed("entry", &["no"], "no at:number n:number", rise)).await?;
+    let entry = |at: f64, n: i64| json!({"at": at, "n": n});
+    let put = |no: &'static str, at, n| try_upsert(cat, own, "entry", no, entry(at, n));
+    put("E-1", 1.0, 10).await.must("the first entry")?;
+    let fell = put("E-2", 2.0, 5).await;
+    put("E-2", 2.0, 20).await.must("a rising entry")?;
+    put("E-0", 0.5, 1).await.must("a backdated entry below")?;
+    let one = |no: &str, at: f64, n: i64| source_record("entry", no, entry(at, n));
+    let two = vec![one("E-3", 3.0, 30), one("E-4", 4.0, 25)];
+    let fed = ingest(cat, own, "ledger", two).await;
+    ensure!(
+        all_broken!("rises", fell, fed),
+        "an entry not above the one before it in the type is refused, also within one \
+         delivery: {fell:?}, {fed:?}"
     );
     Ok(())
 }

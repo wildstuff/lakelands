@@ -57,9 +57,10 @@
 //! binds to the view parameter of that name; only a view's `where` and
 //! `measures` may call it, since only a view declares parameters.
 //! `preceding(f, by, match…)` is `f` on the record of the same type
-//! before this one in the series its `match` fields name, ordered by
-//! `by`; only a constraint and a trigger's `when` may call it, since only
-//! the write judging one reads the series
+//! before this one in the series its `match` fields name, or in the
+//! type's one series where none is named, ordered by `by`; only a
+//! constraint and a trigger's `when` may call it, since only the write
+//! judging one reads the series
 //! (`docs/decisions/059-a-type-declares-its-constraints.md`,
 //! `docs/decisions/004-the-change-feed-is-the-log.md`).
 //! `in_force(T.f, T.by <= by, T.m = m, …)` is `f` on the record of another
@@ -310,7 +311,8 @@ pub enum Func {
     /// `preceding(field, by, match, …)`: in a constraint and a trigger's
     /// guard, `field` of the live record of the type, other than the one
     /// written, that holds this record's values in every matched field
-    /// and whose `by` is the greatest below this record's, the first in
+    /// (none: the whole type) and whose `by` is the greatest below this
+    /// record's, the first in
     /// key order among ties; null where none is, or where this record's
     /// `by` or a matched field is null.
     Preceding,

@@ -140,7 +140,8 @@ pub fn arity(f: Func) -> (usize, Option<usize>) {
         Func::DateBucket => (2, Some(3)),
         Func::Substr => (2, Some(3)),
         Func::If | Func::Replace => (3, Some(3)),
-        Func::Preceding | Func::InForce => (3, None),
+        Func::Preceding => (2, None),
+        Func::InForce => (3, None),
         Func::Coalesce | Func::Concat => (1, None),
     }
 }
