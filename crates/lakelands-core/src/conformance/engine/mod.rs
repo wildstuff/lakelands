@@ -64,9 +64,11 @@ macro_rules! engine_check {
 }
 
 pub mod log;
+pub mod order_index;
 pub mod projection;
 pub mod reads;
 pub mod rebuild;
+pub mod relook;
 
 /// Opens lakes for the engine checks: one engine, as its test configures
 /// it.
