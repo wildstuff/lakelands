@@ -11,120 +11,25 @@ use lakelands_api::{DeliveryId, IngestOpts};
 use crate::conformance::fixture::{get_at, source_record};
 use crate::conformance::prelude::*;
 
-check!(
-    REMOVED_BEFORE = a_sources_values_before_a_time_read_as_erased_at_every_position,
-    "065: `remove_values_preflight` of what `tracker` wrote before the first event of the second day names the events selected and the first position it does not reach, the records holding a value it takes, the values per field, the two records `tracker` alone wrote as retired, the one with an author's `note` as kept, and not one an author retired and another source made again with nothing but its key, the derived field and the kept view computed again, the record left breaking an admitting constraint over the taken field and one over the field derived from it, and the `tour` whose reference names a record it retires, said as left naming a retired one; `remove_values` with that report appends one `values_removed`, the two retirements and one `act_whole`, and names that `tour` as its preflight did; after it the record made again stays, a record `web` also wrote a value on before the cut is kept, not retired, and keeps `web`'s value, which is not `tracker`'s and so not taken, a reference `tracker` wrote stays, as a field that identifies a record, the kept view counts what is left, and the report says what is computed again; the kept record holds its `note` and no `duration` nor what is derived from it, its provenance saying `erased` and naming `tracker`, at the head and `as_of` before the act, the second day's records keep theirs, and a rebuild answers the same; a field that is not erasable is taken all the same; a report under an id whose head a write moved past is taken: a write elsewhere since leaves its id good, and a time past the year 9999 is refused; a repeat appends nothing, and a selection of nothing appends nothing; a field declared `required` that the act leaves empty is listed among the breaches, naming the field, and said, and the act is not refused for it, though the author's next write of that record is"
-);
-
-check!(
-    REMOVED_DELIVERY = a_delivery_taken_back_reads_as_erased_and_a_later_one_stays,
-    "065: `remove_values` of one delivery, by the caller's id or by the store's own, takes what its events wrote and nothing else: a record the same source wrote again in a later delivery keeps those values from that event on and reads as erased before it, a record only that delivery wrote is retired, a redelivery of the same values under another id appended nothing and so selects nothing, and a later delivery under the same id stays, until the act is asked again, which takes that delivery and only it; a set of deliveries is one act that takes each as its single act would, an id the log never held selecting nothing and the empty set nothing at all, appending nothing"
-);
-
-check!(
-    REMOVED_SET = a_set_of_deliveries_counts_as_its_single_acts,
-    "065 (twins): `tracker` delivers `mon`, writing `v1` and `v2`, and `tue`, writing `v1` again with a place and `v3`, which an author's note keeps; taking back the set in one lake and `mon` then `tue` in its twin leaves each record read alike; the set counts the events and values the single acts sum to, 4 events, `duration` 4 and `place` 1, a record reached by both once, 3 against 4, retires what the last single act leaves retired, `v1` and `v2`, and keeps `v3` alone, which the single acts count with `v1`, 1 against 2",
-    given
-);
-
-check!(
-    REMOVE_CRASH = a_removal_a_crash_stopped_is_finished_by_the_next_writers_open,
-    "065, extended (lakelands#1485, 099): a removal stopped after its event, before its rebuild, is finished by the road beside the writer's next open, which rebuilds knowing the act and reclaims after the open has answered, and by the act's repeat on the same handle, each appending no second event; the values read as erased at every position after either; the act stopped so answers `act_unfinished` at the head it appended to",
-    given
-);
-
-check!(
-    REMOVED_TWINS = a_value_taken_from_a_hidden_field_is_told_as_one_never_written,
-    "065 (reader's twins): in a lake where `tracker` also wrote `secret`, a field kept from a reader, and in its twin where it never did, the act takes the same records back; that reader is answered alike by `get` of each record at every position of the log, by `find` with its total at every position, filtered on `duration is null`, and by `describe`, while the owner reads `secret`'s provenance as erased in the one lake alone",
-    given
-);
-
-check!(
-    REMOVED_SHREDDED = a_version_whose_values_are_all_taken_is_destroyed_and_the_rest_redacted,
-    "065: `crm` seals `p1` under its first version and `p2` and `p3` under its second; taking back what it wrote before `p3` destroys the first version, whose values it all selects, and not the second, which also seals `p3`: the preflight names the first version and counts `name` 2 redacted and 1 shredded, `city`, not erasable, 1 redacted, and 1 value of an erasable field redacted only; with `require_shredded` the act is refused naming that count and appends nothing; without it the act names the version in `values_removed`, the key store holds the second alone, the values read as erased at the head and before the act, `p3` keeps its own, `crm` seals on under the second, and a writer opened again, rebuilding with the first version gone, reads them erased, not lost; taking back all it wrote, `require_shredded` too, destroys the second, and `crm` writes on under a new version, before a reopen and after; once `crm` is forgotten, taking back all it wrote with `require_shredded` counts every value shredded",
-    reopens
-);
-
-check!(
-    REMOVED_IMPORT = a_shredding_act_imports_erased_and_destroys_a_backups_versions,
-    "065: an export made after an act destroyed `crm`'s only version imports with the key store as it is now, the fold meeting the values that version sealed before it meets the act: `p1` reads its name erased and keeps its note, before the act and after; imported with a backup of the key store from before the act, the import finishes it: the backup holds the version no more, and the first read answers the name erased; imported with no key store it needs none for that version, while a value `crm` sealed after the act, under a version it left, is refused as unbound",
-    given
-);
-
-check!(
-    REMOVED_WHOLE_KEYS = a_key_store_that_destroys_only_whole_sources_shreds_nothing,
-    "065: with a key store that destroys a source's key only whole, the preflight of taking back all `crm` wrote names no version and counts its erasable value redacted only, `require_shredded` is refused naming that count, and the act without it appends, destroys nothing and is not owed: the version stays, the lake opens again, and the value reads as erased",
-    reopens
-);
-
-check!(
-    REMOVED_COMPUTED = what_is_computed_from_a_taken_value_goes_with_it,
-    "065: `tracker` writes `place` on the stops `s1` and `s2`, each kept by an author's note; `loud` is computed from `place` by the suite's backing, `vec` embedded from it, and the set `rome` holds the stops in Rome; taking back what `tracker` wrote before `s2` leaves `s1` with no `place`, `loud` nor `vec`, at the head and before the act, with no call made again, and `s1` out of `rome`, while `s2` keeps its own and stays in it; a rebuild answers the same",
-    reopens
-);
-
-check!(
-    REMOVED_REPLAYED = an_output_of_a_later_version_replays_after_an_earlier_one_is_destroyed,
-    "065: `crm` seals `p0` and `p1`, both Ada, under its first version, `loud` declared over them so that one fill names the other's output by `output_at`, and `p2` under its second, `loud` computed from `name` by the suite's backing for each, `p0` and `p1` kept by an author's note; taking back what it wrote before `p2` destroys the first version: `p0` and `p1` hold no `loud`, the output named by `output_at` reads as erased, not lost, and `p2`'s output, sealed under the second version, is found again with no call made, after the act, after a reopen and after a rebuild. The versions are made by hand: no check sets the writer's clock, so `key_period`'s rotation is held by its unit tests",
-    reopens
-);
-
-check!(
-    REMOVE_CRASH_SHREDDED = a_shredding_act_a_crash_stopped_is_finished_at_each_step,
-    "065, 099: an act that would destroy `crm`'s version, stopped after its event because the key store failed to destroy it, leaves the version, which seals nothing more: `crm`'s next sealed value on that handle is refused `key_missing`, appending nothing; a rebuild does not count the act done while the version is held, and finishes it, destroying the version; one stopped after the destroy, before its scoped restate's first page commits, took the version from its first turn, so `crm`'s next sealed value is taken under a new version while the act is owed, and the road beside the writer's next open runs its restate; each appends no second event, and the values read as erased before the act",
-    given
-);
-
-check!(
-    ACT_ERASES_IN_ITS_FIRST_TURN = an_acts_versions_seal_nothing_and_the_source_has_a_new_one,
-    "099: a removal's erasure, and the destruction of the versions it takes whole, happen in its first turn: its appends whole in the log and only its restate owed, the log holds its `values_removed` and the key store no longer holds the version, and a write of the source while the act is owed seals under a version the act left, which is the source's new one, and reads its own values, and the act's repeat finishes its restate and answers its report; a forgetting's erasure is its first turn alone too: with its restate owed its keys are gone and its ingest is refused, so nothing is sealed under a destroyed key, and its repeat answers its report",
-    given
-);
-
-check!(
-    REMOVE_TAKES_A_DELIVERY_THAT_GREW =
-        a_removal_takes_an_event_of_its_delivery_written_since_its_report,
-    "099: a report names its selection through its position; an event of the delivery written after the report and before the act is taken in, and the act under the report's id answers two events, the record the later event wrote retired beside the first, both read as erased at every position"
-);
-
-check!(
-    REMOVE_LEAVES_A_LATER_DELIVERY = a_removal_leaves_an_event_of_its_delivery_written_after_it,
-    "099: with `part_events` 1, an event of the same delivery written after the act's first turn is not taken: the act answers the six events its selection held, retires the six records, and the seventh record keeps its duration and is not retired, at the head and after a rebuild",
-    given
-);
-
-check!(
-    REMOVE_WRITTEN_BEFORE_JUDGED_AT_ITS_FIRST_TURN =
-        a_tail_event_before_the_time_is_taken_and_one_after_is_not,
-    "099: a `WrittenBefore` act judges its tail at its first turn by the time: an event of the source written while the act walked, before the time, is taken and its record retired, while one written after the time stays with its value, whichever of the two the walk's view held, and the act answers one event",
-    reopens
-);
-
-check!(
-    REMOVE_TAIL_WRITE_KEEPS_ITS_VERSION =
-        an_unselected_tail_write_keeps_the_version_it_was_sealed_under,
-    "099: an unselected write of the source, written while the act walked and sealed under the version the walk saw as wholly selected, keeps that version: the act names no version in `values_removed`, the key store holds the version, and the write's value reads, while the values it selected read as erased",
-    given
-);
-
-check!(
-    REMOVE_TAKEN_IN_UNDER_A_KEPT_VERSION_IS_NOT_SHREDDED =
-        a_taken_value_under_a_kept_version_refuses_shredded_and_counts_unshredded,
-    "099: a value the act takes that is sealed under a version another delivery keeps is redacted only: with `require_shredded` the act is refused `remove_not_shredded`, counting one, appending nothing and leaving the head where it was, and without it the act appends, names one `unshredded`, keeps the version, and the value reads as erased",
-    given
-);
-
-check!(
-    REMOVE_STALE_ON_ANOTHER_SOURCES_WRITE =
-        a_report_whose_record_another_source_wrote_since_is_stale,
-    "099: another source's write on a record the report named as retirable, since the report, makes the report stale: the act under its id is refused `remove_report_stale`, appending nothing and leaving the record live with the other source's value, and the preflight that follows names the record kept"
-);
-
-check!(
-    ACTS_OF_ONE_SOURCE_OVERLAP = a_report_before_the_first_act_is_stale_only_on_the_overlap,
-    "099: two acts of one source over deliveries under one version, the second overlapping the first: a report read before the first act is stale for the overlapping delivery, refused `remove_report_stale` and appending nothing, and taken for a disjoint one, whose act appends and retires what it alone emptied; the overlapping act run again folds the earlier selections, counts its own two events once alone, retires the record the two emptied, and destroys the version the acts together take whole, leaving every record with no value; a forgetting's report, read before those acts, selects every event of the source there, and the acts take what it selected, so the act under its id is refused `forget_report_stale`",
-    given
-);
+check! { REMOVED_BEFORE = a_sources_values_before_a_time_read_as_erased_at_every_position, "065: `remove_values_preflight` of what `tracker` wrote before the first event of the second day names the events selected and the first position it does not reach, the records holding a value it takes, the values per field, the two records `tracker` alone wrote as retired, the one with an author's `note` as kept, and not one an author retired and another source made again with nothing but its key, the derived field and the kept view computed again, the record left breaking an admitting constraint over the taken field and one over the field derived from it, and the `tour` whose reference names a record it retires, said as left naming a retired one; `remove_values` with that report appends one `values_removed`, the two retirements and one `act_whole`, and names that `tour` as its preflight did; after it the record made again stays, a record `web` also wrote a value on before the cut is kept, not retired, and keeps `web`'s value, which is not `tracker`'s and so not taken, a reference `tracker` wrote stays, as a field that identifies a record, the kept view counts what is left, and the report says what is computed again; the kept record holds its `note` and no `duration` nor what is derived from it, its provenance saying `erased` and naming `tracker`, at the head and `as_of` before the act, the second day's records keep theirs, and a rebuild answers the same; a field that is not erasable is taken all the same; a report under an id whose head a write moved past is taken: a write elsewhere since leaves its id good, and a time past the year 9999 is refused; a repeat appends nothing, and a selection of nothing appends nothing; a field declared `required` that the act leaves empty is listed among the breaches, naming the field, and said, and the act is not refused for it, though the author's next write of that record is" }
+check! { REMOVED_DELIVERY = a_delivery_taken_back_reads_as_erased_and_a_later_one_stays, "065: `remove_values` of one delivery, by the caller's id or by the store's own, takes what its events wrote and nothing else: a record the same source wrote again in a later delivery keeps those values from that event on and reads as erased before it, a record only that delivery wrote is retired, a redelivery of the same values under another id appended nothing and so selects nothing, and a later delivery under the same id stays, until the act is asked again, which takes that delivery and only it; a set of deliveries is one act that takes each as its single act would, an id the log never held selecting nothing and the empty set nothing at all, appending nothing" }
+check! { REMOVED_SET = a_set_of_deliveries_counts_as_its_single_acts, "065 (twins): `tracker` delivers `mon`, writing `v1` and `v2`, and `tue`, writing `v1` again with a place and `v3`, which an author's note keeps; taking back the set in one lake and `mon` then `tue` in its twin leaves each record read alike; the set counts the events and values the single acts sum to, 4 events, `duration` 4 and `place` 1, a record reached by both once, 3 against 4, retires what the last single act leaves retired, `v1` and `v2`, and keeps `v3` alone, which the single acts count with `v1`, 1 against 2", given }
+check! { REMOVE_CRASH = a_removal_a_crash_stopped_is_finished_by_the_next_writers_open, "065, extended (lakelands#1485, 099): a removal stopped after its event, before its rebuild, is finished by the road beside the writer's next open, which rebuilds knowing the act and reclaims after the open has answered, and by the act's repeat on the same handle, each appending no second event; the values read as erased at every position after either; the act stopped so answers `act_unfinished` at the head it appended to", given }
+check! { REMOVED_TWINS = a_value_taken_from_a_hidden_field_is_told_as_one_never_written, "065 (reader's twins): in a lake where `tracker` also wrote `secret`, a field kept from a reader, and in its twin where it never did, the act takes the same records back; that reader is answered alike by `get` of each record at every position of the log, by `find` with its total at every position, filtered on `duration is null`, and by `describe`, while the owner reads `secret`'s provenance as erased in the one lake alone", given }
+check! { REMOVED_SHREDDED = a_version_whose_values_are_all_taken_is_destroyed_and_the_rest_redacted, "065: `crm` seals `p1` under its first version and `p2` and `p3` under its second; taking back what it wrote before `p3` destroys the first version, whose values it all selects, and not the second, which also seals `p3`: the preflight names the first version and counts `name` 2 redacted and 1 shredded, `city`, not erasable, 1 redacted, and 1 value of an erasable field redacted only; with `require_shredded` the act is refused naming that count and appends nothing; without it the act names the version in `values_removed`, the key store holds the second alone, the values read as erased at the head and before the act, `p3` keeps its own, `crm` seals on under the second, and a writer opened again, rebuilding with the first version gone, reads them erased, not lost; taking back all it wrote, `require_shredded` too, destroys the second, and `crm` writes on under a new version, before a reopen and after; once `crm` is forgotten, taking back all it wrote with `require_shredded` counts every value shredded", reopens }
+check! { REMOVED_IMPORT = a_shredding_act_imports_erased_and_destroys_a_backups_versions, "065: an export made after an act destroyed `crm`'s only version imports with the key store as it is now, the fold meeting the values that version sealed before it meets the act: `p1` reads its name erased and keeps its note, before the act and after; imported with a backup of the key store from before the act, the import finishes it: the backup holds the version no more, and the first read answers the name erased; imported with no key store it needs none for that version, while a value `crm` sealed after the act, under a version it left, is refused as unbound", given }
+check! { REMOVED_WHOLE_KEYS = a_key_store_that_destroys_only_whole_sources_shreds_nothing, "065: with a key store that destroys a source's key only whole, the preflight of taking back all `crm` wrote names no version and counts its erasable value redacted only, `require_shredded` is refused naming that count, and the act without it appends, destroys nothing and is not owed: the version stays, the lake opens again, and the value reads as erased", reopens }
+check! { REMOVED_COMPUTED = what_is_computed_from_a_taken_value_goes_with_it, "065: `tracker` writes `place` on the stops `s1` and `s2`, each kept by an author's note; `loud` is computed from `place` by the suite's backing, `vec` embedded from it, and the set `rome` holds the stops in Rome; taking back what `tracker` wrote before `s2` leaves `s1` with no `place`, `loud` nor `vec`, at the head and before the act, with no call made again, and `s1` out of `rome`, while `s2` keeps its own and stays in it; a rebuild answers the same", reopens }
+check! { REMOVED_REPLAYED = an_output_of_a_later_version_replays_after_an_earlier_one_is_destroyed, "065: `crm` seals `p0` and `p1`, both Ada, under its first version, `loud` declared over them so that one fill names the other's output by `output_at`, and `p2` under its second, `loud` computed from `name` by the suite's backing for each, `p0` and `p1` kept by an author's note; taking back what it wrote before `p2` destroys the first version: `p0` and `p1` hold no `loud`, the output named by `output_at` reads as erased, not lost, and `p2`'s output, sealed under the second version, is found again with no call made, after the act, after a reopen and after a rebuild. The versions are made by hand: no check sets the writer's clock, so `key_period`'s rotation is held by its unit tests", reopens }
+check! { REMOVE_CRASH_SHREDDED = a_shredding_act_a_crash_stopped_is_finished_at_each_step, "065, 099: an act that would destroy `crm`'s version, stopped after its event because the key store failed to destroy it, leaves the version, which seals nothing more: `crm`'s next sealed value on that handle is refused `key_missing`, appending nothing; a rebuild does not count the act done while the version is held, and finishes it, destroying the version; one stopped after the destroy, before its scoped restate's first page commits, took the version from its first turn, so `crm`'s next sealed value is taken under a new version while the act is owed, and the road beside the writer's next open runs its restate; each appends no second event, and the values read as erased before the act", given }
+check! { ACT_ERASES_IN_ITS_FIRST_TURN = an_acts_versions_seal_nothing_and_the_source_has_a_new_one, "099: a removal's erasure, and the destruction of the versions it takes whole, happen in its first turn: its appends whole in the log and only its restate owed, the log holds its `values_removed` and the key store no longer holds the version, and a write of the source while the act is owed seals under a version the act left, which is the source's new one, and reads its own values, and the act's repeat finishes its restate and answers its report; a forgetting's erasure is its first turn alone too: with its restate owed its keys are gone and its ingest is refused, so nothing is sealed under a destroyed key, and its repeat answers its report", given }
+check! { REMOVE_TAKES_A_DELIVERY_THAT_GREW = a_removal_takes_an_event_of_its_delivery_written_since_its_report, "099: a report names its selection through its position; an event of the delivery written after the report and before the act is taken in, and the act under the report's id answers two events, the record the later event wrote retired beside the first, both read as erased at every position" }
+check! { REMOVE_LEAVES_A_LATER_DELIVERY = a_removal_leaves_an_event_of_its_delivery_written_after_it, "099: with `part_events` 1, an event of the same delivery written after the act's first turn is not taken: the act answers the six events its selection held, retires the six records, and the seventh record keeps its duration and is not retired, at the head and after a rebuild", given }
+check! { REMOVE_WRITTEN_BEFORE_JUDGED_AT_ITS_FIRST_TURN = a_tail_event_before_the_time_is_taken_and_one_after_is_not, "099: a `WrittenBefore` act judges its tail at its first turn by the time: an event of the source written while the act walked, before the time, is taken and its record retired, while one written after the time stays with its value, whichever of the two the walk's view held, and the act answers one event", reopens }
+check! { REMOVE_TAIL_WRITE_KEEPS_ITS_VERSION = an_unselected_tail_write_keeps_the_version_it_was_sealed_under, "099: an unselected write of the source, written while the act walked and sealed under the version the walk saw as wholly selected, keeps that version: the act names no version in `values_removed`, the key store holds the version, and the write's value reads, while the values it selected read as erased", given }
+check! { REMOVE_TAKEN_IN_UNDER_A_KEPT_VERSION_IS_NOT_SHREDDED = a_taken_value_under_a_kept_version_refuses_shredded_and_counts_unshredded, "099: a value the act takes that is sealed under a version another delivery keeps is redacted only: with `require_shredded` the act is refused `remove_not_shredded`, counting one, appending nothing and leaving the head where it was, and without it the act appends, names one `unshredded`, keeps the version, and the value reads as erased", given }
+check! { REMOVE_STALE_ON_ANOTHER_SOURCES_WRITE = a_report_whose_record_another_source_wrote_since_is_stale, "099: another source's write on a record the report named as retirable, since the report, makes the report stale: the act under its id is refused `remove_report_stale`, appending nothing and leaving the record live with the other source's value, and the preflight that follows names the record kept" }
+check! { ACTS_OF_ONE_SOURCE_OVERLAP = a_report_before_the_first_act_is_stale_only_on_the_overlap, "099: two acts of one source over deliveries under one version, the second overlapping the first: a report read before the first act is stale for the overlapping delivery, refused `remove_report_stale` and appending nothing, and taken for a disjoint one, whose act appends and retires what it alone emptied; the overlapping act run again folds the earlier selections, counts its own two events once alone, retires the record the two emptied, and destroys the version the acts together take whole, leaving every record with no value; a forgetting's report, read before those acts, selects every event of the source there, and the acts take what it selected, so the act under its id is refused `forget_report_stale`", given }
 
 /// `visit` keyed by `id`: `duration`, `place`, `secret` and the reference
 /// `site` from a source,
@@ -1590,12 +1495,7 @@ async fn a_shredding_act_a_crash_stopped_is_finished_at_each_step(
     Ok(())
 }
 
-check!(
-    REOPENED_WRITE_READS_THROUGH_AN_OWED_ACT =
-        a_writer_that_opened_while_an_act_is_owed_reads_through_it,
-    "099: a writer that opens between an act's parts takes it up from the lists: a verb's `requires` on a record the owed source wrote is judged on the record refolded through the erasure before the road has restated it, and the source's own sealed value after that turn seals under a new version the key store holds, not refused `key_missing`; once the road's restate runs, the record reads as the restate left it",
-    given
-);
+check! { REOPENED_WRITE_READS_THROUGH_AN_OWED_ACT = a_writer_that_opened_while_an_act_is_owed_reads_through_it, "099: a writer that opens between an act's parts takes it up from the lists: a verb's `requires` on a record the owed source wrote is judged on the record refolded through the erasure before the road has restated it, and the source's own sealed value after that turn seals under a new version the key store holds, not refused `key_missing`; once the road's restate runs, the record reads as the restate left it", given }
 
 async fn a_writer_that_opened_while_an_act_is_owed_reads_through_it(
     store: Store,
@@ -2537,15 +2437,8 @@ async fn a_report_before_the_first_act_is_stale_only_on_the_overlap(
     Ok(())
 }
 
-check!(
-    STAMP_REMOVED = a_delivery_taken_back_retires_what_a_stamp_marked,
-    "121: `billing` delivers `i1`, `i2` and `i3` as `bills`, a verb marks `i1` paid and stamps it, an author stamps `i2` alone through `composed_by`, which declares `stamp`, and writes `note` on `i3` beside its stamp; taking the delivery back retires `i1` and `i2` and keeps `i3`, as its preflight said"
-);
-
-check!(
-    STATE_MOVE_REMOVED = a_delivery_taken_back_retires_what_a_state_move_left,
-    "114: `billing` delivers `i1` and `i2` as `bills`, a verb marks both paid through `status` and `paid_date`, which declare `state_move`, and an author writes `paid_date` on `i2` after; taking the delivery back retires `i1`, whose moved values make no owner, and keeps `i2`, as its preflight said"
-);
+check! { STAMP_REMOVED = a_delivery_taken_back_retires_what_a_stamp_marked, "121: `billing` delivers `i1`, `i2` and `i3` as `bills`, a verb marks `i1` paid and stamps it, an author stamps `i2` alone through `composed_by`, which declares `stamp`, and writes `note` on `i3` beside its stamp; taking the delivery back retires `i1` and `i2` and keeps `i3`, as its preflight said" }
+check! { STATE_MOVE_REMOVED = a_delivery_taken_back_retires_what_a_state_move_left, "114: `billing` delivers `i1` and `i2` as `bills`, a verb marks both paid through `status` and `paid_date`, which declare `state_move`, and an author writes `paid_date` on `i2` after; taking the delivery back retires `i1`, whose moved values make no owner, and keeps `i2`, as its preflight said" }
 
 async fn a_delivery_taken_back_retires_what_a_state_move_left(store: Store) -> Held {
     use super::purge::{call, invoices};

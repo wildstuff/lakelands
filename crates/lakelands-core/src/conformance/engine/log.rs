@@ -24,131 +24,31 @@ use super::{EngineHarness, chain, event, seal};
 use crate::conformance::fixture::{Must, is_invalid};
 use crate::conformance::{Failure, Held};
 
-engine_check!(
-    BYTES_UNCHANGED = appended_bytes_come_back_unchanged,
-    "log format §1.2: the engine keeps each event's canonical bytes and returns them unchanged, so the store can verify the hash chain over what it reads"
-);
-
-engine_check!(
-    IMPORT_KEEPS_FENCES = an_import_keeps_each_events_fence_and_the_next_lease_is_greater,
-    "030 and log format §4.1: `import` stores events carried over from another lake with the fences they were written under, which never fall, refuses a fence below the one before it, and the next lease taken is greater than every fence imported"
-);
-
-engine_check!(
-    IMPORT_ONLY_INTO_IMPORTED = an_import_is_refused_once_the_log_holds_an_appended_event,
-    "030: `import` continues only a log that holds nothing but imported events; once anything was appended, an import is refused and nothing of it is written"
-);
-
-engine_check!(
-    STALE_LEASE = a_stale_lease_cannot_append,
-    "008: every append is checked against the current fencing token, so a writer that lost the lease cannot fork the chain"
-);
-
-engine_check!(
-    HELD_LEASE = a_held_lease_is_refused_at_once_naming_its_holder,
-    "008: a second writer fails at once with an unavailable error that names the lease's holder; it never waits"
-);
-
-engine_check!(
-    GREATER_FENCE = every_take_of_the_lease_has_a_greater_fence,
-    "008: the fencing token increases with every new writer, which is what makes an older token stale"
-);
-
-engine_check!(
-    WHOLE_OR_NOTHING = an_append_with_a_gap_or_a_wrong_prev_is_refused_whole,
-    "log format §4.1: an append whose positions do not continue the tip, or whose prev is not the hash before it, is refused, and none of it is appended"
-);
-
-engine_check!(
-    SEGMENT_DIGEST = a_sealed_segment_is_digested_over_its_events_as_they_restore,
-    "log format §4.2: a segment's digest is SHA-256 over its events as they restore, each event's canonical bytes followed by a line feed, which for whole lines are its file's bytes, whatever the engine keeps them in"
-);
-
-engine_check!(
-    FRAMED_UNCHANGED = a_framed_append_comes_back_unchanged_read_from_within_it,
-    "log format §1.5: an append stored as a block, its events' lines leaving out what the block decides, comes back unchanged, each event with its block, read from the block's first position, from within it and one event at a time, and restores to the events it was made from"
-);
-
-engine_check!(
-    FRAME_HELD_WHOLE = an_append_that_holds_a_frame_in_part_is_refused_whole,
-    "log format §4.1 and §1.5: an append that does not hold each block its events share whole and in order, from the block's first position to its last, is refused as `append_frame` naming the position, and none of it is appended"
-);
-
-engine_check!(
-    BLOCK_DIGEST_OVER_RESTORED_EVENTS = reopening
-        a_segment_of_whole_lines_and_framed_ones_is_digested_over_its_events_restored,
-    "log format §1.5 and §4.2: a segment holding whole lines and blocks reads back as appended, and its digest is SHA-256 over its events as they restore, each event's canonical bytes followed by a line feed, never over a block's stored bytes, sealed by a writer that took the lease in the middle of the segment as by the one that began it"
-);
-
-engine_check!(
-    BLOCK_CHANGED_IS_A_BREAK = reopening a_framed_append_that_does_not_restore_comes_back_unchanged_and_is_refused_where_it_is_restored,
-    "log format §1.5 and §4.2: the engine keeps a block and its lines as they are handed, so a line in a block that holds `hash`, `v` or a member its frame holds, and a frame line among a block's event lines, come back unchanged and do not restore, and a seal of their segment, which digests its events as restored, is refused as `damaged` at the position of the event that does not restore, naming its flaw, and seals nothing"
-);
-
-engine_check!(
-    RELEASE_STALE = releasing_a_stale_lease_leaves_the_current_holders_lease,
-    "008: a writer that lost the lease cannot release its successor's, so the successor goes on appending"
-);
-
-engine_check!(
-    READ_BOUNDS = reading_past_the_tip_or_with_limit_zero_answers_nothing,
-    "seams §LakeEngine: read answers at most `limit` events from `from` on, nothing past the tip or for a limit of 0, and an empty lake has no tip"
-);
-
-engine_check!(
-    FENCE_AT_ZERO = an_event_at_position_zero_with_a_fence_is_refused,
-    "log format §4.1: the event at position 0 is written before any lease exists, under fence 0, and an engine refuses it under any other"
-);
-
-engine_check!(
-    SEALS = sealing_under_a_stale_lease_is_refused_and_two_seals_list_contiguous_ranges,
-    "log format §4.2: only the writer seals, and the sealed segments' ranges start at 0 and follow each other with no gap"
-);
-
-engine_check!(
-    SEAL_OR_NOTHING = a_seal_that_cannot_begin_the_next_segment_leaves_the_log_as_it_was,
-    "log format §4.2: a seal closes the active segment and begins the next with its first event in one step; one whose events do not continue the log by hash or by position, that is handed none, or whose events are imported behind appended ones is refused as invalid, one whose `first` answers an error answers that error, and one under a lease no longer current is unavailable before `first` is asked; each seals nothing and leaves the tip, with no segment sealed and behind a sealed one, and the next append lands in the segment that was active"
-);
-
-engine_check!(
-    OPENING = reopening opening_a_missing_lake_to_read_or_write_is_unavailable_and_create_opens_an_existing_one,
-    "seams §EngineOpener: reading or writing a lake that does not exist is unavailable, and create opens a lake that exists, as it is"
-);
-
-engine_check!(
-    READ_ONLY_OPEN = reopening a_read_only_open_creates_and_changes_nothing,
-    "008 and seams §EngineOpener: a reader opens a lake as it is; opening a missing lake read-only makes none, and a read-only handle writes neither the log nor the projection"
-);
-
-engine_check!(
-    DROPPED_WRITER = reopening a_dropped_writer_releases_its_lease,
-    "008: a lake is closed when its last handle goes, so a writer that ends without closing does not keep every later writer out"
-);
-
-engine_check!(
-    HELD_LEASE_BESIDE_A_FOLD = reopening a_writer_opened_beside_a_folding_holder_is_refused_at_once,
-    "008 (lakelands#1777): a handle opened for writing while the lease's holder is inside a projection transaction opens, and its take of the lease fails at once naming the holder; the holder's lock on the projection never makes it wait"
-);
-
-engine_check!(
-    READ_ONLY_HANDLE = reopening a_read_only_handle_refuses_the_lease_and_appends,
-    "008: any number of readers may open a lake, and none of them can take the lease, append or seal, so only the writer extends the chain"
-);
-
-engine_check!(
-    LEASE_FREE = reopening a_read_only_handle_tells_whether_the_lease_is_free,
-    "076 (lakelands#1395): `lease_free`, asked of a handle opened read-only, answers true while no handle holds the lease and false while one does, without taking it: the holder goes on appending, and once it gives the lease up, or its handle is dropped, the answer is true again"
-);
-
-engine_check!(
-    UNLEASED_HANDLE = reopening a_handle_that_never_took_the_lease_cannot_append_import_or_seal,
-    "008: only the handle that took the lease extends the chain; another opened for writing, handed a copy of that lease, is refused an append, an import and a seal, and the writer goes on"
-);
-
-engine_check!(
-    APPENDED_OUTLIVES_ITS_HANDLE = reopening an_append_that_returned_is_read_by_the_next_handle,
-    "seams, append, and 086: an append is durable before it returns, so the events are there, byte for byte and with the id, `prev`, `hash` and fence they were handed in with, for a handle opened after the writer's handle was dropped without closing: one event, a framed run, and a run across a seal"
-);
+engine_check! { BYTES_UNCHANGED = appended_bytes_come_back_unchanged, "log format §1.2: the engine keeps each event's canonical bytes and returns them unchanged, so the store can verify the hash chain over what it reads" }
+engine_check! { IMPORT_KEEPS_FENCES = an_import_keeps_each_events_fence_and_the_next_lease_is_greater, "030 and log format §4.1: `import` stores events carried over from another lake with the fences they were written under, which never fall, refuses a fence below the one before it, and the next lease taken is greater than every fence imported" }
+engine_check! { IMPORT_ONLY_INTO_IMPORTED = an_import_is_refused_once_the_log_holds_an_appended_event, "030: `import` continues only a log that holds nothing but imported events; once anything was appended, an import is refused and nothing of it is written" }
+engine_check! { STALE_LEASE = a_stale_lease_cannot_append, "008: every append is checked against the current fencing token, so a writer that lost the lease cannot fork the chain" }
+engine_check! { HELD_LEASE = a_held_lease_is_refused_at_once_naming_its_holder, "008: a second writer fails at once with an unavailable error that names the lease's holder; it never waits" }
+engine_check! { GREATER_FENCE = every_take_of_the_lease_has_a_greater_fence, "008: the fencing token increases with every new writer, which is what makes an older token stale" }
+engine_check! { WHOLE_OR_NOTHING = an_append_with_a_gap_or_a_wrong_prev_is_refused_whole, "log format §4.1: an append whose positions do not continue the tip, or whose prev is not the hash before it, is refused, and none of it is appended" }
+engine_check! { SEGMENT_DIGEST = a_sealed_segment_is_digested_over_its_events_as_they_restore, "log format §4.2: a segment's digest is SHA-256 over its events as they restore, each event's canonical bytes followed by a line feed, which for whole lines are its file's bytes, whatever the engine keeps them in" }
+engine_check! { FRAMED_UNCHANGED = a_framed_append_comes_back_unchanged_read_from_within_it, "log format §1.5: an append stored as a block, its events' lines leaving out what the block decides, comes back unchanged, each event with its block, read from the block's first position, from within it and one event at a time, and restores to the events it was made from" }
+engine_check! { FRAME_HELD_WHOLE = an_append_that_holds_a_frame_in_part_is_refused_whole, "log format §4.1 and §1.5: an append that does not hold each block its events share whole and in order, from the block's first position to its last, is refused as `append_frame` naming the position, and none of it is appended" }
+engine_check! { BLOCK_DIGEST_OVER_RESTORED_EVENTS = reopening a_segment_of_whole_lines_and_framed_ones_is_digested_over_its_events_restored, "log format §1.5 and §4.2: a segment holding whole lines and blocks reads back as appended, and its digest is SHA-256 over its events as they restore, each event's canonical bytes followed by a line feed, never over a block's stored bytes, sealed by a writer that took the lease in the middle of the segment as by the one that began it" }
+engine_check! { BLOCK_CHANGED_IS_A_BREAK = reopening a_framed_append_that_does_not_restore_comes_back_unchanged_and_is_refused_where_it_is_restored, "log format §1.5 and §4.2: the engine keeps a block and its lines as they are handed, so a line in a block that holds `hash`, `v` or a member its frame holds, and a frame line among a block's event lines, come back unchanged and do not restore, and a seal of their segment, which digests its events as restored, is refused as `damaged` at the position of the event that does not restore, naming its flaw, and seals nothing" }
+engine_check! { RELEASE_STALE = releasing_a_stale_lease_leaves_the_current_holders_lease, "008: a writer that lost the lease cannot release its successor's, so the successor goes on appending" }
+engine_check! { READ_BOUNDS = reading_past_the_tip_or_with_limit_zero_answers_nothing, "seams §LakeEngine: read answers at most `limit` events from `from` on, nothing past the tip or for a limit of 0, and an empty lake has no tip" }
+engine_check! { FENCE_AT_ZERO = an_event_at_position_zero_with_a_fence_is_refused, "log format §4.1: the event at position 0 is written before any lease exists, under fence 0, and an engine refuses it under any other" }
+engine_check! { SEALS = sealing_under_a_stale_lease_is_refused_and_two_seals_list_contiguous_ranges, "log format §4.2: only the writer seals, and the sealed segments' ranges start at 0 and follow each other with no gap" }
+engine_check! { SEAL_OR_NOTHING = a_seal_that_cannot_begin_the_next_segment_leaves_the_log_as_it_was, "log format §4.2: a seal closes the active segment and begins the next with its first event in one step; one whose events do not continue the log by hash or by position, that is handed none, or whose events are imported behind appended ones is refused as invalid, one whose `first` answers an error answers that error, and one under a lease no longer current is unavailable before `first` is asked; each seals nothing and leaves the tip, with no segment sealed and behind a sealed one, and the next append lands in the segment that was active" }
+engine_check! { OPENING = reopening opening_a_missing_lake_to_read_or_write_is_unavailable_and_create_opens_an_existing_one, "seams §EngineOpener: reading or writing a lake that does not exist is unavailable, and create opens a lake that exists, as it is" }
+engine_check! { READ_ONLY_OPEN = reopening a_read_only_open_creates_and_changes_nothing, "008 and seams §EngineOpener: a reader opens a lake as it is; opening a missing lake read-only makes none, and a read-only handle writes neither the log nor the projection" }
+engine_check! { DROPPED_WRITER = reopening a_dropped_writer_releases_its_lease, "008: a lake is closed when its last handle goes, so a writer that ends without closing does not keep every later writer out" }
+engine_check! { HELD_LEASE_BESIDE_A_FOLD = reopening a_writer_opened_beside_a_folding_holder_is_refused_at_once, "008 (lakelands#1777): a handle opened for writing while the lease's holder is inside a projection transaction opens, and its take of the lease fails at once naming the holder; the holder's lock on the projection never makes it wait" }
+engine_check! { READ_ONLY_HANDLE = reopening a_read_only_handle_refuses_the_lease_and_appends, "008: any number of readers may open a lake, and none of them can take the lease, append or seal, so only the writer extends the chain" }
+engine_check! { LEASE_FREE = reopening a_read_only_handle_tells_whether_the_lease_is_free, "076 (lakelands#1395): `lease_free`, asked of a handle opened read-only, answers true while no handle holds the lease and false while one does, without taking it: the holder goes on appending, and once it gives the lease up, or its handle is dropped, the answer is true again" }
+engine_check! { UNLEASED_HANDLE = reopening a_handle_that_never_took_the_lease_cannot_append_import_or_seal, "008: only the handle that took the lease extends the chain; another opened for writing, handed a copy of that lease, is refused an append, an import and a seal, and the writer goes on" }
+engine_check! { APPENDED_OUTLIVES_ITS_HANDLE = reopening an_append_that_returned_is_read_by_the_next_handle, "seams, append, and 086: an append is durable before it returns, so the events are there, byte for byte and with the id, `prev`, `hash` and fence they were handed in with, for a handle opened after the writer's handle was dropped without closing: one event, a framed run, and a run across a seal" }
 
 fn an_append_that_returned_is_read_by_the_next_handle(
     engine: &dyn LakeEngine,
