@@ -2110,8 +2110,9 @@ async fn a_tail_event_before_the_time_is_taken_and_one_after_is_not(
         .await
         .must("the preflight")?;
     // The time is taken now, after the preflight's walk, so that what
-    // stands between it and the early write is the act's walk alone.
-    let far = Timestamp(micros_now() + 3_000_000);
+    // stands between it and the early write is the act's walk alone,
+    // which takes seconds on a slow server: the margin is well past it.
+    let far = Timestamp(micros_now() + 20_000_000);
     let sel = Selection::WrittenBefore(far);
     let slot: Arc<std::sync::Mutex<Option<RemoveReport>>> = Arc::default();
     let (s, answer, s2) = (store.clone(), slot.clone(), store.clone());
