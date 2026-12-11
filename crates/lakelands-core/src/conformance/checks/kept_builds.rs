@@ -28,80 +28,18 @@ use crate::conformance::prelude::*;
 /// The setting the checks write.
 const KEPT: &str = "view_kept.by_s";
 
-check!(
-    KEPT_BUILD_READ_ANSWERS_AS_BEFORE =
-        a_kept_view_building_in_parts_answers_as_the_lake_did_before,
-    "099, R8: a `view_kept.<view>` setting on a view over a type with records builds the view in parts of `limits.order_chunk` records, each a turn beside the writer; `describe_type` does not say the view `kept` while it builds and says `kept` once it is, and every read of the view taken during the build, and after its `Keep`, answers exactly what the lake answered before the setting",
-    given
-);
-
-check!(
-    KEPT_BUILD_WRITE_BESIDE = a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept,
-    "099, R8: a record written beside a kept view's build is in its group once the view is kept, whichever side of the fill's cursor its key lies on: one keyed below the cursor is counted by the write, one keyed above it by the fill, and neither twice; the view then answers what it computes with the setting taken back",
-    given
-);
-
-check!(
-    KEPT_BUILD_WRITES_GO_ON = a_write_beside_a_kept_build_is_answered_before_the_setting_is,
-    "099, R8: a kept view's door answers when its build is whole, and a write sent beside the build waits for at most the turn in hand, so it is answered before the setting is",
-    given
-);
-
-check!(
-    KEPT_BUILD_RESTART_FINISHES = a_kept_build_stopped_between_parts_is_finished_by_the_next_open,
-    "099, R8: a kept view's build whose writer goes between two of its parts is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake computes the view at once as before, a write sent beside it is answered before a setting whose door waits for the build, and once that setting is whole the view is kept and answers what it computed",
-    given
-);
-
-check!(
-    KEPT_BUILD_SETTING_TAKEN_BACK =
-        a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean,
-    "099, R8: a `view_kept.<view>` setting taken back between two parts of its build ends clean: every read taken beside the build, and after the take-back landed, answers what the lake answered before the setting, the door that retired it answering only once the groups it had reached are gone, and `describe_type` says the view `not asked`",
-    given
-);
-
-check!(
-    KEPT_BUILD_SETTING_SET_AGAIN = a_kept_setting_set_again_after_a_take_back_is_whole,
-    "099, R8: a `view_kept.<view>` setting set again after its take-back builds the view whole from no cursor: once the second door answers, the view is kept and every read answers what the lake answered before the setting",
-    given
-);
-
-check!(
-    KEPT_BUILD_REBUILD_SAME_LAKE = a_rebuild_holds_a_kept_view_whole_at_its_event,
-    "099, R8: a `view_kept.<view>` setting is in the log and its build in the projection, so a projection rebuilt from the log holds the view whole at its event, with no mark: `describe_type` says it `kept` and every read answers what the built lake answered",
-    given
-);
-
-check!(
-    VIEW_BUILD_EXTREME_LOSES_ITS_HOLDER =
-        a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_next_smallest,
-    "099, R8: a kept view's extremes are read from the order its build walked, so a record written beside the build that takes the smallest of its group out of it leaves the group's `lo` the next smallest once the view is kept, and its `hi` the raised record; every read then answers what it computes with the setting taken back",
-    given
-);
-
-check!(
-    VIEW_BUILD_OVER_A_VIEW = a_kept_view_over_a_view_starts_after_its_inner_view_is_kept,
-    "099, R8: a `view_kept.<view>` setting on a view over a view, set before the inner view's setting is, leaves the outer view not `kept` while the inner's build runs; the door that builds the inner finishes the outer after it, so once both settings are in force the outer is kept and every read answers what it computes with the settings taken back",
-    given
-);
-
-check!(
-    KEPT_BUILD_TYPE_DECLARED_AGAIN = a_type_declared_again_beside_a_kept_build_is_whole_once_it_is,
-    "099, R8: a type declared again beside a kept view's build, with a field added, ends that build and makes the view whole again at the declaration's event: every read taken beside the declaration answers what the lake answered before the setting, and once the declaration answers the view is `kept` and answers what it computes with the setting taken back",
-    given
-);
-
-check!(
-    KEPT_BUILD_EXPORT_IMPORT_SAME_LAKE = a_copy_taken_beside_a_kept_build_imports_kept,
-    "099, R8: a lake exported while a kept view builds carries the setting alone, since none of the build is appended, and imported it is kept at its first open: the view answers as the lake it came from, and a record written to the copy after it is in its group",
-    given
-);
-
-check!(
-    VIEW_BUILDING_REFUSES_READERS = a_set_or_trigger_over_a_view_a_build_has_not_kept_is_refused,
-    "099, R9: a set of a kept view, and a trigger on it, declared while the view's build is not whole are refused `view_building`, naming the view and the set or the trigger, and append nothing; once the setting's door has answered, both land",
-    given
-);
+check! { KEPT_BUILD_READ_ANSWERS_AS_BEFORE = a_kept_view_building_in_parts_answers_as_the_lake_did_before, "099, R8: a `view_kept.<view>` setting on a view over a type with records builds the view in parts of `limits.order_chunk` records, each a turn beside the writer; `describe_type` does not say the view `kept` while it builds and says `kept` once it is, and every read of the view taken during the build, and after its `Keep`, answers exactly what the lake answered before the setting", given }
+check! { KEPT_BUILD_WRITE_BESIDE = a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept, "099, R8: a record written beside a kept view's build is in its group once the view is kept, whichever side of the fill's cursor its key lies on: one keyed below the cursor is counted by the write, one keyed above it by the fill, and neither twice; the view then answers what it computes with the setting taken back", given }
+check! { KEPT_BUILD_WRITES_GO_ON = a_write_beside_a_kept_build_is_answered_before_the_setting_is, "099, R8: a kept view's door answers when its build is whole, and a write sent beside the build waits for at most the turn in hand, so it is answered before the setting is", given }
+check! { KEPT_BUILD_RESTART_FINISHES = a_kept_build_stopped_between_parts_is_finished_by_the_next_open, "099, R8: a kept view's build whose writer goes between two of its parts is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake computes the view at once as before, a write sent beside it is answered before a setting whose door waits for the build, and once that setting is whole the view is kept and answers what it computed", given }
+check! { KEPT_BUILD_SETTING_TAKEN_BACK = a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean, "099, R8: a `view_kept.<view>` setting taken back between two parts of its build ends clean: every read taken beside the build, and after the take-back landed, answers what the lake answered before the setting, the door that retired it answering only once the groups it had reached are gone, and `describe_type` says the view `not asked`", given }
+check! { KEPT_BUILD_SETTING_SET_AGAIN = a_kept_setting_set_again_after_a_take_back_is_whole, "099, R8: a `view_kept.<view>` setting set again after its take-back builds the view whole from no cursor: once the second door answers, the view is kept and every read answers what the lake answered before the setting", given }
+check! { KEPT_BUILD_REBUILD_SAME_LAKE = a_rebuild_holds_a_kept_view_whole_at_its_event, "099, R8: a `view_kept.<view>` setting is in the log and its build in the projection, so a projection rebuilt from the log holds the view whole at its event, with no mark: `describe_type` says it `kept` and every read answers what the built lake answered", given }
+check! { VIEW_BUILD_EXTREME_LOSES_ITS_HOLDER = a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_next_smallest, "099, R8: a kept view's extremes are read from the order its build walked, so a record written beside the build that takes the smallest of its group out of it leaves the group's `lo` the next smallest once the view is kept, and its `hi` the raised record; every read then answers what it computes with the setting taken back", given }
+check! { VIEW_BUILD_OVER_A_VIEW = a_kept_view_over_a_view_starts_after_its_inner_view_is_kept, "099, R8: a `view_kept.<view>` setting on a view over a view, set before the inner view's setting is, leaves the outer view not `kept` while the inner's build runs; the door that builds the inner finishes the outer after it, so once both settings are in force the outer is kept and every read answers what it computes with the settings taken back", given }
+check! { KEPT_BUILD_TYPE_DECLARED_AGAIN = a_type_declared_again_beside_a_kept_build_is_whole_once_it_is, "099, R8: a type declared again beside a kept view's build, with a field added, ends that build and makes the view whole again at the declaration's event: every read taken beside the declaration answers what the lake answered before the setting, and once the declaration answers the view is `kept` and answers what it computes with the setting taken back", given }
+check! { KEPT_BUILD_EXPORT_IMPORT_SAME_LAKE = a_copy_taken_beside_a_kept_build_imports_kept, "099, R8: a lake exported while a kept view builds carries the setting alone, since none of the build is appended, and imported it is kept at its first open: the view answers as the lake it came from, and a record written to the copy after it is in its group", given }
+check! { VIEW_BUILDING_REFUSES_READERS = a_set_or_trigger_over_a_view_a_build_has_not_kept_is_refused, "099, R9: a set of a kept view, and a trigger on it, declared while the view's build is not whole are refused `view_building`, naming the view and the set or the trigger, and append nothing; once the setting's door has answered, both land", given }
 
 /// The view over `row`, counting its records, summing and bounding `n`, by
 /// `s`.

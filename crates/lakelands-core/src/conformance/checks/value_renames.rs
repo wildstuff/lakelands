@@ -17,98 +17,24 @@ use lakelands_api::write::{Outcome, ValueTypeMigration, ValueTypeReport};
 use crate::conformance::fixture::{derived, get_at, reviewer};
 use crate::conformance::prelude::*;
 
-check!(
-    RENAMES_IN_ONE_STEP = a_value_type_migration_renames_a_value_in_every_record_in_one_event,
-    "027, extended (lakelands#553): a value type's migration with `renames` is preflighted through them, counting per field the values each pair rewrites, and applied as one `value_type_migrated` at the value type's next version, naming the types that use it; a record that held the old value holds the new one from that position, with its version and its field's provenance as they were, and as of the position before it holds the old; a record that held none is unchanged; a later write of the old value is refused"
-);
-
-check!(
-    RENAMES_EVERY_RECORD = a_value_rename_reaches_retired_and_restricted_records_and_leaves_them_so,
-    "027, extended (lakelands#553): a value type's renames reach every stored record, retired and restricted ones included, in every field of every type that uses the value type, and leave a retired record retired and a restricted one restricted"
-);
-
-check!(
-    RENAMES_REFUSED = renames_that_name_a_value_twice_or_one_not_accepted_are_refused,
-    "027, extended (lakelands#553): a rename of a value to itself, of a value twice, of a value the declaration in force does not accept, to one the new declaration does not accept, and any rename of a value type that is not text, are each refused as invalid, naming the pair, and nothing is appended; a stored value neither renamed nor accepted is a misfit, and the apply is refused"
-);
-
-check!(
-    RENAMES_AT_ONCE = renames_apply_at_once_so_a_chain_and_a_swap_need_no_order,
-    "027, extended (lakelands#553): every pair maps a value as it stood before the migration: `a → b, b → c` leaves no `a` at `c`, and `a → b, b → a` swaps them; two old values may take one new value"
-);
-
-check!(
-    RENAMES_NO_KEY = a_rename_of_a_value_a_key_field_holds_is_refused,
-    "027, extended (lakelands#553): a rename of a value a key field holds is refused as invalid, naming the type and the field and pointing to a re-key through the type's migration, and nothing is appended; a key field that holds no old value does not refuse it, and once the rename is applied a `where` on the key field still answers the record its text keys (057, lakelands#1318)"
-);
-
-check!(
-    RENAMES_COMPUTE_AGAIN = what_reads_a_renamed_value_is_computed_again_and_an_old_literal_refuses,
-    "027, extended (lakelands#553): a derived field of the value type is renamed and computed again, a derived field that reads a renamed value is computed again as of the event, and a derived field of the value type whose expression holds an old value refuses the rename as invalid, naming the field"
-);
-
-check!(
-    RENAMES_DECIDE_SETS = a_value_rename_decides_set_membership_in_its_append,
-    "004 and 027, extended (lakelands#553): a value type's renames decide set membership again in their append, caused by the `value_type_migrated`, over the records as the step and the computation leave them: a set whose `where` names the new value, and one whose `where` reads a derived field over the renamed one; past the lake's `max_set_changes` the migration is refused `too_large`, naming the set, and appends nothing, at its apply and at the accept of its proposal (013, lakelands#935)",
-    given
-);
-
-check!(
-    RENAMES_INITIAL = a_rename_declares_again_a_field_initial_that_names_an_old_value,
-    "027 and 050, extended (lakelands#553): a field's `initial` that names an old value takes the new one: the system declares its type again after the `value_type_migrated`, in its append, and a record made later holds the new value"
-);
-
-check!(
-    RENAMES_FIRE_NOTHING = a_value_rename_fires_no_trigger,
-    "021 and 027, extended (lakelands#553): a value type's renames change records by the fold, and no trigger fires at them"
-);
-
-check!(
-    RENAMES_PROPOSED = a_proposed_value_rename_is_accepted_only_over_the_fields_it_reported,
-    "013 and 027, extended (lakelands#553): a proposed value type's migration carries its renames and its preflight's report; accepted, the `value_type_migrated` follows the `write_accepted`, caused by it; one whose report no longer names the fields that use the value type is refused as changed, and nothing is appended"
-);
-
-check!(
-    RENAMES_SHOWN = a_value_rename_is_not_granted_to_one_not_shown_every_field_it_writes,
-    "024 and 027, extended (lakelands#553): a value type's migration with renames writes every field that uses it, so its preflight, its apply and its proposal are not granted, naming nothing, to a caller not shown one of them, its proposal before a stored value that would not fit is counted (013, lakelands#935)"
-);
-
-check!(
-    RENAMES_IN_THE_FEED = the_feed_shows_a_value_rename_to_a_consumer_of_a_type_it_rewrites,
-    "004 and 027, extended (lakelands#553): the change feed filtered by type shows a `value_type_migrated` to a consumer of a type it rewrites, and not to one of another type; and every filtered poll answers what the log does (lakelands#678)"
-);
-
-check!(
-    RENAMES_REBUILT = a_rebuild_leaves_what_a_value_rename_left,
-    "001 and 027, extended (lakelands#553): a projection rebuilt from a log that renames values, a page of the rebuild ending at the `value_type_migrated` over records earlier pages wrote, answers as the live one did, at the head and as of each position"
-);
-
-check!(
-    RENAMES_LIST_CONDITIONS =
-        a_rename_report_lists_the_declarations_and_rules_that_may_name_an_old_value,
-    "024 and 027, extended (lakelands#553): the preflight of a rename lists, by kind and name, each declaration in force whose expressions hold an old value as a literal (a set, a trigger, a verb, a view, a function; a view that names it only in a merged source's `where` and a type that names it only in a relation's field's `derived` too) and each aging rule on a type that uses the value type that moves from or to one, and changes none of them; a declaration the reader is not shown (a function too, judged as `describe` judges it, lakelands#770), and a rule whose `from` it may not read, is told only as one there may be, by its preflight and by the proposal listed to it, there with its grants followed to the proposal through the renames since"
-);
-
-check!(
-    RENAMES_NAME_THE_DESCRIBED = a_rename_report_names_a_type_by_what_its_reader_is_described_of_it,
-    "024 and 027, extended (lakelands#861): a value type's report names a type's declaration only where the description its reader is given of the type holds the old value; held in a relation it is not shown, in a relation's field or a derived field it may not read, or in a view's definition held from it, the old value only sets `conditions_unshown`, and the report is else the one the reader was given before the member was declared; the listing of the proposed rename answers each reader that report, and an apply takes the id of its caller's own"
-);
-
-check!(
-    RENAMES_KEPT_VIEW = a_kept_view_over_a_renamed_value_counts_by_the_new_one,
-    "027 and the `view_kept.` setting, extended (lakelands#553): a kept view grouped by a renamed field is ended and made again at the `value_type_migrated`, and counts by the new value, as its twin computes, live and after a rebuild"
-);
-
-check!(
-    RENAMES_EMBED = an_embedding_over_a_renamed_value_is_embedded_again_caused_by_the_rename,
-    "022 and 027, extended (lakelands#553): an embedding made from a renamed field is due on every record the rename changed, its answers recorded with the `value_type_migrated` as their cause, one call per new text; the lake's declaration again of a type whose `initial` a rename changes settles that type's records again, as every declaration of a type with a field computed outside the lake does",
-    embedding
-);
-
-check!(
-    RENAMES_BACKED_MISFIT = a_backed_answer_that_holds_an_old_value_is_a_misfit_of_the_rename,
-    "022 and 027, extended (lakelands#553): a field computed by a function with a backing is not renamed, since the lake does not write its answer: one that holds an old value is a misfit, named, and the rename is refused until the backing answers new values"
-);
+check! { RENAMES_IN_ONE_STEP = a_value_type_migration_renames_a_value_in_every_record_in_one_event, "027, extended (lakelands#553): a value type's migration with `renames` is preflighted through them, counting per field the values each pair rewrites, and applied as one `value_type_migrated` at the value type's next version, naming the types that use it; a record that held the old value holds the new one from that position, with its version and its field's provenance as they were, and as of the position before it holds the old; a record that held none is unchanged; a later write of the old value is refused" }
+check! { RENAMES_EVERY_RECORD = a_value_rename_reaches_retired_and_restricted_records_and_leaves_them_so, "027, extended (lakelands#553): a value type's renames reach every stored record, retired and restricted ones included, in every field of every type that uses the value type, and leave a retired record retired and a restricted one restricted" }
+check! { RENAMES_REFUSED = renames_that_name_a_value_twice_or_one_not_accepted_are_refused, "027, extended (lakelands#553): a rename of a value to itself, of a value twice, of a value the declaration in force does not accept, to one the new declaration does not accept, and any rename of a value type that is not text, are each refused as invalid, naming the pair, and nothing is appended; a stored value neither renamed nor accepted is a misfit, and the apply is refused" }
+check! { RENAMES_AT_ONCE = renames_apply_at_once_so_a_chain_and_a_swap_need_no_order, "027, extended (lakelands#553): every pair maps a value as it stood before the migration: `a → b, b → c` leaves no `a` at `c`, and `a → b, b → a` swaps them; two old values may take one new value" }
+check! { RENAMES_NO_KEY = a_rename_of_a_value_a_key_field_holds_is_refused, "027, extended (lakelands#553): a rename of a value a key field holds is refused as invalid, naming the type and the field and pointing to a re-key through the type's migration, and nothing is appended; a key field that holds no old value does not refuse it, and once the rename is applied a `where` on the key field still answers the record its text keys (057, lakelands#1318)" }
+check! { RENAMES_COMPUTE_AGAIN = what_reads_a_renamed_value_is_computed_again_and_an_old_literal_refuses, "027, extended (lakelands#553): a derived field of the value type is renamed and computed again, a derived field that reads a renamed value is computed again as of the event, and a derived field of the value type whose expression holds an old value refuses the rename as invalid, naming the field" }
+check! { RENAMES_DECIDE_SETS = a_value_rename_decides_set_membership_in_its_append, "004 and 027, extended (lakelands#553): a value type's renames decide set membership again in their append, caused by the `value_type_migrated`, over the records as the step and the computation leave them: a set whose `where` names the new value, and one whose `where` reads a derived field over the renamed one; past the lake's `max_set_changes` the migration is refused `too_large`, naming the set, and appends nothing, at its apply and at the accept of its proposal (013, lakelands#935)", given }
+check! { RENAMES_INITIAL = a_rename_declares_again_a_field_initial_that_names_an_old_value, "027 and 050, extended (lakelands#553): a field's `initial` that names an old value takes the new one: the system declares its type again after the `value_type_migrated`, in its append, and a record made later holds the new value" }
+check! { RENAMES_FIRE_NOTHING = a_value_rename_fires_no_trigger, "021 and 027, extended (lakelands#553): a value type's renames change records by the fold, and no trigger fires at them" }
+check! { RENAMES_PROPOSED = a_proposed_value_rename_is_accepted_only_over_the_fields_it_reported, "013 and 027, extended (lakelands#553): a proposed value type's migration carries its renames and its preflight's report; accepted, the `value_type_migrated` follows the `write_accepted`, caused by it; one whose report no longer names the fields that use the value type is refused as changed, and nothing is appended" }
+check! { RENAMES_SHOWN = a_value_rename_is_not_granted_to_one_not_shown_every_field_it_writes, "024 and 027, extended (lakelands#553): a value type's migration with renames writes every field that uses it, so its preflight, its apply and its proposal are not granted, naming nothing, to a caller not shown one of them, its proposal before a stored value that would not fit is counted (013, lakelands#935)" }
+check! { RENAMES_IN_THE_FEED = the_feed_shows_a_value_rename_to_a_consumer_of_a_type_it_rewrites, "004 and 027, extended (lakelands#553): the change feed filtered by type shows a `value_type_migrated` to a consumer of a type it rewrites, and not to one of another type; and every filtered poll answers what the log does (lakelands#678)" }
+check! { RENAMES_REBUILT = a_rebuild_leaves_what_a_value_rename_left, "001 and 027, extended (lakelands#553): a projection rebuilt from a log that renames values, a page of the rebuild ending at the `value_type_migrated` over records earlier pages wrote, answers as the live one did, at the head and as of each position" }
+check! { RENAMES_LIST_CONDITIONS = a_rename_report_lists_the_declarations_and_rules_that_may_name_an_old_value, "024 and 027, extended (lakelands#553): the preflight of a rename lists, by kind and name, each declaration in force whose expressions hold an old value as a literal (a set, a trigger, a verb, a view, a function; a view that names it only in a merged source's `where` and a type that names it only in a relation's field's `derived` too) and each aging rule on a type that uses the value type that moves from or to one, and changes none of them; a declaration the reader is not shown (a function too, judged as `describe` judges it, lakelands#770), and a rule whose `from` it may not read, is told only as one there may be, by its preflight and by the proposal listed to it, there with its grants followed to the proposal through the renames since" }
+check! { RENAMES_NAME_THE_DESCRIBED = a_rename_report_names_a_type_by_what_its_reader_is_described_of_it, "024 and 027, extended (lakelands#861): a value type's report names a type's declaration only where the description its reader is given of the type holds the old value; held in a relation it is not shown, in a relation's field or a derived field it may not read, or in a view's definition held from it, the old value only sets `conditions_unshown`, and the report is else the one the reader was given before the member was declared; the listing of the proposed rename answers each reader that report, and an apply takes the id of its caller's own" }
+check! { RENAMES_KEPT_VIEW = a_kept_view_over_a_renamed_value_counts_by_the_new_one, "027 and the `view_kept.` setting, extended (lakelands#553): a kept view grouped by a renamed field is ended and made again at the `value_type_migrated`, and counts by the new value, as its twin computes, live and after a rebuild" }
+check! { RENAMES_EMBED = an_embedding_over_a_renamed_value_is_embedded_again_caused_by_the_rename, "022 and 027, extended (lakelands#553): an embedding made from a renamed field is due on every record the rename changed, its answers recorded with the `value_type_migrated` as their cause, one call per new text; the lake's declaration again of a type whose `initial` a rename changes settles that type's records again, as every declaration of a type with a field computed outside the lake does", embedding }
+check! { RENAMES_BACKED_MISFIT = a_backed_answer_that_holds_an_old_value_is_a_misfit_of_the_rename, "022 and 027, extended (lakelands#553): a field computed by a function with a backing is not renamed, since the lake does not write its answer: one that holds an old value is a misfit, named, and the rename is refused until the backing answers new values" }
 
 fn vt(value: Value) -> ValueTypeDecl {
     serde_json::from_value(value).expect("a value type")
@@ -1149,11 +1075,7 @@ async fn a_backed_answer_that_holds_an_old_value_is_a_misfit_of_the_rename(store
     head_unmoved(store.as_ref(), before, "a rename over a backed answer").await
 }
 
-check!(
-    RENAMES_NO_RETRY = a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_again,
-    "022 and 027, extended (lakelands#857): a value type's rename calls once where a call reads a renamed value, and calls no recorded failure again: not of a type that uses the value type, whether its call reads that field or another and whether or not its record was renamed, for a function as for an embedding, not of another record of the type whose call moved, and not of a type that uses another value type or none; each kept failure still reads with its `error`, and the rename is the cause of the one output; `recompute` retries as before; and a rename folded with no backing bound leaves, in the lake opened again, the failures failures and the one moved call waiting, made when its record is next written",
-    reopens
-);
+check! { RENAMES_NO_RETRY = a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_again, "022 and 027, extended (lakelands#857): a value type's rename calls once where a call reads a renamed value, and calls no recorded failure again: not of a type that uses the value type, whether its call reads that field or another and whether or not its record was renamed, for a function as for an embedding, not of another record of the type whose call moved, and not of a type that uses another value type or none; each kept failure still reads with its `error`, and the rename is the cause of the one output; `recompute` retries as before; and a rename folded with no backing bound leaves, in the lake opened again, the failures failures and the one moved call waiting, made when its record is next written", reopens }
 
 /// The types of [`RENAMES_NO_RETRY`]: the value type each uses, what its
 /// call reads, and its record's value of that type. Each has a backing

@@ -23,29 +23,10 @@ use super::erasable::{Keys, again, person, read, with};
 use crate::conformance::fixture::{get_at, source_record};
 use crate::conformance::prelude::*;
 
-check!(
-    FORGOTTEN = a_forgotten_sources_values_read_as_erased_at_every_position,
-    "058: `forget_preflight` names the records holding a source's erasable values, the values per field, the records it retires and those another hand co-owns, what is computed again, no plaintext, and the time it expects to hold the writer's lock; `forget_source` with that report appends `source_forgotten` naming the key's version, retires the records the source alone brought, closes the act with `act_whole`, destroys its keys and reclaims the storage; after it the source's values read as erased, with provenance saying `erased`, at the head and `as_of` before the act, and so do a derived field, a function's recorded output and a kept view's group computed from them, while a field that is not erasable keeps its history and another source's values stay; a rebuild answers the same; an ingest from the source is refused and appends nothing, a write elsewhere since the report leaves its id good, and forgetting it again answers it done and appends nothing",
-    reopens
-);
-
-check!(
-    FORGET_CRASH = a_forgetting_a_crash_stopped_is_finished_by_the_next_writers_open,
-    "058: a forgetting stopped after its event, before its keys are destroyed, and one stopped after its keys are destroyed, before its rebuild, each leave the source's ingest refused; the first is finished by the act's repeat on the same handle, the second by the road beside the writer's next open (099), each destroying the keys, rebuilding and reclaiming, appending no second event, and the values read as erased at every position once it is whole; an open after that changes nothing",
-    reopens
-);
-
-check!(
-    FORGET_PLAINTEXT = a_source_with_plaintext_values_in_the_log_is_not_forgotten,
-    "058: a source's value written before its field was erasable is plaintext in the log; the preflight counts it, and `forget_source` is refused naming the count, appending nothing; so is a value written under a field's old name, before a migration renamed it to a field that is erasable now; `forget_sources` over a set holding such a source is refused whole, naming it, appending nothing (lakelands#1183)",
-    reopens
-);
-
-check!(
-    FORGET_IMPORT = an_export_imports_with_its_keys_or_with_its_forgetting,
-    "058: an export holds a source's values sealed; imported with no key store it is refused as unbound, and with a key store that lacks the key as missing, each before anything is written; one whose ingest's seal names another source than its own, its hash made right, is refused naming the line, with nothing appended; imported with the key store it reads them plain; once the source is forgotten, its export imports with no key store, and the values arrive erased, provenance saying so; imported with a backup of the key store from before the act, the import finishes the act: the backup's keys are destroyed, and the first read answers the values erased",
-    given
-);
+check! { FORGOTTEN = a_forgotten_sources_values_read_as_erased_at_every_position, "058: `forget_preflight` names the records holding a source's erasable values, the values per field, the records it retires and those another hand co-owns, what is computed again, no plaintext, and the time it expects to hold the writer's lock; `forget_source` with that report appends `source_forgotten` naming the key's version, retires the records the source alone brought, closes the act with `act_whole`, destroys its keys and reclaims the storage; after it the source's values read as erased, with provenance saying `erased`, at the head and `as_of` before the act, and so do a derived field, a function's recorded output and a kept view's group computed from them, while a field that is not erasable keeps its history and another source's values stay; a rebuild answers the same; an ingest from the source is refused and appends nothing, a write elsewhere since the report leaves its id good, and forgetting it again answers it done and appends nothing", reopens }
+check! { FORGET_CRASH = a_forgetting_a_crash_stopped_is_finished_by_the_next_writers_open, "058: a forgetting stopped after its event, before its keys are destroyed, and one stopped after its keys are destroyed, before its rebuild, each leave the source's ingest refused; the first is finished by the act's repeat on the same handle, the second by the road beside the writer's next open (099), each destroying the keys, rebuilding and reclaiming, appending no second event, and the values read as erased at every position once it is whole; an open after that changes nothing", reopens }
+check! { FORGET_PLAINTEXT = a_source_with_plaintext_values_in_the_log_is_not_forgotten, "058: a source's value written before its field was erasable is plaintext in the log; the preflight counts it, and `forget_source` is refused naming the count, appending nothing; so is a value written under a field's old name, before a migration renamed it to a field that is erasable now; `forget_sources` over a set holding such a source is refused whole, naming it, appending nothing (lakelands#1183)", reopens }
+check! { FORGET_IMPORT = an_export_imports_with_its_keys_or_with_its_forgetting, "058: an export holds a source's values sealed; imported with no key store it is refused as unbound, and with a key store that lacks the key as missing, each before anything is written; one whose ingest's seal names another source than its own, its hash made right, is refused naming the line, with nothing appended; imported with the key store it reads them plain; once the source is forgotten, its export imports with no key store, and the values arrive erased, provenance saying so; imported with a backup of the key store from before the act, the import finishes the act: the backup's keys are destroyed, and the first read answers the values erased", given }
 
 /// A key store over [`Keys`] that fails on cue: `destroy`, the nth
 /// `destroy` from here, a destroy of a key's version, or a key of `erp`
@@ -423,12 +404,7 @@ async fn a_forgotten_sources_values_read_as_erased_at_every_position(
     Ok(())
 }
 
-check!(
-    FORGET_LEAVES_NO_WRITE_BEHIND =
-        a_write_by_the_source_between_the_report_and_the_act_is_taken_in,
-    "099: `crm`'s preflight over a set is read, then `crm` writes a record before the act; the act under the report's id takes the write in, answering a report read past it, the record retired and its value erased; with `part_events` 1, so the set's `source_forgotten`s and its retirements run in later turns, the act stopped at a later turn's keys, the key store holds none of `crm`'s keys once its `source_forgotten` is in the log and before its `act_whole`, and an ingest from `crm` between the parts is refused, appending nothing, so nothing is sealed under a destroyed key; a set larger than one turn's room, a write by a source the act has not forgotten yet, between two of its turns, is taken in too by the act's repeat: the record it made is retired and counted in the act's report",
-    given
-);
+check! { FORGET_LEAVES_NO_WRITE_BEHIND = a_write_by_the_source_between_the_report_and_the_act_is_taken_in, "099: `crm`'s preflight over a set is read, then `crm` writes a record before the act; the act under the report's id takes the write in, answering a report read past it, the record retired and its value erased; with `part_events` 1, so the set's `source_forgotten`s and its retirements run in later turns, the act stopped at a later turn's keys, the key store holds none of `crm`'s keys once its `source_forgotten` is in the log and before its `act_whole`, and an ingest from `crm` between the parts is refused, appending nothing, so nothing is sealed under a destroyed key; a set larger than one turn's room, a write by a source the act has not forgotten yet, between two of its turns, is taken in too by the act's repeat: the record it made is retired and counted in the act's report", given }
 
 async fn a_write_by_the_source_between_the_report_and_the_act_is_taken_in(
     store: Store,
@@ -647,11 +623,7 @@ async fn a_forgetting_a_crash_stopped_is_finished_by_the_next_writers_open(
     Ok(())
 }
 
-check!(
-    FORGET_GROUPS_BY_ACT = a_resumed_acts_events_stay_its_own,
-    "099: an act forgets two sources and a crash stops it after their `source_forgotten`s, before its `act_whole`; a second act forgets another source and is stopped the same way; the writer's open finishes both, and each act's events name it, so the two read apart — the first groups only its own sources and the second only its own — and every source's values read erased once both are whole (lakelands#1725); so does a removal's act, stopped after its `values_removed` and the first of its parts as its version destroy fails, its parts each a turn of the writer, and a delivery written in the window between a removal's walk and its first turn, sealed apart, is taken by it: one event more than its preflight read, under the version and the key the walk did not name (lakelands#1728)",
-    reopens
-);
+check! { FORGET_GROUPS_BY_ACT = a_resumed_acts_events_stay_its_own, "099: an act forgets two sources and a crash stops it after their `source_forgotten`s, before its `act_whole`; a second act forgets another source and is stopped the same way; the writer's open finishes both, and each act's events name it, so the two read apart — the first groups only its own sources and the second only its own — and every source's values read erased once both are whole (lakelands#1725); so does a removal's act, stopped after its `values_removed` and the first of its parts as its version destroy fails, its parts each a turn of the writer, and a delivery written in the window between a removal's walk and its first turn, sealed apart, is taken by it: one event more than its preflight read, under the version and the key the walk did not name (lakelands#1728)", reopens }
 
 async fn a_resumed_acts_events_stay_its_own(store: Store, reopen: Reopen) -> Held {
     let keys = Arc::new(Keys::default());
@@ -1053,35 +1025,11 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
     Ok(())
 }
 
-check!(
-    FORGET_THROUGH = a_position_before_a_forgetting_restores_the_log_and_not_the_keys,
-    "077: a restore through a position before a `forget` is refused `key_missing` beside the key store that destroyed the keys where the prefix holds a value sealed under one, and restores where the prefix holds none, the lake's head that position and the source not yet forgotten in it; through the position of the act, or a later one, it restores the lake reading the source as forgotten, its values erased",
-    given
-);
-
-check!(
-    RECLAIM_OWED = a_reclaim_that_fails_keeps_no_writer_out,
-    "058 and 065, extended (lakelands#1161, lakelands#1179, 099): a forgetting whose reclaim fails answers its report, the values erased already, with the reclaim owed and its cause, as the lake does and its next preflight; a `rebuild()` whose reclaim fails answers, still owing it; the lake's next writer opens though the reclaim fails again, and the road beside the open tries it, failing, so it still owes, while the writer writes and reads the values erased; the open after the reclaim can run finishes it beside the writer and owes nothing, and the act's repeat answers it done; a removal whose reclaim fails answers as the forgetting does, and so does its preflight; a compact that runs clears what it owed, and the next open reclaims nothing, while one that fails with nothing owed owes nothing; a rebuild a forgetting still owes does not refuse the writer's open: the open answers, the road beside it tries the rebuild and, failing, leaves the act owed, and a write lands",
-    given
-);
-
-check!(
-    FORGET_EXPECTED_TIME = the_expected_time_follows_the_lakes_last_rebuild,
-    "058, extended (lakelands#1152, lakelands#1486, lakelands#1508): the time a preflight expects the act to hold the writer's lock is an estimate: before the handle has rebuilt, the log's events at the engine's stated rate and the preflight's own walk of the log, which the act walks again; after a rebuild, the events at that rebuild's measured rate, with the last reclaim's time and the walk, for a forgetting and a removal alike: after an open that rebuilds a projection an older build laid out, at most that open's time and the walk's; after `rebuild()` and a `compact()` that outlasts it, the act's rebuild and its reclaim, at most their measured time and the walk's and at least two thirds of the two less 10 ms, the engine's stated rate set aside, and so on a handle opened after them, or after a rebuild that followed them, from the rate and the time the projection keeps; before any reclaim the preflight says it leaves the reclaim out",
-    given
-);
-
-check!(
-    FORGET_SET = several_sources_are_forgotten_in_one_act,
-    "058, extended (lakelands#1183): `forget_sources_preflight` over a set answers each source's report in id order, a record the set's sources alone brought retired under the first of them and one another hand wrote co-owned, with one id and one expected time; a set of one answers as `forget_preflight` does, its id included; a set that is empty, names a source twice or names one the log holds no event of is refused, by the preflight and the act, appending nothing, as is a stale report over the set; `forget_sources` with the report appends one `source_forgotten` for each source and rebuilds the projection once, after which every value of the set reads as erased, at the head and as of before, an ingest from each is refused, and another source's values stay; forgetting the set again appends nothing",
-    given
-);
-
-check!(
-    FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
-    "058, extended (lakelands#1183): a set holding a source forgotten already and one not appends a `source_forgotten` for the new one only, its preflight's id accepted, and judges retirement over the whole set: a record only the two wrote is retired, where the new one's own preflight keeps it co-owned by the source forgotten before; a set act whose rebuild fails after its append answers `act_unfinished` at the head it appended to and owes the rebuild (lakelands#1485), and the set's repeat runs it, appending nothing, after which crm's values, and what is computed from them, read as erased at the head and as of before; once it ran, a repeat rebuilds nothing",
-    given
-);
+check! { FORGET_THROUGH = a_position_before_a_forgetting_restores_the_log_and_not_the_keys, "077: a restore through a position before a `forget` is refused `key_missing` beside the key store that destroyed the keys where the prefix holds a value sealed under one, and restores where the prefix holds none, the lake's head that position and the source not yet forgotten in it; through the position of the act, or a later one, it restores the lake reading the source as forgotten, its values erased", given }
+check! { RECLAIM_OWED = a_reclaim_that_fails_keeps_no_writer_out, "058 and 065, extended (lakelands#1161, lakelands#1179, 099): a forgetting whose reclaim fails answers its report, the values erased already, with the reclaim owed and its cause, as the lake does and its next preflight; a `rebuild()` whose reclaim fails answers, still owing it; the lake's next writer opens though the reclaim fails again, and the road beside the open tries it, failing, so it still owes, while the writer writes and reads the values erased; the open after the reclaim can run finishes it beside the writer and owes nothing, and the act's repeat answers it done; a removal whose reclaim fails answers as the forgetting does, and so does its preflight; a compact that runs clears what it owed, and the next open reclaims nothing, while one that fails with nothing owed owes nothing; a rebuild a forgetting still owes does not refuse the writer's open: the open answers, the road beside it tries the rebuild and, failing, leaves the act owed, and a write lands", given }
+check! { FORGET_EXPECTED_TIME = the_expected_time_follows_the_lakes_last_rebuild, "058, extended (lakelands#1152, lakelands#1486, lakelands#1508): the time a preflight expects the act to hold the writer's lock is an estimate: before the handle has rebuilt, the log's events at the engine's stated rate and the preflight's own walk of the log, which the act walks again; after a rebuild, the events at that rebuild's measured rate, with the last reclaim's time and the walk, for a forgetting and a removal alike: after an open that rebuilds a projection an older build laid out, at most that open's time and the walk's; after `rebuild()` and a `compact()` that outlasts it, the act's rebuild and its reclaim, at most their measured time and the walk's and at least two thirds of the two less 10 ms, the engine's stated rate set aside, and so on a handle opened after them, or after a rebuild that followed them, from the rate and the time the projection keeps; before any reclaim the preflight says it leaves the reclaim out", given }
+check! { FORGET_SET = several_sources_are_forgotten_in_one_act, "058, extended (lakelands#1183): `forget_sources_preflight` over a set answers each source's report in id order, a record the set's sources alone brought retired under the first of them and one another hand wrote co-owned, with one id and one expected time; a set of one answers as `forget_preflight` does, its id included; a set that is empty, names a source twice or names one the log holds no event of is refused, by the preflight and the act, appending nothing, as is a stale report over the set; `forget_sources` with the report appends one `source_forgotten` for each source and rebuilds the projection once, after which every value of the set reads as erased, at the head and as of before, an ingest from each is refused, and another source's values stay; forgetting the set again appends nothing", given }
+check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes, "058, extended (lakelands#1183): a set holding a source forgotten already and one not appends a `source_forgotten` for the new one only, its preflight's id accepted, and judges retirement over the whole set: a record only the two wrote is retired, where the new one's own preflight keeps it co-owned by the source forgotten before; a set act whose rebuild fails after its append answers `act_unfinished` at the head it appended to and owes the rebuild (lakelands#1485), and the set's repeat runs it, appending nothing, after which crm's values, and what is computed from them, read as erased at the head and as of before; once it ran, a repeat rebuilds nothing", given }
 
 /// How many of the next reclaims, and of the next clears a rebuild
 /// begins with, fail; the rebuild rate the engine states, where not 0;
@@ -2056,10 +2004,7 @@ async fn a_set_beside_a_forgotten_source_forgets_what_it_owes(store: Store, give
     Ok(())
 }
 
-check!(
-    STATE_MOVE_FORGOTTEN = a_forgotten_source_takes_what_a_state_move_left,
-    "114: forgetting `billing`, whose invoice a verb marked paid through `status` and `paid_date`, which declare `state_move`, retires that invoice and names nothing co-owned, as its preflight said"
-);
+check! { STATE_MOVE_FORGOTTEN = a_forgotten_source_takes_what_a_state_move_left, "114: forgetting `billing`, whose invoice a verb marked paid through `status` and `paid_date`, which declare `state_move`, retires that invoice and names nothing co-owned, as its preflight said" }
 
 async fn a_forgotten_source_takes_what_a_state_move_left(store: Store) -> Held {
     use super::purge::{call, invoices};
@@ -2081,10 +2026,7 @@ async fn a_forgotten_source_takes_what_a_state_move_left(store: Store) -> Held {
     Ok(())
 }
 
-check!(
-    STAMP_FORGOTTEN = a_forgotten_source_takes_what_a_stamp_marked,
-    "121: forgetting `billing`, whose invoices a verb stamped and an author stamped again through `composed_by`, which declares `stamp`, retires them and names nothing co-owned, as its preflight said; an invoice an author also wrote a value of stays co-owned"
-);
+check! { STAMP_FORGOTTEN = a_forgotten_source_takes_what_a_stamp_marked, "121: forgetting `billing`, whose invoices a verb stamped and an author stamped again through `composed_by`, which declares `stamp`, retires them and names nothing co-owned, as its preflight said; an invoice an author also wrote a value of stays co-owned" }
 
 async fn a_forgotten_source_takes_what_a_stamp_marked(store: Store) -> Held {
     use super::purge::{call, stamped};

@@ -15,60 +15,17 @@ use lakelands_api::write::AgeReport;
 use crate::conformance::fixture::{derived, reference, upsert};
 use crate::conformance::prelude::*;
 
-check!(
-    MOVES_WHAT_HOLDS_FROM = a_rule_moves_only_the_records_holding_from_whose_condition_holds,
-    "036: `age` moves every record of the rule's type, restricted ones included, whose field holds `from` and whose `when` holds, and no other"
-);
-
-check!(
-    TWICE_IS_ONCE = aging_a_date_twice_appends_nothing_the_second_time,
-    "036 and log-format §3: every move has an id from the rule, the record and the date, and a second `age` for the same date appends nothing"
-);
-
-check!(
-    TODAY_IS_THE_DATE = today_in_a_rule_is_the_date_aged_not_the_clock,
-    "036: inside a rule's condition `today()` is the date `age` was handed, never the clock of the process running it"
-);
-
-check!(
-    FAILED_GUARD_LEAVES = a_condition_that_cannot_be_evaluated_leaves_the_record,
-    "036: a `when` that cannot be evaluated for a record leaves it as it is, is counted as a failed guard, and the run goes on"
-);
-
-check!(
-    MOVE_PROVENANCE = a_move_is_written_by_the_system_as_its_rule,
-    "036 and seams: a move is a `record_upserted` of origin `system` by `system:lakelands`, its procedure `aging:<rule>` at the rule record's version, scheduled, with no cause; a trigger reacts in the same append"
-);
-
-check!(
-    RULE_CHECKED = a_rule_that_does_not_fit_is_refused_naming_its_field,
-    "seams: a rule is refused as invalid, naming the rule field at fault, when `on` names no type, a `sys.` type or a view, `field` is derived or part of the key, `from` is no value of the field, `to` equals `from`, or `when` reads `previous`"
-);
-
-check!(
-    NAME_ORDER = rules_run_in_name_order_one_append_each,
-    "seams: `age` runs the rules in rule-name order, each rule's moves one append, and reports them in that order"
-);
-
-check!(
-    TODAY_AT_MIDNIGHT = age_at_a_time_other_than_midnight_is_refused,
-    "seams: `age` is handed a date, at UTC midnight; any other time is refused as invalid, naming `today`, and appends nothing"
-);
-
-check!(
-    NO_LONGER_FITS = a_rule_that_no_longer_fits_is_skipped_and_named,
-    "seams: a rule the lake's shape no longer fits is skipped, named in the report with its reason, while the other rules run"
-);
-
-check!(
-    RULE_AUTHORITY = a_rule_needs_write_on_its_field_and_read_on_what_when_reads,
-    "036, 024 and 006: a rule is refused, naming the field, unless its author may write the field it moves and read every field its `when` reads: as not granted, or as for an undeclared field where its author may not know of the field; the run carries that authority"
-);
-
-check!(
-    REFUSED_MOVE_LEAVES = a_move_the_store_would_refuse_leaves_the_record,
-    "036: a move the store would refuse for a record (its `to` a reference no longer live) leaves the record, is counted as a failed guard (a move a constraint or the set ceiling refuses is counted as refused, lakelands#1182), and the other rules run"
-);
+check! { MOVES_WHAT_HOLDS_FROM = a_rule_moves_only_the_records_holding_from_whose_condition_holds, "036: `age` moves every record of the rule's type, restricted ones included, whose field holds `from` and whose `when` holds, and no other" }
+check! { TWICE_IS_ONCE = aging_a_date_twice_appends_nothing_the_second_time, "036 and log-format §3: every move has an id from the rule, the record and the date, and a second `age` for the same date appends nothing" }
+check! { TODAY_IS_THE_DATE = today_in_a_rule_is_the_date_aged_not_the_clock, "036: inside a rule's condition `today()` is the date `age` was handed, never the clock of the process running it" }
+check! { FAILED_GUARD_LEAVES = a_condition_that_cannot_be_evaluated_leaves_the_record, "036: a `when` that cannot be evaluated for a record leaves it as it is, is counted as a failed guard, and the run goes on" }
+check! { MOVE_PROVENANCE = a_move_is_written_by_the_system_as_its_rule, "036 and seams: a move is a `record_upserted` of origin `system` by `system:lakelands`, its procedure `aging:<rule>` at the rule record's version, scheduled, with no cause; a trigger reacts in the same append" }
+check! { RULE_CHECKED = a_rule_that_does_not_fit_is_refused_naming_its_field, "seams: a rule is refused as invalid, naming the rule field at fault, when `on` names no type, a `sys.` type or a view, `field` is derived or part of the key, `from` is no value of the field, `to` equals `from`, or `when` reads `previous`" }
+check! { NAME_ORDER = rules_run_in_name_order_one_append_each, "seams: `age` runs the rules in rule-name order, each rule's moves one append, and reports them in that order" }
+check! { TODAY_AT_MIDNIGHT = age_at_a_time_other_than_midnight_is_refused, "seams: `age` is handed a date, at UTC midnight; any other time is refused as invalid, naming `today`, and appends nothing" }
+check! { NO_LONGER_FITS = a_rule_that_no_longer_fits_is_skipped_and_named, "seams: a rule the lake's shape no longer fits is skipped, named in the report with its reason, while the other rules run" }
+check! { RULE_AUTHORITY = a_rule_needs_write_on_its_field_and_read_on_what_when_reads, "036, 024 and 006: a rule is refused, naming the field, unless its author may write the field it moves and read every field its `when` reads: as not granted, or as for an undeclared field where its author may not know of the field; the run carries that authority" }
+check! { REFUSED_MOVE_LEAVES = a_move_the_store_would_refuse_leaves_the_record, "036: a move the store would refuse for a record (its `to` a reference no longer live) leaves the record, is counted as a failed guard (a move a constraint or the set ceiling refuses is counted as refused, lakelands#1182), and the other rules run" }
 
 fn date(y: i64, m: u32, d: u32) -> Timestamp {
     Timestamp::from_date(y, m, d).expect("a date of the calendar")
@@ -641,10 +598,7 @@ async fn a_move_the_store_would_refuse_leaves_the_record(store: Store) -> Held {
     Ok(())
 }
 
-check!(
-    HELD_RULE_RUNS = a_rule_under_a_retention_hold_is_live_and_runs,
-    "036 and seams, SystemVocabulary: a hold withholds a record from reads, it does not stop it; a restricted rule record runs"
-);
+check! { HELD_RULE_RUNS = a_rule_under_a_retention_hold_is_live_and_runs, "036 and seams, SystemVocabulary: a hold withholds a record from reads, it does not stop it; a restricted rule record runs" }
 
 async fn a_rule_under_a_retention_hold_is_live_and_runs(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
@@ -672,10 +626,7 @@ async fn a_rule_under_a_retention_hold_is_live_and_runs(store: Store) -> Held {
     Ok(())
 }
 
-check!(
-    SETTING_IN_WHEN = a_rule_reads_the_setting_at_its_run_and_a_replay_reads_its_moves,
-    "seams, SystemVocabulary: setting() in `when` reads the lake's settings as a filter does, with no grant on sys.setting asked of the rule's author, as of the head at the run; the move is an event, so a replay never evaluates `when` again"
-);
+check! { SETTING_IN_WHEN = a_rule_reads_the_setting_at_its_run_and_a_replay_reads_its_moves, "seams, SystemVocabulary: setting() in `when` reads the lake's settings as a filter does, with no grant on sys.setting asked of the rule's author, as of the head at the run; the move is an event, so a replay never evaluates `when` again" }
 
 async fn a_rule_reads_the_setting_at_its_run_and_a_replay_reads_its_moves(store: Store) -> Held {
     use lakelands_api::Access;
@@ -751,10 +702,7 @@ async fn a_rule_reads_the_setting_at_its_run_and_a_replay_reads_its_moves(store:
     Ok(())
 }
 
-check!(
-    SKIPPED_EVERY_WAY = a_rule_is_skipped_when_its_field_is_dropped_or_its_value_no_longer_admitted,
-    "seams, SystemVocabulary, and 027 extended: a rule whose field a migration dropped, or whose `from` or `to` a tightened value type no longer admits, is skipped and named, never run half"
-);
+check! { SKIPPED_EVERY_WAY = a_rule_is_skipped_when_its_field_is_dropped_or_its_value_no_longer_admitted, "seams, SystemVocabulary, and 027 extended: a rule whose field a migration dropped, or whose `from` or `to` a tightened value type no longer admits, is skipped and named, never run half" }
 
 async fn a_rule_is_skipped_when_its_field_is_dropped_or_its_value_no_longer_admitted(
     store: Store,
@@ -815,11 +763,7 @@ async fn a_rule_is_skipped_when_its_field_is_dropped_or_its_value_no_longer_admi
     Ok(())
 }
 
-check!(
-    REFUSED_BY_CONSTRAINT =
-        an_aging_move_a_constraint_refuses_is_reported_refused_not_a_failed_guard,
-    "036, extended (lakelands#1182): a move that would leave a record breaking its type's constraint leaves the record where it was and is counted as refused, not as a failed guard, in its rule's run and in the report; the rule's run lists it with the record's key and the refusal, `constraint_broken` naming the constraint, the type and the key; a record the move does not break moves"
-);
+check! { REFUSED_BY_CONSTRAINT = an_aging_move_a_constraint_refuses_is_reported_refused_not_a_failed_guard, "036, extended (lakelands#1182): a move that would leave a record breaking its type's constraint leaves the record where it was and is counted as refused, not as a failed guard, in its rule's run and in the report; the rule's run lists it with the record's key and the refusal, `constraint_broken` naming the constraint, the type and the key; a record the move does not break moves" }
 
 async fn an_aging_move_a_constraint_refuses_is_reported_refused_not_a_failed_guard(
     store: Store,
@@ -866,10 +810,7 @@ async fn an_aging_move_a_constraint_refuses_is_reported_refused_not_a_failed_gua
     Ok(())
 }
 
-check!(
-    REFUSALS_BOUNDED = a_run_lists_at_most_the_stated_number_of_refused_moves_and_counts_them_all,
-    "036, extended (lakelands#1182): a rule's run lists the first `AGE_REFUSALS_SHOWN` refused moves in scan order, and `refused` counts every one"
-);
+check! { REFUSALS_BOUNDED = a_run_lists_at_most_the_stated_number_of_refused_moves_and_counts_them_all, "036, extended (lakelands#1182): a rule's run lists the first `AGE_REFUSALS_SHOWN` refused moves in scan order, and `refused` counts every one" }
 
 async fn a_run_lists_at_most_the_stated_number_of_refused_moves_and_counts_them_all(
     store: Store,

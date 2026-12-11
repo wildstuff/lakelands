@@ -11,100 +11,25 @@
 use crate::conformance::fixture::{get_at, step};
 use crate::conformance::prelude::*;
 
-check!(
-    PREFLIGHT_COUNTS = a_rekeys_preflight_counts_what_moves_with_it_and_appends_nothing,
-    "027: the preflight of a re-key counts the records it moves, retired and restricted included, the types keyed by a reference to them, their link records, and the reference values it rewrites, and appends nothing"
-);
-
-check!(
-    OCCURRENCE = a_rekey_carries_a_records_occurrence_to_its_new_key,
-    "027 and the log format: a re-key keeps the occurrence a record's key ends in, on its own new key and on every key made of it"
-);
-
-check!(
-    COLLISION = two_records_that_would_take_one_new_key_refuse_the_rekey,
-    "027: a re-key under which two records would take one key is not lossless, names the key, and is refused, appending nothing"
-);
-
-check!(
-    MISSING = a_record_without_a_new_key_value_refuses_the_rekey,
-    "027: a re-key under which a record has no value for a new key field is not lossless"
-);
-
-check!(
-    MOVES = a_rekey_moves_every_record_with_its_values_version_and_provenance,
-    "027 and log-format §2.3: a re-key moves every record to its new key with its fields, version and per-field provenance; at the migration's position the new key is found and the old one not, and a read before it still finds the old key"
-);
-
-check!(
-    REFERENCES = a_reference_to_a_rekeyed_record_names_its_new_key,
-    "027 and 032: a reference field in another type that named a moved key names the new one, and a walk over its relation reaches the record"
-);
-
-check!(
-    LINKS = a_link_to_a_rekeyed_record_is_rekeyed_and_walked,
-    "027 and 035: a link record keyed by a moved end is moved to its new pair key, and a walk over its relation reaches the re-keyed record"
-);
-
-check!(
-    CLOSURE = a_type_keyed_by_a_reference_to_a_rekeyed_type_is_rekeyed_with_it,
-    "027: a type whose key fields reference a re-keyed type is re-keyed in the same migration"
-);
-
-check!(
-    OLD_KEY_ENDED = an_old_key_is_ended_and_a_new_write_follows_the_new_rule,
-    "027 and log-format §2.3: after a re-key a write at an old key whose key fields make another key is refused as invalid, naming it; a write at a new key continues its version; and a write of the bare old key string, its key field filled from it, is a new record at version 1, by an event that says it made it (lakelands#572)"
-);
-
-check!(
-    REKEY_VERIFIES = a_log_that_holds_a_rekey_verifies_and_rebuilds_alike,
-    "027 and log-format §2.3: a log that holds a re-keying `migrated` event verifies, and a rebuild answers every read as before"
-);
-
-check!(
-    NO_KEY = a_migration_that_takes_every_key_field_away_is_refused,
-    "027: a migration is refused as invalid when it takes every key field away, names a key field that is not required or of a kind a key cannot be made of, or would re-key a view, one that leaves its `key` out too; that view declared again with its `key` written is the one in force and appends nothing (lakelands#788)"
-);
-
-check!(
-    STALE = a_rekey_report_from_before_a_write_is_refused,
-    "027: a re-key is applied only against the report of the lake as it stands; a write between the preflight and the apply, one that changes a move, makes it refused"
-);
-
-check!(
-    SETS = object_set_membership_moves_with_a_rekeyed_record,
-    "027 and 004: a moved record keeps its object-set memberships at its new key: a write that keeps it in a set changes nothing, and retiring it leaves the set at the new key"
-);
-
-check!(
-    AGAIN = a_rekeyed_type_migrates_again,
-    "027 and log-format §2.3: the ended keys a re-key leaves are no records: a later migration that keeps the key, a value-type tightening, and a second re-key over them all apply"
-);
-
-check!(
-    LINK_RESHAPED = a_rekey_that_retypes_a_link_field_moves_and_converts_its_links,
-    "027 and 035: a migration that re-keys a type and retypes a field of its relation appends the link type's migration after its own; a link is at its new pair key from the first on and holds the converted value from the second on"
-);
-
-check!(
-    KEY_ORDER = a_key_is_made_after_every_key_it_reads_has_moved,
-    "027: a type keyed by references to two types a re-key moves, a link type among them, takes its new keys after both have theirs, whatever the order of their names: each key is what its fields make, a relation carried by links is walked out and in as before, and the report lists the types in the order their keys are made"
-);
-
-check!(
-    KEY_RING = a_rekey_of_keys_made_of_keys_it_moves_is_refused,
-    "027: a re-key that would move a type keyed by a reference to itself, or types keyed by each other, is refused as invalid naming them, and appends nothing: no order makes such keys"
-);
-
-check!(
-    RENAMED_REFERENCE = a_rekeys_report_counts_a_reference_field_the_migration_renames,
-    "027, 013 and 024: the references a re-key rewrites are counted for a field the same migration renames, under its new name, and that entry is answered only to a reader who may know of the field in the shape the migration leaves"
-);
-
-check!(
-    REMOVED_WHILE_REKEYING = a_rekey_that_removes_a_relation_is_refused,
-    "027 and 035, extended (lakelands#938): a migration that re-keys a type and removes a relation of it carried by link records is refused as invalid by the preflight and by the apply, naming the relation, and appends nothing: the re-key would move the links its retirements name; the removal and the re-key made as two migrations are applied, the removal retiring the link at its key, and after the re-key no link is live at the old key or the new one"
-);
+check! { PREFLIGHT_COUNTS = a_rekeys_preflight_counts_what_moves_with_it_and_appends_nothing, "027: the preflight of a re-key counts the records it moves, retired and restricted included, the types keyed by a reference to them, their link records, and the reference values it rewrites, and appends nothing" }
+check! { OCCURRENCE = a_rekey_carries_a_records_occurrence_to_its_new_key, "027 and the log format: a re-key keeps the occurrence a record's key ends in, on its own new key and on every key made of it" }
+check! { COLLISION = two_records_that_would_take_one_new_key_refuse_the_rekey, "027: a re-key under which two records would take one key is not lossless, names the key, and is refused, appending nothing" }
+check! { MISSING = a_record_without_a_new_key_value_refuses_the_rekey, "027: a re-key under which a record has no value for a new key field is not lossless" }
+check! { MOVES = a_rekey_moves_every_record_with_its_values_version_and_provenance, "027 and log-format §2.3: a re-key moves every record to its new key with its fields, version and per-field provenance; at the migration's position the new key is found and the old one not, and a read before it still finds the old key" }
+check! { REFERENCES = a_reference_to_a_rekeyed_record_names_its_new_key, "027 and 032: a reference field in another type that named a moved key names the new one, and a walk over its relation reaches the record" }
+check! { LINKS = a_link_to_a_rekeyed_record_is_rekeyed_and_walked, "027 and 035: a link record keyed by a moved end is moved to its new pair key, and a walk over its relation reaches the re-keyed record" }
+check! { CLOSURE = a_type_keyed_by_a_reference_to_a_rekeyed_type_is_rekeyed_with_it, "027: a type whose key fields reference a re-keyed type is re-keyed in the same migration" }
+check! { OLD_KEY_ENDED = an_old_key_is_ended_and_a_new_write_follows_the_new_rule, "027 and log-format §2.3: after a re-key a write at an old key whose key fields make another key is refused as invalid, naming it; a write at a new key continues its version; and a write of the bare old key string, its key field filled from it, is a new record at version 1, by an event that says it made it (lakelands#572)" }
+check! { REKEY_VERIFIES = a_log_that_holds_a_rekey_verifies_and_rebuilds_alike, "027 and log-format §2.3: a log that holds a re-keying `migrated` event verifies, and a rebuild answers every read as before" }
+check! { NO_KEY = a_migration_that_takes_every_key_field_away_is_refused, "027: a migration is refused as invalid when it takes every key field away, names a key field that is not required or of a kind a key cannot be made of, or would re-key a view, one that leaves its `key` out too; that view declared again with its `key` written is the one in force and appends nothing (lakelands#788)" }
+check! { STALE = a_rekey_report_from_before_a_write_is_refused, "027: a re-key is applied only against the report of the lake as it stands; a write between the preflight and the apply, one that changes a move, makes it refused" }
+check! { SETS = object_set_membership_moves_with_a_rekeyed_record, "027 and 004: a moved record keeps its object-set memberships at its new key: a write that keeps it in a set changes nothing, and retiring it leaves the set at the new key" }
+check! { AGAIN = a_rekeyed_type_migrates_again, "027 and log-format §2.3: the ended keys a re-key leaves are no records: a later migration that keeps the key, a value-type tightening, and a second re-key over them all apply" }
+check! { LINK_RESHAPED = a_rekey_that_retypes_a_link_field_moves_and_converts_its_links, "027 and 035: a migration that re-keys a type and retypes a field of its relation appends the link type's migration after its own; a link is at its new pair key from the first on and holds the converted value from the second on" }
+check! { KEY_ORDER = a_key_is_made_after_every_key_it_reads_has_moved, "027: a type keyed by references to two types a re-key moves, a link type among them, takes its new keys after both have theirs, whatever the order of their names: each key is what its fields make, a relation carried by links is walked out and in as before, and the report lists the types in the order their keys are made" }
+check! { KEY_RING = a_rekey_of_keys_made_of_keys_it_moves_is_refused, "027: a re-key that would move a type keyed by a reference to itself, or types keyed by each other, is refused as invalid naming them, and appends nothing: no order makes such keys" }
+check! { RENAMED_REFERENCE = a_rekeys_report_counts_a_reference_field_the_migration_renames, "027, 013 and 024: the references a re-key rewrites are counted for a field the same migration renames, under its new name, and that entry is answered only to a reader who may know of the field in the shape the migration leaves" }
+check! { REMOVED_WHILE_REKEYING = a_rekey_that_removes_a_relation_is_refused, "027 and 035, extended (lakelands#938): a migration that re-keys a type and removes a relation of it carried by link records is refused as invalid by the preflight and by the apply, naming the relation, and appends nothing: the re-key would move the links its retirements name; the removal and the re-key made as two migrations are applied, the removal retiring the link at its key, and after the re-key no link is live at the old key or the new one" }
 
 async fn a_rekey_that_removes_a_relation_is_refused(store: Store) -> Held {
     const LT: &str = "sys.link.account.owner";

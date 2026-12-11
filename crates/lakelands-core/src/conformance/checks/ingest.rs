@@ -11,57 +11,16 @@
 use crate::conformance::fixture::{committed, delivered, get_at, ingest, read, source_record};
 use crate::conformance::prelude::*;
 
-check!(
-    SAME_CONTENT_TWICE = the_same_content_ingested_twice_appends_nothing_the_second_time,
-    "016 and the log format: ingest is content-addressed, so a redelivery of the same values appends nothing, within one delivery or across two; a record with no field counts as a duplicate for a live key, and is invalid for a new one (016, extended)"
-);
-
-check!(
-    SAME_KEY_TWICE = the_same_key_twice_in_one_ingest_with_new_values_advances_the_version,
-    "the log format: every event that changes a record moves its version by one, including two in one delivery"
-);
-
-check!(
-    FOREIGN_FIELD_REFUSED =
-        an_ingested_record_carrying_a_field_the_source_does_not_write_is_refused_whole,
-    "016 and the log format: ingest writes only source and shared fields; a record carrying any other is refused whole, never trimmed, and a record whose key is empty is refused as invalid before its fields are judged, as `upsert` orders it, after the ingest grant and the type; a field another authority writes is refused before any value is judged (016, extended)"
-);
-
-check!(
-    UPSERT_REFUSES_SOURCE_FIELD =
-        an_upsert_carrying_a_field_only_a_source_writes_is_refused_as_the_wrong_door,
-    "016 and 015: an author never overwrites a figure the source is the authority on; the patch is refused as the wrong door"
-);
-
-check!(
-    REVERT_IS_A_CHANGE = ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert,
-    "016 and the log format: an ingest that changes nothing appends nothing, and a record set back to an earlier value is a new change, not a redelivery"
-);
-
-check!(
-    UPSTREAM_PER_FIELD = an_ingested_record_carries_its_upstream_per_field,
-    "010, 016 and log-format §1.1: a record ingested with `upstream` names that lake and position on every field it sets, the event carries the member, and the member is not in the event's id; a later write of a field without it leaves that field without it"
-);
-
-check!(
-    DELIVERY_NAMED = an_ingests_delivery_is_the_callers_or_the_stores_own,
-    "log-format §1.1 and §3: every `record_ingested` of a call carries its delivery, the caller's id or else the store's own `d` and the position of the call's first event, and each window answers it; the id is not in the event's id, so the same values delivered again under another id append nothing; a call of several windows carries one id, and a window before its first event names none; an empty id, one holding a NUL, or one of the store's own form, is refused and appends nothing"
-);
-
-check!(
-    ON_BEHALF_OF_NOT_IN_ID = whom_a_delivery_is_for_is_not_in_its_events_id,
-    "088 (lakelands#1489) and log-format §3: whom a write is for is not in a `record_ingested`'s id, so the same record delivered for `human:alice` and then for `human:carol` appends one event and answers the second as a duplicate"
-);
-
-check!(
-    A_SOURCE_PER_RECORD = one_ingest_carries_a_source_per_record,
-    "016 and 039: one ingest may name a source per record, the call's where a record names none: each record's provenance holds its own, a redelivery under it is a duplicate, the same record under another source is a duplicate unchanged and a new event under it changed, and `purge_source` of one takes only its records"
-);
-
-check!(
-    A_DELIVERY_PER_RECORD = one_ingest_carries_a_delivery_per_record,
-    "016 and 065, extended (lakelands#1528): one call in `page` carries `k0` naming `page`, `k1` naming no delivery, `k2` naming `item-2` and `k3` and `k4` naming `item-3`: their events name `page`, `page`, `item-2`, `item-3` and `item-3`, alike at a `commit_window` of 1 and of 256; taking back `item-3` selects `k3` and `k4` alone, `[item-2, item-3]` three, `page` two, and the act on `item-3` leaves `k1` and `k2` and retires `k3` and `k4`; the same record under `item-5` and then `item-6` in one call is one event in `item-5` and a duplicate; a record naming `d7` or the empty id is refused `delivery_id_form` with its `index` and `from`, nothing of its window appended"
-);
+check! { SAME_CONTENT_TWICE = the_same_content_ingested_twice_appends_nothing_the_second_time, "016 and the log format: ingest is content-addressed, so a redelivery of the same values appends nothing, within one delivery or across two; a record with no field counts as a duplicate for a live key, and is invalid for a new one (016, extended)" }
+check! { SAME_KEY_TWICE = the_same_key_twice_in_one_ingest_with_new_values_advances_the_version, "the log format: every event that changes a record moves its version by one, including two in one delivery" }
+check! { FOREIGN_FIELD_REFUSED = an_ingested_record_carrying_a_field_the_source_does_not_write_is_refused_whole, "016 and the log format: ingest writes only source and shared fields; a record carrying any other is refused whole, never trimmed, and a record whose key is empty is refused as invalid before its fields are judged, as `upsert` orders it, after the ingest grant and the type; a field another authority writes is refused before any value is judged (016, extended)" }
+check! { UPSERT_REFUSES_SOURCE_FIELD = an_upsert_carrying_a_field_only_a_source_writes_is_refused_as_the_wrong_door, "016 and 015: an author never overwrites a figure the source is the authority on; the patch is refused as the wrong door" }
+check! { REVERT_IS_A_CHANGE = ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert, "016 and the log format: an ingest that changes nothing appends nothing, and a record set back to an earlier value is a new change, not a redelivery" }
+check! { UPSTREAM_PER_FIELD = an_ingested_record_carries_its_upstream_per_field, "010, 016 and log-format §1.1: a record ingested with `upstream` names that lake and position on every field it sets, the event carries the member, and the member is not in the event's id; a later write of a field without it leaves that field without it" }
+check! { DELIVERY_NAMED = an_ingests_delivery_is_the_callers_or_the_stores_own, "log-format §1.1 and §3: every `record_ingested` of a call carries its delivery, the caller's id or else the store's own `d` and the position of the call's first event, and each window answers it; the id is not in the event's id, so the same values delivered again under another id append nothing; a call of several windows carries one id, and a window before its first event names none; an empty id, one holding a NUL, or one of the store's own form, is refused and appends nothing" }
+check! { ON_BEHALF_OF_NOT_IN_ID = whom_a_delivery_is_for_is_not_in_its_events_id, "088 (lakelands#1489) and log-format §3: whom a write is for is not in a `record_ingested`'s id, so the same record delivered for `human:alice` and then for `human:carol` appends one event and answers the second as a duplicate" }
+check! { A_SOURCE_PER_RECORD = one_ingest_carries_a_source_per_record, "016 and 039: one ingest may name a source per record, the call's where a record names none: each record's provenance holds its own, a redelivery under it is a duplicate, the same record under another source is a duplicate unchanged and a new event under it changed, and `purge_source` of one takes only its records" }
+check! { A_DELIVERY_PER_RECORD = one_ingest_carries_a_delivery_per_record, "016 and 065, extended (lakelands#1528): one call in `page` carries `k0` naming `page`, `k1` naming no delivery, `k2` naming `item-2` and `k3` and `k4` naming `item-3`: their events name `page`, `page`, `item-2`, `item-3` and `item-3`, alike at a `commit_window` of 1 and of 256; taking back `item-3` selects `k3` and `k4` alone, `[item-2, item-3]` three, `page` two, and the act on `item-3` leaves `k1` and `k2` and retires `k3` and `k4`; the same record under `item-5` and then `item-6` in one call is one event in `item-5` and a duplicate; a record naming `d7` or the empty id is refused `delivery_id_form` with its `index` and `from`, nothing of its window appended" }
 
 async fn one_ingest_carries_a_delivery_per_record(store: Store) -> Held {
     use lakelands_api::error::Case;
@@ -507,10 +466,7 @@ async fn ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert(sto
     Ok(())
 }
 
-check!(
-    DUPLICATE_ACROSS_WINDOWS = a_record_delivered_twice_in_two_windows_is_written_once,
-    "016 and the log format: ingest is content-addressed across windows too, so a record delivered again in a later window of the same ingest appends nothing and the feed holds one event"
-);
+check! { DUPLICATE_ACROSS_WINDOWS = a_record_delivered_twice_in_two_windows_is_written_once, "016 and the log format: ingest is content-addressed across windows too, so a record delivered again in a later window of the same ingest appends nothing and the feed holds one event" }
 
 async fn a_record_delivered_twice_in_two_windows_is_written_once(store: Store) -> Held {
     use crate::conformance::fixture::limits;
@@ -640,10 +596,7 @@ async fn an_ingested_record_carries_its_upstream_per_field(store: Store) -> Held
     Ok(())
 }
 
-check!(
-    REFUSAL_NAMES = an_ingest_refusal_names_its_record_and_where_its_window_began,
-    "016, extended (lakelands#1043): a record an ingest refuses is named by the refusal, by its type and key as its source sent them, with its place in the stream and the place of the first record of its window, from which nothing was written while every window before it was: for a field the source is not the authority on, an empty record on a free key, a type its writer is not shown and a link past its relation's cardinality within the window, each the refusal it is without the stream, with `index`, `from` and `record` beside it on the wire"
-);
+check! { REFUSAL_NAMES = an_ingest_refusal_names_its_record_and_where_its_window_began, "016, extended (lakelands#1043): a record an ingest refuses is named by the refusal, by its type and key as its source sent them, with its place in the stream and the place of the first record of its window, from which nothing was written while every window before it was: for a field the source is not the authority on, an empty record on a free key, a type its writer is not shown and a link past its relation's cardinality within the window, each the refusal it is without the stream, with `index`, `from` and `record` beside it on the wire" }
 
 async fn an_ingest_refusal_names_its_record_and_where_its_window_began(store: Store) -> Held {
     use crate::conformance::fixture::{limits, principal};
@@ -755,11 +708,7 @@ async fn an_ingest_refusal_names_its_record_and_where_its_window_began(store: St
     Ok(())
 }
 
-check!(
-    OWN_WINDOW = a_delivery_may_ask_its_own_commit_window_up_to_the_lakes_ceiling,
-    "016, extended (lakelands#1496): an ingest that asks its own `commit_window` is committed in windows of that many records: at 2 a refused record takes back only its own window, `from` its start, and at twice the lake's `commit_window_events` the lake's two windows are one; a window of 0 or above `limits.commit_window_max` is refused as `limit_range` on `commit_window`, naming the ceiling, and nothing is appended; a location whose `commit_window_events` is above its ceiling is refused at open, naming the setting",
-    given
-);
+check! { OWN_WINDOW = a_delivery_may_ask_its_own_commit_window_up_to_the_lakes_ceiling, "016, extended (lakelands#1496): an ingest that asks its own `commit_window` is committed in windows of that many records: at 2 a refused record takes back only its own window, `from` its start, and at twice the lake's `commit_window_events` the lake's two windows are one; a window of 0 or above `limits.commit_window_max` is refused as `limit_range` on `commit_window`, naming the ceiling, and nothing is appended; a location whose `commit_window_events` is above its ceiling is refused at open, naming the setting", given }
 
 async fn a_delivery_may_ask_its_own_commit_window_up_to_the_lakes_ceiling(
     store: Store,
@@ -840,10 +789,7 @@ async fn a_delivery_may_ask_its_own_commit_window_up_to_the_lakes_ceiling(
     Ok(())
 }
 
-check!(
-    INSERT_ONLY = an_insert_only_type_is_written_once_by_its_source,
-    "016 and 027, extended (lakelands#1044): a type marked `insert_only` takes a record from its source once: the same record again is a duplicate, other values for a key that holds a record, live or retired, or that the window wrote already, are refused as `written_once`, naming the record and appending nothing, and the pair cut after its first record on a signal is refused alike at its second, the first written and `from` 1 (lakelands#886), while an author still writes its authored fields; a key held from its writer answers as on an unmarked type; `describe_type` says the mark; declared on a type that holds records it is taken with no migration, its version moving and its schema hash not, and taken off, a key moves its version again"
-);
+check! { INSERT_ONLY = an_insert_only_type_is_written_once_by_its_source, "016 and 027, extended (lakelands#1044): a type marked `insert_only` takes a record from its source once: the same record again is a duplicate, other values for a key that holds a record, live or retired, or that the window wrote already, are refused as `written_once`, naming the record and appending nothing, and the pair cut after its first record on a signal is refused alike at its second, the first written and `from` 1 (lakelands#886), while an author still writes its authored fields; a key held from its writer answers as on an unmarked type; `describe_type` says the mark; declared on a type that holds records it is taken with no migration, its version moving and its schema hash not, and taken off, a key moves its version again" }
 
 async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held {
     use crate::conformance::fixture::{alike_renamed, principal, restrict};
@@ -1060,10 +1006,7 @@ async fn an_ingests_delivery_is_the_callers_or_the_stores_own(store: Store) -> H
     Ok(())
 }
 
-check!(
-    REFERENCE_WITH_NUL = an_ingested_reference_holding_nul_is_refused_on_its_field,
-    "lakelands#1167: a reference an ingested record writes that holds U+0000 is refused naming the field, alone or among good records, never sent to the engine, as a key holding it is refused"
-);
+check! { REFERENCE_WITH_NUL = an_ingested_reference_holding_nul_is_refused_on_its_field, "lakelands#1167: a reference an ingested record writes that holds U+0000 is refused naming the field, alone or among good records, never sent to the engine, as a key holding it is refused" }
 
 async fn an_ingested_reference_holding_nul_is_refused_on_its_field(store: Store) -> Held {
     use crate::conformance::fixture::reference;

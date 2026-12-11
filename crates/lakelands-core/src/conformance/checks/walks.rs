@@ -9,50 +9,15 @@ use lakelands_api::query::Depth;
 use crate::conformance::fixture::{cites, learnings, reference, walked};
 use crate::conformance::prelude::*;
 
-check!(
-    UNDECLARED_RELATION = a_step_over_a_relation_the_type_does_not_declare_is_refused,
-    "018: the planner knows the ontology; a step over an undeclared relation is refused, not answered empty"
-);
-
-check!(
-    TOO_DEEP = a_step_deeper_than_the_lakes_limit_is_refused,
-    "018 and the location's limits: on a lake opened with the default limits, a step whose depth exceeds `max_depth` is refused rather than walked"
-);
-
-check!(
-    WALK_ORDER = a_walk_answers_what_it_reaches_in_one_order,
-    "026 and 029: a graph includes its start, and a walk orders what it reaches by depth, type and key, so no engine's link order shows through"
-);
-
-check!(
-    INVERSE_STEP = a_step_naming_an_inverse_walks_the_relation_the_other_way,
-    "018 and 044, extended: a step naming a relation's `inverse` walks that relation the other way, its `walk` counting from the name it gives, and the edges keep the declared relation with its declaring side as `from`"
-);
-
-check!(
-    STEP_BINDS_ONE_TYPE = a_step_whose_records_a_row_binds_reaches_one_type,
-    "018, extended (lakelands#680, lakelands#990): a step whose records rows or an aggregate bind reaches one type over its whole range or names its `type`, unless it is the last step and reads only what its types declare alike (lakelands#1186): over a relation two types declare it is refused where another step follows it, in a chain and from depth 0, at its step under the relation as its caller wrote it and naming every type it reaches; as the last step, at the first or a later one, in a chain and from depth 0, one whose second hop reaches other types and one from depth 0 that reaches another type than it stands on, it is answered under the relation's name with each record's key, `_type` and `_depth`, counted over every type it reaches and grouped by `_type`, a type its reader is not shown neither counted nor named; a `where` on a field one of its types lacks is refused, naming the field and those types, for rows, a graph and a path, and with the `type` of either declarer it is read against that type's records (lakelands#753), and a chain's graph is judged over its range as its rows are, a second hop's type named and a step from depth 0 with a `where` naming one, and its step that another follows names its `type` while a last one keeps every type it reaches; a `type` the step does not reach is refused naming every type it does, at depth 0 as in a chain, and degree and components take no step `type` at all; with its `type` it binds that type alone, as a step by an inverse binds its owner's, a range that reaches nothing is judged by its first hop, and the step after it is read from that type, by an order, `fields`, a group key, a `where` and a `type` of its own; a reader masked from the field that carries the first hop is answered that before the step is judged, in rows, an aggregate and a graph, and a relation a neighbourhood meets around another type when it is walked and not before; a path asked as rows or an aggregate is refused as that, and rows from depth 0 over a relation their type does not declare as a chain's are; a reader not shown one of the two types is answered as on a lake without it, by a measure too"
-);
-
-check!(
-    OPEN_STEP = a_last_step_over_several_types_reads_the_lakes_columns_alone,
-    "018, extended (lakelands#990): under a name a last step over several types binds, `key`, `_type` and `_depth` are the lake's columns, read against no type and never probed, so a field `key` its reader may not know of, on either declarer in either order of declaration, turns neither its rows, nor an order or a group by it, and the owner reads the record's key; `_type` orders rows, is projected and is read by a key's expression; rows across the types page by an order of `_type` and the key; a relation carried by link records is bound alike; a reader kept by `only` counts what it is shown; at a `valid_at` the step probes the valid time of every type it may meet, so a reader masked on one is refused that; a step by an inverse's name binds under it; `as` gives a reader shown both types and one shown one the same columns"
-);
-
-check!(
-    ALIKE_STEP = a_step_over_several_types_reads_the_fields_they_declare_alike,
-    "018, extended (lakelands#1186): a step over several types reads a field every type it reaches and its reader is shown declares in one storage kind, value type, target and dimensions against each: its `where`, for rows, a graph, a reach and a graph from depth 0 walked both ways that reaches the start's type too, an order, `fields`, a group key and a decimal sum, which adds as decimals across the types, make one answer in one order, paged by one cursor, with `_type` naming each row's type, rows over an inverse from depth 0 included, and over a range a group key is judged by the types the step binds, not the type its first hop reaches; a field one of the types lacks or declares in another kind, value type, target or dimensions than most of them is refused, in a `where`, an order, `fields` and a group key, `step_several_types`, naming the field and the types that differ and how, and only the types its reader is shown, a reader not shown the odd one answered; a reader masked on it in one type, or who may only write it there, is refused as a read of that type is, the field named by its type, in an order, an aggregate and a `where`, while `fields` leaves it out of that type's rows"
-);
-
-check!(
-    ROW_NAMES = a_row_binds_each_record_under_its_name,
-    "018, extended (lakelands#680): a row binds each record a pattern reaches under the name `as` gives, or its type's: a chain that reaches one type three times answers each record under its own name, a step that would bind a name again is refused at its step and `as` on a graph, a path, degree and components as naming nothing, an aggregate groups by a named path, a field its reader may not know of answers under a name as on its type, and a name that is no identifier is refused"
-);
-
-check!(
-    ROWS_HOLD_MATCHED_STARTS = a_rows_projection_holds_a_start_only_where_a_match_begins,
-    "026: a rows projection holds a start only where its steps reach a match from it, and every row binds its start beside what its steps reach: of the people, one with no boss, whom nobody reports to, is in no row of a step that needs a boss and is a node of the same pattern's graph, and a step from depth 0 binds every start, that one too"
-);
+check! { UNDECLARED_RELATION = a_step_over_a_relation_the_type_does_not_declare_is_refused, "018: the planner knows the ontology; a step over an undeclared relation is refused, not answered empty" }
+check! { TOO_DEEP = a_step_deeper_than_the_lakes_limit_is_refused, "018 and the location's limits: on a lake opened with the default limits, a step whose depth exceeds `max_depth` is refused rather than walked" }
+check! { WALK_ORDER = a_walk_answers_what_it_reaches_in_one_order, "026 and 029: a graph includes its start, and a walk orders what it reaches by depth, type and key, so no engine's link order shows through" }
+check! { INVERSE_STEP = a_step_naming_an_inverse_walks_the_relation_the_other_way, "018 and 044, extended: a step naming a relation's `inverse` walks that relation the other way, its `walk` counting from the name it gives, and the edges keep the declared relation with its declaring side as `from`" }
+check! { STEP_BINDS_ONE_TYPE = a_step_whose_records_a_row_binds_reaches_one_type, "018, extended (lakelands#680, lakelands#990): a step whose records rows or an aggregate bind reaches one type over its whole range or names its `type`, unless it is the last step and reads only what its types declare alike (lakelands#1186): over a relation two types declare it is refused where another step follows it, in a chain and from depth 0, at its step under the relation as its caller wrote it and naming every type it reaches; as the last step, at the first or a later one, in a chain and from depth 0, one whose second hop reaches other types and one from depth 0 that reaches another type than it stands on, it is answered under the relation's name with each record's key, `_type` and `_depth`, counted over every type it reaches and grouped by `_type`, a type its reader is not shown neither counted nor named; a `where` on a field one of its types lacks is refused, naming the field and those types, for rows, a graph and a path, and with the `type` of either declarer it is read against that type's records (lakelands#753), and a chain's graph is judged over its range as its rows are, a second hop's type named and a step from depth 0 with a `where` naming one, and its step that another follows names its `type` while a last one keeps every type it reaches; a `type` the step does not reach is refused naming every type it does, at depth 0 as in a chain, and degree and components take no step `type` at all; with its `type` it binds that type alone, as a step by an inverse binds its owner's, a range that reaches nothing is judged by its first hop, and the step after it is read from that type, by an order, `fields`, a group key, a `where` and a `type` of its own; a reader masked from the field that carries the first hop is answered that before the step is judged, in rows, an aggregate and a graph, and a relation a neighbourhood meets around another type when it is walked and not before; a path asked as rows or an aggregate is refused as that, and rows from depth 0 over a relation their type does not declare as a chain's are; a reader not shown one of the two types is answered as on a lake without it, by a measure too" }
+check! { OPEN_STEP = a_last_step_over_several_types_reads_the_lakes_columns_alone, "018, extended (lakelands#990): under a name a last step over several types binds, `key`, `_type` and `_depth` are the lake's columns, read against no type and never probed, so a field `key` its reader may not know of, on either declarer in either order of declaration, turns neither its rows, nor an order or a group by it, and the owner reads the record's key; `_type` orders rows, is projected and is read by a key's expression; rows across the types page by an order of `_type` and the key; a relation carried by link records is bound alike; a reader kept by `only` counts what it is shown; at a `valid_at` the step probes the valid time of every type it may meet, so a reader masked on one is refused that; a step by an inverse's name binds under it; `as` gives a reader shown both types and one shown one the same columns" }
+check! { ALIKE_STEP = a_step_over_several_types_reads_the_fields_they_declare_alike, "018, extended (lakelands#1186): a step over several types reads a field every type it reaches and its reader is shown declares in one storage kind, value type, target and dimensions against each: its `where`, for rows, a graph, a reach and a graph from depth 0 walked both ways that reaches the start's type too, an order, `fields`, a group key and a decimal sum, which adds as decimals across the types, make one answer in one order, paged by one cursor, with `_type` naming each row's type, rows over an inverse from depth 0 included, and over a range a group key is judged by the types the step binds, not the type its first hop reaches; a field one of the types lacks or declares in another kind, value type, target or dimensions than most of them is refused, in a `where`, an order, `fields` and a group key, `step_several_types`, naming the field and the types that differ and how, and only the types its reader is shown, a reader not shown the odd one answered; a reader masked on it in one type, or who may only write it there, is refused as a read of that type is, the field named by its type, in an order, an aggregate and a `where`, while `fields` leaves it out of that type's rows" }
+check! { ROW_NAMES = a_row_binds_each_record_under_its_name, "018, extended (lakelands#680): a row binds each record a pattern reaches under the name `as` gives, or its type's: a chain that reaches one type three times answers each record under its own name, a step that would bind a name again is refused at its step and `as` on a graph, a path, degree and components as naming nothing, an aggregate groups by a named path, a field its reader may not know of answers under a name as on its type, and a name that is no identifier is refused" }
+check! { ROWS_HOLD_MATCHED_STARTS = a_rows_projection_holds_a_start_only_where_a_match_begins, "026: a rows projection holds a start only where its steps reach a match from it, and every row binds its start beside what its steps reach: of the people, one with no boss, whom nobody reports to, is in no row of a step that needs a boss and is a node of the same pattern's graph, and a step from depth 0 binds every start, that one too" }
 
 /// People who report to people, through `boss`.
 async fn org(store: &dyn LakeStore) -> Result<Lake, Failure> {
@@ -167,10 +132,7 @@ async fn a_walk_answers_what_it_reaches_in_one_order(store: Store) -> Held {
     Ok(())
 }
 
-check!(
-    CYCLE_TERMINATES = a_walk_over_a_cycle_ends_and_answers_each_record_once,
-    "026: the store walks the graph, so a walk over a cycle of links ends within its depth and reaches every record once"
-);
+check! { CYCLE_TERMINATES = a_walk_over_a_cycle_ends_and_answers_each_record_once, "026: the store walks the graph, so a walk over a cycle of links ends within its depth and reaches every record once" }
 
 async fn a_walk_over_a_cycle_ends_and_answers_each_record_once(store: Store) -> Held {
     let l = org(store.as_ref()).await?;
@@ -931,10 +893,7 @@ async fn a_step_whose_records_a_row_binds_reaches_one_type(store: Store) -> Held
     )
 }
 
-check!(
-    PATTERN_SAYS = a_pattern_is_refused_for_what_it_says_and_a_step_reads_what_it_keeps,
-    "018, 024 and 044, extended (lakelands#829): an `order_by` on a graph or a path is refused before a step is judged, and one on an aggregate, which is answered without it (lakelands#901); a depth no walk takes is refused for rows and a path whose start no record has; a neighbourhood over a relation no shown type declares is refused as a chain's step is, with a `type` too, an inverse that is not around the type it is read from alike, and a relation whose carrying fields its reader may not know of as an absent one; an inverse is one relation onto its target: a second is refused by `declare`, `propose` and `apply` at the type, naming no relation, to a proposer without `schema` who is not shown the other's type word for word as to the owner, whose proposal under another inverse is taken, and to an author with `schema` who is not shown it at `declare` and by a migration that adds the relation, and taken onto another target, where the next is refused alone in a set with the first as it stands, a step by it reaches its owner's records alone in rows, a graph and a degree, in a component and over two hops both ways, on to a second bill, and a `type` it names that is another is one it does not reach; a step with a `type` probes and reads only the relations its walk keeps a record over: a reader masked from `quote.cust` is answered the bills in rows, a graph and a path, to the byte what it is answered once the quotes are gone, one masked from `bill.cust` is refused, and told what the step reaches where its `type` is one it does not reach, naming only the types it is shown, both are without the `type`, a relation a chain's step walks through to its `type` is probed, and each step reads by its own `type` where another walks the same relation the same way"
-);
+check! { PATTERN_SAYS = a_pattern_is_refused_for_what_it_says_and_a_step_reads_what_it_keeps, "018, 024 and 044, extended (lakelands#829): an `order_by` on a graph or a path is refused before a step is judged, and one on an aggregate, which is answered without it (lakelands#901); a depth no walk takes is refused for rows and a path whose start no record has; a neighbourhood over a relation no shown type declares is refused as a chain's step is, with a `type` too, an inverse that is not around the type it is read from alike, and a relation whose carrying fields its reader may not know of as an absent one; an inverse is one relation onto its target: a second is refused by `declare`, `propose` and `apply` at the type, naming no relation, to a proposer without `schema` who is not shown the other's type word for word as to the owner, whose proposal under another inverse is taken, and to an author with `schema` who is not shown it at `declare` and by a migration that adds the relation, and taken onto another target, where the next is refused alone in a set with the first as it stands, a step by it reaches its owner's records alone in rows, a graph and a degree, in a component and over two hops both ways, on to a second bill, and a `type` it names that is another is one it does not reach; a step with a `type` probes and reads only the relations its walk keeps a record over: a reader masked from `quote.cust` is answered the bills in rows, a graph and a path, to the byte what it is answered once the quotes are gone, one masked from `bill.cust` is refused, and told what the step reaches where its `type` is one it does not reach, naming only the types it is shown, both are without the `type`, a relation a chain's step walks through to its `type` is probed, and each step reads by its own `type` where another walks the same relation the same way" }
 
 async fn a_pattern_is_refused_for_what_it_says_and_a_step_reads_what_it_keeps(
     store: Store,
@@ -1890,26 +1849,10 @@ async fn a_step_over_several_types_reads_the_fields_they_declare_alike(store: St
     Ok(())
 }
 
-check!(
-    ARRAY_FIELD_EDGE_PER_KEY = a_field_holding_an_array_of_keys_links_once_to_each_distinct_string,
-    "091: a relation carried by a `json` field that holds an array links its record once to the record of each distinct string element: a repeat links once, a number, `null`, a boolean, a nested array, an object and an empty array none, and a key with no record is walked to nothing, while the field reads back as written; a single string links as before; the same as of after the writes, after a rebuild and after a reopen",
-    reopens
-);
-
-check!(
-    ARRAY_FIELD_REWRITE_MOVES_EDGES = a_rewrite_of_an_array_of_keys_moves_its_edges_at_its_position,
-    "091 and 009: a write that drops a key from the array drops its edge and one that adds a key adds it, at the write's position, a read as of before answering the edges then; the same keys in another order answer the same bytes; a key written later is reached from that position on"
-);
-
-check!(
-    ARRAY_FIELD_EVERY_READER = every_reader_of_the_graph_sees_one_edge_per_key_of_an_array,
-    "091, 018 and 026: over an array reaching three records a rows projection binds three rows, a two-step chain and a shortest path go through an array edge, a degree counts each distinct key once and the components hold the record with those it cites, at the head and at a position alike"
-);
-
-check!(
-    ARRAY_FIELD_HIDDEN_WITH_ITS_FIELD = no_edge_of_an_array_is_walked_where_its_field_is_hidden,
-    "091 and 006: where a hiding lowers the array's field on one record, its holder is answered none of that record's edges, out of it or into what it cites, and every other record's; a reader who sees the field masked is refused the walk not granted, naming it; a reader shown it is answered every edge"
-);
+check! { ARRAY_FIELD_EDGE_PER_KEY = a_field_holding_an_array_of_keys_links_once_to_each_distinct_string, "091: a relation carried by a `json` field that holds an array links its record once to the record of each distinct string element: a repeat links once, a number, `null`, a boolean, a nested array, an object and an empty array none, and a key with no record is walked to nothing, while the field reads back as written; a single string links as before; the same as of after the writes, after a rebuild and after a reopen", reopens }
+check! { ARRAY_FIELD_REWRITE_MOVES_EDGES = a_rewrite_of_an_array_of_keys_moves_its_edges_at_its_position, "091 and 009: a write that drops a key from the array drops its edge and one that adds a key adds it, at the write's position, a read as of before answering the edges then; the same keys in another order answer the same bytes; a key written later is reached from that position on" }
+check! { ARRAY_FIELD_EVERY_READER = every_reader_of_the_graph_sees_one_edge_per_key_of_an_array, "091, 018 and 026: over an array reaching three records a rows projection binds three rows, a two-step chain and a shortest path go through an array edge, a degree counts each distinct key once and the components hold the record with those it cites, at the head and at a position alike" }
+check! { ARRAY_FIELD_HIDDEN_WITH_ITS_FIELD = no_edge_of_an_array_is_walked_where_its_field_is_hidden, "091 and 006: where a hiding lowers the array's field on one record, its holder is answered none of that record's edges, out of it or into what it cites, and every other record's; a reader who sees the field masked is refused the walk not granted, naming it; a reader shown it is answered every edge" }
 
 /// The head, then a note written past it, so a read as of it is a read
 /// at a position.

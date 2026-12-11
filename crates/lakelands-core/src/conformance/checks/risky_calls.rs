@@ -16,86 +16,21 @@ use crate::conformance::backing::{KIND, causes, made};
 use crate::conformance::fixture::upsert;
 use crate::conformance::prelude::*;
 
-check!(
-    CALL_RUNS_BY_RISK = a_call_above_low_is_proposed_and_made_when_accepted,
-    "064: a write that makes a call of a function above low due proposes that call, whoever writes and at any depth, once for its record while it is pending, and the same call on another record for that record; the backing is called when it is accepted, with the accept as its cause, and fills that record alone; a call the record no longer makes is refused as a conflict; a rejection is recorded as the call's output, and a record that makes its decided call again reads its output without a proposal; declared low again, a call made closes its record's proposal"
-);
-
-check!(
-    CALL_DECIDED_ONCE = a_call_is_decided_once_whatever_proposed_it,
-    "064: a decision on a call decides it for its record: one output recorded for a record's call, made or rejected, closes that record's pending proposal of it, so an accept of it is no conflict that leaves it pending and answers no success that makes nothing; another record that makes the same call, of the same type or another, proposes its own, an accept that fails is made once, and a rejection of a call its record left holds for that record when it makes the call again; a lake opened again, rebuilt or imported proposes no call it holds a proposal for and calls no function above low, and an imported lake proposes a new record's call of a decided input",
-    given
-);
-
-check!(
-    CALL_PROPOSAL_HOLDS_NO_INPUTS = a_proposed_call_holds_no_value_a_forgotten_source_sealed,
-    "064 and 058: a proposed call holds the call's digest and no input: a call that reads a source's erasable value leaves that value in neither the log's `write_proposed` nor a listing once the source is forgotten, and the listing shows the record's inputs as the record holds them; forgetting the source retires a record it alone brought, and that retirement closes the record's pending call",
-    reopens
-);
-
-check!(
-    SWEEP_EXISTENCE_HIDES_NO_HOLD = a_sweeps_being_owed_tells_nothing_of_a_record_held,
-    "064 and 006: a sweep is there to a reviewer who holds `restricted` and no `only`, and to no other, so that a sweep is owed tells nothing of a record held: a lake whose only owed call is a held record's and one that has no such record list alike to a reviewer without `restricted`",
-    given
-);
-
-check!(
-    DECISION_PER_RECORD = a_decision_on_a_held_records_call_tells_nothing_of_it,
-    "064 and 006: a call that waits for a decision is proposed, decided and read per record, so a held record that makes the same call tells nothing: two lakes alike but for a held record whose call was made while the function was low, or proposed, accepted or rejected, before another record made the same call list that record's call alike to a writer and to a reviewer without `restricted`, and the record reads alike",
-    given
-);
-
-check!(
-    MADE_AGAIN_DECIDES_ANEW = a_record_made_again_reads_none_of_its_keys_decisions,
-    "064 and 006: a call that waits for a decision is its record's as made, so a record made again at a retired key reads none of the decisions taken there: two lakes alike but for another's records outside a writer's `only` whose calls were left pending, rejected, accepted, or rejected after the record left the call, each then retired, answer that writer's records made again at those keys alike, but for their version, and list them alike to it and to a reviewer admitted its records alone; a retirement closes its record's pending calls",
-    given
-);
-
-check!(
-    MOVED_CALL_CLOSED = a_rekey_closes_a_moved_records_pending_call,
-    "064 and 027: a re-key closes the pending call of each record it moves, caused by the `migrated`, since the call is digested on the key the record left; a write of the moved record proposes its call on its new key"
-);
-
-check!(
-    MOVED_CALL_NOT_LISTED = a_call_a_rekey_moved_away_is_not_listed_with_the_record_moved_in,
-    "064 and 027: a record's call is listed with the record that proposed it: two lakes alike but for another's record outside a reviewer's `only`, whose call was proposed before a re-key of the type its key rests on moved it away and moved the reviewer's record to its key, list alike to that reviewer",
-    given
-);
-
-check!(
-    REJECT_KEEPS_GOOD_OUTPUTS = a_sweeps_rejection_records_over_failures_alone,
-    "064: a rejected sweep records the rejection over the failures it retried and over nothing else: an output that stands for a record is not replaced by it, and an output recorded while the function was low fills no record that makes its call anew, which proposes its own"
-);
-
-check!(
-    HELD_CALL_NOT_THERE = a_held_records_call_is_not_there_to_one_not_answered_it,
-    "064 and 006: the call proposed for a held record is not there to a reviewer who does not hold `restricted`, whose listing is as with no such record, and is there to one who does"
-);
-
-check!(
-    CALL_PROPOSED_FOR = a_proposed_call_names_whom_its_write_was_for,
-    "064 and 088 (lakelands#1489): `agent:worker` bound for `human:alice` upserts a ticket whose field a function above low computes; the `write_proposed` of its call is written as `agent:worker` for `human:alice`, the reviewer's `write_accepted` names no one, and every event the accept writes as `agent:worker` names `human:alice`"
-);
-
-check!(
-    SWEEP_PROPOSED = a_declaration_or_recompute_proposes_its_sweep_as_one,
-    "064: a declaration or recompute of a function above low proposes the calls its sweep owes as one proposal, with their count and first keys; its reject records the rejection under each call and its accept makes them"
-);
-
-check!(
-    SWEEP_LISTED_WHOLE = a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record,
-    "064 and 006: a proposed call is listed whole to a reviewer who reads every input and the field it fills, and of a sweep is answered every record of the type and holds `restricted`, whether or not a record is held; a sweep is there to a reviewer who holds `restricted` and no `only` alone; of those, a call is there in part, showing nothing, to one who may not read what it reads or fills, and it may be rejected but not accepted"
-);
-
-check!(
-    CALL_NAMES_ITS_CAUSE = a_backing_is_told_the_write_that_set_its_call_off,
-    "064: a backing is told the event that made its call due, its writer, the record, the source of an ingest, the write's context and an accept; the cause is no part of the call, so the same input is one call whoever writes it"
-);
-
-check!(
-    EXPR_HAS_NO_RISK = an_expr_function_declares_no_risk_and_a_risk_is_described,
-    "064: an `expr` function, which reaches nothing outside the lake, is refused a risk above low; a function's declared risk is what describe answers"
-);
+check! { CALL_RUNS_BY_RISK = a_call_above_low_is_proposed_and_made_when_accepted, "064: a write that makes a call of a function above low due proposes that call, whoever writes and at any depth, once for its record while it is pending, and the same call on another record for that record; the backing is called when it is accepted, with the accept as its cause, and fills that record alone; a call the record no longer makes is refused as a conflict; a rejection is recorded as the call's output, and a record that makes its decided call again reads its output without a proposal; declared low again, a call made closes its record's proposal" }
+check! { CALL_DECIDED_ONCE = a_call_is_decided_once_whatever_proposed_it, "064: a decision on a call decides it for its record: one output recorded for a record's call, made or rejected, closes that record's pending proposal of it, so an accept of it is no conflict that leaves it pending and answers no success that makes nothing; another record that makes the same call, of the same type or another, proposes its own, an accept that fails is made once, and a rejection of a call its record left holds for that record when it makes the call again; a lake opened again, rebuilt or imported proposes no call it holds a proposal for and calls no function above low, and an imported lake proposes a new record's call of a decided input", given }
+check! { CALL_PROPOSAL_HOLDS_NO_INPUTS = a_proposed_call_holds_no_value_a_forgotten_source_sealed, "064 and 058: a proposed call holds the call's digest and no input: a call that reads a source's erasable value leaves that value in neither the log's `write_proposed` nor a listing once the source is forgotten, and the listing shows the record's inputs as the record holds them; forgetting the source retires a record it alone brought, and that retirement closes the record's pending call", reopens }
+check! { SWEEP_EXISTENCE_HIDES_NO_HOLD = a_sweeps_being_owed_tells_nothing_of_a_record_held, "064 and 006: a sweep is there to a reviewer who holds `restricted` and no `only`, and to no other, so that a sweep is owed tells nothing of a record held: a lake whose only owed call is a held record's and one that has no such record list alike to a reviewer without `restricted`", given }
+check! { DECISION_PER_RECORD = a_decision_on_a_held_records_call_tells_nothing_of_it, "064 and 006: a call that waits for a decision is proposed, decided and read per record, so a held record that makes the same call tells nothing: two lakes alike but for a held record whose call was made while the function was low, or proposed, accepted or rejected, before another record made the same call list that record's call alike to a writer and to a reviewer without `restricted`, and the record reads alike", given }
+check! { MADE_AGAIN_DECIDES_ANEW = a_record_made_again_reads_none_of_its_keys_decisions, "064 and 006: a call that waits for a decision is its record's as made, so a record made again at a retired key reads none of the decisions taken there: two lakes alike but for another's records outside a writer's `only` whose calls were left pending, rejected, accepted, or rejected after the record left the call, each then retired, answer that writer's records made again at those keys alike, but for their version, and list them alike to it and to a reviewer admitted its records alone; a retirement closes its record's pending calls", given }
+check! { MOVED_CALL_CLOSED = a_rekey_closes_a_moved_records_pending_call, "064 and 027: a re-key closes the pending call of each record it moves, caused by the `migrated`, since the call is digested on the key the record left; a write of the moved record proposes its call on its new key" }
+check! { MOVED_CALL_NOT_LISTED = a_call_a_rekey_moved_away_is_not_listed_with_the_record_moved_in, "064 and 027: a record's call is listed with the record that proposed it: two lakes alike but for another's record outside a reviewer's `only`, whose call was proposed before a re-key of the type its key rests on moved it away and moved the reviewer's record to its key, list alike to that reviewer", given }
+check! { REJECT_KEEPS_GOOD_OUTPUTS = a_sweeps_rejection_records_over_failures_alone, "064: a rejected sweep records the rejection over the failures it retried and over nothing else: an output that stands for a record is not replaced by it, and an output recorded while the function was low fills no record that makes its call anew, which proposes its own" }
+check! { HELD_CALL_NOT_THERE = a_held_records_call_is_not_there_to_one_not_answered_it, "064 and 006: the call proposed for a held record is not there to a reviewer who does not hold `restricted`, whose listing is as with no such record, and is there to one who does" }
+check! { CALL_PROPOSED_FOR = a_proposed_call_names_whom_its_write_was_for, "064 and 088 (lakelands#1489): `agent:worker` bound for `human:alice` upserts a ticket whose field a function above low computes; the `write_proposed` of its call is written as `agent:worker` for `human:alice`, the reviewer's `write_accepted` names no one, and every event the accept writes as `agent:worker` names `human:alice`" }
+check! { SWEEP_PROPOSED = a_declaration_or_recompute_proposes_its_sweep_as_one, "064: a declaration or recompute of a function above low proposes the calls its sweep owes as one proposal, with their count and first keys; its reject records the rejection under each call and its accept makes them" }
+check! { SWEEP_LISTED_WHOLE = a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record, "064 and 006: a proposed call is listed whole to a reviewer who reads every input and the field it fills, and of a sweep is answered every record of the type and holds `restricted`, whether or not a record is held; a sweep is there to a reviewer who holds `restricted` and no `only` alone; of those, a call is there in part, showing nothing, to one who may not read what it reads or fills, and it may be rejected but not accepted" }
+check! { CALL_NAMES_ITS_CAUSE = a_backing_is_told_the_write_that_set_its_call_off, "064: a backing is told the event that made its call due, its writer, the record, the source of an ingest, the write's context and an accept; the cause is no part of the call, so the same input is one call whoever writes it" }
+check! { EXPR_HAS_NO_RISK = an_expr_function_declares_no_risk_and_a_risk_is_described, "064: an `expr` function, which reaches nothing outside the lake, is refused a risk above low; a function's declared risk is what describe answers" }
 
 /// The seams a check that opens a second lake gives it.
 fn backed_seams() -> Seams {

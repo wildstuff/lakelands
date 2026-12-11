@@ -22,45 +22,14 @@ fn fired_at(events: &[Event]) -> Vec<Position> {
     events.iter().filter(fired).map(|e| e.position).collect()
 }
 
-check!(
-    BY_KEY = a_feed_filtered_by_key_answers_that_records_events_only,
-    "004 and lakelands#146: a feed filtered by types and keys answers exactly the events about those records, in log order, each once: its upserts, a trigger it fired, its object-set changes, a restrict, an unrestrict and its retire; with types empty a key matches in any type and verb_called passes too; kinds narrow it further; no event that names no record passes; and every filtered poll answers what the log does (lakelands#678)"
-);
-
-check!(
-    BY_OLD_KEY = a_key_filter_does_not_follow_a_rekey,
-    "004, 027 and lakelands#146: a feed filtered by a record's old key answers its events up to the migration that re-keyed it and none after; the new key answers what came after; and every filtered poll answers what the log does (lakelands#678)"
-);
-
-check!(
-    FEED_IS_THE_LOG = the_feed_answers_the_log_from_a_position_by_kind_and_type,
-    "004: `poll` answers the events from a position in log order, filtered by kind and type, with the position to poll from next and the head"
-);
-
-check!(
-    REBUILD_LEAVES_THE_FEED = rebuilding_the_projection_changes_nothing_in_the_feed,
-    "001 and 004: the log is the truth and the projection an index; deleting and rebuilding the projection leaves every event as it was, and every filtered poll answers what the log does (lakelands#678)"
-);
-
-check!(
-    TRIGGER_FIRES = a_trigger_fires_on_every_write_whose_guard_holds,
-    "004 and 015, extended: when a write makes a trigger's guard hold, `trigger_fired` is appended with it, and the write's answer names the trigger, `through` its position; a write under which the guard does not hold fires nothing and answers nothing more; a retry answers the same, and an acceptance what the write it applied set off"
-);
-
-check!(
-    OBJECT_SET_CHANGES = an_object_set_change_is_written_only_when_membership_changes,
-    "004 and 015, extended: a write that moves a record into or out of an object set appends `object_set_changed`, and its answer names the set as joined or left; one that leaves membership as it was appends none and names none"
-);
-
-check!(
-    HIDDEN_TRIGGER = a_trigger_whose_guard_the_writer_may_not_read_is_not_named,
-    "015, extended, and 024: a write's answer names a trigger it fired, or an object set its record joined or left, only if `describe` lists it to the writer; one whose condition reads a field the writer may not read is left out, and `through` still covers it"
-);
-
-check!(
-    INDEX_UNMASKED = a_filtered_poll_answers_the_log_unmasked,
-    "004, 051 and lakelands#678: to a reader who reads everything the feed is the log unmasked and its index masks nothing: a poll filtered by a type, by the key of a restricted record, by that of a record an `only` grant would not admit and by a retired one's answers exactly what reading the whole log with no filter and keeping what the filter admits answers, whole, and moves `next` past the head as that read does; a reader who does not is answered what it may read (`AS_ITS_READER`)"
-);
+check! { BY_KEY = a_feed_filtered_by_key_answers_that_records_events_only, "004 and lakelands#146: a feed filtered by types and keys answers exactly the events about those records, in log order, each once: its upserts, a trigger it fired, its object-set changes, a restrict, an unrestrict and its retire; with types empty a key matches in any type and verb_called passes too; kinds narrow it further; no event that names no record passes; and every filtered poll answers what the log does (lakelands#678)" }
+check! { BY_OLD_KEY = a_key_filter_does_not_follow_a_rekey, "004, 027 and lakelands#146: a feed filtered by a record's old key answers its events up to the migration that re-keyed it and none after; the new key answers what came after; and every filtered poll answers what the log does (lakelands#678)" }
+check! { FEED_IS_THE_LOG = the_feed_answers_the_log_from_a_position_by_kind_and_type, "004: `poll` answers the events from a position in log order, filtered by kind and type, with the position to poll from next and the head" }
+check! { REBUILD_LEAVES_THE_FEED = rebuilding_the_projection_changes_nothing_in_the_feed, "001 and 004: the log is the truth and the projection an index; deleting and rebuilding the projection leaves every event as it was, and every filtered poll answers what the log does (lakelands#678)" }
+check! { TRIGGER_FIRES = a_trigger_fires_on_every_write_whose_guard_holds, "004 and 015, extended: when a write makes a trigger's guard hold, `trigger_fired` is appended with it, and the write's answer names the trigger, `through` its position; a write under which the guard does not hold fires nothing and answers nothing more; a retry answers the same, and an acceptance what the write it applied set off" }
+check! { OBJECT_SET_CHANGES = an_object_set_change_is_written_only_when_membership_changes, "004 and 015, extended: a write that moves a record into or out of an object set appends `object_set_changed`, and its answer names the set as joined or left; one that leaves membership as it was appends none and names none" }
+check! { HIDDEN_TRIGGER = a_trigger_whose_guard_the_writer_may_not_read_is_not_named, "015, extended, and 024: a write's answer names a trigger it fired, or an object set its record joined or left, only if `describe` lists it to the writer; one whose condition reads a field the writer may not read is left out, and `through` still covers it" }
+check! { INDEX_UNMASKED = a_filtered_poll_answers_the_log_unmasked, "004, 051 and lakelands#678: to a reader who reads everything the feed is the log unmasked and its index masks nothing: a poll filtered by a type, by the key of a restricted record, by that of a record an `only` grant would not admit and by a retired one's answers exactly what reading the whole log with no filter and keeping what the filter admits answers, whole, and moves `next` past the head as that read does; a reader who does not is answered what it may read (`AS_ITS_READER`)" }
 
 async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
@@ -86,15 +55,8 @@ async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
     the_index_answers_the_log(store.as_ref(), "a restricted and a retired record").await
 }
 
-check!(
-    AS_ITS_READER = a_poll_answers_what_its_reader_may_read,
-    "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself; and a wait is asked as a reader too (lakelands#1963): one confined to one type, waiting past a write of a type it may not read, gets a head no further than the head its own poll then reads, and a principal of another lake is refused the wait as it is refused the poll"
-);
-
-check!(
-    WAIT_ENDS_AT_THE_NEXT_APPEND = a_wait_ends_at_the_next_append,
-    "004, extended (lakelands#1061): a wait on the feed past the head ends at the next append, while another caller writes, and answers the head a poll then reads up to, never past it: a poll from where the wait began answers that append; a wait past a head that nothing moves ends once its bound has passed and answers that head; a wait behind the head answers at once"
-);
+check! { AS_ITS_READER = a_poll_answers_what_its_reader_may_read, "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself; and a wait is asked as a reader too (lakelands#1963): one confined to one type, waiting past a write of a type it may not read, gets a head no further than the head its own poll then reads, and a principal of another lake is refused the wait as it is refused the poll" }
+check! { WAIT_ENDS_AT_THE_NEXT_APPEND = a_wait_ends_at_the_next_append, "004, extended (lakelands#1061): a wait on the feed past the head ends at the next append, while another caller writes, and answers the head a poll then reads up to, never past it: a poll from where the wait began answers that append; a wait past a head that nothing moves ends once its bound has passed and answers that head; a wait behind the head answers at once" }
 
 async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
     use std::time::{Duration, Instant};
@@ -163,31 +125,11 @@ async fn all_events(store: &dyn LakeStore, from: Position) -> Result<Vec<Event>,
     followed(store, from, &FeedFilter::default()).await
 }
 
-check!(
-    MADE = a_record_event_says_whether_it_made_the_record,
-    "004 and lakelands#572: `record_upserted` and `record_ingested` carry `made` where the write found no live record under the key and leave it out otherwise, so a consumer of the feed tells a record made from one changed without a read: a first creation with `version` 1, a record made again after its retirement with the version its history gives it, a change and a verb's write without; it is said where the event is made, of what the writer then holds: of two records of one ingest that name one key the first made it, and a proposal is judged when it is accepted, not when it was proposed"
-);
-
-check!(
-    PAGED_FROM_NEXT = polling_from_next_in_small_pages_sees_every_matching_event_once_in_order,
-    "004: a consumer that polls from the `next` each answer gives, in pages of one or two events and with writes landing between polls, sees every matching event once, in log order; this is the position a deliverer keeps"
-);
-
-check!(
-    APPEND_ENDS = a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends,
-    "083, extended (lakelands#1540): `poll` names the last position of each append that wrote one of its events, read from the stored form, and `append_of` an event's; with the clock behind the log, so that every append reads one `known_at`, and two ingests under one delivery name, `[A1, A2]` then `[B1, B2]`, a consumer of `trigger_fired` alone groups the firings into exactly the two appends that wrote them, each ending at its ingest's window, alike in one poll and a firing a poll",
-    given
-);
-
-check!(
-    APPEND_DELIVERIES = one_append_carrying_two_deliveries_is_one_append,
-    "083 and 087, extended (lakelands#1540): one ingest whose records name two deliveries, in one window, is one append: `poll` names one end for all its events, the window's position, alike in one poll and an event a poll"
-);
-
-check!(
-    LIMIT_ZERO_IS_ONE = a_poll_with_a_limit_of_zero_answers_one_event,
-    "seams, ChangeFeed: a limit of 0 is read as 1, so a consumer that passes 0 still moves forward instead of polling the same position for ever"
-);
+check! { MADE = a_record_event_says_whether_it_made_the_record, "004 and lakelands#572: `record_upserted` and `record_ingested` carry `made` where the write found no live record under the key and leave it out otherwise, so a consumer of the feed tells a record made from one changed without a read: a first creation with `version` 1, a record made again after its retirement with the version its history gives it, a change and a verb's write without; it is said where the event is made, of what the writer then holds: of two records of one ingest that name one key the first made it, and a proposal is judged when it is accepted, not when it was proposed" }
+check! { PAGED_FROM_NEXT = polling_from_next_in_small_pages_sees_every_matching_event_once_in_order, "004: a consumer that polls from the `next` each answer gives, in pages of one or two events and with writes landing between polls, sees every matching event once, in log order; this is the position a deliverer keeps" }
+check! { APPEND_ENDS = a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends, "083, extended (lakelands#1540): `poll` names the last position of each append that wrote one of its events, read from the stored form, and `append_of` an event's; with the clock behind the log, so that every append reads one `known_at`, and two ingests under one delivery name, `[A1, A2]` then `[B1, B2]`, a consumer of `trigger_fired` alone groups the firings into exactly the two appends that wrote them, each ending at its ingest's window, alike in one poll and a firing a poll", given }
+check! { APPEND_DELIVERIES = one_append_carrying_two_deliveries_is_one_append, "083 and 087, extended (lakelands#1540): one ingest whose records name two deliveries, in one window, is one append: `poll` names one end for all its events, the window's position, alike in one poll and an event a poll" }
+check! { LIMIT_ZERO_IS_ONE = a_poll_with_a_limit_of_zero_answers_one_event, "seams, ChangeFeed: a limit of 0 is read as 1, so a consumer that passes 0 still moves forward instead of polling the same position for ever" }
 
 async fn a_record_event_says_whether_it_made_the_record(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
