@@ -555,6 +555,25 @@ impl FieldDecl {
     pub fn at_read(&self) -> bool {
         self.computed_at == Some(ComputedAt::Read)
     }
+
+    /// What a rule reading this field reads beyond the write it judges:
+    /// a value computed at the read, or one computed outside the lake (an
+    /// embedding, or a function whose backing is not `expr`); `None` where
+    /// the field moves only with its record's write.
+    fn computed_beyond<'f>(
+        &self,
+        function: impl Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
+    ) -> Option<Beyond> {
+        let field = self.name.clone();
+        let backed = |n: &str| function(n).is_some_and(|f| f.backing != "expr");
+        if self.at_read() {
+            Some(Beyond::ComputedAtRead { field })
+        } else if self.embed.is_some() || self.function.as_deref().is_some_and(backed) {
+            Some(Beyond::ComputedOutside { field })
+        } else {
+            None
+        }
+    }
 }
 
 /// The members of a field's declaration that say what it is computed
@@ -909,7 +928,6 @@ impl TypeDecl {
         let e = c.holds.checked(crate::expr::Place::Constraint)?;
         let mut paths = Vec::new();
         crate::expr::paths(&e, &mut paths);
-        let backed = |n: &str| function(n).is_some_and(|f| f.backing != "expr");
         let beyond = if paths.iter().any(|p| p.len() > 1) {
             Some(Beyond::Path)
         } else if e.calls(&[Func::InSet]) {
@@ -919,17 +937,7 @@ impl TypeDecl {
         } else if e.calls(&[Func::Exists]) {
             Some(Beyond::Exists)
         } else {
-            e.fields_read().into_iter().find_map(|n| {
-                let f = self.field(n)?;
-                let field = n.clone();
-                if f.at_read() {
-                    Some(Beyond::ComputedAtRead { field })
-                } else if f.embed.is_some() || f.function.as_deref().is_some_and(backed) {
-                    Some(Beyond::ComputedOutside { field })
-                } else {
-                    None
-                }
-            })
+            (e.fields_read().into_iter()).find_map(|n| self.field(n)?.computed_beyond(&function))
         };
         if let Some(reads) = beyond {
             let constraint = c.name.clone();
@@ -991,7 +999,6 @@ impl TypeDecl {
         if e.calls(&funcs) {
             return Err(beyond(Beyond::OneRecordsWrite));
         }
-        let backed = |n: &str| function(n).is_some_and(|f| f.backing != "expr");
         let mut paths = Vec::new();
         crate::expr::outside_aggregates(&e, &mut paths);
         for path in paths {
@@ -1012,12 +1019,8 @@ impl TypeDecl {
                 let (ty, field) = (parent.name.clone(), n.clone());
                 return Err(Case::UnknownField { ty, field });
             };
-            let field = n.clone();
-            if f.at_read() {
-                return Err(beyond(Beyond::ComputedAtRead { field }));
-            }
-            if f.embed.is_some() || f.function.as_deref().is_some_and(backed) {
-                return Err(beyond(Beyond::ComputedOutside { field }));
+            if let Some(reads) = f.computed_beyond(&function) {
+                return Err(beyond(reads));
             }
         }
         if e.set_never_passes() {
