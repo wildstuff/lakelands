@@ -276,7 +276,9 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             {"name": "total", "type": {"kind": "number"}},
             {"name": "late", "type": {"kind": "number"}, "authority": "derived",
              "derived": "total", "depends_on": ["total"], "computed_at": "read"},
-            {"name": "up", "type": {"kind": "reference", "target": "entry"}}
+            {"name": "up", "type": {"kind": "reference", "target": "entry"}},
+            {"name": "v", "type": {"kind": "vector", "dimensions": 2}, "embed": {"from": ["total"], "model": "m"}},
+            {"name": "fx", "type": {"kind": "number"}, "authority": "derived", "function": "fx"}
         ]),
     );
     let line = ty(
@@ -287,6 +289,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             {"name": "memo", "type": {"kind": "text"}}
         ]),
     );
+    let fx = serde_json::from_value(json!({"name": "fx", "backing": "http"})).unwrap();
     let rule = |over: &str, holds: &str, parent: Option<&TypeDecl>| {
         let c = ConstraintDecl {
             name: "c".into(),
@@ -295,55 +298,42 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             at_ingest: AtIngest::Refuse,
             over: Some(over.into()),
         };
-        line.set_rule_reach(&c, parent, |_| None).map(|_| ())
+        line.set_rule_reach(&c, &over.into(), parent, |n| (n == "fx").then_some(&fx))
+            .map(|_| ())
     };
     let beyond =
         |over: &str, holds: &str, parent: Option<&TypeDecl>| match rule(over, holds, parent) {
             Err(Case::ConstraintReadsBeyond { reads, .. }) => Some(*reads),
             _ => None,
         };
-    let field = |name: &str| FieldName::from(name);
+    let not_ref = |f: &str| Beyond::OverNotReference { field: f.into() };
+    let member = |f: &str| Beyond::MemberOutsideAggregate { field: f.into() };
+    let outside = |f: &str| Beyond::ComputedOutside { field: f.into() };
+    let one = || Beyond::OneRecordsWrite;
     let p = Some(&entry);
     for holds in [
         "sum(amount) = entry.total",
         "count() >= 2",
+        "count() = 0",
+        "count() <= 0",
         "max(amount) <= 100 and count() > 0",
+        "count() < 0 or count() > 0",
     ] {
         assert_eq!(rule("entry", holds, p), Ok(()), "{holds}");
     }
     for (over, holds, parent, reads) in [
-        (
-            "nope",
-            "count() > 0",
-            p,
-            Beyond::OverNotReference {
-                field: field("nope"),
-            },
-        ),
-        (
-            "memo",
-            "count() > 0",
-            p,
-            Beyond::OverNotReference {
-                field: field("memo"),
-            },
-        ),
+        ("nope", "count() > 0", p, not_ref("nope")),
+        ("memo", "count() > 0", p, not_ref("memo")),
         (
             "entry",
             "count() > 0",
             None,
             Beyond::OverBorrowed {
-                field: field("entry"),
+                field: "entry".into(),
             },
         ),
-        (
-            "entry",
-            "amount > 0",
-            p,
-            Beyond::MemberOutsideAggregate {
-                field: field("amount"),
-            },
-        ),
+        ("entry", "amount > 0", p, member("amount")),
+        ("entry", "abs(amount) > 0", p, member("amount")),
         (
             "entry",
             "sum(amount) = entry.up.total",
@@ -355,29 +345,25 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             "sum(amount) = entry.late",
             p,
             Beyond::ComputedAtRead {
-                field: field("late"),
+                field: "late".into(),
             },
         ),
+        ("entry", "sum(amount) = changed(amount)", p, one()),
+        ("entry", "sum(previous(amount)) = 0", p, one()),
+        ("entry", "count() > 0 and now() > now()", p, one()),
+        ("entry", "sum(amount) = entry.v", p, outside("v")),
+        ("entry", "sum(amount) = entry.fx", p, outside("fx")),
+        ("entry", "count() > 0 and today() > today()", p, one()),
         (
             "entry",
-            "sum(amount) = changed(amount)",
+            "sum(preceding(amount, amount, memo)) > 0",
             p,
-            Beyond::OneRecordsWrite,
+            one(),
         ),
-        (
-            "entry",
-            "sum(previous(amount)) = 0",
-            p,
-            Beyond::OneRecordsWrite,
-        ),
-        (
-            "entry",
-            "count() > 0 and now() > now()",
-            p,
-            Beyond::OneRecordsWrite,
-        ),
+        ("entry", "count() = 1.5", p, Beyond::NoSetPasses),
         ("entry", "count() < 0", p, Beyond::NoSetPasses),
         ("entry", "0 > count()", p, Beyond::NoSetPasses),
+        ("entry", "count() <= -1", p, Beyond::NoSetPasses),
     ] {
         assert_eq!(
             beyond(over, holds, parent),
@@ -386,6 +372,8 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             rule(over, holds, parent)
         );
     }
+    let typo = rule("entry", "sum(amout) = entry.total", p);
+    assert!(matches!(typo, Err(Case::UnknownField { .. })), "{typo:?}");
     // An aggregate in a constraint without `over` is still `aggregate_here`.
     let plain = ConstraintDecl {
         name: "c".into(),

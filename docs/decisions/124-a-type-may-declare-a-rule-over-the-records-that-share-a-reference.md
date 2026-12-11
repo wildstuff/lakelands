@@ -516,6 +516,9 @@ pull requests that build it. Item 4 is the row each of them adds.
 
 - **The product reserve: cuts alone, a new reserve, or both.**
   **Answered (2026-12-10):** cuts alone, no new reserve.
+  **Superseded (2026-12-10):** the operator replaced "cuts alone" with a
+  one-time product raise, 121 000 → 122 100
+  (https://github.com/wildstuff/lakelands/issues/1977#issuecomment-7580756656).
   Recommended: both. Land the cuts first. Grant a product reserve of
   121 000 → 121 500, drawn on only for what lakelands#1961 does not
   pay. Grant no specification reserve, since lakelands#1958 pays it.
