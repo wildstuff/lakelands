@@ -54,6 +54,7 @@ use crate::stream;
 
 // The slice walks (`crate::walks`) run with the door checks.
 pub use crate::walks::{
+    an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it,
     an_ingest_answers_a_stale_version_and_what_it_held,
     legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
 };
@@ -281,7 +282,8 @@ macro_rules! door_checks {
             #[own_principals]
             a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable,
             legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
-            an_ingest_answers_a_stale_version_and_what_it_held);
+            an_ingest_answers_a_stale_version_and_what_it_held,
+            an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it);
     };
     (@each $at:ident, $new:expr, $block_on:path;
         $($(#[$mark:ident])? $name:ident),* $(,)?) => {

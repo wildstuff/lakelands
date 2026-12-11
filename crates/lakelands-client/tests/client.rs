@@ -16,7 +16,7 @@ use lakelands_api::location::Limits;
 use lakelands_api::read::Get;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::{FEED_EXAMINED, FeedFilter};
-use lakelands_api::write::{MigrationReport, WriteOpts};
+use lakelands_api::write::{IngestOpts, MigrationReport, WriteOpts};
 use lakelands_api::{LakeId, LakeStore, Principal, Timestamp, WriteContext};
 use lakelands_client::{ApiKey, RemoteConfig, RemoteLake};
 use lakelands_door_checks::checks::{Cast, patch, setup};
@@ -29,6 +29,20 @@ use tokio::net::TcpListener;
 async fn fake(
     answers: Vec<(u16, &'static str, String)>,
 ) -> (std::net::SocketAddr, Arc<AtomicUsize>) {
+    let (addr, taken, _) = fake_heard(answers).await;
+    (addr, taken)
+}
+
+/// `fake`, and the request lines it was sent, in order.
+async fn fake_heard(
+    answers: Vec<(u16, &'static str, String)>,
+) -> (
+    std::net::SocketAddr,
+    Arc<AtomicUsize>,
+    Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let said = heard.clone();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let taken = Arc::new(AtomicUsize::new(0));
@@ -47,6 +61,10 @@ async fn fake(
                 }
                 head.push(b[0]);
             }
+            let line = String::from_utf8_lossy(&head);
+            said.lock()
+                .unwrap()
+                .push(line.lines().next().unwrap_or_default().to_owned());
             let reply = format!(
                 "HTTP/1.1 {status} X\r\ncontent-type: {media}\r\ncontent-length: {}\r\nlakelands-position: 7\r\nconnection: close\r\n\r\n{body}",
                 body.len()
@@ -59,7 +77,7 @@ async fn fake(
             count.fetch_add(1, Ordering::SeqCst);
         }
     });
-    (addr, taken)
+    (addr, taken, heard)
 }
 
 fn owner(lake: &LakeId) -> Principal {
@@ -195,6 +213,61 @@ async fn every_error_comes_back_as_the_error_the_server_answered() {
         let got = c.get(&owner(&lake), &"invoice".into(), get("INV-1")).await;
         assert_eq!(got.unwrap_err(), e);
     }
+}
+
+/// A server that does not know the ingest's set-rule flags refuses the
+/// parameter `no_parameter`, as an older server does. The client gives
+/// that refusal to its caller and sends nothing again: it does not ask a
+/// second time without the flag, which would write the call as the
+/// caller did not ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_server_refusing_a_set_rule_flag_is_not_asked_again_without_it() {
+    let case = Case::NoParameter {
+        route: "ingest".into(),
+        parameter: "all_or_nothing".into(),
+        takes: None,
+    };
+    let refused = Error::invalid(Said::from(case));
+    let mut body = serde_json::to_value(&refused).unwrap();
+    body["what"] = json!("a sentence");
+    body["todo"] = json!("another");
+    let (addr, taken, heard) = fake_heard(vec![
+        (400, "application/json", body.to_string()),
+        (200, "application/x-ndjson", String::new()),
+    ])
+    .await;
+    let lake = LakeId::from("finance");
+    let remote = common::remote(addr, &lake, keys(&["owner", "importer"]));
+    let c = remote.catalog(WriteContext::default());
+    let who = Cast::of(&lake).importer;
+    let line = SourceRecord {
+        source: None,
+        upstream: None,
+        ty: "invoice".into(),
+        key: "INV-1".into(),
+        fields: patch(&[("amount", json!("1.00"))]),
+        seen_at: None,
+        delivery: None,
+        resubmits: None,
+        line: None,
+        expected_version: None,
+    };
+    let opts = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    let got =
+        lakelands_api::ingest_all_with(c.as_ref(), &who, &"bank".into(), opts, vec![line]).await;
+    assert_eq!(got.unwrap_err(), refused);
+    let heard = heard.lock().unwrap().clone();
+    assert!(
+        heard
+            .first()
+            .is_some_and(|l| l.contains("all_or_nothing=true")),
+        "the flag did not reach the wire: {heard:?}"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(taken.load(Ordering::SeqCst), 1, "the call was sent again");
 }
 
 /// An answer that is not the contract's is `Unavailable`, naming the
