@@ -207,12 +207,22 @@ impl Decide<'_> {
         Ok(None)
     }
 
-    /// A source's record of `decl` outside a call written all or nothing
-    /// is refused where the type has a set rule that refuses at ingest:
-    /// its set is judged only over the whole call.
+    /// A source's record outside a call written all or nothing is refused
+    /// where its type has a set rule that refuses at ingest, or is the
+    /// parent type of one: a parent's write touches its set, and the set
+    /// is judged only over the whole call (124).
     pub(crate) fn whole_call(&self, decl: &TypeDecl) -> Result<()> {
-        let refuses = |c: &&ConstraintDecl| c.over.is_some() && c.at_ingest.refuses();
-        match decl.constraints.iter().find(refuses) {
+        let refuses = |c: &ConstraintDecl| c.over.is_some() && c.at_ingest.refuses();
+        let own = decl.constraints.iter().find(|c| refuses(c));
+        let parent = |t: &TypeDecl, c: &ConstraintDecl| {
+            let field = c.over.as_ref().and_then(|f| t.field(f));
+            refuses(c) && field.and_then(|f| f.ty.target.as_ref()) == Some(&decl.name)
+        };
+        let found = own.or_else(|| {
+            let mut types = self.ontology.types.values();
+            types.find_map(|e| e.decl.constraints.iter().find(|c| parent(&e.decl, c)))
+        });
+        match found {
             None => Ok(()),
             Some(c) => Err(Error::constraint(
                 None,

@@ -221,6 +221,51 @@ async fn a_set_rule_that_refuses_at_ingest_needs_the_whole_call() {
     );
 }
 
+/// A parent record of a rule that refuses at ingest needs the whole call
+/// too: its write touches the set, and the answer may not turn on the
+/// store's cut (124).
+#[tokio::test]
+async fn a_parent_of_a_set_rule_that_refuses_at_ingest_needs_the_whole_call() {
+    let (own, cat) = lake("parent").await;
+    let parent = json!({"declare": "type", "name": "box", "fields": [
+        {"name": "limit", "type": {"kind": "number"}, "authority": "source"}]});
+    let member = json!({"declare": "type", "name": "crate", "fields": [
+        {"name": "box", "type": {"kind": "reference", "target": "box"}},
+        {"name": "amount", "type": {"kind": "number"}}],
+        "constraints": [{"name": "within", "over": "box",
+            "holds": "sum(amount) <= box.limit", "at_ingest": "refuse"}]});
+    for d in [parent, member] {
+        let d: Declaration = serde_json::from_value(d).expect("a declaration");
+        cat.declare(&own, d).await.expect("declaring");
+    }
+    let src = SourceId::from("dev");
+    let sent = || SourceRecord {
+        source: None,
+        upstream: None,
+        ty: "box".into(),
+        key: "B-1".into(),
+        fields: patch(json!({"limit": 100})),
+        seen_at: None,
+        delivery: None,
+        resubmits: None,
+        line: None,
+        expected_version: None,
+    };
+    let apart = lakelands_api::ingest_all(cat.as_ref(), &own, &src, vec![sent()]).await;
+    assert!(
+        matches!(apart.as_ref().err().and_then(Error::case).map(|s| &s.case),
+            Some(Case::SetRuleNeedsWholeCall { constraint }) if constraint.as_str() == "within"),
+        "{apart:?}"
+    );
+    let once = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    lakelands_api::ingest_all_with(cat.as_ref(), &own, &src, once, vec![sent()])
+        .await
+        .expect("judged at the call's end");
+}
+
 /// A set rule added to a type is a migration: declared, it is refused
 /// `constraint_needs_migrate`; its preflight names a parent whose set
 /// breaks it, and once every set holds it is applied (124).
