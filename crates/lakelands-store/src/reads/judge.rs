@@ -75,6 +75,7 @@ pub(crate) fn rules(sight: &Sight, decl: &TypeDecl, rules: &Rules) -> Result<Vec
                 description: None,
                 at_ingest: Default::default(),
                 over: None,
+                each: None,
             };
             Ok(vec![Rule { decl, holds }])
         }

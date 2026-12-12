@@ -818,3 +818,20 @@ fn a_set_rule_is_refused_before_format_28() {
     }
     assert_eq!(misplaced(&in_format(SET_RULE_SINCE, declared)), None);
 }
+
+/// A constraint naming `each` is read per group, which format 29 brought:
+/// in a declaration of an earlier format it is refused (127).
+#[test]
+fn an_each_is_refused_before_format_29() {
+    let declared = json!({"kind": "declared", "version": 1, "declaration": {"declare": "type", "name": "line",
+        "fields": [{"name": "inv", "type": {"kind": "reference", "target": "invoice"}},
+            {"name": "unit", "type": {"kind": "text"}}],
+        "constraints": [{"name": "one", "over": "inv", "each": "unit", "holds": "count() <= 1"}]}});
+    match misplaced(&in_format(EACH_SINCE - 1, declared.clone())) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("each", EACH_SINCE));
+        }
+        other => panic!("`each` before format 29 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(EACH_SINCE, declared)), None);
+}

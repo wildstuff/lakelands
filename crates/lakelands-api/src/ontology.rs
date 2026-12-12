@@ -976,7 +976,10 @@ impl TypeDecl {
     /// reference or is borrowed, a member field outside an aggregate, a
     /// parent field computed at the read or outside the lake or read
     /// beyond one step, `previous`, `changed`, the clock, `preceding`, or a
-    /// rule no set passes, the empty one included.
+    /// rule no set passes, the empty one included, or, under `each`
+    /// (`docs/decisions/127-*`), no group: a field of the type that is
+    /// not stored, has no string form or is `over` itself, or a rule
+    /// that no group passes, a group holding a member at least.
     pub fn set_rule_reach<'f>(
         &self,
         c: &ConstraintDecl,
@@ -998,6 +1001,24 @@ impl TypeDecl {
         let Some(parent) = parent else {
             return Err(beyond(Beyond::OverBorrowed { field: over }));
         };
+        if let Some(each) = &c.each {
+            let field = each.clone();
+            if each == &over {
+                return Err(beyond(Beyond::EachIsOver { field }));
+            }
+            let Some(f) = self.field(each) else {
+                return Err(beyond(Beyond::EachNotField { field }));
+            };
+            if let Some(reads) = f.computed_beyond(&function) {
+                return Err(beyond(reads));
+            }
+            if matches!(
+                f.ty.kind,
+                StorageKind::Bytes | StorageKind::Json | StorageKind::Vector | StorageKind::Geo
+            ) {
+                return Err(beyond(Beyond::EachNoStringForm { field }));
+            }
+        }
         let e = c
             .holds
             .checked(crate::expr::Place::Group)
@@ -1014,6 +1035,9 @@ impl TypeDecl {
         crate::expr::outside_aggregates(&e, &mut paths);
         for path in paths {
             let [first, rest @ ..] = path else { continue };
+            if rest.is_empty() && c.each.as_ref() == Some(first) {
+                continue;
+            }
             if first != &over || rest.len() > 1 {
                 let field = first.clone();
                 return Err(beyond(if first == &over {
@@ -1035,7 +1059,7 @@ impl TypeDecl {
             }
         }
         self.reads_declared(&e)?;
-        if e.set_never_passes() {
+        if e.set_never_passes_in(c.each.is_some()) {
             return Err(beyond(Beyond::NoSetPasses));
         }
         Ok(e)
@@ -1566,6 +1590,12 @@ pub struct ConstraintDecl {
     /// (`docs/decisions/124-*`). Not part of the schema hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub over: Option<FieldName>,
+    /// The stored field of this type a set rule groups its set by: `holds`
+    /// is read once per distinct value of it among a parent's members
+    /// (`docs/decisions/127-*`). Read only beside `over`. Not part of the
+    /// schema hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub each: Option<FieldName>,
 }
 
 /// What `ingest` does with a record that breaks a constraint.

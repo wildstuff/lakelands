@@ -137,6 +137,7 @@ fn a_constraint_reads_its_record_alone_as_declare_judges_it() {
             description: None,
             at_ingest: AtIngest::Refuse,
             over: None,
+            each: None,
         };
         t.constraint_reach(&c, function).map(|_| ())
     };
@@ -297,6 +298,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             description: None,
             at_ingest: AtIngest::Refuse,
             over: Some(over.into()),
+            each: None,
         };
         line.set_rule_reach(&c, &over.into(), parent, |n| (n == "fx").then_some(&fx))
             .map(|_| ())
@@ -381,6 +383,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
         description: None,
         at_ingest: AtIngest::Refuse,
         over: None,
+        each: None,
     };
     assert!(matches!(
         line.constraint_reach(&plain, |_| None),

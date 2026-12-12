@@ -327,7 +327,7 @@ SCALARS = {
     "ParamName", "TriggerName", "ConstraintName", "PreconditionName", "ValueTypeName", "LakeId", "SourceId", "KeyId",
     "Names",
     "Detail", "Error", "i32", "Timestamp", "ProposalId", "FieldType", "Bound",
-    "Printed", "Requests", "RecordRef",
+    "Printed", "Requests", "RecordRef", "Group",
 }
 
 
@@ -629,7 +629,7 @@ SAMPLE = {
     "TriggerName": "g", "ConstraintName": "c", "PreconditionName": "pc", "ValueTypeName": "vt", "LakeId": "lake", "SourceId": "src", "KeyId": "1",
     "Names": ["a"], "Detail": "d", "Error": {"error": "refused", "reason": {"refusal": "not_granted"}},
     "Timestamp": "2026-01-01T00:00:00Z", "ProposalId": "p-1", "FieldType": {"kind": "text"},
-    "Bound": {"model": "m", "dimensions": 2}, "RecordRef": {"type": "t", "key": "k"}, "Printed": "a = 1", "Requests": 1,
+    "Bound": {"model": "m", "dimensions": 2}, "RecordRef": {"type": "t", "key": "k"}, "Printed": "a = 1", "Requests": 1, "Group": "g",
 }
 
 

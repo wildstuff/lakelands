@@ -80,6 +80,11 @@ aggregates standing in it
 
 **parent** — the record that a set rule's `over` field names (124).
 
+**group** — the members of a parent's set that share one value of the
+set rule's `each` field, null a group of its own; the rule's `holds` is
+read once per group, and a refusal names it
+(`docs/decisions/127-a-set-rule-may-be-read-once-per-group-of-its-set.md`).
+
 **set** — every live record of the declaring type whose `over` field
 names one parent; never the records of a commit window (124).
 

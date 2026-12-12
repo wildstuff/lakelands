@@ -439,6 +439,32 @@ fn segment(t: &mut Chars<'_>, params: &[(&str, Option<String>)]) -> (String, boo
     (out, there)
 }
 
+/// The value of a set rule's `each` that a group of a set is of: the
+/// value as read, a reference as the reference, null as null.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Group(pub Box<Value>);
+
+impl Group {
+    /// Reads a member that is there, a null one included, as `Some`.
+    pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Group>, D::Error> {
+        Group::deserialize(d).map(Some)
+    }
+}
+
+impl Param for Group {
+    fn said(&self) -> Option<String> {
+        Some(match &*self.0 {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        })
+    }
+
+    fn names(&self, n: &mut Named) {
+        n.values.push((*self.0).clone());
+    }
+}
+
 /// Names, said as a list: "`a`, `b`, `c`".
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -1898,8 +1924,10 @@ catalog! {
         /// constraint.
         ConstraintBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "`{ty}` `{key}` would break the constraint `{constraint}`",
         /// A write that would leave the set of records sharing a parent
-        /// breaking a set rule; the parent is named, never its values.
-        SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef> } => "the `{ty}` records of {parent} would break the constraint `{constraint}`",
+        /// breaking a set rule; the parent is named, and under `each` the
+        /// group of the set that breaks it, `each` and the value as read
+        /// (null for the null group), absent without `each` (127).
+        SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef>, #[serde(default, skip_serializing_if = "Option::is_none")] each: Option<Box<FieldName>>, #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "Group::present")] group: Option<Group> } => "the `{ty}` records of {parent}[ with `{each}` `{group}`] would break the constraint `{constraint}`",
         /// A set rule asked of a write that cannot hold the whole set.
         SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
         /// An all-or-nothing ingest with more records than one window holds.
@@ -2512,7 +2540,15 @@ catalog! {
         BeyondOneStep => "a path of more than one step from the parent",
         /// What reads one record's write or the clock.
         OneRecordsWrite => "`previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write",
-        /// A set rule no set can pass, the empty one included.
+        /// A set rule's `each` without an `over`.
+        EachWithoutOver => "`each`, which is read only beside `over`",
+        /// A set rule's `each` that names no field of the type.
+        EachNotField { field: FieldName } => "`each` `{field}`, which is no field of the type",
+        /// A set rule's `each` of a kind with no string form.
+        EachNoStringForm { field: FieldName } => "`each` `{field}`, whose kind has no string form",
+        /// A set rule's `each` that is its `over`.
+        EachIsOver { field: FieldName } => "`each` `{field}`, which is `over`",
+        /// A set rule no set can pass, the empty one included, or no group.
         NoSetPasses => "a rule no set passes, the empty set included",
     }
 }

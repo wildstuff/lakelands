@@ -323,6 +323,7 @@ impl Walked {
                 constraint: name,
                 records,
                 sample_keys,
+                groups: Vec::new(),
                 field: None,
             });
         }

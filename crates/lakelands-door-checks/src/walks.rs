@@ -58,6 +58,7 @@ pub async fn ledger(store: Arc<dyn LakeStore>, with_legs: bool) -> Fixture {
             description: None,
             at_ingest: AtIngest::Refuse,
             over: Some("entry".into()),
+            each: None,
         }],
         ..plain()
     };
@@ -146,6 +147,7 @@ pub async fn legs_that_do_not_sum_to_zero_are_refused_naming_the_parent(store: A
             constraint,
             ty: of,
             parent,
+            ..
         } => {
             assert_eq!(constraint.as_str(), "balanced");
             assert_eq!(of.as_str(), "leg");

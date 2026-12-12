@@ -296,6 +296,7 @@ fn report_of(
             constraint: "required".into(),
             records: 1,
             sample_keys: vec![key.clone()],
+            groups: Vec::new(),
             field: Some(f.name.clone()),
         }));
         // An erased member stays in its set, its erased fields null: each

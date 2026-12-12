@@ -745,7 +745,7 @@ What a refusal is about.
 | `erase_report_stale` | — | that report is not of this erase at its position; run the preflight again | An erase's report of another erase, or of a selection the log has moved past. |
 | `required` | `type` (TypeName), `field` (FieldName) | `{type}` requires a value for `{field}` | A record with no value for a required field. |
 | `constraint_broken` | `constraint` (ConstraintName), `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` would break the constraint `{constraint}` | A write that would leave a record breaking its type's constraint. |
-| `set_rule_broken` | `constraint` (ConstraintName), `type` (TypeName), `parent` (RecordRef) | the `{type}` records of {parent} would break the constraint `{constraint}` | A write that would leave the set of records sharing a parent breaking a set rule; the parent is named, never its values. |
+| `set_rule_broken` | `constraint` (ConstraintName), `type` (TypeName), `parent` (RecordRef), `each` (FieldName, optional), `group` (Group, optional) | the `{type}` records of {parent}[ with `{each}` `{group}`] would break the constraint `{constraint}` | A write that would leave the set of records sharing a parent breaking a set rule; the parent is named, and under `each` the group of the set that breaks it, `each` and the value as read (null for the null group), absent without `each` (127). |
 | `set_rule_needs_whole_call` | `constraint` (ConstraintName) | the constraint `{constraint}` is read over a whole set, so its records are written in one call | A set rule asked of a write that cannot hold the whole set. |
 | `all_or_nothing_over` | `max` (u32) | an ingest that writes all or nothing holds at most {max} records, one window; nothing is written | An all-or-nothing ingest with more records than one window holds. |
 | `all_or_nothing_quarantine` | — | an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest | An all-or-nothing ingest that also quarantines. |
@@ -1034,7 +1034,11 @@ What a constraint reads that can change without a write of its record (lakelands
 | `member_outside_aggregate` | `field` (FieldName) | `{field}`, a member field read outside an aggregate | A set rule's member field read outside an aggregate. |
 | `beyond_one_step` | — | a path of more than one step from the parent | A set rule's path to the parent that goes past one step. |
 | `one_records_write` | — | `previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write | What reads one record's write or the clock. |
-| `no_set_passes` | — | a rule no set passes, the empty set included | A set rule no set can pass, the empty one included. |
+| `each_without_over` | — | `each`, which is read only beside `over` | A set rule's `each` without an `over`. |
+| `each_not_field` | `field` (FieldName) | `each` `{field}`, which is no field of the type | A set rule's `each` that names no field of the type. |
+| `each_no_string_form` | `field` (FieldName) | `each` `{field}`, whose kind has no string form | A set rule's `each` of a kind with no string form. |
+| `each_is_over` | `field` (FieldName) | `each` `{field}`, which is `over` | A set rule's `each` that is its `over`. |
+| `no_set_passes` | — | a rule no set passes, the empty set included | A set rule no set can pass, the empty one included, or no group. |
 
 ## `Revision`
 
