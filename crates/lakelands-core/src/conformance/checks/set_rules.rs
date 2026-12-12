@@ -13,7 +13,7 @@ use lakelands_api::error::Beyond;
 use lakelands_api::write::{Migration, MigrationReport};
 
 use super::constraints::{case_of, try_declare, type_of};
-use crate::conformance::fixture::{Answer, head_unmoved};
+use crate::conformance::fixture::{Answer, head_unmoved, reason};
 use crate::conformance::prelude::*;
 
 check! { SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE = a_set_rule_reads_its_members_only_in_an_aggregate, "124: a member's field read outside an aggregate in a set rule is refused at the declaration `constraint_reads_beyond`, naming the field (`member_outside_aggregate`)" }
@@ -550,10 +550,15 @@ async fn a_migration_changing_each_walks_every_group(store: Store) -> Held {
         rows == vec![("zero".to_string(), 1, vec![RecordKey::from("E-1")])],
         "the walk lists `zero` with the one parent E-1; it listed {rows:?}"
     );
+    ensure!(
+        r.breaches[0].groups == vec![json!("u1")],
+        "the walk names the first broken group of E-1, `u1`; it listed {:?}",
+        r.breaches[0].groups
+    );
     let head = store.head().await.must("reading the head")?;
     let a = applied(&l, to(whole(Some("unit")))?, &r).await;
     ensure!(
-        matches!(case_of(&a), Some(Case::ConstraintLeftBroken { .. })) || a.is_err(),
+        matches!(reason(&a), Some(Refusal::Migration { report: m }) if m.breaches.len() == 1),
         "applying `each` over a broken group is refused; it answered {a:?}"
     );
     head_unmoved(store.as_ref(), head, "a refused apply").await?;
