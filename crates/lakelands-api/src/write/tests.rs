@@ -117,31 +117,32 @@ fn the_kinds_a_declaration_names_hold_every_variant() {
     let samples = [
         json!({"declare": "type", "name": "t"}),
         json!({"declare": "value_type", "name": "v", "kind": "text"}),
-        json!({"declare": "verb", "name": "pay", "on": "t", "risk": "low", "effect": "write"}),
-        json!({"declare": "trigger", "name": "late", "on": "t", "then": "notify"}),
+        json!({"declare": "verb", "name": "pay", "on": "t", "risk": "low", "effect": "write",
+               "set": []}),
+        json!({"declare": "trigger", "name": "late", "on": "t"}),
         json!({"declare": "object_set", "name": "open", "of": "t", "where": "true"}),
         json!({"declare": "function", "name": "f", "backing": "http"}),
-        json!({"declare": "setting"}),
-        json!({"declare": "borrow"}),
+        json!({"declare": "setting", "key": "batch.size", "type": {"kind": "number"}}),
+        json!({"declare": "borrow", "name": "t", "lender": "lend",
+               "key": [{"name": "k", "kind": "text"}]}),
         json!({"declare": "withdraw", "kind": "type", "name": "t"}),
     ];
-    let mut read = Vec::new();
+    assert_eq!(
+        samples.len(),
+        DECLARATION_KINDS.len(),
+        "one sample per kind"
+    );
+    let mut places = Vec::new();
     for sample in samples {
         let said = sample["declare"].as_str().unwrap().to_owned();
-        match serde_json::from_value::<Declaration>(sample) {
-            Ok(d) => {
-                let (place, name) = declare_of(&d);
-                assert_eq!(name, said);
-                assert_eq!(DECLARATION_KINDS[place], said);
-            }
-            // A member of its own missing is a refusal of that declaration,
-            // never of its kind.
-            Err(e) => assert!(!e.to_string().contains("`declare`"), "{said}: {e}"),
-        }
-        read.push(said);
+        let d: Declaration =
+            serde_json::from_value(sample).unwrap_or_else(|e| panic!("{said}: {e}"));
+        let (place, name) = declare_of(&d);
+        assert_eq!(name, said);
+        assert_eq!(DECLARATION_KINDS[place], said);
+        places.push(place);
     }
-    assert_eq!(
-        read, DECLARATION_KINDS,
-        "one sample per listed kind, in order"
-    );
+    // Every place of the list is reached once.
+    places.sort_unstable();
+    assert_eq!(places, (0..DECLARATION_KINDS.len()).collect::<Vec<_>>());
 }
