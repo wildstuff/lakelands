@@ -532,6 +532,80 @@ async fn behind(lake: &Lake, n: usize) {
     .await;
 }
 
+/// A lake whose parts are `room` events, holding `of` records the source
+/// `crm` brought: the fixture of the road tests that time an act's parts.
+/// The type is one only a source writes, none of its fields erasable, so
+/// the acts need no key. The place goes back too: it clears the lake when
+/// it drops, so the test holds it.
+async fn brought(on: On, name: &str, of: usize, room: u32) -> (Place, Arc<Lake>, Doors) {
+    let mut place = Place::new(on, name);
+    place.location.limits.part_events = room;
+    let (lake, doors) = lake_of(&place).await;
+    doors
+        .declare(fx::type_decl(
+            "brought",
+            vec![fx::sourced("n", StorageKind::Text)],
+        ))
+        .await
+        .expect("the type is declared");
+    let records = (0..of)
+        .map(|i| fx::source_record("brought", &format!("n{i}"), json!({"n": "x"})))
+        .collect();
+    doors
+        .ingest("crm", records)
+        .await
+        .expect("the source brings its records");
+    (place, lake, doors)
+}
+
+/// Twenty writes beside a running act, each queued behind the gate that
+/// holds the writer between parts, together with the act's next part: what
+/// each waited, and the retirements it waited for. Every part is one
+/// retirement when `room` is 1, so a write that waited for two parts would
+/// find two of them in the log.
+async fn writes_beside(
+    on: On,
+    lake: &Arc<Lake>,
+    doors: &Doors,
+    room: u32,
+) -> (Vec<Duration>, Vec<usize>) {
+    let mut waited = Vec::new();
+    let mut passed = Vec::new();
+    for i in 0..20 {
+        // The gate takes the writer after the part in flight; the act's
+        // next part and then the write stand behind it, in that order.
+        let gate = Gate::hold(lake).await;
+        let tip = gate.tip;
+        behind(lake, 1).await;
+        let key = format!("w{i}");
+        let other = fx::Lake {
+            cat: doors.cat.clone(),
+            own: doors.own.clone(),
+        };
+        let writing =
+            tokio::spawn(async move { other.upsert("other", &key, json!({"n": "x"})).await });
+        behind(lake, 2).await;
+        let at = Instant::now();
+        let released = gate.release();
+        let wrote = writing
+            .await
+            .expect("the write's task ends")
+            .expect("the write lands");
+        released.await.expect("the gate's entry ends");
+        let lakelands_api::Outcome::Applied { position, .. } = wrote else {
+            panic!("{on:?}: the write applied");
+        };
+        waited.push(at.elapsed());
+        let retired = retirements(lake, tip, position);
+        assert!(
+            retired <= room as usize,
+            "{on:?}: write {i} waited for {retired} retirements, more than a part of {room}"
+        );
+        passed.push(retired);
+    }
+    (waited, passed)
+}
+
 /// The step's own numbers (099, R2): a part is the act's turn, and a write
 /// sent beside the act waits for at most the part in front of it. The test
 /// holds the writer between parts, queues the act's next part and then the
@@ -545,24 +619,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_purge() {
         // A part of one record: every part is one retirement, so a write
         // that waited for two parts would find two of them in the log.
         let (of, room) = (200usize, 1u32);
-        let mut place = Place::new(on, "purge-waits");
-        place.location.limits.part_events = room;
-        let (lake, doors) = lake_of(&place).await;
-        // A type only a source writes, so `crm` may bring its records.
-        doors
-            .declare(fx::type_decl(
-                "brought",
-                vec![fx::sourced("n", StorageKind::Text)],
-            ))
-            .await
-            .expect("the type is declared");
-        let records = (0..of)
-            .map(|i| fx::source_record("brought", &format!("n{i}"), json!({"n": "x"})))
-            .collect();
-        doors
-            .ingest("crm", records)
-            .await
-            .expect("the source brings its records");
+        let (_place, lake, doors) = brought(on, "purge-waits", of, room).await;
         let start = head(&lake);
         let (tx, ended) = oneshot::channel();
         crate::purge::start(&lake, "crm".into(), None, None, Some(tx));
@@ -574,41 +631,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_purge() {
             "the act's first turn appends `source_purged`",
         )
         .await;
-        let mut waited = Vec::new();
-        let mut passed = Vec::new();
-        for i in 0..20 {
-            // The gate takes the writer after the part in flight; the
-            // act's next part and then the write stand behind it, in that
-            // order.
-            let gate = Gate::hold(&lake).await;
-            let tip = gate.tip;
-            behind(&lake, 1).await;
-            let key = format!("w{i}");
-            let other = fx::Lake {
-                cat: doors.cat.clone(),
-                own: doors.own.clone(),
-            };
-            let writing =
-                tokio::spawn(async move { other.upsert("other", &key, json!({"n": "x"})).await });
-            behind(&lake, 2).await;
-            let at = Instant::now();
-            let released = gate.release();
-            let wrote = writing
-                .await
-                .expect("the write's task ends")
-                .expect("the write lands");
-            released.await.expect("the gate's entry ends");
-            let lakelands_api::Outcome::Applied { position, .. } = wrote else {
-                panic!("{on:?}: the write applied");
-            };
-            waited.push(at.elapsed());
-            let retired = retirements(&lake, tip, position);
-            assert!(
-                retired <= room as usize,
-                "{on:?}: write {i} waited for {retired} retirements, more than a part of {room}"
-            );
-            passed.push(retired);
-        }
+        let (mut waited, passed) = writes_beside(on, &lake, &doors, room).await;
         let whole = tokio::time::timeout(Duration::from_secs(120), ended)
             .await
             .expect("the act ends in time")
@@ -628,23 +651,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_purge() {
         // A part of `part_events`: the act's turns after its first, timed
         // from `source_purged` to its answer.
         let (of, room) = (2_000usize, 500u32);
-        let mut place = Place::new(on, "purge-part-time");
-        place.location.limits.part_events = room;
-        let (lake, doors) = lake_of(&place).await;
-        doors
-            .declare(fx::type_decl(
-                "brought",
-                vec![fx::sourced("n", StorageKind::Text)],
-            ))
-            .await
-            .expect("the type is declared");
-        let records = (0..of)
-            .map(|i| fx::source_record("brought", &format!("n{i}"), json!({"n": "x"})))
-            .collect();
-        doors
-            .ingest("crm", records)
-            .await
-            .expect("the source brings its records");
+        let (_place, lake, _doors) = brought(on, "purge-part-time", of, room).await;
         let start = head(&lake);
         let (tx, ended) = oneshot::channel();
         crate::purge::start(&lake, "crm".into(), None, None, Some(tx));
@@ -682,24 +689,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_remove() {
         // A part of one record: every part is one retirement, so a write
         // that waited for two parts would find two of them in the log.
         let (of, room) = (200usize, 1u32);
-        let mut place = Place::new(on, "remove-waits");
-        place.location.limits.part_events = room;
-        let (lake, doors) = lake_of(&place).await;
-        // A type only a source writes, so `crm` may bring its records.
-        doors
-            .declare(fx::type_decl(
-                "brought",
-                vec![fx::sourced("n", StorageKind::Text)],
-            ))
-            .await
-            .expect("the type is declared");
-        let records = (0..of)
-            .map(|i| fx::source_record("brought", &format!("n{i}"), json!({"n": "x"})))
-            .collect();
-        doors
-            .ingest("crm", records)
-            .await
-            .expect("the source brings its records");
+        let (_place, lake, doors) = brought(on, "remove-waits", of, room).await;
         let start = head(&lake);
         let (tx, ended) = oneshot::channel();
         crate::remove::start(&lake, "crm".into(), all(), false, None, Some(tx));
@@ -711,41 +701,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_remove() {
             "the act's first turn appends `values_removed`",
         )
         .await;
-        let mut waited = Vec::new();
-        let mut passed = Vec::new();
-        for i in 0..20 {
-            // The gate takes the writer after the part in flight; the
-            // act's next part and then the write stand behind it, in that
-            // order.
-            let gate = Gate::hold(&lake).await;
-            let tip = gate.tip;
-            behind(&lake, 1).await;
-            let key = format!("w{i}");
-            let other = fx::Lake {
-                cat: doors.cat.clone(),
-                own: doors.own.clone(),
-            };
-            let writing =
-                tokio::spawn(async move { other.upsert("other", &key, json!({"n": "x"})).await });
-            behind(&lake, 2).await;
-            let at = Instant::now();
-            let released = gate.release();
-            let wrote = writing
-                .await
-                .expect("the write's task ends")
-                .expect("the write lands");
-            released.await.expect("the gate's entry ends");
-            let lakelands_api::Outcome::Applied { position, .. } = wrote else {
-                panic!("{on:?}: the write applied");
-            };
-            waited.push(at.elapsed());
-            let retired = retirements(&lake, tip, position);
-            assert!(
-                retired <= room as usize,
-                "{on:?}: write {i} waited for {retired} retirements, more than a part of {room}"
-            );
-            passed.push(retired);
-        }
+        let (mut waited, passed) = writes_beside(on, &lake, &doors, room).await;
         let whole = tokio::time::timeout(Duration::from_secs(180), ended)
             .await
             .expect("the act ends in time")
@@ -764,23 +720,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_remove() {
         // A part of `part_events`: the act's turns after its first, timed
         // from `values_removed` to its answer.
         let (of, room) = (2_000usize, 500u32);
-        let mut place = Place::new(on, "remove-part-time");
-        place.location.limits.part_events = room;
-        let (lake, doors) = lake_of(&place).await;
-        doors
-            .declare(fx::type_decl(
-                "brought",
-                vec![fx::sourced("n", StorageKind::Text)],
-            ))
-            .await
-            .expect("the type is declared");
-        let records = (0..of)
-            .map(|i| fx::source_record("brought", &format!("n{i}"), json!({"n": "x"})))
-            .collect();
-        doors
-            .ingest("crm", records)
-            .await
-            .expect("the source brings its records");
+        let (_place, lake, _doors) = brought(on, "remove-part-time", of, room).await;
         let (tx, ended) = oneshot::channel();
         crate::remove::start(&lake, "crm".into(), all(), false, None, Some(tx));
         let began = Instant::now();
@@ -811,25 +751,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_forget() {
         // A part of one record: every part is one retirement, so a write
         // that waited for two parts would find two of them in the log.
         let (of, room) = (200usize, 1u32);
-        let mut place = Place::new(on, "forget-waits");
-        place.location.limits.part_events = room;
-        let (lake, doors) = lake_of(&place).await;
-        // A type only a source writes, so `crm` may bring its records.
-        // None of its fields is erasable, so forgetting `crm` needs no key.
-        doors
-            .declare(fx::type_decl(
-                "brought",
-                vec![fx::sourced("n", StorageKind::Text)],
-            ))
-            .await
-            .expect("the type is declared");
-        let records = (0..of)
-            .map(|i| fx::source_record("brought", &format!("n{i}"), json!({"n": "x"})))
-            .collect();
-        doors
-            .ingest("crm", records)
-            .await
-            .expect("the source brings its records");
+        let (_place, lake, doors) = brought(on, "forget-waits", of, room).await;
         let start = head(&lake);
         let (tx, ended) = oneshot::channel();
         crate::forget::start(&lake, vec!["crm".into()], None, false, Some(tx));
@@ -841,41 +763,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_forget() {
             "the act's first turn appends `source_forgotten`",
         )
         .await;
-        let mut waited = Vec::new();
-        let mut passed = Vec::new();
-        for i in 0..20 {
-            // The gate takes the writer after the part in flight; the
-            // act's next part and then the write stand behind it, in that
-            // order.
-            let gate = Gate::hold(&lake).await;
-            let tip = gate.tip;
-            behind(&lake, 1).await;
-            let key = format!("w{i}");
-            let other = fx::Lake {
-                cat: doors.cat.clone(),
-                own: doors.own.clone(),
-            };
-            let writing =
-                tokio::spawn(async move { other.upsert("other", &key, json!({"n": "x"})).await });
-            behind(&lake, 2).await;
-            let at = Instant::now();
-            let released = gate.release();
-            let wrote = writing
-                .await
-                .expect("the write's task ends")
-                .expect("the write lands");
-            released.await.expect("the gate's entry ends");
-            let lakelands_api::Outcome::Applied { position, .. } = wrote else {
-                panic!("{on:?}: the write applied");
-            };
-            waited.push(at.elapsed());
-            let retired = retirements(&lake, tip, position);
-            assert!(
-                retired <= room as usize,
-                "{on:?}: write {i} waited for {retired} retirements, more than a part of {room}"
-            );
-            passed.push(retired);
-        }
+        let (mut waited, passed) = writes_beside(on, &lake, &doors, room).await;
         let whole = tokio::time::timeout(Duration::from_secs(180), ended)
             .await
             .expect("the act ends in time")
@@ -894,23 +782,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_forget() {
         // A part of `part_events`: the act's turns after its first, timed
         // from `source_forgotten` to its answer.
         let (of, room) = (2_000usize, 500u32);
-        let mut place = Place::new(on, "forget-part-time");
-        place.location.limits.part_events = room;
-        let (lake, doors) = lake_of(&place).await;
-        doors
-            .declare(fx::type_decl(
-                "brought",
-                vec![fx::sourced("n", StorageKind::Text)],
-            ))
-            .await
-            .expect("the type is declared");
-        let records = (0..of)
-            .map(|i| fx::source_record("brought", &format!("n{i}"), json!({"n": "x"})))
-            .collect();
-        doors
-            .ingest("crm", records)
-            .await
-            .expect("the source brings its records");
+        let (_place, lake, _doors) = brought(on, "forget-part-time", of, room).await;
         let start = head(&lake);
         let (tx, ended) = oneshot::channel();
         crate::forget::start(&lake, vec!["crm".into()], None, false, Some(tx));
