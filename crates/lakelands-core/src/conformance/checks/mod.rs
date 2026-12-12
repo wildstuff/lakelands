@@ -1015,6 +1015,7 @@ pub const ALL: &[Check] = &[
     sealed_apart::APART_LATER,
     sealed_apart::APART_DUPLICATES,
     sealed_apart::APART_RACE,
+    sealed_apart::APART_UNNAMED,
     seen_before::SEEN_BEFORE,
     seen_before::SEEN_SHREDDED,
     seen_before::SEEN_PREFIX,

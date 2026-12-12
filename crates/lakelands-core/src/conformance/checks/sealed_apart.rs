@@ -459,6 +459,63 @@ async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen
     Ok(())
 }
 
+check! { APART_UNNAMED = a_key_a_window_made_and_its_append_does_not_name_is_destroyed, "126 (lakelands#1941): one window of `crm`, sealed apart, writes `r1` in `bad-1` and `r2` in `bad-2`, whose city is not text: the window is refused and appends nothing, and the key store holds neither key it made; `p1`, written in `plain` not sealed apart, is sent again there sealed apart: a duplicate with no row, it appends nothing and leaves no key; `p2` in `ok`, sealed apart, leaves the one key its event names, as does a writer opened again", reopens }
+
+async fn a_key_a_window_made_and_its_append_does_not_name_is_destroyed(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    let p = |k: &str, at: &str, fields: Value| SourceRecord {
+        delivery: Some(at.into()),
+        ..source_record("person", k, fields)
+    };
+    let head = store.head().await.must("reading the head")?;
+    let bad = vec![
+        p("r1", "bad-1", json!({"id": "r1", "name": "r1"})),
+        p("r2", "bad-2", json!({"id": "r2", "name": "r2", "city": 5})),
+    ];
+    let opts = IngestOpts {
+        sealed_apart: true,
+        ..IngestOpts::default()
+    };
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, bad).await;
+    let (now, held) = (store.head().await, keys.apart(store.lake(), &crm));
+    ensure!(
+        said.is_err() && now.as_ref().ok() == Some(&head) && held.is_empty(),
+        "a refused window appends nothing and leaves no key apart: said {said:?}, the head {now:?} \
+         after {head:?}, the key store holding {held:?}"
+    );
+    let p1 = || vec![p("p1", "plain", json!({"id": "p1", "name": "p1"}))];
+    l.ingest("crm", p1()).await.must("ingesting `p1` in `plain`")?;
+    let head = store.head().await.must("reading the head")?;
+    apart(&l, "plain", p1()).await?;
+    let (now, held) = (store.head().await, keys.apart(store.lake(), &crm));
+    ensure!(
+        now.as_ref().ok() == Some(&head) && held.is_empty(),
+        "a duplicate with no row appends nothing and leaves no key apart: the head {now:?} \
+         after {head:?}, the key store holding {held:?}"
+    );
+    apart(&l, "ok", vec![p("p2", "ok", json!({"id": "p2", "name": "p2"}))]).await?;
+    let sealed = seals(store.as_ref(), head).await?;
+    let named: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        named.len() == 1 && held == named,
+        "a written record leaves the one key its event names: {sealed:?}, the key store holding {held:?}"
+    );
+    let store = again(&reopen, store, with(&keys), "after the calls").await?;
+    let r = at(&Lake::of(store.as_ref()), "person", "p2", None).await?;
+    ensure!(
+        r.as_ref().is_some_and(|r| r.fields.get("name") == Some(&json!("p2"))),
+        "a writer opened again reads `p2`'s name: {r:?}"
+    );
+    Ok(())
+}
+
 check! { APART_RACE = two_calls_of_one_delivery_keep_one_key_apart, "126 (lakelands#1938): two calls of `crm` in the delivery `race`, sealed apart at a `commit_window` of 1, each writing three records, run together: their six events name one key apart, and the key store holds that key alone", reopens }
 
 async fn two_calls_of_one_delivery_keep_one_key_apart(store: Store, reopen: Reopen) -> Held {
