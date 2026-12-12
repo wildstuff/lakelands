@@ -265,8 +265,8 @@ impl Call<'_> {
         match change {
             Changed::Declare { mut declarations } => {
                 let e = self.redeclared(&w.ontology, &mut declarations, true);
-                e?;
-                self.check_bundle(&w.ontology, &declarations)?;
+                let judged = e?;
+                self.check_bundle(&w.ontology, &declarations, judged)?;
                 let sent = declarations.clone();
                 declarations.retain(|d| !w.ontology.in_force(d));
                 let mut planned = self.declaring(w, (sent, declarations), when, against)?;

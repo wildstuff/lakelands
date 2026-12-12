@@ -1,6 +1,7 @@
 //! Proposals: a write proposed, accepted or rejected, and what its
 //! proposer is told of it.
 
+use super::declaration::Judged;
 use super::*;
 use crate::lake::Reads;
 use lakelands_api::engine::{CanonicalEvent, Lease};
@@ -230,8 +231,8 @@ impl Call<'_> {
             // check it, and nothing changes until it is accepted; the
             // proposer needs no `schema` grant (013, extended).
             ProposedWrite::Declare { declarations, plan } => {
-                self.redeclared(&w.ontology, declarations, true)?;
-                self.check_bundle(&w.ontology, declarations)?;
+                let judged = self.redeclared(&w.ontology, declarations, true)?;
+                self.check_bundle(&w.ontology, declarations, judged)?;
                 // Its plan, telling only: what the walk finds is the accept's
                 // to refuse, as before (062).
                 let mut changed = declarations.clone();
@@ -988,7 +989,7 @@ impl Call<'_> {
                     let unseen = |d: &Declaration| unseen_binding(&w.ontology, &seen, d);
                     granted(!declarations.iter().any(unseen))?;
                 }
-                self.check_bundle(&w.ontology, declarations)?;
+                self.check_bundle(&w.ontology, declarations, Judged::Not)?;
                 let mut changed = declarations.clone();
                 changed.retain(|d| !w.ontology.in_force(d));
                 let own = self.bundle_drafts(w, changed, (now, drafts.len(), Judging::Act))?;

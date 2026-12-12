@@ -4,6 +4,14 @@
 use super::*;
 use crate::record;
 
+/// Whether the set as it will be applied was already judged whole,
+/// against the lake itself, as `check_bundle` judges it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Judged {
+    Whole,
+    Not,
+}
+
 impl Call<'_> {
     /// Refuse each type of `set` declared again with a change, as its
     /// migration would be refused for a verb that reads into it
@@ -115,7 +123,12 @@ impl Call<'_> {
     /// the same way, before anything reads its value. Before both, a
     /// declaration under a name, or with a tool's name, that what its
     /// author is not shown holds is not granted.
-    fn reads_as_author(&self, o: &Ontology, sent: &[Declaration], reshapes: bool) -> Result<()> {
+    fn reads_as_author(
+        &self,
+        o: &Ontology,
+        sent: &[Declaration],
+        reshapes: bool,
+    ) -> Result<Judged> {
         let sees = Sight::held(self.who, o);
         // A constraint under the name of one its author is not told, as
         // `describe_type` tells it, is not granted, naming nothing, before
@@ -172,7 +185,10 @@ impl Call<'_> {
             };
             granted(!sent.iter().any(unlisted))?;
             tools_as_shown(self.who, o, o, sent)?;
-            return set(&unlisted_withdrawn(o, &sees, sent), sent);
+            let lake = unlisted_withdrawn(o, &sees, sent);
+            let whole = !reshapes && matches!(lake, std::borrow::Cow::Borrowed(_));
+            set(&lake, sent)?;
+            return Ok(if whole { Judged::Whole } else { Judged::Not });
         }
         // A type its author is not shown is a type that is not declared,
         // for whatever names it; to declare it is not granted, and names
@@ -339,7 +355,7 @@ impl Call<'_> {
         for (t, names) in probes {
             sees.check_probe(t, names.iter())?;
         }
-        Ok(())
+        Ok(Judged::Not)
     }
 
     /// A value type's report as the caller may know it (024): a use and a
@@ -400,7 +416,7 @@ impl Call<'_> {
             after.put(Declaration::Type(m.to.clone()), 0, None);
             let mut views: Vec<_> = m.views.drain(..).map(Declaration::Type).collect();
             let judged = (self.redeclared(&after, &mut views, true))
-                .and_then(|()| self.check_bundle(&after, &views));
+                .and_then(|j| self.check_bundle(&after, &views, j));
             let at = Place::AfterMigration {
                 name: m.to.name.clone(),
             };
@@ -422,7 +438,7 @@ impl Call<'_> {
         o: &Ontology,
         declarations: &mut [Declaration],
         scope: bool,
-    ) -> Result<()> {
+    ) -> Result<Judged> {
         let sees = Sight::held(self.who, o);
         for d in declarations.iter() {
             if let Declaration::Type(t) = d
@@ -431,9 +447,12 @@ impl Call<'_> {
                 reads_stand(&sees, &before.decl, t, None)?;
             }
         }
-        if scope {
-            self.reads_as_author(o, declarations, false)?;
-        }
+        let judged = if scope {
+            self.reads_as_author(o, declarations, false)?
+        } else {
+            Judged::Not
+        };
+        let judged_as = (judged == Judged::Whole).then(|| declarations.to_vec());
         // An `initial` is read against the value types the set declares.
         let mut after = std::borrow::Cow::Borrowed(o);
         let types = declarations
@@ -447,19 +466,27 @@ impl Call<'_> {
                 as_author(&sees, &before.decl, t, &[])?;
             }
         }
-        Ok(())
+        Ok(match judged_as {
+            Some(s) if s == *declarations => Judged::Whole,
+            _ => Judged::Not,
+        })
     }
 
     /// Check a set of declarations as `apply` checks it, against
     /// `ontology`, whoever applies it: each against the ontology with
     /// every other declaration of the set already in it, every problem
-    /// collected into one refusal.
+    /// collected into one refusal. `judged` is `Judged::Whole` only from
+    /// `redeclared` on the same `ontology` and set: the first pass judged
+    /// them as this would, so they are not judged again.
     pub(super) fn check_bundle(
         &self,
         ontology: &Ontology,
         declarations: &[Declaration],
+        judged: Judged,
     ) -> Result<()> {
-        self.check_set((ontology, ontology), declarations, true)?;
+        if judged == Judged::Not {
+            self.check_set((ontology, ontology), declarations, true)?;
+        }
         self.verbs_still_read(ontology, declarations)
     }
 
