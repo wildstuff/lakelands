@@ -415,14 +415,14 @@ impl Call<'_> {
         // pairs by them on its own type and on the type it pairs with:
         // `declare` must still take the trigger (004, extended; 100). It is
         // named only to an author `describe` shows it to.
-        use lakelands_api::expr::Func::{InForce, Preceding};
+        use lakelands_api::expr::Func::{Highest, InForce, Lowest, Preceding};
         for t in w.ontology.triggers.values().map(|e| &e.decl) {
             let Some(e) = t.when.as_ref().and_then(|c| c.typed().ok()) else {
                 continue;
             };
             let paired = e.pairings().unwrap_or_default();
             let pairs = paired.iter().any(|p| p.ty.as_str() == m.to.name.as_str());
-            let on = t.on == m.to.name && e.calls(&[Preceding, InForce]);
+            let on = t.on == m.to.name && e.calls(&[Preceding, Highest, Lowest, InForce]);
             if !on && !pairs {
                 continue;
             }

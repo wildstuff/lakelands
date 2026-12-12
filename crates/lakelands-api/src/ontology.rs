@@ -988,7 +988,9 @@ impl TypeDecl {
             .holds
             .checked(crate::expr::Place::Group)
             .map_err(|case| match case {
-                Case::OnlyInWrite { .. } | Case::PrecedingHere => beyond(Beyond::OneRecordsWrite),
+                Case::OnlyInWrite { .. } | Case::PrecedingHere { .. } => {
+                    beyond(Beyond::OneRecordsWrite)
+                }
                 other => other,
             })?;
         if e.calls(&[Func::Now, Func::Today]) {
@@ -1037,7 +1039,7 @@ impl TypeDecl {
         }
     }
 
-    /// Whether every `preceding` in `e`, a constraint or a trigger's
+    /// Whether every `preceding`, `highest` and `lowest` in `e`, a constraint or a trigger's
     /// `when` over this type, reads its series as `declare` takes it: a
     /// series matched on fields an exact-text index keeps, text or a
     /// reference, so a write reads one series and never the type unless
@@ -1047,9 +1049,24 @@ impl TypeDecl {
     pub fn series_read(&self, e: &crate::expr::Expr) -> Result<(), Case> {
         let kind = |n: &FieldName| self.field(n).map(|f| f.ty.kind);
         for series in e.series().into_keys() {
-            let (by, matched) = series.split_first().expect("two arguments or more");
+            // A `highest` or `lowest` orders by its first argument, of a
+            // kind the stored order holds: a boolean or a reference
+            // answers no greatest.
+            let extreme = crate::expr::extreme(&series);
+            let function = match extreme {
+                Some((true, _)) => "highest",
+                Some((false, _)) => "lowest",
+                None => "preceding",
+            };
+            let (by, matched) = extreme
+                .map_or(&series[..], |(_, s)| s)
+                .split_first()
+                .expect("an argument or more");
             if self.view.is_some() {
-                return Err(Case::PrecedingHere);
+                let function = function.to_owned();
+                return Err(Case::PrecedingHere {
+                    function: Some(function),
+                });
             }
             let looked = |n: &&FieldName| {
                 matches!(kind(n), Some(StorageKind::Text | StorageKind::Reference))
@@ -1058,7 +1075,18 @@ impl TypeDecl {
                 let field = n.clone();
                 return Err(Case::PrecedingUnlooked { field });
             }
-            if !kind(by).is_some_and(|k| crate::seam::sortable(&k)) {
+            let ordered = |k: StorageKind| match extreme {
+                Some(_) => matches!(
+                    k,
+                    StorageKind::Number
+                        | StorageKind::Decimal
+                        | StorageKind::Text
+                        | StorageKind::DateTime
+                        | StorageKind::Date
+                ),
+                None => crate::seam::sortable(&k),
+            };
+            if !kind(by).is_some_and(ordered) {
                 let field = by.clone();
                 return Err(Case::PrecedingUnordered { field });
             }

@@ -63,6 +63,11 @@
 //! judging one reads the series
 //! (`docs/decisions/059-a-type-declares-its-constraints.md`,
 //! `docs/decisions/004-the-change-feed-is-the-log.md`).
+//! `highest(f, match…)` and `lowest(f, match…)` are the greatest and the least
+//! `f` among the live records of the type, other than this one, that hold
+//! its values in every matched field (none: the whole type), null where
+//! none holds `f`; they stand where `preceding` stands
+//! (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
 //! `in_force(T.f, T.by <= by, T.m = m, …)` is `f` on the record of another
 //! stored type `T` whose `by` is the greatest at or below this record's
 //! `by` among those that hold its values in every matched field, the first
@@ -130,6 +135,30 @@ pub use check::{Place, check};
 pub use kept::keepable;
 pub use parse::{ParseError, arity, func_by_name, func_name, parse, print};
 pub use rewrite::{expand, expand_kept, rewrite};
+
+/// What heads the series of a `highest` and of a `lowest`, which no field
+/// is named, so no `preceding` reads the same series.
+const HIGHEST: &str = "highest()";
+const LOWEST: &str = "lowest()";
+
+/// The series of a `highest` or a `lowest` ([`Expr::series`]) taken
+/// apart: whether it reads the greatest, then its field and its matched
+/// fields; `None` for a `preceding`'s.
+pub fn extreme(series: &[FieldName]) -> Option<(bool, &[FieldName])> {
+    let (head, rest) = series.split_first()?;
+    match head.as_str() {
+        HIGHEST => Some((true, rest)),
+        LOWEST => Some((false, rest)),
+        _ => None,
+    }
+}
+
+/// The series of a `highest` (or a `lowest`) over `read`, its field then
+/// its matched fields: the inverse of [`extreme`].
+pub fn extreme_key(high: bool, read: &[FieldName]) -> Vec<FieldName> {
+    let head = FieldName::from(if high { HIGHEST } else { LOWEST });
+    std::iter::once(head).chain(read.iter().cloned()).collect()
+}
 
 crate::tagged_enum! {
     tag = "op", names = "snake_case", deny;
@@ -316,6 +345,14 @@ pub enum Func {
     /// key order among ties; null where none is, or where this record's
     /// `by` or a matched field is null.
     Preceding,
+    /// `highest(field, match, …)`: in a constraint and a trigger's guard,
+    /// the greatest `field` among the live records of the type, other than
+    /// the one written, that hold this record's values in every matched
+    /// field (none: the whole type); null where none is, or where a
+    /// matched field is null.
+    Highest,
+    /// `lowest(field, match, …)`: as `highest`, the least.
+    Lowest,
     /// `in_force(T.f, T.by <= by, T.m = m, …)`: in a field computed at the
     /// read or a trigger's `when`, `f` of the record of another stored type
     /// `T` in force at this record (the module doc); null where this `by` or
@@ -634,7 +671,13 @@ impl Expr {
     /// that are the write's alone to judge left out, the clock and
     /// `preceding`; `None` where no part is left.
     pub fn walked(&self) -> Option<Expr> {
-        let write = [Func::Now, Func::Today, Func::Preceding];
+        let write = [
+            Func::Now,
+            Func::Today,
+            Func::Preceding,
+            Func::Highest,
+            Func::Lowest,
+        ];
         let mut args: Vec<Expr> = (self.conjuncts().into_iter())
             .filter(|e| !e.calls(&write))
             .cloned()
@@ -647,23 +690,36 @@ impl Expr {
     }
 
     /// The series each `preceding` in it reads, its `by` and then its
-    /// matched fields, each once, with every field it reads there.
+    /// matched fields, each once, with every field it reads there. A
+    /// `highest` or `lowest` reads the series [`extreme`] heads, its
+    /// field and then its matched fields.
     pub fn series(
         &self,
     ) -> std::collections::BTreeMap<Vec<FieldName>, std::collections::BTreeSet<FieldName>> {
         let mut out = std::collections::BTreeMap::new();
         if let Expr::Call {
-            func: Func::Preceding,
+            func: func @ (Func::Preceding | Func::Highest | Func::Lowest),
             args,
         } = self
         {
+            let head = match func {
+                Func::Highest => Some(HIGHEST),
+                Func::Lowest => Some(LOWEST),
+                _ => None,
+            };
             let field = |a: &Expr| match a {
                 Expr::Path { path } => path.first().cloned(),
                 _ => None,
             };
             if let Some(read) = args.iter().map(field).collect::<Option<Vec<_>>>() {
-                let fields: &mut std::collections::BTreeSet<_> =
-                    out.entry(read[1..].to_vec()).or_default();
+                let key = match head {
+                    Some(h) => [FieldName::from(h)]
+                        .into_iter()
+                        .chain(read.clone())
+                        .collect(),
+                    None => read[1..].to_vec(),
+                };
+                let fields: &mut std::collections::BTreeSet<_> = out.entry(key).or_default();
                 fields.extend(read);
             }
         }

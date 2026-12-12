@@ -182,6 +182,8 @@ pub fn of(e: &Expr, field: Reads<'_>) -> Result<Option<Kind>, Case> {
                 },
                 Func::Previous
                 | Func::Preceding
+                | Func::Highest
+                | Func::Lowest
                 | Func::InForce
                 | Func::Min
                 | Func::Max

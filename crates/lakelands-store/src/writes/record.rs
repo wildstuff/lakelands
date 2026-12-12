@@ -593,6 +593,9 @@ impl Decide<'_> {
         series: &[FieldName],
     ) -> Result<Option<StoredRecord>> {
         let value = |f: &FieldName| after.fields.get(f).filter(|v| !v.is_null()).cloned();
+        if let Some((high, read)) = lakelands_api::expr::extreme(series) {
+            return self.extreme(decl, after, high, read);
+        }
         let Some((by, m)) = series.split_first() else {
             return Ok(None);
         };
@@ -601,6 +604,83 @@ impl Decide<'_> {
             return Ok(None);
         };
         self.latest(decl, (by, &here, false), equal, Some(&after.key))
+    }
+
+    /// The live record of `decl`, other than `after`, whose `f` is the
+    /// greatest (`high`) or the least among those that hold `after`'s
+    /// matched values exactly, the first by key among ties, with what this
+    /// append wrote laid over the head, and a record its writer is not
+    /// answered, or whose `f` or a matched field a hiding lowers, passed
+    /// over as [`Self::latest`] does. `read` is `f` then the matched
+    /// fields; none where a matched field of `after` is null. A record
+    /// with no `f` is none's greatest; the index `sort_index.<type>` is
+    /// read from its top or its bottom, and a type without one reads the
+    /// whole series.
+    fn extreme(
+        &self,
+        decl: &TypeDecl,
+        after: &StoredRecord,
+        high: bool,
+        read: &[FieldName],
+    ) -> Result<Option<StoredRecord>> {
+        use lakelands_api::engine::Scan;
+        use lakelands_api::read::{Direction, Order};
+        use lakelands_core::engines::{Place, cmp_places};
+        let Some((by, m)) = read.split_first() else {
+            return Ok(None);
+        };
+        let value = |f: &FieldName| after.fields.get(f).filter(|v| !v.is_null()).cloned();
+        let equal = m.iter().map(|f| Some((f.clone(), value(f)?)));
+        let Some(equal) = equal.collect::<Option<Vec<_>>>() else {
+            return Ok(None);
+        };
+        let dir = if high {
+            Direction::Desc
+        } else {
+            Direction::Asc
+        };
+        let order_by = vec![Order {
+            field: by.clone(),
+            by: Default::default(),
+            dir,
+        }];
+        let fits = |r: &StoredRecord| {
+            let shown = |s: &Sight<'_>| {
+                let low = s.lowered(&decl.name, &r.fields);
+                s.answers(&decl.name, r) && read.iter().all(|f| !low.contains_key(f))
+            };
+            let held = r.fields.get(by).is_some_and(|v| !v.is_null());
+            let same = equal.iter().all(|(f, v)| r.fields.get(f) == Some(v));
+            held && same && !r.retired && r.key != after.key && self.at.sights().all(shown)
+        };
+        let values: Vec<Value> = equal.iter().map(|(_, v)| v.clone()).collect();
+        let pending = self.pending.in_series(&decl.name, read, &values);
+        let held = pending.len();
+        let cmp = |a: &StoredRecord, b: &StoredRecord| {
+            cmp_places(
+                &Place::of(a, &order_by),
+                &Place::of(b, &order_by),
+                &order_by,
+            )
+        };
+        let mut best = (pending.into_iter().filter(|r| fits(r)).cloned()).min_by(|a, b| cmp(a, b));
+        let scan = Scan {
+            equal: equal.clone(),
+            order_by: order_by.clone(),
+            limit: u32::try_from(held).unwrap_or(u32::MAX).saturating_add(1),
+            ..crate::lake::every(false)
+        };
+        let p = &self.pending;
+        let unheld = |r: &StoredRecord| {
+            !p.holds(&decl.name, &r.key) && !p.left_earlier(&decl.name, &r.key) && fits(r)
+        };
+        let found = crate::reads::first_fit(self.at.view(), &decl.name, by, scan, unheld)?;
+        if let Some(r) = found
+            && best.as_ref().is_none_or(|b| cmp(&r, b).is_lt())
+        {
+            best = Some(r);
+        }
+        Ok(best)
     }
 
     /// The fields `read` of the record of another type in force at

@@ -503,11 +503,13 @@ pub fn looked_up<'a>(
     let t = own?;
     let constraints = t.constraints.iter().map(|c| c.holds.clone());
     let typed = (constraints.chain(series)).filter_map(|c| c.typed().ok());
-    out.extend(
-        typed
-            .flat_map(|e| e.series().into_keys())
-            .flat_map(|s| s.into_iter().skip(1)),
-    );
+    out.extend(typed.flat_map(|e| e.series().into_keys()).flat_map(|s| {
+        match lakelands_api::expr::extreme(&s) {
+            // the field it orders by is no matched field
+            Some((_, rest)) => rest.iter().skip(1).cloned().collect::<Vec<_>>(),
+            None => s.into_iter().skip(1).collect(),
+        }
+    }));
     let refs = t
         .fields
         .iter()
