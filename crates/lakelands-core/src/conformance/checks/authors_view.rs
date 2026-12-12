@@ -410,10 +410,10 @@ async fn a_migrations_faults_come_in_one_order_for_a_hidden_name_and_an_absent_o
                 send(door, absent.clone()).await,
             );
             let (Err(he), Err(ae)) = (&h, &a) else {
-                return Err(Failure::new(format!(
+                fail!(
                     "a migration {what} must be refused by `{door}` as its absent twin is; they \
                      answered {h:?} and {a:?}"
-                )));
+                );
             };
             alike_renamed(&format!("a migration {what}, by `{door}`"), he, ae, names)?;
         }
@@ -667,10 +667,10 @@ async fn a_shape_names_no_field_its_author_may_not_know_of(store: Store) -> Held
                 match (&on_stamped, &on_plain) {
                     (Err(a), Err(b)) => alike_renamed(&what, a, b, ("plain", "stamped"))?,
                     _ => {
-                        return Err(Failure::new(format!(
+                        fail!(
                             "{what} must be refused as on `plain`; they answered {on_stamped:?} \
                              and {on_plain:?}"
-                        )));
+                        );
                     }
                 }
             }
@@ -721,10 +721,10 @@ async fn a_shape_names_no_field_its_author_may_not_know_of(store: Store) -> Held
             match (&on_stamped, &on_plain) {
                 (Err(a), Err(b)) => alike_renamed(&what, a, b, ("plain", "stamped"))?,
                 _ => {
-                    return Err(Failure::new(format!(
+                    fail!(
                         "{what} must be refused as on `plain`; they answered {on_stamped:?} \
                          and {on_plain:?}"
-                    )));
+                    );
                 }
             }
         }
@@ -744,9 +744,7 @@ async fn a_shape_names_no_field_its_author_may_not_know_of(store: Store) -> Held
         match (&said[0], &said[1]) {
             (Err(a), Err(b)) => alike_renamed(&what, a, b, ("halfplain", "half"))?,
             _ => {
-                return Err(Failure::new(format!(
-                    "{what} must be refused as on `halfplain`; they answered {said:?}"
-                )));
+                fail!("{what} must be refused as on `halfplain`; they answered {said:?}");
             }
         }
     }
@@ -896,6 +894,7 @@ async fn a_trigger_or_a_verb_under_a_name_its_author_is_not_shown_is_not_granted
         told.push(proposed(&blind, vec![half("half", "n * 3")]).await.err());
     }
     let refused = Some(Error::Refused {
+        ty: None,
         reason: Refusal::NotGranted,
         field: None,
     });
@@ -1121,6 +1120,7 @@ async fn a_tool_name_taken_by_what_its_author_is_not_shown_is_not_granted(store:
         told.push(proposed(&proposer, set.clone()).await.err());
     }
     let refused = Some(Error::Refused {
+        ty: None,
         reason: Refusal::NotGranted,
         field: None,
     });
@@ -1328,6 +1328,7 @@ async fn no_door_leaves_a_lake_with_a_tool_name_problem(store: Store) -> Held {
     ensure!(
         hidden
             == Some(Error::Refused {
+                ty: None,
                 reason: refused,
                 field: None
             })
@@ -1386,7 +1387,7 @@ async fn a_bundle_takes_no_place_declared_since_it_was_proposed(store: Store) ->
         };
         match l.cat.propose(&carol, write, "mine".into()).await {
             Ok(Outcome::Proposed { proposal, .. }) => offers.push(proposal),
-            other => return Err(Failure::new(format!("`carol` proposing {d:?}: {other:?}"))),
+            other => fail!("`carol` proposing {d:?}: {other:?}"),
         }
     }
     // The names are taken since: four on what `carol` is not shown, one
@@ -1496,7 +1497,7 @@ async fn a_bundle_takes_no_place_declared_since_it_was_proposed(store: Store) ->
     };
     let offer = match l.cat.propose(&carol, write, "mine".into()).await {
         Ok(Outcome::Proposed { proposal, .. }) => proposal,
-        other => return Err(Failure::new(format!("`carol` proposing `peek`: {other:?}"))),
+        other => fail!("`carol` proposing `peek`: {other:?}"),
     };
     let taken = json!({"declare": "verb", "name": "peek", "on": "pad", "risk": "high",
         "effect": "write", "requires": "r.secret = 'x'",
@@ -1561,6 +1562,7 @@ async fn a_link_type_its_author_is_not_shown_takes_no_field_from_it(store: Store
         told.push(l.cat.migrate(&author, moved).await.err());
     }
     let refused = lakelands_api::Error::Refused {
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
         field: None,
     };
@@ -1592,7 +1594,7 @@ check!(
 
 async fn a_declaration_in_force_listed_to_no_one_is_declared_again_by_no_one(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use crate::conformance::fixture::{declared_below, head_unmoved, write_verb};
     let l = Lake::of(store.as_ref());
@@ -1646,6 +1648,7 @@ async fn a_declaration_in_force_listed_to_no_one_is_declared_again_by_no_one(
     let (owner, other) = (by(l.own.clone()).await, by(kept.clone()).await);
     let refused = Err(lakelands_api::Error::Refused {
         field: None,
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
     });
     ensure!(

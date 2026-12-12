@@ -94,9 +94,8 @@ use std::time::Duration;
 use lakelands_api::error::{Error, Refusal};
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::id::{Position, RecordKey, TypeName};
-use lakelands_api::principal::{Grants, PrincipalKind};
 use lakelands_api::read::{Get, ReadAt};
-use lakelands_api::seam::{ChangeFeed, FeedFilter, SETTING_TYPE};
+use lakelands_api::seam::{FeedFilter, SETTING_TYPE};
 use lakelands_api::tools::CHANGE_KINDS;
 use lakelands_api::{Catalog, LakeStore, Principal, Record, WriteContext};
 use serde_json::{Map, Value, json};
@@ -333,11 +332,11 @@ pub async fn pump(
                 if queue.is_closed() {
                     return;
                 }
-                let _ = wait(&watch, &queue, pause, None).await;
+                wait(&watch, &queue, pause).await;
             }
         }
     }
-    let host = host(store.lake());
+    let host = Principal::store(store.lake());
     let mut view = View::new(catalog.as_ref(), &who, &host);
     // Where the view's reads go on from; `None` after a pass broke off.
     let mut view_at: Option<Position> = None;
@@ -388,7 +387,7 @@ pub async fn pump(
                 match crate::hub::Follow::new(&store, filter, (pause, floor)).await {
                     Ok(f) => follow.insert((generation, kinds, f)),
                     Err(_) => {
-                        let _ = wait(&watch, &queue, pause, None).await;
+                        wait(&watch, &queue, pause).await;
                         continue;
                     }
                 }
@@ -405,7 +404,7 @@ pub async fn pump(
             Ok(crate::hub::Next::Quiet) => continue,
             Err(_) => {
                 // The lake cannot be read now; try again after the pause.
-                let _ = wait(&watch, &queue, pause, None).await;
+                wait(&watch, &queue, pause).await;
                 continue;
             }
         };
@@ -463,7 +462,7 @@ pub async fn pump(
                             Seen::Retry => {
                                 // Not past this event: read it again.
                                 view_at = Some(e.position);
-                                let _ = wait(&watch, &queue, pause, None).await;
+                                wait(&watch, &queue, pause).await;
                                 continue 'poll;
                             }
                         }
@@ -558,38 +557,12 @@ impl Held {
     }
 }
 
-/// The lake as its host reads it: every field of every type.
-fn host(lake: &lakelands_api::LakeId) -> Principal {
-    Principal {
-        kind: PrincipalKind::System,
-        id: "lakelands".into(),
-        lake: lake.clone(),
-        grants: Grants::owner(),
-    }
-}
-
-/// Wait for the pause, or for the lake's next append past `next`'s
-/// position, bounded by the pause; for a new subscription; or for the
-/// queue's end. Whether an append ended it.
-async fn wait(
-    watch: &Watch,
-    queue: &mpsc::Sender<Queued>,
-    pause: Duration,
-    next: Option<(&dyn ChangeFeed, Position)>,
-) -> bool {
-    let next = async {
-        match next {
-            Some((feed, after)) => (feed.wait(after, pause).await).is_ok_and(|h| h > after),
-            None => {
-                tokio::time::sleep(pause).await;
-                false
-            }
-        }
-    };
+/// Wait for the pause, for a new subscription, or for the queue's end.
+async fn wait(watch: &Watch, queue: &mpsc::Sender<Queued>, pause: Duration) {
     tokio::select! {
-        woken = next => woken,
-        _ = watch.wake.notified() => false,
-        _ = queue.closed() => false,
+        _ = tokio::time::sleep(pause) => {}
+        _ = watch.wake.notified() => {}
+        _ = queue.closed() => {}
     }
 }
 

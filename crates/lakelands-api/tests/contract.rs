@@ -26,6 +26,9 @@ fn intent(e: &Error) -> &'static str {
             Refusal::TooLarge { .. } => "a graph measure would reach past the lake's ceiling",
             Refusal::Migration { .. } => "a migration would lose information",
             Refusal::Decided => "the proposal is already decided",
+            Refusal::Repeated { .. } => {
+                "the proposal repeats an earlier place in the list; nothing was written"
+            }
             Refusal::Declined { .. } => {
                 "the host declined the call by policy; nothing ran, a retry answers the same"
             }
@@ -40,6 +43,8 @@ fn intent(e: &Error) -> &'static str {
             Missing::Function { .. } => "no such function",
             Missing::Proposal { .. } => "no such proposal",
             Missing::Quarantined { .. } => "no such quarantined record open to the caller",
+            Missing::Constraint { .. } => "no such constraint shown to the caller",
+            Missing::Borrowed { .. } => "a type of another lake, asked of this lake's own reads",
             Missing::Unknown(_) => "a thing a newer lake knows: its message says it",
         },
         Error::Conflict { .. } => "the record moved: retry against its version",
@@ -48,16 +53,16 @@ fn intent(e: &Error) -> &'static str {
         Error::Ingested { .. } => {
             "a record of an ingest was refused: its refusal, and where to resume"
         }
+        Error::Accepting { .. } => {
+            "a proposal of a list was refused: which, and why; none accepted"
+        }
         Error::Unknown(_) => "an error of a kind a newer lake knows: its message says it",
     }
 }
 
 #[test]
 fn every_error_the_contract_answers_has_a_place_in_a_hosts_mapping() {
-    let e = Error::Refused {
-        field: None,
-        reason: Refusal::TooDeep { max: 8 },
-    };
+    let e = Error::refused(None, Refusal::TooDeep { max: 8 });
     assert!(!intent(&e).is_empty());
 }
 
@@ -92,6 +97,7 @@ fn a_feed_that_cannot_wait_answers_at_once() {
     impl ChangeFeed for Relay {
         async fn poll(
             &self,
+            _: &lakelands_api::Principal,
             from: Position,
             _: &FeedFilter,
             _: u32,
@@ -109,7 +115,8 @@ fn a_feed_that_cannot_wait_answers_at_once() {
             Ok(())
         }
     }
-    let wait = Relay.wait(Position(3), std::time::Duration::from_secs(3600));
+    let who = lakelands_api::Principal::store(&lakelands_api::LakeId::new("relayed"));
+    let wait = Relay.wait(&who, Position(3), std::time::Duration::from_secs(3600));
     let mut wait = std::pin::pin!(wait);
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     let answered = wait.as_mut().poll(&mut cx);

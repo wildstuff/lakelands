@@ -25,3 +25,16 @@ fn a_source_record_refuses_a_member_it_does_not_have() {
         );
     }
 }
+
+/// `expected_version` is written only where set.
+#[test]
+fn a_source_record_carries_the_version_it_expects_only_when_set() {
+    let with = json!({"type": "t", "key": "k", "fields": {}, "expected_version": 3});
+    let r: SourceRecord = serde_json::from_value(with.clone()).unwrap();
+    assert_eq!(r.expected_version, Some(Version(3)));
+    assert_eq!(serde_json::to_value(&r).unwrap(), with);
+    let without = json!({"type": "t", "key": "k", "fields": {}});
+    let r: SourceRecord = serde_json::from_value(without.clone()).unwrap();
+    assert_eq!(r.expected_version, None);
+    assert_eq!(serde_json::to_value(&r).unwrap(), without);
+}

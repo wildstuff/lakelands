@@ -219,6 +219,20 @@ fn records_by_key_sql(records: &str) -> String {
     )
 }
 
+/// The statement of [`Read::records_of_texts`]: [`records_by_key_sql`]'s
+/// record of each key `$2` names, and the state at `$3` of each of its
+/// occurrences ([`engines::occurrences`]), a seek of their interval.
+fn records_of_texts_sql(records: &str) -> String {
+    format!(
+        "SELECT {RECORD} FROM unnest($2::text[]) k(key) CROSS JOIN LATERAL (\
+         (SELECT h.* FROM {records} h WHERE h.ty = $1 AND h.key = k.key \
+         AND h.since <= $3 ORDER BY h.since DESC LIMIT 1) UNION ALL \
+         (SELECT DISTINCT ON (h.key) h.* FROM {records} h WHERE h.ty = $1 \
+         AND h.key >= k.key || ':#' AND h.key < k.key || ':$' \
+         AND h.since <= $3 ORDER BY h.key, h.since DESC)) r ORDER BY r.key"
+    )
+}
+
 /// The head record of `$1` whose key is the column `key`, `r`, sought
 /// through its head: a seek into each primary key.
 fn head_of_sql(records: &str, key: &str) -> String {
@@ -1559,6 +1573,24 @@ impl Read<'_> {
         )
     }
 
+    /// The states at the view's position of the records at the `keys` a
+    /// type's text key makes and at their occurrences, in one statement.
+    fn records_of_texts(
+        &mut self,
+        ty: &TypeName,
+        keys: BTreeSet<String>,
+    ) -> Result<Vec<StoredRecord>> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let keys: Vec<String> = keys.into_iter().collect();
+        self.db.records(
+            self.names,
+            &records_of_texts_sql(&self.names.t("records")),
+            &[&ty.as_str(), &keys, &self.at],
+        )
+    }
+
     /// The type each verb, trigger and set declared at the view's
     /// position stands on, by its declaration's identity.
     fn stands(&mut self) -> Result<BTreeMap<String, TypeName>> {
@@ -1749,7 +1781,7 @@ impl ProjectionView for PgView<'_> {
             if scan.range.is_none()
                 && let Some(keys) = engines::key_lookup(decl.as_ref(), scan)
             {
-                let records = r.records_by_key(ty, keys)?;
+                let records = r.records_of_texts(ty, keys)?;
                 return Ok(engines::count_of(decl.as_ref(), &records, scan));
             }
             let looked = r.looked(ty, decl.as_ref())?;
@@ -1819,7 +1851,7 @@ impl ProjectionView for PgView<'_> {
             if scan.range.is_none()
                 && let Some(keys) = engines::key_lookup(decl.as_ref(), scan)
             {
-                let records = r.records_by_key(ty, keys)?;
+                let records = r.records_of_texts(ty, keys)?;
                 return Ok(engines::scan(decl.as_ref(), &records, scan));
             }
             let looked = r.looked(ty, decl.as_ref())?;

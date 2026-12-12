@@ -24,8 +24,9 @@
 //!   `checkpoint`, `age`, `purge_source` — belong to the host that holds
 //!   the store, and no network door offers them: each is `Unbound`,
 //!   naming the operation.
-//! - **The feed** is the log itself, unmasked, so it is read as the
-//!   configured `feed_key` principal, one that reads everything
+//! - **The feed** is read as its reader, with that principal's key, and
+//!   judged by the server; a reader that reads everything and has no key
+//!   of its own reads with the configured `feed_key`
 //!   (`docs/decisions/037-the-feed-over-a-network-door.md`).
 //! - **A forwarding handle** ([`ForwardingLake`]) is the other way to
 //!   hold a lake another process writes: it reads the lake's engine
@@ -49,10 +50,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use lakelands_api::error::{Error, Result};
+use lakelands_api::catalog::Resolved;
+use lakelands_api::error::{Case, Error, Result};
+use lakelands_api::expr::Condition;
 use lakelands_api::id::{Cursor, LakeId, Position, RecordKey, SourceId, TypeName};
 use lakelands_api::location::Limits;
-use lakelands_api::query::StatementAnswer;
+use lakelands_api::query::{Hits, Search, StatementAnswer};
+use lakelands_api::read::{Find, Found, Get, Reply};
+use lakelands_api::record::Record;
 use lakelands_api::seam::ChangeFeed;
 use lakelands_api::time::Timestamp;
 use lakelands_api::write::{
@@ -109,8 +114,9 @@ pub struct RemoteConfig {
     pub lake: LakeId,
     /// One API key per principal id the caller may act as.
     pub keys: BTreeMap<String, ApiKey>,
-    /// The principal id whose key reads the feed and the head; one that
-    /// reads everything.
+    /// The principal id whose key reads the head, and the feed for a
+    /// reader that reads everything and has none; one that reads
+    /// everything.
     pub feed_key: Option<String>,
     /// The certificate authorities an `https` server is verified
     /// against; the first system bundle at a well-known path when absent.
@@ -205,6 +211,75 @@ impl RemoteLake {
         doors
             .cypher(who, statement, params, at, None, Some(plan_id))
             .await
+    }
+
+    /// The record `get.key` of the borrowed type `ty`, as `who`, read in
+    /// its lender (`GET …/borrowed/<ty>/records/<key>`) and answered at the
+    /// lender's position; no version is sent to write against.
+    pub async fn borrowed_get(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        get: Get,
+    ) -> Result<Reply<Record>> {
+        let path = doors::key_path(&get.key)?;
+        let query = doors::members(&get, &["key"]);
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::GET, path.as_str());
+        doors.borrowed(who, ty, at, Some(query), None).await
+    }
+
+    /// A page of the borrowed type `ty`, as `who`, found in its lender
+    /// (`GET …/borrowed/<ty>/records`), with the arguments of a find.
+    pub async fn borrowed_find(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        find: Find,
+    ) -> Result<Reply<Found>> {
+        if let Some(Condition::Expr(_)) = find.filter {
+            return Err(Error::invalid(Case::FindWhereText));
+        }
+        let query = doors::members(&find, &[]);
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::GET, "records");
+        doors.borrowed(who, ty, at, Some(query), None).await
+    }
+
+    /// A search of the borrowed type `ty`, as `who`, run in its lender
+    /// (`POST …/borrowed/<ty>/search`); the search's own type is the
+    /// borrowed one, whatever it names.
+    pub async fn borrowed_search(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        mut search: Search,
+    ) -> Result<Reply<Hits>> {
+        search.ty = ty.clone();
+        let body = doors::members(&search, &["type"]);
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::POST, "search");
+        doors.borrowed(who, ty, at, None, Some(body)).await
+    }
+
+    /// The records `keys` of the borrowed type `ty`, as `who`, resolved in
+    /// its lender at `as_of`, a position of the lender's
+    /// (`POST …/borrowed/<ty>/resolve`): one entry per key, in order, each
+    /// the record or why it is not there.
+    pub async fn borrowed_resolve(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        keys: &[RecordKey],
+        as_of: Option<Position>,
+    ) -> Result<Reply<Vec<Resolved>>> {
+        let mut body = serde_json::json!({ "keys": keys });
+        if let Some(p) = as_of {
+            body["as_of"] = serde_json::json!(p);
+        }
+        let doors = doors::RemoteCatalog::new(self.wire.clone());
+        let at = (hyper::Method::POST, "resolve");
+        doors.borrowed(who, ty, at, None, Some(body)).await
     }
 
     /// As [`connect`](RemoteLake::connect), with another silence bound
@@ -346,6 +421,16 @@ impl LakeStore for RemoteLake {
         _selection: &Selection,
     ) -> Result<RemoveReport> {
         Err(host_only("remove_values_preflight"))
+    }
+
+    async fn erase_values(
+        &self,
+        _selection: &Selection,
+        _shredded: bool,
+        _id: Option<&str>,
+        _preflight: bool,
+    ) -> Result<lakelands_api::write::EraseReport> {
+        Err(host_only("erase_values"))
     }
 
     async fn position_at(&self, _known_at: Timestamp) -> Result<Option<Position>> {

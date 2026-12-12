@@ -12,9 +12,7 @@ use std::sync::Arc;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Outcome;
-use lakelands_api::{
-    Get, Grants, LakeStore, Principal, PrincipalKind, ReadAt, Result, WriteContext,
-};
+use lakelands_api::{Get, LakeStore, Principal, ReadAt, Result, WriteContext};
 use lakelands_engine_pg::PgOpener;
 use serde_json::json;
 
@@ -64,12 +62,7 @@ async fn lake(lake_url: &str, schema: &str) -> (Arc<dyn LakeStore>, Principal) {
     let store = lakelands_store::open(location, seams, OpenMode::Create)
         .await
         .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "ledger".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
     let cat = store.catalog(WriteContext::default());
     let declared = json!({"declare": "type", "name": "entry",
         "fields": [{"name": "note", "type": {"kind": "text"}}]});

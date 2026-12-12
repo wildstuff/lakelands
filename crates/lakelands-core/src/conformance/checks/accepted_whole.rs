@@ -156,7 +156,7 @@ async fn proposed(
                 .must(ENTRIES[i])?
             {
                 Outcome::Proposed { proposal, .. } => pair.push(proposal),
-                other => return Err(Failure::new(format!("{}: {other:?}", ENTRIES[i]))),
+                other => fail!("{}: {other:?}", ENTRIES[i]),
             }
         }
         ids.push([pair[0].clone(), pair[1].clone()]);
@@ -167,10 +167,7 @@ async fn proposed(
 /// What an accept or a reject answers, as the grid writes it.
 fn said(answer: lakelands_api::Result<Outcome>, id: &ProposalId, taken: char) -> char {
     let missing = Missing::Proposal { id: id.clone() };
-    let refused = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let refused = Error::refused(None, Refusal::NotGranted);
     match answer {
         Ok(_) => taken,
         Err(e) if e == (Error::NotFound { missing }) => '-',
@@ -193,7 +190,7 @@ async fn a_reviewer_accepts_only_what_it_is_listed_whole(store: Store, given: Gi
                     ..Default::default()
                 };
                 let twin = (given.twin)(lake.clone(), seams).await;
-                twin.map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?
+                twin.doing("the harness opened no lake")?
             }
         };
         let l = Lake::of(store.as_ref());

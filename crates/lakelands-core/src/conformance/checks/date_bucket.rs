@@ -115,7 +115,7 @@ async fn groups(
         .await
         .must(what)?;
     let Found::Groups { rows, .. } = reply.data else {
-        return Err(Failure::new(format!("{what} answered records, not groups")));
+        fail!("{what} answered records, not groups");
     };
     rows.into_iter()
         .map(|g| {
@@ -123,9 +123,7 @@ async fn groups(
                 Some(Value::String(s)) => Some(s.clone()),
                 Some(Value::Null) | None => None,
                 Some(other) => {
-                    return Err(Failure::new(format!(
-                        "{what}: a group's bucket is {other}, not an instant"
-                    )));
+                    fail!("{what}: a group's bucket is {other}, not an instant");
                 }
             };
             let n = decimal(g.values.get("n"))
@@ -507,7 +505,7 @@ async fn a_calendar_bucket_is_cut_at_local_midnight_in_a_named_zone(store: Store
     ] {
         let before = s.head().await.must("the head")?;
         let declared = serde_json::from_value::<Declaration>(declared)
-            .map_err(|e| Failure::new(format!("{what} does not read: {e}")))?;
+            .doing(format!("{what} does not read"))?;
         let answer = cat.declare(own, declared).await;
         refused_like(&format!("{what} in an unknown zone"), answer, &refusal)?;
         head_unmoved(s, before, &format!("{what} in an unknown zone")).await?;

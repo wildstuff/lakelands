@@ -39,20 +39,21 @@ use lakelands_api::error::Case;
 use lakelands_api::event::{Digest, Event, EventBody};
 use lakelands_api::id::KeyId;
 use lakelands_api::ontology::TypeDecl;
-use lakelands_api::principal::Renamed;
+use lakelands_api::principal::{Principal, Renamed};
 use lakelands_api::record::{Origin, StoredRecord, Value};
 use lakelands_api::write::{
     Breach, RecordField, RemoveReport, RemovedField, Selection, TypeRetired,
 };
 use lakelands_api::{Error, FieldName, Position, RecordKey, Result, SourceId, Timestamp, TypeName};
-use lakelands_core::sight::Sight;
+use lakelands_core::links;
+use lakelands_core::sight::{Door, Sight};
 
 use crate::exec::Turn;
 use crate::forget::{History, count, counted, each_of, named_now};
 use crate::lake::{Lake, Staged, Writer, owing_now};
 use crate::log::Draft;
 use crate::ontology::Ontology;
-use crate::purge::made_by;
+use crate::purge::{made_by, no_owner};
 use crate::road::{Job, Reach, Turned};
 use crate::writes::{self, Judging, Walked};
 
@@ -70,7 +71,9 @@ pub(crate) fn removed_at() -> Digest {
 pub(crate) struct Removal {
     /// Only events before it are selected.
     pub at: Position,
-    pub source: SourceId,
+    /// The source whose keys it destroys: a removal's, a quarantined
+    /// entry's for an erase of it; none for an erase of a record (115).
+    pub source: Option<SourceId>,
     pub selection: Selection,
     pub before: Option<Position>,
     /// The versions of the source's key it destroyed.
@@ -80,7 +83,13 @@ pub(crate) struct Removal {
     /// What identifies records at it, where the fold was told it
     /// ([`told`]).
     pub fixed: Fixed,
+    /// For an erase of a record, the names it bore before the act, the
+    /// latest first, each from the position it holds from ([`told`]).
+    pub chain: Option<Vec<Link>>,
 }
+
+/// A record's type and key from a position on, up to the next link.
+pub(crate) type Link = (Position, TypeName, RecordKey);
 
 impl PartialEq for Removal {
     /// One act is its event, at its position: what it fixes is read with it.
@@ -113,18 +122,29 @@ impl Fixed {
 }
 
 impl Removal {
+    /// The act `e` is: a `values_removed` or a `values_erased` (115).
     pub(crate) fn of(e: &Event) -> Option<Removal> {
-        let EventBody::ValuesRemoved {
-            source,
-            selection,
-            before,
-            keys,
-            apart,
-        } = &e.body
-        else {
-            return None;
+        let (source, selection, before, keys, apart) = match &e.body {
+            EventBody::ValuesRemoved {
+                source,
+                selection,
+                before,
+                keys,
+                apart,
+            } => (
+                Some(source.clone()),
+                settled(selection.clone()),
+                *before,
+                keys,
+                apart,
+            ),
+            EventBody::ValuesErased {
+                selection,
+                keys,
+                apart,
+            } => (owner(selection), selection.clone(), None, keys, apart),
+            _ => return None,
         };
-        let (source, selection, before) = (source.clone(), settled(selection.clone()), *before);
         Some(Removal {
             at: e.position,
             source,
@@ -133,14 +153,31 @@ impl Removal {
             keys: keys.clone(),
             apart: apart.clone(),
             fixed: Fixed::default(),
+            chain: None,
         })
+    }
+
+    /// Whether it is an erase (115), not a removal.
+    pub(crate) fn erases(&self) -> bool {
+        matches!(
+            self.selection,
+            Selection::Record { .. } | Selection::Quarantined(_)
+        )
+    }
+
+    /// Whether it erases the record of `ty` at `key` as an event at `at`
+    /// names it: a link of its chain.
+    pub(crate) fn names(&self, at: Position, ty: &TypeName, key: &RecordKey) -> bool {
+        let link = (self.chain.iter().flatten()).find(|(from, ..)| *from <= at);
+        at < self.at && link.is_some_and(|(_, t, k)| t == ty && k == key)
     }
 
     /// Whether it destroyed `source`'s key `key`, a version or a
     /// delivery's sealed apart: a value sealed under it, missing from the
     /// key store, is erased, not lost.
     pub(crate) fn destroyed(&self, source: &SourceId, key: &KeyId) -> bool {
-        &self.source == source && (self.keys.contains(key) || self.apart.contains(key))
+        self.source.as_ref() == Some(source)
+            && (self.keys.contains(key) || self.apart.contains(key))
     }
 
     /// Whether it selects `e`: a `record_ingested` of its source before
@@ -150,30 +187,32 @@ impl Removal {
     /// A quarantined record's version is selected so too, read
     /// [`crate::sealing::lifted`] (085).
     pub(crate) fn selects(&self, e: &Event) -> bool {
-        let ingested = matches!(
-            e.body,
-            EventBody::RecordIngested { .. } | EventBody::RecordQuarantined { .. }
-        );
-        let picked = || match &self.selection {
-            Selection::WrittenBefore(_) => self.before.is_some_and(|b| e.position < b),
-            Selection::Delivery(d) => e.delivery.as_ref() == Some(d),
-            Selection::Deliveries(ds) => {
-                (e.delivery.as_ref()).is_some_and(|d| ds.binary_search(d).is_ok())
+        match (&self.selection, &e.body) {
+            (
+                Selection::Record { .. },
+                EventBody::RecordUpserted { ty, key, .. }
+                | EventBody::RecordIngested { ty, key, .. },
+            ) => self.names(e.position, ty, key),
+            (Selection::Quarantined(id), EventBody::RecordQuarantined { id: of, .. }) => {
+                e.position < self.at && of == id
             }
-            // A quarantined record states its `seen_at` in its payload.
-            Selection::SeenBefore(t) => match &e.body {
-                EventBody::RecordQuarantined { seen_at, .. } => *seen_at,
-                _ => e.seen_at,
+            (Selection::Record { .. } | Selection::Quarantined(_), _) => false,
+            (selection, _) => {
+                (self.source.as_ref()).is_some_and(|s| picks(s, selection, self.before, self.at, e))
             }
-            .is_some_and(|s| s < *t),
-        };
-        ingested && e.position < self.at && e.source.as_ref() == Some(&self.source) && picked()
+        }
     }
 
     /// Whether it takes the value of `field` of `ty` an event at `at`
     /// wrote: one that identifies no record at the act either.
-    fn takes(&self, at: Position, ty: &TypeName, field: &FieldName) -> bool {
-        !(self.fixed.fields).contains(&named_now(&self.fixed.renames, at, ty, field))
+    /// An erase of one field takes that field's alone (115).
+    pub(crate) fn takes(&self, at: Position, ty: &TypeName, field: &FieldName) -> bool {
+        let now = named_now(&self.fixed.renames, at, ty, field);
+        let one = match &self.selection {
+            Selection::Record { field: Some(f), .. } => &now.1 == f,
+            _ => true,
+        };
+        one && !(self.fixed.fields).contains(&now)
     }
 }
 
@@ -182,6 +221,16 @@ impl Removal {
 pub(crate) fn takeable(decl: &TypeDecl, f: &FieldName) -> bool {
     let field = decl.field(f);
     !decl.key.contains(f) && field.is_some_and(|d| d.ty.target.is_none())
+}
+
+/// Whose keys an erase of `selection` destroys: a quarantined entry's
+/// source's, which sealed its versions; a record's values are many
+/// sources' and the hosts', so an erase of one destroys none (115).
+pub(crate) fn owner(selection: &Selection) -> Option<SourceId> {
+    match selection {
+        Selection::Quarantined(id) => Some(id.source.clone()),
+        _ => None,
+    }
 }
 
 /// `e` with each value the acts `removals` select cleared, and the
@@ -202,7 +251,9 @@ pub(crate) fn redacted(
         let cleared = std::mem::take(cells).into_keys().collect();
         return Some((plain, cleared));
     }
-    let EventBody::RecordIngested { ty, patch, .. } = &mut plain.body else {
+    let (EventBody::RecordIngested { ty, patch, .. } | EventBody::RecordUpserted { ty, patch, .. }) =
+        &mut plain.body
+    else {
         return None;
     };
     let decl = ontology.ty(ty).ok()?;
@@ -264,8 +315,23 @@ pub(crate) fn told(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal
     for act in &mut acts {
         let then = Ontology::at(lake.engine.view(Some(act.at))?.as_ref())?;
         act.fixed = Fixed::of(&then, &renames, act.at);
+        act.chain = chain(lake, view, act)?;
     }
     Ok(acts)
+}
+
+/// For an erase of a record, the names it bore before `act`, read up to
+/// the head of `view` (115).
+pub(crate) fn chain(
+    lake: &Lake,
+    view: &dyn ProjectionView,
+    act: &Removal,
+) -> Result<Option<Vec<Link>>> {
+    let Selection::Record { ty, key, .. } = &act.selection else {
+        return Ok(None);
+    };
+    let history = crate::forget::History::new(lake, view)?;
+    Ok(Some(history.chain(ty, key, act.at)))
 }
 
 /// Whether `e` is what the selection of `source` takes at `at`: the
@@ -293,13 +359,15 @@ fn picks(
             _ => e.seen_at,
         }
         .is_some_and(|s| s < *t),
+        // An erase selects by no source (115).
+        Selection::Record { .. } | Selection::Quarantined(_) => false,
     };
     ingested && e.position < at && e.source.as_ref() == Some(source) && picked()
 }
 
 /// The versions and the keys of deliveries sealed apart that sealed a
 /// value, the version first.
-fn keys_of(s: &lakelands_api::event::Sealed) -> Vec<(bool, KeyId)> {
+pub(crate) fn keys_of(s: &lakelands_api::event::Sealed) -> Vec<(bool, KeyId)> {
     let apart = s.apart.iter().map(|k| (true, k.clone()));
     std::iter::once((false, s.key.clone()))
         .chain(apart)
@@ -332,6 +400,10 @@ struct Gathered {
     fields: BTreeMap<(TypeName, FieldName), Tally>,
     inside: BTreeSet<(bool, KeyId)>,
     outside: BTreeSet<(bool, KeyId)>,
+    /// The types, by their names now, whose events it passes over as if
+    /// the source never wrote them: those a principal asking a preflight
+    /// is not shown (116). Empty for the act.
+    hidden: BTreeSet<TypeName>,
 }
 
 impl Gathered {
@@ -341,6 +413,20 @@ impl Gathered {
         ontology: &Ontology,
         (source, selection): (&SourceId, &Selection),
         (at, earlier): (Position, &[Removal]),
+    ) -> Result<Gathered> {
+        let (sel, at) = ((source, selection), (at, earlier));
+        Gathered::hiding(lake, view, ontology, sel, at, BTreeSet::new())
+    }
+
+    /// [`Gathered::gather`], passing over every event of a type in
+    /// `hidden`.
+    fn hiding(
+        lake: &Lake,
+        view: &dyn ProjectionView,
+        ontology: &Ontology,
+        (source, selection): (&SourceId, &Selection),
+        (at, earlier): (Position, &[Removal]),
+        hidden: BTreeSet<TypeName>,
     ) -> Result<Gathered> {
         // `known_at` never falls. The cut is searched through the view's
         // mark, not the published head: a write folded past that head but
@@ -353,7 +439,7 @@ impl Gathered {
                     None => Position::GENESIS,
                 },
             ),
-            Selection::Delivery(_) | Selection::Deliveries(_) | Selection::SeenBefore(_) => None,
+            _ => None,
         };
         let mut g = Gathered {
             source: source.clone(),
@@ -371,6 +457,7 @@ impl Gathered {
             fields: BTreeMap::new(),
             inside: BTreeSet::new(),
             outside: BTreeSet::new(),
+            hidden,
         };
         each_of(lake, view, std::slice::from_ref(source), |_, e| {
             g.event(ontology, e);
@@ -392,6 +479,15 @@ impl Gathered {
         }
         // A quarantined version is selected as a `record_ingested` is, its
         // keys inside the act or outside it; it lands no value (085).
+        if let EventBody::RecordIngested { ty, key, .. }
+        | EventBody::RecordQuarantined { ty, key, .. } = &e.body
+            && !self.hidden.is_empty()
+            && self
+                .hidden
+                .contains(&self.history.moved(e.position, ty, key).0)
+        {
+            return;
+        }
         if let EventBody::RecordQuarantined { sealed, .. } = &e.body {
             let (now, taken) = (
                 picks(&self.source, &self.selection, self.before, self.at, e),
@@ -481,7 +577,7 @@ impl Gathered {
 
 /// A record the selection touched, as it stands, and what the selection
 /// takes of it.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Holder {
     r: StoredRecord,
     lost: BTreeSet<FieldName>,
@@ -540,6 +636,7 @@ impl Judged {
     /// Read the keys the tail moved again, as they stand under the
     /// writer, and judge them by the walk's selection: one the source
     /// wrote since is taken in, and one another hand wrote drops out.
+    /// Whether any of them judges differently than the walk did.
     fn again(
         &mut self,
         lake: &Lake,
@@ -547,8 +644,10 @@ impl Judged {
         ontology: &Ontology,
         g: &Gathered,
         moved: &BTreeSet<(TypeName, RecordKey)>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let mut changed = false;
         for (ty, key) in moved {
+            let before = self.holders.get(ty).and_then(|h| h.get(key)).cloned();
             if let Some(h) = self.holders.get_mut(ty) {
                 h.remove(key);
             }
@@ -558,6 +657,7 @@ impl Judged {
                 }
                 _ => None,
             };
+            changed |= before.as_ref() != now.as_ref();
             let Some(h) = now else { continue };
             if !h.holds {
                 let made = made_by(
@@ -572,7 +672,7 @@ impl Judged {
                 .or_default()
                 .insert(key.clone(), h);
         }
-        Ok(())
+        Ok(changed)
     }
 }
 
@@ -595,15 +695,10 @@ fn holder_of(decl: &TypeDecl, g: &Gathered, r: &StoredRecord) -> Option<Holder> 
     if r.retired || (lost.is_empty() && !g.selected.contains(&r.made)) {
         return None;
     }
-    let starts = |f: &FieldName| {
-        decl.fields
-            .iter()
-            .any(|d| &d.name == f && d.initial.is_some())
-    };
     let holds = r.fields.keys().any(|f| {
         let m = r.meta.get(f);
         !decl.key.contains(f)
-            && !starts(f)
+            && !no_owner(decl, f, m)
             && m.is_some_and(|m| !mine(m) && matches!(m.origin, Origin::Authored | Origin::Source))
     });
     Some(Holder {
@@ -661,6 +756,11 @@ fn report_of(
     let mut types = Vec::new();
     let mut kept = Vec::new();
     let mut breaches: Vec<Breach> = Vec::new();
+    // What the act leaves of each record it changes, for the set rules
+    // (124): one it retires leaves its set.
+    let mut left: writes::Left = (retire.iter())
+        .map(|r| ((r.ty.clone(), r.key.clone()), None))
+        .collect();
     let host = lake.system("lakelands");
     let sight = Sight::held(&host, ontology);
     for (ty, holders) in &judged.holders {
@@ -688,6 +788,7 @@ fn report_of(
             }
             let mut is = h.r.clone();
             is.fields.retain(|f, _| !gone_fields.contains(f));
+            left.insert((ty.clone(), h.r.key.clone()), Some(is.clone()));
             judged_here.push((h.r.clone(), is, h.lost.clone()));
         }
         let moving: BTreeSet<FieldName> = (judged_here.iter())
@@ -726,6 +827,9 @@ fn report_of(
         types.extend(Some(holding).filter(|h| h.records > 0));
         kept.extend(Some(staying).filter(|s| s.records > 0));
     }
+    // Each set rule it leaves breaking is listed with its parents; the act
+    // does not refuse it.
+    breaches.extend(writes::left_breaking(w, view, &left)?);
     let mut retired: Vec<TypeRetired> = Vec::new();
     for r in &retire {
         match retired.last_mut() {
@@ -757,7 +861,8 @@ fn report_of(
             }
         }
     }
-    let references = crate::purge::report(view, ontology, (&g.source, None), &retire, Vec::new())?;
+    let references =
+        crate::purge::report(view, ontology, (&g.source, None, None), &retire, Vec::new())?;
     let log_events = head.map_or(0, |p| p.0);
     Ok(RemoveReport {
         source: g.source.clone(),
@@ -785,6 +890,7 @@ fn report_of(
         reclaim_owed: lake.reclaim_owed(),
         report_id: String::new(),
         quarantined,
+        beyond_sight: false,
     })
 }
 
@@ -807,6 +913,16 @@ fn closes(
         Ok(last
             .first()
             .is_some_and(|e| picks(source, selection, g.before, g.at, e)))
+    })
+}
+
+/// Whether any declaration here can name another record: a link type, or a
+/// relation with a `via` field. The one way a write to a record the act did
+/// not reach moves what a removal's report states (099).
+fn relating(ontology: &Ontology) -> bool {
+    ontology.types.iter().any(|(name, entry)| {
+        links::link_type_parts(name).is_some()
+            || entry.decl.relations.iter().any(|r| r.via.is_some())
     })
 }
 
@@ -850,6 +966,9 @@ pub(crate) fn checked(selection: &Selection) -> Result<Selection> {
             let value = t.to_string();
             Err(Error::invalid(Case::NotDateTime { value }))
         }
+        Selection::Record { .. } | Selection::Quarantined(_) => {
+            Err(Error::invalid(Case::RemoveErases))
+        }
         _ => Ok(settled(selection.clone())),
     }
 }
@@ -869,18 +988,31 @@ fn settled(selection: Selection) -> Selection {
 
 /// Whether the act at `at` appended its `act_whole`.
 pub(crate) fn whole(lake: &Lake, at: Position, head: Option<Position>) -> Result<bool> {
+    whole_from(lake, at, at, head)
+}
+
+/// Whether the act at `at` appended its `act_whole` at or after `from`. The
+/// act's whole is its last event, so a turn that has appended any of the act
+/// reads only what lies past its own last append (099).
+pub(crate) fn whole_from(
+    lake: &Lake,
+    at: Position,
+    from: Position,
+    head: Option<Position>,
+) -> Result<bool> {
     let Some(head) = head.filter(|h| *h >= at) else {
         return Ok(false);
     };
-    for page in lake.pages(at) {
+    for page in lake.pages(from) {
         for e in page? {
             if e.position > head {
                 return Ok(false);
             }
-            if let EventBody::ActWhole { act } = e.body
-                && act == at
-            {
-                return Ok(true);
+            match e.body {
+                EventBody::ActWhole { act } if act == at => return Ok(true),
+                // An erase is one event: it is whole where it stands (115).
+                EventBody::ValuesErased { .. } if e.position == at => return Ok(true),
+                _ => {}
             }
         }
     }
@@ -888,13 +1020,34 @@ pub(crate) fn whole(lake: &Lake, at: Position, head: Option<Position>) -> Result
 }
 
 /// What [`preflight`] would do, appending nothing, under the id the act
-/// may repeat.
-pub fn preflight(lake: &Lake, source: &SourceId, selection: &Selection) -> Result<RemoveReport> {
+/// may repeat. Asked by `who`, it is refused `not_granted` where a write of
+/// `who` taking the same values would be: first by the types the selection
+/// reaches, before a row is counted, so a type closed to `who` is refused
+/// though the selection holds nothing live of it; then by every record it
+/// takes from. A type `who` is not shown, and every record of it, is
+/// passed over, and the report raises `beyond_sight` where the source may
+/// bring a value into such a type, as a purge's does. A type the
+/// selection reaches that `who` may not read is not found, as `find`
+/// answers it; one whose grant admits a part of a
+/// type the source may bring a value into and holds `whole_sets_only` or
+/// `key_or_listing_only` there is refused, before a row is taken, as a
+/// purge naming no type is. The report names only
+/// what `who` reads, and its id is the host's (092, 116).
+pub fn preflight(
+    lake: &Lake,
+    source: &SourceId,
+    selection: &Selection,
+    who: Option<&Principal>,
+) -> Result<RemoveReport> {
     let selection = &checked(selection)?;
     let began = std::time::Instant::now();
     let view = lake.engine.view(None)?;
     let w = lake.reading(view.as_ref())?;
     let ontology = Ontology::at(view.as_ref())?;
+    let sees = who.map(|p| Sight::held(p, &ontology));
+    if let Some(s) = &sees {
+        crate::purge::whole_sets(s, &ontology, (source, None))?;
+    }
     let all = acts(lake, view.as_ref())?;
     let at = view.position().map_or(Position::GENESIS, Position::next);
     let g = Gathered::gather(
@@ -904,26 +1057,135 @@ pub fn preflight(lake: &Lake, source: &SourceId, selection: &Selection) -> Resul
         (source, selection),
         (at, &all),
     )?;
+    let reads = who.map(|p| crate::purge::read_sight(p, &ontology));
+    if let (Some(s), Some(r)) = (&sees, &reads) {
+        reachable(s, &ontology, &g)?;
+        crate::purge::readable(r, &ontology, reach(&g).filter(|t| s.ty(t).is_ok()))?;
+    }
     let judged = Judged::of(lake, view.as_ref(), &ontology, &g)?;
+    if let Some(s) = &sees {
+        takes_from(view.as_ref(), s, &ontology, &judged)?;
+    }
+    // A principal's answer is counted as if the source had written no
+    // record of a type it is not shown, so no number in it moves with one
+    // (116). The id stays the act's, whose rows it binds.
+    let unseen = |t: &&TypeName| sees.as_ref().is_some_and(|s| s.ty(t).is_err());
+    let hidden: BTreeSet<TypeName> = ontology.types.keys().filter(unseen).cloned().collect();
+    let mut shown = None;
+    if !hidden.is_empty() {
+        let (at, sel) = ((at, all.as_slice()), (source, selection));
+        let g = Gathered::hiding(lake, view.as_ref(), &ontology, sel, at, hidden)?;
+        shown = Some((Judged::of(lake, view.as_ref(), &ontology, &g)?, g));
+    }
+    let (judged_shown, g) = shown.as_ref().map_or((&judged, &g), |(j, g)| (j, g));
     let (keys, apart) = g.keys(lake)?;
     let forgot =
         crate::lake::forgotten_list(view.as_ref(), &Staged::default())?.contains_key(source);
-    let (_, quarantined) = closes(lake, view.as_ref(), source, selection, &g)?;
+    let (_, quarantined) = closes(lake, view.as_ref(), source, selection, g)?;
     let mut report = report_of(
         lake,
         (&w, view.as_ref()),
         &ontology,
-        &g,
-        &judged,
+        g,
+        judged_shown,
         (&keys, &apart),
         forgot,
         quarantined,
         view.position(),
     )?;
+    if let (Some(s), Some(r)) = (&sees, &reads) {
+        let retire = judged_shown.retirable().filter(|h| s.ty(&h.r.ty).is_ok());
+        let retire: Vec<StoredRecord> = retire.map(|h| h.r.clone()).collect();
+        let at = (source, None, Some(r));
+        let refs = crate::purge::report(view.as_ref(), &ontology, at, &retire, Vec::new())?;
+        report.references = refs.references;
+        narrowed(&mut report, r);
+        report.beyond_sight = crate::purge::beyond_sight(s, &ontology, source)?;
+    }
     let through = view.position().unwrap_or(Position::GENESIS);
+    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
+    // included, as the act checks it against what it takes.
     report.report_id = token(source, selection, through, &judged.made);
     report.expected_ms = (report.expected_ms).saturating_add(crate::lake::elapsed_ms(began));
     Ok(report)
+}
+
+/// Refuse, before a row is counted, a removal asked by the principal of
+/// `s` that reaches a type it may not write: a view, one whose
+/// `writes_only` cannot be applied, or one with a field taken it may not
+/// write (116). Its right to retire is judged only of a record the removal
+/// retires, in [`takes_from`]. A type it is not shown is passed over, so
+/// the answer does not turn on whether the selection reached one.
+fn reachable(s: &Sight<'_>, ontology: &Ontology, g: &Gathered) -> Result<()> {
+    for ty in reach(g).collect::<BTreeSet<_>>() {
+        let Some(decl) = ontology.ty(ty).ok().and(s.ty(ty).ok()) else {
+            continue;
+        };
+        let open = lakelands_core::not_a_view(decl).and_then(|()| s.check_writes_only(decl));
+        open.map_err(|_| Error::not_granted())?;
+        let mut taken = g
+            .fields
+            .keys()
+            .filter(|(t, _)| t == ty)
+            .filter_map(|(_, f)| decl.field(f));
+        writes::granted(taken.all(|f| s.field_access(decl, f).writes()))?;
+    }
+    Ok(())
+}
+
+/// The types `g` reaches: of the records it reached and the values it
+/// takes.
+fn reach(g: &Gathered) -> impl Iterator<Item = &TypeName> {
+    (g.reached.iter().map(|(ty, _)| ty)).chain(g.fields.keys().map(|(ty, _)| ty))
+}
+
+/// Refuse a removal asked by the principal of `s` where a record it takes
+/// from is not that principal's to write: one it retires is judged as its
+/// retire would be, and one it takes values from as a write leaving the
+/// record without them (116).
+fn takes_from(
+    view: &dyn ProjectionView,
+    s: &Sight<'_>,
+    ontology: &Ontology,
+    judged: &Judged,
+) -> Result<()> {
+    for (ty, holders) in &judged.holders {
+        let Ok(decl) = s.ty(ty) else { continue };
+        let rows: Vec<&StoredRecord> = holders.values().map(|h| &h.r).collect();
+        let shown = crate::reads::answered_rows(view, s, decl, &rows)?;
+        for (h, shown) in holders.values().zip(shown) {
+            if !h.holds && judged.made.contains(&h.r.made) {
+                let reach = || shown.then(|| h.r.clone()).ok_or_else(Error::not_granted);
+                let at = (s, Door::Authored, ontology);
+                writes::judge_retire(at, decl, &h.r.key, reach)
+                    .map_err(|_| Error::not_granted())?;
+            } else if !h.lost.is_empty() {
+                let mut after = h.r.fields.clone();
+                after.retain(|f, _| !h.lost.contains(f));
+                let told = writes::untold_setting(s, decl, &h.r.key).is_ok();
+                writes::granted(
+                    shown && told && s.writes_record(decl, Some(&h.r.fields), Some(&after)),
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `report` as the principal of `s`, its read sight, is shown it: only
+/// the types it reads and the fields it reads (092, 116).
+fn narrowed(report: &mut RemoveReport, s: &Sight<'_>) {
+    let shown = |ty: &TypeName| s.ty(ty).is_ok();
+    let read = |ty: &TypeName, f: &FieldName| shown(ty) && s.reads(ty, f);
+    report.types.retain(|t| shown(&t.ty));
+    report.kept.retain(|t| shown(&t.ty));
+    report.retired.retain(|t| shown(&t.ty));
+    report.views.retain(|v| shown(v));
+    report.quarantined.retain(|q| shown(&q.ty));
+    report.fields.retain(|f| read(&f.ty, &f.field));
+    report.recomputed.retain(|f| read(&f.ty, &f.field));
+    let breach = |b: &Breach| shown(&b.ty) && b.field.as_ref().is_none_or(|f| s.reads(&b.ty, f));
+    report.breaches.retain(breach);
 }
 
 /// What a remove answers its caller: the report of the act, and the
@@ -973,7 +1235,17 @@ pub(crate) struct Remove {
     tail: Vec<Event>,
     /// The acts the walk knew: one written since is judged again.
     walked: BTreeSet<Position>,
+    /// The walk's report, carried past the first turn and read again only
+    /// where the tail moved what it states (099).
     report: Option<RemoveReport>,
+    /// The ontology the walk's report was made under: a declaration the
+    /// tail's catch-up took since is not one it stands on.
+    walk_ontology: Option<Ontology>,
+    /// Whether the walk found the source forgotten, as its report states.
+    walk_forgot: bool,
+    /// Whether the tail holds an event of the source, which moves the
+    /// walk's tally of its events, undelivered and unseen.
+    tail_of_source: bool,
     /// The position of the act's first event; `None` until it is in the log.
     act: Option<Position>,
     /// The versions and the apart keys the act destroys.
@@ -1000,11 +1272,15 @@ pub(crate) fn owed(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn
         let Some(state) = list.get(&act.at) else {
             continue;
         };
+        // An erase is one event, whole as it lands (115).
+        let Some(source) = act.source.clone().filter(|_| !act.erases()) else {
+            continue;
+        };
         if state == "done" || whole(lake, act.at, head)? {
             continue;
         }
         owing.push(Box::new(Remove {
-            source: act.source.clone(),
+            source,
             selection: act.selection.clone(),
             shredded: false,
             report_id: None,
@@ -1018,6 +1294,9 @@ pub(crate) fn owed(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn
             tail: Vec::new(),
             walked: BTreeSet::new(),
             report: None,
+            walk_ontology: None,
+            walk_forgot: false,
+            tail_of_source: false,
             act: Some(act.at),
             keys: act.keys.clone(),
             apart: act.apart.clone(),
@@ -1187,10 +1466,10 @@ impl Job for Remove {
         let (keys, apart) = g.keys(lake)?;
         let forgot =
             crate::lake::forgotten_list(view, &Staged::default())?.contains_key(&self.source);
+        // The closes the act owes, found off the writer: the first turn
+        // appends them, and reads them again only where the tail moved
+        // what they rest on (099).
         let (shut, quarantined) = closes(lake, view, &self.source, &self.selection, &g)?;
-        if self.act.is_some() {
-            self.closes = shut.into();
-        }
         let report = report_of(
             lake,
             (&lake.reading(view)?, view),
@@ -1207,7 +1486,10 @@ impl Job for Remove {
             .collect();
         self.keys = keys;
         self.apart = apart;
+        self.closes = shut.into();
         self.report = Some(report);
+        self.walk_ontology = Some(ontology);
+        self.walk_forgot = forgot;
         self.judged = judged;
         self.gathered = Some(g);
         // The restate the act leaves, planned here off the writer with
@@ -1220,6 +1502,10 @@ impl Job for Remove {
     /// keys it moved, which the first turn reads again under the writer.
     fn fold(&mut self, tail: &[Event]) -> Result<()> {
         for e in tail {
+            // An event of the source moves the tally the walk made of its
+            // events, undelivered and unseen, and may close a quarantine
+            // the walk did not see (099).
+            self.tail_of_source |= e.source.as_ref() == Some(&self.source);
             for about in lakelands_core::feed::about(&e.body) {
                 if let (Some(ty), Some(key)) = (about.ty, about.key) {
                     self.moved.insert((ty, key));
@@ -1261,7 +1547,7 @@ impl Remove {
     fn owing(&self, all: &[Removal], view: &dyn ProjectionView) -> Result<Option<Position>> {
         let list = removed_list(view, &Staged::default())?;
         for act in all {
-            if act.source != self.source || act.selection != self.selection {
+            if act.source.as_ref() != Some(&self.source) || act.selection != self.selection {
                 continue;
             }
             // An act the list does not call done is taken up: one between
@@ -1283,6 +1569,40 @@ impl Remove {
             (self.judged.holders.get(ty).and_then(|h| h.get(key)))
                 .is_none_or(|h| h.holds || h.r.made != *made)
         })
+    }
+
+    /// Whether the walk's report and closes stand as the walk read them:
+    /// nothing the tail or another hand wrote since reaches what they
+    /// state, so only what the writer states alone — the log's head, the
+    /// act's expected time, the reclaim owed — is read (099).
+    ///
+    /// The keys the report and the closes name are the walk's where no
+    /// event of the source is in the tail: only such an event moves the
+    /// selection's tally, and only the act's own steps move the key store,
+    /// so an act the walk has not seen is the new-act branch above (099).
+    fn stands(
+        &self,
+        ontology: &Ontology,
+        g: &Gathered,
+        forgot: bool,
+        changed: bool,
+        moved: &BTreeSet<(TypeName, RecordKey)>,
+    ) -> bool {
+        let Some(report) = self.report.as_ref() else {
+            return false;
+        };
+        !changed
+            && !self.tail_of_source
+            // The walk read a reader's ontology and the writer holds its
+            // own, which carries the tool names: what must agree is the
+            // declarations, not those (099).
+            && self.walk_ontology.as_ref().is_some_and(|o| o.same(ontology))
+            && forgot == self.walk_forgot
+            && g.before == report.before
+            // A record another hand wrote moves the report where a type can
+            // name another record's: `references` is read from the live
+            // records, and a tail that moved any is read again whole.
+            && (moved.is_empty() || !relating(ontology))
     }
 
     /// One turn beside the writer (099): the act's first event, a part of
@@ -1307,9 +1627,19 @@ impl Remove {
             self.act = Some(at);
             self.gathered = None;
         }
-        if let Some(at) = self.act
-            && whole(lake, at, view.position())?
-        {
+        // The act's whole lies past the last position it wrote: only an act
+        // this handle has not written a turn of reads from its start.
+        let is_whole = match self.act {
+            Some(at) => {
+                let from = match self.position >= at {
+                    true => self.position.next(),
+                    false => at,
+                };
+                whole_from(lake, at, from, view.position())?
+            }
+            None => false,
+        };
+        if is_whole {
             // The appends ended in a turn this handle did not run: the
             // restate and the reclaim are left, answered as owed through
             // the head the act's appends reached.
@@ -1364,6 +1694,15 @@ impl Remove {
         Ok(())
     }
 
+    /// The records the act retires, as the walk judged them: the parts
+    /// take them in this order, each read again at its live version at the
+    /// part ([`crate::parts::part`]).
+    fn taken(&self) -> BTreeMap<(TypeName, RecordKey), StoredRecord> {
+        (self.judged.retirable())
+            .map(|h| ((h.r.ty.clone(), h.r.key.clone()), h.r.clone()))
+            .collect()
+    }
+
     /// The act as the walk judged it, for the restate's plan: what the
     /// source's events before it select, and the keys it destroys.
     fn removal(&self) -> Removal {
@@ -1373,12 +1712,13 @@ impl Remove {
         };
         Removal {
             at,
-            source: self.source.clone(),
+            source: Some(self.source.clone()),
             selection: self.selection.clone(),
             before,
             keys: self.keys.clone(),
             apart: self.apart.clone(),
             fixed: Fixed::default(),
+            chain: None,
         }
     }
 
@@ -1431,6 +1771,7 @@ impl Remove {
             reclaim_owed: lake.reclaim_owed(),
             report_id: String::new(),
             quarantined: Vec::new(),
+            beyond_sight: false,
         });
         report.reclaimed = reclaimed;
         report.reclaim_owed = lake.reclaim_owed();
@@ -1463,7 +1804,7 @@ impl Remove {
                 .as_ref()
                 .expect("the selection was gathered")
                 .keys(lake)?;
-            let (_, quarantined) = closes(
+            let (shut, quarantined) = closes(
                 lake,
                 view,
                 &self.source,
@@ -1485,6 +1826,12 @@ impl Remove {
             )?);
             self.keys = keys;
             self.apart = apart;
+            self.closes = shut.into();
+            self.retire = self.taken();
+            // This is the plan the turns carry from: the act it names is
+            // acted as this turn's (099).
+            self.walk_ontology = Some(ontology);
+            self.walk_forgot = forgot;
             // The walk's plan was made with the walk's act: an act of the
             // source since it is another plan, and the restate plans again
             // at this turn (099).
@@ -1513,29 +1860,58 @@ impl Remove {
         }
         {
             let g = self.gathered.as_ref().expect("the walk gathered");
-            let (keys, apart) = g.keys(lake)?;
+            // The walk read the keys from the tally and the key store, off
+            // the writer. Only an event of the source in the tail moves the
+            // tally, and only the act's own steps move the store, so a tail
+            // of other hands' writes leaves them as the walk read them; a
+            // tail of the source's own is read again (099).
+            let (keys, apart) = match self.tail_of_source {
+                false => (self.keys.clone(), self.apart.clone()),
+                true => g.keys(lake)?,
+            };
             let forgot =
                 crate::lake::forgotten_list(view, &Staged::default())?.contains_key(&self.source);
-            let (shut, quarantined) = closes(lake, view, &self.source, &self.selection, g)?;
-            self.judged.again(lake, view, &w.ontology, g, &moved)?;
+            let changed = self.judged.again(lake, view, &w.ontology, g, &moved)?;
             if !self.named.is_empty() && self.stale() {
                 return Err(Error::invalid(Case::RemoveReportStale));
             }
-            // The report is read again from the records as they stand: a
-            // tail event the act takes changes which records it retires,
-            // what is computed from them and what they strand, not only
-            // the tally (099).
-            let report = report_of(
-                lake,
-                (w, view),
-                &w.ontology,
-                g,
-                &self.judged,
-                (&keys, &apart),
-                forgot,
-                quarantined,
-                view.position(),
-            )?;
+            // The walk's report and closes stand where nothing since
+            // reaches what they state, and only what the writer states is
+            // read again; a tail that moved either reads them whole (099).
+            let carried = match self.stands(&w.ontology, g, forgot, changed, &moved) {
+                true => self.report.take(),
+                false => None,
+            };
+            let report = match carried {
+                Some(mut report) => {
+                    let log_events = view.position().map_or(0, |p| p.0);
+                    report.log_events = log_events;
+                    report.expected_ms = lake.expected_ms(log_events);
+                    report.reclaim_untimed = lake.untimed();
+                    report.reclaim_owed = lake.reclaim_owed();
+                    report
+                }
+                None => {
+                    let (shut, quarantined) = closes(lake, view, &self.source, &self.selection, g)?;
+                    self.closes = shut.into();
+                    self.retire = self.taken();
+                    // The report is read again from the records as they
+                    // stand: a tail event the act takes changes which
+                    // records it retires, what is computed from them and
+                    // what they strand, not only the tally (099).
+                    report_of(
+                        lake,
+                        (w, view),
+                        &w.ontology,
+                        g,
+                        &self.judged,
+                        (&keys, &apart),
+                        forgot,
+                        quarantined,
+                        view.position(),
+                    )?
+                }
+            };
             if self.shredded && report.unshredded > 0 {
                 let (source, count) = (self.source.clone(), report.unshredded);
                 return Err(Error::invalid(Case::RemoveNotShredded { source, count }));
@@ -1549,12 +1925,8 @@ impl Remove {
             }
             self.keys = keys;
             self.apart = apart;
-            self.closes = shut.into();
             self.report = Some(report);
         }
-        self.retire = (self.judged.retirable())
-            .map(|h| ((h.r.ty.clone(), h.r.key.clone()), h.r.clone()))
-            .collect();
         let empty = {
             let g = self.gathered.as_ref().expect("the walk gathered");
             g.events == 0 && self.retire.is_empty() && self.closes.is_empty()
@@ -1639,11 +2011,14 @@ impl Remove {
             self.closes = shut.into();
             self.keys = keys;
             self.apart = apart;
+            self.retire = self.taken();
+            self.walk_ontology = Some(ontology);
+            self.walk_forgot = forgot;
             self.gathered = Some(g);
         }
-        self.retire = (self.judged.retirable())
-            .map(|h| ((h.r.ty.clone(), h.r.key.clone()), h.r.clone()))
-            .collect();
+        // The retirements were taken once, at the turn that judged them, and
+        // [`crate::parts::part`] maintains them: each record it takes is
+        // dropped and read again at its live version, as this turn would (099).
         let now = lake.clock(w);
         let room = usize::try_from(lake.limits.part_events.max(1)).unwrap_or(usize::MAX);
         let (mut part, whole) = self.fill(lake, (w, view), now, room, Vec::new())?;
@@ -1669,19 +2044,9 @@ impl Remove {
         drafts: Vec<Draft>,
     ) -> Result<(Vec<Draft>, bool)> {
         let act = self.act.expect("a part follows the act's beginning");
-        crate::parts::part(
-            lake,
-            (w, view),
-            now,
-            room,
-            drafts,
-            crate::parts::Part {
-                closes: &mut self.closes,
-                taken: &mut self.retire,
-                kind: lakelands_api::event::ChangeKind::Retired,
-                act,
-            },
-        )
+        let held = (&mut self.closes, &mut self.retire);
+        let kind = (lakelands_api::event::ChangeKind::Retired, act);
+        crate::parts::part(lake, (w, view), now, room, drafts, held, kind)
     }
 }
 
@@ -1711,6 +2076,9 @@ pub(crate) fn start(
         tail: Vec::new(),
         walked: BTreeSet::new(),
         report: None,
+        walk_ontology: None,
+        walk_forgot: false,
+        tail_of_source: false,
         act: None,
         keys: Vec::new(),
         apart: Vec::new(),

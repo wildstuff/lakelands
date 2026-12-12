@@ -1,0 +1,9 @@
+{
+  "about": "An ingest of `hr` after the framed append, its sealed member `email` sealed in one box (log-format §1.4): the patch leaves it out, `sealed.fields` names it, and `sealed.box` is the base64 of AES-256-GCM-SIV under `hr`'s version `1`, the vectors' key, over the canonical bytes of the object of the members, `{\"email\":\"cleo@example.org\"}`, its nonce made from the source, the type, the key and the version before. Its id is made under `lakelands:ingest:v2`, the box among its parts.",
+  "after": {
+    "position": 103,
+    "hash": "a54e24460d863095e2786b5dc9760a7460323f9b3c41605fd7393681417f8f9c"
+  },
+  "line": "{\"body\":{\"key\":\"c6\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"id\":\"c6\"},\"type\":\"contact\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"d97\",\"fence\":1,\"hash\":\"03d98ae6fc5f8c22c1a7b274856423d0600e1b9ce9820cf2a9ec1ce672829f2b\",\"id\":\"65daa08ad76397d48cfae6fc602340ec\",\"known_at\":\"2026-10-05T09:00:57.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":104,\"prev\":\"a54e24460d863095e2786b5dc9760a7460323f9b3c41605fd7393681417f8f9c\",\"sealed\":{\"box\":\"EIsMtFzi52zkiNtFj/afRnwgRJJQq+25kPQ/tWJvUGasJWOAwHiZ4asF1UQ=\",\"fields\":[\"email\"],\"key\":\"1\"},\"source\":\"hr\",\"v\":26,\"writer\":\"service:hr\"}",
+  "hash": "03d98ae6fc5f8c22c1a7b274856423d0600e1b9ce9820cf2a9ec1ce672829f2b"
+}

@@ -59,7 +59,7 @@ use lakelands_api::LakeStore;
 use lakelands_api::event::Event;
 use lakelands_api::event::EventBody;
 use lakelands_api::seam::{FeedBatch, FeedFilter};
-use lakelands_api::{LakeId, Position, Timestamp};
+use lakelands_api::{LakeId, Position, Principal, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -408,7 +408,10 @@ impl Deliverer {
                 Ok(true) => {}
                 Ok(false) => {
                     let waited = match self.caught {
-                        Some(head) => store.feed().wait(head, self.poll).await.is_ok(),
+                        Some(head) => {
+                            let who = Principal::store(store.lake());
+                            store.feed().wait(&who, head, self.poll).await.is_ok()
+                        }
                         None => false,
                     };
                     if !waited {
@@ -429,7 +432,7 @@ impl Deliverer {
     /// so more may be waiting.
     pub async fn round(&mut self, store: &dyn LakeStore) -> Result<bool, String> {
         self.caught = None;
-        let feed = store.feed();
+        let (feed, who) = (store.feed(), Principal::store(store.lake()));
         let filter = FeedFilter {
             kinds: self.kinds.clone(),
             types: vec![],
@@ -451,7 +454,7 @@ impl Deliverer {
             }
         };
         let batch = feed
-            .poll(from, &filter, self.batch)
+            .poll(&who, from, &filter, self.batch)
             .await
             .map_err(|e| format!("the feed failed: {e}"))?;
         // A poll may stop short of the head with no events: read on, unless
@@ -471,7 +474,7 @@ impl Deliverer {
             let mut at = batch.next;
             while at <= cut {
                 let more = feed
-                    .poll(at, &filter, self.batch)
+                    .poll(&who, at, &filter, self.batch)
                     .await
                     .map_err(|e| format!("the feed failed: {e}"))?;
                 if more.next <= at {
@@ -631,12 +634,17 @@ impl Deliverer {
     fn kept(&self) -> Result<Option<Position>, String> {
         match std::fs::read(&self.position_file) {
             Ok(bytes) => {
-                let kept: Kept = serde_json::from_slice(&bytes).map_err(|e| {
+                let unreadable = |e: String| {
                     format!(
                         "{} is not a position file: {e}",
                         self.position_file.display()
                     )
-                })?;
+                };
+                let kept: Kept = serde_json::from_slice::<serde_json::Value>(&bytes)
+                    .map_err(|e| unreadable(e.to_string()))
+                    .and_then(|v| {
+                        lakelands_api::strict::from_value(v).map_err(|e| unreadable(e.to_string()))
+                    })?;
                 Ok(Some(Position(kept.next)))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

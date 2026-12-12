@@ -8,7 +8,7 @@ use lakelands_api::seam::{Count, Spread};
 use super::*;
 use crate::exec::{Reply, stopped_by_panic};
 use crate::lake::{Reads, owing};
-use crate::record;
+use crate::record::{self, Constraint};
 
 /// What a decision's own events carry beside the call's writer and
 /// context, set before the record they make is computed, so that what is
@@ -28,6 +28,9 @@ pub(crate) struct Envelope {
     /// The occasion `writer` wrote under, where `writer` is set: at an
     /// accept, the proposer's (088).
     pub occasion: Option<String>,
+    /// The door `writer` was asked through, where `writer` is set: at an
+    /// accept, the proposer's (122).
+    pub asked_through: Option<String>,
     /// The event they follow from.
     pub cause: Option<Position>,
     /// The procedure that produced their values.
@@ -52,6 +55,7 @@ impl Envelope {
             writer: None,
             on_behalf_of: None,
             occasion: None,
+            asked_through: None,
             cause: None,
             procedure: None,
             id: None,
@@ -91,7 +95,7 @@ impl<'a> At<'a> {
 
     /// The sights a record read for a judgement must be answered in: the
     /// judged principal's, and at an accept the reviewer's.
-    pub fn sights(&self) -> impl Iterator<Item = &Sight<'a>> {
+    pub(crate) fn sights(&self) -> impl Iterator<Item = &Sight<'a>> {
         std::iter::once(&self.sight).chain(&self.reviewer)
     }
 }
@@ -120,7 +124,16 @@ pub(crate) struct Decide<'a> {
     /// What kind of change its retirements are to a trigger: a forget's
     /// and a purge's say so; `retired` otherwise.
     pub retiring_as: ChangeKind,
+    /// Whether the view holds a thinning act of a type, asked once of the
+    /// view per type: a type none ever thinned has no key a thinning took.
+    thinned: std::cell::RefCell<BTreeMap<TypeName, bool>>,
 }
+
+/// What judges the constraints over the record a write makes, given it
+/// live and after and the fields sent: the write's own
+/// ([`Decide::constraints_hold`]), or a judge's, which reports them.
+pub(crate) type Hold<'h> = dyn FnMut(&Decide<'_>, &TypeDecl, Option<&StoredRecord>, &StoredRecord, &[FieldName]) -> Result<()>
+    + 'h;
 
 impl Decide<'_> {
     /// One of the decision's own events.
@@ -135,6 +148,7 @@ impl Decide<'_> {
         if e.writer.is_some() {
             own.context.on_behalf_of = e.on_behalf_of;
             own.context.occasion = e.occasion;
+            own.context.asked_through = e.asked_through;
         }
         Draft {
             sealed: e.sealed.filter(|_| ingested),
@@ -149,6 +163,16 @@ impl Decide<'_> {
         }
     }
 
+    /// Whether the view holds an act that thinned `ty`, asked of it once.
+    fn thinned_type(&self, ty: &TypeName) -> Result<bool> {
+        if let Some(held) = self.thinned.borrow().get(ty) {
+            return Ok(*held);
+        }
+        let held = !self.at.view().thinned_acts(ty)?.is_empty();
+        self.thinned.borrow_mut().insert(ty.clone(), held);
+        Ok(held)
+    }
+
     /// The record of `decl` at `key`, as the drafts so far leave it, for
     /// the judged principal.
     pub(crate) fn target(&self, decl: &TypeDecl, key: &RecordKey) -> Result<Target> {
@@ -156,7 +180,11 @@ impl Decide<'_> {
         // A key a thinning took holds no state to correct, compare or
         // retire: its tombstone names the horizon that took it, and the
         // log keeps what it held (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`).
-        if let Some(before) = view.thinned_at(&decl.name, key)? {
+        // A type no act ever thinned has none, so the view is asked of a
+        // key only for a type it holds an act of, and of that once.
+        if self.thinned_type(&decl.name)?
+            && let Some(before) = view.thinned_at(&decl.name, key)?
+        {
             return Err(Error::invalid(Case::Thinned {
                 ty: decl.name.clone(),
                 key: key.clone(),
@@ -221,31 +249,11 @@ impl Decide<'_> {
         expected: Option<Version>,
     ) -> Result<Plan> {
         let decl = self.ontology.ty(ty)?;
-        self.retires(decl)?;
-        untold_setting(&self.at.sight, decl, key)?;
-        let before = self.reached(decl, key, expected)?;
-        // A holder of `writes_only` retires only a record holding its pairs,
-        // a link's own record on its link type for an unlink (006).
-        granted(
-            self.at
-                .sight
-                .writes_record(decl, Some(&before.fields), None),
-        )?;
+        let judge = (&self.at.sight, self.door, self.ontology);
+        let before = judge_retire(judge, decl, key, || self.reached(decl, key, expected))?;
         let own = self.draft(retirement(ty, key, before.version));
         let (drafts, after) = (self.retiring(&before, own)?, None);
         Ok(Plan { drafts, after })
-    }
-
-    /// Whether the judged principal may retire a record of `decl`, then
-    /// whether this door retires it, before a record is read.
-    fn retires(&self, decl: &TypeDecl) -> Result<()> {
-        not_a_view(decl)?;
-        self.at.sight.check_writes_only(decl)?;
-        granted(self.at.sight.may_retire(decl))?;
-        match self.door.admits_retirement(decl.retired_by) {
-            true => Ok(()),
-            false => Err(self.retired_by_verbs(decl)),
-        }
     }
 
     /// What [`Self::plan`] refuses of `op` before a record is read, in its
@@ -267,7 +275,7 @@ impl Decide<'_> {
         };
         let decl = self.ontology.ty(ty)?;
         match patch {
-            None => self.retires(decl).map(|()| Patch::new()),
+            None => retires(&self.at.sight, self.door, self.ontology, decl).map(|()| Patch::new()),
             Some(p) if p.is_empty() => Err(Error::invalid(Case::PatchEmpty)),
             Some(p) => self.values(decl, p),
         }
@@ -389,6 +397,7 @@ impl Decide<'_> {
         let Error::Refused {
             field: Some(field),
             reason: Refusal::WrongDoor,
+            ..
         } = &e
         else {
             return e;
@@ -403,22 +412,6 @@ impl Decide<'_> {
         match decl.fields.iter().any(ours) && !verbs.is_empty() {
             true => Error::refused(Some(field.clone()), Refusal::VerbsOnly { verbs }),
             false => e,
-        }
-    }
-
-    /// A retirement of a type only its verbs retire, refused at another
-    /// door: named the verbs that retire it which its writer is shown and
-    /// may call, else `wrong_door`, whatever the key (lakelands#1148).
-    fn retired_by_verbs(&self, decl: &TypeDecl) -> Error {
-        let sees = &self.at.sight;
-        let verbs: Vec<VerbName> = (self.ontology.verbs.values().map(|e| &e.decl))
-            .filter(|v| v.on == decl.name && matches!(v.effect, VerbEffect::Retire))
-            .filter(|v| sees.verb_shown(v))
-            .map(|v| v.name.clone())
-            .collect();
-        match verbs.is_empty() {
-            true => Error::refused(None, Refusal::WrongDoor),
-            false => Error::refused(None, Refusal::VerbsOnly { verbs }),
         }
     }
 
@@ -468,22 +461,53 @@ impl Decide<'_> {
     }
 
     /// Each constraint of `decl` that the write moves holds on `after`
-    /// (lakelands#1119). Whether the write is judged is told by what it
-    /// creates and sends, and the derived fields those feed, never by a
-    /// value: one who does not read every field a judged constraint reads
-    /// is not granted the write, whether it would hold or not. A source's
-    /// window does not judge a constraint that admits at ingest. It reads
-    /// the write's clock and, through `preceding`, the record before this
-    /// one in a series, which only the write judges (lakelands#1552).
-    fn constraints_hold(
+    /// (lakelands#1119), refused as broken at the first that does not. A
+    /// source's window does not judge a constraint that admits at ingest.
+    pub(crate) fn constraints_hold(
         &self,
         decl: &TypeDecl,
         live: Option<&StoredRecord>,
         after: &StoredRecord,
         sent: &[FieldName],
     ) -> Result<()> {
-        use std::collections::btree_map::Entry;
         let plan = self.plans.get(self.ontology, decl);
+        let admits =
+            |c: &&Constraint| matches!(self.door, Door::Source) && !c.decl.at_ingest.refuses();
+        let all = plan.constraints.iter().filter(|c| !admits(c));
+        let (judged, preceding) = self.judged(decl, all, (live, after, sent))?;
+        let scope = self.scope(live, after, &preceding);
+        match judged
+            .iter()
+            .find(|c| !expr::holds(&c.holds, &scope).unwrap_or(false))
+        {
+            Some(c) => {
+                let (constraint, ty) = (c.decl.name.clone(), decl.name.clone());
+                let key = after.key.clone();
+                let case = Case::ConstraintBroken {
+                    constraint,
+                    ty,
+                    key,
+                };
+                Err(Error::constraint(None, case))
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// The constraints of `all` this write judges, with the record before
+    /// `after` in each series they read. Whether one is judged is told by
+    /// what the write creates and sends, and the derived fields those
+    /// feed, never by a value: one who does not read every field a judged
+    /// constraint reads is not granted the write, whether it would hold or
+    /// not. A judged one that reads `preceding` reads the record before
+    /// this one in a series, which only the write judges (lakelands#1552).
+    pub(crate) fn judged<'c>(
+        &self,
+        decl: &TypeDecl,
+        all: impl IntoIterator<Item = &'c Constraint>,
+        (live, after, sent): (Option<&StoredRecord>, &StoredRecord, &[FieldName]),
+    ) -> Result<(Vec<&'c Constraint>, expr::Preceding)> {
+        use std::collections::btree_map::Entry;
         // A field a hiding lowers on the record, before or after, is read
         // as one its grant does not let it read (006).
         let low = [live.map(|b| &b.fields), Some(&after.fields)]
@@ -493,10 +517,9 @@ impl Decide<'_> {
             let told = low.iter().flatten().all(|l| !l.contains_key(f));
             told && fields.any(|d| self.at.sight.field_access(decl, d).reads())
         };
-        let mut preceding = expr::Preceding::new();
-        for c in &plan.constraints {
-            let admits = matches!(self.door, Door::Source) && !c.decl.at_ingest.refuses();
-            if admits || (live.is_some() && !sent.iter().any(|f| c.fed.contains(f))) {
+        let (mut judged, mut preceding) = (Vec::new(), expr::Preceding::new());
+        for c in all {
+            if live.is_some() && !sent.iter().any(|f| c.fed.contains(f)) {
                 continue;
             }
             granted(c.reads.iter().all(reads))?;
@@ -521,28 +544,40 @@ impl Decide<'_> {
                     read.iter().all(|f| !low.contains_key(f))
                 }))?;
             }
-            let scope = WriteScope {
-                after: &after.fields,
-                before,
-                retiring: false,
-                meta: Some(&after.meta),
-                settings: Some(self.at.settings),
-                preceding: Some(&preceding),
-                paired: None,
-                now: self.at.now,
-            };
-            if !expr::holds(&c.holds, &scope).unwrap_or(false) {
-                let (constraint, ty) = (c.decl.name.clone(), decl.name.clone());
-                let key = after.key.clone();
-                let case = Case::ConstraintBroken {
-                    constraint,
-                    ty,
-                    key,
-                };
-                return Err(Error::constraint(None, case));
-            }
+            judged.push(c);
         }
-        Ok(())
+        Ok((judged, preceding))
+    }
+
+    /// `c`, its condition typed as `holds`, planned over `decl` as this
+    /// write plans the type's constraints.
+    pub(crate) fn planned_rule(
+        &self,
+        decl: &TypeDecl,
+        c: ConstraintDecl,
+        holds: lakelands_api::expr::Expr,
+    ) -> Constraint {
+        self.plans.get(self.ontology, decl).constraint(c, holds)
+    }
+
+    /// What a constraint judged over `after` reads: the write's clock and
+    /// settings, the record live before it, and `preceding`.
+    pub(crate) fn scope<'s>(
+        &'s self,
+        live: Option<&'s StoredRecord>,
+        after: &'s StoredRecord,
+        preceding: &'s expr::Preceding,
+    ) -> WriteScope<'s> {
+        WriteScope {
+            after: &after.fields,
+            before: live.map(|b| &b.fields),
+            retiring: false,
+            meta: Some(&after.meta),
+            settings: Some(self.at.settings),
+            preceding: Some(preceding),
+            paired: None,
+            now: self.at.now,
+        }
     }
 
     /// The live record of `decl` before `after` in `series`, its `by` and
@@ -551,7 +586,7 @@ impl Decide<'_> {
     /// exactly, the one whose `by` is the greatest below `after`'s
     /// ([`Self::latest`]). None where `after`'s `by` or a matched field is
     /// null.
-    pub(super) fn preceding(
+    pub(crate) fn preceding(
         &self,
         decl: &TypeDecl,
         after: &StoredRecord,
@@ -680,7 +715,11 @@ impl Decide<'_> {
             limit: u32::try_from(held).unwrap_or(u32::MAX).saturating_add(1),
             ..crate::lake::every(false)
         };
-        let unheld = |r: &StoredRecord| !self.pending.holds(&decl.name, &r.key) && fits(r);
+        // An earlier candidate's record shadows the head's at its key.
+        let p = &self.pending;
+        let unheld = |r: &StoredRecord| {
+            !p.holds(&decl.name, &r.key) && !p.left_earlier(&decl.name, &r.key) && fits(r)
+        };
         let found =
             crate::reads::at_or_below(self.at.view(), &decl.name, (by, here), scan, unheld)?;
         if let Some(r) = found {
@@ -700,8 +739,22 @@ impl Decide<'_> {
         decl: &TypeDecl,
         key: &RecordKey,
         t: Target,
-        mut patch: Patch,
+        patch: Patch,
         expected: Option<Version>,
+    ) -> Result<RecordPlan> {
+        let hold: &mut Hold<'_> =
+            &mut |d, decl, live, after, sent| d.constraints_hold(decl, live, after, sent);
+        self.held(decl, key, t, (patch, expected), hold)
+    }
+
+    /// [`Self::write`], its constraints judged by `hold`.
+    pub(crate) fn held(
+        &self,
+        decl: &TypeDecl,
+        key: &RecordKey,
+        t: Target,
+        (mut patch, expected): (Patch, Option<Version>),
+        hold: &mut Hold<'_>,
     ) -> Result<RecordPlan> {
         let (o, view, sees) = (self.ontology, self.at.view(), &self.at.sight);
         untold_setting(sees, decl, key)?;
@@ -778,7 +831,7 @@ impl Decide<'_> {
         let records = [live.map(|b| &b.fields), Some(&after.fields)];
         sees.check_hidden_write(&decl.name, records, &sent)?;
         record::check_required(decl, &after.fields)?;
-        self.constraints_hold(decl, live.filter(|_| !other), &after, &sent)?;
+        hold(self, decl, live.filter(|_| !other), &after, &sent)?;
         if after.ty.as_str() == AGING_RULE_TYPE {
             let rule = crate::aging::check(o, &after.fields)
                 .map_err(|(field, said)| Error::invalid_at(&field, *said))?;
@@ -982,7 +1035,7 @@ impl Decide<'_> {
     /// next: a `record_quarantined` stages the first use of its key's
     /// version and its keys sealed apart as a record's does, and a
     /// `quarantine_closed` nothing (085).
-    pub(crate) fn alone(&mut self, d: Draft) -> Result<Draft> {
+    pub fn alone(&mut self, d: Draft) -> Result<Draft> {
         let next = self.next;
         if let Some((at, list)) = self.kept(&d)? {
             self.pending
@@ -1189,6 +1242,7 @@ impl<'a> Asked<'a> {
             envelope: Envelope::of(Origin::Authored),
             bound: true,
             retiring_as: ChangeKind::Retired,
+            thinned: Default::default(),
         }
     }
 
@@ -1196,7 +1250,7 @@ impl<'a> Asked<'a> {
     /// nothing. It reads as a preflight does, with no turn and under no
     /// lock: the writer that decides the write later may find a head that
     /// has moved.
-    pub fn upsert_preflight(
+    pub(crate) fn upsert_preflight(
         self,
         ty: &TypeName,
         key: &RecordKey,
@@ -1208,7 +1262,9 @@ impl<'a> Asked<'a> {
         let view = self.lake.engine.view(None)?;
         let w = self.lake.reading(view.as_ref())?;
         let mut d = self.decide(&w, view.as_ref(), w.last_known_at, 0);
-        d.plan(Op::Upsert(ty, key, patch), expected).map(drop)
+        d.plan(Op::Upsert(ty, key, patch), expected)?;
+        // Its sets too, as the write would judge them (124).
+        d.sets_hold()
     }
 }
 
@@ -1283,6 +1339,7 @@ impl Call<'_> {
             return Ok(first);
         }
         let mut drafts = d.0.plan(op, opts.expected_version)?.drafts;
+        d.0.sets_hold()?;
         self.keyed(&mut drafts[0], key);
         Ok(Decided::Drafts(drafts))
     }

@@ -136,10 +136,7 @@ async fn a_verb_reads_a_conditional_edge_onto_its_targets_key(store: Store) -> H
         got[1].clone(),
         accept(&l, &reviewer, &before).await,
     ];
-    let nope = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let nope = Err(Error::refused(None, Refusal::NotGranted));
     ensure!(
         got == [unmet("skonto_hi", "i12", EDGE), nope, Ok("applied")],
         "a proposed `skonto` whose terms are retired before the accept is refused \

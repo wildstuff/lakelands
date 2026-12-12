@@ -95,6 +95,7 @@ advice() {
         echo "an implementation of the trait must follow" ;;
     function_parameter_count_changed | method_parameter_count_changed)
         echo "every call must pass the new arguments" ;;
+    enum_marked_non_exhaustive) echo "a \`match\` on it needs a \`_\` arm" ;;
     enum_no_repr_variant_discriminant_changed)
         echo "only a cast of the variant with \`as\` sees the new number" ;;
     *) echo "" ;;

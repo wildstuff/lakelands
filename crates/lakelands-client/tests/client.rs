@@ -16,7 +16,7 @@ use lakelands_api::location::Limits;
 use lakelands_api::read::Get;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::{FEED_EXAMINED, FeedFilter};
-use lakelands_api::write::{MigrationReport, WriteOpts};
+use lakelands_api::write::{IngestOpts, MigrationReport, WriteOpts};
 use lakelands_api::{LakeId, LakeStore, Principal, Timestamp, WriteContext};
 use lakelands_client::{ApiKey, RemoteConfig, RemoteLake};
 use lakelands_door_checks::checks::{Cast, patch, setup};
@@ -29,6 +29,20 @@ use tokio::net::TcpListener;
 async fn fake(
     answers: Vec<(u16, &'static str, String)>,
 ) -> (std::net::SocketAddr, Arc<AtomicUsize>) {
+    let (addr, taken, _) = fake_heard(answers).await;
+    (addr, taken)
+}
+
+/// `fake`, and the request lines it was sent, in order.
+async fn fake_heard(
+    answers: Vec<(u16, &'static str, String)>,
+) -> (
+    std::net::SocketAddr,
+    Arc<AtomicUsize>,
+    Arc<std::sync::Mutex<Vec<String>>>,
+) {
+    let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let said = heard.clone();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let taken = Arc::new(AtomicUsize::new(0));
@@ -47,6 +61,10 @@ async fn fake(
                 }
                 head.push(b[0]);
             }
+            let line = String::from_utf8_lossy(&head);
+            said.lock()
+                .unwrap()
+                .push(line.lines().next().unwrap_or_default().to_owned());
             let reply = format!(
                 "HTTP/1.1 {status} X\r\ncontent-type: {media}\r\ncontent-length: {}\r\nlakelands-position: 7\r\nconnection: close\r\n\r\n{body}",
                 body.len()
@@ -59,7 +77,7 @@ async fn fake(
             count.fetch_add(1, Ordering::SeqCst);
         }
     });
-    (addr, taken)
+    (addr, taken, heard)
 }
 
 fn owner(lake: &LakeId) -> Principal {
@@ -88,6 +106,7 @@ fn get(k: &str) -> Get {
 async fn every_error_comes_back_as_the_error_the_server_answered() {
     let refused = |field: Option<&str>, reason| Error::Refused {
         field: field.map(Into::into),
+        ty: None,
         reason,
     };
     let (ty, field) = (TypeName::from("invoice"), "status".into());
@@ -196,6 +215,61 @@ async fn every_error_comes_back_as_the_error_the_server_answered() {
     }
 }
 
+/// A server that does not know the ingest's set-rule flags refuses the
+/// parameter `no_parameter`, as an older server does. The client gives
+/// that refusal to its caller and sends nothing again: it does not ask a
+/// second time without the flag, which would write the call as the
+/// caller did not ask.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_server_refusing_a_set_rule_flag_is_not_asked_again_without_it() {
+    let case = Case::NoParameter {
+        route: "ingest".into(),
+        parameter: "all_or_nothing".into(),
+        takes: None,
+    };
+    let refused = Error::invalid(Said::from(case));
+    let mut body = serde_json::to_value(&refused).unwrap();
+    body["what"] = json!("a sentence");
+    body["todo"] = json!("another");
+    let (addr, taken, heard) = fake_heard(vec![
+        (400, "application/json", body.to_string()),
+        (200, "application/x-ndjson", String::new()),
+    ])
+    .await;
+    let lake = LakeId::from("finance");
+    let remote = common::remote(addr, &lake, keys(&["owner", "importer"]));
+    let c = remote.catalog(WriteContext::default());
+    let who = Cast::of(&lake).importer;
+    let line = SourceRecord {
+        source: None,
+        upstream: None,
+        ty: "invoice".into(),
+        key: "INV-1".into(),
+        fields: patch(&[("amount", json!("1.00"))]),
+        seen_at: None,
+        delivery: None,
+        resubmits: None,
+        line: None,
+        expected_version: None,
+    };
+    let opts = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    let got =
+        lakelands_api::ingest_all_with(c.as_ref(), &who, &"bank".into(), opts, vec![line]).await;
+    assert_eq!(got.unwrap_err(), refused);
+    let heard = heard.lock().unwrap().clone();
+    assert!(
+        heard
+            .first()
+            .is_some_and(|l| l.contains("all_or_nothing=true")),
+        "the flag did not reach the wire: {heard:?}"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert_eq!(taken.load(Ordering::SeqCst), 1, "the call was sent again");
+}
+
 /// An answer that is not the contract's is `Unavailable`, naming the
 /// lake, and never its address, the path or the key.
 #[tokio::test(flavor = "multi_thread")]
@@ -265,6 +339,7 @@ async fn ingest_answers_each_window_and_ends_on_a_refused_record() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let collect = |records: Vec<SourceRecord>| {
         let (c, who) = (f.catalog.clone(), f.cast.importer.clone());
@@ -381,8 +456,24 @@ async fn poll_reads_what_the_stores_own_feed_reads() {
     for filter in &filters {
         for from in [0, 1, head.0, head.0 + 1] {
             for limit in [1, 2, 256] {
-                let want = theirs.poll(Position(from), filter, limit).await.unwrap();
-                let got = ours.poll(Position(from), filter, limit).await.unwrap();
+                let want = theirs
+                    .poll(
+                        &Principal::store(store.lake()),
+                        Position(from),
+                        filter,
+                        limit,
+                    )
+                    .await
+                    .unwrap();
+                let got = ours
+                    .poll(
+                        &Principal::store(store.lake()),
+                        Position(from),
+                        filter,
+                        limit,
+                    )
+                    .await
+                    .unwrap();
                 assert_eq!(got, want, "from {from}, limit {limit}, filter {filter:?}");
             }
         }
@@ -390,17 +481,94 @@ async fn poll_reads_what_the_stores_own_feed_reads() {
     // Caught up, a poll answers nothing and names where to go on; what
     // is written next is there.
     let caught_up = ours
-        .poll(Position(head.0 + 1), &filters[0], 256)
+        .poll(
+            &Principal::store(store.lake()),
+            Position(head.0 + 1),
+            &filters[0],
+            256,
+        )
         .await
         .unwrap();
     assert!(caught_up.events.is_empty());
     assert_eq!(caught_up.next, Position(head.0 + 1));
     let written = write("INV-3", "open").await;
-    let next = ours.poll(caught_up.next, &filters[0], 256).await.unwrap();
+    let next = ours
+        .poll(
+            &Principal::store(store.lake()),
+            caught_up.next,
+            &filters[0],
+            256,
+        )
+        .await
+        .unwrap();
     let positions: Vec<Position> = next.events.iter().map(|e| e.position).collect();
     assert_eq!(positions.last(), Some(&written.position()));
     assert_eq!(next.next, Position(written.position().0 + 1));
     assert_eq!(remote.head().await.unwrap(), written.position());
+}
+
+/// A poll over the wire under a narrowed principal answers what the
+/// store's own feed answers for it, a refusal included: the server judges
+/// the stream as its reader (lakelands#1957).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_narrowed_poll_reads_what_the_stores_own_feed_reads_for_it() {
+    let store = common::memory_lake("finance", Limits::default()).await;
+    let (addr, keys) = common::serve(store.clone()).await;
+    let remote = common::remote(addr, store.lake(), keys);
+    let f = setup(store.clone()).await;
+    for (k, field, v) in [
+        ("INV-1", "status", "open"),
+        ("INV-1", "secret", "s"),
+        ("INV-2", "note", "n"),
+        ("INV-2", "status", "paid"),
+    ] {
+        let (ty, key, patch) = ("invoice".into(), k.into(), patch(&[(field, json!(v))]));
+        f.catalog
+            .upsert(&f.cast.owner, &ty, &key, patch, WriteOpts::default())
+            .await
+            .expect("the write applies");
+    }
+    let of = |types: &[&str]| FeedFilter {
+        types: types.iter().map(|t| TypeName::from(*t)).collect(),
+        ..FeedFilter::default()
+    };
+    let filters = [of(&[]), of(&["invoice"]), of(&["nowhere"])];
+    let head = store.head().await.unwrap();
+    let (theirs, ours) = (store.feed(), remote.feed());
+    let all = theirs
+        .poll(&f.cast.owner, Position(0), &filters[0], 256)
+        .await
+        .unwrap();
+    for who in [&f.cast.clerk, &f.cast.stranger] {
+        for filter in &filters {
+            for from in [0, 1, head.0, head.0 + 1] {
+                let want = theirs.poll(who, Position(from), filter, 256).await;
+                let got = ours.poll(who, Position(from), filter, 256).await;
+                let at = format!("{}, from {from}, filter {filter:?}", who.id);
+                match (got, want) {
+                    (Ok(got), Ok(want)) => assert_eq!(got, want, "{at}"),
+                    (Err(got), Err(want)) => assert_eq!(got.to_string(), want.to_string(), "{at}"),
+                    (got, want) => panic!("{at}: got {got:?}, want {want:?}"),
+                }
+            }
+        }
+        // One event at a time, the same events are followed to the head.
+        let want = theirs
+            .poll(who, Position(0), &filters[0], 256)
+            .await
+            .unwrap();
+        assert!(want.events.len() < all.events.len(), "{}", who.id);
+        let (mut got, mut from) = (Vec::new(), Position(0));
+        while from <= head {
+            let batch = ours.poll(who, from, &filters[0], 1).await.unwrap();
+            assert!(batch.next > from, "{}: no progress at {from}", who.id);
+            got.extend(batch.events);
+            from = batch.next;
+        }
+        assert_eq!(got, want.events, "{}", who.id);
+        let waited = ours.wait(who, Position(0), std::time::Duration::from_secs(5));
+        assert!(waited.await.unwrap() <= head);
+    }
 }
 
 /// A wait over the wire holds the feed's stream until the lake's next
@@ -415,8 +583,9 @@ async fn a_wait_over_the_wire_ends_at_the_next_append() {
     let remote = common::remote(addr, store.lake(), keys);
     let f = setup(store.clone()).await;
     let (head, feed) = (store.head().await.unwrap(), remote.feed());
+    let who = Principal::store(remote.lake());
     let (t, bound) = (Instant::now(), Duration::from_millis(300));
-    let idle = feed.wait(head, bound).await.unwrap();
+    let idle = feed.wait(&who, head, bound).await.unwrap();
     let idled = t.elapsed();
     assert!(idle == head && idled >= bound, "{idle} after {idled:?}");
     let t = Instant::now();
@@ -428,7 +597,7 @@ async fn a_wait_over_the_wire_ends_at_the_next_append() {
             .upsert(at.0, at.1, at.2, status, WriteOpts::default())
             .await
     };
-    let (woke, written) = tokio::join!(feed.wait(head, Duration::from_secs(30)), write);
+    let (woke, written) = tokio::join!(feed.wait(&who, head, Duration::from_secs(30)), write);
     let (woke, written, after) = (woke.unwrap(), written.unwrap().position(), t.elapsed());
     assert!(
         woke == written && after < Duration::from_secs(2),
@@ -456,6 +625,7 @@ async fn a_poll_over_the_wire_that_matches_nothing_reaches_the_head() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     });
     let records = lakelands_door_checks::stream::of(records.collect());
     let bank = SourceId::from("bank");
@@ -472,18 +642,32 @@ async fn a_poll_over_the_wire_that_matches_nothing_reaches_the_head() {
         kinds: vec!["trigger_fired".into()],
         ..FeedFilter::default()
     };
-    let polled = remote.feed().poll(Position(0), &none, 10).await.unwrap();
+    let polled = remote
+        .feed()
+        .poll(&Principal::store(remote.lake()), Position(0), &none, 10)
+        .await
+        .unwrap();
     assert!(polled.events.is_empty());
     assert_eq!((polled.next, polled.head), (head.next(), head));
     let all = FeedFilter::default();
     let ours = remote
         .feed()
-        .poll(Position(0), &all, u32::MAX)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &all,
+            u32::MAX,
+        )
         .await
         .unwrap();
     let theirs = store
         .feed()
-        .poll(Position(0), &all, u32::MAX)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &all,
+            u32::MAX,
+        )
         .await
         .unwrap();
     assert_eq!(ours.events.len() as u32, FEED_EXAMINED);
@@ -628,6 +812,16 @@ async fn every_host_operation_is_unbound_naming_it() {
             "vector_coverage",
             remote.vector_coverage(&ty).await.map(|_| ()),
         ),
+        (
+            "lay_own_marks_again",
+            remote
+                .lay_own_marks_again(lakelands_core::conformance::backing::marking(
+                    "sys.setting",
+                    [("acme.llm_scope".into(), serde_json::json!("cloud"))].into(),
+                ))
+                .await
+                .map(|_| ()),
+        ),
     ];
     for (op, answer) in answers {
         match answer {
@@ -656,10 +850,15 @@ async fn a_feed_filter_with_an_empty_key_is_refused_before_anything_is_sent() {
         keys: vec![RecordKey::from("INV-1"), RecordKey::from("")],
         ..FeedFilter::default()
     };
-    match remote.feed().poll(Position(0), &filter, 10).await {
+    match remote
+        .feed()
+        .poll(&Principal::store(remote.lake()), Position(0), &filter, 10)
+        .await
+    {
         Err(Error::Refused {
             field: Some(field),
             reason: lakelands_api::Refusal::Invalid { .. },
+            ..
         }) => assert_eq!(field.as_str(), "keys"),
         other => panic!("an empty key is refused as invalid, naming `keys`: {other:?}"),
     }
@@ -689,7 +888,8 @@ async fn a_who_without_a_key_is_refused_before_anything_is_sent() {
                 e,
                 Error::Refused {
                     field: None,
-                    reason: Refusal::NotGranted
+                    reason: Refusal::NotGranted,
+                    ..
                 }
             ),
             "{e:?}"
@@ -697,7 +897,12 @@ async fn a_who_without_a_key_is_refused_before_anything_is_sent() {
     }
     let e = remote
         .feed()
-        .poll(Position(0), &FeedFilter::default(), 10)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap_err();
     assert!(
@@ -854,7 +1059,12 @@ async fn no_feed_block_grows_past_its_cap() {
     let remote = capped(endless("200 OK\r\ncontent-type: text/event-stream", &[b'x'; 1024]).await);
     let e = remote
         .feed()
-        .poll(Position(0), &FeedFilter::default(), 10)
+        .poll(
+            &Principal::store(remote.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap_err();
     too_long(e, "a feed block without its end");
@@ -937,7 +1147,8 @@ async fn what_a_path_or_a_header_cannot_carry_is_refused_before_sending() {
                 a,
                 Err(Error::Refused {
                     field: None,
-                    reason: Refusal::Invalid { .. }
+                    reason: Refusal::Invalid { .. },
+                    ..
                 })
             ),
             "case {i}: {a:?}"
@@ -1070,6 +1281,7 @@ async fn an_ingests_delivery_id_goes_over_the_wire() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let (bank, who) = (SourceId::from("bank"), &f.cast.importer);
     let remote = remote.catalog(WriteContext::default());
@@ -1350,4 +1562,32 @@ async fn a_change_to_records_is_planned_enacted_and_accepted_over_the_wire() {
     assert_eq!(after.fields["status"], json!("late"));
     let stale = near.enact(clerk, change, &planned.report_id).await;
     assert!(matches!(stale, Err(Error::Refused { .. })), "{stale:?}");
+}
+
+/// A struct written as a sequence, where an answer is read, is not the
+/// contract's: `Unavailable`, naming the lake, and never the address or
+/// the key (record 110).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_whose_struct_is_a_sequence_is_not_the_contracts() {
+    let (addr, _) = fake(vec![(200, "application/json", "[]".into())]).await;
+    let lake = LakeId::from("finance");
+    let remote = common::remote(addr, &lake, keys(&["owner"]));
+    let c = remote.catalog(WriteContext::default());
+    let e = c
+        .get(&owner(&lake), &"invoice".into(), get("INV-1"))
+        .await
+        .unwrap_err();
+    let Error::Unavailable { situation } = &e else {
+        panic!("expected unavailable, got {e:?}");
+    };
+    let message = situation.to_string();
+    assert!(
+        message.contains("the REST door of lake `finance`"),
+        "{message}"
+    );
+    assert!(
+        !message.contains(&addr.to_string()) && !message.contains("INV"),
+        "{message}"
+    );
+    assert!(!message.contains("k-owner"), "{message}");
 }

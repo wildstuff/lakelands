@@ -146,7 +146,7 @@ error: nothing is bound for the verb executor `ledger`
 {"error":"unbound","seam":"the verb executor `ledger`"}
 ```
 
-`lakelands serve` binds no verb executor, so `create_payment` cannot
+`lakelands serve --mcp` binds no verb executor, so `create_payment` cannot
 run. Yet its description reads "Create the payment of a paid order in
 the ledger. It runs at once." The answer's next step addresses an
 operator, not the caller. The agent stopped rightly, but nothing told it

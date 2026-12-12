@@ -54,7 +54,12 @@ It also refuses a line of the list that no change answers.
 
 The list is the reviewed exception: a change the pull request names,
 and the next release's notes name. Once a release is tagged, the
-baseline becomes the new tag and the list empties.
+baseline becomes the new tag and the list empties. That step is checked,
+not remembered: `scripts/release/surface-baseline.sh` refuses a baseline
+that is not the newest minor tag merged into the branch (a tag at the
+commit itself is the release being cut and does not count), and
+`scripts/release/surface-baseline-test.sh` holds it to a throwaway
+repository.
 
 The job judges a pull request against develop as it stood when its CI
 ran. Two merges may each hold alone and break develop together, so a

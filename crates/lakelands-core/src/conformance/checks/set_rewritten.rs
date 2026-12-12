@@ -188,7 +188,7 @@ async fn a_migration_decides_the_sets_over_its_link_types(store: Store, given: G
     sets_read_as_logged(store.as_ref(), "after the re-key").await?;
     let store = (given.reopen)(store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+        .doing("opening the lake again")?;
     // A rebuild folds the link's join and its move in one page.
     store.rebuild().await.must("rebuilding the projection")?;
     sets_read_as_logged(store.as_ref(), "after the lake is opened again and rebuilt").await?;

@@ -208,6 +208,7 @@ fn a_set_follows_renames_and_two_names_admit_only_what_both_sets_hold() {
     let set = |f: &str, values: &[&str], whole| TypeGrants {
         only_any: [(f.into(), values.iter().map(|v| (*v).to_owned()).collect())].into(),
         whole_sets_only: whole,
+        key_or_listing_only: whole,
         ..TypeGrants::default()
     };
     let mut g = Grants::default();
@@ -223,6 +224,8 @@ fn a_set_follows_renames_and_two_names_admit_only_what_both_sets_hold() {
             .get(&TypeName::from("claim"))
             .cloned()
             .unwrap_or_default();
+        // `key_or_listing_only` is held through renames as `whole_sets_only` is.
+        assert_eq!(t.key_or_listing_only, t.whole_sets_only);
         let any = t.only_any.into_iter();
         let any: Vec<(String, Vec<String>)> = any
             .map(|(f, v)| (f.to_string(), v.into_iter().collect()))
@@ -272,6 +275,30 @@ fn dating_by_a_hidden_valid_time_holds_only_where_every_name_of_the_type_says_it
 }
 
 #[test]
+fn key_or_listing_only_holds_where_any_name_of_the_type_says_it() {
+    let renamed = [Renamed {
+        at: Position(4),
+        ty: "quote".into(),
+        renames: Vec::new(),
+        to: Some("offer".into()),
+    }];
+    let at = |quote: bool, offer: bool| {
+        let held = |yes| TypeGrants {
+            key_or_listing_only: yes,
+            ..TypeGrants::default()
+        };
+        let mut g = Grants::default();
+        g.types.insert("quote".into(), held(quote));
+        g.types.insert("offer".into(), held(offer));
+        g.follow(&renamed, None);
+        g.types[&TypeName::from("offer")].key_or_listing_only
+    };
+    // A grant under another name the type bore only narrows further.
+    assert!(at(true, false) && at(false, true) && at(true, true));
+    assert!(!at(false, false));
+}
+
+#[test]
 fn a_grant_refuses_a_key_it_does_not_know_at_every_level() {
     let refused = |grants: serde_json::Value, key: &str| {
         let said = serde_json::from_value::<Grants>(grants).unwrap_err();
@@ -291,7 +318,8 @@ fn a_grant_refuses_a_key_it_does_not_know_at_every_level() {
         "ingest": true, "restricted": true, "types": {"t": {"default": "read",
         "fields": {"a": "read"}, "only": {"a": "x"}, "only_any": {"b": ["x"]},
         "writes_only": {"a": "x"}, "verbs": ["v"], "hide_where": [hiding],
-        "dates_by_hidden_valid_time": true, "whole_sets_only": true}}});
+        "dates_by_hidden_valid_time": true, "whole_sets_only": true,
+        "key_or_listing_only": true}}});
     let read: Grants = serde_json::from_value(whole.clone()).unwrap();
     assert_eq!(serde_json::to_value(&read).unwrap(), whole);
 }

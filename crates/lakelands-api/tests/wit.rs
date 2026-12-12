@@ -1,5 +1,5 @@
 //! The drift check between this crate and the WIT package in `wit/`
-//! (`lakelands:data@0.23.1`). The crate is the source; the WIT mirrors it,
+//! (`lakelands:data@0.38.0`). The crate is the source; the WIT mirrors it,
 //! and this test fails as soon as the two disagree.
 //!
 //! Three things are compared:
@@ -45,12 +45,12 @@ use lakelands_api::read::{
 };
 use lakelands_api::seam::{FeedBatch, FeedFilter};
 use lakelands_api::write::{
-    AgeReport, Breach, Carried, Carrier, CompactReport, DecidedAt, Declaration, DeclarationKind,
-    FieldConversion, FieldFill, FunctionDecl, InForce, Migration, MigrationReport, Misfit,
-    ObjectSetDecl, Proposal, ProposalFilter, ProposalKind, ProposalState, ProposedWrite,
-    PurgeReport, RecordRef, ReferenceRewrite, Rekeyed, RelationRename, Restated, RuleRun, Thin,
-    ThinReport, TypeRetired, ValueRenamed, ValueTypeMigration, ValueTypeReport, ValueTypeUse,
-    Withdrawal,
+    AgeReport, BorrowDecl, BorrowedKeyField, Breach, Carried, Carrier, CompactReport, DecidedAt,
+    Declaration, DeclarationKind, FieldConversion, FieldFill, FunctionDecl, InForce, Migration,
+    MigrationReport, Misfit, ObjectSetDecl, Proposal, ProposalFilter, ProposalKind, ProposalState,
+    ProposedWrite, PurgeReport, RecordRef, ReferenceRewrite, Rekeyed, RelationRename, Restated,
+    RuleRun, Thin, ThinReport, TypeRetired, ValueRenamed, ValueTypeMigration, ValueTypeReport,
+    ValueTypeUse, Withdrawal,
 };
 use lakelands_api::{
     Access, After, Committed, Cursor, Error, FieldMeta, Find, Found, Get, Grants, IngestOpts,
@@ -209,14 +209,21 @@ fn every_door_of_the_crate_is_a_function_of_the_wit_and_no_other() {
         catalog, doors,
         "the catalog's doors: the `catalog` resource with `query` and `schema`, against `Catalog`"
     );
-    // A door that binds a seam is the host's: the host binds the seams,
-    // as at `open`, and nothing a guest holds can be one.
+    // A door that binds a seam, or is handed one, is the host's: the host
+    // binds the seams, as at `open`, and nothing a guest holds can be one.
+    // Giving back idle connections is the host's too: it owns the memory.
     let mut store = trait_methods(catalog_rs, "LakeStore");
-    store.retain(|door| !["bind_embed", "bind_rerank"].contains(&door.as_str()));
+    let host = [
+        "bind_embed",
+        "bind_rerank",
+        "lay_own_marks_again",
+        "release_idle",
+    ];
+    store.retain(|door| !host.contains(&door.as_str()));
     assert_eq!(
         fns("lake_store"),
         store,
-        "the `lake-store` resource against `LakeStore`, less the doors that bind a seam"
+        "the `lake-store` resource against `LakeStore`, less the doors that bind or take a seam"
     );
     assert_eq!(
         fns("change_feed"),
@@ -266,6 +273,8 @@ fn field_decl() -> FieldDecl {
         sensitive: true,
         searchable: true,
         erasable: true,
+        state_move: true,
+        stamp: true,
         description: Some("d".into()),
         label: Some("l".into()),
         embed: Some(embed_decl()),
@@ -307,6 +316,7 @@ fn constraint_decl() -> ConstraintDecl {
         holds: cond(),
         description: Some("d".into()),
         at_ingest: AtIngest::Admit,
+        over: None,
     }
 }
 
@@ -343,6 +353,7 @@ fn type_decl() -> TypeDecl {
         constraints: vec![constraint_decl()],
         annotations: [("acme.icon".to_owned(), serde_json::json!("x"))].into(),
         insert_only: true,
+        secret: true,
         retired_by: RetiredBy::Verbs,
         name: "invoice".into(),
         key: vec!["f".into()],
@@ -487,6 +498,33 @@ fn thin_report() -> ThinReport {
         records: 4,
         through: Position(9),
         reclaimed: Some(compact_report()),
+    }
+}
+
+fn judged_record() -> lakelands_api::judge::JudgedRecord {
+    lakelands_api::judge::JudgedRecord {
+        index: 0,
+        key: "k".into(),
+        refusals: vec![Refusal::TooLarge { max: 1 }],
+    }
+}
+
+fn unevaluable() -> lakelands_api::judge::UnjudgedWhy {
+    let case = lakelands_api::error::Case::ExistsHere;
+    lakelands_api::judge::UnjudgedWhy::Unevaluable { index: 0, case }
+}
+
+fn unjudged() -> lakelands_api::judge::Unjudged {
+    lakelands_api::judge::Unjudged {
+        constraint: "c".into(),
+        why: unevaluable(),
+    }
+}
+
+fn judge_report() -> lakelands_api::judge::JudgeReport {
+    lakelands_api::judge::JudgeReport {
+        records: vec![judged_record()],
+        unjudged: vec![unjudged()],
     }
 }
 
@@ -684,6 +722,8 @@ fn field_description() -> FieldDescription {
         searchable: true,
         sensitive: true,
         erasable: true,
+        state_move: true,
+        stamp: true,
         description: Some("d".into()),
         label: Some("l".into()),
         embed: Some(embed_decl()),
@@ -838,6 +878,48 @@ fn removed_field() -> lakelands_api::write::RemovedField {
     }
 }
 
+/// A record selection with its field, every member given.
+fn record_selection() -> lakelands_api::write::Selection {
+    lakelands_api::write::Selection::Record {
+        ty: "ord".into(),
+        key: "o1".into(),
+        field: Some("note".into()),
+    }
+}
+
+/// A quarantined row's id.
+fn quarantine_id() -> lakelands_api::quarantine::QuarantineId {
+    lakelands_api::quarantine::QuarantineId {
+        source: "erp".into(),
+        delivery: "d".into(),
+        index: 0,
+    }
+}
+
+/// An erase's report, every member given, so a member the WIT lacks is
+/// named.
+fn erase_report() -> lakelands_api::write::EraseReport {
+    lakelands_api::write::EraseReport {
+        selection: record_selection(),
+        types: vec![forget_records()],
+        fields: vec![removed_field()],
+        versions: 2,
+        keys: vec!["k1".into()],
+        apart: vec!["a1".into()],
+        kept: vec![forget_records()],
+        references: vec![purge_reference()],
+        unshredded: 1,
+        recomputed: vec![record_field()],
+        views: vec!["v".into()],
+        breaches: vec![breach()],
+        log_events: 9,
+        position: Position(3),
+        report_id: "r".into(),
+        quarantined: Some(quarantine_id()),
+        sources: vec!["erp".into()],
+    }
+}
+
 /// A removal's report, every member given, so a member the WIT lacks
 /// is named.
 fn remove_report() -> lakelands_api::write::RemoveReport {
@@ -873,6 +955,7 @@ fn remove_report() -> lakelands_api::write::RemoveReport {
             ty: "ord".into(),
             quarantined: 1,
         }],
+        beyond_sight: true,
     }
 }
 
@@ -1049,6 +1132,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                         hide_where: vec![hidden_where()],
                         dates_by_hidden_valid_time: true,
                         whole_sets_only: true,
+                        key_or_listing_only: true,
                     },
                 )]
                 .into(),
@@ -1071,6 +1155,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     hide_where: vec![hidden_where()],
                     dates_by_hidden_valid_time: true,
                     whole_sets_only: true,
+                    key_or_listing_only: true,
                 }),
                 &[],
                 &["type"],
@@ -1085,6 +1170,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 depth: 1,
                 on_behalf_of: Some("human:b".into()),
                 occasion: Some("live".into()),
+                asked_through: Some("mcp_stdio".into()),
             }),
         ),
         ("field_type", members(&field_type())),
@@ -1210,6 +1296,32 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
         ("thin", members(&thin())),
         ("thin_report", members(&thin_report())),
         (
+            "judge",
+            members(&lakelands_api::judge::Judge {
+                subject: lakelands_api::judge::Subject::Keys(vec!["k".into()]),
+                rules: lakelands_api::judge::Rules::Declared { names: None },
+                at: read_at(),
+            }),
+        ),
+        (
+            "proposed_rule",
+            adjusted(
+                members(&lakelands_api::judge::Rules::Proposed {
+                    name: "c".into(),
+                    holds: Condition::Text("true".into()),
+                }),
+                &["kind"],
+                &[],
+            ),
+        ),
+        ("judge_report", members(&judge_report())),
+        ("judged_record", members(&judged_record())),
+        ("unjudged", members(&unjudged())),
+        (
+            "unevaluable",
+            adjusted(members(&unevaluable()), &["kind"], &[]),
+        ),
+        (
             "source_record",
             members(&SourceRecord {
                 source: Some("meter".into()),
@@ -1224,6 +1336,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     index: 1,
                 }),
                 line: Some(7),
+                expected_version: None,
             }),
         ),
         ("order", members(&order())),
@@ -1281,6 +1394,8 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 commit_window: Some(1024),
                 quarantine_refused: true,
                 run: Some("run-1".into()),
+                all_or_nothing: false,
+                whole_records: false,
             }),
         ),
         // The `applied` record is the variant's members beside its tag.
@@ -1392,6 +1507,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 duplicates: 0,
                 delivery: Some("d1".into()),
                 quarantined: vec![1],
+                held: Vec::new(),
             }),
         ),
         ("depth", members(&Depth { min: 1, max: 2 })),
@@ -1616,6 +1732,14 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 triggers: vec![trigger_decl()],
                 object_sets: vec![object_set_decl()],
                 settings: vec![setting_value()],
+                borrows: vec![BorrowDecl {
+                    name: "part".into(),
+                    lender: "lend".into(),
+                    key: vec![BorrowedKeyField {
+                        name: "sku".into(),
+                        kind: StorageKind::Text,
+                    }],
+                }],
                 may: LakeRights::default(),
             }),
         ),
@@ -1741,6 +1865,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     ty: "ord".into(),
                     quarantined: 1,
                 }],
+                beyond_sight: true,
             }),
         ),
         ("purge_reference", members(&purge_reference())),
@@ -1761,6 +1886,14 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
         ),
         ("forget_way", members(&forget_way())),
         ("remove_report", members(&remove_report())),
+        ("erase_report", members(&erase_report())),
+        (
+            "record_selection",
+            match serde_json::to_value(record_selection()).expect("serialises") {
+                Value::Object(m) => members(&m["record"]),
+                other => panic!("{other} is not a record selection"),
+            },
+        ),
         ("removed_field", members(&removed_field())),
         ("forget_records", members(&forget_records())),
         ("forget_field", members(&forget_field())),
@@ -1919,6 +2052,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                 DeclarationKind::ObjectSet,
                 DeclarationKind::Function,
                 DeclarationKind::Setting,
+                DeclarationKind::Borrow,
             ],
             None,
         ),
@@ -1972,7 +2106,9 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                 Selection::WrittenBefore(_)
                 | Selection::Delivery(_)
                 | Selection::SeenBefore(_)
-                | Selection::Deliveries(_) => {}
+                | Selection::Deliveries(_)
+                | Selection::Record { .. }
+                | Selection::Quarantined(_) => {}
             }
         }
         let _ = guard;
@@ -1982,6 +2118,8 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
             Selection::Delivery("d".into()),
             Selection::SeenBefore(t),
             Selection::Deliveries(Vec::new()),
+            record_selection(),
+            Selection::Quarantined(quarantine_id()),
         ];
         checks.push(("selection", case_names(&all, None)));
     }
@@ -2057,6 +2195,10 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
             // as an `ingest-error`, its places beside its refusal
             // (lakelands#1043).
             Error::Ingested { .. } => {}
+            // A refused proposal of an `accept-many`: answered as an
+            // `accept-error`, its place and id beside its refusal
+            // (lakelands#1802).
+            Error::Accepting { .. } => {}
             // A newer lake's kind, which a component built against this
             // WIT cannot be sent.
             Error::Unknown(_) => {}
@@ -2065,6 +2207,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
     let _ = errors;
     let refused = |reason| Error::Refused {
         field: None,
+        ty: None,
         reason,
     };
     checks.push((
@@ -2100,6 +2243,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
             | Refusal::TooLarge { .. }
             | Refusal::Migration { .. }
             | Refusal::Decided
+            | Refusal::Repeated { .. }
             | Refusal::Declined { .. }
             | Refusal::Unanswered { .. }
             | Refusal::OutOfRange { .. } => {}
@@ -2129,6 +2273,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     report: Box::new(migration_report()),
                 },
                 Refusal::Decided,
+                Refusal::Repeated { index: 0 },
                 Refusal::Declined(said()),
                 Refusal::Unanswered(said()),
                 Refusal::OutOfRange { head: Position(1) },
@@ -2144,7 +2289,9 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
             | Missing::Verb { .. }
             | Missing::Function { .. }
             | Missing::Proposal { .. }
-            | Missing::Quarantined { .. } => {}
+            | Missing::Quarantined { .. }
+            | Missing::Constraint { .. }
+            | Missing::Borrowed { .. } => {}
             // A newer lake's kind, said by its error's message.
             Missing::Unknown(_) => {}
         }
@@ -2169,10 +2316,43 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                         index: 1,
                     },
                 },
+                Missing::Constraint { name: "c".into() },
+                Missing::Borrowed {
+                    ty: "t".into(),
+                    lender: Box::new("l".into()),
+                },
             ],
             Some("kind"),
         ),
     ));
+
+    {
+        use lakelands_api::judge::{Rules, Subject, UnjudgedWhy};
+        fn judged(s: &Subject, r: &Rules, w: &UnjudgedWhy) {
+            match s {
+                Subject::Keys(_) | Subject::Candidates(_) => {}
+            }
+            match r {
+                Rules::Declared { .. } | Rules::Proposed { .. } => {}
+            }
+            match w {
+                UnjudgedWhy::TheWriteAlone | UnjudgedWhy::Unevaluable { .. } => {}
+            }
+        }
+        let _ = judged;
+        let subjects = [Subject::Keys(vec![]), Subject::Candidates(vec![])];
+        checks.push(("subject", case_names(&subjects, None)));
+        let rules = [
+            Rules::Declared { names: None },
+            Rules::Proposed {
+                name: "c".into(),
+                holds: Condition::Text("true".into()),
+            },
+        ];
+        checks.push(("rules", case_names(&rules, Some("kind"))));
+        let whys = [UnjudgedWhy::TheWriteAlone, unevaluable()];
+        checks.push(("unjudged_why", case_names(&whys, Some("kind"))));
+    }
 
     fn writes(w: &ProposedWrite) {
         match w {
@@ -2397,6 +2577,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
             | Declaration::ObjectSet(_)
             | Declaration::Function(_)
             | Declaration::Setting(_)
+            | Declaration::Borrow(_)
             | Declaration::Withdraw(_) => {}
             _ => unreachable!("a declaration of a kind the WIT does not mirror"),
         }
@@ -2450,6 +2631,14 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     risk: Default::default(),
                 }),
                 Declaration::Setting(setting_decl()),
+                Declaration::Borrow(lakelands_api::write::BorrowDecl {
+                    name: "partner".into(),
+                    lender: "north".into(),
+                    key: vec![lakelands_api::write::BorrowedKeyField {
+                        name: "id".into(),
+                        kind: lakelands_api::ontology::StorageKind::Text,
+                    }],
+                }),
                 Declaration::Withdraw(withdrawal()),
             ],
             Some("declare"),

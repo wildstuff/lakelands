@@ -17,110 +17,27 @@ use lakelands_api::write::{Outcome, WriteOpts};
 use crate::conformance::fixture::{doors, fed, reference, source_record, step};
 use crate::conformance::prelude::*;
 
-check!(
-    WRITTEN_AND_WALKED = a_link_is_written_and_walked_with_its_fields,
-    "035 and §2.3: a relation with neither `via` nor `derived` is carried by link records; the walk follows it out and in, and the edge carries the link's own fields"
-);
-
-check!(
-    ONE_PER_PAIR = writing_a_link_again_changes_its_fields_and_keeps_one_link,
-    "035: a link is keyed by its pair, so writing it again changes its fields and advances its version, never adds a second link"
-);
-
-check!(
-    UNLINK_KEEPS_HISTORY = an_unlinked_link_leaves_the_walk_and_stays_in_its_history,
-    "035 and §2.3: unlink retires the link record; the walk no longer follows it, and a read as of before the unlink still does; an unlink answers in a retirement's order, the grant before the record"
-);
-
-check!(
-    CARDINALITY = a_link_that_would_break_the_relations_cardinality_is_refused,
-    "§2.3 and 024, extended: many_to_one allows one live link per `from`; a second is refused as a constraint and nothing is appended, and a principal without write on the link type is refused not_granted before the links are read; the record already linked is named only to a caller shown it, so a writer without `restricted`, or a holder of `only` not admitted to it, finds no key of it in the whole error (051)"
-);
-
-check!(
-    VERB_KEEPS_ENDS = a_verb_on_a_link_type_keeps_what_the_link_door_keeps,
-    "035 and 003, extended (lakelands#759): a verb on a relation's link type writes a live link's own fields and never its ends: one whose `set` names `from` or `to` is refused as invalid where it is declared, by `declare`, `propose` and `apply` alike; its call on a link an end of which is retired is refused as `link` with a field is, word for word, on that end, and nothing is appended, and so is the accept of a call proposed while both ends were live (lakelands#847), and so are the call and the accept of a verb that reaches outside the lake, which runs on a link with both ends live (lakelands#935); a caller without `restricted` whose link has a held end, and a holder of `only` on an end's type not admitted to that end, are each answered as for a key no link has, by either verb; and a verb on the link type a relation's rename left behind is refused as on a type that is not declared; each door keeps its family's order: with an end retired and a stale expected version, `link` is refused on the end as without the version, and the verb's call answers the conflict"
-);
-
-check!(
-    SET_NAMES_ITS_LINK_TYPE = a_set_declares_a_relation_and_what_stands_on_its_link_type,
-    "035 and 028, extended: one set that declares a type with a relation carried by link records and a verb, a trigger, an object set and a view on the relation's link type is applied to a lake that holds none of them, and the same set of another type is proposed, listed to its reviewer with every declaration and nothing more, is not listed to a reviewer kept from the link type its relation brings, whose accept and reject of it answer as an id that does not exist (013, extended), and is accepted, and the owner alone, with nothing on its link type, is listed to that reviewer with `more` and the relation without its link fields, refused it at the accept as not granted, and applied by the accept of one listed it whole (lakelands#867); on the applied one a link and the verb's call each fire the trigger; a set whose verb names the link type of a relation its type does not declare is refused as on a type that is not declared, at the verb, by `apply` and `propose` alike, and one whose type no longer declares the relation the lake holds is refused with that refusal among its problems; a set that adds a field to a link type the lake holds and reads it is applied; an author not shown a link type the lake holds is refused a trigger on it as on a type that is not declared, alone and word for word in a set that declares its owner, applied or proposed, and one kept from a field of it is refused an object set that reads the field as reading a field it does not know, at the set, alone and word for word with the owner beside it"
-);
-
-check!(
-    REMOVED_RETIRES_LINKS = a_migration_that_removes_a_relation_retires_its_live_links,
-    "027 and 035, extended (lakelands#938): the migration that removes a relation carried by link records retires every live link of it in its own append, each by an event caused by the `migrated`, links a source brought and authored ones alike and a restricted one with them; its report lists the relation under `dropped` with that number, and an unlinked link is not in it; to an author without `restricted` the report is whole and the same whether a link is held or none is, its apply is refused `grant_needed` (062), and the owner's retires the held link too; afterwards `get` answers no link at the head and `find` none with a total of none, and a read as of before the migration answers each; a removal proposed is applied by its accept, which retires the links live then, one linked since among them; the relation declared again starts with none"
-);
-
-check!(
-    REMOVED_KEEPS_READERS = a_removed_relations_link_type_keeps_its_trigger_its_set_and_its_view,
-    "035, extended: a relation with a trigger, an object set and a view on its link type and no verb is removed by its migration, which retires the relation's live links in its own append, each by an event of its own caused by the migration: the trigger fires for each, caused by its retirement, the set holds none and the view counts none; `describe` still lists the three and the link type, and `link` and `unlink` over the relation are refused; a trigger, a set and a view are still declared on the link type, a `retire` of one of its links is refused at the ordinary door, as for any link type, and a retired end sets nothing off; a read as of before the migration answers the links, a purge of the source that fed them takes none, and the relation declared again starts with none"
-);
-
-check!(
-    LIVE_ENDS = a_link_to_a_key_that_is_no_live_record_is_refused,
-    "032 and 035: a link's ends are references, so a link to a key that is not a live record of the target is refused on `to`"
-);
-
-check!(
-    OWN_DOORS = link_records_are_made_through_the_link_doors_and_ingest_only,
-    "035 and §2.3: upsert and retire refuse a link type's records, before a retry under the key of a link, and `propose` refuses an upsert and a retirement of one as they do (lakelands#847); a caller cannot declare a link type; the link door refuses a relation whose links arrive by ingest, before `from` among the fields, `from` among the fields before a retry, and a retry before the record checks (035, extended); and ingest writes them"
-);
-
-check!(
-    CARRIER_KEPT = a_relation_cannot_move_between_via_and_link_records,
-    "035 and §2.3: a declaration that gives a relation via it did not have, or takes it away, is refused"
-);
-
-check!(
-    LINK_GRANTS = a_link_field_the_principal_may_not_write_refuses_the_link,
-    "035: the link doors check the principal's grants on the link type's fields as upsert does"
-);
-
-check!(
-    LINK_SHAPE = a_relations_fields_are_declared_when_added_and_migrated_when_retyped,
-    "007, 027 and 035: adding an optional link field is declared; retyping one reshapes the link type, is refused at declare and goes through migrate on the owner type"
-);
-
-check!(
-    RETIRED_END = retiring_an_end_keeps_the_link_and_the_walk_skips_the_retired_end,
-    "032 and 035: retiring a record others link to stays allowed and keeps the links' history; the walk does not reach the retired record"
-);
-
-check!(
-    ONE_PER_TO = a_relation_that_allows_one_link_per_target_refuses_a_second,
-    "§2.3: one_to_many and one_to_one allow one live link per `to`; a second link into it is refused as a constraint"
-);
-
-check!(
-    AUTHORITY_FLIP = a_relations_authority_changes_by_declaration_and_keeps_its_links,
-    "035, extended: a relation's authority changes by an ordinary declaration; the door its links arrive by swaps, and the links already written stay; `unlink` removes a source relation's link as it does any, whatever the authority"
-);
-
-check!(
-    INGEST_CARDINALITY = ingest_holds_a_source_relations_cardinality_over_the_lake_and_the_window,
-    "§2.3 and 016, extended (lakelands#886): a link that arrives by ingest holds the relation's cardinality over the lake's live links and the window's, an end read from the key when the record leaves it out; a pair sent whole and cut after its first link on a signal is refused at its second link in the one case `linked_already_from`, naming the first's end, `from` 0 and 1 telling what was written, and where the link that holds is restricted, a writer without `restricted` is named no end, whole and cut alike; under `one_to_one` a link from `ia` to `pb` after `ib → pb` and `ia → pa` is refused `linked_already_from` naming `pa`, whole and cut after the first, since `from`'s other link is looked for, in the lake and then the window, before `to`'s"
-);
-
-check!(
-    REDECLARED_TARGET = a_relation_declared_again_with_another_target_is_a_migration,
-    "027 and 035, extended: a relation removed by migrate has its live links retired, and the preflight lists it under `dropped` with their number, none when none is live (lakelands#554); its link type stands with them as history, so declaring it again with another target would reshape them, and is refused, naming the link type"
-);
-
-check!(
-    RESTRICTED_LINK = a_restricted_link_is_walked_only_with_the_restricted_grant,
-    "035 and the retention hold: a link's edge comes from its own record, so a restricted link is walked only by a principal with the `restricted` grant"
-);
-
-check!(
-    NARROWING = narrowing_a_relations_cardinality_is_refused_while_links_would_break,
-    "027 and §2.3: narrowing a relation's cardinality is a migration, and its preflight refuses it while live links would break the narrower rule"
-);
-
-check!(
-    LINK_CHECKS_MIGRATED = a_migration_meets_its_link_types_checks,
-    "027, 028 and 035, extended (lakelands#1124): a link field that only the checks of its link type refuse (a `json` field named like a type, a derived field that depends on no field, one a function computes from an input the link does not hold, an embedding that is not derived) is refused alike, naming the link type under its owner's links, by `declare`, by a migration that keeps the owner's shape and by one that reshapes it, at the preflight and at the apply, appending nothing and leaving the link type undeclared, and an embedding on the links with no backend bound is refused as unbound by a reshaping migration, at the preflight and at the apply, and at the accept of one proposed while it was bound; a change only a migration may make is told after every other check, so `declare` tells such a fault before a reshape, and of several such changes the first, in a fixed order: the type's reshape, then each link type's, then a constraint added"
-);
+check! { WRITTEN_AND_WALKED = a_link_is_written_and_walked_with_its_fields, "035 and §2.3: a relation with neither `via` nor `derived` is carried by link records; the walk follows it out and in, and the edge carries the link's own fields" }
+check! { ONE_PER_PAIR = writing_a_link_again_changes_its_fields_and_keeps_one_link, "035: a link is keyed by its pair, so writing it again changes its fields and advances its version, never adds a second link" }
+check! { UNLINK_KEEPS_HISTORY = an_unlinked_link_leaves_the_walk_and_stays_in_its_history, "035 and §2.3: unlink retires the link record; the walk no longer follows it, and a read as of before the unlink still does; an unlink answers in a retirement's order, the grant before the record" }
+check! { CARDINALITY = a_link_that_would_break_the_relations_cardinality_is_refused, "§2.3 and 024, extended: many_to_one allows one live link per `from`; a second is refused as a constraint and nothing is appended, and a principal without write on the link type is refused not_granted before the links are read; the record already linked is named only to a caller shown it, so a writer without `restricted`, or a holder of `only` not admitted to it, finds no key of it in the whole error (051)" }
+check! { VERB_KEEPS_ENDS = a_verb_on_a_link_type_keeps_what_the_link_door_keeps, "035 and 003, extended (lakelands#759): a verb on a relation's link type writes a live link's own fields and never its ends: one whose `set` names `from` or `to` is refused as invalid where it is declared, by `declare`, `propose` and `apply` alike; its call on a link an end of which is retired is refused as `link` with a field is, word for word, on that end, and nothing is appended, and so is the accept of a call proposed while both ends were live (lakelands#847), and so are the call and the accept of a verb that reaches outside the lake, which runs on a link with both ends live (lakelands#935); a caller without `restricted` whose link has a held end, and a holder of `only` on an end's type not admitted to that end, are each answered as for a key no link has, by either verb; and a verb on the link type a relation's rename left behind is refused as on a type that is not declared; each door keeps its family's order: with an end retired and a stale expected version, `link` is refused on the end as without the version, and the verb's call answers the conflict" }
+check! { SET_NAMES_ITS_LINK_TYPE = a_set_declares_a_relation_and_what_stands_on_its_link_type, "035 and 028, extended: one set that declares a type with a relation carried by link records and a verb, a trigger, an object set and a view on the relation's link type is applied to a lake that holds none of them, and the same set of another type is proposed, listed to its reviewer with every declaration and nothing more, is not listed to a reviewer kept from the link type its relation brings, whose accept and reject of it answer as an id that does not exist (013, extended), and is accepted, and the owner alone, with nothing on its link type, is listed to that reviewer with `more` and the relation without its link fields, refused it at the accept as not granted, and applied by the accept of one listed it whole (lakelands#867); on the applied one a link and the verb's call each fire the trigger; a set whose verb names the link type of a relation its type does not declare is refused as on a type that is not declared, at the verb, by `apply` and `propose` alike, and one whose type no longer declares the relation the lake holds is refused with that refusal among its problems; a set that adds a field to a link type the lake holds and reads it is applied; an author not shown a link type the lake holds is refused a trigger on it as on a type that is not declared, alone and word for word in a set that declares its owner, applied or proposed, and one kept from a field of it is refused an object set that reads the field as reading a field it does not know, at the set, alone and word for word with the owner beside it" }
+check! { REMOVED_RETIRES_LINKS = a_migration_that_removes_a_relation_retires_its_live_links, "027 and 035, extended (lakelands#938): the migration that removes a relation carried by link records retires every live link of it in its own append, each by an event caused by the `migrated`, links a source brought and authored ones alike and a restricted one with them; its report lists the relation under `dropped` with that number, and an unlinked link is not in it; to an author without `restricted` the report is whole and the same whether a link is held or none is, its apply is refused `grant_needed` (062), and the owner's retires the held link too; afterwards `get` answers no link at the head and `find` none with a total of none, and a read as of before the migration answers each; a removal proposed is applied by its accept, which retires the links live then, one linked since among them; the relation declared again starts with none" }
+check! { REMOVED_KEEPS_READERS = a_removed_relations_link_type_keeps_its_trigger_its_set_and_its_view, "035, extended: a relation with a trigger, an object set and a view on its link type and no verb is removed by its migration, which retires the relation's live links in its own append, each by an event of its own caused by the migration: the trigger fires for each, caused by its retirement, the set holds none and the view counts none; `describe` still lists the three and the link type, and `link` and `unlink` over the relation are refused; a trigger, a set and a view are still declared on the link type, a `retire` of one of its links is refused at the ordinary door, as for any link type, and a retired end sets nothing off; a read as of before the migration answers the links, a purge of the source that fed them takes none, and the relation declared again starts with none" }
+check! { LIVE_ENDS = a_link_to_a_key_that_is_no_live_record_is_refused, "032 and 035: a link's ends are references, so a link to a key that is not a live record of the target is refused on `to`" }
+check! { OWN_DOORS = link_records_are_made_through_the_link_doors_and_ingest_only, "035 and §2.3: upsert and retire refuse a link type's records, before a retry under the key of a link, and `propose` refuses an upsert and a retirement of one as they do (lakelands#847); a caller cannot declare a link type; the link door refuses a relation whose links arrive by ingest, before `from` among the fields, `from` among the fields before a retry, and a retry before the record checks (035, extended); and ingest writes them" }
+check! { CARRIER_KEPT = a_relation_cannot_move_between_via_and_link_records, "035 and §2.3: a declaration that gives a relation via it did not have, or takes it away, is refused" }
+check! { LINK_GRANTS = a_link_field_the_principal_may_not_write_refuses_the_link, "035: the link doors check the principal's grants on the link type's fields as upsert does" }
+check! { LINK_SHAPE = a_relations_fields_are_declared_when_added_and_migrated_when_retyped, "007, 027 and 035: adding an optional link field is declared; retyping one reshapes the link type, is refused at declare and goes through migrate on the owner type" }
+check! { RETIRED_END = retiring_an_end_keeps_the_link_and_the_walk_skips_the_retired_end, "032 and 035: retiring a record others link to stays allowed and keeps the links' history; the walk does not reach the retired record" }
+check! { ONE_PER_TO = a_relation_that_allows_one_link_per_target_refuses_a_second, "§2.3: one_to_many and one_to_one allow one live link per `to`; a second link into it is refused as a constraint" }
+check! { AUTHORITY_FLIP = a_relations_authority_changes_by_declaration_and_keeps_its_links, "035, extended: a relation's authority changes by an ordinary declaration; the door its links arrive by swaps, and the links already written stay; `unlink` removes a source relation's link as it does any, whatever the authority" }
+check! { INGEST_CARDINALITY = ingest_holds_a_source_relations_cardinality_over_the_lake_and_the_window, "§2.3 and 016, extended (lakelands#886): a link that arrives by ingest holds the relation's cardinality over the lake's live links and the window's, an end read from the key when the record leaves it out; a pair sent whole and cut after its first link on a signal is refused at its second link in the one case `linked_already_from`, naming the first's end, `from` 0 and 1 telling what was written, and where the link that holds is restricted, a writer without `restricted` is named no end, whole and cut alike; under `one_to_one` a link from `ia` to `pb` after `ib → pb` and `ia → pa` is refused `linked_already_from` naming `pa`, whole and cut after the first, since `from`'s other link is looked for, in the lake and then the window, before `to`'s" }
+check! { REDECLARED_TARGET = a_relation_declared_again_with_another_target_is_a_migration, "027 and 035, extended: a relation removed by migrate has its live links retired, and the preflight lists it under `dropped` with their number, none when none is live (lakelands#554); its link type stands with them as history, so declaring it again with another target would reshape them, and is refused, naming the link type" }
+check! { RESTRICTED_LINK = a_restricted_link_is_walked_only_with_the_restricted_grant, "035 and the retention hold: a link's edge comes from its own record, so a restricted link is walked only by a principal with the `restricted` grant" }
+check! { NARROWING = narrowing_a_relations_cardinality_is_refused_while_links_would_break, "027 and §2.3: narrowing a relation's cardinality is a migration, and its preflight refuses it while live links would break the narrower rule" }
+check! { LINK_CHECKS_MIGRATED = a_migration_meets_its_link_types_checks, "027, 028 and 035, extended (lakelands#1124): a link field that only the checks of its link type refuse (a `json` field named like a type, a derived field that depends on no field, one a function computes from an input the link does not hold, an embedding that is not derived) is refused alike, naming the link type under its owner's links, by `declare`, by a migration that keeps the owner's shape and by one that reshapes it, at the preflight and at the apply, appending nothing and leaving the link type undeclared, and an embedding on the links with no backend bound is refused as unbound by a reshaping migration, at the preflight and at the apply, and at the accept of one proposed while it was bound; a change only a migration may make is told after every other check, so `declare` tells such a fault before a reshape, and of several such changes the first, in a fixed order: the type's reshape, then each link type's, then a constraint added" }
 
 const LT: &str = "sys.link.invoice.approved_by";
 pub(super) const SEPT: &str = "2026-09-01T00:00:00.000000Z";
@@ -251,10 +168,10 @@ async fn a_link_is_written_and_walked_with_its_fields(store: Store) -> Held {
     let Lake { cat, own } = &l;
     link_ok(&l, "i1", "p1", json!({"since": SEPT})).await?;
     let out = walked(cat.as_ref(), own, "invoice", "i1", Walk::Out, None).await?;
-    ensure!(
-        pairs(&out) == ["i1>p1"],
-        "walking `approved_by` out of i1 must reach p1 over the link; it answered {:?}",
-        pairs(&out)
+    is!(
+        pairs(&out),
+        ["i1>p1"],
+        "walking `approved_by` out of i1 must reach p1 over the link"
     );
     ensure!(
         out[0].fields.get("since") == Some(&json!(SEPT)),
@@ -262,10 +179,10 @@ async fn a_link_is_written_and_walked_with_its_fields(store: Store) -> Held {
         out[0].fields
     );
     let inn = walked(cat.as_ref(), own, "partner", "p1", Walk::In, None).await?;
-    ensure!(
-        pairs(&inn) == ["i1>p1"],
-        "walking `approved_by` into p1 must come from i1; it answered {:?}",
-        pairs(&inn)
+    is!(
+        pairs(&inn),
+        ["i1>p1"],
+        "walking `approved_by` into p1 must come from i1"
     );
     Ok(())
 }
@@ -744,10 +661,10 @@ async fn link_records_are_made_through_the_link_doors_and_ingest_only(store: Sto
     let QueryResult::Graph { edges, .. } = reply.data else {
         return Err(Failure::new("a graph projection answered something else"));
     };
-    ensure!(
-        pairs(&edges) == ["i1>p2"],
-        "the ingested link is walked like any; the walk answered {:?}",
-        pairs(&edges)
+    is!(
+        pairs(&edges),
+        ["i1>p2"],
+        "the ingested link is walked like any"
     );
     Ok(())
 }
@@ -910,10 +827,10 @@ async fn a_relations_authority_changes_by_declaration_and_keeps_its_links(store:
          answered {by_door:?}"
     );
     let kept = walked(cat.as_ref(), own, "invoice", "i1", Walk::Out, None).await?;
-    ensure!(
-        pairs(&kept) == ["i1>p1"],
-        "the link written before the flip stays; the walk answered {:?}",
-        pairs(&kept)
+    is!(
+        pairs(&kept),
+        ["i1>p1"],
+        "the link written before the flip stays"
     );
     l.ingest(
         "registry",
@@ -926,10 +843,10 @@ async fn a_relations_authority_changes_by_declaration_and_keeps_its_links(store:
     .await
     .must("ingesting the link i2 → p2, its ends from the key")?;
     let arrived = walked(cat.as_ref(), own, "invoice", "i2", Walk::Out, None).await?;
-    ensure!(
-        pairs(&arrived) == ["i2>p2"],
-        "the ingested link, its ends read from its key, is walked; the walk answered {:?}",
-        pairs(&arrived)
+    is!(
+        pairs(&arrived),
+        ["i2>p2"],
+        "the ingested link, its ends read from its key, is walked"
     );
     let unlinked = unlink(&l, "i2", "p2").await;
     unlinked.must("unlinking the link a source wrote")?;
@@ -1151,10 +1068,10 @@ async fn a_restricted_link_is_walked_only_with_the_restricted_grant(store: Store
         pairs(&hidden)
     );
     let seen = walked(cat.as_ref(), own, "invoice", "i1", Walk::Out, None).await?;
-    ensure!(
-        pairs(&seen) == ["i1>p1"],
-        "the owner holds the `restricted` grant and walks the link; it answered {:?}",
-        pairs(&seen)
+    is!(
+        pairs(&seen),
+        ["i1>p1"],
+        "the owner holds the `restricted` grant and walks the link"
     );
     Ok(())
 }
@@ -1315,10 +1232,7 @@ async fn a_set_declares_a_relation_and_what_stands_on_its_link_type(store: Store
         _ => Vec::new(),
     };
     let refused = cat.accept(&blind, &bare).await.map(|_| ());
-    let not_granted = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let not_granted = Err(Error::refused(None, Refusal::NotGranted));
     let applied = cat.accept(own, &bare).await;
     ensure!(
         link_fields == [0]
@@ -1418,13 +1332,11 @@ async fn a_set_declares_a_relation_and_what_stands_on_its_link_type(store: Store
         cat.apply(&blind, beside).await,
         cat.declare(&blind, reads).await,
     );
-    let at_set = json!({"code": "unknown_field", "field": "since",
-        "at": [{"code": "object_set", "name": "since_known"}]});
     ensure!(
-        invalid_like(&alone, &at_set) && beside == alone,
-        "an author kept from `since` of `{lt}` is refused an object set that reads it as \
-         reading a field it does not know, at the set: alone, and word for word with the \
-         owner in the same set; it answered {alone:?} and {beside:?}"
+        matches!(refused_on(&alone), Some(("since", Refusal::NotGranted))) && beside == alone,
+        "an author kept from `since` of `{lt}` is refused an object set that reads it as not \
+         granted on it: alone, and word for word with the owner in the same set; it answered \
+         {alone:?} and {beside:?}"
     );
     let what = "a set that names a link type no relation carries, or one its author is not shown";
     head_unmoved(store.as_ref(), before, what).await

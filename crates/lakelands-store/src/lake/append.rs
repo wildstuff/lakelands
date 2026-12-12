@@ -17,7 +17,7 @@ impl Lake {
     /// [`Self::append`], for drafts decided over the records in `reads`:
     /// the fold takes each from there instead of reading it again, while
     /// its view is at the position they were read at.
-    pub fn append_after(
+    pub(crate) fn append_after(
         &self,
         w: &mut Writer,
         drafts: Vec<Draft>,
@@ -37,6 +37,18 @@ impl Lake {
         reads: Reads,
     ) -> Result<Vec<Event>> {
         self.durable(w, &lease, &stored)?;
+        // An erase of a quarantined row, the act's or a close's, destroys
+        // its delivery's apart keys once it is durable (115).
+        for e in &events {
+            if let EventBody::ValuesErased {
+                selection: lakelands_api::write::Selection::Quarantined(id),
+                apart,
+                ..
+            } = &e.body
+            {
+                self.keys.destroy_apart(&id.source, apart)?;
+            }
+        }
         self.landed(w, events, reads)
     }
 

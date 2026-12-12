@@ -13,7 +13,7 @@ use lakelands_api::ontology::{FieldDecl, StorageKind, TriggerDecl, TypeDecl};
 use lakelands_api::principal::{WriteContext, WriteOrigin};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::{Declaration, WriteOpts};
-use lakelands_api::{Grants, LakeStore, Location, Patch, Principal, PrincipalKind, Refusal};
+use lakelands_api::{LakeStore, Location, Patch, Principal, Refusal};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 
@@ -21,12 +21,7 @@ use serde_json::json;
 const RACES: u32 = 500;
 
 fn owner() -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "trigger-race".into(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of("trigger-race")
 }
 
 fn job(n: u32) -> Patch {
@@ -77,6 +72,7 @@ async fn a_reaction_naming_a_firing_appended_concurrently_never_passes_its_ceili
             cause: Some(firing),
             on_behalf_of: None,
             occasion: None,
+            asked_through: None,
         });
         let (direct, react) = (cat.clone(), own.clone());
         let a = tokio::spawn(async move {

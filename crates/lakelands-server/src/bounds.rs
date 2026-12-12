@@ -40,7 +40,7 @@ impl Limit {
         }
     }
 
-    fn get(self) -> Option<u64> {
+    pub(crate) fn get(self) -> Option<u64> {
         match self {
             Limit::Off => None,
             Limit::At(n) => Some(n.get()),
@@ -88,7 +88,8 @@ pub struct Bounds {
     pub principal_rate: Limit,
     /// The requests of a principal answered at once.
     pub principal_in_flight: Limit,
-    /// The largest body read whole, in bytes.
+    /// The largest body read whole, in bytes, and the most of an ingest's
+    /// answer held while its client reads none of it.
     pub body_bytes: Limit,
 }
 

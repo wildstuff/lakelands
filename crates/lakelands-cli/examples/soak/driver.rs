@@ -756,6 +756,7 @@ impl Desk {
                         delivery: None,
                         resubmits: None,
                         line: None,
+                        expected_version: None,
                     })
                     .collect();
                 let s: lakelands_api::SourceStream = Box::pin(Stream(records.into_iter()));
@@ -1250,7 +1251,12 @@ async fn feed_follows(store: &RemoteLake, next: &mut Position) -> Result<u64, St
     let mut seen = 0;
     loop {
         let batch = feed
-            .poll(*next, &FeedFilter::default(), 1000)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                *next,
+                &FeedFilter::default(),
+                1000,
+            )
             .await
             .map_err(|e| format!("the feed: {e}"))?;
         for e in &batch.events {

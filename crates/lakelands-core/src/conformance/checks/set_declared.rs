@@ -205,7 +205,7 @@ async fn a_type_declared_again_decides_the_sets_its_computed_fields_move(
         ..Seams::default()
     };
     let opened = (given.relimit)(store, backed, limits()).await;
-    let store = opened.map_err(|e| Failure::new(format!("opening again: {e}")))?;
+    let store = opened.doing("opening again")?;
     let l = Lake::of(store.as_ref());
     let from = store.head().await.must("the head")?.next();
     (l.cat.declare(&l.own, bill(1)).await).must("bill again")?;

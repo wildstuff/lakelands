@@ -506,7 +506,8 @@ a converted field kept members its filter no longer holds for.
 ### A consumer waits on the feed
 
 A consumer that has caught up waits for the next append with
-`wait(after, within)`, instead of sleeping and polling again. The wait
+`wait(who, after, within)`, instead of sleeping and polling again. It
+is asked as the principal that polls, and the trait makes none up. The wait
 answers the head once the log is past `after`, or once `within` has
 passed. It never answers past the head a poll reads, so a poll after it
 answers what woke it. The lake knows the moment it appends, and every
@@ -514,6 +515,31 @@ consumer that slept found that moment again at its own pace, a quarter
 of a second late by default and four times a second while the lake was
 idle. Positions and acknowledgements stay the consumer's; only the
 waiting moved into the lake (lakelands#1061).
+
+### A poll is judged as its reader
+
+A poll is asked as a principal and judged as its other reads are
+(119). A filter naming a type it may not read is refused as `may_read`
+refuses it, and one closed to it by name or declared `secret` is not
+there. Of the events the filter admits, it is told those about types it
+may read and records it may get, and none about no type, which are the
+lake's.
+
+- **What it passes over still counts.** An event it is not told is
+  counted among those a poll examines, and `next` moves past it as it
+  does for one who reads everything, so a judged reader is caught up as
+  soon as an owner is and learns only that something was not told.
+- **A record is judged as the head holds it, retired or not.** One who
+  may get a record hears of its retirement, and of the writes before it.
+  Every event is judged at the head, not at its own position: who may
+  read a record is a question of now, and a record its reader may no
+  longer get tells it nothing of its past.
+- **`overruled` names only what the batch tells.** The mark of a
+  reaction the reader is not told would say that it happened.
+- **One who reads everything is not judged.** Its poll is the log
+  unfiltered by sight, so a type the lake does not hold answers an
+  empty batch to it, where a judged reader is refused it as `may_read`
+  refuses it.
 
 ## Why
 
@@ -618,3 +644,8 @@ own pace, and adding one changes nothing in the lake.
   constraint's is; before, `preceding` was a constraint's alone and a
   guard read no other record (lakelands#1604).
 - Amended by 100 (lakelands#1640), proposed for 0.23.0.
+- A poll is asked as its reader and judged as its other reads are; the
+  feed answered every caller as an owner before, and a door that judged
+  nothing could not hand it to a narrower one (lakelands#1914).
+- A wait takes its reader as a poll does; the trait's own `wait` had
+  made up an owner to poll as (lakelands#1963).

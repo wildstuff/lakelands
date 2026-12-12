@@ -94,10 +94,10 @@ async fn callers_expecting_one_version_leave_one_winner_and_conflicts_naming_it(
         },
     ] = won[..]
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "{N} writes expected version 1 of `k` at once; exactly one is applied, and {} were: {answers:?}",
             won.len()
-        )));
+        );
     };
     ensure!(
         *left == Version(2),
@@ -224,9 +224,7 @@ async fn writers_each_moving_one_below_the_set_ceiling_all_land(
         ..limits()
     };
     let relimit = (given.relimit)(store, Seams::default(), two);
-    let store = relimit
-        .await
-        .map_err(|e| Failure::new(format!("opening at a ceiling of two: {e}")))?;
+    let store = relimit.await.doing("opening at a ceiling of two")?;
     let l = Lake::of(store.as_ref());
     let callers: Vec<Caller<'static, Result<Outcome, Failure>>> = (0..N)
         .map(|w| {

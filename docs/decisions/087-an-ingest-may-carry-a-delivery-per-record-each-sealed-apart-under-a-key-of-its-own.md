@@ -1,5 +1,7 @@
 # 087 — An ingest may carry a delivery per record, each sealed apart under a key of its own
 
+> Amended by 126 (lakelands#1938), accepted 2026-12-10, not yet built: a later call under the same delivery seals under the key the log names for it, a key that seals nothing is destroyed after its window, and an erase of a record destroys the apart keys whose every value it takes (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
+
 ## What is decided
 
 Decided on lakelands#1528 by the operator (2026-10-28), for 0.21.0. It needs no log format of its
@@ -84,9 +86,10 @@ which record came first.
 ### A window asks for its new keys apart in one request, and has them before it is appended
 
 `KeyStore::create_apart_many(&self, lake, sources: &[SourceId]) ->
-Result<Vec<KeyId>>`: one new key apart for each entry, in order, a
-source named once per key it needs. Its default loops over
-`create_apart`, so every key store compiles and answers as before; a key
+Result<Vec<(KeyId, DataKey)>>`: one new key apart for each entry, in
+order, with the key itself, a source named once per key it needs. Its
+default asks `create_apart` and then `key` for each, so a key store that
+does not implement it compiles and answers as before; a key
 store that keeps its keys durably implements it to keep them all with
 one sync. Like `create_apart`, it answers only once its keys are kept as
 durably as it keeps any key: the doc of both now says so.
@@ -99,6 +102,12 @@ its key and its source are well formed, its source is not forgotten
 (058), and it carries a non-null value of an erasable field. The keys
 are therefore durable before the append that seals under them, as one
 key is today.
+
+**The keys are answered, and held no longer than they are used**
+(lakelands#1937). The writer seals under what the request answers and
+reads no key apart back. The call holds the keys it made until it ends,
+and the lake holds one only while its window runs: what an open lake
+holds grows with its sources' versions, not with its deliveries.
 
 **The request is a saving, and no answer turns on it.** The window is
 then judged as now. Where the request fails, or the scan missed a pair,

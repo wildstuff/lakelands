@@ -148,7 +148,7 @@ pub struct Writer {
 /// What the lake declares at one position, as a read needs it and before
 /// any rule of who is shown what: nothing of a reader is in it. It is
 /// built once and shared by every read at a position of its range.
-pub struct Shape {
+pub(crate) struct Shape {
     /// The ontology.
     pub ontology: Ontology,
     /// Every declaration, as `Ontology::declared` lists them, each in
@@ -171,6 +171,10 @@ impl InForce for Shape {
 
     fn declared(&self) -> std::borrow::Cow<'_, [lakelands_api::engine::Declared]> {
         (&self.declared[..]).into()
+    }
+
+    fn borrows(&self, name: &TypeName) -> bool {
+        self.ontology.borrowed.contains_key(name)
     }
 }
 
@@ -206,6 +210,7 @@ pub(crate) fn ends_a_range(body: &EventBody) -> bool {
         | EventBody::ObjectSetChanged { .. }
         | EventBody::SourceForgotten { .. }
         | EventBody::ValuesRemoved { .. }
+        | EventBody::ValuesErased { .. }
         | EventBody::SourcePurged { .. }
         | EventBody::ActWhole { .. }
         | EventBody::ValuesThinned { .. }
@@ -293,6 +298,9 @@ pub struct Lake {
     /// what the log and the lists leave owed is sent then, as an open
     /// sends it (`crate::build::owed`, 097).
     regained: AtomicBool,
+    /// Whether an append closed a quarantined entry with its erase
+    /// (`erase_on_close`, 115): the turn's end sends the restate it owes.
+    pub(crate) erased: AtomicBool,
     /// The caller's handles to the lake: the store facade and the doors
     /// taken from it. The last one gone gives the lease up, though a job
     /// beside the writer still holds the lake while it runs.
@@ -349,6 +357,9 @@ pub struct Lake {
     /// Why the writer's open rebuilt the projection: an older build laid
     /// it out (lakelands#1151).
     rebuilt_at_open: Option<String>,
+    /// The format the writer's open carried the lake up from, where it did
+    /// (lakelands#1824).
+    upgraded_at_open: Option<u32>,
 }
 
 /// The holder a lease this process takes names: the process.
@@ -432,7 +443,7 @@ pub(crate) fn every(retired: bool) -> lakelands_api::engine::Scan {
 /// restriction hides the record from a reader; the value stays what the
 /// lake computes with, as the fold keeps it, so a read, a writer opened
 /// again and a rebuild agree.
-pub fn settings_in(
+pub(crate) fn settings_in(
     view: &dyn ProjectionView,
     ontology: &Ontology,
 ) -> Result<BTreeMap<String, Value>> {
@@ -663,26 +674,11 @@ impl Lake {
         let shape = self.shape(view)?;
         let tip = view.position().map(|p| (p, Digest::zero()));
         Ok(Writer {
-            lease: None,
             tip,
-            staged: None,
-            closing: BTreeSet::new(),
             last_known_at: wall_clock(),
             ontology: shape.ontology.clone(),
             settings: shape.settings.clone(),
-            owed: Vec::new(),
-            held: BTreeMap::new(),
-            behind: false,
-            failed: None,
-            answers: Vec::new(),
-            plans: record::Plans::default(),
-            lost: false,
-            forgotten: BTreeSet::new(),
-            removals: Vec::new(),
-            ahead: BTreeSet::new(),
-            rebuilding: false,
-            zone: None,
-            sized: None,
+            ..Writer::new(None)
         })
     }
 
@@ -752,7 +748,7 @@ impl Lake {
 
     /// A system principal of this lake, named `id`, with every grant: the
     /// store acting for itself, the host, or a proposer being applied.
-    pub(crate) fn system(&self, id: impl Into<String>) -> lakelands_api::Principal {
+    pub fn system(&self, id: impl Into<String>) -> lakelands_api::Principal {
         lakelands_api::Principal {
             kind: lakelands_api::PrincipalKind::System,
             id: id.into(),
@@ -762,23 +758,23 @@ impl Lake {
     }
 
     /// The embedding backend bound now, if any.
-    pub fn embed(&self) -> Option<Arc<dyn EmbedBackend>> {
+    pub(crate) fn embed(&self) -> Option<Arc<dyn EmbedBackend>> {
         lakelands_core::lock(&self.embed).clone()
     }
 
     /// Bind `backend` in place of the one bound now. A batch holds the
     /// backend it read when it asked, so this reaches the next batch.
-    pub fn bind_embed(&self, backend: Arc<dyn EmbedBackend>) {
+    pub(crate) fn bind_embed(&self, backend: Arc<dyn EmbedBackend>) {
         *lakelands_core::lock(&self.embed) = Some(backend);
     }
 
     /// The reranker bound now, if any.
-    pub fn rerank(&self) -> Option<Arc<dyn Reranker>> {
+    pub(crate) fn rerank(&self) -> Option<Arc<dyn Reranker>> {
         lakelands_core::lock(&self.rerank).clone()
     }
 
     /// Bind `backend` in place of the reranker bound now.
-    pub fn bind_rerank(&self, backend: Arc<dyn Reranker>) {
+    pub(crate) fn bind_rerank(&self, backend: Arc<dyn Reranker>) {
         *lakelands_core::lock(&self.rerank) = Some(backend);
     }
 
@@ -1018,6 +1014,17 @@ impl Lake {
         if who.grants.types.is_empty() {
             return Ok((make(who, &[], at, force), None));
         }
+        // A grant names the types of this lake: a borrowed one is another
+        // lake's, and nothing here is granted on it. It is judged here, and
+        // not where a grant is made, because a grant arrives with the
+        // principal on each call: no door takes one by itself. Each granted
+        // name is looked up, as the grants are the fewer.
+        let borrowed = who.grants.types.keys().find(|t| force.borrows(t)).cloned();
+        if let Some(ty) = borrowed {
+            return Err(Error::invalid(lakelands_api::error::Case::BorrowedGrant {
+                ty,
+            }));
+        }
         let read = head.is_none().then(|| self.renames(None)).transpose()?;
         let list = head.or(read.as_deref()).unwrap_or_default();
         Ok((make(who, list, at, force), Some(list.len())))
@@ -1025,7 +1032,7 @@ impl Lake {
 
     /// The log from a position, a page at a time, opened and checked: a
     /// caller holds one page, never the range (`Pages`).
-    pub fn pages(&self, from: Position) -> Pages<'_> {
+    pub(crate) fn pages(&self, from: Position) -> Pages<'_> {
         Pages {
             lake: self,
             at: Some(from),
@@ -1041,7 +1048,7 @@ impl Lake {
 
     /// [`Lake::read_events`], each event with the last position of its
     /// append (`lakelands_core::log::append_end`).
-    pub fn read_ended(&self, from: Position, limit: u32) -> Result<Vec<(Event, Position)>> {
+    pub(crate) fn read_ended(&self, from: Position, limit: u32) -> Result<Vec<(Event, Position)>> {
         let (mut out, mut restorer) = (Vec::new(), Restorer::default());
         let mut at = from;
         loop {
@@ -1069,14 +1076,17 @@ impl Lake {
     /// at most [`READ_THROUGH`] positions between two of them is read
     /// through rather than sought again, and the events in it are dropped
     /// unopened: nothing is answered from them.
-    pub fn read_these(&self, positions: &[Position]) -> Result<Vec<Event>> {
+    pub(crate) fn read_these(&self, positions: &[Position]) -> Result<Vec<Event>> {
         let read = self.read_these_ended(positions)?;
         Ok(read.into_iter().map(|(e, _)| e).collect())
     }
 
     /// [`Lake::read_these`], each event with the last position of its
     /// append (`lakelands_core::log::append_end`).
-    pub fn read_these_ended(&self, positions: &[Position]) -> Result<Vec<(Event, Position)>> {
+    pub(crate) fn read_these_ended(
+        &self,
+        positions: &[Position],
+    ) -> Result<Vec<(Event, Position)>> {
         let mut out = Vec::with_capacity(positions.len());
         let (mut rest, mut restorer) = (positions, Restorer::default());
         while let Some(&first) = rest.first() {
@@ -1329,7 +1339,9 @@ impl Lake {
             .collect();
         let owed = |r: &crate::remove::Removal| acts.get(&r.at).is_some_and(|s| s == "owed");
         let mut restating: Vec<crate::remove::Removal> = Vec::new();
-        for act in (crate::remove::acts(self, view)?)
+        // Told, as a rebuild is: an erase of a record selects by the
+        // names the record bore (115).
+        for act in (crate::remove::told(self, view)?)
             .iter()
             .filter(|r| owed(r))
         {
@@ -1425,8 +1437,10 @@ impl Lake {
             .iter()
             .filter_map(crate::remove::Removal::of)
         {
-            self.keys.doom(&act.source, &act.keys);
-            self.keys.doom(&act.source, &act.apart);
+            if let Some(source) = &act.source {
+                self.keys.doom(source, &act.keys);
+                self.keys.doom(source, &act.apart);
+            }
         }
         for (source, state) in &forgotten {
             if state != "done" {
@@ -1577,13 +1591,18 @@ impl Lake {
     /// last one tried failed: the cause alone. The act answered, and the
     /// writer's open goes on without it (lakelands#1161); the next open, a
     /// repeat of the act or a compact that runs clears it.
-    pub fn reclaim_owed(&self) -> Option<String> {
+    pub(crate) fn reclaim_owed(&self) -> Option<String> {
         lakelands_core::lock(&self.reclaim_owed).clone()
     }
 
     /// Why the writer's open rebuilt the projection, where it did.
-    pub fn rebuilt_at_open(&self) -> Option<String> {
+    pub(crate) fn rebuilt_at_open(&self) -> Option<String> {
         self.rebuilt_at_open.clone()
+    }
+
+    /// The format the writer's open carried the lake up from, where it did.
+    pub(crate) fn upgraded_at_open(&self) -> Option<u32> {
+        self.upgraded_at_open
     }
 
     /// The last position folded into the projection, as this handle last
@@ -1614,7 +1633,7 @@ impl Lake {
     /// The head once it is past `after`, or when `within` has passed: what
     /// a feed's poll reads up to, so a wait wakes when a poll would answer
     /// more, and never before.
-    pub async fn wait_past(&self, after: Position, within: std::time::Duration) -> Position {
+    pub(crate) async fn wait_past(&self, after: Position, within: std::time::Duration) -> Position {
         let mut heads = self.heads.subscribe();
         let past = heads.wait_for(|h| *h > after.0);
         let _ = tokio::time::timeout(within, past).await;
@@ -1669,7 +1688,7 @@ impl Lake {
     }
 
     /// Whether this handle holds the lease.
-    pub fn is_writer(&self) -> bool {
+    pub(crate) fn is_writer(&self) -> bool {
         self.holds_lease.load(Ordering::Acquire)
     }
 
@@ -1677,6 +1696,12 @@ impl Lake {
     /// clearing the mark.
     pub(crate) fn took_lease_again(&self) -> bool {
         self.regained.swap(false, Ordering::AcqRel)
+    }
+
+    /// Whether an append erased a closed entry's values since the last
+    /// turn looked, clearing the mark.
+    pub(crate) fn erased_on_close(&self) -> bool {
+        self.erased.swap(false, Ordering::AcqRel)
     }
 }
 
@@ -1691,7 +1716,7 @@ impl Lake {
 
     /// One more of the caller's handles: the store facade or the doors
     /// taken from it.
-    pub(crate) fn hold(&self) {
+    pub fn hold(&self) {
         if self.owned.load(Ordering::Acquire) {
             self.held.fetch_add(1, Ordering::AcqRel);
         }
@@ -1745,7 +1770,7 @@ impl Drop for Lake {
 }
 
 /// A proposal by id, from a view.
-pub fn find_proposal(view: &dyn ProjectionView, id: &ProposalId) -> Result<Proposal> {
+pub(crate) fn find_proposal(view: &dyn ProjectionView, id: &ProposalId) -> Result<Proposal> {
     view.proposals(&ProposalFilter {
         limit: Some(u32::MAX),
         ..Default::default()
@@ -1787,7 +1812,7 @@ pub(crate) fn read_only() -> Error {
 /// `PAGE` events, or more to finish a set of declarations, ending with it
 /// and read at most a chunk beyond it; opened and checked; the iteration
 /// ends after the tip, or after the first error.
-pub struct Pages<'a> {
+pub(crate) struct Pages<'a> {
     lake: &'a Lake,
     at: Option<Position>,
 }
@@ -1836,7 +1861,7 @@ impl Iterator for Pages<'_> {
 /// unless something else was folded in between; then nothing kept is
 /// used, since the position is part of the key.
 #[derive(Default)]
-pub struct Reads(
+pub(crate) struct Reads(
     RefCell<BTreeMap<ReadAt, Option<StoredRecord>>>,
     RefCell<BTreeMap<StateAt, Option<crate::kept::State>>>,
 );
@@ -1871,7 +1896,7 @@ impl Reads {
     }
 
     /// A record as `view` holds it, read from the view the first time.
-    pub fn get(
+    pub(crate) fn get(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -1888,7 +1913,7 @@ impl Reads {
 
     /// Reads together the records of `ty` at `keys` not read yet, so that
     /// [`Self::get`] answers each of them as it would have read it alone.
-    pub fn prime(
+    pub(crate) fn prime(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -2176,6 +2201,7 @@ fn reads_a_record(body: &EventBody) -> bool {
         // a purge's list and its whole's mark.
         | EventBody::SourceForgotten { .. }
         | EventBody::ValuesRemoved { .. }
+        | EventBody::ValuesErased { .. }
         | EventBody::SourcePurged { .. }
         | EventBody::ActWhole { .. } => false,
     }
@@ -2236,7 +2262,7 @@ impl crate::writes::Written for Staged {
 
 /// What one append has written so far, read before the projection.
 #[derive(Default)]
-pub struct Staged {
+pub(crate) struct Staged {
     /// The records this transaction wrote, each under the key and in the
     /// state it has now: ended only where the fold ended a kept view's
     /// record or a thinning took one, which `each` leaves out.
@@ -2310,7 +2336,7 @@ impl Staged {
     /// append folded: read at the key it had before them, or ended at the
     /// step it moved away at. What the append wrote always comes first; a
     /// read kept from before it never answers over it.
-    pub fn record(
+    pub(crate) fn record(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -2399,7 +2425,10 @@ impl Staged {
     }
 
     /// The records of one type written in this append.
-    pub fn of_type<'a>(&'a self, ty: &'a TypeName) -> impl Iterator<Item = &'a StoredRecord> + 'a {
+    pub(crate) fn of_type<'a>(
+        &'a self,
+        ty: &'a TypeName,
+    ) -> impl Iterator<Item = &'a StoredRecord> + 'a {
         self.records
             .range((ty.clone(), RecordKey::from(""))..)
             .take_while(move |((t, _), _)| t == ty)
@@ -2465,7 +2494,7 @@ impl Staged {
     }
 
     /// Remember a record written in this append.
-    pub fn put(&mut self, r: StoredRecord) {
+    pub(crate) fn put(&mut self, r: StoredRecord) {
         let at = (r.ty.clone(), r.key.clone());
         match &mut self.undo {
             Some(undo) => undo.record(at.clone(), self.records.insert(at, r)),

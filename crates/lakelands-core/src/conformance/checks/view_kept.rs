@@ -1506,7 +1506,7 @@ async fn a_group_term_that_is_no_bucket_of_a_source_field_is_refused(store: Stor
     for (what, declared, want) in cases {
         let before = s.head().await.must("the head")?;
         let declared = serde_json::from_value::<Declaration>(declared)
-            .map_err(|e| Failure::new(format!("a view grouped by `{what}` does not read: {e}")))?;
+            .doing(format!("a view grouped by `{what}` does not read"))?;
         let answer = l.cat.declare(&l.own, declared).await;
         refused_like(&format!("a view grouped by `{what}`"), answer, &want)?;
         head_unmoved(s, before, &format!("a view grouped by `{what}`")).await?;
@@ -2187,7 +2187,7 @@ async fn keys_by_cursor(l: &Lake, view: &str, mut find: Find) -> Result<Vec<Vec<
                 }
             }
             Found::Groups { .. } => {
-                return Err(Failure::new(format!("a page of `{view}` answered groups")));
+                fail!("a page of `{view}` answered groups");
             }
         }
     }

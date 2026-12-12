@@ -63,7 +63,7 @@ macro_rules! catalog {
         $(#[$meta])*
         // A parameter is documented by the template that names it.
         #[allow(missing_docs)]
-        #[derive(Clone, Debug, PartialEq, Eq, ::serde::Serialize, ::serde::Deserialize)]
+        #[derive(Clone, Debug, PartialEq, Eq, ::serde::Serialize)]
         #[serde(tag = $tag, rename_all = "snake_case")]
         pub enum $set {
             $(
@@ -73,6 +73,50 @@ macro_rules! catalog {
             /// A case this build does not know.
             #[serde(skip)]
             Unknown($crate::error::Unknown),
+        }
+
+        // Serde's `tag` reading buffers a variant's content where the
+        // strict reader cannot see it, so the tag is read here and the
+        // case is read member by member through the strict reader.
+        impl<'de> ::serde::Deserialize<'de> for $set {
+            fn deserialize<D>(d: D) -> ::std::result::Result<$set, D::Error>
+            where
+                D: ::serde::Deserializer<'de>,
+            {
+                #[derive(::serde::Deserialize)]
+                #[serde(rename_all = "snake_case")]
+                enum Codes {
+                    $($case,)*
+                }
+
+                fn read<E>(value: ::serde_json::Value) -> ::std::result::Result<$set, E>
+                where
+                    E: ::serde::de::Error,
+                {
+                    let mut map = $crate::strict::object(value, $tag)?;
+                    let code = $crate::strict::code(&mut map, $tag)?;
+                    let code: Codes = ::serde::Deserialize::deserialize(
+                        ::serde::de::value::StrDeserializer::<E>::new(&code),
+                    )?;
+                    Ok(match code {
+                        $(
+                            Codes::$case => {
+                                #[derive(::serde::Deserialize)]
+                                struct __Case {
+                                    $($($(#[$attr])* $param: $ty,)*)?
+                                }
+                                #[allow(unused_variables)]
+                                let __Case {
+                                    $($($param,)*)?
+                                } = $crate::strict::at(map)?;
+                                $set::$case $({ $($param),* })?
+                            }
+                        )*
+                    })
+                }
+
+                read(<::serde_json::Value as ::serde::Deserialize>::deserialize(d)?)
+            }
         }
 
         impl $crate::error::Closed for $set {
@@ -431,6 +475,18 @@ impl Param for Printed {
     fn names(&self, _: &mut Named) {}
 }
 
+/// A record by its type and key: `` `t` `k` ``.
+impl Param for crate::write::RecordRef {
+    fn said(&self) -> Option<String> {
+        Some(format!("`{}` `{}`", self.ty, self.key))
+    }
+
+    fn names(&self, n: &mut Named) {
+        n.types.push(self.ty.clone());
+        n.keys.push(self.key.clone());
+    }
+}
+
 /// A cardinality by its name in a declaration: `many_to_one`.
 impl Param for Cardinality {
     fn said(&self) -> Option<String> {
@@ -639,6 +695,10 @@ catalog! {
         Initial => "`initial`",
         /// A field's `erasable`.
         Erasable => "`erasable`",
+        /// A field's `state_move`.
+        StateMove => "`state_move`",
+        /// A field's `stamp`.
+        Stamp => "`stamp`",
         /// A field's `authority`.
         Authority => "`authority`",
         /// A field's `admits`.
@@ -674,6 +734,9 @@ named! {
         Eof = "eof" => "cut short",
         /// A failure to read the bytes.
         Io = "io" => "an I/O failure",
+        /// A sequence where the contract takes an object: its members
+        /// are named, not given by position.
+        Positional { takes: String } = "positional" => "its members are named, not given by position: write it as an object that takes {takes}",
     }
 }
 
@@ -685,6 +748,17 @@ impl From<&serde_json::Error> for JsonFault {
             Category::Data => JsonFault::Data,
             Category::Eof => JsonFault::Eof,
             Category::Io => JsonFault::Io,
+        }
+    }
+}
+
+impl From<&crate::strict::Fault> for JsonFault {
+    fn from(fault: &crate::strict::Fault) -> JsonFault {
+        match fault {
+            crate::strict::Fault::Positional { takes, .. } => JsonFault::Positional {
+                takes: takes.clone(),
+            },
+            _ => JsonFault::Data,
         }
     }
 }
@@ -1059,6 +1133,22 @@ catalog! {
         InitialNotOfType => "only a field of a type declares one",
         /// An `initial` value on a field that names a record.
         InitialReference => "a field that names a record is checked against that record by the door that writes it",
+        /// `state_move` on a field of no type.
+        StateMoveNotOfType => "only a field of a type's own moves with its state",
+        /// `state_move` on a view's field.
+        StateMoveInView => "a view's records are computed, and none is taken",
+        /// `state_move` on a key's field.
+        StateMoveKey => "a key's field is the record's key, which no state move writes",
+        /// `state_move` on a field no author, no verb and no shared source writes.
+        StateMoveNotAuthored => "only a field whose authority is `authored`, `shared` or `verb`, and that no step derives, declares one",
+        /// `stamp` on a field of no type.
+        StampNotOfType => "only a field of a type's own can be a stamp",
+        /// `stamp` on a view's field.
+        StampInView => "no hand wrote a view's computed record, so none is stamped",
+        /// `stamp` on a key's field.
+        StampKey => "a key's field is the record's key, which is no stamp",
+        /// `stamp` on a field a step derives.
+        StampDerived => "a derived field is computed, and no hand wrote it",
         /// An inverse two relations name onto one target.
         InverseTwice { inverse: RelationName, target: TypeName } => "`{inverse}` is already the inverse of a relation onto `{target}`; an inverse names one relation",
         /// A `json` field named as a type.
@@ -1159,6 +1249,8 @@ catalog! {
         TypeVerbWrites { #[serde(rename = "type")] ty: TypeName } => "it is declared on the type `{ty}`, and an effect on a record needs a record it does not have",
         /// A type named that is not declared.
         Undeclared { #[serde(rename = "type")] ty: TypeName } => "`{ty}` is not a declared type",
+        /// A declaration that names two or more types that are not declared.
+        UndeclaredTypes { names: Names } => "it names the types {names}, which are not declared",
         /// A valid time over a field that is neither a date-time nor a date.
         ValidTimeNotTime { field: FieldName, axis: String, kind: StorageKind } => "it names `{field}` as its `{axis}`, a {kind} field; a valid time is a date_time or a date field",
         /// A field its author may name, sent as a valid time where one over
@@ -1273,6 +1365,8 @@ catalog! {
         InEmpty => "an `in` lists one value at least",
         /// An `exists` outside a verb's `requires` and set values.
         ExistsHere => "exists() has meaning in a verb's `requires` and set values, over a relation a path may begin at",
+        /// An `extract` whose pattern is no quoted text literal.
+        ExtractTakesLiteral => "extract() takes its pattern as a quoted text literal, which the check reads before any record runs",
         /// A `preceding` outside a constraint and a trigger's `when`, or
         /// over a view's rows.
         PrecedingHere => "preceding() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the record before it in its series",
@@ -1481,6 +1575,10 @@ catalog! {
         NoRelationAnywhere { relation: RelationName } => "no type has a relation `{relation}` to walk",
         /// A step over a relation that its type does not walk that way.
         NoRelationToWalk { #[serde(rename = "type")] ty: TypeName, relation: RelationName, walk: Walk } => "`{ty}` has no relation `{relation}` to walk {walk}",
+        /// A text search, naming no `fields`, of a type with no searchable
+        /// field its principal reads: said alike whether the type declares
+        /// none or only ones hidden from it.
+        NoSearchableField { #[serde(rename = "type")] ty: TypeName } => "`{ty}` has no searchable field this search reads; rank by a vector field, or list its records",
         /// A field a search, or a `search_weights` setting's `text_fields`,
         /// names that is not searchable.
         NotSearchable {
@@ -1513,6 +1611,14 @@ catalog! {
             #[serde(rename = "type")]
             ty: TypeName,
         } => "this read needs every record of `{ty}`; you may read only some of them",
+        /// A read that selects among the records of a type (a filtered
+        /// `find`, a pattern, a search, its description) or walks to, from
+        /// or through it, where the reader's grant admits only some of its
+        /// records and holds `key_or_listing_only` on it.
+        KeyOrListingOnly {
+            #[serde(rename = "type")]
+            ty: TypeName,
+        } => "your grant narrows `{ty}` to some of its records and admits them only by key or as an unfiltered listing",
         /// An order by a field computed at the read.
         OrderAtRead { field: FieldName, #[serde(rename = "type")] ty: TypeName } => "`order_by` names `{field}` of `{ty}`, which is computed at the read; order by a stored field it is computed from",
         /// An order by a value or a time that names no field.
@@ -1707,6 +1813,9 @@ catalog! {
         /// A host's `occasion` that is empty, too long or holds a control
         /// character.
         OccasionForm { max: usize } => "`occasion` is not empty, is at most {max} bytes and holds no control character",
+        /// A host's `asked_through` that is empty, too long or holds a
+        /// control character.
+        AskedThroughForm { max: usize } => "`asked_through` is not empty, is at most {max} bytes and holds no control character",
         /// A type declared again since its migration was proposed.
         ChangedSinceProposed { #[serde(rename = "type")] ty: TypeName } => "`{ty}` changed since this migration was proposed; propose it again",
         /// A bundle's declaration under a name declared again since it was proposed.
@@ -1773,11 +1882,31 @@ catalog! {
         RemoveNotShredded { source: SourceId, count: u64 } => "{count} value(s) of erasable fields of `{source}` the removal takes would be redacted only, not shredded: in plaintext, or sealed under a version of its key that also seals values outside the selection; nothing is removed",
         /// A removal's report of another removal, or of a selection the log has moved past.
         RemoveReportStale => "that report is not of this removal at its position; run the preflight again",
+        /// A removal whose selection is a record's or a quarantined entry's: that is an erase (115).
+        RemoveErases => "a selection of a record, a field of one, or a quarantined entry is an erase, not a removal; erase it with `erase_values`",
+        /// An erase whose selection names a source's values, not a record's or a quarantined entry's (115).
+        EraseSelection => "an erase selects a record, a field of one, or a quarantined entry; take a source's values back with `remove_values`",
+        /// An erase asked to shred that would redact values only (115).
+        EraseNotShredded { count: u64 } => "{count} value(s) the erase takes would be redacted only, not shredded: an erase shreds only a quarantined entry's delivery key, where that key seals nothing outside the entry; nothing is erased",
+        /// An erase's report of another erase, or of a selection the log has moved past.
+        EraseReportStale => "that report is not of this erase at its position; run the preflight again",
         /// A record with no value for a required field.
         Required { #[serde(rename = "type")] ty: TypeName, field: FieldName } => "`{ty}` requires a value for `{field}`",
         /// A write that would leave a record breaking its type's
         /// constraint.
         ConstraintBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "`{ty}` `{key}` would break the constraint `{constraint}`",
+        /// A write that would leave the set of records sharing a parent
+        /// breaking a set rule; the parent is named, never its values.
+        SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef> } => "the `{ty}` records of {parent} would break the constraint `{constraint}`",
+        /// A set rule asked of a write that cannot hold the whole set.
+        SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
+        /// An all-or-nothing ingest with more records than one window holds.
+        AllOrNothingOver { max: u32 } => "an ingest that writes all or nothing holds at most {max} records, one window; nothing is written",
+        /// An all-or-nothing ingest that also quarantines.
+        AllOrNothingQuarantine => "an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest",
+        /// A judge's candidate whose own type is not the type the call
+        /// names; nothing of the call is judged (113).
+        CandidateOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type",
         /// Records a walk of the lake would leave breaking their type's
         /// constraint: a declaration's or a migration's computing again, a
         /// re-key's rewritten references, a value type's renames.
@@ -1844,7 +1973,7 @@ catalog! {
         VerbTypeTakesNoKey { verb: VerbName, #[serde(rename = "type")] ty: TypeName } => "verb `{verb}` is called on the type `{ty}`, not on a record: it takes no key",
         /// A verb's assignment computing what its field does not take.
         VerbValueUnfit { verb: VerbName, field: FieldName } => "verb `{verb}` computes a value that does not fit `{field}`",
-        /// An ingest of a record an insert-only type holds already.
+        /// An ingest of a record an insert-only type holds already, or that differs from it as a whole under `whole_records`.
         WrittenOnce { #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "`{ty}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired",
         /// A pinned proposal's accept after its record or type changed.
         WriteChangedSinceProposed { #[serde(rename = "type")] ty: TypeName, #[serde(default, skip_serializing_if = "Option::is_none")] key: Option<RecordKey> } => "`{ty}`[ `{key}`] changed since this write was proposed; propose it again",
@@ -1959,6 +2088,30 @@ catalog! {
             #[serde(rename = "type")]
             ty: TypeName,
         } => "the view `{ty}` cannot be kept",
+
+        // ---- borrowed types
+        /// A type declared under a name this lake already uses for a borrowed type, or a borrowed type under the name of an own type.
+        BorrowNameTaken { #[serde(rename = "type")] ty: TypeName } => "`{ty}` is already a name in this lake, as an own type or as a borrowed one",
+        /// A borrowed type whose key names no field.
+        BorrowKeyEmpty { #[serde(rename = "type")] ty: TypeName } => "the borrowed type `{ty}` states no key field; its key has at least one",
+        /// A borrowed type whose key names a field twice.
+        BorrowKeyRepeats { field: FieldName } => "the borrowed key field `{field}` is stated twice",
+        /// A borrowed type whose key states a field of a kind a key does not take.
+        BorrowKeyKind { field: FieldName, kind: StorageKind } => "the borrowed key field `{field}` is of kind {kind}, which a key does not take",
+        /// A declaration that steps through, or reads whole, a reference to a borrowed type.
+        BorrowedReference { field: FieldName, #[serde(rename = "type")] ty: TypeName } => "`{field}` refers to the borrowed type `{ty}`, a record of another lake that this lake cannot step through or read beyond its key",
+        /// A grant that names a borrowed type.
+        BorrowedGrant { #[serde(rename = "type")] ty: TypeName } => "`{ty}` is a borrowed type; a grant names the types of this lake",
+        /// A query that orders, ranges or applies text to a field referring to a borrowed type.
+        BorrowedOrder { field: FieldName } => "`{field}` refers to a record of another lake; it can be compared for equality, and for membership, only",
+        /// A key whose parts are not of the shape the borrowed declaration states.
+        BorrowedKeyShape { field: FieldName, shape: String } => "the key of the reference `{field}` does not fit the shape the borrowed type states: `{shape}` expected",
+        /// An entry of a lender's answer: the caller is not shown the borrowed type there, or holds nothing in that lake. An entry, never the call's error, and the same whatever the key, so it tells neither which record exists nor which address is right.
+        BorrowedNotShown { lake: Box<LakeId> } => "the lake `{lake}` shows you nothing at this address",
+        /// An entry of a lender's answer: the caller is shown the borrowed type, and the lender holds no record of the key. An entry, never the call's error.
+        BorrowedGone { lake: Box<LakeId>, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "the lake `{lake}` holds no record `{key}` of `{ty}` you are shown",
+        /// A lender that no longer keys a borrowed type by the fields this lake's declaration states, to a caller it shows the type to: the whole resolution is refused, `{ty}` being this lake's name for it.
+        BorrowedRekeyed { lake: Box<LakeId>, #[serde(rename = "type")] ty: TypeName } => "the lake `{lake}` no longer keys `{ty}` as this lake borrows it",
 
         // ---- migrations
         /// A constraint added to a type in force, or changed, by `declare`.
@@ -2157,6 +2310,10 @@ catalog! {
         ImportNotEmpty { lake: Box<LakeId>, head: Position } => "the lake `{lake}` already holds events through position {head}; an import makes a new lake and goes only into one that holds nothing",
         /// An export holding another lake's events.
         ImportOtherLake { position: Position, held: Box<LakeId>, lake: Box<LakeId> } => "the export's directory holds at position {position} an event of the lake `{held}`, and the import makes `{lake}`; a lake's name is inside every hash, so an export opens only as the lake it came from; nothing was imported",
+        /// A restore to a position inside an append.
+        RestoreInsideAppend { position: Position, end: Position } => "position {position} is inside an append that ends at position {end}; a restore stops at the end of an append, so name {end}",
+        /// A restore to a position past the directory's head.
+        RestorePastHead { position: Position, head: Position } => "position {position} is past the head of the directory, position {head}; name a position through {head}",
         /// A lake's storage that holds another lake: a PostgreSQL schema, or a directory.
         LakeOther { schema: Option<String>, held: String, lake: Box<LakeId> } => "[the schema `{schema}`|the lake's directory] holds the lake `{held}`, not `{lake}`",
         /// A PostgreSQL location's URL that names no user.
@@ -2207,7 +2364,7 @@ catalog! {
         /// A host's key with no principal named.
         NoForwardedPrincipal => "a host's key acts for the principal `Lakelands-Principal` names by its id, and the call names none",
         /// A forwarded write context that is not one.
-        ForwardedContextForm => "`Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of` and `occasion` as JSON",
+        ForwardedContextForm => "`Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of`, `occasion` and `asked_through` as JSON",
         /// An idempotency key a header cannot carry.
         IdempotencyKeyHeader => "the idempotency key holds a character a header cannot carry, such as a line break",
         /// Both compare-and-set headers.
@@ -2222,6 +2379,8 @@ catalog! {
         IngestMediaType => "ingest takes application/x-ndjson",
         /// An ingest line that is not a record.
         LineNotRecord { line: usize, fault: JsonFault, column: usize } => "line {line} is not a record `ingest` takes: {fault}, at column {column}",
+        /// An ingest line refused for its form, which no column names: a line written as a sequence is one serde would have read.
+        LineNotRecordForm { line: usize, fault: JsonFault } => "line {line} is not a record `ingest` takes, and no column names it: {fault}",
         /// An ingest line over the length one may have.
         LineTooLong { line: usize, max: usize } => "line {line} is longer than {max} bytes",
         /// A member the arguments need and do not give.
@@ -2341,6 +2500,18 @@ catalog! {
         ComputedOutside { field: FieldName } => "`{field}`, computed outside the lake",
         /// A field computed at the read.
         ComputedAtRead { field: FieldName } => "`{field}`, computed at the read",
+        /// A set rule's `over` that names no reference field.
+        OverNotReference { field: FieldName } => "`over` `{field}`, which is no reference field of the type",
+        /// A set rule's `over` that names a borrowed type.
+        OverBorrowed { field: FieldName } => "`over` `{field}`, which names a borrowed type",
+        /// A set rule's member field read outside an aggregate.
+        MemberOutsideAggregate { field: FieldName } => "`{field}`, a member field read outside an aggregate",
+        /// A set rule's path to the parent that goes past one step.
+        BeyondOneStep => "a path of more than one step from the parent",
+        /// What reads one record's write or the clock.
+        OneRecordsWrite => "`previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write",
+        /// A set rule no set can pass, the empty one included.
+        NoSetPasses => "a rule no set passes, the empty set included",
     }
 }
 

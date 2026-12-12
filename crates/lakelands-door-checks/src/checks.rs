@@ -52,6 +52,13 @@ use serde_json::json;
 
 use crate::stream;
 
+// The slice walks (`crate::walks`) run with the door checks.
+pub use crate::walks::{
+    an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it,
+    an_ingest_answers_a_stale_version_and_what_it_held,
+    legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
+};
+
 /// Expands to one `#[test]` per door check.
 ///
 /// `$new` is called once per check and gives a fresh, empty lake as an
@@ -207,6 +214,7 @@ macro_rules! door_checks {
             per_field_meta_names_the_writer_and_the_position,
             apply_declares_a_set_in_one_append_with_forward_references,
             apply_refuses_the_whole_set_naming_every_problem,
+            apply_dry_run_answers_as_apply_and_appends_nothing,
             declare_refuses_a_reference_to_an_undeclared_type,
             a_relation_removed_retargeted_or_narrowed_or_a_type_turned_view_is_a_migration,
             a_reference_key_field_filled_from_the_key_must_name_a_live_record,
@@ -223,6 +231,7 @@ macro_rules! door_checks {
             #[host_ops] an_aging_rule_moves_what_holds_from_once_a_date,
             #[host_ops] a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_record,
             #[host_ops] a_purge_preflight_names_what_the_purge_strands_and_its_id_goes_stale,
+            a_principal_asks_coverage_and_a_purge_preflight_through_the_door,
             #[host_ops] a_purge_that_names_a_type_takes_what_the_source_brought_into_it_alone,
             #[host_ops] a_typed_purge_has_an_id_of_its_own_and_refuses_a_type_it_cannot_take_from,
             a_value_type_is_loosened_by_declare_and_tightened_by_its_preflight,
@@ -271,7 +280,10 @@ macro_rules! door_checks {
             #[own_principals]
             describe_names_no_verb_or_function_its_reader_is_not_shown,
             #[own_principals]
-            a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable);
+            a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable,
+            legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
+            an_ingest_answers_a_stale_version_and_what_it_held,
+            an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it);
     };
     (@each $at:ident, $new:expr, $block_on:path;
         $($(#[$mark:ident])? $name:ident),* $(,)?) => {
@@ -327,7 +339,7 @@ macro_rules! door_checks {
 const INVOICE: &str = "invoice";
 const PARTNER: &str = "partner";
 
-fn text(name: &str) -> FieldDecl {
+pub(crate) fn text(name: &str) -> FieldDecl {
     FieldDecl {
         annotations: Default::default(),
         name: name.into(),
@@ -344,6 +356,8 @@ fn text(name: &str) -> FieldDecl {
         sensitive: false,
         searchable: false,
         erasable: false,
+        state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,
@@ -357,6 +371,7 @@ pub fn fixture() -> Vec<Declaration> {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: INVOICE.into(),
         key: Vec::new(),
@@ -417,6 +432,8 @@ pub fn fixture() -> Vec<Declaration> {
         }],
         relations: Vec::new(),
         description: None,
+        // Kept from the stranger, whom it must answer as not declared.
+        secret: true,
         ..invoice.clone()
     };
     let set = |status: &str| VerbEffect::Write {
@@ -508,6 +525,9 @@ pub struct Cast {
     /// Writes the lake's settings, reads `status` of invoices, and reads a
     /// `longest`, which a check may declare.
     pub tuner: Principal,
+    /// Declares with `schema`, writes anything, and is shown no `amount`:
+    /// the author of a declaration, judged as it is shown the lake.
+    pub author: Principal,
 }
 
 impl Cast {
@@ -515,6 +535,14 @@ impl Cast {
     pub fn of(lake: &LakeId) -> Cast {
         let mut importer = invoice_grants(Access::None, &[("amount", Access::Write)]);
         importer.ingest = true;
+        // The ledger walk ingests `entry` records as the importer too.
+        importer.types.insert(
+            ty("entry"),
+            TypeGrants {
+                default: Some(Access::Write),
+                ..Default::default()
+            },
+        );
         let mut clerk = invoice_grants(
             Access::Read,
             &[
@@ -555,6 +583,9 @@ impl Cast {
             schema: true,
             ..clerk.clone()
         };
+        let mut author = invoice_grants(Access::Write, &[("amount", Access::None)]);
+        author.schema = true;
+        author.restricted = true;
         let mut tuner = invoice_grants(Access::None, &[("status", Access::Read)]);
         for (name, access) in [("sys.setting", Access::Write), ("longest", Access::Read)] {
             let grants = TypeGrants {
@@ -603,6 +634,7 @@ impl Cast {
                 ),
             ),
             tuner: principal(lake, PrincipalKind::Agent, "tuner", tuner),
+            author: principal(lake, PrincipalKind::Agent, "author", author),
         }
     }
 }
@@ -642,11 +674,11 @@ pub fn patch(pairs: &[(&str, Value)]) -> Patch {
         .collect()
 }
 
-fn ty(name: &str) -> TypeName {
+pub(crate) fn ty(name: &str) -> TypeName {
     TypeName::from(name)
 }
 
-fn key(k: &str) -> RecordKey {
+pub(crate) fn key(k: &str) -> RecordKey {
     RecordKey::from(k)
 }
 
@@ -678,7 +710,7 @@ fn applied(o: &Outcome) -> (Position, Option<Version>) {
 }
 
 /// Whether an error is the answer for a field the type does not declare,
-/// naming `name`: also the answer for one the principal may not know of.
+/// naming `name`.
 fn no_field(e: &Error, name: &str) -> bool {
     matches!(refusal(e), (Some(f), Refusal::Invalid(said))
         if f.as_str() == name
@@ -689,19 +721,13 @@ fn no_field(e: &Error, name: &str) -> bool {
 /// is named, saying `said`.
 fn invalid(field: Option<&str>, said: impl Into<Said>) -> Error {
     let reason = Refusal::Invalid(Box::new(said.into()));
-    Error::Refused {
-        field: field.map(FieldName::from),
-        reason,
-    }
+    Error::refused(field.map(FieldName::from), reason)
 }
 
 /// The refusal of what a constraint does not allow, at `field`.
 fn constraint(field: &str, said: impl Into<Said>) -> Error {
     let reason = Refusal::Constraint(Box::new(said.into()));
-    Error::Refused {
-        field: Some(field.into()),
-        reason,
-    }
+    Error::refused(Some(field.into()), reason)
 }
 
 /// `case`, said at `places`, outermost first.
@@ -720,9 +746,9 @@ fn of_field(name: &str) -> Place {
     Place::Field { name: name.into() }
 }
 
-fn refusal(e: &Error) -> (&Option<FieldName>, &Refusal) {
+pub(crate) fn refusal(e: &Error) -> (&Option<FieldName>, &Refusal) {
     match e {
-        Error::Refused { field, reason } => (field, reason),
+        Error::Refused { field, reason, .. } => (field, reason),
         other => panic!("expected a refusal, got {other:?}"),
     }
 }
@@ -1071,6 +1097,8 @@ fn as_declared(f: &lakelands_api::describe::FieldDescription) -> FieldDecl {
         sensitive: f.sensitive,
         searchable: f.searchable,
         erasable: f.erasable,
+        state_move: f.state_move,
+        stamp: f.stamp,
         description: f.description.clone(),
         label: f.label.clone(),
         embed: f.embed.clone(),
@@ -1118,6 +1146,11 @@ pub async fn describe_answers_the_declaration_whole(store: Arc<dyn LakeStore>) {
     }
     invoice.fields.push(derived("loud", "shout", "status"));
     invoice.fields.push(derived("quiet", "hush", "note"));
+    // A stamp is described as declared, so a reader can tell it from a value.
+    invoice.fields.push(FieldDecl {
+        stamp: true,
+        ..described("composed_by")
+    });
     invoice.language = Some("en".into());
     invoice.label = Some("Invoice".into());
     let trigger = |name: &str, when: &str| TriggerDecl {
@@ -1534,8 +1567,8 @@ pub async fn a_grant_holds_a_field_through_its_rename(store: Arc<dyn LakeStore>)
 /// (`docs/decisions/027-shape-changes-are-declared-or-migrated.md`,
 /// extended): the stranger, who reads `status` of invoices and nothing
 /// else, proposes a trigger on `vault`, a migration of it and the type
-/// itself. The first two answer as for `ghost`, which is not declared; the
-/// third is not granted.
+/// itself. `vault` is declared `secret`, so the first two answer as for
+/// `ghost`, which is not declared; the third is not granted.
 pub async fn a_type_its_proposer_is_not_shown_is_a_type_that_is_not_declared(
     store: Arc<dyn LakeStore>,
 ) {
@@ -1545,7 +1578,11 @@ pub async fn a_type_its_proposer_is_not_shown_is_a_type_that_is_not_declared(
         let x = json!({"name": "x", "type": {"kind": "text"}});
         serde_json::from_value(json!({"name": name, "fields": [x]})).expect("a type")
     };
-    let declared = c.declare(owner, Declaration::Type(shape("vault"))).await;
+    let vault = TypeDecl {
+        secret: true,
+        ..shape("vault")
+    };
+    let declared = c.declare(owner, Declaration::Type(vault)).await;
     declared.expect("the owner declares `vault`");
     let said = |name: &'static str| {
         let (c, who) = (c.clone(), stranger.clone());
@@ -2242,6 +2279,7 @@ fn partner_totals_view() -> TypeDecl {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "partner_totals".into(),
         key: vec!["partner".into()],
@@ -2359,7 +2397,7 @@ pub async fn a_type_made_of_another_is_shown_only_with_it(store: Arc<dyn LakeSto
     let (owner, c) = (&f.cast.owner, &f.catalog);
     let n = json!({"name": "n", "type": {"kind": "number"}});
     for d in [
-        json!({"declare": "type", "name": "memo",
+        json!({"declare": "type", "name": "memo", "secret": true,
                "fields": [{"name": "t", "type": {"kind": "text"}}],
                "relations": [{"name": "cites", "target": "memo"},
                              {"name": "seen_by", "target": PARTNER, "inverse": "saw"}]}),
@@ -2634,7 +2672,8 @@ pub async fn a_view_over_a_hidden_field_names_nothing(store: Arc<dyn LakeStore>)
             &e,
             Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             }
         );
         assert!(nothing && !e.to_string().contains(hidden), "{what}: {e:?}");
@@ -3690,7 +3729,11 @@ pub async fn a_renamed_relation_keeps_its_edges(store: Arc<dyn LakeStore>) {
             types: vec![ty.into()],
             keys: Vec::new(),
         };
-        let batch = f.store.feed().poll(before, &filter, 10).await;
+        let batch = f
+            .store
+            .feed()
+            .poll(&Principal::store(f.store.lake()), before, &filter, 10)
+            .await;
         handed.push(batch.expect("polling the feed").events.len());
     }
     assert_eq!(handed, [1, 1, 1, 0, 0], "the `migrated` events handed");
@@ -5005,6 +5048,7 @@ pub async fn a_riskier_verb_is_proposed_and_accept_applies_it(store: Arc<dyn Lak
         .store
         .feed()
         .poll(
+            &Principal::store(f.store.lake()),
             position,
             &FeedFilter {
                 kinds: vec!["write_proposed".into(), "write_accepted".into()],
@@ -5190,10 +5234,7 @@ pub async fn an_accepts_refusal_names_only_what_its_reviewer_is_listed(store: Ar
     let m = Migration::to(to);
     let report = c.migrate(own, m.clone()).await.unwrap().data;
     c.migrate_apply(own, m, &report.report_id).await.unwrap();
-    let not_granted = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let not_granted = Err(Error::refused(None, Refusal::NotGranted));
     let head = f.head().await;
     for (id, k, hidden, whole, said) in [
         (
@@ -5614,6 +5655,7 @@ pub async fn sys_types_cannot_be_declared(store: Arc<dyn LakeStore>) {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "sys.setting".into(),
         key: Vec::new(),
@@ -5811,6 +5853,7 @@ pub async fn ingest_is_content_addressed(store: Arc<dyn LakeStore>) {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let feed = || async {
         let mut acks = f
@@ -5865,6 +5908,7 @@ pub async fn a_refused_record_is_quarantined_listed_and_dismissed(store: Arc<dyn
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let amount = ("amount", json!("1.00"));
     // A quarantining delivery names each record's line (085).
@@ -5991,6 +6035,7 @@ pub async fn an_ingested_upstream_is_answered_per_field(store: Arc<dyn LakeStore
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let mut acks = f
         .catalog
@@ -6359,7 +6404,7 @@ pub async fn a_proposal_shows_its_reader_the_values_it_may_read(store: Arc<dyn L
 /// read: a trigger over `note`, which the clerk sees masked, or over
 /// `secret`, which the keeper writes and never reads, is refused as not
 /// granted on the field, and one over `secret` by the clerk, who may not
-/// know of it, as over a field the type does not have
+/// know of it, as not granted on it too, naming it
 /// (`docs/decisions/013-verbs-run-by-declared-risk.md` and
 /// `docs/decisions/024-probing-a-field-needs-the-right-to-read-it.md`,
 /// extended).
@@ -6424,8 +6469,8 @@ pub async fn a_proposal_names_what_its_reader_may_know_and_says_there_is_more(
     assert_eq!(absent, want("nope"));
     assert_eq!(
         hidden,
-        want("secret"),
-        "a field its proposer may not know of answers as one the type does not have"
+        Error::refused(Some("secret".into()), Refusal::NotGranted),
+        "a field its proposer may not know of is not granted, naming it"
     );
     // Per reader: the names its listing shows by kind, and each `more`.
     let declared = || ProposalFilter {
@@ -7101,7 +7146,15 @@ pub async fn the_feed_is_the_log_by_position(store: Arc<dyn LakeStore>) {
             .await,
     );
     let feed = f.store.feed();
-    let b = feed.poll(from, &FeedFilter::default(), 100).await.unwrap();
+    let b = feed
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &FeedFilter::default(),
+            100,
+        )
+        .await
+        .unwrap();
     let positions: Vec<Position> = b.events.iter().map(|e| e.position).collect();
     assert_eq!(positions, [p1, p2]);
     assert_eq!(b.next, p2.next());
@@ -7110,6 +7163,7 @@ pub async fn the_feed_is_the_log_by_position(store: Arc<dyn LakeStore>) {
     assert!(b.events.iter().all(|e| e.writer == f.cast.clerk.writer()));
     let only = feed
         .poll(
+            &Principal::store(f.store.lake()),
             Position::GENESIS,
             &FeedFilter {
                 kinds: vec!["record_upserted".into()],
@@ -7124,7 +7178,12 @@ pub async fn the_feed_is_the_log_by_position(store: Arc<dyn LakeStore>) {
     assert_eq!(only.events[0].position, p1);
     assert_eq!(only.next, p1.next());
     let empty = feed
-        .poll(b.next, &FeedFilter::default(), 100)
+        .poll(
+            &Principal::store(f.store.lake()),
+            b.next,
+            &FeedFilter::default(),
+            100,
+        )
         .await
         .unwrap();
     assert!(empty.events.is_empty());
@@ -7154,6 +7213,7 @@ pub async fn a_feed_poll_examines_at_most_the_bound(store: Arc<dyn LakeStore>) {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     });
     let (bank, records) = ("bank".into(), stream::of(records.collect()));
     let ingested = f.catalog.ingest(&f.cast.importer, &bank, records).await;
@@ -7165,23 +7225,41 @@ pub async fn a_feed_poll_examines_at_most_the_bound(store: Arc<dyn LakeStore>) {
         keys: keys.iter().map(|k| key(k)).collect(),
         ..FeedFilter::default()
     };
-    let none = feed.poll(from, &filter(&["trigger_fired"], &[]), 100).await;
+    let none = feed
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &filter(&["trigger_fired"], &[]),
+            100,
+        )
+        .await;
     let none = none.unwrap();
     assert!(none.events.is_empty());
     assert_eq!(none.next, none.head.next(), "a poll from {from}");
     let last = filter(&[], &["B-4199"]);
-    let full = feed.poll(from, &last, 1).await.unwrap();
+    let full = feed
+        .poll(&Principal::store(f.store.lake()), from, &last, 1)
+        .await
+        .unwrap();
     let p = full
         .events
         .first()
         .map(|e| e.position)
         .expect("`B-4199`'s event");
     assert_eq!((full.events.len(), full.next), (1, p.next()));
-    let rest = feed.poll(from, &last, u32::MAX).await.unwrap();
+    let rest = feed
+        .poll(&Principal::store(f.store.lake()), from, &last, u32::MAX)
+        .await
+        .unwrap();
     let found: Vec<_> = rest.events.iter().map(|e| e.position).collect();
     assert_eq!((found, rest.next), (vec![p], rest.head.next()));
     let all = feed
-        .poll(from, &FeedFilter::default(), u32::MAX)
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &FeedFilter::default(),
+            u32::MAX,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -7212,16 +7290,16 @@ pub async fn the_feed_filtered_by_key_answers_those_records_events(store: Arc<dy
         &f.write(&f.cast.clerk, "INV,4", &[("status", json!("open"))])
             .await,
     );
-    let feed = f.store.feed();
+    let (feed, who) = (f.store.feed(), Principal::store(f.store.lake()));
     let positions = |keys: &[&str], types: &[&str]| {
         let filter = FeedFilter {
             kinds: Vec::new(),
             types: types.iter().map(|t| ty(t)).collect(),
             keys: keys.iter().map(|k| key(k)).collect(),
         };
-        let feed = feed.clone();
+        let (feed, who) = (feed.clone(), who.clone());
         async move {
-            let b = feed.poll(from, &filter, 100).await.unwrap();
+            let b = feed.poll(&who, from, &filter, 100).await.unwrap();
             b.events.iter().map(|e| e.position).collect::<Vec<_>>()
         }
     };
@@ -7516,6 +7594,7 @@ pub async fn ingest_judges_a_record_around_its_duplicate_test(store: Arc<dyn Lak
                 delivery: None,
                 resubmits: None,
                 line: None,
+                expected_version: None,
             };
             let fed = lakelands_api::ingest_all(c.as_ref(), &who, &"feed".into(), vec![r]).await;
             fed.map_err(|e| e.unwrapped().clone())
@@ -7679,10 +7758,7 @@ pub async fn a_verb_names_no_system_type_but_a_link_type(store: Arc<dyn LakeStor
         let e = declare(verb(name, on, "low", field, "'x'"))
             .await
             .unwrap_err();
-        let reserved = Error::Refused {
-            field: None,
-            reason: Refusal::Reserved,
-        };
+        let reserved = Error::refused(None, Refusal::Reserved);
         assert_eq!(e, reserved, "a verb on `{on}`");
     }
     let set = json!({"declare": "object_set", "name": "all_settings", "of": "sys.setting",
@@ -8047,6 +8123,92 @@ pub async fn apply_refuses_the_whole_set_naming_every_problem(store: Arc<dyn Lak
     );
 }
 
+/// `apply_dry_run` answers what `apply` answers, its refusal of a bad set
+/// and of a caller without the right to declare, and the plan of a good
+/// one, and appends nothing: the ontology and the head stay as they were.
+pub async fn apply_dry_run_answers_as_apply_and_appends_nothing(store: Arc<dyn LakeStore>) {
+    let catalog = store.catalog(WriteContext::default());
+    let cast = Cast::of(store.lake());
+    let shown = || async {
+        let d = catalog.describe(&cast.owner, ReadAt::default()).await;
+        (d.unwrap().data, store.head().await.unwrap())
+    };
+    let before = shown().await;
+    let mut bad = fixture();
+    let ghost: Declaration = serde_json::from_value(json!({
+        "declare": "verb", "name": "haunt", "on": "ghost", "risk": "low",
+        "effect": "write", "set": []
+    }))
+    .unwrap();
+    bad.push(ghost);
+    bad.push(bad[0].clone());
+    let dry = catalog.apply_dry_run(&cast.owner, bad.clone()).await;
+    assert_eq!(shown().await, before, "a refused dry run appends nothing");
+    let applied = catalog.apply(&cast.owner, bad).await.unwrap_err();
+    assert_eq!(
+        dry.unwrap_err(),
+        applied,
+        "a bad set is refused as apply refuses it"
+    );
+    for who in [&cast.clerk, &cast.architect] {
+        let dry = catalog.apply_dry_run(who, fixture()).await.unwrap_err();
+        assert_eq!(shown().await, before, "{}: nothing is appended", who.id);
+        let applied = catalog.apply(who, fixture()).await.unwrap_err();
+        assert_eq!(dry, applied, "{}: refused as apply refuses it", who.id);
+    }
+    let plan = catalog.apply_dry_run(&cast.owner, fixture()).await.unwrap();
+    assert_eq!(plan.position, before.1, "the plan is the head's");
+    assert_eq!(shown().await, before, "an admitted dry run appends nothing");
+    catalog.apply(&cast.owner, fixture()).await.unwrap();
+    assert_ne!(
+        shown().await.1,
+        before.1,
+        "apply appends the set the dry run admitted"
+    );
+    // Judged as its author is shown the lake: `amount`, which it may not
+    // know of, is refused as not granted on it, naming it, as `apply`
+    // refuses it, so the dry run tells it nothing more; a misspelt field
+    // is an unknown one and is answered as `apply` answers it (lakelands#1835).
+    let author = &cast.author;
+    let before = shown().await;
+    let probe = |requires: &str| {
+        let v = json!({"declare": "verb", "name": "probe", "on": INVOICE, "risk": "low",
+            "requires": requires, "effect": "write",
+            "set": [{"field": "note", "value": "'y'"}]});
+        vec![serde_json::from_value::<Declaration>(v).unwrap()]
+    };
+    let dry = catalog.apply_dry_run(author, probe("amount > 3")).await;
+    assert_eq!(
+        shown().await,
+        before,
+        "a hidden field's dry run appends nothing"
+    );
+    let applied = catalog
+        .apply(author, probe("amount > 3"))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        dry.unwrap_err(),
+        applied,
+        "a hidden field is refused as apply refuses it"
+    );
+    let misspelt = probe("amuont > 3");
+    let hidden = catalog
+        .apply_dry_run(author, misspelt.clone())
+        .await
+        .unwrap_err();
+    let applied = catalog.apply(author, misspelt).await.unwrap_err();
+    assert_eq!(
+        hidden, applied,
+        "a misspelt field is refused as apply refuses it"
+    );
+    assert!(
+        matches!(refusal(&hidden), (None, Refusal::Invalid(said))
+            if matches!(&said.case, Case::UnknownField { field, .. } if field.as_str() == "amuont")),
+        "a misspelt field answers as one the type does not have: {hidden:?}"
+    );
+}
+
 /// `declare` takes one declaration at a time, so a reference must point
 /// to a type the lake already holds.
 pub async fn declare_refuses_a_reference_to_an_undeclared_type(store: Arc<dyn LakeStore>) {
@@ -8277,6 +8439,7 @@ pub async fn key_components_and_source_ids_use_each_values_one_form(store: Arc<d
                 delivery: None,
                 resubmits: None,
                 line: None,
+                expected_version: None,
             };
             let mut acks = cat
                 .ingest(&owner, &"gauge".into(), stream::of(vec![record]))
@@ -8332,6 +8495,7 @@ pub async fn schema_hashes_and_proposal_ids_have_the_stores_form(store: Arc<dyn 
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "open_by_partner".into(),
         key: vec!["partner".into()],
@@ -8567,13 +8731,15 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
     .unwrap();
     c.declare(
         own,
-        decl(json!({"declare": "type", "name": "doc", "fields": [
+        decl(
+            json!({"declare": "type", "name": "doc", "secret": true, "fields": [
             {"name": "title", "type": {"kind": "text"}}],
             "relations": [
                 {"name": "signed_by", "target": "person", "cardinality": "many_to_one",
                  "fields": [{"name": "at", "type": {"kind": "text"}}]},
                 {"name": "witnessed_by", "target": "person", "cardinality": "many_to_one",
-                 "authority": "source"}]})),
+                 "authority": "source"}]}),
+        ),
     )
     .await
     .unwrap();
@@ -8692,8 +8858,8 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
         ),
         "{proposed:?}"
     );
-    // Who is not shown the type that declares the relation is answered as
-    // for a type that is not there (006, extended).
+    // Who is not shown the type that declares the relation, declared
+    // `secret`, is answered as for a type that is not there (006, 120).
     let stranger = c
         .link(
             &cast.stranger,
@@ -8755,6 +8921,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         },
         SourceRecord {
             source: None,
@@ -8766,6 +8933,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         },
     ];
     let mut commits = c
@@ -8838,6 +9006,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let fed = |to: &str| {
         let window = stream::of(vec![witness(to)]);
@@ -9153,6 +9322,7 @@ pub async fn a_migration_shows_a_field_by_its_shape_to_one_who_does_not_read_it(
         let refused = c.accept(&who, &ids[0]).await;
         let not_granted = lakelands_api::Error::Refused {
             field: None,
+            ty: None,
             reason: lakelands_api::Refusal::NotGranted,
         };
         assert_eq!(
@@ -9211,7 +9381,15 @@ pub async fn a_migration_migrates_and_declares_its_link_types_in_its_append(
         .await
         .unwrap();
     let feed = store.feed();
-    let b = feed.poll(from, &FeedFilter::default(), 100).await.unwrap();
+    let b = feed
+        .poll(
+            &Principal::store(store.lake()),
+            from,
+            &FeedFilter::default(),
+            100,
+        )
+        .await
+        .unwrap();
     let appended: Vec<(&str, String)> = b
         .events
         .iter()
@@ -9298,7 +9476,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
         )
         .await;
     assert!(
-        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. } })
+        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. }, .. })
             if f.as_str() == "from"),
         "{refused:?}"
     );
@@ -9338,7 +9516,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
         )
         .await;
     assert!(
-        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted })
+        matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted, .. })
             if f.as_str() == "status"),
         "{refused:?}"
     );
@@ -9362,7 +9540,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
         )
         .await;
     assert!(
-        matches!(&proposed, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted })
+        matches!(&proposed, Err(Error::Refused { field: Some(f), reason: Refusal::NotGranted, .. })
             if f.as_str() == "status"),
         "{proposed:?}"
     );
@@ -9385,7 +9563,7 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
     let noon = lakelands_api::Timestamp(day.0 + 12 * 3_600 * 1_000_000);
     let at_noon = store.age(noon).await;
     assert!(
-        matches!(&at_noon, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. } })
+        matches!(&at_noon, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid { .. }, .. })
             if f.as_str() == "today"),
         "{at_noon:?}"
     );
@@ -9427,7 +9605,12 @@ pub async fn an_aging_rule_moves_what_holds_from_once_a_date(store: Arc<dyn Lake
     );
     let moved = store
         .feed()
-        .poll(Position::GENESIS, &FeedFilter::default(), 1000)
+        .poll(
+            &Principal::store(store.lake()),
+            Position::GENESIS,
+            &FeedFilter::default(),
+            1000,
+        )
         .await
         .unwrap()
         .events
@@ -9488,6 +9671,7 @@ pub async fn a_purge_preflight_names_what_the_purge_strands_and_its_id_goes_stal
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let mut acks = c
         .ingest(own, &"crm".into(), stream::of(vec![p1]))
@@ -9599,6 +9783,117 @@ pub async fn a_purge_preflight_names_what_the_purge_strands_and_its_id_goes_stal
     );
 }
 
+/// A principal asks a type's vector coverage and a source's purge
+/// preflight through the catalog it holds, as any other read is asked: a
+/// type it is shown no embedding field of answers an empty coverage, one
+/// it is not shown `not_found`; the preflight answers the report the
+/// purge would act on for the type named and appends nothing; one not
+/// shown the type a source brought is answered without it, and told the
+/// purge may reach a type it is not shown (lakelands#1892)
+/// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
+pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
+    store: Arc<dyn LakeStore>,
+) {
+    let f = setup(store).await;
+    let (c, own, stranger) = (&f.catalog, &f.cast.owner, &f.cast.stranger);
+    let empty = c.vector_coverage(own, &ty(INVOICE)).await.unwrap();
+    assert!(
+        empty.data.is_empty(),
+        "`{INVOICE}` embeds nothing: {empty:?}"
+    );
+    let hidden = c.vector_coverage(stranger, &ty(PARTNER)).await;
+    assert_eq!(
+        hidden.err(),
+        Some(Error::NotFound {
+            missing: Missing::Type { name: ty(PARTNER) }
+        }),
+        "a type the asker is not shown is missing, not empty"
+    );
+    // A source's field is what a purge may retire; the fixture's types are
+    // authored, so the check declares its own.
+    let d = json!({"declare": "type", "name": "vendor", "secret": true,
+        "fields": [{"name": "name", "type": {"kind": "text"}, "authority": "source"}]});
+    c.declare(own, serde_json::from_value(d).unwrap())
+        .await
+        .expect("the owner declares a type a source feeds");
+    let record = |k: &'static str| SourceRecord {
+        source: None,
+        upstream: None,
+        ty: ty("vendor"),
+        key: key(k),
+        fields: patch(&[("name", json!(k))]),
+        seen_at: None,
+        delivery: None,
+        resubmits: None,
+        line: None,
+        expected_version: None,
+    };
+    let mut acks = c
+        .ingest(
+            own,
+            &"crm".into(),
+            stream::of(vec![record("p1"), record("p2")]),
+        )
+        .await
+        .unwrap();
+    let said = stream::collect(&mut acks).await;
+    assert!(said.iter().all(Result::is_ok), "feeding `vendor`: {said:?}");
+    let before = f.store.head().await.unwrap();
+    let seen = c
+        .purge_preflight(own, &"crm".into(), Some(&ty("vendor")))
+        .await
+        .unwrap();
+    assert_eq!(seen.retired, 2, "{seen:?}");
+    assert_eq!(seen.ty.as_ref(), Some(&ty("vendor")), "{seen:?}");
+    assert!(!seen.report_id.is_empty(), "{seen:?}");
+    assert_eq!(
+        f.store.head().await.unwrap(),
+        before,
+        "a preflight appends nothing"
+    );
+    for k in ["p1", "p2"] {
+        c.get(own, &ty("vendor"), get(k))
+            .await
+            .expect("a preflight retires nothing");
+    }
+    // One not shown `vendor` is answered without it, and told the purge
+    // may reach a type it is not shown (lakelands#1892).
+    let narrowed = c.purge_preflight(stranger, &"crm".into(), None).await;
+    let narrowed = narrowed.expect("one not shown `vendor` is answered");
+    assert!(
+        narrowed.beyond_sight && narrowed.retired == 0 && narrowed.types.is_empty(),
+        "{narrowed:?}"
+    );
+    // Naming `vendor`, it is refused as if there were none, across the door.
+    let (crm, vendor) = ("crm".into(), ty("vendor"));
+    let named = c.purge_preflight(stranger, &crm, Some(&vendor)).await;
+    assert!(matches!(named, Err(Error::NotFound { .. })), "{named:?}");
+    // The value form is asked beside it, on the same wire, and judged the
+    // same way.
+    let all = lakelands_api::write::Selection::WrittenBefore(
+        lakelands_api::Timestamp::from_date(9999, 1, 1).expect("a far date"),
+    );
+    let values = c
+        .remove_values_preflight(own, &"crm".into(), &all)
+        .await
+        .expect("the owner asks a take-back's preflight");
+    assert_eq!(values.selection, all, "{values:?}");
+    assert!(!values.report_id.is_empty(), "{values:?}");
+    let narrowed = c
+        .remove_values_preflight(stranger, &"crm".into(), &all)
+        .await
+        .expect("one not shown `vendor` is answered the take-back's preflight");
+    assert!(
+        narrowed.beyond_sight && narrowed.types.is_empty() && narrowed.retired.is_empty(),
+        "{narrowed:?}"
+    );
+    assert_eq!(
+        f.store.head().await.unwrap(),
+        before,
+        "a narrowed preflight appends nothing"
+    );
+}
+
 /// A purge retires every live record one source brought in, in one
 /// append; a second purge appends nothing; a record a principal also
 /// wrote refuses the whole purge, naming it
@@ -9631,6 +9926,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
                     delivery: None,
                     resubmits: None,
                     line: None,
+                    expected_version: None,
                 })
                 .collect();
             let mut acks = c
@@ -9698,6 +9994,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let mut acks = c
         .ingest(own, &"crm".into(), stream::of(vec![clear]))
@@ -9729,6 +10026,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
                 delivery: None,
                 resubmits: None,
                 line: None,
+                expected_version: None,
             };
             let mut acks = c
                 .ingest(&own, &src.into(), stream::of(vec![rec]))
@@ -9788,6 +10086,7 @@ async fn purge_lake(store: &Arc<dyn LakeStore>) -> (Arc<dyn Catalog>, Principal)
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         };
         let mut acks = c
             .ingest(&own, &source.into(), stream::of(vec![record]))
@@ -10109,6 +10408,7 @@ pub async fn a_sort_index_setting_names_declared_scalar_fields_and_describe_show
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "reading".into(),
         key: Vec::new(),
@@ -10589,10 +10889,7 @@ pub async fn a_setting_is_judged_by_what_its_writer_is_shown(store: Arc<dyn Lake
     // (iii) A setting naming the fields of a type the tuner does not read
     // whole is refused it as not granted, naming no field, whatever it
     // names: one it is not shown, one shown masked, one it reads, none.
-    let not_granted = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let not_granted = Error::refused(None, Refusal::NotGranted);
     for k in ["sort_index.invoice", "vector_index.invoice"] {
         for value in [
             json!(["nope"]),
@@ -10706,6 +11003,9 @@ async fn declare_vault(f: &Fixture) {
             },
         ],
         field_meta: true,
+        // Those kept from it are answered as on a type not declared; so is
+        // `longest`, made of it.
+        secret: true,
         ..Default::default()
     };
     let longest = TypeDecl {
@@ -10863,6 +11163,7 @@ async fn write_doors(
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         };
         let acks = c.ingest(who, &"bank".into(), stream::of(vec![rec])).await;
         let mut acks = acks.expect("one with the grant feeds");
@@ -11079,7 +11380,7 @@ pub async fn a_type_keyed_by_a_field_its_principal_may_not_know_of_is_not_shown(
 ) {
     let f = setup(store).await;
     let (owner, c, ledger) = (&f.cast.owner, &f.catalog, ty("ledger"));
-    let decl = json!({"declare": "type", "name": "ledger", "key": ["code"],
+    let decl = json!({"declare": "type", "name": "ledger", "key": ["code"], "secret": true,
         "fields": [{"name": "code", "type": {"kind": "text"}}]});
     let decl = serde_json::from_value(decl).expect("a declaration reads");
     c.declare(owner, decl)
@@ -11164,6 +11465,8 @@ pub async fn a_sensitive_field_shows_a_field_and_never_a_type(store: Arc<dyn Lak
     let mut declared = fixture();
     declared.retain_mut(|d| match d {
         Declaration::Type(t) if t.name.as_str() == INVOICE => {
+            // Kept from those it hides from, it answers as not declared.
+            t.secret = true;
             t.relations.push(RelationDecl {
                 name: "cites".into(),
                 target: INVOICE.into(),
@@ -11179,7 +11482,7 @@ pub async fn a_sensitive_field_shows_a_field_and_never_a_type(store: Arc<dyn Lak
         json!({"declare": "type", "name": "invoices",
                "fields": [{"name": "n", "type": {"kind": "number"}}],
                "view": {"source": INVOICE, "measures": [{"name": "n", "expr": "count()"}]}}),
-        json!({"declare": "type", "name": "wage",
+        json!({"declare": "type", "name": "wage", "secret": true,
                "fields": [{"name": "salary", "type": {"kind": "text"}},
                           {"name": "band", "type": {"kind": "text"},
                            "depends_on": ["salary"], "on_input_change": "clear"}]}),
@@ -11365,12 +11668,21 @@ pub async fn a_record_event_says_whether_it_made_the_record(store: Arc<dyn LakeS
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     });
     let fed = c.ingest(&f.cast.importer, &bank, stream::of(twice.into()));
     let acks = stream::collect(&mut fed.await.unwrap()).await;
     assert!(acks.iter().all(Result::is_ok), "{acks:?}");
     let feed = f.store.feed();
-    let b = feed.poll(from, &FeedFilter::default(), 100).await.unwrap();
+    let b = feed
+        .poll(
+            &Principal::store(f.store.lake()),
+            from,
+            &FeedFilter::default(),
+            100,
+        )
+        .await
+        .unwrap();
     let said: Vec<String> = (b.events.iter())
         .filter_map(|e| match &e.body {
             EventBody::RecordUpserted {
@@ -11469,6 +11781,7 @@ pub async fn a_required_field_is_judged_over_the_record_whole(store: Arc<dyn Lak
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         };
         let mut acks = (c
             .ingest(&own, &"erp".into(), stream::of(vec![record]))
@@ -11564,6 +11877,7 @@ pub async fn a_field_that_declares_initial_makes_no_owner(store: Arc<dyn LakeSto
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         };
         let acks = c.ingest(&own, &erp, stream::of(vec![record])).await;
         stream::collect(&mut acks.expect("the stream opens"))
@@ -11670,6 +11984,7 @@ pub async fn a_vector_index_setting_names_vector_fields_and_search_says_it_ranke
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -11978,6 +12293,7 @@ pub async fn an_order_by_latest_takes_no_field_and_no_view(store: Arc<dyn LakeSt
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "partner_totals".into(),
         key: vec!["partner".into()],
@@ -12179,6 +12495,7 @@ pub async fn a_trigger_watches_a_link_type_and_not_a_reference_relations(
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -12643,7 +12960,8 @@ pub async fn a_vector_ranking_reads_a_vector_field(store: Arc<dyn LakeStore>) {
 /// those its caller reads, and the vector field it names. A named field
 /// the caller may not read refuses the search whole, naming the field, in
 /// every mode; one it does not name is never searched, so a hybrid search
-/// is then answered from its vector half alone
+/// is then answered from its vector half alone, and a lexical one is
+/// refused as over no searchable field
 /// (`docs/decisions/024-probing-a-field-needs-the-right-to-read-it.md`).
 pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_mode(
     store: Arc<dyn LakeStore>,
@@ -12654,6 +12972,7 @@ pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_m
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -12792,12 +13111,23 @@ pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_m
             ),
         }
     }
-    // Naming none, it searches no field: only the vector half answers.
+    // Naming none, it searches no field: a lexical search is refused as
+    // over no searchable field, blind to the masked `body` (lakelands#1949),
+    // and only the vector half of a hybrid one answers.
     for ((what, mode), want) in modes(None).into_iter().zip([&[][..], &[], &["a"]]) {
         if matches!(mode, SearchMode::Hybrid { vector: None, .. }) {
             continue;
         }
         let found = f.catalog.search(&f.cast.clerk, search(mode)).await;
+        if what == "lexical" {
+            assert!(
+                matches!(&found, Err(Error::Refused { reason: Refusal::Invalid(said), .. })
+                    if matches!(said.case, Case::NoSearchableField { .. })),
+                "the clerk's lexical search naming no field is refused: {:?}",
+                found.map(drop)
+            );
+            continue;
+        }
         let found = found.unwrap_or_else(|e| panic!("the clerk's {what} search answers: {e:?}"));
         let keys: Vec<&str> = found
             .data
@@ -12841,6 +13171,7 @@ pub async fn a_search_limited_to_named_fields_matches_and_probes_only_those(
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         language: None,
         description: None,
@@ -13058,6 +13389,7 @@ pub async fn a_search_weighs_its_own_text_fields_over_its_types(store: Arc<dyn L
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         language: None,
         description: None,
@@ -13128,6 +13460,7 @@ pub async fn a_search_weighs_its_own_text_fields_over_its_types(store: Arc<dyn L
             Err(Error::Refused {
                 field,
                 reason: Refusal::Invalid(said),
+                ..
             }) => assert_eq!(
                 (
                     field.as_ref().map(|f| f.as_str()),
@@ -13156,6 +13489,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
         key: Vec::new(),
@@ -13302,6 +13636,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
             Err(Error::Refused {
                 field,
                 reason: Refusal::Invalid { .. },
+                ..
             }) => {
                 assert_eq!(
                     field.as_ref().map(|f| f.as_str()),
@@ -13318,7 +13653,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
         .await
         .expect_err("a record's `v` of [1e300, 0] is refused");
     assert!(
-        matches!(&e, Error::Refused { field: Some(f), reason: Refusal::Constraint { .. } } if f.as_str() == "v"),
+        matches!(&e, Error::Refused { field: Some(f), reason: Refusal::Constraint { .. }, .. } if f.as_str() == "v"),
         "a record's `v` of [1e300, 0] is refused as a constraint naming `v`; it answered {e:?}"
     );
 }
@@ -13390,7 +13725,7 @@ pub async fn a_view_is_keyed_by_its_groups_where_their_values_come_from(store: A
         bare[v]["view"]["merge"] =
             json!([{"source": "pub2", "group_by": ["name"], "measures": merged}]);
     }
-    for d in [
+    for mut d in [
         json!({"declare": "type", "name": "zsecret", "fields": [f("n", "text")]}),
         json!({"declare": "type", "name": "pub", "fields": [f("name", "text"), zref, f("hid", "text")]}),
         json!({"declare": "type", "name": "aux", "fields": [f("hid2", "text")]}),
@@ -13408,6 +13743,11 @@ pub async fn a_view_is_keyed_by_its_groups_where_their_values_come_from(store: A
     .into_iter()
     .chain(bare.iter().cloned())
     {
+        // The views it is not shown are declared secret, so not named.
+        let kept = ["z_view", "h_view", "h_viewk", "m_view", "g_view", "knr_view"];
+        if kept.contains(&d["name"].as_str().unwrap_or_default()) {
+            d["secret"] = json!(true);
+        }
         let d = serde_json::from_value::<Declaration>(d).expect("a declaration reads");
         c.declare(own, d).await.expect("the owner declares");
     }
@@ -13785,7 +14125,8 @@ pub async fn a_grant_admits_only_the_records_whose_fields_hold_its_values(
             answer,
             Err(Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             })
         );
         if refused == read || read != matches!(answer, Err(Error::NotFound { .. })) {
@@ -13819,6 +14160,7 @@ pub async fn a_grant_admits_only_the_records_whose_fields_hold_its_values(
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let fed = lakelands_api::ingest_all(c.as_ref(), alice, &"feed".into(), vec![fed]).await;
     let tagged = patch(&[("tag", json!("y"))]);
@@ -13943,7 +14285,8 @@ pub async fn a_grant_admits_only_the_records_whose_fields_hold_its_values(
             answer,
             Err(Error::Refused {
                 field: None,
-                reason: Refusal::NotGranted
+                reason: Refusal::NotGranted,
+                ..
             })
         ) {
             wrong.push(format!("{what}: {answer:?}"));
@@ -14709,8 +15052,8 @@ pub async fn a_reference_to_a_type_its_reader_is_not_shown_is_a_field_it_may_not
     for d in [
         json!({"declare": "type", "name": "payroll", "fields": [kind("code", "text")]}),
         json!({"declare": "type", "name": "ticket", "fields": [kind("no", "text"), to("payee", "payroll")]}),
-        json!({"declare": "type", "name": "slip", "key": ["payee"], "fields": [to("payee", "payroll")]}),
-        json!({"declare": "type", "name": "stub", "key": ["of"], "fields": [to("of", "slip")]}),
+        json!({"declare": "type", "name": "slip", "secret": true, "key": ["payee"], "fields": [to("payee", "payroll")]}),
+        json!({"declare": "type", "name": "stub", "secret": true, "key": ["of"], "fields": [to("of", "slip")]}),
     ] {
         c.declare(own, typed(d)).await.expect("the owner declares");
     }
@@ -14891,7 +15234,7 @@ pub async fn a_valid_time_names_a_date_time_field(store: Arc<dyn LakeStore>) {
         serde_json::from_value::<Declaration>(d).expect("a declaration reads")
     };
     let refused = |answer: &Result<(), Error>, at: &str| {
-        matches!(answer, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid(said) })
+        matches!(answer, Err(Error::Refused { field: Some(f), reason: Refusal::Invalid(said), .. })
             if f.as_str() == at && matches!(said.case, Case::ValidTimeNotTime { .. }))
     };
     let mut wrong = Vec::new();
@@ -14981,7 +15324,7 @@ pub async fn a_date_is_kept_as_its_day(store: Arc<dyn LakeStore>) {
         wrong.push(format!("`on` written at a midnight: {:?}", e1.fields));
     }
     let refused = put("e2", json!({"on": "2026-07-05T10:00:00Z"})).await;
-    let said = matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Constraint(said) | Refusal::Invalid(said) })
+    let said = matches!(&refused, Err(Error::Refused { field: Some(f), reason: Refusal::Constraint(said) | Refusal::Invalid(said), .. })
         if f.as_str() == "on" && matches!(&said.case, Case::NotDate { .. }));
     if !said {
         wrong.push(format!("`on` written at 10:00: {refused:?}"));
@@ -15083,6 +15426,7 @@ pub async fn a_relation_carried_by_a_hidden_field_answers_nothing_of_it(store: A
                     Err(Error::Refused {
                         field: Some(f),
                         reason: Refusal::NotGranted,
+                        ..
                     }),
                     _,
                 ) => access == "masked" && f.as_str() == "tgt",
@@ -15150,6 +15494,7 @@ pub async fn a_relation_carried_by_a_hidden_field_answers_nothing_of_it(store: A
             Err(Error::Refused {
                 field: Some(f),
                 reason: Refusal::NotGranted,
+                ..
             }) => access == "masked" && f.as_str() == "tgt",
             Err(_) => false,
         };
@@ -15361,10 +15706,7 @@ pub async fn a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable(
     ));
     let refused = format!(
         "{:?}",
-        Err::<Outcome, _>(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted,
-        })
+        Err::<Outcome, _>(Error::refused(None, Refusal::NotGranted))
     );
     // A proposal that is not there is answered as an id no proposal holds.
     let absent = |id: &ProposalId| {

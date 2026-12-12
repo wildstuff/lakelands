@@ -34,7 +34,8 @@ A constraint reads:
 - the write's clock, `now()` or `today()`, compared with the record
   (lakelands#1556);
 - `preceding(f, by, match…)`, the record before this one in a series
-  of its type (lakelands#1552).
+  of its type (lakelands#1552), or with no match in the type's one
+  series (lakelands#1954).
 
 The declaration refuses `constraint_reads_beyond`, naming the
 constraint and what it reads, when the condition reads something that
@@ -78,7 +79,17 @@ below this record's; among records with the same `by`, the first in
 key order, as every read of the lake orders. It is null where none is,
 where this record's `by` or a matched field is null, or where that
 record's field is. Every argument names a field of the type, and there
-are three or more.
+are two or more.
+
+With two, `preceding(n, n)`, nothing is matched and the type is one
+series: the value is read from the live record of the type, other than
+this one, whose `by` is the greatest below this record's, ties in key
+order, and it is null where the longer form is. A ledger whose entry
+number must rise needs no field that every entry holds alike to say so.
+Such a write reads the type by its `by`, which an engine orders as it
+orders every read, and no match index is kept for it.
+
+- Extended by lakelands#1954: two arguments, the type as one series.
 
 `preceding` is a constraint's and a trigger's guard's alone (004,
 extended, lakelands#1604): anywhere else, a filter, a derived field, a
@@ -88,7 +99,7 @@ reference, which no exact-text index keeps, `preceding_unlooked`, and a
 `by` field the lake does not sort, `preceding_unordered`, each naming
 the declaration and the field. A field matched on is looked up, so an
 engine keeps the index for it from the declaration on (057, extended):
-the write reads one series, never the type.
+the write reads one series, never more of the type than that.
 
 The write reads the series in its own decision, under the writer's
 lock, at the head with what the same append has written laid over it.
@@ -248,6 +259,16 @@ field read by a constraint that refuses and that the migration may move
 is refused `not_granted`, naming nothing, before any record is read. No
 constraint its author is not told is counted for it, so neither
 `lossless` nor `more` answers by a value it may not read.
+
+### A set rule is walked by a migration too
+
+A constraint that names `over` is a set rule
+(`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
+Added or changed, it needs a migration as any constraint does, and the
+migration walks every parent that has members and judges its set, not
+each record alone. A broken set refuses the migration
+`constraint_left_broken`, with sample keys that are the parents' keys. A
+set rule that admits at ingest is listed in `breaches` as any other.
 
 ### Every walk that changes stored records holds them
 

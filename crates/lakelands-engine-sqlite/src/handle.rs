@@ -68,8 +68,10 @@ pub struct SqliteLake {
     log: Mutex<Log>,
     lease_file: LeaseFile,
     held: Mutex<Option<Held>>,
-    writer: Mutex<Option<Connection>>,
-    readers: Pool<Connection>,
+    /// The writer's connection, none on a handle opened read-only and
+    /// none once its lease is released, until it takes one again.
+    pub(crate) writer: Mutex<Option<Connection>>,
+    pub(crate) readers: Pool<Connection>,
     transaction: Mutex<Option<Transaction>>,
     /// The head's declarations as the last commit left them, and the
     /// position it folded through, for the next one's relook.
@@ -590,6 +592,13 @@ impl LakeEngine for SqliteLake {
         drop(log);
         // The projection is brought to this build's under the lease, before
         // the holder folds; a rebuild's is cleared and made anew instead.
+        // A handle whose lease was released has closed its writer; the
+        // next holder connects it again.
+        let mut writer = lock(&self.writer);
+        if writer.is_none() {
+            *writer = Some(connect(&self.path, &self.tuning, true)?);
+        }
+        drop(writer);
         if self.mode != OpenMode::Rebuild {
             self.write(|conn| make(conn, true))?;
         }
@@ -611,10 +620,33 @@ impl LakeEngine for SqliteLake {
                 conn.busy_timeout(BUSY).map_err(sql)?;
                 truncated
             });
+            // A closed lake writes nothing until a lease is taken again: its
+            // writer's connection, and the cache it keeps, is let go.
+            *lock(&self.transaction) = None;
+            *lock(&self.heads) = None;
+            drop(lock(&self.writer).take());
             self.lease_file
                 .release(held.take().expect("checked above"))?;
         }
         Ok(())
+    }
+
+    /// An open lake keeps one idle reader, so the next read connects to
+    /// nothing; a closed one, whose writer is closed, keeps none.
+    fn release_idle(&self, older_than: Duration) -> Result<usize> {
+        let open = self.mode == OpenMode::Read || lock(&self.writer).is_some();
+        let closed = self.readers.trim(older_than, usize::from(open));
+        let mut released = Ok(());
+        self.readers.each_idle(|conn| {
+            if released.is_ok() {
+                released = conn.release_memory();
+            }
+        });
+        if let Some(conn) = lock(&self.writer).as_ref() {
+            released = released.and_then(|()| conn.release_memory());
+        }
+        released.map_err(sql)?;
+        Ok(closed)
     }
 
     fn lease_free(&self) -> Result<bool> {

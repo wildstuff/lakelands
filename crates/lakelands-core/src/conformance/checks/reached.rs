@@ -435,7 +435,7 @@ async fn members(store: &Store, when: Option<Position>) -> Result<Vec<Vec<String
 
 /// An ACROSS row: `act` in a lake where `tracker` wrote `s1`'s `place`
 /// and in its twin where it did not, each with a key store.
-async fn decided_again(store: Store, given: crate::conformance::Given, act: Act) -> Held {
+async fn decided_again(store: Store, given: Given, act: Act) -> Held {
     // The lake first: a store that answers nothing says so before a twin
     // is asked for.
     head(store.as_ref()).await?;
@@ -446,7 +446,7 @@ async fn decided_again(store: Store, given: crate::conformance::Given, act: Act)
         Act::Remove => store,
     };
     let twin = (given.twin)(store.lake().clone(), seams).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let ((heads, told), (twins, twin_told)) = (
         across(&store, act, true).await?,
         across(&twin, act, false).await?,
@@ -485,14 +485,14 @@ async fn decided_again(store: Store, given: crate::conformance::Given, act: Act)
 
 async fn a_membership_decided_over_a_value_taken_back_is_decided_again(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     decided_again(store, given, Act::Remove).await
 }
 
 async fn a_membership_decided_over_a_forgotten_value_is_decided_again(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     decided_again(store, given, Act::Forget).await
 }
@@ -602,7 +602,15 @@ async fn reactions(store: &dyn LakeStore) -> Result<[Vec<String>; 2], Failure> {
     };
     let (mut from, mut told) = (Position::GENESIS, [Vec::new(), Vec::new()]);
     loop {
-        let b = store.feed().poll(from, &filter, 1024).await;
+        let b = store
+            .feed()
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &filter,
+                1024,
+            )
+            .await;
         let b = b.must("polling the feed")?;
         for e in &b.events {
             let what = match &e.body {
@@ -624,7 +632,7 @@ async fn reactions(store: &dyn LakeStore) -> Result<[Vec<String>; 2], Failure> {
 
 /// A FIRED row: `act` in a lake where `tracker` wrote `s1`'s `place` and
 /// in its twin where it did not.
-async fn overruled(store: Store, given: crate::conformance::Given, act: Act) -> Held {
+async fn overruled(store: Store, given: Given, act: Act) -> Held {
     head(store.as_ref()).await?;
     let keys = Arc::new(Keys::default());
     let seams = with(&keys);
@@ -633,7 +641,7 @@ async fn overruled(store: Store, given: crate::conformance::Given, act: Act) -> 
         Act::Remove => store,
     };
     let twin = (given.twin)(store.lake().clone(), seams).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let ([_, again], [first, _]) = (
         fired(&store, act, true).await?,
         fired(&twin, act, false).await?,
@@ -702,14 +710,14 @@ async fn overruled(store: Store, given: crate::conformance::Given, act: Act) -> 
 
 async fn a_reaction_decided_over_a_value_taken_back_is_overruled(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     overruled(store, given, Act::Remove).await
 }
 
 async fn a_reaction_decided_over_a_forgotten_value_is_overruled(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     overruled(store, given, Act::Forget).await
 }
@@ -721,7 +729,7 @@ async fn a_reaction_decided_over_a_forgotten_value_is_overruled(
 /// log.
 async fn a_reaction_its_first_part_fires_is_followed_to_the_acts_end(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let keys = Arc::new(Keys::default());
     let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
@@ -729,7 +737,7 @@ async fn a_reaction_its_first_part_fires_is_followed_to_the_acts_end(
     few.part_events = 1;
     let store = (given.relimit)(store, with(&keys), few)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     let text = json!({"kind": "text"});
     l.declare_json(json!({"declare": "type", "name": "stop", "fields": [
@@ -794,7 +802,12 @@ async fn a_reaction_its_first_part_fires_is_followed_to_the_acts_end(
     loop {
         let b = store
             .feed()
-            .poll(from, &filter, 1024)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &filter,
+                1024,
+            )
             .await
             .must("polling the feed")?;
         overruled.extend(b.overruled.iter().copied());
@@ -818,7 +831,12 @@ async fn a_reaction_its_first_part_fires_is_followed_to_the_acts_end(
     loop {
         let b = store
             .feed()
-            .poll(from, &filter, 1024)
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &filter,
+                1024,
+            )
             .await
             .must("polling the reopened feed")?;
         overruled.extend(b.overruled.iter().copied());

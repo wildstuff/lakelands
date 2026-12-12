@@ -368,6 +368,7 @@ async fn a_listing_is_filtered_on_what_it_shows_and_an_accept_names_no_hidden_fi
     let names = wire.contains("secret") || wire.contains("watch");
     let not_granted = lakelands_api::Error::Refused {
         field: None,
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
     };
     ensure!(

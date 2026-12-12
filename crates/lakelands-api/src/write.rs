@@ -1,7 +1,7 @@
 //! Writes and what they answer: authored writes, proposals, schema
 //! changes and the preflight a migration must pass.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::{Case, Place, Said};
 use crate::expr::Condition;
@@ -85,11 +85,19 @@ pub struct IngestOpts {
     /// record's `line` keys it in place of its place (085, extended).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<DeliveryId>,
+    /// Compare an `insert_only` record whole, not by its ingest id
+    /// (`docs/decisions/125-*`). Off by default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_records: bool,
+    /// Write the call's records all or none, in one commit window
+    /// (`docs/decisions/125-*`). Off by default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_or_nothing: bool,
 }
 
 /// What a write did. A writer never has to know in advance whether its
 /// write runs or waits for review; the answer says.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Outcome {
     /// The write took effect.
@@ -154,6 +162,70 @@ pub(crate) fn present<'de, D: serde::Deserializer<'de>>(
     serde::Deserialize::deserialize(d).map(Some)
 }
 
+/// Read by hand, not derived: a tagged enum buffers its members before it
+/// reads them, and a member refused inside the buffer cannot say where it
+/// sits.
+impl<'de> Deserialize<'de> for Outcome {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Outcome, D::Error> {
+        use serde::de::Error as _;
+        let (code, mut map) = crate::strict::members(d, "outcome")?;
+        match code.as_str() {
+            "applied" => {
+                #[derive(Deserialize)]
+                struct Wire {
+                    position: Position,
+                    #[serde(default)]
+                    version: Option<Version>,
+                    #[serde(default)]
+                    renamed: Vec<(FieldName, FieldName)>,
+                    #[serde(default)]
+                    declared: Vec<InForce>,
+                    #[serde(default)]
+                    plan: Option<Box<Plan>>,
+                }
+                // A member there, `null` included: an executor's answer of
+                // `null` is an answer, and only an absent `output` is none.
+                let output = map.remove("output");
+                let mut set_off = serde_json::Map::new();
+                for member in ["through", "fired", "joined", "left"] {
+                    if let Some(value) = map.remove(member) {
+                        set_off.insert(member.to_owned(), value);
+                    }
+                }
+                let wire: Wire = crate::strict::at(map)?;
+                let set_off: SetOff = crate::strict::at(set_off)?;
+                Ok(Outcome::Applied {
+                    position: wire.position,
+                    version: wire.version,
+                    output,
+                    set_off,
+                    renamed: wire.renamed,
+                    declared: wire.declared,
+                    plan: wire.plan,
+                })
+            }
+            "proposed" => {
+                #[derive(Deserialize)]
+                struct Wire {
+                    position: Position,
+                    proposal: ProposalId,
+                    why: String,
+                    #[serde(default)]
+                    plan: Option<Box<Plan>>,
+                }
+                let wire: Wire = crate::strict::at(map)?;
+                Ok(Outcome::Proposed {
+                    position: wire.position,
+                    proposal: wire.proposal,
+                    why: wire.why,
+                    plan: wire.plan,
+                })
+            }
+            other => Err(D::Error::unknown_variant(other, &["applied", "proposed"])),
+        }
+    }
+}
+
 /// What a write set off: the reactions in its own append, and an external
 /// verb's recorded output. Empty, and left out of the answer, when it set
 /// off nothing, so such an answer reads as it always did
@@ -198,148 +270,151 @@ impl Outcome {
     }
 }
 
-/// A write that can be proposed instead of applied.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, tag = "write", rename_all = "snake_case")]
-pub enum ProposedWrite {
-    /// An `upsert`.
-    Upsert {
-        /// The record's type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The record's key.
-        key: RecordKey,
-        /// The fields it carries.
-        patch: Patch,
-        /// Its options.
-        #[serde(default)]
-        opts: WriteOpts,
-    },
-    /// A `retire`.
-    Retire {
-        /// The record's type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The record's key.
-        key: RecordKey,
-        /// Its options.
-        #[serde(default)]
-        opts: WriteOpts,
-    },
-    /// A verb call.
-    Call {
-        /// The verb.
-        verb: VerbName,
-        /// The record it is called on; absent for a verb called on its
-        /// type.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        key: Option<RecordKey>,
-        /// Its payload.
-        payload: Patch,
-        /// Its options.
-        #[serde(default)]
-        opts: WriteOpts,
-    },
-    /// Declarations, applied together as `apply` applies them.
-    Declare {
-        /// The declarations.
-        declarations: Vec<Declaration>,
-        /// Their plan when they were proposed, as one who reads everything
-        /// and holds no `restricted` was shown it; each reader is shown it
-        /// as its listing shows a report. The store answers it; whatever a
-        /// proposer sends is replaced
-        /// (`docs/decisions/062-a-change-plans-before-it-acts.md`).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        plan: Option<Box<Plan>>,
-    },
-    /// A type's migration, as `migrate_apply` applies it, with the report
-    /// its preflight answered when it was proposed.
-    Migrate {
-        /// The migration.
-        migration: Box<Migration>,
-        /// The preflight's report at the proposal, for the reviewer. The
-        /// store answers it; whatever a proposer sends is replaced.
-        #[serde(default)]
-        report: Box<MigrationReport>,
-    },
-    /// A value type's migration, as `migrate_value_type_apply` applies it,
-    /// with the report its preflight answered when it was proposed.
-    MigrateValueType {
-        /// The new declaration.
-        to: Box<ValueTypeDecl>,
-        /// The values it renames.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        renames: Vec<(String, String)>,
-        /// The preflight's report at the proposal, for the reviewer. The
-        /// store answers it; whatever a proposer sends is replaced.
-        #[serde(default)]
-        report: Box<ValueTypeReport>,
-    },
-    /// One record's call of a function above `low` risk, which the store
-    /// proposes when a write makes it due and no caller may propose
-    /// (`docs/decisions/064-an-outside-call-runs-by-its-declared-risk.md`).
-    Compute {
-        /// The record's type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The record.
-        key: RecordKey,
-        /// The field its output fills.
-        field: FieldName,
-        /// The function.
-        function: String,
-        /// The inputs as the record holds them, by name, as a listing
-        /// shows them to its reader. The log never holds them: a value
-        /// sealed under a source's key would stay readable in the proposal
-        /// once the source is forgotten (058).
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        inputs: Option<serde_json::Value>,
-        /// The call's digest on its record, which keys its output: a
-        /// decision holds for its record alone (064).
-        input: crate::event::Digest,
-    },
-    /// The calls of a function above `low` risk that a declaration or
-    /// `recompute` makes due over a type, proposed as one: its accept makes
-    /// the calls the sweep owes then, and its reject records the rejection
-    /// under each of them.
-    ComputeSweep {
-        /// The records' type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The function.
-        function: String,
-        /// How many calls it owed when proposed.
-        count: u64,
-        /// The first records it called for, in key order.
-        first: Vec<RecordKey>,
-    },
-    /// A change to the records a condition selects, whole, as `enact`
-    /// makes it: its accept enacts it against the plan its reviewer is
-    /// shown, or is refused `plan_stale`
-    /// (`docs/decisions/081-a-change-to-the-records-a-condition-selects-is-planned-before-it-acts.md`).
-    Records {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The condition, in the expression grammar.
-        #[serde(rename = "where")]
-        filter: Condition,
-        /// What it does to each record selected.
-        to: ChangeTo,
-        /// The proposer's `only` on the type, held beside the condition.
-        /// The store answers it; whatever a proposer sends is replaced.
-        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-        only: std::collections::BTreeMap<FieldName, serde_json::Value>,
-        /// Whether restricted records are left out: so where its proposer
-        /// does not hold `restricted`. The store answers it; whatever a
-        /// proposer sends is replaced.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        skip_restricted: bool,
-        /// Its plan as its proposer was shown it. The store answers it;
-        /// whatever a proposer sends is replaced.
-        #[serde(default)]
-        plan: Box<Plan>,
-    },
+crate::tagged_enum! {
+    tag = "write", names = "snake_case", deny;
+    /// A write that can be proposed instead of applied.
+    #[derive(Clone, Debug, PartialEq, Serialize)]
+    #[serde(deny_unknown_fields, tag = "write", rename_all = "snake_case")]
+    pub enum ProposedWrite {
+        /// An `upsert`.
+        Upsert {
+            /// The record's type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The record's key.
+            key: RecordKey,
+            /// The fields it carries.
+            patch: Patch,
+            /// Its options.
+            #[serde(default)]
+            opts: WriteOpts,
+        },
+        /// A `retire`.
+        Retire {
+            /// The record's type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The record's key.
+            key: RecordKey,
+            /// Its options.
+            #[serde(default)]
+            opts: WriteOpts,
+        },
+        /// A verb call.
+        Call {
+            /// The verb.
+            verb: VerbName,
+            /// The record it is called on; absent for a verb called on its
+            /// type.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            key: Option<RecordKey>,
+            /// Its payload.
+            payload: Patch,
+            /// Its options.
+            #[serde(default)]
+            opts: WriteOpts,
+        },
+        /// Declarations, applied together as `apply` applies them.
+        Declare {
+            /// The declarations.
+            declarations: Vec<Declaration>,
+            /// Their plan when they were proposed, as one who reads everything
+            /// and holds no `restricted` was shown it; each reader is shown it
+            /// as its listing shows a report. The store answers it; whatever a
+            /// proposer sends is replaced
+            /// (`docs/decisions/062-a-change-plans-before-it-acts.md`).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            plan: Option<Box<Plan>>,
+        },
+        /// A type's migration, as `migrate_apply` applies it, with the report
+        /// its preflight answered when it was proposed.
+        Migrate {
+            /// The migration.
+            migration: Box<Migration>,
+            /// The preflight's report at the proposal, for the reviewer. The
+            /// store answers it; whatever a proposer sends is replaced.
+            #[serde(default)]
+            report: Box<MigrationReport>,
+        },
+        /// A value type's migration, as `migrate_value_type_apply` applies it,
+        /// with the report its preflight answered when it was proposed.
+        MigrateValueType {
+            /// The new declaration.
+            to: Box<ValueTypeDecl>,
+            /// The values it renames.
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            renames: Vec<(String, String)>,
+            /// The preflight's report at the proposal, for the reviewer. The
+            /// store answers it; whatever a proposer sends is replaced.
+            #[serde(default)]
+            report: Box<ValueTypeReport>,
+        },
+        /// One record's call of a function above `low` risk, which the store
+        /// proposes when a write makes it due and no caller may propose
+        /// (`docs/decisions/064-an-outside-call-runs-by-its-declared-risk.md`).
+        Compute {
+            /// The record's type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The record.
+            key: RecordKey,
+            /// The field its output fills.
+            field: FieldName,
+            /// The function.
+            function: String,
+            /// The inputs as the record holds them, by name, as a listing
+            /// shows them to its reader. The log never holds them: a value
+            /// sealed under a source's key would stay readable in the proposal
+            /// once the source is forgotten (058).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            inputs: Option<serde_json::Value>,
+            /// The call's digest on its record, which keys its output: a
+            /// decision holds for its record alone (064).
+            input: crate::event::Digest,
+        },
+        /// The calls of a function above `low` risk that a declaration or
+        /// `recompute` makes due over a type, proposed as one: its accept makes
+        /// the calls the sweep owes then, and its reject records the rejection
+        /// under each of them.
+        ComputeSweep {
+            /// The records' type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The function.
+            function: String,
+            /// How many calls it owed when proposed.
+            count: u64,
+            /// The first records it called for, in key order.
+            first: Vec<RecordKey>,
+        },
+        /// A change to the records a condition selects, whole, as `enact`
+        /// makes it: its accept enacts it against the plan its reviewer is
+        /// shown, or is refused `plan_stale`
+        /// (`docs/decisions/081-a-change-to-the-records-a-condition-selects-is-planned-before-it-acts.md`).
+        Records {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The condition, in the expression grammar.
+            #[serde(rename = "where")]
+            filter: Condition,
+            /// What it does to each record selected.
+            to: ChangeTo,
+            /// The proposer's `only` on the type, held beside the condition.
+            /// The store answers it; whatever a proposer sends is replaced.
+            #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+            only: std::collections::BTreeMap<FieldName, serde_json::Value>,
+            /// Whether restricted records are left out: so where its proposer
+            /// does not hold `restricted`. The store answers it; whatever a
+            /// proposer sends is replaced.
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            skip_restricted: bool,
+            /// Its plan as its proposer was shown it. The store answers it;
+            /// whatever a proposer sends is replaced.
+            #[serde(default)]
+            plan: Box<Plan>,
+        },
+    }
 }
 
 impl ProposedWrite {
@@ -472,7 +547,7 @@ pub struct Proposal {
 }
 
 /// Which proposals to list.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalFilter {
     /// Only proposals in this state.
@@ -496,6 +571,47 @@ pub struct ProposalFilter {
     /// The time axes.
     #[serde(default, flatten)]
     pub at: crate::read::ReadAt,
+}
+
+/// `ProposalFilter`'s members, its time axes read as a [`ReadAt`] beside
+/// them.
+///
+/// [`ReadAt`]: crate::read::ReadAt
+impl<'de> Deserialize<'de> for ProposalFilter {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<ProposalFilter, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            #[serde(default)]
+            state: Option<ProposalState>,
+            #[serde(default, rename = "type")]
+            ty: Option<TypeName>,
+            #[serde(default)]
+            kind: Option<ProposalKind>,
+            #[serde(default)]
+            limit: Option<u32>,
+            #[serde(default)]
+            order_by: Vec<crate::read::Order>,
+            #[serde(default)]
+            cursor: Option<Cursor>,
+        }
+        crate::strict::struct_read(
+            d,
+            "ProposalFilter",
+            &[
+                "state", "type", "kind", "limit", "order_by", "cursor", "as_of", "valid_at",
+            ],
+            |wire: Wire, at| ProposalFilter {
+                state: wire.state,
+                ty: wire.ty,
+                kind: wire.kind,
+                limit: wire.limit,
+                order_by: wire.order_by,
+                cursor: wire.cursor,
+                at,
+            },
+        )
+    }
 }
 
 /// An object set: the records of one type, or the groups of a view the
@@ -568,6 +684,8 @@ pub enum Declaration {
     Function(FunctionDecl),
     /// A host's own setting: its kind, its meaning and its group.
     Setting(SettingDecl),
+    /// A type of another lake this lake borrows and that lake answers.
+    Borrow(BorrowDecl),
     /// A declaration in force taken out of it.
     Withdraw(Withdrawal),
 }
@@ -606,11 +724,13 @@ pub enum DeclarationKind {
     Function,
     /// A host's own setting.
     Setting,
+    /// A borrowed type.
+    Borrow,
 }
 
 impl DeclarationKind {
     /// Every kind.
-    pub(crate) const ALL: [DeclarationKind; 7] = [
+    pub(crate) const ALL: [DeclarationKind; 8] = [
         DeclarationKind::Type,
         DeclarationKind::ValueType,
         DeclarationKind::Verb,
@@ -618,6 +738,7 @@ impl DeclarationKind {
         DeclarationKind::ObjectSet,
         DeclarationKind::Function,
         DeclarationKind::Setting,
+        DeclarationKind::Borrow,
     ];
 
     /// What a refusal names a declaration of this kind.
@@ -631,6 +752,7 @@ impl DeclarationKind {
             DeclarationKind::ObjectSet => Naming::ObjectSet,
             DeclarationKind::Function => Naming::Function,
             DeclarationKind::Setting => Naming::Setting,
+            DeclarationKind::Borrow => Naming::Type,
         }
     }
 
@@ -644,6 +766,7 @@ impl DeclarationKind {
             DeclarationKind::ObjectSet => "object_set",
             DeclarationKind::Function => "function",
             DeclarationKind::Setting => "setting",
+            DeclarationKind::Borrow => "borrow",
         }
     }
 }
@@ -703,6 +826,7 @@ impl Declaration {
             Declaration::ObjectSet(o) => (DeclarationKind::ObjectSet, o.name.as_str()),
             Declaration::Function(f) => (DeclarationKind::Function, f.name.as_str()),
             Declaration::Setting(s) => (DeclarationKind::Setting, s.key.as_str()),
+            Declaration::Borrow(b) => (DeclarationKind::Borrow, b.name.as_str()),
             Declaration::Withdraw(w) => (w.kind, w.name.as_str()),
         }
     }
@@ -729,6 +853,9 @@ impl Declaration {
                 name: f.name.clone(),
             },
             Declaration::Setting(s) => Place::Setting { key: s.key.clone() },
+            Declaration::Borrow(b) => Place::Type {
+                name: b.name.clone(),
+            },
             Declaration::Withdraw(w) => {
                 let name = w.name.clone();
                 match w.kind {
@@ -739,6 +866,7 @@ impl Declaration {
                     DeclarationKind::ObjectSet => Place::ObjectSet { name },
                     DeclarationKind::Function => Place::Function { name },
                     DeclarationKind::Setting => Place::Setting { key: name },
+                    DeclarationKind::Borrow => Place::Type { name: name.into() },
                 }
             }
         }
@@ -797,6 +925,7 @@ impl Declaration {
             Declaration::Trigger(_)
             | Declaration::ObjectSet(_)
             | Declaration::Setting(_)
+            | Declaration::Borrow(_)
             | Declaration::Withdraw(_) => {}
         }
         out
@@ -924,7 +1053,7 @@ impl Declaration {
             Declaration::Trigger(t) => all.push(("when".into(), t.when.as_ref())),
             Declaration::ObjectSet(s) => all.push(("where".into(), Some(&s.filter))),
             Declaration::Function(f) => all.push(("expr".into(), f.expr.as_ref())),
-            Declaration::Setting(_) | Declaration::Withdraw(_) => {}
+            Declaration::Setting(_) | Declaration::Borrow(_) | Declaration::Withdraw(_) => {}
         }
         let held = all.into_iter().filter_map(|(path, c)| Some((path, c?)));
         held.collect()
@@ -959,6 +1088,7 @@ const DECLARATION_KINDS: &[&str] = &[
     "object_set",
     "function",
     "setting",
+    "borrow",
     "withdraw",
 ];
 
@@ -968,7 +1098,8 @@ const DECLARATION_KINDS: &[&str] = &[
 impl<'de> Deserialize<'de> for Declaration {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Declaration, D::Error> {
         use serde::de::Error as _;
-        let mut members = serde_json::Map::<String, serde_json::Value>::deserialize(d)?;
+        let value = serde_json::Value::deserialize(d)?;
+        let mut members = crate::strict::object::<D::Error>(value, "declare")?;
         let kind = match members.remove("declare") {
             Some(serde_json::Value::String(kind)) => kind,
             Some(_) => return Err(D::Error::custom("`declare` is not a string")),
@@ -982,14 +1113,15 @@ impl<'de> Deserialize<'de> for Declaration {
             .map(str::to_owned);
         let members = serde_json::Value::Object(members);
         let read = match kind.as_str() {
-            "type" => serde_path_to_error::deserialize(members).map(Declaration::Type),
-            "value_type" => serde_path_to_error::deserialize(members).map(Declaration::ValueType),
-            "verb" => serde_path_to_error::deserialize(members).map(Declaration::Verb),
-            "trigger" => serde_path_to_error::deserialize(members).map(Declaration::Trigger),
-            "object_set" => serde_path_to_error::deserialize(members).map(Declaration::ObjectSet),
-            "function" => serde_path_to_error::deserialize(members).map(Declaration::Function),
-            "setting" => serde_path_to_error::deserialize(members).map(Declaration::Setting),
-            "withdraw" => serde_path_to_error::deserialize(members).map(Declaration::Withdraw),
+            "type" => crate::strict::read(members).map(Declaration::Type),
+            "value_type" => crate::strict::read(members).map(Declaration::ValueType),
+            "verb" => crate::strict::read(members).map(Declaration::Verb),
+            "trigger" => crate::strict::read(members).map(Declaration::Trigger),
+            "object_set" => crate::strict::read(members).map(Declaration::ObjectSet),
+            "function" => crate::strict::read(members).map(Declaration::Function),
+            "setting" => crate::strict::read(members).map(Declaration::Setting),
+            "borrow" => crate::strict::read(members).map(Declaration::Borrow),
+            "withdraw" => crate::strict::read(members).map(Declaration::Withdraw),
             other => return Err(D::Error::unknown_variant(other, DECLARATION_KINDS)),
         };
         read.map_err(|e| D::Error::custom(refusal(&kind, name.as_deref(), &e)))
@@ -1003,7 +1135,7 @@ impl<'de> Deserialize<'de> for Declaration {
 fn refusal(
     kind: &str,
     name: Option<&str>,
-    e: &serde_path_to_error::Error<serde_json::Error>,
+    e: &serde_path_to_error::Error<crate::strict::Fault>,
 ) -> String {
     let what = match name {
         Some(name) => format!("the {kind} declaration `{name}`"),
@@ -1080,6 +1212,33 @@ pub struct SettingDecl {
     /// `sys.setting` names; none where absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+}
+
+/// A type of another lake this lake borrows
+/// (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`):
+/// a `reference` field here may name it as its target. It carries no
+/// fields, no records and no schema hash: only the name the lender gives
+/// the type, the lender's lake and the shape of its key, which a write
+/// checks a reference's key against. A grant here never names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorrowDecl {
+    /// The type's name, as the lender names it.
+    pub name: TypeName,
+    /// The lake that answers it.
+    pub lender: crate::id::LakeId,
+    /// The name and kind of each field of its key, in order.
+    pub key: Vec<BorrowedKeyField>,
+}
+
+/// One field of a borrowed type's key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BorrowedKeyField {
+    /// The field's name.
+    pub name: FieldName,
+    /// Its kind.
+    pub kind: StorageKind,
 }
 
 /// A change of a type's shape that stored records must follow.
@@ -1594,67 +1753,70 @@ pub struct Unlive {
     pub sample_keys: Vec<RecordKey>,
 }
 
-/// A change to the ontology, as `plan` plans it and `enact` makes it
-/// (`docs/decisions/062-a-change-plans-before-it-acts.md`): what the doors
-/// `apply`, `add_field`, `recompute`, `migrate_apply` and
-/// `migrate_value_type_apply` each make; or a change to the records a
-/// condition selects
-/// (`docs/decisions/081-a-change-to-the-records-a-condition-selects-is-planned-before-it-acts.md`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, tag = "change", rename_all = "snake_case")]
-pub enum Change {
-    /// Declarations, applied together as `apply` applies them.
-    Declare {
-        /// The declarations.
-        declarations: Vec<Declaration>,
-    },
-    /// One field added to a type, as `add_field` adds it.
-    AddField {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The field.
-        field: Box<FieldDecl>,
-    },
-    /// What a declaration in force computes, computed again.
-    Recompute {
-        /// What is computed again.
-        what: Recompute,
-    },
-    /// A type's migration.
-    Migrate {
-        /// The migration.
-        migration: Box<Migration>,
-    },
-    /// A value type's migration.
-    MigrateValueType {
-        /// The migration.
-        migration: Box<ValueTypeMigration>,
-    },
-    /// The same values set on, or a retirement of, every record of one
-    /// type that a condition selects, as its caller's `find` with that
-    /// condition answers them.
-    Records {
-        /// The type. On a link type, its links' own fields are set, or
-        /// the links unlinked; no end is named.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The condition, in the expression grammar.
-        #[serde(rename = "where")]
-        filter: Box<Condition>,
-        /// What it does to each record selected.
-        to: ChangeTo,
-        /// Text values a selected record's fields must hold, beside the
-        /// condition: a proposal's carries its proposer's `only`, so its
-        /// accept selects no record the proposer could not.
-        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-        only: std::collections::BTreeMap<FieldName, serde_json::Value>,
-        /// Whether restricted records are left out, beside the condition:
-        /// a proposal's is set where its proposer does not hold
-        /// `restricted`.
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        skip_restricted: bool,
-    },
+crate::tagged_enum! {
+    tag = "change", names = "snake_case", deny;
+    /// A change to the ontology, as `plan` plans it and `enact` makes it
+    /// (`docs/decisions/062-a-change-plans-before-it-acts.md`): what the doors
+    /// `apply`, `add_field`, `recompute`, `migrate_apply` and
+    /// `migrate_value_type_apply` each make; or a change to the records a
+    /// condition selects
+    /// (`docs/decisions/081-a-change-to-the-records-a-condition-selects-is-planned-before-it-acts.md`).
+    #[derive(Clone, Debug, PartialEq, Serialize)]
+    #[serde(deny_unknown_fields, tag = "change", rename_all = "snake_case")]
+    pub enum Change {
+        /// Declarations, applied together as `apply` applies them.
+        Declare {
+            /// The declarations.
+            declarations: Vec<Declaration>,
+        },
+        /// One field added to a type, as `add_field` adds it.
+        AddField {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The field.
+            field: Box<FieldDecl>,
+        },
+        /// What a declaration in force computes, computed again.
+        Recompute {
+            /// What is computed again.
+            what: Recompute,
+        },
+        /// A type's migration.
+        Migrate {
+            /// The migration.
+            migration: Box<Migration>,
+        },
+        /// A value type's migration.
+        MigrateValueType {
+            /// The migration.
+            migration: Box<ValueTypeMigration>,
+        },
+        /// The same values set on, or a retirement of, every record of one
+        /// type that a condition selects, as its caller's `find` with that
+        /// condition answers them.
+        Records {
+            /// The type. On a link type, its links' own fields are set, or
+            /// the links unlinked; no end is named.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The condition, in the expression grammar.
+            #[serde(rename = "where")]
+            filter: Box<Condition>,
+            /// What it does to each record selected.
+            to: ChangeTo,
+            /// Text values a selected record's fields must hold, beside the
+            /// condition: a proposal's carries its proposer's `only`, so its
+            /// accept selects no record the proposer could not.
+            #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+            only: std::collections::BTreeMap<FieldName, serde_json::Value>,
+            /// Whether restricted records are left out, beside the condition:
+            /// a proposal's is set where its proposer does not hold
+            /// `restricted`.
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            skip_restricted: bool,
+        },
+    }
 }
 
 /// What a change to records does to each record it selects.
@@ -1791,6 +1953,10 @@ pub struct Committed {
     /// The stream index of each record the window quarantined, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<u64>,
+    /// The stream index of each record the window found already held, in
+    /// order: as many as `duplicates`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub held: Vec<u64>,
 }
 
 /// How many refused moves a rule's run lists (`RuleRun::refusals`); the
@@ -1892,8 +2058,10 @@ pub struct PurgeReport {
     pub references: Vec<PurgeReference>,
     /// Per type and field, in that order, the records retired whose field
     /// with a declared `initial` value an author had written: the purge
-    /// takes them with what was written there. Fields with none are left
-    /// out.
+    /// takes them with what was written there. A value a verb wrote on a
+    /// field that declares `state_move` is not named
+    /// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
+    /// Fields with none are left out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved: Vec<PurgeMoved>,
     /// Names a preflight's report; `purge_source` may repeat it. Empty on
@@ -1914,6 +2082,12 @@ pub struct PurgeReport {
     /// (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<crate::quarantine::TypeQuarantined>,
+    /// The act may reach a type the asking principal is not shown: the
+    /// report leaves that type out and names none. Decided by the grant
+    /// and the declaration alone, never by the rows (116). `false` on a
+    /// purge's own report and on a preflight no principal asks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beyond_sight: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -1936,7 +2110,8 @@ pub struct PurgeReference {
 }
 
 /// The records a purge takes whose one field with a declared `initial`
-/// value an author had written.
+/// value an author had written, a verb's write on a `state_move` field
+/// aside.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PurgeMoved {
     /// The type.
@@ -2138,8 +2313,12 @@ pub struct RecordField {
     pub field: FieldName,
 }
 
-/// Which of a source's values `LakeStore::remove_values` takes back
-/// (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`).
+/// Which values an act takes back: the first four are a source's, which
+/// `LakeStore::remove_values` takes
+/// (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`); a record,
+/// a field of it, or a quarantined row are every hand's, which
+/// `LakeStore::erase_values` takes
+/// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Selection {
@@ -2153,6 +2332,22 @@ pub enum Selection {
     /// What it wrote of what it says it observed before a time: each event
     /// whose `seen_at` is before it, wherever in the log it stands.
     SeenBefore(Timestamp),
+    /// For `LakeStore::erase_values` only: every value every hand wrote
+    /// into one record, through every key it held, or into one field of it
+    /// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`).
+    Record {
+        /// The record's type.
+        #[serde(rename = "type")]
+        ty: TypeName,
+        /// Its key.
+        key: RecordKey,
+        /// The one field whose values go; absent for every erasable field.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        field: Option<FieldName>,
+    },
+    /// For `LakeStore::erase_values` only: every version of one
+    /// quarantined record.
+    Quarantined(crate::quarantine::QuarantineId),
 }
 
 /// The values one field of one type loses to a removal.
@@ -2289,6 +2484,132 @@ pub struct RemoveReport {
     /// (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quarantined: Vec<crate::quarantine::TypeQuarantined>,
+    /// The act may reach a type the asking principal is not shown, as
+    /// [`PurgeReport::beyond_sight`]: the report leaves that type out and
+    /// names none (116).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beyond_sight: bool,
+}
+
+/// What [`crate::catalog::LakeStore::erase_values`] took, or on a
+/// preflight would take: the values of one record, one field of it, or
+/// one quarantined row, of every hand that wrote them
+/// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EraseReport {
+    /// The selection, as asked.
+    pub selection: Selection,
+    /// Per type, the records holding a value it erases.
+    pub types: Vec<ForgetRecords>,
+    /// Per type and field, in that order, the values it erases.
+    pub fields: Vec<RemovedField>,
+    /// The writes it selects: each version of the record, or of the
+    /// quarantined id, before the act.
+    pub versions: u64,
+    /// The versions of the owning source's key it destroys, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<KeyId>,
+    /// The keys of deliveries sealed apart it destroys, in id order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub apart: Vec<KeyId>,
+    /// Per type, the records it reached that keep a value it never takes:
+    /// a key field, a reference field or an `initial` value. The record
+    /// stays live all the same.
+    pub kept: Vec<ForgetRecords>,
+    /// Per relation, the live records naming a record it erases from.
+    pub references: Vec<PurgeReference>,
+    /// The values it erases and does not shred: in plaintext, or sealed
+    /// under a key that also seals a value outside the selection.
+    /// `require_shredded` refuses the act while any are.
+    pub unshredded: u64,
+    /// The computed fields that read a field it erases values of, each
+    /// computed again, in type then field order.
+    pub recomputed: Vec<RecordField>,
+    /// The views over a type it erases values from, computed again.
+    pub views: Vec<TypeName>,
+    /// The constraints the record would be left breaking. The act is not
+    /// refused for them.
+    pub breaches: Vec<Breach>,
+    /// The events the act's restate folds again: the log's length.
+    pub log_events: u64,
+    /// The head after the act, or the head the preflight read.
+    pub position: Position,
+    /// Names a preflight's report; `erase_values` may repeat it. Empty on
+    /// the act's own report.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub report_id: String,
+    /// The open entry the act closed `removed` in the same append, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quarantined: Option<crate::quarantine::QuarantineId>,
+    /// The sources that wrote a value it erases, in id order: a mirror of
+    /// each stops.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceId>,
+}
+
+impl EraseReport {
+    /// The report in sentences, for a host to tell its operator.
+    pub fn said(&self) -> Vec<String> {
+        let what = match &self.selection {
+            Selection::Record {
+                ty,
+                key,
+                field: Some(f),
+            } => format!("`{ty}.{f}` of `{key}`"),
+            Selection::Record { ty, key, .. } => format!("the `{ty}` record `{key}`"),
+            Selection::Quarantined(id) => format!("the quarantined row `{id}`"),
+            _ => "a source's selection".to_owned(),
+        };
+        let n = self.versions;
+        let mut said = vec![format!(
+            "{} of {what} {} selected.",
+            counted(n, "version"),
+            be(n)
+        )];
+        let erased: u64 = self.fields.iter().map(|f| f.redacted).sum();
+        if erased == 0 {
+            said.push("Nothing is left to erase; nothing is appended.".to_owned());
+        }
+        for f in &self.fields {
+            let (ty, field) = (&f.ty, &f.field);
+            let (n, read) = (
+                counted(f.redacted, "value"),
+                verb(f.redacted, "reads", "read"),
+            );
+            said.push(format!(
+                "{n} of `{ty}.{field}` {read} as erased at every position; the log keeps the bytes."
+            ));
+        }
+        let keys = self.keys.len() + self.apart.len();
+        if keys > 0 {
+            let n = keys as u64;
+            said.push(format!("{} {} destroyed.", counted(n, "key"), be(n)));
+        }
+        if self.unshredded > 0 {
+            let n = self.unshredded;
+            said.push(format!(
+                "{} {} redacted only, its key still live or none.",
+                counted(n, "value"),
+                be(n)
+            ));
+        }
+        for k in &self.kept {
+            let (n, ty) = (k.records, &k.ty);
+            said.push(format!(
+                "{} of `{ty}` {} a key, a reference or an initial value, and {} live.",
+                counted(n, "record"),
+                verb(n, "keeps", "keep"),
+                verb(n, "stays", "stay")
+            ));
+        }
+        if let Some(id) = &self.quarantined {
+            said.push(format!("The quarantined row `{id}` is closed, removed."));
+        }
+        for s in &self.sources {
+            said.push(format!("A mirror of `{s}` stops."));
+        }
+        said
+    }
 }
 
 impl RemoveReport {
@@ -2317,6 +2638,9 @@ impl RemoveReport {
                 format!("of {} {n} ({}{more})", ds.len(), named.join(", "))
             }
             (Selection::SeenBefore(t), _) => format!("seen before {t}"),
+            (Selection::Record { .. } | Selection::Quarantined(_), _) => {
+                "of no source's selection".to_owned()
+            }
         };
         let (events, are) = (counted(self.events, "event"), be(self.events));
         let mut said = vec![format!(

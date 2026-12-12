@@ -157,6 +157,8 @@ pub fn mirror_type() -> TypeDecl {
         sensitive: false,
         searchable: false,
         erasable: false,
+        state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,
@@ -181,6 +183,7 @@ pub fn mirror_type() -> TypeDecl {
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         language: None,
         description: Some(
@@ -493,6 +496,7 @@ fn crossing(depth: u32) -> WriteContext {
         cause: None,
         on_behalf_of: None,
         occasion: None,
+        asked_through: None,
     }
 }
 
@@ -969,7 +973,10 @@ impl Mirror {
     /// fails, wait `poll_millis` out.
     async fn caught_up(&self) {
         let waited = match self.caught {
-            Some(head) => self.source.feed().wait(head, self.poll).await.is_ok(),
+            Some(head) => {
+                let who = lakelands_api::Principal::store(self.source.lake());
+                self.source.feed().wait(&who, head, self.poll).await.is_ok()
+            }
             None => false,
         };
         if !waited {
@@ -1007,20 +1014,24 @@ impl Mirror {
             types: running,
             keys: Vec::new(),
         };
-        let feed = self.source.feed();
+        let (feed, who) = (
+            self.source.feed(),
+            lakelands_api::Principal::store(self.source.lake()),
+        );
         let batch = feed
-            .poll(Position(from), &filter, self.batch)
+            .poll(&who, Position(from), &filter, self.batch)
             .await
             .map_err(|e| format!("the source's feed failed: {e}"))?;
-        // A forgetting and a removal are about no type: they are asked of
-        // the feed apart, over the batch's range, and met in the log's order
-        // (058, 065).
+        // A forgetting, a removal and an erase are asked of the feed apart,
+        // over the batch's range, and met in the log's order (058, 065, 115).
         let forgot = FeedFilter {
-            kinds: vec!["source_forgotten".to_owned(), "values_removed".to_owned()],
+            kinds: ["source_forgotten", "values_removed", "values_erased"]
+                .map(str::to_owned)
+                .to_vec(),
             ..FeedFilter::default()
         };
         let acts = feed
-            .poll(Position(from), &forgot, self.batch)
+            .poll(&who, Position(from), &forgot, self.batch)
             .await
             .map_err(|e| format!("the source's feed failed: {e}"))?;
         let mut events: Vec<&Event> = batch.events.iter().collect();
@@ -1040,6 +1051,11 @@ impl Mirror {
             if let EventBody::ValuesRemoved { source, .. } = &e.body {
                 self.flush(&mut run).await?;
                 self.taken(source, e.position, true).await?;
+                continue;
+            }
+            if let EventBody::ValuesErased { selection, .. } = &e.body {
+                self.flush(&mut run).await?;
+                self.erased(selection, e.position).await?;
                 continue;
             }
             if let EventBody::ValueTypeMigrated { types, .. } = &e.body {
@@ -1173,6 +1189,7 @@ impl Mirror {
                             delivery: None,
                             resubmits: None,
                             line: None,
+                            expected_version: None,
                         },
                     ));
                 }
@@ -1283,6 +1300,7 @@ impl Mirror {
                     delivery: None,
                     resubmits: None,
                     line: None,
+                    expected_version: None,
                 },
             ));
         }
@@ -1676,6 +1694,35 @@ impl Mirror {
         Ok(())
     }
 
+    /// At the source's erase at `p` of values of one record, or of one
+    /// field of it: the type, if it runs, stops past the erase, since its
+    /// copy of the record may hold what every hand wrote there, under the
+    /// mirror's own source and out of the erase's reach; a restart goes on
+    /// once the host has copied it again or erased the copy in the target
+    /// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`).
+    /// A quarantined row is never copied, so its erase stops nothing.
+    async fn erased(
+        &mut self,
+        selection: &lakelands_api::write::Selection,
+        p: Position,
+    ) -> Result<(), String> {
+        let lakelands_api::write::Selection::Record { ty, key, .. } = selection else {
+            return Ok(());
+        };
+        let runs = (self.kept.types.get(ty))
+            .is_some_and(|s| s.stopped.is_none() && p.0 >= s.next && self.map.contains_key(ty));
+        if runs {
+            let (target, lake) = (&self.map[ty].target, self.source.lake());
+            let why = format!(
+                "the source erased values of `{ty}` `{key}`, which `{ty}`'s copies may hold in \
+                 `{target}` under `mirror:{lake}:{ty}`: copy the type again, or erase the copy \
+                 in the target, then restart"
+            );
+            self.stop(std::slice::from_ref(ty), p.next(), why).await?;
+        }
+        Ok(())
+    }
+
     /// Stop `types` at `p` for `why`: each keeps `p` as the position to
     /// read from when it resumes.
     async fn stop(&mut self, types: &[TypeName], p: Position, why: String) -> Result<(), String> {
@@ -1817,7 +1864,9 @@ impl Mirror {
         if self.kept.types.is_empty() && file.exists() {
             let bytes = std::fs::read(&file)
                 .map_err(|e| format!("{} cannot be read: {e}", file.display()))?;
-            let seeded: Kept = serde_json::from_slice(&bytes)
+            let text = std::str::from_utf8(&bytes)
+                .map_err(|e| format!("{} cannot be read: {e}", file.display()))?;
+            let seeded: Kept = lakelands_api::strict::from_str(text)
                 .map_err(|e| format!("{} is not a position file: {e}", file.display()))?;
             self.kept = seeded;
             self.save().await?;

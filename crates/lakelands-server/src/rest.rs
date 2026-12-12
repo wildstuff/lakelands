@@ -23,10 +23,9 @@
 //! - `POST …/ingest/<source>` takes NDJSON and answers NDJSON, one line
 //!   per commit window as it becomes durable.
 //! - `GET …/feed` is the change feed as server-sent events, each event's
-//!   id its position, so `Last-Event-ID` resumes. It is the log itself,
-//!   unmasked, so only a principal whose grants
-//!   [`reads_everything`](lakelands_api::Grants::reads_everything) may open
-//!   it (`docs/decisions/037-the-feed-over-a-network-door.md`).
+//!   id its position, so `Last-Event-ID` resumes. It is read as the
+//!   request's principal and judged as that principal's poll of the
+//!   store's feed (`docs/decisions/037-the-feed-over-a-network-door.md`).
 
 use std::convert::Infallible;
 use std::pin::Pin;
@@ -52,6 +51,7 @@ use lakelands_api::{Catalog, LakeStore, Principal, WriteContext};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
+use crate::borrowed::Lending;
 use crate::bounds::{Held, Limit, Over};
 use crate::doors::{self, Fault, to_json, unknown_argument};
 use crate::http::{
@@ -93,7 +93,7 @@ fn failure_json(e: &Error, f: &Failure) -> Value {
 /// The status a contract error answers with.
 fn status_of(e: &Error) -> StatusCode {
     match e {
-        Error::Ingested { error, .. } => status_of(error),
+        Error::Ingested { error, .. } | Error::Accepting { error, .. } => status_of(error),
         Error::Refused { reason, .. } => match reason {
             Refusal::NotGranted
             | Refusal::GrantNeeded { .. }
@@ -101,7 +101,9 @@ fn status_of(e: &Error) -> StatusCode {
             | Refusal::VerbsOnly { .. }
             | Refusal::Reserved
             | Refusal::Declined(_) => StatusCode::FORBIDDEN,
-            Refusal::Decided | Refusal::Unanswered(_) => StatusCode::CONFLICT,
+            Refusal::Decided | Refusal::Repeated { .. } | Refusal::Unanswered(_) => {
+                StatusCode::CONFLICT
+            }
             Refusal::Invalid(_)
             | Refusal::Constraint(_)
             | Refusal::Precondition(_)
@@ -143,10 +145,7 @@ pub(crate) fn invalid_json(said: impl Into<Said>) -> Value {
 fn turned(t: Turned) -> Stop {
     match t.why {
         Turn::NotGranted(what, todo) => {
-            let e = Error::Refused {
-                field: None,
-                reason: Refusal::NotGranted,
-            };
+            let e = Error::refused(None, Refusal::NotGranted);
             let f = Failure::new(what, todo);
             Box::new(json_reply(t.status, &failure_json(&e, &f)))
         }
@@ -222,6 +221,7 @@ enum Kind {
 }
 
 const AT: [(&str, Kind); 2] = [("as_of", Kind::Int), ("valid_at", Kind::Text)];
+const PREFLIGHT: [(&str, Kind); 1] = [("type", Kind::Text)];
 const FIND: [(&str, Kind); 13] = [
     ("where", Kind::Text),
     ("order_by", Kind::Order),
@@ -423,6 +423,8 @@ enum Report {
 
 enum Target {
     Door(Route),
+    /// A read of a borrowed type, answered by its lender.
+    Borrowed(Route),
     Ingest(SourceId),
     Feed,
     Quarantined,
@@ -494,8 +496,44 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             report,
         })
     };
+    let borrowed = |label, path: &[(&str, &str)], query, body| {
+        let path = path.iter().map(|(k, v)| ((*k).to_owned(), json!(v)));
+        Target::Borrowed(Route {
+            door: Door::Borrowed,
+            label,
+            path: path.collect(),
+            query,
+            body,
+            writes: Writes::No,
+            report: Report::Any,
+        })
+    };
     let (m, none) = (method.clone(), Map::new());
     let target = match (s.as_slice(), m) {
+        (["borrowed", ty, "records"], Method::GET) => borrowed(
+            "GET …/borrowed/<type>/records",
+            &[("type", ty), ("read", "find")],
+            &FIND,
+            BodyAs::Nothing,
+        ),
+        (["borrowed", ty, "records", key], Method::GET) => borrowed(
+            "GET …/borrowed/<type>/records/<key>",
+            &[("type", ty), ("read", "get"), ("key", key)],
+            &GET,
+            BodyAs::Nothing,
+        ),
+        (["borrowed", ty, "search"], Method::POST) => borrowed(
+            "POST …/borrowed/<type>/search",
+            &[("type", ty), ("read", "search")],
+            &[],
+            BodyAs::Args,
+        ),
+        (["borrowed", ty, "resolve"], Method::POST) => borrowed(
+            "POST …/borrowed/<type>/resolve",
+            &[("type", ty), ("read", "resolve")],
+            &[],
+            BodyAs::Args,
+        ),
         (["types", ty, "records"], Method::GET) => r(
             Door::Find { ty: (*ty).into() },
             "GET …/types/<type>/records",
@@ -509,6 +547,14 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             "GET …/types/<type>/records/<key>",
             arg("key", key),
             &GET,
+            BodyAs::Nothing,
+            Writes::No,
+        ),
+        (["types", ty, "coverage"], Method::GET) => r(
+            Door::VectorCoverage { ty: (*ty).into() },
+            "GET …/types/<type>/coverage",
+            none,
+            &[],
             BodyAs::Nothing,
             Writes::No,
         ),
@@ -610,6 +656,26 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             BodyAs::Nothing,
             Writes::No,
         ),
+        (["purge", source], Method::GET) => r(
+            Door::PurgePreflight {
+                source: (*source).into(),
+            },
+            "GET …/purge/<source>",
+            none,
+            &PREFLIGHT,
+            BodyAs::Nothing,
+            Writes::No,
+        ),
+        (["purge", source, "values"], Method::POST) => r(
+            Door::RemoveValuesPreflight {
+                source: (*source).into(),
+            },
+            "POST …/purge/<source>/values",
+            none,
+            &[],
+            BodyAs::Args,
+            Writes::No,
+        ),
         (["proposals"], Method::GET) => r(
             Door::Proposals,
             "GET …/proposals",
@@ -621,6 +687,14 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
         (["proposals"], Method::POST) => r(
             Door::Propose,
             "POST …/proposals",
+            none,
+            &[],
+            BodyAs::Args,
+            Writes::No,
+        ),
+        (["proposals", "accept_many"], Method::POST) => r(
+            Door::AcceptMany,
+            "POST …/proposals/accept_many",
             none,
             &[],
             BodyAs::Args,
@@ -669,6 +743,14 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
         (["schema", "apply"], Method::POST) => r(
             Door::Apply,
             "POST …/schema/apply",
+            none,
+            &[],
+            BodyAs::Args,
+            Writes::No,
+        ),
+        (["schema", "apply_dry_run"], Method::POST) => r(
+            Door::ApplyDryRun,
+            "POST …/schema/apply_dry_run",
             none,
             &[],
             BodyAs::Args,
@@ -745,16 +827,23 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
     let host = host_of(&state.hosts, &key);
     // The request is counted against the principal's bounds until it is
     // answered, an ingest until its last window is committed (095).
-    let (who, cx, held) = match host {
+    let (who, cx, held, credential) = match host {
         Some(h) => forwarded(state, h, &lake, req.headers()).await,
         None => match no_link_headers(req.headers()) {
             Ok(()) => resolve(state, &lake, key)
                 .await
-                .map(|(w, held)| (w, WriteContext::default(), held)),
+                .map(|(w, held, c)| (w, WriteContext::default(), held, c)),
             Err(t) => Err(t),
         },
     }
     .map_err(turned)?;
+    // A borrowed type is read in its lender as the caller, a forwarded
+    // caller only where the host may forward for it there.
+    let lending = Lending::new(state.open.clone(), state.resolver.clone(), credential);
+    let lending = match host {
+        Some(h) => lending.through(h),
+        None => lending,
+    };
     let store = (state.open)(&lake).map_err(contract)?;
     // A forwarded call goes to the writer and nowhere further: a host
     // that is not it says so before the body is read, and the forwarder
@@ -769,8 +858,9 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
     }
     let most = state.gate.bounds.body_bytes;
     let answer = match route(req.method(), rest) {
-        Ok(Target::Door(r)) => door(&store, &who, cx, r, req, most).await,
-        Ok(Target::Ingest(source)) => ingest(&store, &who, cx, source, req, held).await,
+        Ok(Target::Door(r)) => door(&store, &who, cx, r, req, most, None).await,
+        Ok(Target::Borrowed(r)) => door(&store, &who, cx, r, req, most, Some(&lending)).await,
+        Ok(Target::Ingest(source)) => ingest(&store, &who, cx, source, req, held, most).await,
         Ok(Target::Feed) => feed(state, &store, &who, req).await,
         Ok(Target::Quarantined) => quarantined(&store, &who, cx, req, most).await,
         Ok(Target::Dismiss) => dismiss(&store, &who, cx, req, most).await,
@@ -857,6 +947,8 @@ fn once_headers(h: &HeaderMap, door: &Door, a: &mut Map<String, Value>) -> Resul
     Ok(())
 }
 
+/// One door's route, answered by the lake; a borrowed read's by its
+/// lender through `lending`.
 async fn door(
     store: &Arc<dyn LakeStore>,
     who: &Principal,
@@ -864,6 +956,7 @@ async fn door(
     r: Route,
     req: Request<Incoming>,
     most: Limit,
+    lending: Option<&Lending>,
 ) -> Result<Answer, Stop> {
     let mut a = r.path;
     a.extend(query_args(req.uri().query(), r.query, r.label)?);
@@ -944,9 +1037,11 @@ async fn door(
             }
         }
     }
-    let v = doors::run(catalog.as_ref(), who, &r.door, r.label, (a, None))
-        .await
-        .map_err(fault_answer)?;
+    let v = match lending {
+        Some(l) => l.read(catalog.as_ref(), who, r.label, a).await,
+        None => doors::run(catalog.as_ref(), who, &r.door, r.label, (a, None)).await,
+    }
+    .map_err(fault_answer)?;
     let status = if v["outcome"] == "proposed" {
         StatusCode::ACCEPTED
     } else {
@@ -954,9 +1049,11 @@ async fn door(
     };
     let mut answer = json_reply(status, &v);
     // A read answers the record's version in `data`, a write the version
-    // it made in the outcome.
+    // it made in the outcome; a borrowed record's version is its lender's,
+    // which no write here could name.
     let version = match r.door {
         Door::Get { .. } => v["data"]["version"].as_u64(),
+        Door::Borrowed => None,
         _ => v["version"].as_u64(),
     };
     if let Some(version) = version {
@@ -965,7 +1062,18 @@ async fn door(
             HeaderValue::from_str(&format!("\"{version}\"")).expect("digits are a header value"),
         );
     }
-    Ok(with_position(answer, v["position"].as_u64().map(Position)))
+    // `accept_many` answers a list of outcomes, written at its last one;
+    // an empty list wrote nothing and answers the head, read or refused.
+    let position = match (&r.door, v.as_array().and_then(|all| all.last())) {
+        (Door::AcceptMany, Some(last)) => last["position"].as_u64().map(Position),
+        (Door::AcceptMany, None) => Some(store.head().await.map_err(contract)?),
+        // A borrowed type's answer is read at the lender's position, which
+        // its body names; the header names the lake addressed, as on every
+        // other route, so a client's positions stay this lake's.
+        (Door::Borrowed, _) => Some(store.head().await.map_err(contract)?),
+        _ => v["position"].as_u64().map(Position),
+    };
+    Ok(with_position(answer, position))
 }
 
 fn fault_answer(f: Fault) -> Stop {
@@ -1011,10 +1119,13 @@ fn line(v: &Value) -> Bytes {
 /// record ends the stream; what it was is left in `fault`.
 ///
 /// Dropped before the body's end — a refused line, a failed commit — it
-/// reads the rest of the body and drops it, for at most [`DRAIN`], so the
-/// connection is not closed on bytes the client is still sending: a close
-/// with request bytes unread answers them with a reset, and the client
-/// may lose the answer to it.
+/// reads the rest of the body and drops it, for at most [`DRAIN`], beside
+/// the answer: a client that writes its whole body before it reads takes
+/// no answer until the body is taken, so with the answer's lines filling
+/// the socket neither side would move. The connection's own lingering
+/// close (`linger.rs`) begins only once the answer is written. Before
+/// its end the ingest goes on reading because [`answer`] holds what the
+/// client has not read yet.
 struct Lines {
     body: Option<Incoming>,
     buf: Vec<u8>,
@@ -1056,8 +1167,33 @@ impl Stream for Lines {
                 if text.iter().all(u8::is_ascii_whitespace) {
                     continue;
                 }
-                return match serde_json::from_slice::<SourceRecord>(&text) {
-                    Ok(r) => Poll::Ready(Some(r)),
+                return match serde_json::from_slice::<Value>(&text) {
+                    Ok(v) => match lakelands_api::strict::from_value::<SourceRecord>(v) {
+                        Ok(r) => Poll::Ready(Some(r)),
+                        Err(e) => {
+                            // The second read names the member a fault is
+                            // at: it reads the line as the text it is,
+                            // and serde's column is where the line puts
+                            // it. A line refused for its form is one
+                            // serde would have read, so it has no column
+                            // to give, and its sentence says so
+                            // (`docs/decisions/110-a-struct-is-read-from-an-object.md`).
+                            let column = serde_json::from_slice::<SourceRecord>(&text)
+                                .err()
+                                .map(|second| second.column());
+                            match column {
+                                Some(column) => this.stop(Case::LineNotRecord {
+                                    line: this.line,
+                                    fault: e.inner().into(),
+                                    column,
+                                }),
+                                None => this.stop(Case::LineNotRecordForm {
+                                    line: this.line,
+                                    fault: e.inner().into(),
+                                }),
+                            }
+                        }
+                    },
                     Err(e) => {
                         let (line, fault, column) = (this.line, (&e).into(), e.column());
                         this.stop(Case::LineNotRecord {
@@ -1131,6 +1267,7 @@ async fn ingest(
     source: SourceId,
     req: Request<Incoming>,
     held: Held,
+    most: Limit,
 ) -> Result<Answer, Stop> {
     let args = query_args(
         req.uri().query(),
@@ -1140,6 +1277,8 @@ async fn ingest(
             ("commit_window", Kind::Int),
             ("quarantine_refused", Kind::Flag),
             ("run", Kind::Text),
+            ("whole_records", Kind::Flag),
+            ("all_or_nothing", Kind::Flag),
         ],
         "POST …/ingest/<source>",
     )?;
@@ -1153,6 +1292,8 @@ async fn ingest(
             .map(|w| u32::try_from(w).unwrap_or(u32::MAX)),
         quarantine_refused: args.get("quarantine_refused").and_then(Value::as_bool) == Some(true),
         run: args.get("run").and_then(Value::as_str).map(Into::into),
+        all_or_nothing: args.get("all_or_nothing").and_then(Value::as_bool) == Some(true),
+        whole_records: args.get("whole_records").and_then(Value::as_bool) == Some(true),
     };
     if let Some(ct) = header(req.headers(), CONTENT_TYPE.as_str())
         && ![
@@ -1179,50 +1320,83 @@ async fn ingest(
         fault: fault.clone(),
     };
     let catalog: Arc<dyn Catalog> = store.catalog(cx);
-    let mut commits = catalog
+    let commits = catalog
         .ingest_with(who, &source, opts, Box::pin(lines))
         .await
         .map_err(contract)?;
     let (tx, rx) = mpsc::channel(16);
+    let room = most
+        .get()
+        .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
     tokio::spawn(async move {
-        let (_catalog, _held) = (catalog, held);
-        loop {
-            // A window that takes longer than the keep-alive to commit is
-            // answered with an empty line meanwhile, so a client that
-            // holds the answer to a silence bound hears the server works.
-            let next = std::future::poll_fn(|cx| commits.as_mut().poll_next(cx));
-            let c = match tokio::time::timeout(KEEP_ALIVE, next).await {
-                Ok(Some(c)) => c,
-                Ok(None) => break,
-                Err(_) => {
-                    if tx.send(Bytes::from_static(b"\n")).await.is_err() {
-                        return;
-                    }
-                    continue;
-                }
-            };
-            let out = match c {
-                Ok(c) => line(&to_json(&c)),
-                Err(e) => {
-                    let f = Failure::from(e.clone());
-                    let _ = tx.send(line(&failure_json(&e, &f))).await;
-                    return;
-                }
-            };
-            if tx.send(out).await.is_err() {
-                return;
-            }
-        }
-        let why = fault.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(why) = why {
-            let said = Said::from(why);
-            let f = Failure::of(&said);
-            let _ = tx
-                .send(line(&failure_json(&Error::invalid(said), &f)))
-                .await;
-        }
+        let _held = held;
+        answer(commits, &fault, &tx, room).await;
+        drop(catalog);
     });
     Ok(with_position(streamed("application/x-ndjson", rx), head))
+}
+
+/// Answers an ingest's commits, a line each, as they come.
+///
+/// The commits are taken whether or not the client reads: an answer it
+/// does not read yet is held here, up to `room` bytes, so the ingest goes
+/// on reading the body. A client that writes its whole body before it
+/// reads would otherwise stop the ingest once the answer filled the
+/// connection, and both sides would wait on a write. Past `room` the
+/// commits wait for the client, and the body is no more read: a client
+/// that reads nothing until it has written everything is ended by the
+/// connection's write timeout (`linger.rs`), its answer cut short.
+async fn answer(
+    mut commits: lakelands_api::CommitStream,
+    fault: &Mutex<Option<Case>>,
+    tx: &mpsc::Sender<Bytes>,
+    room: usize,
+) {
+    let mut queue = std::collections::VecDeque::<Bytes>::new();
+    let mut queued = 0usize;
+    let mut ended = false;
+    // A window that takes longer than the keep-alive to commit is answered
+    // with an empty line meanwhile, so a client that holds the answer to a
+    // silence bound hears the server works.
+    let quiet = tokio::time::sleep(KEEP_ALIVE);
+    tokio::pin!(quiet);
+    while !(ended && queue.is_empty()) {
+        let said = tokio::select! {
+            biased;
+            permit = tx.reserve(), if !queue.is_empty() => {
+                let Ok(permit) = permit else { return };
+                let out = queue.pop_front().expect("a line is held");
+                queued -= out.len();
+                permit.send(out);
+                continue;
+            }
+            c = std::future::poll_fn(|cx| commits.as_mut().poll_next(cx)), if !ended && queued <= room => {
+                quiet.as_mut().reset(tokio::time::Instant::now() + KEEP_ALIVE);
+                match c {
+                    Some(Ok(c)) => line(&to_json(&c)),
+                    Some(Err(e)) => {
+                        ended = true;
+                        line(&failure_json(&e, &Failure::from(e.clone())))
+                    }
+                    None => {
+                        ended = true;
+                        let why = fault.lock().unwrap_or_else(|e| e.into_inner()).take();
+                        let Some(why) = why else { continue };
+                        let said = Said::from(why);
+                        let f = Failure::of(&said);
+                        line(&failure_json(&Error::invalid(said), &f))
+                    }
+                }
+            }
+            () = &mut quiet, if !ended && queued <= room => {
+                quiet.as_mut().reset(tokio::time::Instant::now() + KEEP_ALIVE);
+                Bytes::from_static(b"\n")
+            }
+            () = tx.closed(), if queue.is_empty() => return,
+        };
+        queued += said.len();
+        queue.push_back(said);
+    }
 }
 
 // ------------------------------------------------------------ quarantined
@@ -1335,12 +1509,6 @@ async fn feed(
     req: Request<Incoming>,
 ) -> Result<Answer, Stop> {
     let a = query_args(req.uri().query(), &FEED, "GET …/feed")?;
-    if !who.grants.reads_everything() {
-        return Err(contract(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted,
-        }));
-    }
     // A reconnecting client resumes after the last event it received.
     let resume = header(req.headers(), "last-event-id")
         .and_then(|id| id.trim().parse::<u64>().ok())
@@ -1368,14 +1536,18 @@ async fn feed(
     };
     let head = store.head().await.map_err(contract)?;
     if from.0 > head.0 + 1 {
-        return Err(contract(Error::Refused {
-            field: None,
-            reason: Refusal::OutOfRange { head },
-        }));
+        return Err(contract(Error::refused(None, Refusal::OutOfRange { head })));
+    }
+    // One who reads everything shares the lake's hub; any other is judged,
+    // and is told a refusal of its filter as the status, not on the stream.
+    let alone = (!who.grants.reads_everything()).then(|| who.clone());
+    if let Some(who) = &alone {
+        let first = store.feed().poll(who, from, &filter, 1).await;
+        first.map_err(contract)?;
     }
     let (tx, rx) = mpsc::channel(16);
     let pace = (state.feed_poll, state.feed_floor);
-    tokio::spawn(tail(store.clone(), from, filter, pace, tx));
+    tokio::spawn(tail(store.clone(), alone, from, filter, pace, tx));
     let mut r = with_position(streamed("text/event-stream", rx), Some(head));
     r.headers_mut()
         .insert("cache-control", HeaderValue::from_static("no-store"));
@@ -1395,9 +1567,11 @@ fn frame(e: &lakelands_api::event::Event, overruled: bool, append: Option<Positi
 
 /// Send the feed from `from` on, then wait for more, until the client
 /// goes away. It reads the lake's hub for its filter's kinds and types,
-/// applying its keys itself (lakelands#1113).
+/// applying its keys itself (lakelands#1113); for `alone`, a reader who
+/// does not read everything, it polls as that reader.
 async fn tail(
     store: Arc<dyn LakeStore>,
+    alone: Option<Principal>,
     mut at: Position,
     filter: FeedFilter,
     (pause, floor): (Duration, Duration),
@@ -1410,7 +1584,16 @@ async fn tail(
             .send(format!("event: error\ndata: {data}\n\n").into())
             .await;
     };
-    let mut follow = match crate::hub::Follow::new(&store, filter, (pause, floor)).await {
+    let follow = match alone {
+        Some(who) => Ok(crate::hub::Follow::alone(
+            &store,
+            who,
+            filter,
+            (pause, floor),
+        )),
+        None => crate::hub::Follow::new(&store, filter, (pause, floor)).await,
+    };
+    let mut follow = match follow {
         Ok(f) => f,
         Err(e) => return failure(e).await,
     };
@@ -1474,10 +1657,7 @@ mod tests {
     /// answers it, it is 422, `too_deep`, naming the trigger.
     #[test]
     fn a_too_deep_refusal_is_422_naming_the_trigger() {
-        let e = Error::Refused {
-            field: Some("once".into()),
-            reason: Refusal::TooDeep { max: 1 },
-        };
+        let e = Error::refused(Some("once".into()), Refusal::TooDeep { max: 1 });
         assert_eq!(status_of(&e), StatusCode::UNPROCESSABLE_ENTITY);
         let body = failure_json(&e, &Failure::from(e.clone()));
         assert_eq!(body["error"], "refused", "{body}");

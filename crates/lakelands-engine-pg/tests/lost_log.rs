@@ -12,21 +12,15 @@
 
 mod common;
 
+use common::seams;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::error::{Flaw, Part, Situation};
-use lakelands_api::seam::Seams;
 use lakelands_api::{Error, LakeStore, Location};
 use lakelands_engine_pg::PgOpener;
-
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(PgOpener)],
-        ..Seams::default()
-    }
-}
 
 /// The schema's tables but its lease, each with the number of its rows
 /// and a sum over them: what a statement that made a table or changed a

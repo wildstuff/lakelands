@@ -28,12 +28,12 @@ use lakelands_api::quarantine::{
 };
 use lakelands_api::query::{Hits, Pattern, QueryResult, Search, StatementAnswer};
 use lakelands_api::read::{CONTEXT_HEADER, PRINCIPAL_HEADER};
-use lakelands_api::read::{Find, Found, Get, ReadAt, Reply};
+use lakelands_api::read::{Find, Found, Get, ReadAt, Reply, VectorCoverage};
 use lakelands_api::record::{Patch, Record};
 use lakelands_api::write::{
     Change, Committed, Declaration, IngestOpts, Migration, MigrationReport, Outcome, Plan,
-    Proposal, ProposalFilter, ProposedWrite, Recompute, ValueTypeMigration, ValueTypeReport,
-    WriteOpts,
+    Proposal, ProposalFilter, ProposedWrite, PurgeReport, Recompute, ValueTypeMigration,
+    ValueTypeReport, WriteOpts,
 };
 use lakelands_api::{Catalog, Params, WriteContext};
 use serde_json::{Value, json};
@@ -109,6 +109,27 @@ impl RemoteCatalog {
             o.insert("plan_id".into(), json!(id));
         }
         let call = Call::new(Method::POST, "cypher".into()).json(&body);
+        self.go(who, call).await
+    }
+
+    /// A read of the borrowed type `ty` over `…/borrowed/<ty>/…`, answered
+    /// by its lender: `path` under the type, its query and its body.
+    pub(crate) async fn borrowed<T: serde::de::DeserializeOwned>(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        (method, path): (Method, &str),
+        query: Option<Value>,
+        body: Option<Value>,
+    ) -> Result<T> {
+        let ty = seg(ty.as_str(), Segment::Type)?;
+        let mut call = Call::new(method, format!("borrowed/{ty}/{path}"));
+        if let Some(q) = query {
+            call = call.query(query_of(&q));
+        }
+        if let Some(b) = body {
+            call = call.json(&b);
+        }
         self.go(who, call).await
     }
 
@@ -215,6 +236,11 @@ impl Stream for Held {
     }
 }
 
+/// The path under a type of one of its records.
+pub(crate) fn key_path(key: &RecordKey) -> Result<String> {
+    Ok(format!("records/{}", seg(key.as_str(), Segment::Key)?))
+}
+
 fn record(ty: &TypeName, key: &RecordKey) -> Result<String> {
     Ok(format!(
         "types/{}/records/{}",
@@ -233,7 +259,7 @@ fn link(ty: &TypeName, key: &RecordKey, relation: &RelationName, to: &RecordKey)
 }
 
 /// The members of a value, as JSON, less those the path carries.
-fn members<T: serde::Serialize>(v: &T, less: &[&str]) -> Value {
+pub(crate) fn members<T: serde::Serialize>(v: &T, less: &[&str]) -> Value {
     let mut v = serde_json::to_value(v).expect("contract types serialise");
     if let Some(o) = v.as_object_mut() {
         for k in less {
@@ -313,6 +339,46 @@ impl Catalog for RemoteCatalog {
     async fn get(&self, who: &Principal, ty: &TypeName, get: Get) -> Result<Reply<Record>> {
         let call =
             Call::new(Method::GET, record(ty, &get.key)?).query(query_of(&members(&get, &["key"])));
+        self.go(who, call).await
+    }
+
+    async fn vector_coverage(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+    ) -> Result<Reply<Vec<VectorCoverage>>> {
+        let call = Call::new(
+            Method::GET,
+            format!("types/{}/coverage", seg(ty.as_str(), Segment::Type)?),
+        );
+        self.go(who, call).await
+    }
+
+    async fn purge_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        ty: Option<&TypeName>,
+    ) -> Result<PurgeReport> {
+        let call = Call::new(
+            Method::GET,
+            format!("purge/{}", seg(source.as_str(), Segment::Source)?),
+        )
+        .query(query_of(&json!({"type": ty})));
+        self.go(who, call).await
+    }
+
+    async fn remove_values_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        selection: &lakelands_api::write::Selection,
+    ) -> Result<lakelands_api::write::RemoveReport> {
+        let call = Call::new(
+            Method::POST,
+            format!("purge/{}/values", seg(source.as_str(), Segment::Source)?),
+        )
+        .json(&json!({ "selection": selection }));
         self.go(who, call).await
     }
 
@@ -410,6 +476,12 @@ impl Catalog for RemoteCatalog {
         self.go(who, Call::new(Method::POST, path)).await
     }
 
+    async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>> {
+        let call = Call::new(Method::POST, "proposals/accept_many".into());
+        self.go(who, call.json(&json!({ "proposals": proposals })))
+            .await
+    }
+
     async fn accept_planned(
         &self,
         who: &Principal,
@@ -490,6 +562,16 @@ impl Catalog for RemoteCatalog {
 
     async fn apply(&self, who: &Principal, declarations: Vec<Declaration>) -> Result<Outcome> {
         let call = Call::new(Method::POST, "schema/apply".into())
+            .json(&json!({ "declarations": declarations }));
+        self.go(who, call).await
+    }
+
+    async fn apply_dry_run(
+        &self,
+        who: &Principal,
+        declarations: Vec<Declaration>,
+    ) -> Result<Reply<Plan>> {
+        let call = Call::new(Method::POST, "schema/apply_dry_run".into())
             .json(&json!({ "declarations": declarations }));
         self.go(who, call).await
     }
@@ -808,13 +890,18 @@ struct Commits {
 
 impl Commits {
     fn line(&mut self, text: &[u8]) -> Result<Committed> {
-        if let Ok(c) = serde_json::from_slice::<Committed>(text) {
+        let read = serde_json::from_slice::<serde_json::Value>(text)
+            .ok()
+            .and_then(|v| lakelands_api::strict::from_value::<Committed>(v).ok());
+        if let Some(c) = read {
             self.wire.saw(c.position);
             return Ok(c);
         }
         self.upload.stop();
-        Err(serde_json::from_slice::<Error>(text)
-            .unwrap_or_else(|_| self.wire.unavailable(Exchange::LineNotTheContract)))
+        Err(serde_json::from_slice::<serde_json::Value>(text)
+            .ok()
+            .and_then(|v| lakelands_api::strict::from_value::<Error>(v).ok())
+            .unwrap_or_else(|| self.wire.unavailable(Exchange::LineNotTheContract)))
     }
 
     /// Whether the silence that began at `since` has lasted the bound, as

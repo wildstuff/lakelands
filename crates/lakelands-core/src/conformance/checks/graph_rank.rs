@@ -79,9 +79,7 @@ async fn ranks(
 ) -> Result<Vec<String>, Failure> {
     let reply = cat.query(who, p).await.must(what)?;
     let QueryResult::Rows { rows, .. } = reply.data else {
-        return Err(Failure::new(format!(
-            "{what} answered something other than rows"
-        )));
+        fail!("{what} answered something other than rows");
     };
     Ok(rows.iter().map(show).collect())
 }
@@ -222,7 +220,7 @@ async fn page_rank_is_the_same_whatever_order_its_links_were_written_in(
 ) -> Held {
     ring(store.as_ref(), false).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     ring(twin.as_ref(), true).await?;
     let all = || {
         let steps = ["to_next", "to_jump", "cites"].map(|r| step(r, Walk::Out));
@@ -238,9 +236,7 @@ async fn page_rank_is_the_same_whatever_order_its_links_were_written_in(
             .await
             .must(&format!("PageRank over the ring {what}"))?;
         let QueryResult::Rows { rows, .. } = reply.data else {
-            return Err(Failure::new(format!(
-                "PageRank over the ring {what} answered something other than rows"
-            )));
+            fail!("PageRank over the ring {what} answered something other than rows");
         };
         let shown: Vec<String> = rows.iter().map(show).collect();
         ensure!(
@@ -335,7 +331,7 @@ async fn page_rank_past_max_graph_nodes_is_refused_too_large(store: Store, given
         ..crate::conformance::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits(6)).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let got = ranks(
         doors(store.as_ref()).as_ref(),
         &owner(store.as_ref()),
@@ -348,7 +344,7 @@ async fn page_rank_past_max_graph_nodes_is_refused_too_large(store: Store, given
         "under a ceiling of 6 PageRank ranks the six pages; it answered {got:?}"
     );
     let store = (given.relimit)(store, Seams::default(), limits(5)).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let before = store.head().await.must("reading the head")?;
     let err = doors(store.as_ref())
         .query(&owner(store.as_ref()), ranked(None))

@@ -137,6 +137,14 @@ pub fn open_store(location: Location, mode: OpenMode, host: Seams) -> Opening {
         if let Some(why) = store.rebuilt_at_open() {
             eprintln!("lakelands: the projection was rebuilt from the log at this open: {why}");
         }
+        // A lake an older release wrote was carried up to this release's
+        // format by this open (lakelands#1824).
+        if let Some(from) = store.upgraded_at_open() {
+            let to = lakelands_api::event::LOG_FORMAT_VERSION;
+            eprintln!(
+                "lakelands: the lake was carried up from log format {from} to {to} at this open"
+            );
+        }
         // An owed reclaim kept no writer out; the host is told its cause
         // (lakelands#1161).
         if let Some(why) = store.reclaim_owed() {
@@ -355,7 +363,9 @@ fn command() -> Command {
                 .about("Feed the lake records from a source")
                 .arg(Arg::new("file").value_name("FILE").required(true).help("One JSON record per line, or CSV with --map"))
                 .arg(Arg::new("source").long("source").value_name("ID").required(true).help("The source the records come from"))
-                .arg(Arg::new("map").long("map").value_name("FILE").help("Read FILE as CSV, mapping columns to fields as this JSON file says")),
+                .arg(Arg::new("map").long("map").value_name("FILE").help("Read FILE as CSV, mapping columns to fields as this JSON file says"))
+                .arg(Arg::new("delivery").long("delivery").value_name("ID").help("The delivery the records came in, unless a line names its own; else the lake's own"))
+                .arg(Arg::new("sealed_apart").long("sealed-apart").action(ArgAction::SetTrue).help("Seal the erasable values under a key of their own per delivery, so that `values remove --delivery` shreds one delivery alone")),
         )
         .subcommand(
             Command::new("feed")
@@ -550,7 +560,7 @@ fn command() -> Command {
                         .long("keys-to")
                         .value_name("DIR")
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
-                        .help("Copy the lake's file of the root's keyring into this directory, apart from the backup"),
+                        .help("Copy the lake's file of the root's keyring into this directory, apart from the backup and from the keyring's own directory, which is refused"),
                 ),
         )
         .subcommand(
@@ -573,13 +583,20 @@ fn command() -> Command {
                         .long("keys-from")
                         .value_name("DIR")
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
-                        .help("Put the lake's keyring file back from this copy first, where the root's keyring holds none"),
+                        .help("Put the lake's keyring file back from this copy first (the one --keys-to wrote, or the JSON one an earlier release wrote), where the root's keyring holds none"),
                 )
                 .arg(
                     Arg::new("check")
                         .long("check")
                         .action(ArgAction::SetTrue)
                         .help("Verify the backup's chain and change nothing"),
+                )
+                .arg(
+                    Arg::new("through")
+                        .long("through")
+                        .value_name("POSITION")
+                        .value_parser(clap::value_parser!(u64))
+                        .help("Stop at this position: the lake as it stood then, the backup untouched; it must end an append and not pass the backup's head"),
                 ),
         )
         .subcommand(
@@ -766,7 +783,15 @@ async fn dispatch(
                 engines: engines(),
                 ..root.seams()
             };
-            let imported = commands::import(out, location, seams, &dir, name == "restore").await;
+            let imported = commands::import(
+                out,
+                location,
+                seams,
+                &dir,
+                name == "restore",
+                through_of(sub),
+            )
+            .await;
             if let (Err(_), Some(keyring)) = (&imported, put_back) {
                 keyring.unrestore(&lake)?;
             }
@@ -909,6 +934,11 @@ async fn dispatch(
                 Path::new(&text(sub, "file").unwrap_or_default()),
                 &text(sub, "source").unwrap_or_default(),
                 map.as_deref(),
+                lakelands_api::IngestOpts {
+                    delivery: text(sub, "delivery").map(Into::into),
+                    sealed_apart: sub.get_flag("sealed_apart"),
+                    ..Default::default()
+                },
             )
             .await
         }
@@ -994,9 +1024,20 @@ async fn dispatch(
                 settings::list(out, &lake, &listed, &root.config)
             }
         },
-        "serve" => serve(&root, (store, door, standing), who, open).await,
+        "serve" => {
+            let act_as = text(sub, "as");
+            serve(&root, (store, door, standing), (who, act_as), open).await
+        }
         other => unreachable!("clap knows no command `{other}`"),
     }
+}
+
+/// The position `restore --through` names, if it does.
+fn through_of(sub: &ArgMatches) -> Option<lakelands_api::Position> {
+    sub.try_get_one::<u64>("through")
+        .ok()
+        .flatten()
+        .map(|p| lakelands_api::Position(*p))
 }
 
 /// Run `restore --check`: the backup's chain verified as an import would,
@@ -1007,10 +1048,11 @@ async fn dispatch(
 fn restore_check(sub: &ArgMatches, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
     use lakelands_api::error::Situation;
     let dir = PathBuf::from(sub.get_one::<String>("dir").map_or("", String::as_str));
-    let checked = lakelands_core::export::verify(&dir).and_then(|v| {
+    let through = through_of(sub);
+    let checked = lakelands_core::export::verify_through(&dir, through).and_then(|v| {
         let lake = commands::exported_lake(&dir).unwrap_or_default();
         let lake = lakelands_api::LakeId::from(lake);
-        lakelands_store::check_events(&dir, &lake).map(|()| v)
+        lakelands_store::check_events(&dir, &lake, through).map(|()| v)
     });
     let (code, line) = match checked {
         Ok(v) => (
@@ -1300,12 +1342,30 @@ async fn serve(
         Option<Door>,
         Vec<lakelands_store::Standing>,
     ),
-    who: lakelands_api::Principal,
+    (who, act_as): (lakelands_api::Principal, Option<String>),
     open: &Opener<'_>,
 ) -> std::result::Result<(), Failure> {
+    // The primary lake is open already; with a door the others open now,
+    // to write, before the stdio session borrows from them: a lake is
+    // opened once per process, and the first open's mode is the one kept.
+    let mut standing = standing;
+    let mut lakes = BTreeMap::from([(store.lake().clone(), store.clone())]);
+    if let Some(door) = &door {
+        for name in root.lakes() {
+            let location = root.location(Some(&name))?;
+            if !lakes.contains_key(&location.lake) {
+                let seams = door.seams(root, &location.lake);
+                lakes.insert(
+                    location.lake.clone(),
+                    serving_open(root, location, seams, open, &mut standing).await?,
+                );
+            }
+        }
+    }
+    let lending = lending(root, &lakes, act_as)?;
     // A standby serves its stdio client while it stands by, as its door
     // does, and ends when that client closes, before it takes a lease.
-    let stdio = lakelands_server::serve_stdio(store.clone(), who);
+    let stdio = lakelands_server::serve_stdio_lending(store.clone(), who, lending);
     tokio::pin!(stdio);
     let Some(mut door) = door else {
         let held = [store];
@@ -1319,19 +1379,6 @@ async fn serve(
         root.mirror(&held, open).await?;
         return stdio.await.map_err(stopped);
     };
-    // The primary lake is open already; the others open now.
-    let mut standing = standing;
-    let mut lakes = BTreeMap::from([(store.lake().clone(), store.clone())]);
-    for name in root.lakes() {
-        let location = root.location(Some(&name))?;
-        if !lakes.contains_key(&location.lake) {
-            let seams = door.seams(root, &location.lake);
-            lakes.insert(
-                location.lake.clone(),
-                serving_open(root, location, seams, open, &mut standing).await?,
-            );
-        }
-    }
     let held: Vec<Arc<dyn LakeStore>> = lakes.values().cloned().collect();
     root.tell_undeclared(&held, None).await;
     // A standby's door serves reads at once and is not ready until every
@@ -1362,6 +1409,55 @@ async fn serve(
             .unwrap_or_else(|e| Err(std::io::Error::other(e)))
             .map_err(stopped),
     }
+}
+
+/// What the stdio session reads a borrowed type through: the lakes the
+/// command holds open already (`served`, the door's), and every other lake
+/// of the root opened to read, without a lease, anew for each borrowed
+/// read and closed after it, so that each read sees the lender as it is
+/// then; the caller named as the command acts — the owner, or the entry
+/// `--as` names — resolved in the lender. A lender the root does not hold,
+/// or one that does not open, answers `lender_unreachable`.
+fn lending(
+    root: &root::Root,
+    served: &BTreeMap<LakeId, Arc<dyn LakeStore>>,
+    act_as: Option<String>,
+) -> std::result::Result<lakelands_server::Lending, Failure> {
+    let served = served.clone();
+    let mut kept = BTreeMap::new();
+    for name in root.lakes() {
+        let location = root.location(Some(&name))?;
+        if !served.contains_key(&location.lake) {
+            kept.insert(location.lake.clone(), location);
+        }
+    }
+    let seams = Seams {
+        engines: engines(),
+        ..root.seams()
+    };
+    let opener = move |lake: &LakeId| -> lakelands_server::LenderOpening {
+        if let Some(store) = served.get(lake) {
+            return Box::pin(std::future::ready(Ok(store.clone())));
+        }
+        let Some(location) = kept.get(lake).cloned() else {
+            let lake = lake.to_string();
+            let unserved = lakelands_api::error::Situation::NotServed { lake };
+            return Box::pin(std::future::ready(Err(Error::unavailable(unserved))));
+        };
+        Box::pin(lakelands_store::open(
+            location,
+            seams.clone(),
+            OpenMode::Read,
+        ))
+    };
+    let name = act_as.clone().unwrap_or_else(|| root.config.owner.clone());
+    let resolver = root.acting(act_as.as_deref());
+    let credential = lakelands_api::seam::Credential::LocalUser(name);
+    Ok(lakelands_server::Lending::opening(
+        Arc::new(opener),
+        resolver,
+        credential,
+    ))
 }
 
 /// A standby's takeover failed: the command ends with its error, as a

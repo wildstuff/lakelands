@@ -68,7 +68,10 @@ belongs to whoever stands on it; the life on top is Wildstuff's product.
 - **Lakes.** A lake is one world with one truth. Your invoices, your
   partners, your transactions live in one lake; another tenant's world
   is another lake. There is no query across lakes, and water only
-  crosses between them as a mirror that carries its provenance. Many
+  crosses between them as a mirror that carries its provenance. A lake
+  may also borrow a type of another lake: it holds the address of a
+  record there and nothing of its state, and the lender answers what is
+  read through it, under the caller's own grants in the lender. Many
   lakes live in one process; each has one writer, one log, one map.
 - **Ontology.** The map of a lake. Types, fields, relations that can
   carry their own fields, value types with constraints, derived fields
@@ -154,7 +157,19 @@ terrain Lakelands is built for, and where it is not the right tool.
   through its one writing process; past what one writer takes (about
   5 000 writes a second on SQLite), throughput comes from more lakes.
 - **you need queries across tenants.** There is no query across lakes;
-  data crosses only as a mirror that carries its provenance.
+  data crosses only as a mirror that carries its provenance. A borrowed
+  type lets one lake name another's records: a reference across lakes is
+  an address the lender answers, in a second call at the lender's
+  position. It is not a join (no filter, sort or sum by a borrowed
+  field), it checks no integrity at the write (a reference may dangle,
+  and says so when resolved), and it is no transaction across lakes;
+  nothing is fed, written or granted across lakes.
+- **you ingest high-volume raw event streams.** A tick kept as a record
+  costs about 1 840 B on SQLite and 2 870 B on PostgreSQL
+  (`docs/decisions/098-a-lake-stores-what-it-cannot-derive.md`); the
+  record form flips to blocks above about 1G rows a year, and one lake
+  takes about 5 000 writes a second on SQLite
+  (`docs/decisions/076-a-lake-keeps-one-writer-and-a-dataset-that-outgrows-it-becomes-several-lakes.md`).
 - **the work is heavy graph analytics.** Walks have ceilings, and a walk
   past its ceiling is refused, not run.
 - **you want a managed service.** There is none; you run it, on SQLite or
@@ -163,47 +178,27 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.23.1`.** Lakelands `0.23.1` is the `lakelands` CLI, its
+> **Status: `0.38.0`.** Lakelands `0.38.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1098 checks through the doors and 108 through the
-> engine seam), with 101 decision records and the event log at format
-> version 23, installable from the release. Its budgets: see
+> conformance suite (1253 checks through the doors and 108 through the
+> engine seam), with 126 decision records and the event log at format
+> version 28, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.22.0` held (the numbers are issues), a host keeps
-> series in a lake: a read of a window of one series walks its window
-> and `rows_read` says so (lakelands#1633, lakelands#1635,
-> lakelands#1638), a view groups by a bucket of time, in a named zone or
-> not, with no field added to the source type, and a read of a kept view
-> narrows by its group key (lakelands#1634, lakelands#1636,
-> lakelands#1667), a trigger's guard reads the value in force from a
-> record of its own, so a threshold changes by a write (lakelands#1640),
-> and a series is thinned past a horizon while its kept roll-ups stay
-> and answer as before (lakelands#1639). Removal, forget, purge, a
-> setting's field taken back and the builds of a sort index, a lookup
-> index, a view and a series' pair run in parts beside the writer, one
-> turn at a time, and a read answers as before until a build is whole
-> (lakelands#1649, lakelands#1651, lakelands#1690, lakelands#1721).
-> A lake keeps its calendar in one named zone (`today()` and aging read
-> it, lakelands#1665), a grant holding an unknown key does not start, a
-> misspelt field is told and a repeated key refused (lakelands#1627,
-> lakelands#1658), `describe`'s stated position is true (lakelands#1632),
-> a delivery in two calls keeps its quarantine ids apart
-> (lakelands#1609), `Lakelands-Append` names the last position sent
-> (lakelands#1616), and the PostgreSQL engine's pooler and mutual-TLS
-> refusals are proved against live servers in CI (lakelands#1629). The
-> tick workload's table is in `docs/hosting.md` (lakelands#1637).
-> **0.23.0 begins a new log format.** It reads and writes format 23 and
-> nothing else: a lake of any other format is refused, nothing is
-> translated, and profiles are made anew; `lakelands upgrade` is gone
-> (lakelands#1664). The lake 0.23.0 made through its doors is kept,
-> never edited, under `docs/log-format/lakes/23/`, and every later
-> release reads it.
-> **0.23.1 is a patch of `0.23.0`.** A window read of one series whose
-> window holds most of it walked about the rows its probe counted; the
-> engine now glances at the rows outside the window first, to a cap, so
-> that read costs no more than it did and answers as before
-> (lakelands#1780, lakelands#1781).
+> Beside what `0.37.0` held (the numbers are issues), a type may declare a
+> rule over the records that share a reference (a set rule, record 124), an
+> ingest may name the version each record expects, compare whole records and
+> write all or nothing (record 125); record 126, which keeps one key across
+> the calls of a delivery sealed apart, is decided and not yet built. A read of a borrowed type through the
+> lake's own door is refused as borrowed, naming the lender
+> (`Missing::Borrowed`; lakelands#2014), a lexical search over no searchable
+> field the reader reads is refused (`no_searchable_field`; lakelands#1949),
+> and `preceding(f, by)` reads the type as one series (lakelands#1954).
+> The log format is 28: a lake of `0.37.0` is read as it was, and a
+> lake of `0.23.0` through `0.36.0` is read and carried up by a writer's
+> open; nothing is ingested again. The lakes `0.23.0` and `0.24.0` made
+> through their doors stay kept, never edited, under
+> `docs/log-format/lakes/`.
 
 ## Try it
 
@@ -239,7 +234,7 @@ d=../examples/liquidity/data
 lakelands ingest $d/partners.csv --source crm --map $d/partners.map.json
 lakelands ingest $d/invoices-august.csv --source erp --map $d/invoices.map.json
 lakelands ingest $d/invoices-september.csv --source erp --map $d/invoices.map.json
-lakelands serve --mcp                        # point an MCP client at this command
+lakelands serve --mcp                        # stdio for an MCP client; HTTP too when server.bind is set
 lakelands verify                             # every event's hash and every checkpoint, beside the serve
 ```
 
@@ -327,7 +322,48 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.23.0` built what the status block above lists. `0.22.0`
+milestones. `0.38.0` built what the status block above lists. `0.37.0` built
+a lake borrowing a type of another lake and the file keyring in SQLite
+(lakelands#1932, lakelands#1940). `0.36.0` built
+a write's context naming its door and a lake's idle readers given back
+(lakelands#1920, lakelands#1921). `0.35.0` built
+a field declared a stamp, which makes no owner (lakelands#1910). `0.34.0` built
+a type kept whole from a principal refused by name unless declared
+`secret`, and a principal's preflight counting only the rows it is shown
+(lakelands#1908, lakelands#1899). `0.33.0` built
+`Catalog::may_read` and preflights judged by what the source may bring
+(lakelands#1870, lakelands#1890, lakelands#1859). `0.32.0`
+built a keyed record's occurrence (format 25) and a given key proven
+against the log (lakelands#1872, lakelands#1881), with marks laid again on
+an open writer and `state_move` on a shared field (lakelands#1868,
+lakelands#1874). `0.31.0` built the host's marks on the fields of the store's own types (lakelands#1863). `0.30.0`
+built key-or-listing-only grants, the host's marks on the store's own
+types, a judge reading earlier candidates of its call, renames never
+widening a grant, and both purge preflights judging whole sets
+(lakelands#1843, lakelands#1854, lakelands#1849, lakelands#1856). `0.29.0`
+built a principal's value take-back preflight over REST and its client
+method, and judging the right before a row is counted in both preflights
+(lakelands#1848, lakelands#1846). `0.28.0`
+built a caller's vector coverage and purge preflight doors and the client
+methods that ask them, a repeated proposal's refusal, a scope rule at the
+declaring doors, and a rename ending an idempotency key's reach
+(lakelands#1811, lakelands#1814, lakelands#1835, lakelands#1832).
+`0.27.0`
+built a writer's open of a lake `0.23.0` wrote carrying it up from format
+23 to 24 in place, reported at `LakeStore::upgraded_at_open`
+(lakelands#1824). `0.26.0` built judging a set of declarations without
+writing it, at
+`Catalog::apply_dry_run`, and taking a declaration bundle through
+`Catalog::accept_many` (lakelands#1818, lakelands#1819). `0.25.0`
+built accepting several proposals in one commit, asking a type's vector
+coverage and a purge's report as a principal, and listing a host
+refusal's cause code to every reader of a quarantined row
+(lakelands#1808, lakelands#1810, lakelands#1812). `0.24.0`
+built log format 24, the erasure of a record's values, a judge, a field
+that belongs to a state move, a restore that stops at a position and a
+struct read from an object. `0.23.0` built series in a lake: a window's read, a view grouped by a bucket of
+time, a guard reading the value in force from a record, thinning past a
+horizon, builds in parts beside the writer, and log format 23. `0.22.0`
 built reading judged apart from writing, a grant over a set of values, a
 write's occasion, a vector search's text, the feed's end, quarantine,
 `preceding` in a constraint or a trigger, `first` and `last`, extremes

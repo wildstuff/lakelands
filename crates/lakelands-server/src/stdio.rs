@@ -16,6 +16,7 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufRea
 
 use tokio::sync::mpsc;
 
+use crate::borrowed::Lending;
 use crate::session::{Session, code, error};
 use crate::watch::QUEUE;
 
@@ -32,13 +33,37 @@ pub async fn serve_io<R, W>(
     store: Arc<dyn LakeStore>,
     who: Principal,
     reader: R,
-    mut writer: W,
+    writer: W,
 ) -> io::Result<()>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let mut session = Session::new(store, who, true);
+    serve_session(Session::new(store, who, true), reader, writer).await
+}
+
+/// [`serve_io`], the session's `borrowed` reads reaching their lenders
+/// through `lending`.
+pub async fn serve_io_lending<R, W>(
+    store: Arc<dyn LakeStore>,
+    who: Principal,
+    lending: Lending,
+    reader: R,
+    writer: W,
+) -> io::Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let session = Session::new(store, who, true).lending(lending);
+    serve_session(session, reader, writer).await
+}
+
+async fn serve_session<R, W>(mut session: Session, reader: R, mut writer: W) -> io::Result<()>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
     let (tx, mut notes) = mpsc::channel(QUEUE);
     let pump = tokio::spawn(session.pump(tx, POLL, FLOOR));
     let watch = session.watch();
@@ -92,4 +117,15 @@ pub async fn serve_stdio(store: Arc<dyn LakeStore>, who: Principal) -> io::Resul
         tokio::io::stdout(),
     )
     .await
+}
+
+/// [`serve_stdio`], the session's `borrowed` reads reaching their lenders
+/// through `lending`.
+pub async fn serve_stdio_lending(
+    store: Arc<dyn LakeStore>,
+    who: Principal,
+    lending: Lending,
+) -> io::Result<()> {
+    let reader = BufReader::new(tokio::io::stdin());
+    serve_io_lending(store, who, lending, reader, tokio::io::stdout()).await
 }

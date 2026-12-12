@@ -5,7 +5,9 @@
 **Paused** on lakelands#1400 (2026-10-25, by the operator). Nothing of
 it is built, and no issue builds it while it is paused:
 `docs/decisions/042-water-crosses-only-as-a-mirror.md` stands as
-written and nothing reads across lakes.
+written and nothing reads across lakes. A host named a case on
+2026-12-08: a group view over subsidiaries that each keep a lake, a sum
+per account over the companies.
 
 No host case was found for one grouped read over several lakes. A
 consolidation is a sum of each lake's own answer, which the host puts

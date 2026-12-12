@@ -46,6 +46,7 @@ use lakelands_api::quarantine::{
     QuarantineState, Quarantined, Quarantining,
 };
 use lakelands_api::record::Origin;
+use lakelands_api::seam::DataKey;
 use lakelands_api::write::{Committed, IngestOpts};
 use lakelands_api::{
     DeliveryId, Error, Missing, Position, Principal, RecordKey, Result, SourceId, SourceRecord,
@@ -59,7 +60,7 @@ use crate::log::{self, Draft};
 use crate::purge::made_by;
 use crate::quarantine::{close_of, landing, there};
 use crate::sealing::turns;
-use crate::writes::{Call, Decide};
+use crate::writes::{Call, Decide, Hold, RecordPlan};
 use lakelands_core::{canonical, links};
 
 /// How long a window waits for more records after its first.
@@ -68,10 +69,17 @@ const WINDOW: Duration = Duration::from_millis(2);
 /// The keys of a call sealed apart, one per source and delivery it writes
 /// for, none naming the call's own, made before the first window that
 /// seals a value of the pair and kept for its every window (065, 087).
-pub type Apart = std::sync::Mutex<BTreeMap<Pair, KeyId>>;
+pub type Apart = std::sync::Mutex<BTreeMap<Pair, (KeyId, DataKey)>>;
 
 /// A source and the delivery a record names, none for the call's.
 type Pair = (SourceId, Option<DeliveryId>);
+
+/// The sources forgotten, which write nothing (058).
+type Forgotten = BTreeMap<SourceId, String>;
+
+/// What a record is judged against: the lake, its writer, the view, and
+/// the sources forgotten.
+type Had<'h> = (&'h Lake, &'h Writer, &'h dyn ProjectionView, &'h Forgotten);
 
 /// The record's own source, else the call's, and the delivery it names.
 fn pair_of(r: &SourceRecord, source: &SourceId) -> Pair {
@@ -86,6 +94,10 @@ fn pair_of(r: &SourceRecord, source: &SourceId) -> Pair {
 /// them where the call is the host's door's, which ingests none.
 type Quarantine = (bool, Option<DeliveryId>, Option<Error>);
 
+/// How a window writes: its values sealed apart, its records compared
+/// whole, and the call written all or nothing.
+type Writes<'a> = (Option<&'a Apart>, bool, bool);
+
 /// Decide and append one window, in the call's `delivery` where one is
 /// named or decided already, its values sealed apart too where `apart`
 /// keeps the call's keys; `places` holds each record's place among the
@@ -95,10 +107,10 @@ type Quarantine = (bool, Option<DeliveryId>, Option<Error>);
 fn window(
     lake: &Turn<'_>,
     who: &Principal,
-    (context, delivery, apart, (quarantine, run, host)): (
+    (context, delivery, (apart, whole, once), (quarantine, run, host)): (
         WriteContext,
         Option<DeliveryId>,
-        Option<&Apart>,
+        Writes<'_>,
         Quarantine,
     ),
     source: &SourceId,
@@ -106,6 +118,7 @@ fn window(
 ) -> Result<(Committed, Vec<QuarantineId>)> {
     crate::writes::check_context(lake, &context, who)?;
     let mut w = lake.for_write()?;
+    let _window = lake.keys.window();
     // Under the writer, so through every rename the lake has folded, and
     // with its references as the head's types show them (024, extended).
     let who = (lake
@@ -142,7 +155,7 @@ fn window(
     let mut asks = Asks::default();
     let judged = loop {
         let judged = judge(
-            (&call, apart, quarantine),
+            (&call, (apart, whole, once), quarantine),
             &w,
             (view.as_ref(), now),
             (source, first, &records, &places),
@@ -168,6 +181,7 @@ fn window(
         committed,
         duplicates,
         quarantined,
+        held,
         ids,
     } = judged?;
     drop(view);
@@ -194,6 +208,7 @@ fn window(
         duplicates,
         delivery,
         quarantined,
+        held,
     };
     Ok((committed, ids))
 }
@@ -222,13 +237,14 @@ impl Asks {
 
 /// The window's records judged: their drafts, the reads they rest on, how
 /// many were written and counted duplicates, the stream index of each
-/// it quarantined, and the id of each it quarantined or found so.
+/// it quarantined and of each it found already held, and the id of each it quarantined or found so.
 struct Judged {
     drafts: Vec<Draft>,
     reads: Reads,
     committed: u32,
     duplicates: u32,
     quarantined: Vec<u64>,
+    held: Vec<u64>,
     ids: Vec<QuarantineId>,
 }
 
@@ -334,7 +350,11 @@ fn resubmitted(
 }
 
 fn judge(
-    (call, apart, quarantine): (&Call<'_>, Option<&Apart>, Option<Asked<'_>>),
+    (call, (apart, whole, all), quarantine): (
+        &Call<'_>,
+        (Option<&Apart>, bool, bool),
+        Option<Asked<'_>>,
+    ),
     w: &Writer,
     (view, now): (&dyn ProjectionView, Timestamp),
     (source, first, records, places): (&SourceId, u64, &[SourceRecord], &[u64]),
@@ -350,6 +370,7 @@ fn judge(
     let mut drafts = Vec::new();
     let mut committed = 0u32;
     let mut duplicates = 0u32;
+    let mut held = Vec::new();
     // The window's records as the projection holds them, read a type at a
     // time rather than one by one; a key the window names twice is read
     // once, and its second record still reads the first as planned. Only
@@ -401,6 +422,12 @@ fn judge(
     let (mut quarantined, mut ids) = (Vec::new(), Vec::new());
     for (i, (r, place)) in records.iter().zip(places).enumerate() {
         let index = first + i as u64;
+        // A set is judged over a call written all or nothing: the door
+        // refuses a record of a set outside one, quarantine or not (124).
+        if let (false, Ok(decl)) = (all, d.at.sight.ty(&r.ty)) {
+            d.whole_call(decl)
+                .map_err(|e| ingested(e, index, first, r))?;
+        }
         let pair = pair_of(r, source);
         // The record's own source, else the call's: its event and its id.
         let source = r.source.as_ref().unwrap_or(source);
@@ -412,130 +439,35 @@ fn judge(
         let host = quarantine.and_then(|a| a.host);
         let judged = host.map(|e| gate(&d, r, source, &forgotten).and(Err(e.clone())));
         let judged = judged.unwrap_or_else(|| {
-            let decl = d.at.sight.ty(&r.ty)?;
-            crate::writes::untold_setting(&d.at.sight, decl, &r.key)?;
-            d.envelope.source = Some(source.clone());
-            // The key's form before the door, as `upsert` checks it. Then the
-            // door: a patch that carries a field the source is not the
-            // authority on, nor admitted to, is refused whole, even when that
-            // field's value is the one already stored.
-            let patch = d.checked(decl, &r.key, &r.fields)?;
-            if let Some(own) = &r.source {
-                crate::writes::check_source(own)?;
-            }
-            if let Some(own) = &r.delivery {
-                crate::writes::check_delivery(own)?;
-            }
-            stated(r)?;
-            // A record a holder of `only` is not admitted is, to it, a key that
-            // is free: it is not compared, and the write is refused as on a
-            // free key with another's owner (051).
-            let t = d.target(decl, &r.key)?;
-            // A link type no relation carries, its relation renamed or
-            // removed, stays declared for its history and takes no link.
-            let types = w.ontology.types.values().map(|e| &e.decl);
-            let relation = (links::is_link_type(&r.ty)).then(|| links::relation_of(types, &r.ty));
-            if let Some(None) = relation {
-                let ty = r.ty.clone();
-                return Err(Error::invalid(Case::UnclaimedLinkType { ty }));
-            }
-            let other = t.own().is_none() && t.before.is_some();
-            let version_before = t.before.as_ref().map_or(0, |b| b.version.0);
-            if forgotten.contains_key(source) {
-                let source = source.clone();
-                return Err(Error::invalid(Case::SourceForgotten { source }));
-            }
-            // Its values of an erasable field enter the log sealed under its
-            // key, in one box, and its id is the patch's and the box's as
-            // stored: no digest of a plaintext value enters the log (058, 083).
-            let sealed = sealing((lake, w, view, now), apart, &pair, (decl, &patch))?;
-            let id = match &sealed {
-                Some(s) => {
-                    let mut body = EventBody::RecordIngested {
-                        ty: r.ty.clone(),
-                        key: r.key.clone(),
-                        version: lakelands_api::Version(version_before + 1),
-                        patch: patch.clone(),
-                        made: false,
-                    };
-                    let mut boxed = s.clone();
-                    let cipher = ciphers.sealed(&lake.keys, source, s)?;
-                    crate::sealing::seal(&mut body, &mut boxed, source, cipher);
-                    let EventBody::RecordIngested { patch: stored, .. } = &body else {
-                        unreachable!("the body sealed is a record_ingested")
-                    };
-                    let boxed = boxed.boxed.unwrap_or_default();
-                    log::boxed_ingest_id(source, &r.ty, &r.key, version_before, stored, &boxed)
-                }
-                None => log::ingest_id(source, &r.ty, &r.key, version_before, &patch),
+            let insert_only = d.at.sight.ty(&r.ty)?.insert_only;
+            d.pending.step = i;
+            let ledger = Ledger {
+                now,
+                apart,
+                pair: &pair,
+                ciphers: &mut ciphers,
+                seen: &seen,
+                asks: &mut *asks,
+                whole,
             };
-            let unchanged = t.live().is_some_and(|b| {
-                patch.iter().all(|(f, v)| match b.fields.get(f) {
-                    Some(stored) => stored == v,
-                    None => v.is_null(),
-                })
-            });
-            if unchanged || !other && (seen.contains(&id) || asks.applied(view, &id)?) {
+            let hold: &mut Hold<'_> =
+                &mut |d, decl, live, after, sent| d.constraints_hold(decl, live, after, sent);
+            let had: Had<'_> = (lake, w, view, &forgotten);
+            let stepped = step(&mut d, had, (r, Some(source), &once), Some(ledger), hold)?;
+            let Some((plan, id)) = stepped else {
                 duplicates += 1;
+                held.push(index);
                 return Ok(());
-            }
-            if patch.is_empty() {
-                return Err(Error::invalid(Case::PatchEmpty));
-            }
-            // An authored field it is admitted to, only where no other
-            // hand's value stands (069).
-            let made = || match t.live() {
-                Some(r) => Ok(made_by(lake, &[r], std::slice::from_ref(source))?.contains(&r.made)),
-                None => Ok(false),
             };
-            lakelands_core::check_admitted(decl, (t.live(), source), &patch, made)?;
-            // An insert-only type's key is written once: a record stands
-            // at it, live or retired, or this window wrote it. Another's
-            // record and a held one are judged as before, so the mark
-            // tells nothing of them (lakelands#1044).
-            let stands = t.before.is_some() && !other;
-            let at = (r.ty.clone(), r.key.clone());
-            if decl.insert_only && (stands || once.contains(&at)) {
-                let (ty, key) = (r.ty.clone(), r.key.clone());
-                return Err(Error::constraint(None, Case::WrittenOnce { ty, key }));
-            }
-            // The record is applied as the source states it, so a guard reads
-            // the `seen_at` the fold keeps.
-            let stated = (Some(id.clone()), r.seen_at, r.upstream.clone());
-            (d.envelope.id, d.envelope.seen_at, d.envelope.upstream) = stated;
-            d.envelope.sealed = sealed;
-            let plan = d.write(decl, &r.key, t, patch, None)?;
-            // A link holds its relation's cardinality, over the lake's live
-            // links and those earlier in this window: judged once the plan
-            // admitted the record its writer leaves,
-            // so that it names nothing of another's record and passes over no
-            // link a holder's `only` admits (051).
-            if let Some(Some((t, relation))) = relation {
-                // The ends as the record holds them: the key rule fills
-                // those the patch leaves out.
-                let end = |f: &str| {
-                    let end = plan.after.fields.get(f).and_then(|v| v.as_str());
-                    end.map(lakelands_api::RecordKey::from)
-                };
-                if let (Some(from), Some(to)) = (end(links::FROM), end(links::TO)) {
-                    crate::writes::cardinality(
-                        (view, &d.at.sight),
-                        &d.pending,
-                        (&t.name, relation),
-                        &from,
-                        &to,
-                    )?;
-                }
-            }
             let planned = d.planned(plan)?.drafts.into_iter();
             drafts.extend(planned.map(|p| Draft {
                 delivery: r.delivery.clone(),
                 ..p
             }));
-            if decl.insert_only {
-                once.insert(at);
+            if insert_only {
+                once.insert((r.ty.clone(), r.key.clone()));
             }
-            seen.insert(id);
+            seen.extend(id);
             committed += 1;
             Ok(())
         });
@@ -586,10 +518,17 @@ fn judge(
                         drafts.push(draft);
                         quarantined.push(index);
                     }
-                    None => duplicates += 1,
+                    None => {
+                        duplicates += 1;
+                        held.push(index);
+                    }
                 }
             }
         }
+    }
+    // The call's sets, judged once its last record is (124).
+    if let Some((i, e)) = d.sets_broken()? {
+        return Err(ingested(e, first + i as u64, first, &records[i]));
     }
     let reads = d.pending.into_reads();
     Ok(Judged {
@@ -598,8 +537,208 @@ fn judge(
         committed,
         duplicates,
         quarantined,
+        held,
         ids,
     })
+}
+
+/// Whether the record an `insert_only` patch would make on a free key —
+/// the patch, its key fields and its `initial` values — is the one held,
+/// compared whole: every `source` and `shared` field holds the same value
+/// in both, absent and `null` alike, and an authored field it names holds
+/// what it names (125).
+fn held_whole(
+    d: &Decide<'_>,
+    o: &crate::ontology::Ontology,
+    (decl, key): (&lakelands_api::ontology::TypeDecl, &RecordKey),
+    patch: &lakelands_api::Patch,
+    held: &lakelands_api::record::StoredRecord,
+) -> Result<bool> {
+    let mut made = patch.clone();
+    let door = (d.door, d.envelope.source.as_ref());
+    crate::writes::fill_key_fields(o, decl, key, &mut made, door, &d.at.sight)?;
+    for f in &decl.fields {
+        if let (None, Some(v)) = (made.get(&f.name), crate::record::initial_of(o, f)) {
+            made.insert(f.name.clone(), v);
+        }
+    }
+    let null = serde_json::Value::Null;
+    let same = |f, v: Option<&serde_json::Value>| {
+        v.unwrap_or(&null) == held.fields.get(f).unwrap_or(&null)
+    };
+    use lakelands_api::ontology::Authority::{Shared, Source};
+    let facts = decl
+        .fields
+        .iter()
+        .filter(|f| matches!(f.authority, Source | Shared));
+    Ok(facts.into_iter().all(|f| same(&f.name, made.get(&f.name)))
+        && patch.iter().all(|(f, v)| same(f, Some(v))))
+}
+
+/// What only a window keeps of the records it writes: its clock, the
+/// keys it seals under, and the ids it has met.
+struct Ledger<'l> {
+    now: Timestamp,
+    apart: Option<&'l Apart>,
+    pair: &'l Pair,
+    ciphers: &'l mut crate::sealing::Ciphers,
+    seen: &'l BTreeSet<EventId>,
+    asks: &'l mut Asks,
+    /// The call compares an `insert_only` record whole (`whole_records`).
+    whole: bool,
+}
+
+/// One record judged as a window judges it, up to its plan, its
+/// constraints judged by `hold`: refused, a write that leaves it as it
+/// stands (`None`), or planned, with the id its event takes. `source` is
+/// what it is ingested for; `once`, the insert-only keys written before
+/// it. Without a `ledger` nothing is sealed and no id is made, so no
+/// event of the log is met as its duplicate: a judge's candidate.
+fn step(
+    d: &mut Decide<'_>,
+    (lake, w, view, forgotten): Had<'_>,
+    (r, source, once): (
+        &SourceRecord,
+        Option<&SourceId>,
+        &BTreeSet<(TypeName, RecordKey)>,
+    ),
+    ledger: Option<Ledger<'_>>,
+    hold: &mut Hold<'_>,
+) -> Result<Option<(RecordPlan, Option<EventId>)>> {
+    let decl = d.at.sight.ty(&r.ty)?;
+    crate::writes::untold_setting(&d.at.sight, decl, &r.key)?;
+    d.envelope.source = source.cloned();
+    // The key's form before the door, as `upsert` checks it. Then the
+    // door: a patch that carries a field the source is not the
+    // authority on, nor admitted to, is refused whole, even when that
+    // field's value is the one already stored.
+    let patch = d.checked(decl, &r.key, &r.fields)?;
+    if let Some(own) = &r.source {
+        crate::writes::check_source(own)?;
+    }
+    if let Some(own) = &r.delivery {
+        crate::writes::check_delivery(own)?;
+    }
+    stated(r)?;
+    // A record a holder of `only` is not admitted is, to it, a key that
+    // is free: it is not compared, and the write is refused as on a
+    // free key with another's owner (051).
+    let t = d.target(decl, &r.key)?;
+    // A link type no relation carries, its relation renamed or
+    // removed, stays declared for its history and takes no link.
+    let types = w.ontology.types.values().map(|e| &e.decl);
+    let relation = (links::is_link_type(&r.ty)).then(|| links::relation_of(types, &r.ty));
+    if let Some(None) = relation {
+        let ty = r.ty.clone();
+        return Err(Error::invalid(Case::UnclaimedLinkType { ty }));
+    }
+    let other = t.own().is_none() && t.before.is_some();
+    let version_before = t.before.as_ref().map_or(0, |b| b.version.0);
+    if let Some(source) = source.filter(|s| forgotten.contains_key(*s)) {
+        let source = source.clone();
+        return Err(Error::invalid(Case::SourceForgotten { source }));
+    }
+    // Its values of an erasable field enter the log sealed under its
+    // key, in one box, and its id is the patch's and the box's as
+    // stored: no digest of a plaintext value enters the log (058, 083).
+    let sealed = match (&ledger, source) {
+        (Some(l), Some(_)) => sealing((lake, w, view, l.now), l.apart, l.pair, (decl, &patch))?,
+        _ => None,
+    };
+    let whole = decl.insert_only && ledger.as_ref().is_some_and(|l| l.whole);
+    let unchanged = match t.live() {
+        Some(b) if whole => held_whole(d, &w.ontology, (decl, &r.key), &patch, b)?,
+        live => live.is_some_and(|b| {
+            patch.iter().all(|(f, v)| match b.fields.get(f) {
+                Some(stored) => stored == v,
+                None => v.is_null(),
+            })
+        }),
+    };
+    let (id, met) = match (ledger, source) {
+        (Some(l), Some(source)) => {
+            let id = match &sealed {
+                Some(s) => {
+                    let mut body = EventBody::RecordIngested {
+                        ty: r.ty.clone(),
+                        key: r.key.clone(),
+                        version: lakelands_api::Version(version_before + 1),
+                        patch: patch.clone(),
+                        made: false,
+                    };
+                    let mut boxed = s.clone();
+                    let cipher = l.ciphers.sealed(&lake.keys, source, s)?;
+                    crate::sealing::seal(&mut body, &mut boxed, source, cipher);
+                    let EventBody::RecordIngested { patch: stored, .. } = &body else {
+                        unreachable!("the body sealed is a record_ingested")
+                    };
+                    let boxed = boxed.boxed.unwrap_or_default();
+                    log::boxed_ingest_id(source, &r.ty, &r.key, version_before, stored, &boxed)
+                }
+                None => log::ingest_id(source, &r.ty, &r.key, version_before, &patch),
+            };
+            let met = unchanged || !other && (l.seen.contains(&id) || l.asks.applied(view, &id)?);
+            (Some(id), met)
+        }
+        _ => (None, unchanged),
+    };
+    if met {
+        return Ok(None);
+    }
+    if patch.is_empty() {
+        return Err(Error::invalid(Case::PatchEmpty));
+    }
+    // An authored field it is admitted to, only where no other
+    // hand's value stands (069).
+    if let Some(source) = source {
+        let made = || match t.live() {
+            Some(r) => Ok(made_by(lake, &[r], std::slice::from_ref(source))?.contains(&r.made)),
+            None => Ok(false),
+        };
+        lakelands_core::check_admitted(decl, (t.live(), source), &patch, made)?;
+    }
+    // The version it expects, compared once it is not already held and
+    // before `insert_only`'s mark: a record standing at the key answers
+    // `conflict` before `written_once` (125).
+    crate::writes::cas(r.expected_version, t.own())?;
+    // An insert-only type's key is written once: a record stands
+    // at it, live or retired, or this window wrote it. Another's
+    // record and a held one are judged as before, so the mark
+    // tells nothing of them (lakelands#1044).
+    let stands = t.before.is_some() && !other;
+    if decl.insert_only && (stands || once.contains(&(r.ty.clone(), r.key.clone()))) {
+        let (ty, key) = (r.ty.clone(), r.key.clone());
+        return Err(Error::constraint(None, Case::WrittenOnce { ty, key }));
+    }
+    // The record is applied as the source states it, so a guard reads
+    // the `seen_at` the fold keeps.
+    let stated = (id.clone(), r.seen_at, r.upstream.clone());
+    (d.envelope.id, d.envelope.seen_at, d.envelope.upstream) = stated;
+    d.envelope.sealed = sealed;
+    let plan = d.held(decl, &r.key, t, (patch, None), hold)?;
+    // A link holds its relation's cardinality, over the lake's live
+    // links and those earlier in this window: judged once the plan
+    // admitted the record its writer leaves,
+    // so that it names nothing of another's record and passes over no
+    // link a holder's `only` admits (051).
+    if let Some(Some((t, relation))) = relation {
+        // The ends as the record holds them: the key rule fills
+        // those the patch leaves out.
+        let end = |f: &str| {
+            let end = plan.after.fields.get(f).and_then(|v| v.as_str());
+            end.map(lakelands_api::RecordKey::from)
+        };
+        if let (Some(from), Some(to)) = (end(links::FROM), end(links::TO)) {
+            crate::writes::cardinality(
+                (view, &d.at.sight),
+                &d.pending,
+                (&t.name, relation),
+                &from,
+                &to,
+            )?;
+        }
+    }
+    Ok(Some((plan, id)))
 }
 
 /// The declaration of `r`'s type, where nothing keeps a refusal of `r`
@@ -656,6 +795,10 @@ fn sealing(
     // A delivery sealed apart seals under its version and its own key,
     // composed (065).
     let apart = apart.map(|a| apart_key((lake, w), a, pair)).transpose()?;
+    let apart = apart.map(|(id, k)| {
+        lake.keys.lend(source, &id, k);
+        id
+    });
     Ok(Some(Sealed {
         key,
         source: None,
@@ -706,10 +849,7 @@ fn quarantining(
         },
         |q| q.id.clone(),
     );
-    let last = match target {
-        Some(q) => Some(q.clone()),
-        None => rows.row(view, &id)?,
-    };
+    let last = (target.cloned()).map_or_else(|| rows.row(view, &id), |q| Ok(Some(q)))?;
     let sealed = sealing((lake, w, view, now), apart, pair, (decl, &r.fields));
     let sealed = sealed.map_err(|e| ingested(e, index, first, r))?;
     let body = |version: u32| EventBody::RecordQuarantined {
@@ -784,6 +924,7 @@ fn quarantining(
         upstream: r.upstream.clone(),
         refusal: e,
         more: false,
+        cause: None,
         closed: None,
     };
     rows.rows.insert(id.clone(), row);
@@ -881,15 +1022,15 @@ fn stated(r: &SourceRecord) -> Result<()> {
     }
 }
 
-/// The key the pair's values of the call are sealed apart under, by id:
-/// the one `apart` keeps, else a new one the key store makes, kept there.
-fn apart_key((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Result<KeyId> {
+/// The key the pair's values of the call are sealed apart under: the one
+/// `apart` keeps, else a new one the key store makes, kept there.
+fn apart_key((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Result<(KeyId, DataKey)> {
     match kept((lake, w), apart, pair) {
-        Some(id) => Ok(id),
+        Some(key) => Ok(key),
         None => {
-            let (id, _) = lake.keys.apart(&pair.0)?;
-            lakelands_core::lock(apart).insert(pair.clone(), id.clone());
-            Ok(id)
+            let key = lake.keys.apart(&pair.0)?;
+            lakelands_core::lock(apart).insert(pair.clone(), key.clone());
+            Ok(key)
         }
     }
 }
@@ -898,12 +1039,12 @@ fn apart_key((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Result<
 /// since, which a writer knows from the act it met or made, is not sealed
 /// under again: what the call writes after the act is not the act's, so
 /// it takes a key of its own (065).
-fn kept((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Option<KeyId> {
+fn kept((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Option<(KeyId, DataKey)> {
     let source = &pair.0;
     let taken = |id: &KeyId| {
         lake.keys.doomed(source, id) || w.removals.iter().any(|r| r.destroyed(source, id))
     };
-    (lakelands_core::lock(apart).get(pair).cloned()).filter(|id| !taken(id))
+    (lakelands_core::lock(apart).get(pair).cloned()).filter(|(id, _)| !taken(id))
 }
 
 /// Ask the key store, in one request, for a key of every pair of the
@@ -939,8 +1080,8 @@ fn ask_apart(
         return;
     }
     let sources: Vec<SourceId> = pairs.iter().map(|(s, _)| s.clone()).collect();
-    if let Ok(ids) = lake.keys.apart_many(&sources) {
-        lakelands_core::lock(apart).extend(pairs.into_iter().zip(ids));
+    if let Ok(keys) = lake.keys.apart_many(&sources) {
+        lakelands_core::lock(apart).extend(pairs.into_iter().zip(keys));
     }
 }
 
@@ -986,7 +1127,15 @@ pub fn run(
     let by_run = run.is_some();
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Committed>>(4);
     let lakes = lake.limits.commit_window_events;
-    let size = opts.commit_window.unwrap_or(lakes).max(1) as usize;
+    let whole = opts.whole_records;
+    // A call that writes all or nothing is one window, closed by the
+    // stream's end alone and bounded by the most any window holds (125).
+    let once = opts.all_or_nothing;
+    let bound = opts.commit_window.unwrap_or(lake.limits.commit_window_max);
+    let size = match once {
+        true => bound as usize + 1,
+        false => opts.commit_window.unwrap_or(lakes).max(1) as usize,
+    };
     tokio::spawn(async move {
         let (mut ended, mut next) = (false, 0u64);
         while !ended {
@@ -1013,8 +1162,15 @@ pub fn run(
                             let _ = tx.send(Err(e)).await;
                             return;
                         }
+                        if once && batch.len() == bound as usize {
+                            let e = Error::invalid(Case::AllOrNothingOver { max: bound });
+                            let _ = tx.send(Err(ingested(e, bound.into(), 0, &r))).await;
+                            return;
+                        }
                         batch.push(r);
-                        deadline.get_or_insert_with(|| tokio::time::Instant::now() + WINDOW);
+                        if !once {
+                            deadline.get_or_insert_with(|| tokio::time::Instant::now() + WINDOW);
+                        }
                     }
                     Some(None) => {
                         ended = true;
@@ -1041,7 +1197,12 @@ pub fn run(
                 })
                 .collect();
             let run = move |t: &Turn<'_>| {
-                let how = (context, d, a.as_deref(), (quarantine, r, None));
+                let how = (
+                    context,
+                    d,
+                    (a.as_deref(), whole, once),
+                    (quarantine, r, None),
+                );
                 crate::lake::owing(|| window(t, &w, how, &s, (first, batch, at)))
             };
             let mut answer = exec::write(&lake, run).await;
@@ -1108,7 +1269,7 @@ pub async fn host(
         let how = (
             context,
             opts.delivery,
-            apart.as_ref(),
+            (apart.as_ref(), opts.whole_records, false),
             (true, opts.run, Some(refusal)),
         );
         crate::lake::owing(|| window(t, &who, how, &source, (0, vec![record], vec![0])))
@@ -1141,3 +1302,99 @@ impl Stream for Receiver {
 
 #[cfg(test)]
 mod tests;
+
+/// `judge` of candidates of `ty`: each judged as this window would judge
+/// it, against what the lake holds at its head and, in a series a
+/// `preceding` reads, the earlier candidates the window would admit
+/// (lakelands#1849), and nothing appended (`docs/decisions/113-a-judge-answers-what-rules-say-of-records.md`).
+/// A refusal that stops its write before its rules is the record's
+/// answer; past them every rule is judged, the write's own parts too,
+/// and a refusal after them is the record's where no rule broke.
+pub(crate) fn judge_candidates(
+    call: crate::writes::Asked<'_>,
+    ty: &TypeName,
+    records: &[SourceRecord],
+    asked: &lakelands_api::judge::Rules,
+) -> Result<(Position, lakelands_api::judge::JudgeReport)> {
+    crate::reads::bounded(call.lake, records.len())?;
+    if let Some(r) = records.iter().find(|r| r.ty != *ty) {
+        let (named, carried) = (ty.clone(), r.ty.clone());
+        return Err(Error::invalid(Case::CandidateOfAnotherType {
+            named,
+            carried,
+        }));
+    }
+    let lake = call.lake;
+    let view = lake.engine.view(None)?;
+    let w = lake.reading(view.as_ref())?;
+    let forgotten = crate::lake::forgotten_list(view.as_ref(), &Default::default())?;
+    let mut d = call.decide(&w, view.as_ref(), w.last_known_at, 0);
+    (d.door, d.envelope.origin) = (Door::Source, Origin::Source);
+    let decl = d.at.sight.ty(ty)?.clone();
+    let rules = crate::reads::judged_rules(&d.at.sight, &decl, asked)?;
+    // Each rule planned as the write plans a constraint, so that the
+    // write's own choice of what it judges is the judge's; one that admits
+    // at ingest is judged and reported too.
+    let planned: Vec<_> = (rules.iter())
+        .map(|rule| d.planned_rule(&decl, rule.decl.clone(), rule.holds.clone()))
+        .collect();
+    let mut judging = crate::reads::Judging::of(rules);
+    let once = BTreeSet::new();
+    d.pending = Default::default();
+    let mut admitted_all = Vec::new();
+    for (i, r) in records.iter().enumerate() {
+        let at = (i as u32, ty, &r.key);
+        let (mut reached, mut broke, mut stops, mut left) = (false, false, false, None);
+        let hold: &mut Hold<'_> = &mut |d, decl, live, after, sent| {
+            left = Some(after.clone());
+            let (chosen, preceding) = d.judged(decl, &planned, (live, after, sent))?;
+            let scope = d.scope(live, after, &preceding);
+            let chosen = |rule: &crate::reads::Rule| chosen.iter().any(|c| c.decl == rule.decl);
+            broke = judging.judge(at, &scope, false, chosen);
+            reached = true;
+            // Whether the window would store it is judged by every rule
+            // that refuses at ingest, asked or not, as the window judges.
+            stops = match d.constraints_hold(decl, live, after, sent) {
+                Err(Error::Refused { .. }) => true,
+                answer => answer.map(|()| false)?,
+            };
+            Ok(())
+        };
+        // INTERIM: lakelands#1670 — a candidate is judged for its own
+        // source; one that names none is judged for no source, so neither
+        // a forgotten source nor what its source is admitted to refuses it.
+        let had: Had<'_> = (lake, &w, view.as_ref(), &forgotten);
+        let wrote = step(&mut d, had, (r, r.source.as_ref(), &once), None, hold);
+        let refused = |e: Error| match e {
+            Error::Refused { reason, .. } => Ok(reason),
+            e => Err(e),
+        };
+        // The window stores a record that breaks no rule refusing at
+        // ingest: it stays in the series a later candidate reads.
+        let admitted = wrote.is_ok() && !stops;
+        match (reached, wrote) {
+            (false, Ok(_)) => judging.stopped(i as u32, &r.key, None),
+            (false, Err(e)) => judging.stopped(i as u32, &r.key, Some(refused(e)?)),
+            (true, Err(e)) if !broke => judging.after(refused(e)?),
+            (true, _) => {}
+        }
+        // Each judged alone, but for what the earlier ones the window
+        // would admit leave in a series it reads: the record it would
+        // leave at its key, where no rule that refuses at ingest broke.
+        let left = left.filter(|_| admitted);
+        admitted_all.extend(left.clone().map(|r| (i, r)));
+        d.pending = std::mem::take(&mut d.pending).next_candidate(left);
+    }
+    // The sets the candidates the window would admit leave, judged over
+    // them whole as a call written all or nothing judges them (124).
+    d.pending = Default::default();
+    for (i, r) in admitted_all {
+        d.pending.step = i;
+        d.pending.put((r.ty.clone(), r.key.clone()), Some(r));
+    }
+    if let Some((_, e)) = d.sets_broken()? {
+        return Err(e);
+    }
+    let position = view.position().unwrap_or(Position::GENESIS);
+    Ok((position, judging.report))
+}

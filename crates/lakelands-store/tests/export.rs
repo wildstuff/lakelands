@@ -1,10 +1,12 @@
 //! An export read back by a verifier that shares no code with Lakelands:
-//! `docs/log-format/vectors/23/verify.py` in its directory mode, over a lake
+//! `docs/log-format/vectors/28/verify.py` in its directory mode, over a lake
 //! with a checkpoint (two files) and a re-key; and
 //! an export whose feed breaks, which leaves nothing behind.
 //!
 //! The test needs `python3`, which CI has for the conformance page; a run
 //! without it fails saying so, never passes quietly.
+
+mod probed;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -16,11 +18,12 @@ use lakelands_api::location::Limits;
 use lakelands_api::seam::{ChangeFeed, FeedBatch, FeedFilter, Seams};
 use lakelands_api::write::{AgeReport, Declaration, Migration, PurgeReport};
 use lakelands_api::{
-    Catalog, Error, Grants, LakeId, LakeStore, Location, Patch, Position, Principal, PrincipalKind,
-    RecordKey, Result, SourceId, Timestamp, TypeName, WriteContext, WriteOpts,
+    Catalog, Error, LakeId, LakeStore, Location, Patch, Position, Principal, RecordKey, Result,
+    SourceId, Timestamp, TypeName, WriteContext, WriteOpts,
 };
 use lakelands_core::export::SegmentFile;
 use lakelands_engine_mem::MemoryOpener;
+use probed::until;
 use serde_json::{Value, json};
 
 fn account(key: &str) -> Value {
@@ -32,12 +35,7 @@ fn account(key: &str) -> Value {
 }
 
 fn owner(lake: &LakeId) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.clone(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of(lake.clone())
 }
 
 async fn account_at(store: &dyn LakeStore, number: &str, iban: &str) {
@@ -105,7 +103,7 @@ async fn verify_py_verifies_an_export_with_a_checkpoint_and_a_rekey() {
     );
 
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/log-format/vectors/23/verify.py");
+        .join("../../docs/log-format/vectors/28/verify.py");
     let run = Command::new("python3").arg(&script).arg(&dir).output();
     let run = match run {
         Ok(run) => run,
@@ -174,7 +172,7 @@ type Damage<'a> = (&'a SegmentFile, &'a dyn Fn(&mut Value), Position);
 #[test]
 fn verify_py_refuses_the_negative_vector_whose_known_at_goes_back() {
     let vectors =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/vectors/23");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/vectors/28");
     let said = python(
         &vectors.join("verify.py"),
         &vectors.join("negative/known-at-goes-back"),
@@ -209,7 +207,13 @@ enum Fault {
 
 #[async_trait::async_trait]
 impl ChangeFeed for FailingFeed {
-    async fn poll(&self, from: Position, filter: &FeedFilter, _: u32) -> Result<FeedBatch> {
+    async fn poll(
+        &self,
+        who: &lakelands_api::Principal,
+        from: Position,
+        filter: &FeedFilter,
+        _: u32,
+    ) -> Result<FeedBatch> {
         match self.fault {
             Fault::BreaksAt(at) if from >= at => Err(lakelands_api::Error::unavailable(
                 lakelands_api::error::Situation::Storage {
@@ -220,8 +224,10 @@ impl ChangeFeed for FailingFeed {
                     )),
                 },
             )),
-            Fault::Skips(at) if from == at => self.inner.feed().poll(at.next(), filter, 1).await,
-            _ => self.inner.feed().poll(from, filter, 1).await,
+            Fault::Skips(at) if from == at => {
+                self.inner.feed().poll(who, at.next(), filter, 1).await
+            }
+            _ => self.inner.feed().poll(who, from, filter, 1).await,
         }
     }
     async fn ack(&self, consumer: &str, through: Position) -> Result<()> {
@@ -337,6 +343,18 @@ impl LakeStore for BreaksMidway {
         self.0
             .inner
             .remove_values_preflight(source, selection)
+            .await
+    }
+    async fn erase_values(
+        &self,
+        selection: &lakelands_api::write::Selection,
+        shredded: bool,
+        id: Option<&str>,
+        preflight: bool,
+    ) -> lakelands_api::Result<lakelands_api::write::EraseReport> {
+        self.0
+            .inner
+            .erase_values(selection, shredded, id, preflight)
             .await
     }
     async fn compact(&self) -> Result<lakelands_api::write::CompactReport> {
@@ -505,17 +523,4 @@ async fn an_import_whose_reclaim_fails_is_imported_owing_it() {
         refused.is_err_and(|e| e.contains("ImportNotEmpty")),
         "a second import onto the lake is refused as not empty: {again:?}"
     );
-}
-
-/// Wait until `done`, for a row that needs the road beside the writer to
-/// have got somewhere.
-async fn until(done: impl Fn() -> bool) {
-    for _ in 0..5_000 {
-        if done() {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(1));
-        tokio::task::yield_now().await;
-    }
-    panic!("waited five seconds");
 }

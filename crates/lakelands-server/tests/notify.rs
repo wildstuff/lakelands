@@ -1180,6 +1180,7 @@ async fn a_firing_an_act_overruled_is_not_told() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let (cat, tracker) = (store.catalog(WriteContext::default()), "tracker".into());
     let own = common::owner();
@@ -1192,7 +1193,16 @@ async fn a_firing_an_act_overruled_is_not_told() {
         kinds: vec!["trigger_fired".into()],
         ..Default::default()
     };
-    let b = store.feed().poll(from, &fired, 16).await.unwrap();
+    let b = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            from,
+            &fired,
+            16,
+        )
+        .await
+        .unwrap();
     // `tracker`'s write fired both, and so did the act's retirement of
     // `s1`, decided over the place it takes.
     let at: Vec<u64> = b.events.iter().map(|e| e.position.0).collect();
@@ -1613,6 +1623,7 @@ async fn an_ingest_is_told_as_a_change_of_the_members_it_seals() {
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         };
         let fed = lakelands_api::ingest_all(cat.as_ref(), &own, &crm, vec![record]);
         fed.await.unwrap();

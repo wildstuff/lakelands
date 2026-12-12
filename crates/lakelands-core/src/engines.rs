@@ -84,6 +84,7 @@ pub fn declaration_key(d: &Declaration) -> String {
         Declaration::ObjectSet(o) => format!("object_set {}", o.name),
         Declaration::Function(f) => format!("function {}", f.name),
         Declaration::Setting(s) => format!("setting {}", s.key),
+        Declaration::Borrow(b) => format!("borrow {}", b.name),
         // A withdrawal is the next state of the declaration it withdraws.
         Declaration::Withdraw(w) => format!("{} {}", w.kind.as_str(), w.name),
         _ => unreachable!("a declaration of a kind this release does not know"),
@@ -144,16 +145,8 @@ fn literal_token(lit: &Literal, kind: Option<StorageKind>) -> Option<String> {
 /// be selected (the evaluator compares such text as text); on a number or
 /// decimal field `field = <number>` narrows to the value's token
 /// ([`lookup_token`]). An engine may then look the candidates up by that
-/// token; it still evaluates the whole filter on each.
-pub fn exact_text_term(
-    filter: &Expr,
-    kind: &dyn Fn(&FieldName) -> Option<StorageKind>,
-) -> Option<(FieldName, String)> {
-    cmp_terms(filter, kind).into_iter().next()
-}
-
-/// Every such narrowing of a filter, its `and` terms in order, an `in`'s
-/// values one entry each.
+/// token; it still evaluates the whole filter on each. Every such
+/// narrowing, its `and` terms in order, an `in`'s values one entry each.
 pub fn exact_text_terms(
     filter: &Expr,
     kind: &dyn Fn(&FieldName) -> Option<StorageKind>,
@@ -403,9 +396,10 @@ pub fn text_lookups(
 
 /// The field of a type whose key is that one text field. A record's key
 /// is then its value made a key component (`lakelands_api::key`), which
-/// reads back into the value, so the head state at that key is the only
-/// one that can hold a text there: the exact-text index keeps no rows for
-/// it, and a lookup by it reads that head by key ([`key_lookup`]).
+/// reads back into the value, alone or before an occurrence, so the head
+/// states at that key and at its [`occurrences`] are the only ones that can
+/// hold a text there: the exact-text index keeps no rows for it, and a
+/// lookup by it reads those heads by key ([`key_lookup`]).
 pub fn text_key(decl: &TypeDecl) -> Option<&FieldName> {
     let [key] = decl.key.as_slice() else {
         return None;
@@ -417,8 +411,9 @@ pub fn text_key(decl: &TypeDecl) -> Option<&FieldName> {
 /// The keys a scan of a declared type reads when it must hold exactly a
 /// text ([`text_lookups`]: an `=` of the filter, `equal`, or one of the
 /// texts a match's `equal_any` asks for) in the type's [`text_key`]: those
-/// the texts make, in key order. The engine reads their states at its
-/// position and the rulebook admits, orders and cuts them ([`scan`]).
+/// the texts make, in key order. The engine reads the states at them and at
+/// their [`occurrences`] at its position, and the rulebook admits, orders
+/// and cuts them ([`scan`]).
 pub fn key_lookup(decl: Option<&TypeDecl>, scan: &Scan) -> Option<BTreeSet<String>> {
     let key = text_key(decl?)?;
     let kind = |f: &FieldName| (f == key).then_some(StorageKind::Text);
@@ -428,6 +423,17 @@ pub fn key_lookup(decl: Option<&TypeDecl>, scan: &Scan) -> Option<BTreeSet<Strin
         made.filter_map(|t| lakelands_api::key::key_component(&t))
             .collect(),
     )
+}
+
+/// The interval of the keys that are `key` and an occurrence
+/// (`lakelands_api::key::occurrence`): those starting `key:#`, `$` being
+/// the byte after `#`. `key` is one a text key makes, so no other record's
+/// key starts so: a `:` of a text is written `%3A`.
+pub fn occurrences(key: &str) -> KeyRange {
+    KeyRange {
+        from: Some(format!("{key}:#").into()),
+        until: Some(format!("{key}:$").into()),
+    }
 }
 
 /// The fields of `ty` its exact lookup keeps rows for, of the lake's
@@ -770,6 +776,27 @@ pub fn series_pairs(decl: &TypeDecl, setting: Option<&Value>) -> Vec<SeriesPair>
     out
 }
 
+/// Mark the pairs `named` asks for as building in `state`, and leave
+/// those it no longer names out; a pair still named and already kept
+/// stays kept, and a pair newly marked starts a build. Answers the fields
+/// of the pairs left out, whose rows go in the writer's turn, as a `DropChunk`
+/// does, so none is left without a pair.
+pub fn mark_pairs(state: &mut SeriesState, named: Vec<SeriesPair>) -> Vec<FieldName> {
+    let pairs = state.kept.iter().chain(state.building.iter());
+    let gone = (series_fields(state).into_iter().zip(pairs))
+        .filter(|(_, p)| !named.contains(p))
+        .map(|(f, _)| f)
+        .collect();
+    state.kept.retain(|p| named.contains(p));
+    state.building.retain(|p| named.contains(p));
+    let fresh: Vec<_> = (named.into_iter())
+        .filter(|p| !state.kept.contains(p) && !state.building.contains(p))
+        .collect();
+    state.started += u64::from(!fresh.is_empty());
+    state.building.extend(fresh);
+    gone
+}
+
 /// The derived field names a type's series pairs keep their rows under,
 /// those being built too: `<order>\u{1F}<series>`.
 pub fn series_fields(state: &SeriesState) -> Vec<FieldName> {
@@ -841,19 +868,6 @@ impl SeriesSeek {
         let mut key = self.series[series].clone();
         key.push(0xFF);
         key
-    }
-
-    /// Every row of one series, the tail included: the pair's whole
-    /// holding of it.
-    pub fn holders(&self, series: usize) -> Window {
-        let prefix = &self.series[series];
-        let mut hi = prefix.clone();
-        hi.push(0xFF);
-        Window {
-            field: self.field.clone(),
-            lo: prefix.clone(),
-            hi,
-        }
     }
 
     /// The prefix of the series whose rows hold `key`, when one does.
@@ -1239,10 +1253,9 @@ pub fn order_fields(
 /// after it, and whether it asks the engine to fill, or to delete the rows
 /// of, a field. A step that does nothing leaves them as they are. A
 /// `DropChunk` moves the field to `dropping` at its first chunk and leaves
-/// it there until the last, whose `None` answer removes it; a `Drop`
+/// it there until the last, whose `None` answer removes it; a `DropChunk`
 /// clears the whole field in its one step, so the engine takes the mark
 /// away with it.
-#[allow(deprecated)]
 pub fn chosen_after(chosen: &mut Chosen, step: &Choose) -> bool {
     let (kept, building) = (&mut chosen.kept, &mut chosen.building);
     let setting = &mut chosen.setting_building;
@@ -1266,7 +1279,7 @@ pub fn chosen_after(chosen: &mut Chosen, step: &Choose) -> bool {
             kept.push(f.clone());
             true
         }
-        Choose::Drop(f) | Choose::DropChunk { field: f, .. }
+        Choose::DropChunk { field: f, .. }
             if kept.contains(f) || building.contains(f) || setting.contains(f) =>
         {
             kept.retain(|k| k != f);
@@ -1277,7 +1290,7 @@ pub fn chosen_after(chosen: &mut Chosen, step: &Choose) -> bool {
         }
         // A field the drop already holds takes the next chunk; the last
         // chunk's engine removes the mark.
-        Choose::Drop(f) | Choose::DropChunk { field: f, .. } => dropping.contains(f),
+        Choose::DropChunk { field: f, .. } => dropping.contains(f),
         Choose::Fill { field, .. } => building.contains(field) || setting.contains(field),
         _ => false,
     }
@@ -1517,12 +1530,9 @@ pub fn takes_window<E>(
             ));
         }
         // The window outgrew the round, and the other side did not reach
-        // four times what was counted: it is the smaller side.
-        if sides.other < sides.inside.saturating_mul(WINDOW_RATIO) {
-            return Ok(Some(false));
-        }
-        // Both were cut: count further, or give up at the ceiling.
-        if l >= ceiling {
+        // four times what was counted: it is the smaller side. Both were
+        // cut: count further, or give up at the ceiling.
+        if sides.other < sides.inside.saturating_mul(WINDOW_RATIO) || l >= ceiling {
             return Ok(Some(false));
         }
         l = l.saturating_mul(WINDOW_RATIO).min(ceiling);
@@ -2093,13 +2103,9 @@ pub fn series_window_keys<E>(
         u32,
     ) -> Result<Vec<(Vec<u8>, RecordKey)>, E>,
 ) -> Result<WindowBatch, E> {
-    let (first, mut from) = match after {
-        Some(a) => match seek.series_of(&a.sort_key) {
-            Some(i) => (i, Some((a.sort_key.clone(), a.key.to_string()))),
-            None => (0, None),
-        },
-        None => (0, None),
-    };
+    let resumed = after.and_then(|a| Some((seek.series_of(&a.sort_key)?, a)));
+    let first = resumed.map_or(0, |(i, _)| i);
+    let mut from = resumed.map(|(_, a)| (a.sort_key.clone(), a.key.to_string()));
     let mut keys = Vec::new();
     let mut last = after.cloned();
     let mut done = true;
@@ -2133,101 +2139,62 @@ pub fn series_window_keys<E>(
 }
 
 /// The two sides of a pair's window, counted no further than the choice
-/// needs: `inside`, the window's rows, and `other`, the pair's whole
-/// holding of the named series, every series' tail included. The rows of
-/// the series outside the window are glanced at first, to a bound of
-/// [`WINDOW_BATCH`] less a quarter: when they are fewer, the window would
-/// have to be under a third of them to be the smaller side, so it is
-/// counted no further than that and `other` is the two counts added. A
-/// whole series in its window is told in a row or two this way instead of
-/// counted twice over. When the glance runs out, the window is counted to
-/// `l + 1` and the rows outside it to three times `inside`, so `other`
-/// reaches four times `inside` as the choice asks
+/// needs: the rows outside the window are glanced at first, to a bound of
+/// `WINDOW_BATCH` less a quarter, then the window only as far as the
+/// choice can ask after that
 /// (`docs/decisions/097-a-read-in-a-window-walks-its-window.md` §The
-/// smaller side; lakelands#1780). `count(series, window, cap)` counts one
-/// series' rows in an inclusive window, to `cap`.
+/// smaller side). `count(series, window, cap)` counts one series' rows in
+/// an inclusive window, to `cap`.
 pub fn series_window_sides<E>(
     seek: &SeriesSeek,
     window: &Window,
     l: u64,
     mut count: impl FnMut(usize, &Window, u64) -> Result<u64, E>,
 ) -> Result<WindowSides, E> {
-    let series = seek.series.len();
-    let mut walked = 0;
-    // Each series' rows in the window, then the rows below and above it,
-    // counted in that order until `cap` is reached.
-    let mut sum = |ranges: &dyn Fn(usize) -> Vec<Window>, cap: u64| -> Result<u64, E> {
+    // One side's rows over every series, to `cap`: outside the window are
+    // a series' rows below its least key and above its greatest, tail too.
+    let mut sum = |outer: bool, cap: u64| -> Result<u64, E> {
         let mut n = 0;
-        'all: for i in 0..series {
-            for range in ranges(i) {
-                let left = cap.saturating_sub(n);
-                if left == 0 {
-                    break 'all;
+        for i in 0..seek.series.len() {
+            let (prefix, inner) = (&seek.series[i], seek.bounds(i, Some(window)));
+            let mut ranges = vec![(inner.lo.clone(), inner.hi.clone())];
+            if outer {
+                let below = key_before(&window.lo, ORDER_KEY_BYTES);
+                let below = below.map(|k| (prefix.clone(), prefixed(prefix, &k)));
+                let above = (prefixed(&inner.hi, &[0]), seek.tail(i));
+                ranges = below.into_iter().chain([above]).collect();
+            }
+            for (lo, hi) in ranges {
+                if n < cap && lo <= hi {
+                    let mut range = inner.clone();
+                    (range.lo, range.hi) = (lo, hi);
+                    n += count(i, &range, cap - n)?.min(cap - n);
                 }
-                n += count(i, &range, left)?.min(left);
             }
         }
-        walked += n;
+        count_walk(n as usize);
         Ok(n)
     };
-    let inside_of = |i: usize| vec![seek.bounds(i, Some(window))];
-    let outside_of = |i: usize| outside(seek, i, window);
     let glance = (WINDOW_RATIO - 1) * u64::from(WINDOW_BATCH) / WINDOW_RATIO;
-    let out = sum(&outside_of, glance)?;
-    let (inside, whole, out) = if out < glance {
-        let cap = (out / (WINDOW_RATIO - 1) + 1).min(l.saturating_add(1));
-        let inside = sum(&inside_of, cap)?;
-        (inside, inside < cap, out)
-    } else {
-        let inside = sum(&inside_of, l.saturating_add(1))?;
-        let cap = inside.saturating_mul(WINDOW_RATIO - 1);
-        let out = if cap <= glance {
-            out.min(cap)
-        } else {
-            sum(&outside_of, cap)?
-        };
-        (inside, inside <= l, out)
+    let out = sum(true, glance)?;
+    let cap = (out < glance).then_some(out / (WINDOW_RATIO - 1) + 1);
+    let cap = cap.unwrap_or(u64::MAX).min(l.saturating_add(1));
+    let inside = sum(false, cap)?;
+    let most = inside.saturating_mul(WINDOW_RATIO - 1);
+    let out = match out == glance && most > glance {
+        true => sum(true, most)?,
+        false => out.min(most),
     };
-    count_walk(walked as usize);
     Ok(WindowSides {
         inside,
-        whole,
+        whole: inside < cap,
         other: inside + out,
     })
 }
 
-/// One series' rows outside `window`: those below its least key and
-/// those above its greatest, the tail among them; a range with no key in
-/// it is left out.
-fn outside(seek: &SeriesSeek, i: usize, window: &Window) -> Vec<Window> {
-    let all = seek.holders(i);
-    let inner = seek.bounds(i, Some(window));
-    let mut ranges = Vec::with_capacity(2);
-    let prefix = &seek.series[i];
-    if inner.lo.len() > prefix.len()
-        && let Some(hi) = key_before(&inner.lo, prefix.len() + ORDER_KEY_BYTES)
-    {
-        ranges.push(Window {
-            field: all.field.clone(),
-            lo: all.lo.clone(),
-            hi,
-        });
-    }
-    let mut lo = inner.hi;
-    lo.push(0x00);
-    if lo <= all.hi {
-        ranges.push(Window {
-            field: all.field,
-            lo,
-            hi: all.hi,
-        });
-    }
-    ranges
-}
-
-/// The greatest key below `key` among keys no longer than `max` bytes:
-/// `key` without its last byte where that byte is zero, or with it one
-/// less and `0xFF` after it to `max`. `None` for the empty key.
+/// The greatest key below `key` among keys no longer than it or `max`
+/// bytes: `key` without its last byte where that byte is zero, or with
+/// it one less and `0xFF` after it to `max`. `None` for the empty key.
 pub(crate) fn key_before(key: &[u8], max: usize) -> Option<Vec<u8>> {
     let (&last, head) = key.split_last()?;
     let mut out = head.to_vec();
@@ -3168,7 +3135,7 @@ pub fn layout(lake: &LakeId, found: Option<u64>, wanted: u64) -> Result<()> {
 /// the order the format lists them. A code is never reused or moved: a
 /// kind a later format adds takes the next number, and 2, a kind no format
 /// from 23 on holds, stays unused.
-pub const KIND_CODES: [(&str, i64); 26] = [
+pub const KIND_CODES: [(&str, i64); 27] = [
     ("lake_created", 1),
     ("lease_taken", 3),
     ("declared", 4),
@@ -3195,6 +3162,7 @@ pub const KIND_CODES: [(&str, i64); 26] = [
     ("source_purged", 25),
     ("act_whole", 26),
     ("values_thinned", 27),
+    ("values_erased", 28),
 ];
 
 /// The code of the event kind `kind`, or none for one the format does not

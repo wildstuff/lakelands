@@ -2,6 +2,41 @@
 //! proposer is told of it.
 
 use super::*;
+use crate::lake::Reads;
+use lakelands_api::engine::{CanonicalEvent, Lease};
+use std::ops::RangeInclusive;
+
+/// An accept of a list: its outcome, and where its events stand.
+pub(crate) type Many = (Outcome, RangeInclusive<Position>);
+
+/// A view, and what a list's accepts before this one wrote past it.
+type Viewed<'a> = (&'a dyn ProjectionView, &'a Pending);
+
+/// What an `accept_many` decided so far, for its one append (117): what
+/// the accepts before wrote, which proposals they were, and their events.
+#[derive(Default)]
+struct Batch {
+    pending: Pending,
+    /// Each proposal the list so far decided, at the place it first held.
+    done: BTreeMap<ProposalId, u64>,
+    lease: Option<Lease>,
+    events: Vec<Event>,
+    stored: Vec<CanonicalEvent>,
+    lens: Vec<usize>,
+    /// What each entry's outcome says beyond its events, in list order.
+    extras: Vec<Extra>,
+}
+
+/// What an entry of a list is answered with besides its events, kept until
+/// the one append answers them (117): what a migration renamed, the plan's
+/// sections, and the declarations a bundle sent and where.
+#[derive(Default)]
+struct Extra {
+    renamed: Vec<(FieldName, FieldName)>,
+    sections: (Vec<MigrationReport>, Vec<ValueTypeReport>),
+    declared: Option<(Vec<Declaration>, Position)>,
+    schema: bool,
+}
 
 impl Call<'_> {
     /// The `write_proposed` of `write`, which lands next under the writer
@@ -31,7 +66,7 @@ impl Call<'_> {
 
     /// `call`. Answers the outcome, and for an external verb that ran,
     /// the invocation the caller must hand its executor.
-    pub fn call(
+    pub(crate) fn call(
         &self,
         verb: &VerbName,
         key: Option<&RecordKey>,
@@ -55,6 +90,9 @@ impl Call<'_> {
         let mut d = self.decide(&w, view.as_ref(), now, usize::from(!low));
         let mut drafts = d.plan(Op::Call(&decl, key, &payload), expected)?.drafts;
         if low {
+            // A call that runs is one unit, its sets judged at its end;
+            // a proposed one is judged when accepted (124).
+            d.sets_hold()?;
             self.keyed(&mut drafts[0], &opts.idempotency_key);
         } else {
             let write = ProposedWrite::Call {
@@ -98,7 +136,7 @@ impl Call<'_> {
     /// key fields filled — so the proposal holds the one written form of
     /// every value (`docs/log-format.md` §1.3), exactly as an applied write
     /// would.
-    pub fn propose(&self, mut write: ProposedWrite, why: String) -> Result<Outcome> {
+    pub(crate) fn propose(&self, mut write: ProposedWrite, why: String) -> Result<Outcome> {
         check_context(self.lake, &self.context, self.who)?;
         let mut w = self.writer()?;
         let view = self.lake.engine.view(None)?;
@@ -192,7 +230,7 @@ impl Call<'_> {
             // check it, and nothing changes until it is accepted; the
             // proposer needs no `schema` grant (013, extended).
             ProposedWrite::Declare { declarations, plan } => {
-                self.redeclared(&w.ontology, declarations)?;
+                self.redeclared(&w.ontology, declarations, true)?;
                 self.check_bundle(&w.ontology, declarations)?;
                 // Its plan, telling only: what the walk finds is the accept's
                 // to refuse, as before (062).
@@ -472,8 +510,8 @@ impl Call<'_> {
     /// once the record it writes or its type changed after it, or, for a
     /// link, an end record, as deep as its ends go, or a record its call
     /// reads across a reference: its proposer was judged on them as they
-    /// stood (051).
-    fn unmoved(&self, w: &Writer, view: &dyn ProjectionView, at: Position) -> Result<()> {
+    /// stood (051). So once an accept before it in a list wrote one (117).
+    fn unmoved(&self, w: &Writer, (view, pending): Viewed<'_>, at: Position) -> Result<()> {
         let o = &w.ontology;
         let logged = self.lake.read_events(at, 1)?;
         let Some(EventBody::WriteProposed {
@@ -514,7 +552,7 @@ impl Call<'_> {
             _ => None,
         });
         let moved_at = |ty: &TypeName, key: &RecordKey| -> Result<bool> {
-            Ok(view.get(ty, key)?.is_some_and(|r| r.position > at))
+            Ok(pending.holds(ty, key) || view.get(ty, key)?.is_some_and(|r| r.position > at))
         };
         // A link is its holder's by its end records too, and a change to
         // an end moves no link.
@@ -531,7 +569,7 @@ impl Call<'_> {
     }
 
     /// `accept`: apply a pending proposal's write, written as the proposer.
-    pub fn accept(
+    pub(crate) fn accept(
         &self,
         proposal: &ProposalId,
         asked: &Principal,
@@ -540,6 +578,103 @@ impl Call<'_> {
         check_context(self.lake, &self.context, self.who)?;
         granted(self.who.grants.review)?;
         let mut w = self.writer()?;
+        let accepted = self.accepting(&mut w, (proposal, asked), plan_id, None)?;
+        Ok(accepted.expect("an accept alone is appended"))
+    }
+
+    /// `accept_many`: each proposal's accept decided after the ones before
+    /// it, then all appended at once, or none where one is refused, which
+    /// is answered naming it (117). Answers each outcome and its events.
+    pub(crate) fn accept_many(&self, list: &[ProposalId], asked: &Principal) -> Result<Vec<Many>> {
+        check_context(self.lake, &self.context, self.who)?;
+        granted(self.who.grants.review)?;
+        let (mut w, mut b) = (self.writer()?, Batch::default());
+        let w = &mut *w;
+        // The ontology the list began on: each entry advances it to the
+        // head it left for the entries after it, and it is put back here
+        // so the one append folds the declarations once, in order (117).
+        let began = w.ontology.clone();
+        let decided = list.iter().enumerate().try_for_each(|(index, proposal)| {
+            b.pending.step = index;
+            let first = b.done.insert(proposal.clone(), index as u64);
+            let refused = |e| {
+                let (index, proposal, error) = (index as u64, proposal.clone(), Box::new(e));
+                Error::Accepting {
+                    index,
+                    proposal,
+                    error,
+                }
+            };
+            match first {
+                Some(first) => Err(Error::refused(None, Refusal::Repeated { index: first })),
+                None => (self.accepting(w, (proposal, asked), None, Some(&mut b))).map(drop),
+            }
+            .map_err(refused)
+        });
+        w.staged = None;
+        decided?;
+        let Some(lease) = b.lease else {
+            return Ok(Vec::new());
+        };
+        // The list is one unit to a set rule: each set it touched is judged
+        // once, after its last entry, as the reviewer sees it, and a broken
+        // one names the last entry that touched it (124).
+        let broken = {
+            let view = self.lake.engine.view(None)?;
+            let mut d = self.decide(w, view.as_ref(), clock(w), 1);
+            std::mem::swap(&mut d.pending, &mut b.pending);
+            let broken = d.sets_broken();
+            std::mem::swap(&mut d.pending, &mut b.pending);
+            broken?
+        };
+        if let Some((index, error)) = broken {
+            let (proposal, error) = (list[index].clone(), Box::new(error));
+            w.ontology = began;
+            let index = index as u64;
+            return Err(Error::Accepting {
+                index,
+                proposal,
+                error,
+            });
+        }
+        w.ontology = began;
+        let stamped = (lease, b.events, b.stored);
+        let events = (self.lake).append_stamped(w, stamped, Reads::default())?;
+        let mut from = 0;
+        let mut answered = Vec::with_capacity(b.lens.len());
+        for (n, x) in b.lens.iter().zip(&b.extras) {
+            let e = &events[from..from + n];
+            from += n;
+            let (first, last) = (e[0].position, e[n - 1].position);
+            let outcome = self.answered(e, x.renamed.clone());
+            let mut outcome = self.told_of(&w.ontology, e, outcome, Some(last))?;
+            // Each declaration of a bundle as it stands after the list, as
+            // `apply` answers it (027, extended).
+            if let Some((declarations, at)) = &x.declared {
+                outcome = with_declared(outcome, &w.ontology, declarations, *at);
+            }
+            if let (true, Outcome::Applied { plan, .. }) = (x.schema, &mut outcome) {
+                *plan = Some(Box::new(plan::plan_at(
+                    self.lake,
+                    last,
+                    x.sections.clone(),
+                )?));
+            }
+            answered.push((outcome, first..=last));
+        }
+        Ok(answered)
+    }
+
+    /// An accept, under the writer `w`: appended alone, or, with `batch`,
+    /// decided after what the accepts before it in the list left and staged
+    /// for their append, and answered nothing.
+    fn accepting(
+        &self,
+        w: &mut Writer,
+        (proposal, asked): (&ProposalId, &Principal),
+        plan_id: Option<&str>,
+        mut batch: Option<&mut Batch>,
+    ) -> Result<Option<(Outcome, Option<External>)>> {
         let view = self.lake.engine.view(None)?;
         let p = find_proposal(view.as_ref(), proposal)?;
         // A call whose verb is withdrawn since is judged by the lake as it
@@ -560,14 +695,16 @@ impl Call<'_> {
         let listed = self.listed(&p, asked)?;
         // Before a retry is answered: an accept sent again would hand a
         // holder of `only` what an earlier accepter was answered (051).
-        self.decides(&w, &p, &listed)?;
+        self.decides(w, &p, &listed)?;
         // It accepts only what it is listed whole, as a reviewer without
         // the grant would be answered; listed in part, it may reject
         // (051, lakelands#867).
         granted(listed.0.is_some() && !listed.1)?;
-        if p.state != ProposalState::Pending {
-            let again = self.accepted_again(&w, view.as_ref(), proposal)?;
-            return Ok((again, None));
+        if p.state != ProposalState::Pending && batch.is_some() {
+            return Err(Error::refused(None, Refusal::Decided));
+        } else if p.state != ProposalState::Pending {
+            let again = self.accepted_again(w, view.as_ref(), proposal)?;
+            return Ok(Some((again, None)));
         }
         // A change of the ontology is the lake's `schema` grant's to make:
         // the accepter holds it as well as `review` (013, extended).
@@ -579,6 +716,20 @@ impl Call<'_> {
             };
             return Err(lakelands_core::damaged(Part::Projection, None, flaw));
         };
+        // A list takes what one append decides alone: records, the
+        // store's own verbs, and a bundle of declarations each entry is
+        // judged at the head the one before it left (117). A migration
+        // rewrites the records the batch's view does not carry, so it is
+        // taken alone, as a change of records is.
+        use ProposedWrite::{Call as Verb, Declare, Retire, Upsert};
+        if batch.is_some()
+            && !matches!(
+                write,
+                Upsert { .. } | Retire { .. } | Verb { .. } | Declare { .. }
+            )
+        {
+            return Err(Error::refused(None, Refusal::WrongDoor));
+        }
         granted(!write.is_schema() || self.who.grants.schema)?;
         // A change to records whose proposer held `restricted` is accepted
         // only by a holder of it: one without would leave out what its
@@ -612,7 +763,7 @@ impl Call<'_> {
                 plan: Some(id),
                 report: None,
             };
-            self.planned(&mut w, change, When::Plan, against)?;
+            self.planned(w, change, When::Plan, against)?;
         }
         // A proposed call is accepted while the record still makes it: the
         // reviewer judged those inputs. The fold leaves the call owed, made
@@ -627,7 +778,7 @@ impl Call<'_> {
         {
             let then = self.lake.engine.view(Some(p.position))?.get(ty, key)?;
             let now = view.get(ty, key)?;
-            let made = crate::backed::call_now(self.lake, &w, view.as_ref(), ty, now.as_ref())?;
+            let made = crate::backed::call_now(self.lake, w, view.as_ref(), ty, now.as_ref())?;
             if !made.iter().any(|(f, i)| f == field && i == input) {
                 let version = |r: Option<&lakelands_api::record::StoredRecord>| {
                     r.map_or(Version(0), |r| r.version)
@@ -640,7 +791,7 @@ impl Call<'_> {
             write,
             ProposedWrite::Compute { .. } | ProposedWrite::ComputeSweep { .. }
         ) {
-            let now = self.lake.clock(&mut w);
+            let now = self.lake.clock(w);
             let accepted = Draft {
                 id: Some(log::accepted_id(&self.lake.id, proposal)),
                 ..self.draft(
@@ -652,11 +803,10 @@ impl Call<'_> {
                 )
             };
             drop(view);
-            let events = self.lake.append(&mut w, vec![accepted])?;
-            return Ok((outcome_of(&events), None));
+            let events = self.lake.append(w, vec![accepted])?;
+            return Ok(Some((outcome_of(&events), None)));
         }
-        self.unmoved(&w, view.as_ref(), p.position)?;
-        let now = self.lake.clock(&mut w);
+        let now = self.lake.clock(w);
         // The write was checked under the proposer's grants when it was
         // proposed; it is applied as the proposer, with what was checked.
         // Its `restricted` grant is not logged: it held it where the write
@@ -674,16 +824,22 @@ impl Call<'_> {
                 },
             )
         };
-        let accepted_at = position_after(&w, 0);
+        let accepted_at = position_after(w, 0);
         let mut drafts = vec![accepted];
-        // Whom the proposer wrote for, and its occasion, go with it, never
-        // the accepter's (088); the `write_accepted` keeps the accepter's.
-        let (made_for, occasion) = proposed_for(self.lake, &p)?;
+        // Whom the proposer wrote for, its occasion and the door it was
+        // asked through go with it, never the accepter's (088, 122); the
+        // `write_accepted` keeps the accepter's.
+        let Proposer {
+            on_behalf_of: made_for,
+            occasion,
+            asked_through,
+        } = proposed_for(self.lake, &p)?;
         let as_accepted = |mut d: Draft| {
             if d.origin == Origin::Authored {
                 d.writer = p.proposer.clone();
                 d.context.on_behalf_of = made_for.clone();
                 d.context.occasion = occasion.clone();
+                d.context.asked_through = asked_through.clone();
             }
             d.cause = d.cause.or(Some(accepted_at));
             d
@@ -695,11 +851,16 @@ impl Call<'_> {
         let mut records_plan = None;
         // The proposer's events are written as the proposer and caused by
         // the acceptance before their record is computed.
-        let mut d = self.decide(&w, view.as_ref(), now, 1);
+        let mut d = self.decide(w, view.as_ref(), now, 1);
+        if let Some(b) = batch.as_deref_mut() {
+            std::mem::swap(&mut d.pending, &mut b.pending);
+        }
+        self.unmoved(w, (view.as_ref(), &d.pending), p.position)?;
         d.at.sight = Sight::held(&proposer, &w.ontology);
         d.at.reviewer = Some(Sight::held(self.who, &w.ontology));
         (d.envelope.writer, d.envelope.cause) = (Some(p.proposer.clone()), Some(accepted_at));
         (d.envelope.on_behalf_of, d.envelope.occasion) = (made_for.clone(), occasion.clone());
+        d.envelope.asked_through = asked_through.clone();
         // What the write leaves is judged by the reviewer's pairs too: a
         // holder of `only` accepts no write that takes a record out of its
         // reach, as it writes none (051). A refusal of the plan is told as
@@ -765,6 +926,11 @@ impl Call<'_> {
                     return Err(Error::invalid(Case::VerbRedeclared { verb }));
                 }
                 if let VerbEffect::External { executor } = &decl.effect {
+                    // A call handed to an executor is accepted alone: its
+                    // handoff answers for that one acceptance (117).
+                    if batch.is_some() {
+                        return Err(Error::refused(None, Refusal::WrongDoor));
+                    }
                     bound_executor(self.lake, executor)?;
                     external = Some(External {
                         executor: executor.clone(),
@@ -786,10 +952,17 @@ impl Call<'_> {
                 // shown to no one at the proposal; the bundle would take
                 // its place as its proposer's (lakelands#915).
                 let key = lakelands_core::engines::declaration_key;
-                let since = view.declarations()?;
+                // The writer's ontology holds what the lake holds after
+                // the proposal and what the entries before this one in the
+                // list laid: a state of this kind and name since the
+                // proposal was shown to no one at it (lakelands#915, 117).
+                let since = w.ontology.declared_and_withdrawn();
                 let since = |d: &Declaration| {
-                    let mut held = since.iter().filter(|x| x.since > p.position);
-                    !w.ontology.in_force(d) && held.any(|x| key(&x.declaration) == key(d))
+                    let held = since
+                        .iter()
+                        .filter(|x| x.since > p.position)
+                        .any(|x| key(&x.declaration) == key(d));
+                    !w.ontology.in_force(d) && held
                 };
                 if let Some(d) = declarations.iter().find(|d| since(d)) {
                     let (what, name) = naming(d);
@@ -818,7 +991,7 @@ impl Call<'_> {
                 self.check_bundle(&w.ontology, declarations)?;
                 let mut changed = declarations.clone();
                 changed.retain(|d| !w.ontology.in_force(d));
-                let own = self.bundle_drafts(&w, changed, (now, drafts.len(), Judging::Act))?;
+                let own = self.bundle_drafts(w, changed, (now, drafts.len(), Judging::Act))?;
                 sections.0 = own.types;
                 drafts.extend(own.drafts.into_iter().map(&as_accepted));
             }
@@ -836,7 +1009,7 @@ impl Call<'_> {
                 // names are judged again.
                 let judged = (&**migration, None, Some(&proposer));
                 let plan =
-                    self.preflight_plan(&w, view.as_ref(), judged, (Some(now), Judging::Act))?;
+                    self.preflight_plan(w, view.as_ref(), judged, (Some(now), Judging::Act))?;
                 // So would it take away a mark set since, which the hash
                 // does not cover: it restates what its report said, no more.
                 if plan.report.restated != report.restated {
@@ -844,10 +1017,10 @@ impl Call<'_> {
                 }
                 let sight = Sight::held(self.who, &w.ontology);
                 renamed = Self::known_renames(&sight, &w.ontology, migration);
-                sections.0 = vec![self.shown(&w, migration, plan.report.clone())?];
+                sections.0 = vec![self.shown(w, migration, plan.report.clone())?];
                 (sections.0).extend(plan::others_shown(&sight, plan.others.clone()));
                 let (first, same) = (drafts.len(), unchanged(&w.ontology, migration, &plan));
-                let own = self.migration_drafts(&w, (**migration).clone(), plan, now, first)?;
+                let own = self.migration_drafts(w, (**migration).clone(), plan, now, first)?;
                 let own = own.into_iter().filter(|_| !same);
                 drafts.extend(own.map(&as_accepted));
             }
@@ -872,7 +1045,7 @@ impl Call<'_> {
                     renames: renames.clone(),
                 };
                 let plan =
-                    self.preflight_value_type(&w, view.as_ref(), &m, (Some(now), Judging::Act))?;
+                    self.preflight_value_type(w, view.as_ref(), &m, (Some(now), Judging::Act))?;
                 // Renames reach only the fields the proposal's report named:
                 // one that came to use the value type since would be
                 // rewritten unseen by the proposer and the reviewer.
@@ -887,7 +1060,7 @@ impl Call<'_> {
                 }
                 fits(plan.report.clone(), false)?;
                 sections.1 = vec![self.shown_value_type(&w.ontology, plan.report.clone())];
-                let own = self.value_type_drafts(&w, m, plan, now, drafts.len())?;
+                let own = self.value_type_drafts(w, m, plan, now, drafts.len())?;
                 drafts.extend(own.into_iter().map(&as_accepted));
             }
             // Selected and judged as its reviewer's `enact` would, within
@@ -915,6 +1088,7 @@ impl Call<'_> {
                     writer: Some(p.proposer.clone()),
                     on_behalf_of: made_for.clone(),
                     occasion: occasion.clone(),
+                    asked_through: asked_through.clone(),
                     cause: Some(accepted_at),
                     ..Envelope::of(Origin::Authored)
                 };
@@ -923,7 +1097,7 @@ impl Call<'_> {
                     report: None,
                 };
                 let at = (now, drafts.len(), Some(envelope));
-                let planned = self.changing(&w, records, at, against)?;
+                let planned = self.changing(w, records, at, against)?;
                 drafts.extend(planned.drafts);
                 records_plan = Some(planned.plan);
             }
@@ -931,8 +1105,56 @@ impl Call<'_> {
                 unreachable!("a proposed call is accepted above")
             }
         }
+        // An accept alone is its own unit; a list's is judged at its end.
+        if batch.is_none() {
+            d.sets_hold()?;
+        }
+        if let Some(b) = batch {
+            std::mem::swap(&mut d.pending, &mut b.pending);
+            drop(d);
+            drop(view);
+            let drafts = self.lake.closing(w, drafts)?;
+            let (lease, events, stored) = self.lake.stamp(w, drafts)?;
+            let last = events.last().expect("an accept writes its acceptance");
+            w.staged = Some((last.position, last.hash.clone()));
+            (b.lease, _) = (Some(lease), b.lens.push(events.len()));
+            // The head the next entry is judged at is this one's: what its
+            // events declare is applied to the writer's ontology as the
+            // fold applies it, at their own positions (117).
+            for e in &events {
+                let EventBody::Declared {
+                    declaration,
+                    version,
+                    schema_hash,
+                    ..
+                } = &e.body
+                else {
+                    continue;
+                };
+                w.ontology.put_at(
+                    declaration.clone(),
+                    *version,
+                    schema_hash.clone(),
+                    e.position,
+                );
+            }
+            b.extras.push(Extra {
+                renamed,
+                sections,
+                declared: match write {
+                    ProposedWrite::Declare { declarations, .. } => {
+                        Some((declarations.clone(), accepted_at))
+                    }
+                    _ => None,
+                },
+                schema: write.is_schema(),
+            });
+            b.events.extend(events);
+            b.stored.extend(stored);
+            return Ok(None);
+        }
         drop(view);
-        let appended = self.lake.append(&mut w, drafts);
+        let appended = self.lake.append(w, drafts);
         let by = MadeDue::Accepted;
         let events = appended.map_err(|e| not_handed(e, external.is_some() && w.behind, by))?;
         let outcome = self.answered(&events, renamed);
@@ -943,12 +1165,12 @@ impl Call<'_> {
             outcome = with_declared(outcome, &w.ontology, declarations, accepted_at);
         }
         if let (true, Outcome::Applied { plan, .. }) = (write.is_schema(), &mut outcome) {
-            *plan = Some(Box::new(plan::plan_of(self.lake, &w, sections)?));
+            *plan = Some(Box::new(plan::plan_of(self.lake, w, sections)?));
         }
         if let (Some(p), Outcome::Applied { plan, .. }) = (records_plan, &mut outcome) {
             *plan = Some(Box::new(p));
         }
-        Ok((outcome, external))
+        Ok(Some((outcome, external)))
     }
 
     /// A refusal of the proposer's plan as an accept answers its reviewer
@@ -984,6 +1206,7 @@ impl Call<'_> {
             Error::Refused {
                 field,
                 reason: Refusal::VerbsOnly { verbs },
+                ..
             } => {
                 let shown = |v: &VerbName| o.verb(v).is_ok_and(|d| sight.verb_shown(d));
                 let verbs: Vec<VerbName> = verbs.into_iter().filter(shown).collect();
@@ -1053,7 +1276,12 @@ impl Call<'_> {
     }
 
     /// `reject`.
-    pub fn reject(&self, proposal: &ProposalId, asked: &Principal, why: String) -> Result<Outcome> {
+    pub(crate) fn reject(
+        &self,
+        proposal: &ProposalId,
+        asked: &Principal,
+        why: String,
+    ) -> Result<Outcome> {
         check_context(self.lake, &self.context, self.who)?;
         granted(self.who.grants.review)?;
         let mut w = self.writer()?;
@@ -1224,7 +1452,7 @@ impl Call<'_> {
     }
 
     /// `declare`.
-    pub fn declare(&self, declaration: Declaration) -> Result<Outcome> {
+    pub(crate) fn declare(&self, declaration: Declaration) -> Result<Outcome> {
         self.enacting()?;
         self.declare_granted(declaration)
     }
@@ -1235,15 +1463,24 @@ fn clock(w: &Writer) -> Timestamp {
     crate::lake::wall_clock().max(w.last_known_at)
 }
 
-/// Whom the proposer of `p` acted for and under which occasion, as its
-/// `write_proposed` names them (088).
-fn proposed_for(
-    lake: &Lake,
-    p: &lakelands_api::write::Proposal,
-) -> Result<(Option<String>, Option<String>)> {
+/// What a `write_proposed` records of its proposer's write: whom it was
+/// made for, under which occasion and through which door (088, 122).
+#[derive(Default)]
+struct Proposer {
+    on_behalf_of: Option<String>,
+    occasion: Option<String>,
+    asked_through: Option<String>,
+}
+
+/// What the proposer of `p` wrote under, as its `write_proposed` names it.
+fn proposed_for(lake: &Lake, p: &lakelands_api::write::Proposal) -> Result<Proposer> {
     let stored = lake.engine.read(p.position, 1)?;
     match stored.first().map(log::open).transpose()? {
-        Some(e) if e.position == p.position => Ok((e.on_behalf_of, e.context.occasion)),
-        _ => Ok((None, None)),
+        Some(e) if e.position == p.position => Ok(Proposer {
+            on_behalf_of: e.on_behalf_of,
+            occasion: e.context.occasion,
+            asked_through: e.context.asked_through,
+        }),
+        _ => Ok(Proposer::default()),
     }
 }

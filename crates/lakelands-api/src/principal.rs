@@ -45,6 +45,17 @@ pub struct Principal {
 }
 
 impl Principal {
+    /// The store reading its own lake: every grant, as its own consumers
+    /// read the change feed (a mirror, a delivery, an export).
+    pub fn store(lake: &LakeId) -> Principal {
+        Principal {
+            kind: PrincipalKind::System,
+            id: "lakelands".into(),
+            lake: lake.clone(),
+            grants: Grants::owner(),
+        }
+    }
+
     /// The writer string recorded in the log: `<kind>:<id>`.
     pub fn writer(&self) -> String {
         let kind = match self.kind {
@@ -232,10 +243,21 @@ pub struct TypeGrants {
     /// over a set of its records (a view over it, an aggregate, a count)
     /// is refused rather than answered from the admitted part; a read of
     /// the admitted records themselves is answered. Nothing where the type
-    /// is not narrowed (`006 § A grant may admit a set of values, and refuse
+    /// is not narrowed (`109 § A grant may admit a set of values, and refuse
     /// a part read as the whole`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub whole_sets_only: bool,
+    /// Where `only` or `only_any` narrows this type, its admitted records
+    /// are read by key (`get`) or as an unfiltered `find` listing, and
+    /// nothing else: a filtered `find`, a pattern over the type, a search,
+    /// its `describe_type`, and a walk that starts at, ends at or passes
+    /// through it are refused, naming the narrowing, as is every read
+    /// `whole_sets_only` refuses. Nothing where the type is not narrowed.
+    /// Held through a type's renames where the grant under any name holds
+    /// it (`109 § A grant may admit a set of values, and refuse a part read
+    /// as the whole`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub key_or_listing_only: bool,
 }
 
 /// A hiding: on a record whose `field` holds one of `values`, compared as
@@ -270,9 +292,9 @@ impl Grants {
     /// records included: the lake default reads, every type's default and
     /// every field grant reads, no type admits only some records or hides
     /// a field on some, and
-    /// `restricted` is held. Only such a
-    /// principal may read the change feed through a door, since the feed
-    /// is the log unmasked
+    /// `restricted` is held. Such a
+    /// principal's poll of the change feed is the log as it is; any
+    /// other's is judged
     /// (`docs/decisions/037-the-feed-over-a-network-door.md`).
     pub fn reads_everything(&self) -> bool {
         self.restricted
@@ -447,6 +469,7 @@ impl Grants {
                 unite_any(&mut own.only_any, f.clone(), v);
             }
             own.whole_sets_only |= others.iter().any(|t| t.whole_sets_only);
+            own.key_or_listing_only |= others.iter().any(|t| t.key_or_listing_only);
             (own.hide_where).extend(others.iter().flat_map(|t| t.hide_where.iter().cloned()));
             own.dates_by_hidden_valid_time &= others.iter().all(|t| t.dates_by_hidden_valid_time);
             own
@@ -554,10 +577,21 @@ pub struct WriteContext {
     /// (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occasion: Option<String>,
+    /// The host's token for the door this write was asked through, such as
+    /// `mcp_stdio` or `connection:ledger`. The store keeps it on every event
+    /// the write appends and gives it no meaning: only its form is checked.
+    /// It is held in clear and erasure does not reach it, so it never names
+    /// a person
+    /// (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_through: Option<String>,
 }
 
 /// The most bytes a context's `occasion` may hold.
 pub const OCCASION_MAX_BYTES: usize = 128;
+
+/// The most bytes a context's `asked_through` may hold.
+pub const ASKED_THROUGH_MAX_BYTES: usize = 128;
 
 #[cfg(test)]
 mod tests;

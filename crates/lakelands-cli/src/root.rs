@@ -144,8 +144,11 @@ fn show(p: &Path) -> String {
 /// know whose it is, so the file is read again for the place it stopped at.
 fn grant_holder(text: &str) -> Option<String> {
     use serde_path_to_error::Segment;
-    let read = &mut serde_json::Deserializer::from_str(text);
-    let refused = serde_path_to_error::deserialize::<_, Config>(read).err()?;
+    // The strict read says where a positional grant sits, which the plain
+    // read does not refuse; it sorts a map's keys, but a principal's index
+    // in its lake's list is a sequence's, and keeps its place.
+    let file: serde_json::Value = serde_json::from_str(text).ok()?;
+    let refused = lakelands_api::strict::read::<Config>(file.clone()).err()?;
     let place: Vec<&Segment> = refused.path().iter().collect();
     let [
         Segment::Map { key: list },
@@ -159,7 +162,6 @@ fn grant_holder(text: &str) -> Option<String> {
     if list != "principals" || field != "grants" {
         return None;
     }
-    let file: serde_json::Value = serde_json::from_str(text).ok()?;
     let name = file.get(list)?.get(index)?.get("name")?.as_str()?;
     Some(name.to_owned())
 }
@@ -513,18 +515,28 @@ impl Root {
     }
 
     /// A copy of a lake's keys is kept apart from its backup, neither
-    /// directory inside the other, and outside every lake's directory: a
-    /// backup that holds both holds what forgetting destroys
-    /// (`docs/decisions/077-a-backup-is-an-export-that-grows.md`).
+    /// directory inside the other, outside every lake's directory, and
+    /// apart from the keyring's own: a backup that holds both holds what
+    /// forgetting destroys
+    /// (`docs/decisions/077-a-backup-is-an-export-that-grows.md`), and a
+    /// copy written over the live keyring breaks a running serve's writes.
     pub fn keys_apart(&self, keys: &Path, backup: &Path) -> Result<(), Failure> {
         let (keys, backup) = (canonical(keys), canonical(backup));
-        let todo = "keep the keys' copy in a directory of its own, apart from the backup and \
-                    every lake's directory";
+        let todo = "keep the keys' copy in a directory of its own, apart from the backup, the \
+                    keyring and every lake's directory";
         if keys.starts_with(&backup) || backup.starts_with(&keys) {
             let what = format!(
                 "the keys' directory {} and the backup's {} are one inside the other",
                 show(&keys),
                 show(&backup)
+            );
+            return Err(Failure::new(what, todo));
+        }
+        if self.keyring().map(|ring| canonical(&ring)) == Some(keys.clone()) {
+            let what = format!(
+                "the keys' directory {} is the keyring's own: the copy would replace the live \
+                 file under a running serve's open connection, and its next write would fail",
+                show(&keys)
             );
             return Err(Failure::new(what, todo));
         }
@@ -590,7 +602,8 @@ impl Root {
                  `lakelands settings set zone <IANA name>`, as `Europe/Berlin`",
             ));
         }
-        let config: Config = serde_json::from_str(&text).map_err(|e| match grant_holder(&text) {
+        let config: Config =
+            lakelands_api::strict::from_str(&text).map_err(|e| match grant_holder(&text) {
             Some(name) => Failure::new(
                 format!(
                     "{}: the grant of principal `{name}` is not understood: {e}",
@@ -1021,7 +1034,7 @@ impl Root {
             ),
             _ => io(&file, e),
         })?;
-        let mut location: Location = serde_json::from_str(&text).map_err(|e| {
+        let mut location: Location = lakelands_api::strict::from_str(&text).map_err(|e| {
             Failure::new(
                 format!("{} is not a valid location: {e}", show(&file)),
                 "correct the file, or remove it and run `lakelands lake new` again",
@@ -1042,25 +1055,27 @@ impl Root {
 
     /// The root's owner, as a principal of `lake`.
     fn owner(&self, lake: &LakeId) -> Principal {
-        Principal {
-            kind: PrincipalKind::Human,
-            id: self.config.owner.clone(),
-            lake: lake.clone(),
-            grants: Grants::owner(),
-        }
+        owner(&self.config.owner, lake)
+    }
+
+    /// The CLI's caller as any lake of the root resolves it: the owner, or
+    /// the entry `act_as` names.
+    pub fn acting(&self, act_as: Option<&str>) -> Arc<dyn PrincipalResolver> {
+        Arc::new(Acting {
+            owner: act_as.is_none().then(|| self.config.owner.clone()),
+            entries: StaticResolver::new(self.config.principals.clone()),
+        })
     }
 
     /// The principal the CLI acts as in a lake: the owner, or the entry
-    /// `--as` names, resolved by the default resolver.
+    /// `--as` names, as [`Root::acting`] resolves it.
     pub async fn principal(
         &self,
         lake: &LakeId,
         act_as: Option<&str>,
     ) -> Result<Principal, Failure> {
-        let Some(name) = act_as else {
-            return Ok(self.owner(lake));
-        };
-        StaticResolver::new(self.config.principals.clone())
+        let name = act_as.unwrap_or(&self.config.owner);
+        self.acting(act_as)
             .resolve(lake, &Credential::LocalUser(name.to_owned()))
             .await
             .map_err(|_| {
@@ -1071,5 +1086,36 @@ impl Root {
                     ),
                 )
             })
+    }
+}
+
+/// The root's owner `id`, as a principal of `lake`.
+fn owner(id: &str, lake: &LakeId) -> Principal {
+    Principal {
+        kind: PrincipalKind::Human,
+        id: id.to_owned(),
+        lake: lake.clone(),
+        grants: Grants::owner(),
+    }
+}
+
+/// The CLI's caller in a lake: the root's owner, or else the entry the
+/// credential names.
+struct Acting {
+    owner: Option<String>,
+    entries: StaticResolver,
+}
+
+#[async_trait::async_trait]
+impl PrincipalResolver for Acting {
+    async fn resolve(
+        &self,
+        lake: &LakeId,
+        credential: &Credential,
+    ) -> lakelands_api::Result<Principal> {
+        match &self.owner {
+            Some(id) => Ok(owner(id, lake)),
+            None => self.entries.resolve(lake, credential).await,
+        }
     }
 }

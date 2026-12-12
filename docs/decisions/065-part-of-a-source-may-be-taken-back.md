@@ -1,5 +1,7 @@
 # 065 — Part of a source may be taken back
 
+> Amended by 126 (lakelands#1938), accepted 2026-12-10, not yet built: a later call under the same delivery seals under the key the log names for it, a key that seals nothing is destroyed after its window, and an erase of a record destroys the apart keys whose every value it takes (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
+
 ## What is decided
 
 Decided by the operator on lakelands#1153; it is built in 0.16.0, and a
@@ -13,7 +15,11 @@ forgets a source whole.
 
 `remove_values(source, selection)` removes the values the source wrote
 in the selection from the records they live in. There are four
-selections:
+selections, and they are the only ones a `values_removed` carries: the
+`record` and `quarantined` selections `Selection` also holds name no
+source, belong to the erase of
+`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`,
+and are refused here and as damage in a `values_removed` of the log:
 - **`written_before: T`:** the source's `record_ingested` events whose
   `known_at` is before `T`. The log's clock never falls, so this is every
   such event below one position, which the act names. What the source
@@ -80,7 +86,8 @@ at its `made` position, as the purge and forgetting read it (039).
 A record another hand also wrote stays, with that hand's values.
 Co-ownership is 039's: an authored value or another source's co-owns; a
 derived value, the lake's own, and a field declaring `initial` on a
-record the source made do not.
+record the source made do not, nor does a value of a field declaring
+`state_move` whose last write was the type's move (114).
 
 ### Every removed value is redacted; where the keys allow, it is shredded
 
@@ -518,3 +525,8 @@ whole log, which the preflight says; a scoped refold is lakelands#1120.
   lakelands#1528).
 - Amended by 099 (lakelands#1652), proposed for 0.23.0.
 - Amended by 100 (lakelands#1640), proposed for 0.23.0.
+- Amended by 114 (lakelands#1630), proposed for 0.24.0: a value a state
+  move wrote does not keep a record, as an `initial` value does not.
+- Amended by 115 (lakelands#1736), proposed for 0.24.0: `Selection`
+  holds a record and a quarantined row too, which only the erase takes;
+  `remove_values` and a `values_removed` keep the four.

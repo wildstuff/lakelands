@@ -348,6 +348,30 @@
    "code": "initial_reference"
   },
   {
+   "code": "state_move_not_of_type"
+  },
+  {
+   "code": "state_move_in_view"
+  },
+  {
+   "code": "state_move_key"
+  },
+  {
+   "code": "state_move_not_authored"
+  },
+  {
+   "code": "stamp_not_of_type"
+  },
+  {
+   "code": "stamp_in_view"
+  },
+  {
+   "code": "stamp_key"
+  },
+  {
+   "code": "stamp_derived"
+  },
+  {
    "code": "inverse_twice",
    "inverse": "r",
    "target": "t"
@@ -576,6 +600,12 @@
   {
    "code": "undeclared",
    "type": "t"
+  },
+  {
+   "code": "undeclared_types",
+   "names": [
+    "a"
+   ]
   },
   {
    "axis": "s",
@@ -828,6 +858,9 @@
   },
   {
    "code": "exists_here"
+  },
+  {
+   "code": "extract_takes_literal"
   },
   {
    "code": "preceding_here"
@@ -1308,6 +1341,10 @@
    "walk": "out"
   },
   {
+   "code": "no_searchable_field",
+   "type": "t"
+  },
+  {
    "code": "not_searchable",
    "field": "f",
    "type": "t"
@@ -1330,6 +1367,10 @@
   },
   {
    "code": "whole_set_needed",
+   "type": "t"
+  },
+  {
+   "code": "key_or_listing_only",
    "type": "t"
   },
   {
@@ -1618,6 +1659,10 @@
    "max": 1
   },
   {
+   "code": "asked_through_form",
+   "max": 1
+  },
+  {
    "code": "changed_since_proposed",
    "type": "t"
   },
@@ -1765,6 +1810,19 @@
    "code": "remove_report_stale"
   },
   {
+   "code": "remove_erases"
+  },
+  {
+   "code": "erase_selection"
+  },
+  {
+   "code": "erase_not_shredded",
+   "count": 1
+  },
+  {
+   "code": "erase_report_stale"
+  },
+  {
    "code": "required",
    "field": "f",
    "type": "t"
@@ -1774,6 +1832,31 @@
    "constraint": "c",
    "key": "k",
    "type": "t"
+  },
+  {
+   "code": "set_rule_broken",
+   "constraint": "c",
+   "parent": {
+    "key": "k",
+    "type": "t"
+   },
+   "type": "t"
+  },
+  {
+   "code": "set_rule_needs_whole_call",
+   "constraint": "c"
+  },
+  {
+   "code": "all_or_nothing_over",
+   "max": 1
+  },
+  {
+   "code": "all_or_nothing_quarantine"
+  },
+  {
+   "carried": "t",
+   "code": "candidate_of_another_type",
+   "named": "t"
   },
   {
    "code": "constraint_left_broken",
@@ -2075,6 +2158,56 @@
   },
   {
    "code": "view_not_keepable",
+   "type": "t"
+  },
+  {
+   "code": "borrow_name_taken",
+   "type": "t"
+  },
+  {
+   "code": "borrow_key_empty",
+   "type": "t"
+  },
+  {
+   "code": "borrow_key_repeats",
+   "field": "f"
+  },
+  {
+   "code": "borrow_key_kind",
+   "field": "f",
+   "kind": "text"
+  },
+  {
+   "code": "borrowed_reference",
+   "field": "f",
+   "type": "t"
+  },
+  {
+   "code": "borrowed_grant",
+   "type": "t"
+  },
+  {
+   "code": "borrowed_order",
+   "field": "f"
+  },
+  {
+   "code": "borrowed_key_shape",
+   "field": "f",
+   "shape": "s"
+  },
+  {
+   "code": "borrowed_not_shown",
+   "lake": "lake"
+  },
+  {
+   "code": "borrowed_gone",
+   "key": "k",
+   "lake": "lake",
+   "type": "t"
+  },
+  {
+   "code": "borrowed_rekeyed",
+   "lake": "lake",
    "type": "t"
   },
   {
@@ -2510,6 +2643,16 @@
    "position": 1
   },
   {
+   "code": "restore_inside_append",
+   "end": 1,
+   "position": 1
+  },
+  {
+   "code": "restore_past_head",
+   "head": 1,
+   "position": 1
+  },
+  {
    "code": "lake_other",
    "held": "s",
    "lake": "lake",
@@ -2623,6 +2766,11 @@
   {
    "code": "line_not_record",
    "column": 1,
+   "fault": "syntax",
+   "line": 1
+  },
+  {
+   "code": "line_not_record_form",
    "fault": "syntax",
    "line": 1
   },
@@ -2820,6 +2968,12 @@
   },
   {
    "code": "erasable"
+  },
+  {
+   "code": "state_move"
+  },
+  {
+   "code": "stamp"
   },
   {
    "code": "authority"

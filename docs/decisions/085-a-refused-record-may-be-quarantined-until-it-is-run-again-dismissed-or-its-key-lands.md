@@ -243,6 +243,21 @@ kind alone is its `error` and, for a refusal, its `reason` code, with
 the one shape, `refusal`, either way, and `more` tells a reader which
 it holds.
 
+**The host's cause** is listed beside it as `cause`, to every reader
+the row is there to, its refusal whole or its kind alone. The lake
+checks only its form, 1 to 64 bytes of `a`–`z`, `0`–`9` and `_`. That
+it holds no cell's value and no field's name is the host's duty, which
+`HostRefused::cause` states: the lake cannot tell a code from a value,
+and a reader whose sight withholds both reads it. The sentence beside
+it may name either, and stays inside the refusal.
+A host that works its queue under a narrowed principal reads by it what
+went wrong without reading the queue again as its owner. `cause` is
+read from the refusal the row keeps, at the listing, and nothing is
+stored for it; a record the lake refused lists none. A refusal's kind
+alone keeping its case's codes was weighed and not taken: it would
+change the shape of every narrowed refusal, where one field changes
+none.
+
 ### A quarantined record is worked by a holder of `ingest`, under the sight of its type
 
 `Catalog::quarantined(who, filter)` lists quarantined records by source,
@@ -301,8 +316,10 @@ that closed it:
 - `dismissed`: its reader dismissed it. A repeat answers the first
   close's position and appends nothing.
 - `forgotten`, `removed`, `purged`: its source was forgotten (058), the
-  values of its last version were taken back (065), or its source, or
-  its type of that source, was purged (039).
+  values of its last version were taken back (065) or erased, the erase
+  reaching every version of the id
+  (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`),
+  or its source, or its type of that source, was purged (039).
 
 **A resubmission that is a duplicate appends.** 016 holds that a record
 that changes nothing appends nothing. A resubmission that changes
@@ -566,7 +583,9 @@ of a format step.
 - **Not a query language.** The listing filters by source, type,
   delivery and state, and nothing else.
 - **Not a restriction** (006's `restricted`), and not an erasure: a
-  dismiss closes, and only the acts on a source erase.
+  close erases nothing by itself. The acts on a source erase, and so
+  does the erase of 115, which the lake setting `erase_on_close` appends
+  beside a dismiss's, a landing's or a resubmission's close.
 - **Not quarantined** are the refusals the table marks no: those of the
   call, of the source, of a type the lake does not declare, and of a key
   the log cannot hold.
@@ -580,3 +599,7 @@ of a format step.
 - The host's door, and the run and line that key a record
   (lakelands#1596). Each writes only from what a caller newly names; the
   stored shape is unchanged, and the log stays at format 22.
+- Amended by 115 (lakelands#1736), proposed for 0.24.0: `removed` also
+  names an erase, and a close may erase in its append.
+- The host's cause listed to every reader as `cause` (lakelands#1807),
+  read at the listing; nothing stored changes.

@@ -57,9 +57,10 @@
 //! binds to the view parameter of that name; only a view's `where` and
 //! `measures` may call it, since only a view declares parameters.
 //! `preceding(f, by, match…)` is `f` on the record of the same type
-//! before this one in the series its `match` fields name, ordered by
-//! `by`; only a constraint and a trigger's `when` may call it, since only
-//! the write judging one reads the series
+//! before this one in the series its `match` fields name, or in the
+//! type's one series where none is named, ordered by `by`; only a
+//! constraint and a trigger's `when` may call it, since only the write
+//! judging one reads the series
 //! (`docs/decisions/059-a-type-declares-its-constraints.md`,
 //! `docs/decisions/004-the-change-feed-is-the-log.md`).
 //! `in_force(T.f, T.by <= by, T.m = m, …)` is `f` on the record of another
@@ -87,8 +88,12 @@
 //! rest.
 //! `matches(s, pattern)` takes a pattern in I-Regexp (RFC 9485), the
 //! interoperable regular-expression subset, matched against the whole
-//! string; it is always evaluated by the store, never pushed down to an
-//! engine, so that every engine gives the same answer.
+//! string; `extract(s, pattern)` answers the leftmost text the pattern
+//! matches, or null where it matches none, and reads `s` as `matches`
+//! does. Both are always evaluated by the store, never pushed down to an
+//! engine, so that every engine gives the same answer. `extract` takes
+//! its pattern as a quoted literal, which the check refuses before any
+//! record runs; `matches` still takes a computed one.
 //! Aggregates (`count`, `sum`, `min`, `max`, `avg`) appear only in view
 //! measures and in `find`'s aggregate, where a set of records is in
 //! scope.
@@ -109,13 +114,14 @@
 //! position the `known_at` of its event, else the time of the read
 //! (`docs/decisions/052-a-field-may-be-computed-at-the-read.md`).
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::id::FieldName;
 
 mod parse;
 
 mod check;
+pub mod iregexp;
 mod kept;
 pub mod kind;
 mod rewrite;
@@ -125,82 +131,85 @@ pub use kept::keepable;
 pub use parse::{ParseError, arity, func_by_name, func_name, parse, print};
 pub use rewrite::{expand, expand_kept, rewrite};
 
-/// An expression in the one grammar, typed. A member this form does not
-/// know is refused, never ignored.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Expr {
-    /// A constant.
-    Lit {
-        /// The constant's value.
-        value: Literal,
-    },
-    /// A field of the record in scope, or `<name>.<field>` in a pattern.
-    Path {
-        /// The path's segments.
-        path: Vec<FieldName>,
-    },
-    /// A comparison.
-    Cmp {
-        /// The comparison.
-        cmp: CmpOp,
-        /// Left side.
-        lhs: Box<Expr>,
-        /// Right side.
-        rhs: Box<Expr>,
-    },
-    /// Arithmetic.
-    Arith {
-        /// The operation.
-        arith: ArithOp,
-        /// Left side.
-        lhs: Box<Expr>,
-        /// Right side.
-        rhs: Box<Expr>,
-    },
-    /// Negation of a number.
-    Neg {
-        /// The operand.
-        arg: Box<Expr>,
-    },
-    /// All of the operands hold.
-    And {
-        /// The operands.
-        args: Vec<Expr>,
-    },
-    /// Any of the operands holds.
-    Or {
-        /// The operands.
-        args: Vec<Expr>,
-    },
-    /// The operand does not hold.
-    Not {
-        /// The operand.
-        arg: Box<Expr>,
-    },
-    /// The value is one of a list.
-    In {
-        /// The value tested.
-        arg: Box<Expr>,
-        /// The candidates.
-        list: Vec<Expr>,
-    },
-    /// The value is absent or cleared.
-    IsNull {
-        /// The value tested.
-        arg: Box<Expr>,
-    },
-    /// A function of the closed set.
-    Call {
-        /// The function.
-        func: Func,
-        /// Its arguments.
-        args: Vec<Expr>,
-    },
+crate::tagged_enum! {
+    tag = "op", names = "snake_case", deny;
+    /// An expression in the one grammar, typed. A member this form does not
+    /// know is refused, never ignored.
+    #[derive(Clone, Debug, PartialEq, Serialize)]
+    #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+    pub enum Expr {
+        /// A constant.
+        Lit {
+            /// The constant's value.
+            value: Literal,
+        },
+        /// A field of the record in scope, or `<name>.<field>` in a pattern.
+        Path {
+            /// The path's segments.
+            path: Vec<FieldName>,
+        },
+        /// A comparison.
+        Cmp {
+            /// The comparison.
+            cmp: CmpOp,
+            /// Left side.
+            lhs: Box<Expr>,
+            /// Right side.
+            rhs: Box<Expr>,
+        },
+        /// Arithmetic.
+        Arith {
+            /// The operation.
+            arith: ArithOp,
+            /// Left side.
+            lhs: Box<Expr>,
+            /// Right side.
+            rhs: Box<Expr>,
+        },
+        /// Negation of a number.
+        Neg {
+            /// The operand.
+            arg: Box<Expr>,
+        },
+        /// All of the operands hold.
+        And {
+            /// The operands.
+            args: Vec<Expr>,
+        },
+        /// Any of the operands holds.
+        Or {
+            /// The operands.
+            args: Vec<Expr>,
+        },
+        /// The operand does not hold.
+        Not {
+            /// The operand.
+            arg: Box<Expr>,
+        },
+        /// The value is one of a list.
+        In {
+            /// The value tested.
+            arg: Box<Expr>,
+            /// The candidates.
+            list: Vec<Expr>,
+        },
+        /// The value is absent or cleared.
+        IsNull {
+            /// The value tested.
+            arg: Box<Expr>,
+        },
+        /// A function of the closed set.
+        Call {
+            /// The function.
+            func: Func,
+            /// Its arguments.
+            args: Vec<Expr>,
+        },
+    }
 }
 
 /// A constant in an expression.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(
     tag = "type",
     content = "value",
@@ -218,6 +227,33 @@ pub enum Literal {
     Text(String),
     /// A span of time, in microseconds.
     Duration(i64),
+}
+
+impl<'de> Deserialize<'de> for Literal {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Literal, D::Error> {
+        use serde::de::Error as _;
+        let value = serde_json::Value::deserialize(d)?;
+        let mut map = crate::strict::object::<D::Error>(value, "type")?;
+        let ty = crate::strict::code(&mut map, "type")?;
+        let content = map.remove("value");
+        if let Some(member) = map.keys().next() {
+            return Err(D::Error::unknown_field(member, &["type", "value"]));
+        }
+        match ty.as_str() {
+            "null" => match content {
+                None => Ok(Literal::Null),
+                Some(_) => Err(D::Error::custom("`null` takes no `value`")),
+            },
+            "bool" => Ok(Literal::Bool(crate::strict::taken(content)?)),
+            "number" => Ok(Literal::Number(crate::strict::taken(content)?)),
+            "text" => Ok(Literal::Text(crate::strict::taken(content)?)),
+            "duration" => Ok(Literal::Duration(crate::strict::taken(content)?)),
+            other => Err(D::Error::unknown_variant(
+                other,
+                &["null", "bool", "number", "text", "duration"],
+            )),
+        }
+    }
 }
 
 /// Comparisons.
@@ -275,7 +311,8 @@ pub enum Func {
     /// `preceding(field, by, match, …)`: in a constraint and a trigger's
     /// guard, `field` of the live record of the type, other than the one
     /// written, that holds this record's values in every matched field
-    /// and whose `by` is the greatest below this record's, the first in
+    /// (none: the whole type) and whose `by` is the greatest below this
+    /// record's, the first in
     /// key order among ties; null where none is, or where this record's
     /// `by` or a matched field is null.
     Preceding,
@@ -334,6 +371,10 @@ pub enum Func {
     /// `matches(s, pattern)`: an I-Regexp (RFC 9485) pattern matched
     /// against the whole text; evaluated in the store only.
     Matches,
+    /// `extract(s, pattern)`: the leftmost text `pattern` matches in `s`,
+    /// null where it matches none and null where `s` is null; evaluated in
+    /// the store only.
+    Extract,
     /// `abs(n)`.
     Abs,
     /// `round(n, digits)`.
@@ -470,7 +511,74 @@ pub fn paths<'e>(e: &'e Expr, out: &mut Vec<&'e [FieldName]>) {
     children(e).for_each(|c| paths(c, out));
 }
 
+impl CmpOp {
+    /// The comparison with its sides swapped.
+    fn flipped(self) -> CmpOp {
+        match self {
+            CmpOp::Lt => CmpOp::Gt,
+            CmpOp::Le => CmpOp::Ge,
+            CmpOp::Gt => CmpOp::Lt,
+            CmpOp::Ge => CmpOp::Le,
+            same => same,
+        }
+    }
+}
+
+/// The paths of `e` read outside every aggregate. A path inside an
+/// aggregate's argument is not returned, so `sum(entry.up.total)` or an
+/// at-read parent field there is not found by it.
+pub fn outside_aggregates<'e>(e: &'e Expr, out: &mut Vec<&'e [FieldName]>) {
+    match e {
+        Expr::Call { func, .. } if func.is_aggregate() => {}
+        Expr::Path { path } => out.push(path),
+        _ => children(e).for_each(|c| outside_aggregates(c, out)),
+    }
+}
+
 impl Expr {
+    /// Whether no set of members passes it as a set rule, the empty one
+    /// included: found of a `count()` compared with a whole number that no
+    /// count can meet, in a conjunct, or in every branch of a disjunction.
+    pub fn set_never_passes(&self) -> bool {
+        match self {
+            Expr::And { args } => args.iter().any(Expr::set_never_passes),
+            Expr::Or { args } => args.iter().all(Expr::set_never_passes),
+            Expr::Cmp { cmp, lhs, rhs } => {
+                let count = |e: &Expr| {
+                    matches!(
+                        e,
+                        Expr::Call {
+                            func: Func::Count,
+                            ..
+                        }
+                    )
+                };
+                fn num(e: &Expr) -> Option<f64> {
+                    match e {
+                        Expr::Lit {
+                            value: Literal::Number(n),
+                        } => n.parse::<f64>().ok(),
+                        Expr::Neg { arg } => num(arg).map(|k| -k),
+                        _ => None,
+                    }
+                }
+                let (op, k) = match (count(lhs), count(rhs)) {
+                    (true, _) => (*cmp, num(rhs)),
+                    (_, true) => (cmp.flipped(), num(lhs)),
+                    _ => return false,
+                };
+                // Some count 0, 1, 2, ... meets `count op k`.
+                k.is_some_and(|k| match op {
+                    CmpOp::Lt => k <= 0.0,
+                    CmpOp::Le => k < 0.0,
+                    CmpOp::Eq => k < 0.0 || k.fract() != 0.0,
+                    CmpOp::Gt | CmpOp::Ge | CmpOp::Ne => false,
+                })
+            }
+            _ => false,
+        }
+    }
+
     /// Its parts as an `and` holds them, in order, an `and` among them
     /// split in turn; itself alone where it is no `and`.
     pub fn conjuncts(&self) -> Vec<&Expr> {
@@ -682,13 +790,23 @@ impl Func {
 
 /// An expression as a caller writes it: the text form, or the typed
 /// form. Both reach the same evaluator.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Condition {
     /// The text form, parsed by the store.
     Text(String),
     /// The typed form.
     Expr(Expr),
+}
+
+impl<'de> Deserialize<'de> for Condition {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Condition, D::Error> {
+        let value = serde_json::Value::deserialize(d)?;
+        match value {
+            serde_json::Value::String(text) => Ok(Condition::Text(text)),
+            value => Ok(Condition::Expr(crate::strict::variant(value, "Condition")?)),
+        }
+    }
 }
 
 impl From<&str> for Condition {

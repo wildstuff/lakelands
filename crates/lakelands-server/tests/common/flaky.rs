@@ -87,12 +87,12 @@ fn behind(n: &AtomicUsize, at: Option<Position>) -> Result<()> {
     if !take(n) {
         return Ok(());
     }
-    Err(Error::Refused {
-        field: None,
-        reason: lakelands_api::error::Refusal::OutOfRange {
+    Err(Error::refused(
+        None,
+        lakelands_api::error::Refusal::OutOfRange {
             head: Position(at.map_or(0, |p| p.0.saturating_sub(1))),
         },
-    })
+    ))
 }
 
 fn fail(n: &AtomicUsize) -> Result<()> {
@@ -118,9 +118,15 @@ struct Feed {
 
 #[async_trait]
 impl ChangeFeed for Feed {
-    async fn poll(&self, from: Position, filter: &FeedFilter, limit: u32) -> Result<FeedBatch> {
+    async fn poll(
+        &self,
+        who: &lakelands_api::Principal,
+        from: Position,
+        filter: &FeedFilter,
+        limit: u32,
+    ) -> Result<FeedBatch> {
         fail(&self.faults.poll)?;
-        let mut batch = self.inner.poll(from, filter, limit).await?;
+        let mut batch = self.inner.poll(who, from, filter, limit).await?;
         if self.faults.one_append.load(Ordering::SeqCst) != 0 {
             batch.appends = batch
                 .events
@@ -134,8 +140,8 @@ impl ChangeFeed for Feed {
     async fn ack(&self, consumer: &str, through: Position) -> Result<()> {
         self.inner.ack(consumer, through).await
     }
-    async fn wait(&self, after: Position, within: Duration) -> Result<Position> {
-        self.inner.wait(after, within).await
+    async fn wait(&self, who: &Principal, after: Position, within: Duration) -> Result<Position> {
+        self.inner.wait(who, after, within).await
     }
 }
 
@@ -268,6 +274,17 @@ impl LakeStore for Store {
     ) -> lakelands_api::Result<lakelands_api::write::RemoveReport> {
         self.inner.remove_values_preflight(source, selection).await
     }
+    async fn erase_values(
+        &self,
+        selection: &lakelands_api::write::Selection,
+        shredded: bool,
+        id: Option<&str>,
+        preflight: bool,
+    ) -> lakelands_api::Result<lakelands_api::write::EraseReport> {
+        self.inner
+            .erase_values(selection, shredded, id, preflight)
+            .await
+    }
     async fn compact(&self) -> Result<lakelands_api::write::CompactReport> {
         self.inner.compact().await
     }
@@ -385,6 +402,9 @@ impl Catalog for Doors {
     async fn accept(&self, who: &Principal, proposal: &ProposalId) -> Result<Outcome> {
         self.inner.accept(who, proposal).await
     }
+    async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>> {
+        self.inner.accept_many(who, proposals).await
+    }
     async fn reject(
         &self,
         who: &Principal,
@@ -428,6 +448,14 @@ impl Catalog for Doors {
     }
     async fn apply(&self, who: &Principal, declarations: Vec<Declaration>) -> Result<Outcome> {
         self.inner.apply(who, declarations).await
+    }
+
+    async fn apply_dry_run(
+        &self,
+        who: &Principal,
+        declarations: Vec<Declaration>,
+    ) -> Result<Reply<lakelands_api::write::Plan>> {
+        self.inner.apply_dry_run(who, declarations).await
     }
     async fn add_field(&self, who: &Principal, ty: &TypeName, field: FieldDecl) -> Result<Outcome> {
         self.inner.add_field(who, ty, field).await

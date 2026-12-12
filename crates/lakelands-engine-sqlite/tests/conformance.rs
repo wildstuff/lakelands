@@ -9,12 +9,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use lakelands_api::engine::EngineOpener;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, Import, ImportedLake,
+    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
     LARGE_LAKE, Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_all,
     run_one,
 };
@@ -36,13 +37,8 @@ impl Harness for Sqlite {
         let lake = format!("conformance-{}", NEXT.fetch_add(1, Ordering::Relaxed));
         let dir = self.root.join(&lake);
         Box::pin(async move {
-            let seams = Seams {
-                engines: vec![Arc::new(SqliteOpener)],
-                ..host
-            };
-            let store: Arc<dyn LakeStore> =
-                lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Create).await?;
-            Ok(store)
+            let seams = engine(Arc::new(SqliteOpener), host);
+            lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Create).await
         })
     }
 
@@ -56,15 +52,9 @@ impl Harness for Sqlite {
                 // No handle of the closed writer is left to hold the
                 // projection from a swap at the open.
                 drop(store);
-                let seams = Seams {
-                    engines: vec![Arc::new(SqliteOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(SqliteOpener), host);
                 let dir = root.join(&lake);
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Write)
-                        .await?;
-                Ok(store)
+                lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Write).await
             })
         })
     }
@@ -77,15 +67,9 @@ impl Harness for Sqlite {
                 let lake = store.lake().to_string();
                 store.close().await?;
                 drop(store);
-                let seams = Seams {
-                    engines: vec![wrap(Arc::new(SqliteOpener))],
-                    ..host
-                };
+                let seams = engine(wrap(Arc::new(SqliteOpener)), host);
                 let dir = root.join(&lake);
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Write)
-                        .await?;
-                Ok(store)
+                lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Write).await
             })
         })
     }
@@ -98,18 +82,13 @@ impl Harness for Sqlite {
                 let lake = store.lake().to_string();
                 store.close().await?;
                 drop(store);
-                let seams = Seams {
-                    engines: vec![Arc::new(SqliteOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(SqliteOpener), host);
                 let dir = root.join(&lake);
                 let location = Location {
                     limits,
                     ..Location::sqlite(lake, dir)
                 };
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(location, seams, OpenMode::Write).await?;
-                Ok(store)
+                lakelands_store::open(location, seams, OpenMode::Write).await
             })
         })
     }
@@ -123,10 +102,7 @@ impl Harness for Sqlite {
                     store.close().await?;
                 }
                 let location = Location::sqlite(lake.to_string(), root.join(lake.as_str()));
-                let seams = Seams {
-                    engines: vec![Arc::new(SqliteOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(SqliteOpener), host);
                 // The engine is reached off the runtime's threads, as the
                 // store reaches it.
                 let (o, l) = (SqliteOpener, location.clone());
@@ -161,20 +137,17 @@ impl Harness for Sqlite {
             // In a directory of its own: the lake's is the harness's.
             let dir = root.join(format!("twin-{}", NEXT.fetch_add(1, Ordering::Relaxed)));
             Box::pin(async move {
-                let seams = Seams {
-                    engines: vec![Arc::new(SqliteOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(SqliteOpener), host);
                 let location = Location::sqlite(lake.to_string(), dir);
                 lakelands_store::open(location, seams, OpenMode::Create).await
             })
         })
     }
 
-    fn importer(&self) -> Import {
+    fn importer_through(&self) -> ImportThrough {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = self.root.clone();
-        Arc::new(move |from, lake, into, host| {
+        Arc::new(move |from, lake, into, host, through| {
             let root = root.clone();
             Box::pin(async move {
                 // Into a lake handed out already, in its directory; a
@@ -187,11 +160,9 @@ impl Harness for Sqlite {
                     None => root.join(format!("imported-{}", NEXT.fetch_add(1, Ordering::Relaxed))),
                 };
                 let location = Location::sqlite(lake.to_string(), dir);
-                let seams = Seams {
-                    engines: vec![Arc::new(SqliteOpener)],
-                    ..host
-                };
-                lakelands_store::import(location.clone(), seams.clone(), from).await?;
+                let seams = engine(Arc::new(SqliteOpener), host);
+                lakelands_store::import_through(location.clone(), seams.clone(), from, through)
+                    .await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
                 let at = location.clone();
                 let writer: Reopen = Arc::new(move |store, host| {
@@ -199,10 +170,7 @@ impl Harness for Sqlite {
                     Box::pin(async move {
                         store.close().await?;
                         drop(store);
-                        let seams = Seams {
-                            engines: vec![Arc::new(SqliteOpener)],
-                            ..host
-                        };
+                        let seams = engine(Arc::new(SqliteOpener), host);
                         lakelands_store::open(location, seams, OpenMode::Write).await
                     })
                 });
@@ -225,10 +193,7 @@ impl Harness for Sqlite {
     fn aheader(&self) -> Ahead {
         Arc::new(|location, host| {
             Box::pin(async move {
-                let seams = Seams {
-                    engines: vec![Arc::new(SqliteOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(SqliteOpener), host);
                 let built = lakelands_store::build_ahead(location, seams).await?;
                 Ok(BuiltAhead {
                     ahead: built.ahead,
@@ -244,10 +209,7 @@ impl Harness for Sqlite {
         Arc::new(move |lake, host, every, wrap| {
             let dir = root.join(lake.as_str());
             Box::pin(async move {
-                let seams = Seams {
-                    engines: vec![wrap(Arc::new(SqliteOpener))],
-                    ..host
-                };
+                let seams = engine(wrap(Arc::new(SqliteOpener)), host);
                 let location = Location::sqlite(lake.as_str(), dir);
                 let (store, standing) = lakelands_store::standby(location, seams, every).await?;
                 Ok((store as Arc<dyn LakeStore>, standing))
@@ -337,4 +299,10 @@ async fn a_large_lake_streams_on_the_sqlite_engine_at_a_hundred_thousand_records
         .expect("the check is registered");
     let _ = std::fs::remove_dir_all(&root);
     assert!(outcome.is_ok(), "{}", outcome.unwrap_err());
+}
+
+/// The host's seams, served by `engine`.
+fn engine(engine: Arc<dyn EngineOpener>, host: Seams) -> Seams {
+    let engines = vec![engine];
+    Seams { engines, ..host }
 }

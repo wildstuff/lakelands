@@ -68,7 +68,7 @@ fn keyed(expr: &str) -> Find {
 async fn keys(l: &Lake, expr: &str) -> Result<Vec<Option<Decimal>>, Failure> {
     let reply = l.cat.find(&l.own, &TypeName::from(TYPE), keyed(expr)).await;
     let Found::Groups { rows, .. } = reply.must(&format!("grouping by `{expr}`"))?.data else {
-        return Err(Failure::new(format!("`{expr}` answered records")));
+        fail!("`{expr}` answered records");
     };
     // A number is answered as a decimal's text, a duration as a JSON number.
     let key = |v: &Value| decimal(Some(v)).or_else(|| v.as_i64().map(Decimal::from));

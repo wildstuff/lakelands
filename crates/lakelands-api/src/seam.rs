@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::engine::EngineOpener;
-use crate::error::{Case, Place, Refusal, Result, Said};
+use crate::error::{Case, Error, Place, Refusal, Result, Said, Situation};
 use crate::event::Event;
 use crate::id::{KeyId, LakeId, Position, RecordKey, SourceId, TypeName, VerbName};
 use crate::ontology::TypeDecl;
@@ -27,7 +27,7 @@ use crate::principal::{Principal, WriteContext};
 use crate::record::{Patch, Record, Value};
 
 /// What a caller presents to a door, before it is a principal.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Credential {
     /// An API key.
@@ -48,6 +48,41 @@ pub enum Credential {
         /// The principal's id.
         principal: String,
     },
+}
+
+impl<'de> Deserialize<'de> for Credential {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Credential, D::Error> {
+        use serde::de::Error as _;
+        let value = serde_json::Value::deserialize(d)?;
+        let mut map = crate::strict::object::<D::Error>(value, "kind")?;
+        let kind = crate::strict::code(&mut map, "kind")?;
+        let content = map.remove("value");
+        match kind.as_str() {
+            "api_key" => Ok(Credential::ApiKey(crate::strict::taken(content)?)),
+            "bearer" => Ok(Credential::Bearer(crate::strict::taken(content)?)),
+            "local_user" => Ok(Credential::LocalUser(crate::strict::taken(content)?)),
+            "forwarded" => {
+                #[derive(Deserialize)]
+                struct Wire {
+                    host: String,
+                    principal: String,
+                }
+                let members = match content {
+                    Some(value) => crate::strict::object::<D::Error>(value, "value")?,
+                    None => return Err(D::Error::missing_field("value")),
+                };
+                let wire: Wire = crate::strict::at(members)?;
+                Ok(Credential::Forwarded {
+                    host: wire.host,
+                    principal: wire.principal,
+                })
+            }
+            other => Err(D::Error::unknown_variant(
+                other,
+                &["api_key", "bearer", "local_user", "forwarded"],
+            )),
+        }
+    }
 }
 
 /// Turns a host's identities, roles and policies into one [`Principal`]
@@ -305,9 +340,22 @@ pub const FEED_EXAMINED: u32 = 4096;
 #[async_trait]
 pub trait ChangeFeed: Send + Sync {
     /// Events from `from` on that match `filter`, at most `limit`, of at
-    /// most [`FEED_EXAMINED`] read. Answers at once, possibly empty; a
-    /// consumer that wants to wait polls again.
-    async fn poll(&self, from: Position, filter: &FeedFilter, limit: u32) -> Result<FeedBatch>;
+    /// most [`FEED_EXAMINED`] read, as `who` may read them. Answers at
+    /// once, possibly empty; a consumer that wants to wait polls again.
+    ///
+    /// The history is judged as every other read is: a filter naming a
+    /// type `who` may not read is refused as `may_read` refuses it, and
+    /// an event about a record `who` may not read is passed over, still
+    /// counted among those examined, `next` moving past it
+    /// (`docs/decisions/004-the-change-feed-is-the-log.md`). The store's
+    /// own consumers read as an owner.
+    async fn poll(
+        &self,
+        who: &Principal,
+        from: Position,
+        filter: &FeedFilter,
+        limit: u32,
+    ) -> Result<FeedBatch>;
 
     /// Tell the feed a consumer has handled everything before `through`.
     /// The store's own feed keeps no consumer state and accepts this as a
@@ -320,10 +368,17 @@ pub trait ChangeFeed: Send + Sync {
     /// a consumer caught up at `next` waits on `next - 1` and polls again.
     /// A feed that cannot wait answers at once, as this default does
     /// (`docs/decisions/004-the-change-feed-is-the-log.md`).
-    async fn wait(&self, after: Position, within: std::time::Duration) -> Result<Position> {
+    /// It is asked as `who`, the reader its `poll` is asked as, and refused
+    /// as that poll would be.
+    async fn wait(
+        &self,
+        who: &Principal,
+        after: Position,
+        within: std::time::Duration,
+    ) -> Result<Position> {
         let _ = within;
         Ok(self
-            .poll(after.next(), &FeedFilter::default(), 0)
+            .poll(who, after.next(), &FeedFilter::default(), 0)
             .await?
             .head)
     }
@@ -339,6 +394,30 @@ pub trait SystemVocabulary: Send + Sync {
 
     /// Whether a lake may hold a `sys.` type.
     fn may_hold(&self, lake: &LakeId, ty: &TypeName) -> bool;
+
+    /// The host's annotations on one of the store's own types a lake
+    /// holds, [`SETTING_TYPE`] or [`AGING_RULE_TYPE`], which the host may
+    /// mark but not declare: each writer's open, and the writer's
+    /// `lay_own_marks_again`, declares the type again with them where the
+    /// lake holds it with others, and `describe`
+    /// hands them back as it does a host type's. The default marks none.
+    fn annotations(&self, ty: &TypeName) -> crate::ontology::Annotations {
+        let _ = ty;
+        crate::ontology::Annotations::new()
+    }
+
+    /// The host's annotations on the fields of one of the store's own
+    /// types, [`SETTING_TYPE`] or [`AGING_RULE_TYPE`], keyed by field name.
+    /// A writer's open, and the writer's `lay_own_marks_again`, lays each map
+    /// on the field it names and refuses a name the type does not
+    /// declare. The default marks no field.
+    fn field_annotations(
+        &self,
+        ty: &TypeName,
+    ) -> BTreeMap<crate::id::FieldName, crate::ontology::Annotations> {
+        let _ = ty;
+        BTreeMap::new()
+    }
 }
 
 /// A source's data key: 32 bytes for AES-256-GCM-SIV, wiped when dropped,
@@ -361,8 +440,9 @@ impl std::fmt::Debug for DataKey {
 /// The host's key store: one data key per source of a lake, in versions,
 /// kept outside the lake (`docs/decisions/058-a-source-may-be-forgotten.md`).
 /// Synchronous: the writer asks it on the store's blocking threads, at a
-/// source's first sealed value of an open lake, and keeps the key in
-/// memory while the lake is open.
+/// source's first sealed value of an open lake, and keeps the version in
+/// memory while the lake is open. A key apart it keeps no longer than the
+/// ingest window that made it, and asks for again where it reads one.
 pub trait KeyStore: Send + Sync {
     /// Make a new version of the source's key and answer its id.
     fn create(&self, lake: &LakeId, source: &SourceId) -> Result<KeyId>;
@@ -413,13 +493,26 @@ pub trait KeyStore: Send + Sync {
 
     /// [`Self::create_apart`] for each entry, in order, a source named
     /// once per key it needs: a window's new keys in one request. It
-    /// answers once they are all kept as durably as any key, so a key
+    /// answers the keys it made, which the writer keeps for its call
+    /// alone, once they are all kept as durably as any key, so a key
     /// store that keeps keys durably may keep them with one sync; this
-    /// default asks [`Self::create_apart`] for each.
-    fn create_apart_many(&self, lake: &LakeId, sources: &[SourceId]) -> Result<Vec<KeyId>> {
-        (sources.iter())
-            .map(|s| self.create_apart(lake, s))
-            .collect()
+    /// default asks [`Self::create_apart`], then [`Self::key`], for each.
+    fn create_apart_many(
+        &self,
+        lake: &LakeId,
+        sources: &[SourceId],
+    ) -> Result<Vec<(KeyId, DataKey)>> {
+        let made = |source: &SourceId| {
+            let id = self.create_apart(lake, source)?;
+            match self.key(lake, source, &id)? {
+                Some(key) => Ok((id, key)),
+                None => {
+                    let (source, key) = (source.clone(), id);
+                    Err(Error::unavailable(Situation::KeyMissing { source, key }))
+                }
+            }
+        };
+        sources.iter().map(made).collect()
     }
 
     /// Destroy the key `id` [`Self::create_apart`] made, and no other. One
@@ -746,6 +839,12 @@ pub const VIEW_KEPT_SETTING: &str = "view_kept.";
 /// `UTC` where none is set
 /// (`docs/decisions/101-a-lake-keeps-its-calendar-in-one-named-zone.md`).
 pub const ZONE_SETTING: &str = "zone";
+
+/// The key of the setting that has every ordinary close of a quarantined
+/// entry erase its values in the same append, a `values_erased` beside the
+/// `quarantine_closed`; it holds when its value is `true`
+/// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`).
+pub const ERASE_ON_CLOSE_SETTING: &str = "erase_on_close";
 
 /// The zone a `zone` setting of this value names: its text, else
 /// [`crate::expr::zone::UTC`].

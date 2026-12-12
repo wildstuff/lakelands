@@ -287,10 +287,7 @@ async fn a_holder_of_writes_only_writes_its_records_alone(store: Store) -> Held 
 
 /// The refusal of a write not granted, naming no field.
 fn not_granted_error() -> lakelands_api::Result<()> {
-    Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    })
+    Err(Error::refused(None, Refusal::NotGranted))
 }
 
 async fn a_link_is_made_by_one_held_end(store: Store) -> Held {
@@ -704,7 +701,7 @@ async fn describe_tells_writes_only_and_offers_no_refused_write(store: Store) ->
         let Ok(Outcome::Proposed { proposal, .. }) =
             cat.propose(&who, de(write), "a memo".into()).await
         else {
-            return Err(Failure::new(format!("`{id}`'s memo must be proposed")));
+            fail!("`{id}`'s memo must be proposed");
         };
         ids.push(proposal);
     }

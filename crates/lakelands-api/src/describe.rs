@@ -14,7 +14,7 @@ use crate::ontology::{
     RelationDecl, RetiredBy, Risk, TriggerDecl, ValueTypeDecl, VerbScope, ViewDecl,
 };
 use crate::principal::Access;
-use crate::write::{FunctionDecl, ObjectSetDecl};
+use crate::write::{BorrowDecl, FunctionDecl, ObjectSetDecl};
 
 /// What a lake holds, as one principal may see it. Types, fields and
 /// verbs the principal holds no grant for are absent, not listed as
@@ -53,6 +53,12 @@ pub struct LakeDescription {
     /// type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<SettingValue>,
+    /// The types this lake borrows from a lender, each with the lake that
+    /// lends it and the key its records are referred to by: listed to
+    /// every principal of the lake, as the `borrowed` door reads them.
+    /// The declaration as declared stays a `schema` holder's to list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub borrows: Vec<BorrowDecl>,
     /// What the principal may do beyond the per-type doors.
     pub may: LakeRights,
 }
@@ -232,6 +238,15 @@ pub struct FieldDescription {
     /// (`docs/decisions/058-a-source-may-be-forgotten.md`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erasable: bool,
+    /// Whether a value a type's verb wrote last is the state move's
+    /// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub state_move: bool,
+    /// Whether it says which hand or plane wrote a record, and so no write
+    /// of it makes an owner
+    /// (`docs/decisions/121-a-stamp-makes-no-owner.md`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stamp: bool,
     /// What it means.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -282,6 +297,8 @@ impl FieldDescription {
             searchable: decl.searchable,
             sensitive: decl.sensitive,
             erasable: decl.erasable,
+            state_move: decl.state_move,
+            stamp: decl.stamp,
             description: decl.description,
             label: decl.label,
             embed: decl.embed,
@@ -483,52 +500,58 @@ pub enum SeriesToldState {
     Kept,
 }
 
-/// Whether a view's records are kept as its sources are written, or
-/// computed at each read.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum Kept {
-    /// The view's records are kept and answer its reads.
-    Kept,
-    /// The view is computed at each read.
-    Computed {
-        /// Why it is not kept.
-        why: NotKept,
-    },
+crate::tagged_enum! {
+    tag = "state", names = "snake_case", permit;
+    /// Whether a view's records are kept as its sources are written, or
+    /// computed at each read.
+    #[derive(Clone, Debug, PartialEq, Serialize)]
+    #[serde(tag = "state", rename_all = "snake_case")]
+    pub enum Kept {
+        /// The view's records are kept and answer its reads.
+        Kept,
+        /// The view is computed at each read.
+        Computed {
+            /// Why it is not kept.
+            why: NotKept,
+        },
+    }
 }
 
-/// Why a view is computed at each read.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "because", rename_all = "snake_case")]
-pub enum NotKept {
-    /// No `view_kept.<type>` setting holds.
-    NotAsked,
-    /// The view cannot be kept.
-    CannotBeKept {
-        /// Which measure, which call and why: the case the setting's
-        /// refusal says. It names what the view reads, so it is given to
-        /// a principal who is shown the view as declared, and to no other.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        reason: Option<Box<crate::error::Said>>,
-    },
-    /// Its records are not whole.
-    NotWhole {
-        /// The groups whose kept record is not exact, for this reader: a
-        /// measure fails over the group, or a member's argument does not
-        /// fold, which mends when its cause leaves.
-        not_exact: u64,
-    },
-    /// Its records are being built: a `view_kept.<view>` setting is in
-    /// force, and the build has not reached its `Keep`, so reads compute
-    /// it. A build a runner left owed goes on at the next open.
-    Building,
-    /// Its records are not kept at this position, or by this lake.
-    NotKeptHere,
-    /// Its reader is admitted only some records of the view, or of a type
-    /// it reads: its records are computed from those alone. A read may
-    /// still be served from kept records where the groups carry the
-    /// grant's fields; that is a speed, not something this promises.
-    OnlySome,
+crate::tagged_enum! {
+    tag = "because", names = "snake_case", permit;
+    /// Why a view is computed at each read.
+    #[derive(Clone, Debug, PartialEq, Serialize)]
+    #[serde(tag = "because", rename_all = "snake_case")]
+    pub enum NotKept {
+        /// No `view_kept.<type>` setting holds.
+        NotAsked,
+        /// The view cannot be kept.
+        CannotBeKept {
+            /// Which measure, which call and why: the case the setting's
+            /// refusal says. It names what the view reads, so it is given to
+            /// a principal who is shown the view as declared, and to no other.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            reason: Option<Box<crate::error::Said>>,
+        },
+        /// Its records are not whole.
+        NotWhole {
+            /// The groups whose kept record is not exact, for this reader: a
+            /// measure fails over the group, or a member's argument does not
+            /// fold, which mends when its cause leaves.
+            not_exact: u64,
+        },
+        /// Its records are being built: a `view_kept.<view>` setting is in
+        /// force, and the build has not reached its `Keep`, so reads compute
+        /// it. A build a runner left owed goes on at the next open.
+        Building,
+        /// Its records are not kept at this position, or by this lake.
+        NotKeptHere,
+        /// Its reader is admitted only some records of the view, or of a type
+        /// it reads: its records are computed from those alone. A read may
+        /// still be served from kept records where the groups carry the
+        /// grant's fields; that is a speed, not something this promises.
+        OnlySome,
+    }
 }
 
 impl Kept {

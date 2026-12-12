@@ -28,7 +28,7 @@ check!(
 
 check!(
     SET_ACROSS_BOUND = what_a_far_write_sets_off_is_held_to_the_ceiling,
-    "004, 036 and 039, extended (lakelands#567): past the lake's `max_set_changes`, counted over the memberships and firings a far write sets off across an edge in its append, the write is refused `too_large` naming the set and the ceiling and appends nothing, at `upsert` and at the accept of its proposal, and naming nothing to a writer not shown the set; a purge's preflight reports how many it would set off beside the ceiling, on a read-only handle too, appending nothing, and the purge is refused whole; an aging move past it is counted as refused, `too_large` listed with its key, and no failed guard, the record left as it was (lakelands#1182)",
+    "004, 036 and 039, extended (lakelands#567): past the lake's `max_set_changes`, counted over the memberships and firings a far write sets off across an edge in its append, the write is refused `too_large` naming the set and the ceiling and appends nothing, at `upsert` and at the accept of its proposal, and naming nothing to a writer not shown the set; a purge's preflight reports how many it would set off beside the ceiling, on a read-only handle too, appending nothing, and to a principal not shown the type nothing set off (lakelands#1892), and the purge is refused whole; an aging move past it is counted as refused, `too_large` listed with its key, and no failed guard, the record left as it was (lakelands#1182)",
     given
 );
 
@@ -91,7 +91,7 @@ async fn fired(s: &dyn LakeStore, at: Position) -> Result<Vec<(String, String)>,
 }
 
 /// `(set, key, joined)` rows, sorted.
-fn rows(r: &[(&str, &str, bool)]) -> Vec<(String, String, bool)> {
+pub(super) fn rows(r: &[(&str, &str, bool)]) -> Vec<(String, String, bool)> {
     let mut r: Vec<_> = (r.iter())
         .map(|(s, k, j)| ((*s).to_owned(), (*k).to_owned(), *j))
         .collect();
@@ -100,7 +100,7 @@ fn rows(r: &[(&str, &str, bool)]) -> Vec<(String, String, bool)> {
 }
 
 /// The next position.
-async fn next(s: &dyn LakeStore) -> Result<Position, Failure> {
+pub(super) async fn next(s: &dyn LakeStore) -> Result<Position, Failure> {
     Ok(s.head().await.must("the head")?.next())
 }
 
@@ -525,7 +525,8 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
             &up,
             Err(lakelands_api::Error::Refused {
                 field: None,
-                reason: Refusal::TooLarge { max: 1 }
+                reason: Refusal::TooLarge { max: 1 },
+                ..
             })
         ),
         "to a writer not shown `tiered`, the write past the ceiling is refused too_large \
@@ -548,6 +549,17 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
          {} of {}",
         report.set_off,
         report.max_set_changes
+    );
+    // One not shown `customer` is told nothing that retiring `c1` sets off
+    // (116, lakelands#1892).
+    let grant = json!({"default": "write", "types": {"customer": {"default": "none"}}});
+    let unseen = super::only::holder(s, "unseen", grant);
+    let report = l.cat.purge_preflight(&unseen, &source, None).await;
+    let report = report.must("`unseen` asking the preflight")?;
+    ensure!(
+        (report.set_off, report.retired, report.beyond_sight) == (0, 0, true),
+        "`unseen` is told no change set off, nothing retired, and a type beyond its sight: \
+         {report:?}"
     );
     let purged = s.purge_source(&source, None, None).await;
     ensure!(
@@ -576,12 +588,8 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
     let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
     let lake = s.lake().clone();
     let c = (given.continued)(Some(store), lake, none, OpenMode::Read, Seams::default());
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake read-only: {e}")))?;
-    let ro = c
-        .opened
-        .map_err(|e| Failure::new(format!("the read-only open: {e}")))?;
+    let c = c.await.doing("opening the lake read-only")?;
+    let ro = c.opened.doing("the read-only open")?;
     let at = ro.head().await.must("the head")?;
     let report = ro.purge_preflight(&source, None).await;
     ensure!(
@@ -598,7 +606,7 @@ async fn a_set_across_an_edge_is_judged_with_what_it_reads(store: Store, given: 
     };
     let store = (given.relimit)(store, backed, limits())
         .await
-        .map_err(|e| Failure::new(format!("opening with the backings: {e}")))?;
+        .doing("opening with the backings")?;
     let (s, l) = (store.as_ref(), lake(&store).await?);
     graded(&l).await?;
     let echo = json!({"declare": "function", "name": "echo",
@@ -1072,12 +1080,8 @@ async fn a_log_holding_a_set_that_reads_the_clock_opens_and_replays(
         OpenMode::Rebuild,
         Seams::default(),
     );
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("rebuilding the lake: {e}")))?;
-    let store = c
-        .opened
-        .map_err(|e| Failure::new(format!("the rebuild: {e}")))?;
+    let c = c.await.doing("rebuilding the lake")?;
+    let store = c.opened.doing("the rebuild")?;
     let l = Lake::of(store.as_ref());
     let rebuilt = members(Lake::of(store.as_ref())).await?;
     ensure!(

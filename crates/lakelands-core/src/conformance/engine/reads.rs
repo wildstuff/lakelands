@@ -32,212 +32,47 @@ use crate::conformance::fixture::{Must, order, reason};
 use crate::conformance::{Failure, Held};
 use crate::engines::{self as core_engines, Counts};
 
-engine_check!(
-    COUNT_IS_THE_SCAN = a_count_is_the_number_of_records_its_scan_selects,
-    "seams §ProjectionView and 029: `count` answers the number of records `scan` selects, its flags, `valid_at`, `filter` and `equal` applied and its order, keyset position and limit ignored, at the head and at an earlier position, across more than one batch, a superseded state and a retired record not counted"
-);
-
-engine_check!(
-    KEPT_NAME = a_kept_name_answers_as_a_stored_type_holding_the_same_states,
-    "seams §ProjectionStore, lakelands#575 and 098: the same states put under a view's kept name, `sys:kept.<view>`, and under an ordinary one answer alike at the head through `get`, `get_many`, a walk by key from `after` across batches, a page under a filter, in a field's order and under `equal`, and a count under each flag and under a filter, over a key put thousands of times, keys first put after an earlier position between older ones, and a retired and a restricted key; a key ended under the kept name, before that position or after it, answers as one the ordinary name never held, since a kept name keeps no state of an ended key; an output recorded as often is read at the head and at that position"
-);
-
-engine_check!(
-    MIXED_KINDS = mixed_kinds_sort_the_same_on_every_engine,
-    "029: a scan orders numbers, then instants, then text, then booleans, then JSON, a missing value last in either direction, ties by key, so every engine puts the same records in the same places"
-);
-
-engine_check!(
-    AFTER_AND_LIMIT = a_scan_continues_strictly_after_its_keyset_position,
-    "seams §scan: a scan answers only what sorts strictly after `after`, and at most `limit` of it, 0 answering nothing, so an engine that pages natively gives the store's pages"
-);
-
-engine_check!(
-    KEY_BATCHES = a_key_ordered_scan_answers_across_its_batches_as_one_scan,
-    "seams §scan and lakelands#134: a scan ordered by the key alone, read in batches from `after`, answers what one scan over every state answers, whatever its limit, its `after`, its flags and its filter, at the head and at an earlier position, however many rows each batch passes over"
-);
-
-engine_check!(
-    TEXT_PAGE = a_page_by_key_under_an_exact_text_reads_from_after_not_every_match,
-    "seams §scan and lakelands#574: a scan ordered by the key alone that must hold a text exactly, by a term of its filter or by `equal`, walked page by page from `after` and read whole, answers what one scan over every state answers, past records that hold the text and do not qualify (another term, retired, restricted) and a key that ended on both sides of a batch's end, over keys a database's collation orders otherwise than their bytes; a walk is handed at most twice the type's rows and a batch, not every record holding the text for each page, and a count no more rows than hold the text and a batch"
-);
-
-engine_check!(
-    FIELD_ORDER_WALK = a_field_ordered_scan_walks_page_by_page_as_one_scan,
-    "seams §scan and lakelands#137: a scan ordered by fields, walked page by page from `after`, answers what one scan over every state answers, whatever its directions, its filter (an exact text among them, which many or few records hold, lakelands#587) and its flags, after later puts (of keys first put after the position among them), a redeclaration and a change of the `sort_index.<type>` setting, at the head and at an earlier position"
-);
-
-engine_check!(
-    SORTED_PAGE = a_page_ordered_by_an_indexed_field_reads_its_page_and_the_setting_switches_it,
-    "041 and lakelands#137: a page of 10 ordered by a field the `sort_index.<type>` setting names reads its page and at most three rows more, not the type, the first page and one continued after a value longer than the index keeps alike; the setting's write switches the same page from sorting the type to the index and back, and the answer stays what one scan over every state answers; and so for a view's kept records, whose index its `sort_index.<view>` setting asks for of the fields the view declares (lakelands#668)"
-);
-
-engine_check!(
-    CHOSEN_ORDER = a_chosen_order_index_is_built_beside_the_fold_and_read_only_once_it_is_kept,
-    "041 and lakelands#1131: a field the lake chose an order index for beside the log is started, filled in chunks of the head's records while puts land between the chunks, and kept; a page ordered by it sorts the type until it is kept, answers what one scan over every state answers all the while, and reads its page and at most three rows more once kept, the records put during the build among those it holds; `chosen` names the kept and the building fields; a `sort_index.<type>` setting naming the chosen field takes the choice away and a step naming a field the setting names does nothing, and retiring the setting leaves the type with no index; a chosen field dropped in chunks, its mark `dropping` gone at the last, is sorted whole again, and a `Drop` of the whole field in one step, the step a host built against, clears it and answers none with no mark left; a `Start` of a field the type does not declare does nothing"
-);
-
-engine_check!(
-    CHOSEN_LEFT_BEHIND = reopening a_chosen_field_a_writer_without_it_folded_past_is_read_by_no_view,
-    "041 and lakelands#1131: a writer that keeps no chosen field (a binary before them) folds past a chosen field's rows and moves every `sorted.<type>` mark all the same; a page ordered by the field then answers what one scan over every state answers, read-only, after commits and a step of choosing through the handle that chose (its lease taken back with no open) and after a writer's open, and `chosen` names none, and the open drops the choice, so a later commit does not make the rows it left read again, and the lake chooses again; and so after such a writer's rebuild through the same position, which empties the order index and keeps every mark, the lake choosing again after a writer's open"
-);
-
-engine_check!(
-    SERIES_READS_ITS_WINDOW = a_read_naming_a_series_seeks_the_pairs_window,
-    "097 §The series index and §`in`, steps 9 and 10 of lakelands#1638: of 600 000 records over 5 000 texts, one text holding a tenth, a page in the order field's order under `sym = '…' and at >= lo and at <= hi` walks the window's index rows and reads its records — 1 000 of each under a window of 1 000 — in either direction, with a bound open on one side, retired records read or left and a text holding fewer than `FEW_HOLDERS` records, a window of the pair's 60 000 chosen beside its holding, a count and an aggregate walking and reading the window, and a series field of a number; every answer is one scan's over every state"
-);
-
-engine_check!(
-    SERIES_NO_VALUE_LAST = a_series_read_puts_its_records_without_a_value_last,
-    "097 §The series index, step 9 of lakelands#1638: a page over a pair in either direction answers the records holding a value in the order field in the order index's order and those holding none after them by key, a day bound on an instant field and a bound open on one side among the filters, and every answer is one scan's over every state"
-);
-
-engine_check!(
-    SERIES_IN_MERGES = an_in_of_texts_merges_their_windows_into_one_page,
-    "097 §`in`, step 10 of lakelands#1638: `sym in (…)` of 50 texts reads each text's window and merges them into a page in the order field's order, either direction, walking its page and one row a text; a window under it walks its rows and one seek a text; a page continued through the merge reads each text on where it stopped; the same over 10 texts of uneven holdings, live-only, walks no batch more than the page lacks; and every answer is one scan's over every state"
-);
-
-engine_check!(
-    SERIES_PAIR_WITHOUT_ORDER_INDEX = a_kept_pair_is_read_without_an_index_on_its_order_field,
-    "097 §The series index, steps 9 and 10 of lakelands#1638: a type that writes only `series_index.<type>` and no `sort_index.<type>` builds and keeps its pair and reads through it — a page over its text in either direction, a page inside a window, a count and an aggregate — walking the pair's rows and no whole scan of the type"
-);
-
-engine_check!(
-    SERIES_STARTED = a_series_pair_counts_its_starts_and_a_take_back_keeps_the_count,
-    "097 §The series index and lakelands#1638: `series` names a type's pairs and counts the starts of them: none before a start; a start of a pair it does not hold names the pair building and counts one; a second start of a pair in hand, its fills and its keep count nothing; a take-back that clears its rows in chunks leaves no pair and keeps the count; and a pair started again after the take-back counts a new start, so a build that read the count before the take-back is told to fill its field from the first key"
-);
-
-engine_check!(
-    EQUAL_IS_IDENTITY = a_scan_with_equal_answers_exactly_the_identical_values,
-    "044 and seams §scan: a scan's `equal` selects the records whose field holds exactly the JSON value, never the expression's `=` (`'010'` is not `'10'`, text is not a number, an instant in another written form is not the same), never a null, at the head and at an earlier position alike"
-);
-
-engine_check!(
-    EQUAL_ANY_IS_EACH = a_scan_with_equal_any_answers_what_one_equal_a_tuple_answers,
-    "044, seams §scan and lakelands#971: a scan's `equal_any` selects the records that hold one of its tuples exactly, what one scan with `equal` a tuple selects, together and in key order: one field and two, text and a number, `'010'` beside `'10'`, a null that selects nothing, at the head and at an earlier position, read whole and walked one record at a time from `after`"
-);
-
-engine_check!(
-    FILTER_AS_EVALUATOR = scan_filters_exactly_as_the_evaluator_including_mixed_kinds_and_errors,
-    "seams §scan: an engine selects exactly the records the one evaluator selects, comparisons across kinds included, and a filter that errors for a record does not select it"
-);
-
-engine_check!(
-    FLAGS_AND_VALID_AT = scan_honours_retired_restricted_and_valid_at,
-    "seams §scan: retired and restricted records come only when asked for, and a valid-timed type's records only when valid at `valid_at`"
-);
-
-engine_check!(
-    LEXICAL_HITS = lexical_hits_are_the_pipelines_over_searchable_live_records,
-    "025 and seams §ranked: a hit holds a token the one pipeline makes of the query in a searchable field of a live record, restricted ones included (the store applies grants); it scores the one BM25F function's bits over every live head, so a rarer token outranks a commoner one; the hit set and the scores are the same on every engine, ties by key, at most k"
-);
-
-engine_check!(
-    LEXICAL_BEYOND_ASCII = lexical_finds_every_token_the_pipeline_makes_beyond_ascii,
-    "025: every token the one pipeline makes is a term an engine finds, in any script, combining marks included, so no engine's own tokenizer narrows the hit set"
-);
-
-engine_check!(
-    RANKED_ONE_STATE = ranked_answers_every_list_from_one_state_and_says_its_position,
-    "025 and seams §ranked: one call answers its text's list and each vector's, in that order, from one state of the head's indexes, with the position the projection is folded through there; an open transaction has moved neither a list nor the position, and its commit moves both; a record retired at the head is no candidate, whatever it held before"
-);
-
-engine_check!(
-    LEXICAL_NAMED_FIELDS = lexical_over_named_fields_is_the_pipelines_over_those_fields,
-    "025 and seams §ranked: a search limited to named fields matches, scores and ties over the head text of the named searchable fields only, the statistics too: a token's heads are those holding it in a named field, and the records counted those of the named fields; no engine cuts its candidates at k before it narrows them: a record matching in a named field is a hit however many others match only in fields not named"
-);
-
-engine_check!(
-    LEXICAL_WEIGHTED = a_weighed_text_scores_each_fields_frequency_by_its_weight_before_the_cut,
-    "025 and seams §ranked, extended (lakelands#1230): a text's list weighs a token's length-normalised frequency in each searched field by that field's weight, a field not weighed at 1, and saturates their sum once, BM25F's combined field; the list is cut at k by that score, so a heavier field lifts a candidate past one it trailed unweighed; a weight for a field the search does not name weighs nothing"
-);
-
-engine_check!(
-    STATS_COUNTED_AT_OPEN = reopening a_projection_without_statistics_counts_them_at_open,
-    "025 and seams §ranked (lakelands#1453): a projection whose text statistics are behind its head, as a build that keeps none left them by folding past them, or absent, as a build before them left it, scores a text as one with them: read-only, it counts them from the head at the read; a writer's open, once it takes the lease, counts them once, and its commits keep them, a reader's scores following; for a reader holding `restricted` over every live head, and for one without over the heads that are not held"
-);
-
-engine_check!(
-    LEXICAL_REDECLARED_MID_FOLD =
-        a_record_put_after_a_redeclaration_in_the_same_transaction_is_indexed_under_it,
-    "025 and seams §ProjectionStore: a put reads the declarations as the transaction holds them, so a type declared again inside one fold's transaction governs every record put after it, and the records it already held"
-);
-
-engine_check!(
-    NEAREST_BY_COSINE = nearest_ranks_by_cosine_with_ties_by_key,
-    "seams §ranked: a vector's list is the exact top k by the cosine of the angle, best first, equal scores by key"
-);
-
-engine_check!(
-    ZERO_AND_WRONG_LENGTH = a_zero_vector_scores_zero_and_a_wrong_length_is_invalid,
-    "seams §ranked: a vector of zeros scores 0 against everything, and a query whose length differs from a stored vector's is refused as invalid"
-);
-
-engine_check!(
-    PUT_AND_REMOVE = put_replaces_a_vector_and_remove_forgets_it,
-    "seams §VectorIndex: put replaces a record's vector for the field, remove forgets it, forgetting one that is absent does nothing, and count counts"
-);
-
-engine_check!(
-    PUT_OVER_A_STATE = put_and_remove_answer_alike_over_a_vector_a_state_holds,
-    "072, seams §VectorIndex: put and remove answer over a record whose state holds the field as they answer alone, in the state's transaction and after it: a put of a field the type does not keep apart is counted, a put of other elements replaces the state's, and a remove forgets them"
-);
-
-engine_check!(
-    LINK_EDGES = edges_over_a_link_relation_come_from_the_live_link_records_at_the_views_position,
-    "035 and seams §edges: an engine answers a relation with neither `via` nor `derived` from its live link records at the view's position, out and in, each edge carrying the link's own fields"
-);
-
-engine_check!(
-    EDGES_READ_WHAT_THEY_REACH = a_records_edges_at_the_head_read_its_links_not_the_type,
-    "seams §edges and lakelands#190: at the head, the edges into or out of a record over a relation carried by link records, and the edges into it over one carried by a reference field, are found without reading the link type or the declaring type: the records an engine hands the rulebook to find them are about the edges it returns"
-);
-
-engine_check!(
-    EARLIER_STATES = declarations_membership_outputs_and_applied_ids_read_at_an_earlier_position,
-    "seams §ProjectionView: declarations, membership (a record's, and a set's members of a type), recorded outputs and applied ids are kept states too, read at a view's own position, applied ids one or many in one call"
-);
-
-engine_check!(
-    LATER_OUTPUT_HOLDS = a_later_output_for_the_same_call_replaces_the_earlier_from_its_position,
-    "022, extended, and seams §ProjectionView: the log may hold two outputs for one seam and input (a failure, then the answer a redeclaration asked for); the later one holds from its position, the earlier one before it; an output under the store's own seam name, `sys:renames`, is kept and answered as of a position like any other (lakelands#527)"
-);
-
-engine_check!(
-    SOURCE_ROUTES = the_index_answers_a_sources_positions_in_order_to_its_through,
-    "058 and seams §ProjectionView (lakelands#1151): `of_source` answers the positions of the applied events of a source, each once however many types it is about, in order, at most `limit` with `through` the last of them, else through the range asked, nothing past a view's position, and nothing decided where a rebuild's refold has not reached the range"
-);
-
-engine_check!(
-    FIRST_APPLIED = the_first_applied_position_is_kept,
-    "seams §ProjectionStore and 086: marking an id applied twice, the log holding two events of it, keeps the first position, so a redelivery is recognised where the event first took effect"
-);
-
-engine_check!(
-    APPLIED_AFTER_CLEAR = after_a_clear_an_id_answers_none_until_the_refold_reaches_it,
-    "086 and seams §ProjectionStore: after a `clear`, an applied id answers none until the refold reaches the position it was applied at, on an engine that answers it from the log too"
-);
-
-engine_check!(
-    ROUTES = the_index_answers_a_filters_positions_in_order_to_its_through,
-    "seams §ProjectionView and lakelands#678: `matching` answers the positions whose applied events a filter admits, by kind, by type, by key and by a type with its key, an event about several types to each of them and one about no type to no filter naming types, in order and each once however many of its values match or types it is about, at most `limit` with `through` the last of them, else through the range asked, and nothing past a view's position, through which it answers; nor past what the projection has folded where the index is read, so a view taken before a rebuild's `clear` answers through the refold, and decides nothing where the refold has not reached the range"
-);
-
-engine_check!(
-    SORTED_PAGE_PINNED =
-        a_page_at_an_earlier_position_reads_the_head_index_and_the_keys_changed_since,
-    "041, extended: a page ordered by an indexed field at an earlier position reads the head's order index and the keys of the type changed since, with their states at the position, so it answers what one scan over the states there answers, a key changed, retired or written after the position in its place there, and reads its page, at most three rows more and two per changed key, not the type; a commit between two pages of one view changes neither"
-);
-
-engine_check!(
-    PROPOSALS_PAGED = proposals_come_newest_first_a_page_at_a_time,
-    "seams §ProjectionView (lakelands#1063): `proposals_before` answers, at the head and at earlier positions, for every state filter and pages of one, two and four, the proposals `proposals` answers whole, newest first, each page those before the last one read: a state is judged as it stood at the view, and a page holds no more than its limit"
-);
-
-engine_check!(
-    PROPOSALS = proposals_filter_by_state_and_type_newest_first,
-    "seams §ProjectionView: proposals match the filter's state and type, a call's type being its verb's `on`, newest first by their latest state, then by id"
-);
+engine_check! { COUNT_IS_THE_SCAN = a_count_is_the_number_of_records_its_scan_selects, "seams §ProjectionView and 029: `count` answers the number of records `scan` selects, its flags, `valid_at`, `filter` and `equal` applied and its order, keyset position and limit ignored, at the head and at an earlier position, across more than one batch, a superseded state and a retired record not counted" }
+engine_check! { KEPT_NAME = a_kept_name_answers_as_a_stored_type_holding_the_same_states, "seams §ProjectionStore, lakelands#575 and 098: the same states put under a view's kept name, `sys:kept.<view>`, and under an ordinary one answer alike at the head through `get`, `get_many`, a walk by key from `after` across batches, a page under a filter, in a field's order and under `equal`, and a count under each flag and under a filter, over a key put thousands of times, keys first put after an earlier position between older ones, and a retired and a restricted key; a key ended under the kept name, before that position or after it, answers as one the ordinary name never held, since a kept name keeps no state of an ended key; an output recorded as often is read at the head and at that position" }
+engine_check! { MIXED_KINDS = mixed_kinds_sort_the_same_on_every_engine, "029: a scan orders numbers, then instants, then text, then booleans, then JSON, a missing value last in either direction, ties by key, so every engine puts the same records in the same places" }
+engine_check! { AFTER_AND_LIMIT = a_scan_continues_strictly_after_its_keyset_position, "seams §scan: a scan answers only what sorts strictly after `after`, and at most `limit` of it, 0 answering nothing, so an engine that pages natively gives the store's pages" }
+engine_check! { KEY_BATCHES = a_key_ordered_scan_answers_across_its_batches_as_one_scan, "seams §scan and lakelands#134: a scan ordered by the key alone, read in batches from `after`, answers what one scan over every state answers, whatever its limit, its `after`, its flags and its filter, at the head and at an earlier position, however many rows each batch passes over" }
+engine_check! { TEXT_PAGE = a_page_by_key_under_an_exact_text_reads_from_after_not_every_match, "seams §scan and lakelands#574: a scan ordered by the key alone that must hold a text exactly, by a term of its filter or by `equal`, walked page by page from `after` and read whole, answers what one scan over every state answers, past records that hold the text and do not qualify (another term, retired, restricted) and a key that ended on both sides of a batch's end, over keys a database's collation orders otherwise than their bytes; a walk is handed at most twice the type's rows and a batch, not every record holding the text for each page, and a count no more rows than hold the text and a batch" }
+engine_check! { FIELD_ORDER_WALK = a_field_ordered_scan_walks_page_by_page_as_one_scan, "seams §scan and lakelands#137: a scan ordered by fields, walked page by page from `after`, answers what one scan over every state answers, whatever its directions, its filter (an exact text among them, which many or few records hold, lakelands#587) and its flags, after later puts (of keys first put after the position among them), a redeclaration and a change of the `sort_index.<type>` setting, at the head and at an earlier position" }
+engine_check! { SORTED_PAGE = a_page_ordered_by_an_indexed_field_reads_its_page_and_the_setting_switches_it, "041 and lakelands#137: a page of 10 ordered by a field the `sort_index.<type>` setting names reads its page and at most three rows more, not the type, the first page and one continued after a value longer than the index keeps alike; the setting's write switches the same page from sorting the type to the index and back, and the answer stays what one scan over every state answers; and so for a view's kept records, whose index its `sort_index.<view>` setting asks for of the fields the view declares (lakelands#668)" }
+engine_check! { CHOSEN_ORDER = a_chosen_order_index_is_built_beside_the_fold_and_read_only_once_it_is_kept, "041 and lakelands#1131: a field the lake chose an order index for beside the log is started, filled in chunks of the head's records while puts land between the chunks, and kept; a page ordered by it sorts the type until it is kept, answers what one scan over every state answers all the while, and reads its page and at most three rows more once kept, the records put during the build among those it holds; `chosen` names the kept and the building fields; a `sort_index.<type>` setting naming the chosen field takes the choice away and a step naming a field the setting names does nothing, and retiring the setting leaves the type with no index; a chosen field dropped in chunks, its mark `dropping` gone at the last, is sorted whole again; a `Start` of a field the type does not declare does nothing" }
+engine_check! { CHOSEN_LEFT_BEHIND = reopening a_chosen_field_a_writer_without_it_folded_past_is_read_by_no_view, "041 and lakelands#1131: a writer that keeps no chosen field (a binary before them) folds past a chosen field's rows and moves every `sorted.<type>` mark all the same; a page ordered by the field then answers what one scan over every state answers, read-only, after commits and a step of choosing through the handle that chose (its lease taken back with no open) and after a writer's open, and `chosen` names none, and the open drops the choice, so a later commit does not make the rows it left read again, and the lake chooses again; and so after such a writer's rebuild through the same position, which empties the order index and keeps every mark, the lake choosing again after a writer's open" }
+engine_check! { SERIES_READS_ITS_WINDOW = a_read_naming_a_series_seeks_the_pairs_window, "097 §The series index and §`in`, steps 9 and 10 of lakelands#1638: of 600 000 records over 5 000 texts, one text holding a tenth, a page in the order field's order under `sym = '…' and at >= lo and at <= hi` walks the window's index rows and reads its records — 1 000 of each under a window of 1 000 — in either direction, with a bound open on one side, retired records read or left and a text holding fewer than `FEW_HOLDERS` records, a window of the pair's 60 000 chosen beside its holding, a count and an aggregate walking and reading the window, and a series field of a number; every answer is one scan's over every state" }
+engine_check! { SERIES_NO_VALUE_LAST = a_series_read_puts_its_records_without_a_value_last, "097 §The series index, step 9 of lakelands#1638: a page over a pair in either direction answers the records holding a value in the order field in the order index's order and those holding none after them by key, a day bound on an instant field and a bound open on one side among the filters, and every answer is one scan's over every state" }
+engine_check! { SERIES_IN_MERGES = an_in_of_texts_merges_their_windows_into_one_page, "097 §`in`, step 10 of lakelands#1638: `sym in (…)` of 50 texts reads each text's window and merges them into a page in the order field's order, either direction, walking its page and one row a text; a window under it walks its rows and one seek a text; a page continued through the merge reads each text on where it stopped; the same over 10 texts of uneven holdings, live-only, walks no batch more than the page lacks; and every answer is one scan's over every state" }
+engine_check! { SERIES_PAIR_WITHOUT_ORDER_INDEX = a_kept_pair_is_read_without_an_index_on_its_order_field, "097 §The series index, steps 9 and 10 of lakelands#1638: a type that writes only `series_index.<type>` and no `sort_index.<type>` builds and keeps its pair and reads through it — a page over its text in either direction, a page inside a window, a count and an aggregate — walking the pair's rows and no whole scan of the type" }
+engine_check! { SERIES_STARTED = a_series_pair_counts_its_starts_and_a_take_back_keeps_the_count, "097 §The series index and lakelands#1638: `series` names a type's pairs and counts the starts of them: none before a start; a start of a pair it does not hold names the pair building and counts one; a second start of a pair in hand, its fills and its keep count nothing; a take-back that clears its rows in chunks leaves no pair and keeps the count; and a pair started again after the take-back counts a new start, so a build that read the count before the take-back is told to fill its field from the first key" }
+engine_check! { EQUAL_IS_IDENTITY = a_scan_with_equal_answers_exactly_the_identical_values, "044 and seams §scan: a scan's `equal` selects the records whose field holds exactly the JSON value, never the expression's `=` (`'010'` is not `'10'`, text is not a number, an instant in another written form is not the same), never a null, at the head and at an earlier position alike" }
+engine_check! { EQUAL_ANY_IS_EACH = a_scan_with_equal_any_answers_what_one_equal_a_tuple_answers, "044, seams §scan and lakelands#971: a scan's `equal_any` selects the records that hold one of its tuples exactly, what one scan with `equal` a tuple selects, together and in key order: one field and two, text and a number, `'010'` beside `'10'`, a null that selects nothing, at the head and at an earlier position, read whole and walked one record at a time from `after`" }
+engine_check! { FILTER_AS_EVALUATOR = scan_filters_exactly_as_the_evaluator_including_mixed_kinds_and_errors, "seams §scan: an engine selects exactly the records the one evaluator selects, comparisons across kinds included, and a filter that errors for a record does not select it" }
+engine_check! { FLAGS_AND_VALID_AT = scan_honours_retired_restricted_and_valid_at, "seams §scan: retired and restricted records come only when asked for, and a valid-timed type's records only when valid at `valid_at`" }
+engine_check! { LEXICAL_HITS = lexical_hits_are_the_pipelines_over_searchable_live_records, "025 and seams §ranked: a hit holds a token the one pipeline makes of the query in a searchable field of a live record, restricted ones included (the store applies grants); it scores the one BM25F function's bits over every live head, so a rarer token outranks a commoner one; the hit set and the scores are the same on every engine, ties by key, at most k" }
+engine_check! { LEXICAL_BEYOND_ASCII = lexical_finds_every_token_the_pipeline_makes_beyond_ascii, "025: every token the one pipeline makes is a term an engine finds, in any script, combining marks included, so no engine's own tokenizer narrows the hit set" }
+engine_check! { RANKED_ONE_STATE = ranked_answers_every_list_from_one_state_and_says_its_position, "025 and seams §ranked: one call answers its text's list and each vector's, in that order, from one state of the head's indexes, with the position the projection is folded through there; an open transaction has moved neither a list nor the position, and its commit moves both; a record retired at the head is no candidate, whatever it held before" }
+engine_check! { LEXICAL_NAMED_FIELDS = lexical_over_named_fields_is_the_pipelines_over_those_fields, "025 and seams §ranked: a search limited to named fields matches, scores and ties over the head text of the named searchable fields only, the statistics too: a token's heads are those holding it in a named field, and the records counted those of the named fields; no engine cuts its candidates at k before it narrows them: a record matching in a named field is a hit however many others match only in fields not named" }
+engine_check! { LEXICAL_WEIGHTED = a_weighed_text_scores_each_fields_frequency_by_its_weight_before_the_cut, "025 and seams §ranked, extended (lakelands#1230): a text's list weighs a token's length-normalised frequency in each searched field by that field's weight, a field not weighed at 1, and saturates their sum once, BM25F's combined field; the list is cut at k by that score, so a heavier field lifts a candidate past one it trailed unweighed; a weight for a field the search does not name weighs nothing" }
+engine_check! { STATS_COUNTED_AT_OPEN = reopening a_projection_without_statistics_counts_them_at_open, "025 and seams §ranked (lakelands#1453): a projection whose text statistics are behind its head, as a build that keeps none left them by folding past them, or absent, as a build before them left it, scores a text as one with them: read-only, it counts them from the head at the read; a writer's open, once it takes the lease, counts them once, and its commits keep them, a reader's scores following; for a reader holding `restricted` over every live head, and for one without over the heads that are not held" }
+engine_check! { LEXICAL_REDECLARED_MID_FOLD = a_record_put_after_a_redeclaration_in_the_same_transaction_is_indexed_under_it, "025 and seams §ProjectionStore: a put reads the declarations as the transaction holds them, so a type declared again inside one fold's transaction governs every record put after it, and the records it already held" }
+engine_check! { NEAREST_BY_COSINE = nearest_ranks_by_cosine_with_ties_by_key, "seams §ranked: a vector's list is the exact top k by the cosine of the angle, best first, equal scores by key" }
+engine_check! { ZERO_AND_WRONG_LENGTH = a_zero_vector_scores_zero_and_a_wrong_length_is_invalid, "seams §ranked: a vector of zeros scores 0 against everything, and a query whose length differs from a stored vector's is refused as invalid" }
+engine_check! { PUT_AND_REMOVE = put_replaces_a_vector_and_remove_forgets_it, "seams §VectorIndex: put replaces a record's vector for the field, remove forgets it, forgetting one that is absent does nothing, and count counts" }
+engine_check! { PUT_OVER_A_STATE = put_and_remove_answer_alike_over_a_vector_a_state_holds, "072, seams §VectorIndex: put and remove answer over a record whose state holds the field as they answer alone, in the state's transaction and after it: a put of a field the type does not keep apart is counted, a put of other elements replaces the state's, and a remove forgets them" }
+engine_check! { LINK_EDGES = edges_over_a_link_relation_come_from_the_live_link_records_at_the_views_position, "035 and seams §edges: an engine answers a relation with neither `via` nor `derived` from its live link records at the view's position, out and in, each edge carrying the link's own fields" }
+engine_check! { EDGES_READ_WHAT_THEY_REACH = a_records_edges_at_the_head_read_its_links_not_the_type, "seams §edges and lakelands#190: at the head, the edges into or out of a record over a relation carried by link records, and the edges into it over one carried by a reference field, are found without reading the link type or the declaring type: the records an engine hands the rulebook to find them are about the edges it returns" }
+engine_check! { EARLIER_STATES = declarations_membership_outputs_and_applied_ids_read_at_an_earlier_position, "seams §ProjectionView: declarations, membership (a record's, and a set's members of a type), recorded outputs and applied ids are kept states too, read at a view's own position, applied ids one or many in one call" }
+engine_check! { LATER_OUTPUT_HOLDS = a_later_output_for_the_same_call_replaces_the_earlier_from_its_position, "022, extended, and seams §ProjectionView: the log may hold two outputs for one seam and input (a failure, then the answer a redeclaration asked for); the later one holds from its position, the earlier one before it; an output under the store's own seam name, `sys:renames`, is kept and answered as of a position like any other (lakelands#527)" }
+engine_check! { SOURCE_ROUTES = the_index_answers_a_sources_positions_in_order_to_its_through, "058 and seams §ProjectionView (lakelands#1151): `of_source` answers the positions of the applied events of a source, each once however many types it is about, in order, at most `limit` with `through` the last of them, else through the range asked, nothing past a view's position, and nothing decided where a rebuild's refold has not reached the range" }
+engine_check! { FIRST_APPLIED = the_first_applied_position_is_kept, "seams §ProjectionStore and 086: marking an id applied twice, the log holding two events of it, keeps the first position, so a redelivery is recognised where the event first took effect" }
+engine_check! { APPLIED_AFTER_CLEAR = after_a_clear_an_id_answers_none_until_the_refold_reaches_it, "086 and seams §ProjectionStore: after a `clear`, an applied id answers none until the refold reaches the position it was applied at, on an engine that answers it from the log too" }
+engine_check! { ROUTES = the_index_answers_a_filters_positions_in_order_to_its_through, "seams §ProjectionView and lakelands#678: `matching` answers the positions whose applied events a filter admits, by kind, by type, by key and by a type with its key, an event about several types to each of them and one about no type to no filter naming types, in order and each once however many of its values match or types it is about, at most `limit` with `through` the last of them, else through the range asked, and nothing past a view's position, through which it answers; nor past what the projection has folded where the index is read, so a view taken before a rebuild's `clear` answers through the refold, and decides nothing where the refold has not reached the range" }
+engine_check! { SORTED_PAGE_PINNED = a_page_at_an_earlier_position_reads_the_head_index_and_the_keys_changed_since, "041, extended: a page ordered by an indexed field at an earlier position reads the head's order index and the keys of the type changed since, with their states at the position, so it answers what one scan over the states there answers, a key changed, retired or written after the position in its place there, and reads its page, at most three rows more and two per changed key, not the type; a commit between two pages of one view changes neither" }
+engine_check! { PROPOSALS_PAGED = proposals_come_newest_first_a_page_at_a_time, "seams §ProjectionView (lakelands#1063): `proposals_before` answers, at the head and at earlier positions, for every state filter and pages of one, two and four, the proposals `proposals` answers whole, newest first, each page those before the last one read: a state is judged as it stood at the view, and a page holds no more than its limit" }
+engine_check! { PROPOSALS = proposals_filter_by_state_and_type_newest_first, "seams §ProjectionView: proposals match the filter's state and type, a call's type being its verb's `on`, newest first by their latest state, then by id" }
 
 fn keys(records: &[StoredRecord]) -> Vec<String> {
     records.iter().map(|r| r.key.to_string()).collect()
@@ -377,10 +212,10 @@ fn a_scan_continues_strictly_after_its_keyset_position(engine: &dyn LakeEngine) 
         2,
     )
     .must("scanning after (2, b)")?;
-    ensure!(
-        next == ["c", "d"],
-        "after (n 2, key b) the scan answered {next:?}; strictly after that place come c (n 2, \
-         a greater key) and d"
+    is!(
+        next,
+        ["c", "d"],
+        "after (n 2, key b); strictly after that place come c (n 2, a greater key) and d"
     );
     let none = page(None, 0).must("scanning with limit 0")?;
     ensure!(
@@ -674,10 +509,10 @@ fn scan_honours_retired_restricted_and_valid_at(engine: &dyn LakeEngine) -> Held
     let ty = TypeName::from("t");
     let run = |scan: Scan| at.scan(&ty, &scan).map(|r| keys(&r));
     let live = run(scan_all()).must("scanning live records")?;
-    ensure!(
-        live == ["ended", "open", "undated"],
-        "a scan without flags answered {live:?}; retired and restricted records come only when \
-         asked for"
+    is!(
+        live,
+        ["ended", "open", "undated"],
+        "a scan without flags; retired and restricted records come only when asked for"
     );
     let all = run(scan_with(|s| (s.retired, s.restricted) = (true, true)))
         .must("scanning with both flags")?;
@@ -939,11 +774,7 @@ fn lexical_hits_are_the_pipelines_over_searchable_live_records(engine: &dyn Lake
         "the scores {hits:?} are not the one function's {one:?} over the live heads"
     );
     let one = lexical(engine, &ty, "run rivers", None, 1).must("searching for one")?;
-    ensure!(
-        hit_keys(&one) == ["two"],
-        "searching with k = 1 answered {:?}",
-        hit_keys(&one)
-    );
+    is!(hit_keys(&one), ["two"], "searching with k = 1");
     let none = lexical(engine, &ty, "ocean", None, 10).must("searching for nothing")?;
     ensure!(none.is_empty(), "searching `ocean` answered {none:?}");
     Ok(())
@@ -1159,12 +990,12 @@ fn a_record_put_after_a_redeclaration_in_the_same_transaction_is_indexed_under_i
         p.put_record(&record("doc", "late", json!({"body": "river"}), 4))
     })?;
     let hits = lexical(engine, &TypeName::from("doc"), "river", None, 10).must("searching")?;
-    ensure!(
-        hit_keys(&hits) == ["early", "late"],
-        "one transaction declared `doc` with an unsearchable `body`, put `early`, declared it \
-         again with `body` searchable and put `late`, both with `river` in `body`; searching \
-         `river` answered {:?}, but under the declaration in force both are hits",
-        hit_keys(&hits)
+    is!(
+        hit_keys(&hits),
+        ["early", "late"],
+        "one transaction declared `doc` with an unsearchable `body`, put `early`, declared it  \
+         again with `body` searchable and put `late`, both with `river` in `body`; searching  \
+         `river`, but under the declaration in force both are hits"
     );
     Ok(())
 }
@@ -1247,10 +1078,7 @@ fn a_projection_without_statistics_counts_them_at_open(
     Ok(())
 }
 
-engine_check!(
-    REPLACED = what_was_replaced_since_a_position_and_what_is_in_force_hold_what_was_then,
-    "seams §ProjectionView (lakelands#1064): `replaced(from, to)` answers each declaration's state that a later one replaced after `from` and by `to`, as it stood: at every position, the latest state of each name at or before it, among those in force at the head and those replaced since, is what `declarations` answers there, two ranges that meet answer what the one over both does, and a view at an earlier position answers no further than its position"
-);
+engine_check! { REPLACED = what_was_replaced_since_a_position_and_what_is_in_force_hold_what_was_then, "seams §ProjectionView (lakelands#1064): `replaced(from, to)` answers each declaration's state that a later one replaced after `from` and by `to`, as it stood: at every position, the latest state of each name at or before it, among those in force at the head and those replaced since, is what `declarations` answers there, two ranges that meet answer what the one over both does, and a view at an earlier position answers no further than its position" }
 
 fn what_was_replaced_since_a_position_and_what_is_in_force_hold_what_was_then(
     engine: &dyn LakeEngine,
@@ -1326,10 +1154,7 @@ fn what_was_replaced_since_a_position_and_what_is_in_force_hold_what_was_then(
     Ok(())
 }
 
-engine_check!(
-    CHANGED_ROWS = a_changed_record_is_found_by_what_it_holds_now_and_read_no_more,
-    "seams §ProjectionStore, 025 and 041: after a record changes, the head indexes hold the rows of its latest state and no others: an exact text lookup, a search and a page in an indexed field's order answer by what it holds now, a field it cleared included, and an exact lookup hands the rulebook no record that matched only before, unless the engine keeps no index of exact text and reads the type for every lookup"
-);
+engine_check! { CHANGED_ROWS = a_changed_record_is_found_by_what_it_holds_now_and_read_no_more, "seams §ProjectionStore, 025 and 041: after a record changes, the head indexes hold the rows of its latest state and no others: an exact text lookup, a search and a page in an indexed field's order answer by what it holds now, a field it cleared included, and an exact lookup hands the rulebook no record that matched only before, unless the engine keeps no index of exact text and reads the type for every lookup" }
 
 fn a_changed_record_is_found_by_what_it_holds_now_and_read_no_more(
     engine: &dyn LakeEngine,
@@ -1403,10 +1228,7 @@ fn a_changed_record_is_found_by_what_it_holds_now_and_read_no_more(
     Ok(())
 }
 
-engine_check!(
-    MANY_PUTS = a_transaction_of_many_puts_leaves_what_putting_them_one_by_one_leaves,
-    "seams §ProjectionStore: an engine may write a transaction's puts before its commit, so a type's declaration is put before any record of the type at or after its position; a transaction of more than a page of puts (records below a declaration's position, the declaration, records after it, a record put again, a state put again at its position, a membership put twice, a `sort_index.<type>` setting after its records, a `vector_index.<type>` setting in its first page and one in its last, each with vectors put before and after the page between), over keys a database's collation orders otherwise than their bytes, leaves the head indexes, the earlier states, the memberships and the nearest vectors that putting them one by one leaves; a view opened in it after more than a page of its puts answers what was committed before it; one refused at its commit leaves nothing; and a type that holds an ended key is indexed whole when it is declared again; and the states of two records put record by record, below a declaration's position and at it, after the declaration, leave what position order leaves"
-);
+engine_check! { MANY_PUTS = a_transaction_of_many_puts_leaves_what_putting_them_one_by_one_leaves, "seams §ProjectionStore: an engine may write a transaction's puts before its commit, so a type's declaration is put before any record of the type at or after its position; a transaction of more than a page of puts (records below a declaration's position, the declaration, records after it, a record put again, a state put again at its position, a membership put twice, a `sort_index.<type>` setting after its records, a `vector_index.<type>` setting in its first page and one in its last, each with vectors put before and after the page between), over keys a database's collation orders otherwise than their bytes, leaves the head indexes, the earlier states, the memberships and the nearest vectors that putting them one by one leaves; a view opened in it after more than a page of its puts answers what was committed before it; one refused at its commit leaves nothing; and a type that holds an ended key is indexed whole when it is declared again; and the states of two records put record by record, below a declaration's position and at it, after the declaration, leave what position order leaves" }
 
 fn a_transaction_of_many_puts_leaves_what_putting_them_one_by_one_leaves(
     engine: &dyn LakeEngine,
@@ -1655,11 +1477,11 @@ fn nearest_ranks_by_cosine_with_ties_by_key(engine: &dyn LakeEngine) -> Held {
             .must("putting a vector")?;
     }
     let hits = nearest(engine, &ty, "emb", &[2.0, 0.0], 4).must("searching the index")?;
-    ensure!(
-        hit_keys(&hits) == ["also-east", "east", "north-east", "north"],
-        "the nearest four to (2, 0) came as {:?}; by cosine the two eastward vectors tie at 1 \
-         (by key), then north-east, then north",
-        hit_keys(&hits)
+    is!(
+        hit_keys(&hits),
+        ["also-east", "east", "north-east", "north"],
+        "the nearest four to (2, 0); by cosine the two eastward vectors tie at 1 (by key), then  \
+         north-east, then north"
     );
     let expected = [1.0, 1.0, std::f64::consts::FRAC_1_SQRT_2, 0.0];
     ensure!(
@@ -1712,10 +1534,7 @@ fn put_replaces_a_vector_and_remove_forgets_it(engine: &dyn LakeEngine) -> Held 
         .put(&ty, &"a".into(), "emb", &[0.0, 2.0])
         .must("replacing a vector")?;
     let count = index.count(&ty, "emb").must("counting")?;
-    ensure!(
-        count == 2,
-        "after a replacing put the field counts {count}; it holds two"
-    );
+    is!(count, 2, "after a replacing put, the field holds two");
     let best = nearest(engine, &ty, "emb", &[0.0, 1.0], 2).must("searching")?;
     ensure!(
         best.iter().all(|(_, s)| (s - 1.0).abs() < 1e-9),
@@ -1729,10 +1548,7 @@ fn put_replaces_a_vector_and_remove_forgets_it(engine: &dyn LakeEngine) -> Held 
         .remove(&ty, &"absent".into(), "emb")
         .must("removing an absent vector")?;
     let count = index.count(&ty, "emb").must("counting")?;
-    ensure!(
-        count == 1,
-        "after removing `b` the field counts {count}; it holds one"
-    );
+    is!(count, 1, "after removing `b`, the field holds one");
     Ok(())
 }
 
@@ -2325,10 +2141,7 @@ fn proposals_filter_by_state_and_type_newest_first(engine: &dyn LakeEngine) -> H
             .map(|ps| ps.into_iter().map(|p| p.id.to_string()).collect::<Vec<_>>())
     };
     let all = ids(ProposalFilter::default()).must("listing proposals")?;
-    ensure!(
-        all == ["p3", "p2", "p1"],
-        "all proposals came as {all:?}; newest first"
-    );
+    is!(all, ["p3", "p2", "p1"], "all proposals; newest first");
     let pending = ids(ProposalFilter {
         state: Some(Pending),
         ..Default::default()
@@ -2359,10 +2172,10 @@ fn proposals_filter_by_state_and_type_newest_first(engine: &dyn LakeEngine) -> H
             ..Default::default()
         })
         .must("listing proposals at 3")?;
-    ensure!(
-        before.len() == 3,
-        "at position 3 all three proposals were pending; the view answered {}",
-        before.len()
+    is!(
+        before.len(),
+        3,
+        "at position 3 all three proposals were pending"
     );
     Ok(())
 }
@@ -2504,10 +2317,10 @@ fn edges_over_a_link_relation_come_from_the_live_link_records_at_the_views_posit
             })
     };
     let then = edges(Some(Position(3)), "invoice", "i1", Walk::Out)?;
-    ensure!(
-        then == ["i1>p1@2026-09-01T00:00:00.000000Z"],
-        "at 3 the link i1 → p1 is live: out of i1 the engine answers it with its `since`; \
-         it answered {then:?}"
+    is!(
+        then,
+        ["i1>p1@2026-09-01T00:00:00.000000Z"],
+        "at 3 the link i1 → p1 is live: out of i1 the engine answers it with its `since`"
     );
     let now = edges(None, "invoice", "i1", Walk::Out)?;
     ensure!(
@@ -2521,10 +2334,7 @@ fn edges_over_a_link_relation_come_from_the_live_link_records_at_the_views_posit
         "at the head only i2's link points into p1; the engine answered {into:?}"
     );
     let both = edges(Some(Position(3)), "partner", "p1", Walk::In)?;
-    ensure!(
-        both.len() == 2,
-        "at 3 both links point into p1; the engine answered {both:?}"
-    );
+    is!(both.len(), 2, "at 3 both links point into p1");
     Ok(())
 }
 
@@ -2653,10 +2463,7 @@ fn a_field_ordered_scan_walks_page_by_page_as_one_scan(engine: &dyn LakeEngine) 
     )
 }
 
-engine_check!(
-    SETTINGS_ORDERED = a_sort_setting_for_the_settings_type_orders_the_settings_put_after_it,
-    "041 and seams §ProjectionStore: a `sort_index.<type>` setting takes effect for the records put after it in the same transaction, the settings type's own included: a setting put before it and one put after it are both in the order index"
-);
+engine_check! { SETTINGS_ORDERED = a_sort_setting_for_the_settings_type_orders_the_settings_put_after_it, "041 and seams §ProjectionStore: a `sort_index.<type>` setting takes effect for the records put after it in the same transaction, the settings type's own included: a setting put before it and one put after it are both in the order index" }
 
 fn a_sort_setting_for_the_settings_type_orders_the_settings_put_after_it(
     engine: &dyn LakeEngine,
@@ -2679,11 +2486,11 @@ fn a_sort_setting_for_the_settings_type_orders_the_settings_put_after_it(
     let page = view(engine, None)?
         .scan(&TypeName::from(SETTING_TYPE), &by_key)
         .must("a page of the settings ordered by `key`")?;
-    ensure!(
-        keys(&page) == ["sort_index.sys.setting", "a.two", "a.one"],
-        "one transaction put the setting `a.one`, then `sort_index.sys.setting` asking for \
-         `key`, then `a.two`; the settings by `key`, descending, came as {:?}",
-        keys(&page)
+    is!(
+        keys(&page),
+        ["sort_index.sys.setting", "a.two", "a.one"],
+        "one transaction put the setting `a.one`, then `sort_index.sys.setting` asking for `key`,  \
+         then `a.two`; the settings by `key`, descending"
     );
     Ok(())
 }
@@ -3419,10 +3226,7 @@ fn a_scan_of_a_kept_name_hands_the_states_inside_its_range(engine: &dyn LakeEngi
     Ok(())
 }
 
-engine_check!(
-    KEPT_RANGE = a_scan_of_a_kept_name_hands_the_states_inside_its_range,
-    "seams §ProjectionView, 103: a scan of a kept name under a range hands exactly the states inside it, in key order, across pages and batches, with either end open and both, with a cursor continuing by key; a from past the until answers none, and `rows_walked` is what it hands"
-);
+engine_check! { KEPT_RANGE = a_scan_of_a_kept_name_hands_the_states_inside_its_range, "seams §ProjectionView, 103: a scan of a kept name under a range hands exactly the states inside it, in key order, across pages and batches, with either end open and both, with a cursor continuing by key; a from past the until answers none, and `rows_walked` is what it hands" }
 
 fn a_chosen_field_a_writer_without_it_folded_past_is_read_by_no_view(
     engine: &dyn LakeEngine,
@@ -3685,7 +3489,6 @@ fn a_series_pair_counts_its_starts_and_a_take_back_keeps_the_count(
     Ok(())
 }
 
-#[allow(deprecated)]
 fn a_chosen_order_index_is_built_beside_the_fold_and_read_only_once_it_is_kept(
     engine: &dyn LakeEngine,
 ) -> Held {
@@ -3845,18 +3648,6 @@ fn a_chosen_order_index_is_built_beside_the_fold_and_read_only_once_it_is_kept(
     }
     step(Choose::Keep(field.clone()))?;
     reads_its_page("once `v` is chosen again", &states)?;
-    // A `Drop` in its one step, as a host built it: the whole field gone
-    // and no mark left, as before the chunked step.
-    ensure!(
-        step(Choose::Drop(field.clone()))?.is_none(),
-        "a `Drop` of the whole field must clear it and answer none, in its one step"
-    );
-    ensure!(
-        chosen()?.is_none(),
-        "a `Drop` in one step must leave no `dropping` mark; `chosen` names {:?}",
-        chosen()?
-    );
-    sorts("once `v` is dropped whole", &states)?;
     // Built again, then dropped a chunk a turn: the mark `dropping` holds
     // the field until the last chunk, and no read looks at it.
     step(Choose::Start(field.clone()))?;
@@ -3898,10 +3689,7 @@ fn a_chosen_order_index_is_built_beside_the_fold_and_read_only_once_it_is_kept(
     sorts("once `v` is dropped", &states)
 }
 
-engine_check!(
-    ROWS_WALKED_COUNTED = rows_walked_counts_the_index_rows_each_road_walks,
-    "097: a pure range read adds what it hands, a text few records hold adds its holders once a statement, and one many hold adds the range it walked while a check asked for walks, as `rows_read` keeps counting what was handed"
-);
+engine_check! { ROWS_WALKED_COUNTED = rows_walked_counts_the_index_rows_each_road_walks, "097: a pure range read adds what it hands, a text few records hold adds its holders once a statement, and one many hold adds the range it walked while a check asked for walks, as `rows_read` keeps counting what was handed" }
 
 fn rows_walked_counts_the_index_rows_each_road_walks(engine: &dyn LakeEngine) -> Held {
     const N: u64 = 4200;
@@ -4006,10 +3794,7 @@ fn rows_walked_counts_the_index_rows_each_road_walks(engine: &dyn LakeEngine) ->
     Ok(())
 }
 
-engine_check!(
-    WINDOW_READS_ITS_ROWS = a_page_bounded_on_its_order_field_reads_its_rows,
-    "097 and lakelands#1633: a page in field order under a filter bounding that field reads its page, both directions, by `rows_read` and `rows_walked`, and its walk does not grow when records outside the bound are added; an aggregate, a count and a key page over the window read its keys, walking the window's index rows and handing one record per key, never the type"
-);
+engine_check! { WINDOW_READS_ITS_ROWS = a_page_bounded_on_its_order_field_reads_its_rows, "097 and lakelands#1633: a page in field order under a filter bounding that field reads its page, both directions, by `rows_read` and `rows_walked`, and its walk does not grow when records outside the bound are added; an aggregate, a count and a key page over the window read its keys, walking the window's index rows and handing one record per key, never the type" }
 
 fn a_page_bounded_on_its_order_field_reads_its_rows(engine: &dyn LakeEngine) -> Held {
     // More than `FEW_HOLDERS` hold `hit`: a page under it is the `Many`
@@ -4263,10 +4048,7 @@ fn a_page_bounded_on_its_order_field_reads_its_rows(engine: &dyn LakeEngine) -> 
     Ok(())
 }
 
-engine_check!(
-    WINDOW_HOLDS_WHAT_IS_ADMITTED = a_window_holds_every_value_the_comparison_admits,
-    "097: a filter's bound on an ordered number, decimal or date field narrows the index to a window that holds every value the comparison admits, a long decimal and a cut key among them, and two terms whose ends cross answer no row, so its page answers what one scan over every state answers"
-);
+engine_check! { WINDOW_HOLDS_WHAT_IS_ADMITTED = a_window_holds_every_value_the_comparison_admits, "097: a filter's bound on an ordered number, decimal or date field narrows the index to a window that holds every value the comparison admits, a long decimal and a cut key among them, and two terms whose ends cross answer no row, so its page answers what one scan over every state answers" }
 
 fn a_window_holds_every_value_the_comparison_admits(engine: &dyn LakeEngine) -> Held {
     // Generated sets: a number, a decimal (its long and short values, cut
@@ -4449,10 +4231,7 @@ fn a_window_holds_every_value_the_comparison_admits(engine: &dyn LakeEngine) -> 
     Ok(())
 }
 
-engine_check!(
-    WINDOW_TAKES_ONE_RANK = a_bound_of_one_rank_alone_narrows_the_window,
-    "097: a text field, a number literal on a date field, a text literal in a range on a decimal field, and a term under a function narrow nothing, so the page answers as it does today"
-);
+engine_check! { WINDOW_TAKES_ONE_RANK = a_bound_of_one_rank_alone_narrows_the_window, "097: a text field, a number literal on a date field, a text literal in a range on a decimal field, and a term under a function narrow nothing, so the page answers as it does today" }
 
 fn a_bound_of_one_rank_alone_narrows_the_window(engine: &dyn LakeEngine) -> Held {
     let decl = declare(json!({
@@ -4548,20 +4327,17 @@ fn a_bound_of_one_rank_alone_narrows_the_window(engine: &dyn LakeEngine) -> Held
         });
         let rows = head.scan(&ty, &scan).must(what)?;
         let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
-        ensure!(
-            keys(&rows) == whole,
-            "{what} answered {:?}; one scan over every state answers {whole:?}, and a bound \
-             of another rank or field must narrow nothing",
-            keys(&rows)
+        is!(
+            keys(&rows),
+            whole,
+            "{what}; one scan over every state, and a bound of another rank or field must narrow  \
+             nothing"
         );
     }
     Ok(())
 }
 
-engine_check!(
-    WINDOW_SKIPS_NO_VALUE = a_short_window_walks_no_record_without_the_field,
-    "097: a page bounded on its order field adds no record without a value for it, so a short window walks the window and not the type"
-);
+engine_check! { WINDOW_SKIPS_NO_VALUE = a_short_window_walks_no_record_without_the_field, "097: a page bounded on its order field adds no record without a value for it, so a short window walks the window and not the type" }
 
 fn a_short_window_walks_no_record_without_the_field(engine: &dyn LakeEngine) -> Held {
     const MISSING: u64 = 500;
@@ -4606,10 +4382,7 @@ fn a_short_window_walks_no_record_without_the_field(engine: &dyn LakeEngine) -> 
     Ok(())
 }
 
-engine_check!(
-    WINDOW_WALKS_THE_SMALLER_SIDE = a_window_takes_its_road_only_when_it_is_the_smaller_side,
-    "097 §The smaller side: the window is counted in rounds and the window's road is taken when four times its rows fit inside the other side, which is the type's order rows or the exact text's holders; a window of 31 rows in a type of 5 200 takes its own road and reads its records where today's count reads the type, a window holding the type takes the type, and a walk of 31 rows is the whole window and takes the window's road without counting; a window of 1 031 rows under a text four hold takes the holders' side, four times 1 031 not fitting inside the four though the window fits inside the type's 5 200 order rows; the probe answers those four in key order, each saying whether its order row lies inside the window"
-);
+engine_check! { WINDOW_WALKS_THE_SMALLER_SIDE = a_window_takes_its_road_only_when_it_is_the_smaller_side, "097 §The smaller side: the window is counted in rounds and the window's road is taken when four times its rows fit inside the other side, which is the type's order rows or the exact text's holders; a window of 31 rows in a type of 5 200 takes its own road and reads its records where today's count reads the type, a window holding the type takes the type, and a walk of 31 rows is the whole window and takes the window's road without counting; a window of 1 031 rows under a text four hold takes the holders' side, four times 1 031 not fitting inside the four though the window fits inside the type's 5 200 order rows; the probe answers those four in key order, each saying whether its order row lies inside the window" }
 
 fn a_window_takes_its_road_only_when_it_is_the_smaller_side(engine: &dyn LakeEngine) -> Held {
     const N: u64 = 5200;
@@ -4782,10 +4555,7 @@ fn a_window_takes_its_road_only_when_it_is_the_smaller_side(engine: &dyn LakeEng
     Ok(())
 }
 
-engine_check!(
-    WINDOW_ADMITS_LIKE_A_PAGE = a_window_read_admits_every_record_it_reads_as_a_page_does,
-    "097 §Who counts and who admits: `get_many` reads by key and applies nothing, so the records a window's keys read pass `engines::admitted` and a retired, a restricted and an out-of-time record are left out, as a page leaves them; under an exact text the same read answers the text's records alone, and under several, as a match's `equal_any` gives them, the walk, the sides' count and the probe seek each of them, an engine that keeps no window under a text reading it as a page"
-);
+engine_check! { WINDOW_ADMITS_LIKE_A_PAGE = a_window_read_admits_every_record_it_reads_as_a_page_does, "097 §Who counts and who admits: `get_many` reads by key and applies nothing, so the records a window's keys read pass `engines::admitted` and a retired, a restricted and an out-of-time record are left out, as a page leaves them; under an exact text the same read answers the text's records alone, and under several, as a match's `equal_any` gives them, the walk, the sides' count and the probe seek each of them, an engine that keeps no window under a text reading it as a page" }
 
 fn a_window_read_admits_every_record_it_reads_as_a_page_does(engine: &dyn LakeEngine) -> Held {
     const N: u64 = 200;
@@ -4960,10 +4730,7 @@ fn a_window_read_admits_every_record_it_reads_as_a_page_does(engine: &dyn LakeEn
     Ok(())
 }
 
-engine_check!(
-    WINDOW_KEEPS_KEY_ORDER = a_window_walk_answers_each_key_once_in_its_indexs_order,
-    "097 §The window's road: `window_keys` answers the window's index rows in the index's order, each key once, and `after` continues across batches as one walk answers, whatever the batch; `get_many` answers the keys in key order, so a read that sorts them and folds a chunk at a time, as an aggregate and a key page do, answers the same rows in key order"
-);
+engine_check! { WINDOW_KEEPS_KEY_ORDER = a_window_walk_answers_each_key_once_in_its_indexs_order, "097 §The window's road: `window_keys` answers the window's index rows in the index's order, each key once, and `after` continues across batches as one walk answers, whatever the batch; `get_many` answers the keys in key order, so a read that sorts them and folds a chunk at a time, as an aggregate and a key page do, answers the same rows in key order" }
 
 fn a_window_walk_answers_each_key_once_in_its_indexs_order(engine: &dyn LakeEngine) -> Held {
     const N: u64 = 300;
@@ -5061,11 +4828,10 @@ fn a_window_walk_answers_each_key_once_in_its_indexs_order(engine: &dyn LakeEngi
                 .must("a window's records a chunk at a time")?,
         );
     }
-    ensure!(
-        keys(&chunked) == key_order,
-        "reading the window's keys sorted, five at a time, answered {:?}; in key order they \
-         are {key_order:?}",
-        keys(&chunked)
+    is!(
+        keys(&chunked),
+        key_order,
+        "reading the window's keys sorted, five at a time; in key order"
     );
     // A key page's first ten are the scan's first ten by key.
     let first: Vec<RecordKey> = sorted.iter().take(10).cloned().collect();
@@ -5078,11 +4844,10 @@ fn a_window_walk_answers_each_key_once_in_its_indexs_order(engine: &dyn LakeEngi
             s.limit = 10;
         }),
     );
-    ensure!(
-        keys(&page) == keys(&whole),
-        "a key page's first ten records are {:?}; one scan ordered by key answers {:?}",
+    is!(
         keys(&page),
-        keys(&whole)
+        keys(&whole),
+        "a key page's first ten records; one scan ordered by key"
     );
     Ok(())
 }
@@ -5159,10 +4924,7 @@ fn walks_of(
     Ok((rows.must(what)?, walked, read))
 }
 
-engine_check!(
-    NUMBER_LOOKUP_READS_ITS_HOLDERS = a_number_read_under_the_lookup_is_handed_its_holders,
-    "057 and 097 §A number's exact lookup: of 60 000 records, the 600 holding 7 in a number field the `lookup_index.<type>` setting names answer `=`, `equal`, `equal_any` and `in`, the read is handed about those 600, not the type, and a put and a drop after the setting take a holder out of the set and put one in"
-);
+engine_check! { NUMBER_LOOKUP_READS_ITS_HOLDERS = a_number_read_under_the_lookup_is_handed_its_holders, "057 and 097 §A number's exact lookup: of 60 000 records, the 600 holding 7 in a number field the `lookup_index.<type>` setting names answer `=`, `equal`, `equal_any` and `in`, the read is handed about those 600, not the type, and a put and a drop after the setting take a holder out of the set and put one in" }
 
 fn a_number_read_under_the_lookup_is_handed_its_holders(engine: &dyn LakeEngine) -> Held {
     const N: u64 = 60_000;
@@ -5243,10 +5005,7 @@ fn a_number_read_under_the_lookup_is_handed_its_holders(engine: &dyn LakeEngine)
         let (rows, _, read) = walks_of(head.as_ref(), &ty, &scan, false, what)?;
         let got = keys(&rows);
         let whole = keys(&crate::engines::scan(Some(t), &held, &scan));
-        ensure!(
-            got == whole,
-            "{what} answered {got:?}; one scan over every state answers {whole:?}"
-        );
+        is!(got, whole, "{what}; one scan over every state");
         Ok((got, read))
     };
     let (seven, read) = ask("v = 7", "a filter `= 7` after the put and the drop")?;
@@ -5275,10 +5034,7 @@ fn a_number_read_under_the_lookup_is_handed_its_holders(engine: &dyn LakeEngine)
     Ok(())
 }
 
-engine_check!(
-    NUMBER_LOOKUP_ONE_TOKEN = a_number_field_is_looked_up_by_one_token,
-    "097 §A number's exact lookup: `= 7`, `= 7.00` and `= '7'` on a decimal field find one set, `-0` and `0` are one, a value that reads as no number keeps no row and is found by its own text on the old road, an `in` with one takes the old road, and the setting's answer is the one the type's records give"
-);
+engine_check! { NUMBER_LOOKUP_ONE_TOKEN = a_number_field_is_looked_up_by_one_token, "097 §A number's exact lookup: `= 7`, `= 7.00` and `= '7'` on a decimal field find one set, `-0` and `0` are one, a value that reads as no number keeps no row and is found by its own text on the old road, an `in` with one takes the old road, and the setting's answer is the one the type's records give" }
 
 fn a_number_field_is_looked_up_by_one_token(engine: &dyn LakeEngine) -> Held {
     let decl = declare(json!({
@@ -5314,26 +5070,20 @@ fn a_number_field_is_looked_up_by_one_token(engine: &dyn LakeEngine) -> Held {
         let rows = head.scan(&ty, &scan).must(text)?;
         let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
         let got = keys(&rows);
-        ensure!(
-            got == whole,
-            "`{text}` answered {got:?}; one scan over every state answers {whole:?}"
-        );
+        is!(got, whole, "`{text}`; one scan over every state");
         Ok(got)
     };
     for text in ["d = 7", "d = 7.00", "d = '7'"] {
         let got = find(text)?;
-        ensure!(
-            got == ["a", "b"],
-            "`{text}` answered {got:?}; the tokens `7` and `7.00` are one, the set the \
-             comparison finds"
+        is!(
+            got,
+            ["a", "b"],
+            "`{text}`; the tokens `7` and `7.00` are one, the set the comparison finds"
         );
     }
     for text in ["d = 0", "d = -0", "d = '0.0'"] {
         let got = find(text)?;
-        ensure!(
-            got == ["c", "e"],
-            "`{text}` answered {got:?}; `-0` and `0` are one"
-        );
+        is!(got, ["c", "e"], "`{text}`; `-0` and `0` are one");
     }
     let none = find("d = 'abc'")?;
     ensure!(
@@ -5355,10 +5105,7 @@ fn a_number_field_is_looked_up_by_one_token(engine: &dyn LakeEngine) -> Held {
     Ok(())
 }
 
-engine_check!(
-    NUMBER_OUTSIDE_THE_SETTING = a_number_field_outside_the_setting_reads_as_today,
-    "097 §A number's exact lookup: `=`, `in`, `equal`, `equal_any` and a range on a number field answer the same before the `lookup_index.<type>` setting names it, while it does, and after it is retired"
-);
+engine_check! { NUMBER_OUTSIDE_THE_SETTING = a_number_field_outside_the_setting_reads_as_today, "097 §A number's exact lookup: `=`, `in`, `equal`, `equal_any` and a range on a number field answer the same before the `lookup_index.<type>` setting names it, while it does, and after it is retired" }
 
 fn a_number_field_outside_the_setting_reads_as_today(engine: &dyn LakeEngine) -> Held {
     let decl = declare(json!({
@@ -5408,10 +5155,7 @@ fn a_number_field_outside_the_setting_reads_as_today(engine: &dyn LakeEngine) ->
             .map(|(scan, what)| {
                 let rows = keys(&head.scan(&ty, &scan).must(what)?);
                 let want = keys(&crate::engines::scan(Some(t), &states, &scan));
-                ensure!(
-                    rows == want,
-                    "{what} answered {rows:?}; one scan over every state answers {want:?}"
-                );
+                is!(rows, want, "{what}; one scan over every state");
                 Ok(rows)
             })
             .collect()
@@ -5839,10 +5583,10 @@ fn a_series_read_puts_its_records_without_a_value_last(engine: &dyn LakeEngine) 
         });
         let (rows, walked, read) = walks_of(head.as_ref(), &ty, &scan, true, what)?;
         let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
-        ensure!(
-            keys(&rows) == whole,
-            "{what}, {dir:?}, answered {:?}; one scan over every state answers {whole:?}",
-            keys(&rows)
+        is!(
+            keys(&rows),
+            whole,
+            "{what}, {dir:?}; one scan over every state"
         );
         ensure!(
             walked == read,

@@ -22,45 +22,14 @@ fn fired_at(events: &[Event]) -> Vec<Position> {
     events.iter().filter(fired).map(|e| e.position).collect()
 }
 
-check!(
-    BY_KEY = a_feed_filtered_by_key_answers_that_records_events_only,
-    "004 and lakelands#146: a feed filtered by types and keys answers exactly the events about those records, in log order, each once: its upserts, a trigger it fired, its object-set changes, a restrict, an unrestrict and its retire; with types empty a key matches in any type and verb_called passes too; kinds narrow it further; no event that names no record passes; and every filtered poll answers what the log does (lakelands#678)"
-);
-
-check!(
-    BY_OLD_KEY = a_key_filter_does_not_follow_a_rekey,
-    "004, 027 and lakelands#146: a feed filtered by a record's old key answers its events up to the migration that re-keyed it and none after; the new key answers what came after; and every filtered poll answers what the log does (lakelands#678)"
-);
-
-check!(
-    FEED_IS_THE_LOG = the_feed_answers_the_log_from_a_position_by_kind_and_type,
-    "004: `poll` answers the events from a position in log order, filtered by kind and type, with the position to poll from next and the head"
-);
-
-check!(
-    REBUILD_LEAVES_THE_FEED = rebuilding_the_projection_changes_nothing_in_the_feed,
-    "001 and 004: the log is the truth and the projection an index; deleting and rebuilding the projection leaves every event as it was, and every filtered poll answers what the log does (lakelands#678)"
-);
-
-check!(
-    TRIGGER_FIRES = a_trigger_fires_on_every_write_whose_guard_holds,
-    "004 and 015, extended: when a write makes a trigger's guard hold, `trigger_fired` is appended with it, and the write's answer names the trigger, `through` its position; a write under which the guard does not hold fires nothing and answers nothing more; a retry answers the same, and an acceptance what the write it applied set off"
-);
-
-check!(
-    OBJECT_SET_CHANGES = an_object_set_change_is_written_only_when_membership_changes,
-    "004 and 015, extended: a write that moves a record into or out of an object set appends `object_set_changed`, and its answer names the set as joined or left; one that leaves membership as it was appends none and names none"
-);
-
-check!(
-    HIDDEN_TRIGGER = a_trigger_whose_guard_the_writer_may_not_read_is_not_named,
-    "015, extended, and 024: a write's answer names a trigger it fired, or an object set its record joined or left, only if `describe` lists it to the writer; one whose condition reads a field the writer may not read is left out, and `through` still covers it"
-);
-
-check!(
-    INDEX_UNMASKED = a_filtered_poll_answers_the_log_unmasked,
-    "004, 051 and lakelands#678: the feed is the log unmasked and its index masks nothing: a poll filtered by a type, by the key of a restricted record, by that of a record an `only` grant would not admit and by a retired one's answers exactly what reading the whole log with no filter and keeping what the filter admits answers, whole, and moves `next` past the head as that read does; a reader who does not read everything is refused the feed at a door"
-);
+check! { BY_KEY = a_feed_filtered_by_key_answers_that_records_events_only, "004 and lakelands#146: a feed filtered by types and keys answers exactly the events about those records, in log order, each once: its upserts, a trigger it fired, its object-set changes, a restrict, an unrestrict and its retire; with types empty a key matches in any type and verb_called passes too; kinds narrow it further; no event that names no record passes; and every filtered poll answers what the log does (lakelands#678)" }
+check! { BY_OLD_KEY = a_key_filter_does_not_follow_a_rekey, "004, 027 and lakelands#146: a feed filtered by a record's old key answers its events up to the migration that re-keyed it and none after; the new key answers what came after; and every filtered poll answers what the log does (lakelands#678)" }
+check! { FEED_IS_THE_LOG = the_feed_answers_the_log_from_a_position_by_kind_and_type, "004: `poll` answers the events from a position in log order, filtered by kind and type, with the position to poll from next and the head" }
+check! { REBUILD_LEAVES_THE_FEED = rebuilding_the_projection_changes_nothing_in_the_feed, "001 and 004: the log is the truth and the projection an index; deleting and rebuilding the projection leaves every event as it was, and every filtered poll answers what the log does (lakelands#678)" }
+check! { TRIGGER_FIRES = a_trigger_fires_on_every_write_whose_guard_holds, "004 and 015, extended: when a write makes a trigger's guard hold, `trigger_fired` is appended with it, and the write's answer names the trigger, `through` its position; a write under which the guard does not hold fires nothing and answers nothing more; a retry answers the same, and an acceptance what the write it applied set off" }
+check! { OBJECT_SET_CHANGES = an_object_set_change_is_written_only_when_membership_changes, "004 and 015, extended: a write that moves a record into or out of an object set appends `object_set_changed`, and its answer names the set as joined or left; one that leaves membership as it was appends none and names none" }
+check! { HIDDEN_TRIGGER = a_trigger_whose_guard_the_writer_may_not_read_is_not_named, "015, extended, and 024: a write's answer names a trigger it fired, or an object set its record joined or left, only if `describe` lists it to the writer; one whose condition reads a field the writer may not read is left out, and `through` still covers it" }
+check! { INDEX_UNMASKED = a_filtered_poll_answers_the_log_unmasked, "004, 051 and lakelands#678: to a reader who reads everything the feed is the log unmasked and its index masks nothing: a poll filtered by a type, by the key of a restricted record, by that of a record an `only` grant would not admit and by a retired one's answers exactly what reading the whole log with no filter and keeping what the filter admits answers, whole, and moves `next` past the head as that read does; a reader who does not is answered what it may read (`AS_ITS_READER`)" }
 
 async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
@@ -86,22 +55,21 @@ async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
     the_index_answers_the_log(store.as_ref(), "a restricted and a retired record").await
 }
 
-check!(
-    WAIT_ENDS_AT_THE_NEXT_APPEND = a_wait_ends_at_the_next_append,
-    "004, extended (lakelands#1061): a wait on the feed past the head ends at the next append, while another caller writes, and answers the head a poll then reads up to, never past it: a poll from where the wait began answers that append; a wait past a head that nothing moves ends once its bound has passed and answers that head; a wait behind the head answers at once"
-);
+check! { AS_ITS_READER = a_poll_answers_what_its_reader_may_read, "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself; and a wait is asked as a reader too (lakelands#1963): one confined to one type, waiting past a write of a type it may not read, gets a head no further than the head its own poll then reads, and a principal of another lake is refused the wait as it is refused the poll" }
+check! { WAIT_ENDS_AT_THE_NEXT_APPEND = a_wait_ends_at_the_next_append, "004, extended (lakelands#1061): a wait on the feed past the head ends at the next append, while another caller writes, and answers the head a poll then reads up to, never past it: a poll from where the wait began answers that append; a wait past a head that nothing moves ends once its bound has passed and answers that head; a wait behind the head answers at once" }
 
 async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
     use std::time::{Duration, Instant};
     let (long, short) = (Duration::from_secs(30), Duration::from_millis(300));
     let l = invoices(store.as_ref()).await?;
     let feed = store.feed();
+    let who = Principal::store(store.lake());
     let head = store.head().await.must("reading the head")?;
     let t = Instant::now();
-    let behind = feed.wait(Position(head.0 - 1), long).await;
+    let behind = feed.wait(&who, Position(head.0 - 1), long).await;
     let (behind, at_once) = (behind.must("waiting behind the head")?, t.elapsed());
     let t = Instant::now();
-    let idle = feed.wait(head, short).await;
+    let idle = feed.wait(&who, head, short).await;
     let (idle, idled) = (idle.must("waiting with nothing written")?, t.elapsed());
     ensure!(
         behind == head && at_once < long / 3 && idle == head && idled >= short && idled < long / 3,
@@ -110,7 +78,10 @@ async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
     );
     let t = Instant::now();
     let waiter: Caller<'_, Result<(Position, Duration), Failure>> = Box::pin(async {
-        let woke = feed.wait(head, long).await.must("waiting past the head")?;
+        let woke = feed
+            .wait(&who, head, long)
+            .await
+            .must("waiting past the head")?;
         Ok((woke, t.elapsed()))
     });
     let writer: Caller<'_, Result<(Position, Duration), Failure>> = Box::pin(async {
@@ -123,7 +94,9 @@ async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
         .try_into()
         .expect("two callers");
     let ((woke, after), (written, at)) = (woke?, written?);
-    let batch = feed.poll(head.next(), &FeedFilter::default(), 10).await;
+    let batch = feed
+        .poll(&who, head.next(), &FeedFilter::default(), 10)
+        .await;
     let batch = batch.must("polling from where the wait began")?;
     let polled: Vec<_> = batch.events.iter().map(|e| e.position).collect();
     ensure!(
@@ -152,31 +125,11 @@ async fn all_events(store: &dyn LakeStore, from: Position) -> Result<Vec<Event>,
     followed(store, from, &FeedFilter::default()).await
 }
 
-check!(
-    MADE = a_record_event_says_whether_it_made_the_record,
-    "004 and lakelands#572: `record_upserted` and `record_ingested` carry `made` where the write found no live record under the key and leave it out otherwise, so a consumer of the feed tells a record made from one changed without a read: a first creation with `version` 1, a record made again after its retirement with the version its history gives it, a change and a verb's write without; it is said where the event is made, of what the writer then holds: of two records of one ingest that name one key the first made it, and a proposal is judged when it is accepted, not when it was proposed"
-);
-
-check!(
-    PAGED_FROM_NEXT = polling_from_next_in_small_pages_sees_every_matching_event_once_in_order,
-    "004: a consumer that polls from the `next` each answer gives, in pages of one or two events and with writes landing between polls, sees every matching event once, in log order; this is the position a deliverer keeps"
-);
-
-check!(
-    APPEND_ENDS = a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends,
-    "083, extended (lakelands#1540): `poll` names the last position of each append that wrote one of its events, read from the stored form, and `append_of` an event's; with the clock behind the log, so that every append reads one `known_at`, and two ingests under one delivery name, `[A1, A2]` then `[B1, B2]`, a consumer of `trigger_fired` alone groups the firings into exactly the two appends that wrote them, each ending at its ingest's window, alike in one poll and a firing a poll",
-    given
-);
-
-check!(
-    APPEND_DELIVERIES = one_append_carrying_two_deliveries_is_one_append,
-    "083 and 087, extended (lakelands#1540): one ingest whose records name two deliveries, in one window, is one append: `poll` names one end for all its events, the window's position, alike in one poll and an event a poll"
-);
-
-check!(
-    LIMIT_ZERO_IS_ONE = a_poll_with_a_limit_of_zero_answers_one_event,
-    "seams, ChangeFeed: a limit of 0 is read as 1, so a consumer that passes 0 still moves forward instead of polling the same position for ever"
-);
+check! { MADE = a_record_event_says_whether_it_made_the_record, "004 and lakelands#572: `record_upserted` and `record_ingested` carry `made` where the write found no live record under the key and leave it out otherwise, so a consumer of the feed tells a record made from one changed without a read: a first creation with `version` 1, a record made again after its retirement with the version its history gives it, a change and a verb's write without; it is said where the event is made, of what the writer then holds: of two records of one ingest that name one key the first made it, and a proposal is judged when it is accepted, not when it was proposed" }
+check! { PAGED_FROM_NEXT = polling_from_next_in_small_pages_sees_every_matching_event_once_in_order, "004: a consumer that polls from the `next` each answer gives, in pages of one or two events and with writes landing between polls, sees every matching event once, in log order; this is the position a deliverer keeps" }
+check! { APPEND_ENDS = a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends, "083, extended (lakelands#1540): `poll` names the last position of each append that wrote one of its events, read from the stored form, and `append_of` an event's; with the clock behind the log, so that every append reads one `known_at`, and two ingests under one delivery name, `[A1, A2]` then `[B1, B2]`, a consumer of `trigger_fired` alone groups the firings into exactly the two appends that wrote them, each ending at its ingest's window, alike in one poll and a firing a poll", given }
+check! { APPEND_DELIVERIES = one_append_carrying_two_deliveries_is_one_append, "083 and 087, extended (lakelands#1540): one ingest whose records name two deliveries, in one window, is one append: `poll` names one end for all its events, the window's position, alike in one poll and an event a poll" }
+check! { LIMIT_ZERO_IS_ONE = a_poll_with_a_limit_of_zero_answers_one_event, "seams, ChangeFeed: a limit of 0 is read as 1, so a consumer that passes 0 still moves forward instead of polling the same position for ever" }
 
 async fn a_record_event_says_whether_it_made_the_record(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
@@ -262,7 +215,12 @@ async fn a_poll_with_a_limit_of_zero_answers_one_event(store: Store) -> Held {
     l.upsert("invoice", "b", json!({"status": "open"})).await?;
     let batch = store
         .feed()
-        .poll(from, &FeedFilter::default(), 0)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            from,
+            &FeedFilter::default(),
+            0,
+        )
         .await
         .must("polling the feed with a limit of 0")?;
     let got: Vec<Position> = batch.events.iter().map(|e| e.position).collect();
@@ -278,6 +236,7 @@ async fn a_poll_with_a_limit_of_zero_answers_one_event(store: Store) -> Held {
 }
 
 async fn the_feed_answers_the_log_from_a_position_by_kind_and_type(store: Store) -> Held {
+    let who = lakelands_api::Principal::store(store.lake());
     let l = invoices(store.as_ref()).await?;
     let from = store.head().await.must("reading the head")?.next();
     let a = l.upsert("invoice", "a", json!({"status": "open"}));
@@ -289,7 +248,12 @@ async fn the_feed_answers_the_log_from_a_position_by_kind_and_type(store: Store)
     let feed = store.feed();
 
     let everything = feed
-        .poll(from, &FeedFilter::default(), 100)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            from,
+            &FeedFilter::default(),
+            100,
+        )
         .await
         .must("polling the feed from before the writes")?;
     let positions: Vec<Position> = everything.events.iter().map(|e| e.position).collect();
@@ -303,7 +267,7 @@ async fn the_feed_answers_the_log_from_a_position_by_kind_and_type(store: Store)
     );
 
     let invoices_only = filter(&["record_upserted"], &["invoice"], &[]);
-    let first = feed.poll(from, &invoices_only, 1);
+    let first = feed.poll(&who, from, &invoices_only, 1);
     let first = first.await.must("polling for one upsert of `invoice`")?;
     let firsts: Vec<Position> = first.events.iter().map(|e| e.position).collect();
     ensure!(
@@ -314,7 +278,12 @@ async fn the_feed_answers_the_log_from_a_position_by_kind_and_type(store: Store)
         first.next
     );
     let rest = feed
-        .poll(first.next, &invoices_only, 10)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            first.next,
+            &invoices_only,
+            10,
+        )
         .await
         .must("polling on from where the last poll stopped")?;
     let rests: Vec<Position> = rest.events.iter().map(|e| e.position).collect();
@@ -327,7 +296,12 @@ async fn the_feed_answers_the_log_from_a_position_by_kind_and_type(store: Store)
         rest.next
     );
     let after = feed
-        .poll(b.next(), &FeedFilter::default(), 10)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            b.next(),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .must("polling past the head")?;
     ensure!(
@@ -527,6 +501,7 @@ async fn an_object_set_change_is_written_only_when_membership_changes(store: Sto
 async fn polling_from_next_in_small_pages_sees_every_matching_event_once_in_order(
     store: Store,
 ) -> Held {
+    let who = lakelands_api::Principal::store(store.lake());
     let l = invoices(store.as_ref()).await?;
     let invoices_only = filter(&["record_upserted"], &["invoice"], &[]);
     let mut next = store.head().await.must("reading the head")?.next();
@@ -550,7 +525,7 @@ async fn polling_from_next_in_small_pages_sees_every_matching_event_once_in_orde
             l.upsert("memo", &key, json!({"text": "aside"})).await?;
         }
         let limit = 1 + round % 2;
-        let batch = feed.poll(next, &invoices_only, limit);
+        let batch = feed.poll(&who, next, &invoices_only, limit);
         let batch = batch.await.must("polling the feed from `next`")?;
         ensure!(
             batch.events.len() <= limit as usize && batch.next > next || batch.events.is_empty(),
@@ -563,7 +538,7 @@ async fn polling_from_next_in_small_pages_sees_every_matching_event_once_in_orde
     }
     // Drain what is left.
     loop {
-        let batch = feed.poll(next, &invoices_only, 1);
+        let batch = feed.poll(&who, next, &invoices_only, 1);
         let batch = batch.await.must("polling the rest of the feed")?;
         if batch.events.is_empty() {
             break;
@@ -590,6 +565,266 @@ const ABOUT_A_RECORD: [&str; 8] = [
     "object_set_changed",
     "verb_called",
 ];
+
+/// `+` admitted, `-` a record not found, or the refusal.
+fn told<T>(answer: lakelands_api::Result<lakelands_api::Reply<T>>) -> String {
+    match answer {
+        Ok(_) => "+".to_owned(),
+        Err(Error::NotFound {
+            missing: lakelands_api::error::Missing::Record { .. },
+        }) => "-".to_owned(),
+        Err(e) => e.to_string(),
+    }
+}
+
+/// What `who`'s poll of `ty` from the start answers of each of `keys`: `+`
+/// for a key it answers events of, `-` for one it does not, or its refusal.
+async fn of_keys(store: &dyn LakeStore, who: &Principal, ty: &TypeName, keys: &[&str]) -> String {
+    let named = FeedFilter {
+        types: vec![ty.clone()],
+        ..FeedFilter::default()
+    };
+    match store
+        .feed()
+        .poll(who, Position::GENESIS, &named, u32::MAX)
+        .await
+    {
+        Err(e) => e.to_string(),
+        Ok(b) => (keys.iter())
+            .map(
+                |k| match b.events.iter().any(|e| about(e, &[ty.as_str()], k)) {
+                    true => "+",
+                    false => "-",
+                },
+            )
+            .collect(),
+    }
+}
+
+async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
+    use super::only::{claims, de, holder};
+    let l = Lake::of(store.as_ref());
+    let (s, owner) = (store.as_ref(), Principal::store(store.lake()));
+    let reader = holder(s, "reader", json!({"default": "read"}));
+    let claim = TypeName::from("claim");
+    // Asked before `claim` is declared: the feed judges at the head, so
+    // this is the grid's row of a type asked of before it was declared.
+    let early = of_keys(s, &reader, &claim, &[]).await;
+    let early_may = told(l.cat.may_read(&reader, &claim, Default::default()).await);
+    claims(&l, true).await?;
+    let d = json!({"declare": "type", "name": "dossier", "secret": true,
+        "fields": [{"name": "n", "type": {"kind": "text"}}]});
+    l.declare_json(d).await?;
+    l.upsert("dossier", "x1", json!({"n": "hidden"})).await?;
+    // c4 is alice's and retired: its owner, and an open reader, hear of
+    // its retirement, though a `get` of it at the head finds nothing.
+    let kept = l
+        .upsert("claim", "c4", json!({"owner": "alice", "amount": 1}))
+        .await?;
+    let kept = kept.position();
+    l.retire("claim", "c4").await?;
+    let keys = ["c1", "c2", "c3", "c4"];
+    let closed = "refused on type `claim`: you hold no grant for this";
+    let whole = "refused: this read needs every record of `claim`; you may read only some of them";
+    let unappliable = "refused: the grant's `only` on `claim` cannot be applied here; the host's \
+        grants need fixing";
+    let mine = json!({"owner": "alice"});
+    // What, who, their `types` grants beside `default: read`, the type the
+    // filter names, and which of c1 to c4 it answers events of, or the
+    // refusal: the rows of `MAY_READ_AS_GET`, the last of which is asked
+    // above.
+    let rows: Vec<(String, String, Value, String, String)> = de(json!([
+        ["an open type", "reader", {}, "claim", "++++"],
+        ["a closed type not declared secret", "none", {"claim": {"default": "none"}}, "claim",
+            closed],
+        ["a type it may not see, declared secret", "none", {"dossier": {"default": "none"}},
+            "dossier", "there is no type `dossier`"],
+        ["`only` to the owner", "alice", {"claim": {"only": mine}}, "claim", "+-++"],
+        ["`only_any` to a set of owners", "bob",
+            {"claim": {"only_any": {"owner": ["bob", "carol"]}}}, "claim", "-+--"],
+        ["`only` with `key_or_listing_only`", "alice",
+            {"claim": {"only": mine, "key_or_listing_only": true}}, "claim", "+-++"],
+        ["`only` with `whole_sets_only`", "alice",
+            {"claim": {"only": mine, "whole_sets_only": true}}, "claim", "+-++"],
+        ["`only` with `whole_sets_only`, of a view over the type", "alice",
+            {"claim": {"only": mine, "whole_sets_only": true}}, "spend", whole],
+        ["an `only` that cannot be applied", "amounts",
+            {"claim": {"only": {"amount": "10"}}}, "claim", unappliable],
+        ["a type the lake does not hold", "reader", {}, "nowhere", "there is no type `nowhere`"],
+    ]));
+    let no_claim = "there is no type `claim`";
+    let mut wrong = Vec::new();
+    if early != no_claim || early_may != no_claim {
+        wrong.push(format!(
+            "a type before it was declared: a poll answered {early:?}, `may_read` \
+             {early_may:?}; want {no_claim:?}"
+        ));
+    }
+    // One who reads everything is not judged: a type the lake does not
+    // hold answers an empty batch, not a refusal.
+    let nowhere = of_keys(s, &owner, &"nowhere".into(), &keys).await;
+    if nowhere != "----" {
+        wrong.push(format!(
+            "the store's poll of `nowhere` answered {nowhere:?}"
+        ));
+    }
+    let (log, everything) = (log_events(s).await?, FeedFilter::default());
+    let all = store
+        .feed()
+        .poll(&owner, Position::GENESIS, &everything, u32::MAX)
+        .await;
+    let all = all.must("polling as the store")?;
+    for (what, id, types, ty, want) in rows {
+        let who = holder(s, &id, json!({"default": "read", "types": types}));
+        let ty = TypeName::from(ty);
+        let may = told(l.cat.may_read(&who, &ty, Default::default()).await);
+        let got = of_keys(s, &who, &ty, &keys).await;
+        if got != want || (may != "+" && may != want) || (may == "+" && want.len() != keys.len()) {
+            wrong.push(format!(
+                "{what}: a poll of `{ty}` answered {got:?}, `may_read` {may:?}; want {want:?}"
+            ));
+        }
+        // With no type named: each event the log holds whose every type
+        // and record the reader's own reads admit, a retired record as it
+        // was before its retirement, and no other.
+        let mut want = Vec::new();
+        for e in &log {
+            let mut admitted = true;
+            for a in crate::feed::about(&e.body) {
+                admitted &= match (&a.ty, &a.key) {
+                    (None, _) => false,
+                    (Some(ty), None) => {
+                        told(l.cat.may_read(&who, ty, Default::default()).await) == "+"
+                    }
+                    (Some(ty), Some(key)) => {
+                        let at = (key.as_str() == "c4").then_some(kept);
+                        let get = de(json!({"key": key, "as_of": at}));
+                        told(l.cat.get(&who, ty, get).await) == "+"
+                    }
+                };
+            }
+            if admitted {
+                want.push(e.position);
+            }
+        }
+        let got = followed_as(s, &who, Position::GENESIS, &everything).await?;
+        let got: Vec<Position> = got.iter().map(|e| e.position).collect();
+        if got != want {
+            wrong.push(format!(
+                "{what}: a poll with no type answered {got:?}; its reads admit {want:?}"
+            ));
+        }
+        let one = store
+            .feed()
+            .poll(&who, Position::GENESIS, &everything, u32::MAX)
+            .await;
+        let next = one.must(&format!("{what}: polling with no type"))?.next;
+        if next != all.next {
+            wrong.push(format!(
+                "{what}: a poll with no type moved `next` to {next}, the store's to {}",
+                all.next
+            ));
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    overruled_as_its_reader(&l, s).await?;
+    waits_as_its_reader(&l, s).await
+}
+
+/// A reader of `claim` alone waits past a write of `dossier`: the head it
+/// gets is no further than the one its own poll reads.
+async fn waits_as_its_reader(l: &Lake, s: &dyn LakeStore) -> Held {
+    use super::only::holder;
+    let who = holder(
+        s,
+        "claims",
+        json!({"default": "none", "types": {"claim": {"default": "read"}}}),
+    );
+    let (feed, bound) = (s.feed(), std::time::Duration::from_secs(30));
+    let before = s.head().await.must("reading the head")?;
+    l.upsert("dossier", "x2", json!({"n": "hidden"})).await?;
+    let woke = feed.wait(&who, before, bound).await;
+    let woke = woke.must("waiting as the reader of one type")?;
+    let polled = feed
+        .poll(&who, before.next(), &filter(&[], &["claim"], &[]), 10)
+        .await;
+    let polled = polled.must("polling as the reader of one type")?;
+    ensure!(
+        woke > before && woke <= polled.head && polled.events.is_empty(),
+        "the wait past {before} answered {woke}; the reader's poll reads up to {} and was \
+         told {:?}",
+        polled.head,
+        polled.events
+    );
+    let stranger = Principal::store(&lakelands_api::id::LakeId::new("elsewhere"));
+    let all = FeedFilter::default();
+    let poll = feed.poll(&stranger, before, &all, 1).await.err();
+    let wait = feed.wait(&stranger, before, bound).await.err();
+    let (poll, wait) = (poll.map(|e| e.to_string()), wait.map(|e| e.to_string()));
+    ensure!(
+        poll.is_some() && wait == poll,
+        "a principal of another lake: its poll answered {poll:?}, its wait {wait:?}"
+    );
+    Ok(())
+}
+
+/// A firing an act overrules is named overruled to a reader only with the
+/// firing itself: of alice's c8 to her, of bob's c9 to the store alone.
+async fn overruled_as_its_reader(l: &Lake, s: &dyn LakeStore) -> Held {
+    use super::only::holder;
+    let text = json!({"kind": "text"});
+    l.declare_json(json!({"declare": "type", "name": "fee", "key": ["id"],
+        "fields": [{"name": "id", "type": text}, {"name": "owner", "type": text},
+                   {"name": "amount", "type": {"kind": "number"}, "authority": "source"}]}))
+        .await?;
+    let trigger = json!({"declare": "trigger", "name": "spent", "on": "fee",
+        "when": "amount > 0"});
+    l.declare_json(trigger).await?;
+    l.upsert("fee", "c8", json!({"owner": "alice"})).await?;
+    l.upsert("fee", "c9", json!({"owner": "bob"})).await?;
+    let from = s.head().await.must("reading the head")?;
+    let fed = vec![
+        source_record("fee", "c8", json!({"amount": 3})),
+        source_record("fee", "c9", json!({"amount": 30})),
+    ];
+    l.ingest("s1", fed).await.must("feeding s1")?;
+    let far = Selection::WrittenBefore(Timestamp::from_date(9999, 1, 1).expect("a date"));
+    (s.remove_values(&"s1".into(), &far, false, None).await).must("removing s1")?;
+    let alice = holder(
+        s,
+        "alice",
+        json!({"default": "read",
+        "types": {"fee": {"only": {"owner": "alice"}}}}),
+    );
+    let mut told = Vec::new();
+    for who in [Principal::store(s.lake()), alice] {
+        let polled = s
+            .feed()
+            .poll(&who, from, &FeedFilter::default(), u32::MAX)
+            .await;
+        let polled = polled.must("polling past the act")?;
+        let fired = |k: &str| {
+            (polled.events.iter())
+                .find(
+                    |e| matches!(&e.body, EventBody::TriggerFired { key, .. } if key.as_str() == k),
+                )
+                .map(|e| e.position)
+        };
+        told.push((fired("c8"), fired("c9"), polled.overruled.clone()));
+    }
+    let [(c8, c9, all), (mine, none, hers)] = &told[..] else {
+        unreachable!("two polls")
+    };
+    ensure!(
+        c8.is_some_and(|p| all.contains(&p) && *mine == Some(p) && *hers == [p])
+            && c9.is_some_and(|p| all.contains(&p))
+            && none.is_none(),
+        "the act overrules both firings, and alice is told hers and its overruling, not bob's: \
+         the store was told c8 {c8:?} and c9 {c9:?}, overruled {all:?}; alice c8 {mine:?} and \
+         c9 {none:?}, overruled {hers:?}"
+    );
+    Ok(())
+}
 
 /// A feed filter of these kinds, types and keys, each empty for all.
 fn filter(kinds: &[&str], types: &[&str], keys: &[&str]) -> FeedFilter {
@@ -825,7 +1060,10 @@ pub(super) async fn the_index_answers_the_log(store: &dyn LakeStore, what: &str)
         );
         let (mut from, mut paged, mut polls) = (Position::GENESIS, Vec::new(), 0);
         loop {
-            let b = store.feed().poll(from, &f, 1).await;
+            let b = store
+                .feed()
+                .poll(&lakelands_api::Principal::store(store.lake()), from, &f, 1)
+                .await;
             let b = b.must(&format!("polling with {f:?} from {from}"))?;
             ensure!(
                 b.next > from && b.events.len() <= 1,
@@ -862,7 +1100,14 @@ async fn ended(
 ) -> Result<Vec<(Event, Option<Position>)>, Failure> {
     let (feed, mut next, mut out) = (store.feed(), from, Vec::new());
     loop {
-        let batch = feed.poll(next, filter, page).await;
+        let batch = feed
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                next,
+                filter,
+                page,
+            )
+            .await;
         let batch = batch.must(&format!("polling from {next}, {page} a poll"))?;
         let ends: Vec<_> = (batch.events.iter())
             .map(|e| batch.append_of(e.position))
@@ -890,7 +1135,7 @@ fn grouped(ended: &[(Event, Option<Position>)]) -> Vec<(Option<Position>, Vec<Po
 
 async fn a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use crate::conformance::Lines;
     use lakelands_api::engine::OpenMode;
@@ -927,12 +1172,8 @@ async fn a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends(
         (vec![crate::conformance::fixture::canonical_line(event)], 0)
     });
     let c = (given.continued)(Some(store), lake, line, OpenMode::Write, Seams::default());
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("continuing the lake below the store: {e}")))?;
-    let store = c
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake for a write after it: {e}")))?;
+    let c = c.await.doing("continuing the lake below the store")?;
+    let store = c.opened.doing("opening the lake for a write after it")?;
     let l = Lake::of(store.as_ref());
     let from = store.head().await.must("reading the head")?.next();
     let mut windows = Vec::new();

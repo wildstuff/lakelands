@@ -14,7 +14,9 @@
 //! ```
 //!
 //! A lake never checkpointed exports one file, `00000000000000000000.jsonl`.
-//! Every line is in the release's one format version. The export reads
+//! Every line carries its event's own `v`: the format this release writes,
+//! or, in a lake carried up from an older one, that event's older format.
+//! The export reads
 //! through the head as it stood when it began, a page of the feed at a
 //! time, writing each line as it comes; it writes only into an empty or
 //! absent directory, and a failed export leaves nothing behind.
@@ -34,7 +36,8 @@
 //!
 //! [`verify`] reads only `log/`, a line or a block at a time, each event
 //! restored from its line or its block: canonical lines, consecutive positions, the hash chain from 64 zeros, every checkpoint
-//! against the files before it, one format version this release reads, and
+//! against the files before it, every line in a format this release reads
+//! and none below an event before it (§6: a lake's formats never fall), and
 //! no member a reader of the lake refuses (`crate::log::misplaced`), so an
 //! import refuses it before it writes.
 
@@ -47,7 +50,7 @@ use lakelands_api::engine::CanonicalEvent;
 use lakelands_api::error::{Case, Detail, Doing, Flaw, Part};
 use lakelands_api::event::{Digest, Event, EventBody, LOG_FORMAT_VERSION};
 use lakelands_api::seam::{ChangeFeed, FeedFilter};
-use lakelands_api::{Error, LakeId, LakeStore, Position, Refusal, Result};
+use lakelands_api::{Error, LakeId, LakeStore, Position, Principal, Refusal, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -80,7 +83,9 @@ pub struct Manifest {
     pub through: Position,
     /// The hash of the event at `through`.
     pub hash: Digest,
-    /// The one format version its events are written in.
+    /// The format this release writes, which its newest events are in;
+    /// events of a lake it carried up keep the format they were written
+    /// in, below it.
     pub format: u32,
     /// The segment files, in order.
     pub segments: Vec<SegmentFile>,
@@ -245,7 +250,8 @@ async fn write_into(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
     let log = dir.join("log");
     fs::create_dir_all(&log).map_err(|e| io(Doing::Create, &log, e))?;
     let start = (None, Position::GENESIS, Digest::zero());
-    let (segments, hash) = copy(feed, dir, start, through).await?;
+    let who = Principal::store(store.lake());
+    let (segments, hash) = copy(feed, &who, dir, start, through).await?;
     let manifest = Manifest {
         lake: store.lake().clone(),
         through,
@@ -264,13 +270,14 @@ async fn write_into(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
 /// and the hash at `through`, `log/` synced after them.
 async fn copy(
     feed: &dyn ChangeFeed,
+    who: &Principal,
     dir: &Path,
     (mut open, mut next, mut hash): (Option<Segment>, Position, Digest),
     through: Position,
 ) -> Result<(Vec<SegmentFile>, Digest)> {
     let mut segments = Vec::new();
     'feed: while next <= through {
-        let batch = feed.poll(next, &FeedFilter::default(), PAGE).await?;
+        let batch = feed.poll(who, next, &FeedFilter::default(), PAGE).await?;
         if batch.events.is_empty() {
             break;
         }
@@ -347,6 +354,7 @@ pub struct Backup {
 /// refused run changes nothing: what a stopped run left after the last
 /// line is cut only once that line is the lake's.
 pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) -> Result<Backup> {
+    let who = &Principal::store(store.lake());
     let refused = |case: Case| Error::refused(None, Refusal::Precondition(Box::new(case.into())));
     let names: std::io::Result<Vec<_>> = match fs::read_dir(dir) {
         Ok(entries) => entries.map(|e| e.map(|e| e.file_name())).collect(),
@@ -377,7 +385,7 @@ pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
         let held = tail.position;
         let old = *first.get_or_insert(held);
         let at = |position| async move {
-            let found = feed.poll(position, &FeedFilter::default(), 1).await?;
+            let found = feed.poll(who, position, &FeedFilter::default(), 1).await?;
             Ok::<_, Error>(found.events.into_iter().find(|e| e.position == position))
         };
         let derived = |e: &Event| {
@@ -401,7 +409,7 @@ pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
         // run goes too, and the file's end is read again, so that the
         // append is written whole.
         if let Some(before) = tail.run.0.checked_sub(1).map(Position) {
-            let two = feed.poll(before, &FeedFilter::default(), 2).await?;
+            let two = feed.poll(who, before, &FeedFilter::default(), 2).await?;
             let end = |p: Position| two.append_of(p).unwrap_or(p);
             if end(before) == end(tail.run) {
                 files.push(path);
@@ -416,7 +424,7 @@ pub async fn backup(store: &dyn LakeStore, feed: &dyn ChangeFeed, dir: &Path) ->
                 Position(first_of(&path).unwrap_or(held.0)),
             )?),
         };
-        let (segments, hash) = copy(feed, dir, (open, tail.run, start.prev), through).await?;
+        let (segments, hash) = copy(feed, who, dir, (open, tail.run, start.prev), through).await?;
         let again = (tail.run.0 < old.0).then_some(tail.run);
         break (Some(old), again, segments, hash, through);
     };
@@ -528,6 +536,7 @@ struct Chain {
     prev: Digest,
     known_at: Option<lakelands_api::Timestamp>,
     fence: u64,
+    format: u32,
     sealed: Vec<(Position, Position, String)>,
 }
 
@@ -571,6 +580,13 @@ impl Chain {
             return damaged(at, Flaw::FenceBelow { fence, floor });
         }
         self.fence = event.fence;
+        // Formats never fall (log-format §6): a release appends in its
+        // own format onto a lake of the same or an older one.
+        if event.v < self.format {
+            let (v, floor) = (u64::from(event.v), u64::from(self.format));
+            return damaged(at, Flaw::FormatFalls { v, floor });
+        }
+        self.format = event.v;
         // `known_at` never goes back (log-format §1.3).
         if let Some(before) = self.known_at
             && event.known_at < before
@@ -649,6 +665,14 @@ pub fn lake_of(dir: &Path) -> Option<String> {
 
 /// An export's segment files, in order.
 pub fn segment_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    prefix_files(dir, None)
+}
+
+/// The segment files that hold the log through `through`, in order: the
+/// files that start at or before it, which are all of them where it is
+/// `None` (077 § A restore may stop at a position). The file that holds
+/// the position is listed whole; reading it stops at the position.
+pub fn prefix_files(dir: &Path, through: Option<Position>) -> Result<Vec<PathBuf>> {
     let log = dir.join("log");
     let mut files: Vec<PathBuf> = fs::read_dir(&log)
         .map_err(|e| io(Doing::Read, &log, e))?
@@ -656,6 +680,10 @@ pub fn segment_files(dir: &Path) -> Result<Vec<PathBuf>> {
         .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
         .collect();
     files.sort();
+    if let Some(through) = through {
+        // A name that gives no position stays, for the verifier to refuse.
+        files.retain(|p| first_of(p).is_none_or(|first| first <= through.0));
+    }
     Ok(files)
 }
 
@@ -737,12 +765,24 @@ fn ends_of(dir: &Path) -> Option<(serde_json::Value, serde_json::Value, Position
 /// Verify an export from its segment files alone, a line at a time: the
 /// chain from position 0 through the last line, and its hash.
 pub fn verify(dir: &Path) -> Result<Verification> {
-    let files = segment_files(dir)?;
+    verify_through(dir, None)
+}
+
+/// [`verify`] through `through` and no further: the files before the one
+/// that holds the position whole, that one through the position's append,
+/// and every checkpoint at or below the position against the files before
+/// it. Damage past the position is not read. A position inside an append
+/// is refused naming the append's end, and one past the head naming the
+/// head (077 § A restore may stop at a position).
+pub fn verify_through(dir: &Path, through: Option<Position>) -> Result<Verification> {
+    let files = prefix_files(dir, through)?;
+    let refused = |case: Case| Error::refused(None, Refusal::Precondition(Box::new(case.into())));
     let mut chain = Chain {
         next: Position::GENESIS,
         prev: Digest::zero(),
         known_at: None,
         fence: 0,
+        format: 0,
         sealed: Vec::new(),
     };
     for (index, path) in files.iter().enumerate() {
@@ -762,6 +802,7 @@ pub fn verify(dir: &Path) -> Result<Verification> {
         let reader = BufReader::new(File::open(path).map_err(|e| io(Doing::Read, path, e))?);
         let mut events = crate::log::Restoring::new(reader, true);
         let mut digest = Sha256::new();
+        let mut stopped = false;
         loop {
             let event = match events.next_event() {
                 Ok(Some(event)) => event,
@@ -799,11 +840,22 @@ pub fn verify(dir: &Path) -> Result<Verification> {
                     return damaged(chain.next, flaw);
                 }
             };
+            let (at, end) = (chain.next, event.end);
             let event = chain.event(event.event, index, first)?;
             digest.update(&event);
             digest.update(b"\n");
+            if through == Some(at) {
+                if end > at {
+                    let (position, end) = (at, end);
+                    return Err(refused(Case::RestoreInsideAppend { position, end }));
+                }
+                stopped = true;
+                break;
+            }
         }
-        events.end().or_else(|flaw| damaged(chain.next, flaw))?;
+        if !stopped {
+            events.end().or_else(|flaw| damaged(chain.next, flaw))?;
+        }
         if chain.next == first {
             let name = name.to_string();
             return damaged(first, Flaw::NoEventIn { name });
@@ -815,6 +867,12 @@ pub fn verify(dir: &Path) -> Result<Verification> {
     }
     if chain.next == Position::GENESIS {
         return damaged(Position::GENESIS, Flaw::NoSegmentFile);
+    }
+    if let Some(position) = through
+        && position >= chain.next
+    {
+        let head = Position(chain.next.0 - 1);
+        return Err(refused(Case::RestorePastHead { position, head }));
     }
     Ok(Verification {
         from: Position::GENESIS,

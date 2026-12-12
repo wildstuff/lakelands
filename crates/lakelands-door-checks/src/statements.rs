@@ -932,8 +932,5 @@ fn given_as(name: &str, value: &str) -> Params {
 }
 
 fn invalid(case: Case) -> Error {
-    Error::Refused {
-        field: None,
-        reason: Refusal::Invalid(Box::new(Said::from(case))),
-    }
+    Error::refused(None, Refusal::Invalid(Box::new(Said::from(case))))
 }

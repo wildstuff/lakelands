@@ -482,7 +482,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -533,9 +533,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -1050,12 +1050,13 @@ dependencies = [
 
 [[package]]
 name = "lakelands-api"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "async-trait",
  "futures-core",
  "jiff",
  "jiff-tzdb",
+ "regex",
  "rust_decimal",
  "ryu",
  "serde",
@@ -1068,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-backings"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1081,6 +1082,7 @@ dependencies = [
  "lakelands-engine-mem",
  "lakelands-store",
  "ring",
+ "rusqlite",
  "rustls",
  "serde",
  "serde_json",
@@ -1092,7 +1094,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-cli"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1112,6 +1114,7 @@ dependencies = [
  "lakelands-engine-sqlite",
  "lakelands-server",
  "lakelands-store",
+ "lakelands-test-pg",
  "postgres",
  "rusqlite",
  "serde",
@@ -1122,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-client"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1138,7 +1141,7 @@ dependencies = [
  "lakelands-engine-sqlite",
  "lakelands-server",
  "lakelands-store",
- "postgres",
+ "lakelands-test-pg",
  "rustls",
  "serde",
  "serde_json",
@@ -1149,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-core"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "async-trait",
  "flate2",
@@ -1169,7 +1172,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-cypher"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "lakelands-api",
  "lakelands-engine-mem",
@@ -1180,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-door-checks"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1196,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-engine-mem"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "lakelands-api",
  "lakelands-core",
@@ -1209,11 +1212,13 @@ dependencies = [
 
 [[package]]
 name = "lakelands-engine-pg"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "lakelands-api",
+ "lakelands-backings",
  "lakelands-core",
  "lakelands-store",
+ "lakelands-test-pg",
  "peak_alloc",
  "postgres",
  "rustls",
@@ -1226,7 +1231,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-engine-sqlite"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "fs4",
  "lakelands-api",
@@ -1243,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-server"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1253,6 +1258,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "lakelands-api",
+ "lakelands-core",
  "lakelands-cypher",
  "lakelands-door-checks",
  "lakelands-engine-mem",
@@ -1267,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-store"
-version = "0.23.1"
+version = "0.38.0"
 dependencies = [
  "aes",
  "aes-gcm-siv",
@@ -1281,13 +1287,20 @@ dependencies = [
  "lakelands-engine-mem",
  "lakelands-engine-pg",
  "lakelands-engine-sqlite",
- "postgres",
+ "lakelands-test-pg",
  "rust_decimal",
  "serde",
  "serde_json",
  "sha2",
  "tokio",
  "zeroize",
+]
+
+[[package]]
+name = "lakelands-test-pg"
+version = "0.38.0"
+dependencies = [
+ "postgres",
 ]
 
 [[package]]
@@ -1508,9 +1521,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkg-config"
@@ -1808,9 +1821,9 @@ dependencies = [
 
 [[package]]
 name = "rmcp"
-version = "3.4.1"
+version = "3.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b6317cd8c13e3ec9033cf2aa5aa92cd743f0f4f8a93cddc42ea0ae6ce3b8898"
+checksum = "d24a7e92f4bcaa36b97fa93c4fa7ca8f3e669eced949345b3462dba333c7f909"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -1818,10 +1831,12 @@ dependencies = [
  "futures",
  "http",
  "indexmap",
+ "libc",
  "pin-project-lite",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "sse-stream",
  "thiserror",
  "tokio",
@@ -1884,15 +1899,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.2",
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1955,9 +1970,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -1982,18 +1997,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2002,9 +2017,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -2519,9 +2534,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",

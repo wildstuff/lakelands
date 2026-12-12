@@ -400,9 +400,7 @@ async fn a_proposed_call_reads_across_again_at_its_accept(store: Store) -> Held 
     let upsert = serde_json::from_value(upsert).expect("a write");
     let proposed = l.cat.propose(&l.own, upsert, "why".into()).await;
     let Ok(Outcome::Proposed { proposal: up, .. }) = proposed else {
-        return Err(Failure::new(format!(
-            "the owner proposes the upsert; {proposed:?}"
-        )));
+        fail!("the owner proposes the upsert; {proposed:?}");
     };
     let p = vetted(&l, &l.own, "i1").await?;
     for p in [&p, &up] {
@@ -690,10 +688,7 @@ async fn a_verb_that_reads_across_is_its_callers_only_where_it_reads_the_far_fie
     store: Store,
 ) -> Held {
     let (s, l) = (store.as_ref(), lake(&store).await?);
-    let nope = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let nope = Err(Error::refused(None, Refusal::NotGranted));
     let hidden = |ty: &str| json!({"default": "write", "types": {ty: {"default": "none"}}});
     let mut red = Vec::new();
     let on = |id: &str, ty: &str, field: &str, access| field_access(s, id, ty, &[(field, access)]);

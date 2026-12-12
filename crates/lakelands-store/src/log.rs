@@ -170,6 +170,7 @@ pub(crate) fn unsealed(
     let own = d.writer == crate::record::STORE_WRITER;
     let on_behalf_of = (context.on_behalf_of.take()).filter(|_| !own);
     context.occasion = context.occasion.filter(|_| !own);
+    context.asked_through = context.asked_through.filter(|_| !own);
     Event {
         upstream: d.upstream,
         v: LOG_FORMAT_VERSION,
@@ -206,9 +207,14 @@ pub(crate) fn unsealed(
 /// ([`EngineOpener::log_ends`](lakelands_api::engine::EngineOpener::log_ends)),
 /// read here as the open reads a line of a format it does not run; the
 /// judgement itself, shared with the verifier of an archive, is core's.
-pub fn one_format(lake: &LakeId, ends: Option<&(CanonicalEvent, CanonicalEvent)>) -> Result<()> {
+/// Answers the format the last event is written in, where the log holds
+/// one: a writer's open of an older one carries the lake up.
+pub(crate) fn one_format(
+    lake: &LakeId,
+    ends: Option<&(CanonicalEvent, CanonicalEvent)>,
+) -> Result<Option<u64>> {
     let Some((first, tip)) = ends else {
-        return Ok(());
+        return Ok(None);
     };
     let at = (first.position, tip.position);
     // Every line holds its `v`; a `lake_created` may leave members to its
@@ -221,7 +227,8 @@ pub fn one_format(lake: &LakeId, ends: Option<&(CanonicalEvent, CanonicalEvent)>
             .or_else(line)
     };
     let (first, tip) = (read(first), read(tip));
-    lakelands_core::log::one_format(lake.as_str(), at, first.as_ref(), tip.as_ref())
+    lakelands_core::log::one_format(lake.as_str(), at, first.as_ref(), tip.as_ref())?;
+    Ok(tip.and_then(|t| t.get("v").and_then(serde_json::Value::as_u64)))
 }
 
 fn corrupt(position: Position, flaw: Flaw) -> Error {
@@ -231,9 +238,11 @@ fn corrupt(position: Position, flaw: Flaw) -> Error {
 /// Restore a stored event and verify it: its line and its block are
 /// canonical and restore it (`lakelands_core::log::restore`), the hash is
 /// the hash of the restored event without it, and the members the engine
-/// keeps beside the line agree with it. An event in another format
-/// version than the release's one is refused before anything else of it
-/// is read (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
+/// keeps beside the line agree with it. A line in a log format this
+/// release does not read is refused before anything else of it is read;
+/// an event of an older format this release reads, of a lake a writer's
+/// open carried up, is restored as its release wrote it
+/// (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
 pub fn open(stored: &CanonicalEvent) -> Result<Event> {
     open_with(&mut Restorer::default(), stored)
 }
@@ -241,7 +250,7 @@ pub fn open(stored: &CanonicalEvent) -> Result<Event> {
 /// [`open`], the event restored by `restorer`, which keeps the last block
 /// it restored one from: what a reader of more than one event opens them
 /// with.
-pub fn open_with(restorer: &mut Restorer, stored: &CanonicalEvent) -> Result<Event> {
+pub(crate) fn open_with(restorer: &mut Restorer, stored: &CanonicalEvent) -> Result<Event> {
     let at = stored.position;
     let (value, whole) = restorer.restore(stored).map_err(|f| corrupt(at, f))?;
     let hash = hash_without_hash(value.clone());
@@ -283,7 +292,7 @@ pub fn open_with(restorer: &mut Restorer, stored: &CanonicalEvent) -> Result<Eve
 
 /// Check that events follow each other: consecutive positions, each
 /// naming the hash of the one before.
-pub fn check_link(before: Option<(&Position, &Digest)>, event: &Event) -> Result<()> {
+pub(crate) fn check_link(before: Option<(&Position, &Digest)>, event: &Event) -> Result<()> {
     let (want_pos, want_prev) = match before {
         Some((p, h)) => (p.next(), h.clone()),
         None => (Position::GENESIS, Digest::zero()),

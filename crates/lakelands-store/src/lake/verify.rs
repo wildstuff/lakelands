@@ -9,7 +9,7 @@ impl Lake {
     /// segment after the first begins with one, and that no event holds a
     /// number written as an integer beyond ±(2^53 − 1), which the seal
     /// lets none write and another reader would hash differently.
-    pub fn verify(
+    pub(crate) fn verify(
         &self,
         from: Option<Position>,
         through: Option<Position>,
@@ -22,6 +22,7 @@ impl Lake {
         };
         let mut before = prev.as_ref().map(|e| (e.position, e.hash.clone()));
         let mut fence = prev.as_ref().map(|e| e.fence);
+        let mut format = prev.as_ref().map(|e| e.v);
         let mut known = prev.map(|e| e.known_at);
         let segments = self.engine.segments()?;
         // Where a segment after the first begins: behind each sealed one.
@@ -68,6 +69,14 @@ impl Lake {
                     return Err(damaged(Part::Log, Some(e.position), flaw));
                 }
                 fence = Some(e.fence);
+                // Formats never fall (`docs/log-format.md` §6): a writer's
+                // open carries an older lake up, never down.
+                if let Some(floor) = format.filter(|f| e.v < *f) {
+                    let (v, floor) = (u64::from(e.v), u64::from(floor));
+                    let flaw = Flaw::FormatFalls { v, floor };
+                    return Err(damaged(Part::Log, Some(e.position), flaw));
+                }
+                format = Some(e.v);
                 if let EventBody::Checkpoint {
                     through,
                     hash,
@@ -96,7 +105,7 @@ impl Lake {
     /// is at or before `t`; none before the lake's first event. A binary
     /// search, reading one event per probe: `known_at` never decreases
     /// along the log (`docs/log-format.md` §1.3).
-    pub fn position_at(&self, t: Timestamp) -> Result<Option<Position>> {
+    pub(crate) fn position_at(&self, t: Timestamp) -> Result<Option<Position>> {
         self.position_through(t, Some(self.head()))
     }
 
@@ -144,21 +153,64 @@ impl Lake {
     /// a vector, from the engine's index, and those without one whose
     /// `embed.from` fields hold text, counted over pages of the records
     /// the engine selects by `<field> is null`, restricted ones included.
-    pub fn vector_coverage(
+    pub(crate) fn vector_coverage(
         &self,
         ty: &TypeName,
     ) -> Result<Vec<lakelands_api::read::VectorCoverage>> {
         let view = self.engine.view(None)?;
         let decl = Ontology::at(view.as_ref())?.ty(ty)?.clone();
-        let mut out = Vec::new();
-        for f in &decl.fields {
-            let Some(embed) = &f.embed else {
-                continue;
-            };
-            let embedded = match self.engine.vectors() {
-                Some(index) => index.count(ty, f.name.as_str())?,
-                None => 0,
-            };
+        self.covered(view.as_ref(), &decl, None)
+    }
+
+    /// [`Self::vector_coverage`] of `decl` in `view`, as the principal of
+    /// `sees` is answered it where one asks: the embedding fields it reads,
+    /// over the records it is answered. One answered every record of the
+    /// type is counted as the host is; else every live record is walked,
+    /// and one is counted embedded where its field holds a vector.
+    pub(crate) fn covered(
+        &self,
+        view: &dyn ProjectionView,
+        decl: &TypeDecl,
+        sees: Option<&Sight>,
+    ) -> Result<Vec<lakelands_api::read::VectorCoverage>> {
+        let ty = &decl.name;
+        let read = |f: &&FieldDecl| f.embed.is_some() && sees.is_none_or(|s| s.reads(ty, &f.name));
+        let fields: Vec<&FieldDecl> = decl.fields.iter().filter(read).collect();
+        let mut out: Vec<_> = (fields.iter())
+            .map(|f| lakelands_api::read::VectorCoverage {
+                field: f.name.clone(),
+                embedded: 0,
+                due: 0,
+            })
+            .collect();
+        let narrowed = sees.filter(|s| !s.sees_all() || s.narrows(ty));
+        let embed = |f: &FieldDecl, r: &StoredRecord| {
+            let embed = f.embed.as_ref().expect("an embedding field");
+            crate::backed::embed_text(embed, &r.fields).is_some()
+        };
+        if let Some(sees) = narrowed
+            && !fields.is_empty()
+        {
+            crate::lake::walk(view, ty, false, |r| {
+                if !crate::reads::answered_rows(view, sees, decl, &[&r])?[0] {
+                    return Ok(());
+                }
+                let r = sees.told(&r).expect("an answered record is told");
+                for (f, n) in fields.iter().zip(out.iter_mut()) {
+                    if r.fields.get(&f.name).is_some_and(|v| !v.is_null()) {
+                        n.embedded += 1;
+                    } else if embed(f, &r) {
+                        n.due += 1;
+                    }
+                }
+                Ok(())
+            })?;
+            return Ok(out);
+        }
+        for (f, n) in fields.iter().zip(out.iter_mut()) {
+            if let Some(index) = self.engine.vectors() {
+                n.embedded = index.count(ty, f.name.as_str())?;
+            }
             let mut scan = lakelands_api::engine::Scan {
                 filter: Some(lakelands_api::expr::Expr::IsNull {
                     arg: Box::new(lakelands_api::expr::Expr::Path {
@@ -169,13 +221,9 @@ impl Lake {
                 restricted: true,
                 ..Default::default()
             };
-            let mut due = 0;
             loop {
                 let rows = view.scan(ty, &scan)?;
-                due += rows
-                    .iter()
-                    .filter(|r| crate::backed::embed_text(embed, &r.fields).is_some())
-                    .count() as u64;
+                n.due += rows.iter().filter(|r| embed(f, r)).count() as u64;
                 match rows.last() {
                     Some(last) if rows.len() == PAGE as usize => {
                         scan.after = Some(lakelands_api::engine::After {
@@ -186,11 +234,6 @@ impl Lake {
                     _ => break,
                 }
             }
-            out.push(lakelands_api::read::VectorCoverage {
-                field: f.name.clone(),
-                embedded,
-                due,
-            });
         }
         Ok(out)
     }
@@ -199,7 +242,7 @@ impl Lake {
 impl Turn<'_> {
     /// Seal the active segment and write the checkpoint that opens the
     /// next, as one step.
-    pub fn checkpoint(&self) -> Result<Position> {
+    pub(crate) fn checkpoint(&self) -> Result<Position> {
         // A segment is sealed only over events the projection has folded.
         self.seal(&mut *self.for_write()?)
     }
@@ -271,7 +314,7 @@ impl Turn<'_> {
     /// lost writer takes the lease again before it, as a write does: its
     /// `lease_taken` changes no answer. It is an act's own reclaim: one
     /// that runs clears a reclaim owed (lakelands#1179).
-    pub fn compact(&self) -> Result<lakelands_api::write::CompactReport> {
+    pub(crate) fn compact(&self) -> Result<lakelands_api::write::CompactReport> {
         let mut w = self.writer();
         self.regain(&mut w)?;
         if w.lease.is_none() {

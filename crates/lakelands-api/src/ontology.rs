@@ -328,6 +328,18 @@ pub struct FieldDecl {
     /// the schema hash: it says how values are kept, not what they are.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erasable: bool,
+    /// Whether a value of the field a type's verb wrote last is the
+    /// state move's, and so no owner's when its source is taken back
+    /// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`). Not
+    /// part of the schema hash: it says how a take-back reads a value.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub state_move: bool,
+    /// Whether the field says which hand or plane wrote a record, not a
+    /// value of it, so no write of it makes an owner, whoever wrote it
+    /// (`docs/decisions/121-a-stamp-makes-no-owner.md`). Not part of the
+    /// schema hash: it says how a take-back reads a value.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stamp: bool,
     /// What the field means, for people and agents. Not part of the
     /// schema hash (`docs/decisions/007-schema-hash-covers-shape.md`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -421,6 +433,10 @@ struct InputWire {
     searchable: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     erasable: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    state_move: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    stamp: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -448,6 +464,8 @@ impl From<&FunctionInput> for InputWire {
             sensitive,
             searchable,
             erasable,
+            state_move,
+            stamp,
             description,
             label,
             embed,
@@ -468,6 +486,8 @@ impl From<&FunctionInput> for InputWire {
             sensitive,
             searchable,
             erasable,
+            state_move,
+            stamp,
             description,
             label,
             embed,
@@ -496,6 +516,8 @@ impl From<InputWire> for FunctionInput {
                 sensitive: w.sensitive,
                 searchable: w.searchable,
                 erasable: w.erasable,
+                state_move: w.state_move,
+                stamp: w.stamp,
                 description: w.description,
                 label: w.label,
                 embed: w.embed,
@@ -532,6 +554,25 @@ impl FieldDecl {
     /// Whether it is computed at every read ([`ComputedAt::Read`]).
     pub fn at_read(&self) -> bool {
         self.computed_at == Some(ComputedAt::Read)
+    }
+
+    /// What a rule reading this field reads beyond the write it judges:
+    /// a value computed at the read, or one computed outside the lake (an
+    /// embedding, or a function whose backing is not `expr`); `None` where
+    /// the field moves only with its record's write.
+    fn computed_beyond<'f>(
+        &self,
+        function: impl Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
+    ) -> Option<Beyond> {
+        let field = self.name.clone();
+        let backed = |n: &str| function(n).is_some_and(|f| f.backing != "expr");
+        if self.at_read() {
+            Some(Beyond::ComputedAtRead { field })
+        } else if self.embed.is_some() || self.function.as_deref().is_some_and(backed) {
+            Some(Beyond::ComputedOutside { field })
+        } else {
+            None
+        }
     }
 }
 
@@ -887,7 +928,6 @@ impl TypeDecl {
         let e = c.holds.checked(crate::expr::Place::Constraint)?;
         let mut paths = Vec::new();
         crate::expr::paths(&e, &mut paths);
-        let backed = |n: &str| function(n).is_some_and(|f| f.backing != "expr");
         let beyond = if paths.iter().any(|p| p.len() > 1) {
             Some(Beyond::Path)
         } else if e.calls(&[Func::InSet]) {
@@ -897,17 +937,7 @@ impl TypeDecl {
         } else if e.calls(&[Func::Exists]) {
             Some(Beyond::Exists)
         } else {
-            e.fields_read().into_iter().find_map(|n| {
-                let f = self.field(n)?;
-                let field = n.clone();
-                if f.at_read() {
-                    Some(Beyond::ComputedAtRead { field })
-                } else if f.embed.is_some() || f.function.as_deref().is_some_and(backed) {
-                    Some(Beyond::ComputedOutside { field })
-                } else {
-                    None
-                }
-            })
+            (e.fields_read().into_iter()).find_map(|n| self.field(n)?.computed_beyond(&function))
         };
         if let Some(reads) = beyond {
             let constraint = c.name.clone();
@@ -918,25 +948,106 @@ impl TypeDecl {
         if !e.clock_compared() {
             return Err(Case::ClockNotCompared { constraint });
         }
-        let declared = |n: &&FieldName| self.has_field(n);
-        if let Some(n) = e.fields_read().into_iter().find(|n| !declared(n)) {
-            let (ty, field) = (self.name.clone(), n.clone());
-            return Err(Case::UnknownField { ty, field });
-        }
+        self.reads_declared(&e)?;
         self.series_read(&e)?;
         Ok(e)
+    }
+
+    /// The checks `declare` makes of a set rule, a constraint with `over`
+    /// (`docs/decisions/124-*`): `over` is the rule's, which the caller
+    /// takes out of `c`, and `parent` is the type it references,
+    /// `None` where that is a borrowed type. The typed `holds`, or the first
+    /// thing it reads that a set cannot judge, refused as
+    /// `constraint_reads_beyond` naming the part: an `over` that is no
+    /// reference or is borrowed, a member field outside an aggregate, a
+    /// parent field computed at the read or outside the lake or read
+    /// beyond one step, `previous`, `changed`, the clock, `preceding`, or a
+    /// rule no set passes, the empty one included.
+    pub fn set_rule_reach<'f>(
+        &self,
+        c: &ConstraintDecl,
+        over: &FieldName,
+        parent: Option<&TypeDecl>,
+        function: impl Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
+    ) -> Result<crate::expr::Expr, Case> {
+        let beyond = |reads| Case::ConstraintReadsBeyond {
+            constraint: c.name.clone(),
+            reads: Box::new(reads),
+        };
+        let over = over.clone();
+        let reference = self
+            .field(&over)
+            .is_some_and(|f| f.ty.kind == StorageKind::Reference);
+        if !reference {
+            return Err(beyond(Beyond::OverNotReference { field: over }));
+        }
+        let Some(parent) = parent else {
+            return Err(beyond(Beyond::OverBorrowed { field: over }));
+        };
+        let e = c
+            .holds
+            .checked(crate::expr::Place::Group)
+            .map_err(|case| match case {
+                Case::OnlyInWrite { .. } | Case::PrecedingHere => beyond(Beyond::OneRecordsWrite),
+                other => other,
+            })?;
+        if e.calls(&[Func::Now, Func::Today]) {
+            return Err(beyond(Beyond::OneRecordsWrite));
+        }
+        let mut paths = Vec::new();
+        crate::expr::outside_aggregates(&e, &mut paths);
+        for path in paths {
+            let [first, rest @ ..] = path else { continue };
+            if first != &over || rest.len() > 1 {
+                let field = first.clone();
+                return Err(beyond(if first == &over {
+                    Beyond::BeyondOneStep
+                } else {
+                    Beyond::MemberOutsideAggregate { field }
+                }));
+            }
+            let Some(n) = rest.first() else {
+                let field = over.clone();
+                return Err(beyond(Beyond::MemberOutsideAggregate { field }));
+            };
+            let Some(f) = parent.field(n) else {
+                let (ty, field) = (parent.name.clone(), n.clone());
+                return Err(Case::UnknownField { ty, field });
+            };
+            if let Some(reads) = f.computed_beyond(&function) {
+                return Err(beyond(reads));
+            }
+        }
+        self.reads_declared(&e)?;
+        if e.set_never_passes() {
+            return Err(beyond(Beyond::NoSetPasses));
+        }
+        Ok(e)
+    }
+
+    /// `e`, refused as `unknown_field` where the first segment of one of
+    /// its paths is a field this type does not declare.
+    fn reads_declared(&self, e: &crate::expr::Expr) -> Result<(), Case> {
+        match e.fields_read().into_iter().find(|n| !self.has_field(n)) {
+            Some(n) => Err(Case::UnknownField {
+                ty: self.name.clone(),
+                field: n.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// Whether every `preceding` in `e`, a constraint or a trigger's
     /// `when` over this type, reads its series as `declare` takes it: a
     /// series matched on fields an exact-text index keeps, text or a
-    /// reference, so a write reads one series and never the type, and
-    /// ordered by a field of a kind with an order; never over a view's
+    /// reference, so a write reads one series and never the type unless
+    /// it matches on none (lakelands#1954), and ordered by a field of a
+    /// kind with an order; never over a view's
     /// rows, which a write stages apart from its records.
     pub fn series_read(&self, e: &crate::expr::Expr) -> Result<(), Case> {
         let kind = |n: &FieldName| self.field(n).map(|f| f.ty.kind);
         for series in e.series().into_keys() {
-            let (by, matched) = series.split_first().expect("three arguments or more");
+            let (by, matched) = series.split_first().expect("two arguments or more");
             if self.view.is_some() {
                 return Err(Case::PrecedingHere);
             }
@@ -1364,6 +1475,12 @@ pub struct TypeDecl {
     /// the schema hash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// Whether the type's existence is kept from a principal who may not see
+    /// it: such a type answers as a type that is not declared, where one not
+    /// marked is refused as not granted, naming the type (120). Not part of
+    /// the schema hash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secret: bool,
     /// Who retires its records: its authors through `retire` (the
     /// default), or only its verbs whose effect is `retire`
     /// (lakelands#1148). Not part of the schema hash.
@@ -1401,6 +1518,12 @@ pub struct ConstraintDecl {
     /// record as its source sent it.
     #[serde(default, skip_serializing_if = "AtIngest::refuses")]
     pub at_ingest: AtIngest,
+    /// The reference field that makes this a set rule: the record it names
+    /// is the parent, and `holds` is read once per parent over the set of
+    /// live records of this type that share it
+    /// (`docs/decisions/124-*`). Not part of the schema hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<FieldName>,
 }
 
 /// What `ingest` does with a record that breaks a constraint.
@@ -1448,8 +1571,10 @@ impl Risk {
     }
 }
 
+crate::tagged_enum! {
+    tag = "effect", names = "snake_case", permit;
 /// What a verb does when it runs.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "effect", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum VerbEffect {
@@ -1469,6 +1594,7 @@ pub enum VerbEffect {
     /// Retires the record it is called on, as `retire` does; on a type
     /// retired by its verbs, the only door that does (lakelands#1148).
     Retire,
+}
 }
 
 impl VerbEffect {

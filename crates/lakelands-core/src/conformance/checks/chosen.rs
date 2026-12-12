@@ -208,7 +208,7 @@ async fn a_lake_with_the_switch_off_chooses_nothing_and_a_hosts_setting_wins(
     off.choose_order_index = false;
     let store = (given.relimit)(store, Seams::default(), off)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     for _ in 0..5 {
         page(&l, &l.own, 0).await?;
@@ -222,7 +222,7 @@ async fn a_lake_with_the_switch_off_chooses_nothing_and_a_hosts_setting_wins(
     // type's other field, `n`.
     let store = (given.relimit)(store, Seams::default(), limits())
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     // Two pages are fewer than `order_after_pages` (3): nothing is chosen.
     for _ in 0..2 {
@@ -269,7 +269,7 @@ async fn a_lake_with_the_switch_off_chooses_nothing_and_a_hosts_setting_wins(
     one.order_max_fields = 1;
     let store = (given.relimit)(store, Seams::default(), one)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     for _ in 0..4 {
         page_of(&l, &l.own, "row", "s", 0).await?;
@@ -302,7 +302,7 @@ async fn a_lake_with_the_switch_off_chooses_nothing_and_a_hosts_setting_wins(
     );
     let store = (given.relimit)(store, Seams::default(), off)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     page(&l, &l.own, 0).await?;
     ensure!(
@@ -323,7 +323,7 @@ async fn a_write_during_the_chunked_build_is_answered_before_it_ends_and_is_in_t
     chunked.order_chunk = 1;
     let store = (given.relimit)(store, Seams::default(), chunked)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     weigh(&l).await?;
     // Building: `sorted_whole` no longer names `n`, and `chosen` not yet.
@@ -375,7 +375,7 @@ async fn a_chosen_field_the_lake_has_not_ordered_by_for_the_window_is_dropped(
     unused.order_unused_secs = 2;
     let store = (given.relimit)(store, Seams::default(), unused)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))?;
+        .doing("the harness opened no lake")?;
     let l = Lake::of(store.as_ref());
     weigh(&l).await?;
     ensure!(

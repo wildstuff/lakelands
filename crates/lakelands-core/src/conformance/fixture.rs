@@ -6,7 +6,7 @@
 //! The helpers that can fail answer a [`Failure`] naming what was being
 //! done; [`Must`] does the same for any call a check makes itself.
 
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::future::Future;
 use std::pin::Pin;
 use std::str::FromStr;
@@ -72,6 +72,7 @@ pub fn refused_on(a: &impl Answer) -> Option<(&str, &Refusal)> {
         Some(Error::Refused {
             field: Some(f),
             reason,
+            ..
         }) => Some((f.as_str(), reason)),
         _ => None,
     }
@@ -239,6 +240,20 @@ impl<T: Debug> Must<T> for lakelands_api::Result<T> {
     }
 }
 
+/// Turns the result of the suite's own work, a file read or written or a
+/// line parsed, into the check's own result.
+pub trait Doing<T> {
+    /// The value, or a failure saying `what` the check was doing and why
+    /// it failed.
+    fn doing(self, what: impl Display) -> Result<T, Failure>;
+}
+
+impl<T, E: Display> Doing<T> for Result<T, E> {
+    fn doing(self, what: impl Display) -> Result<T, Failure> {
+        self.map_err(|e| Failure::new(format!("{what}: {e}")))
+    }
+}
+
 /// The refusal of `verb` on the `ty` `key` whose `requires` is unmet at
 /// `part`, which a reader not shown it is not told.
 pub fn requires_unmet<T>(verb: &str, ty: &str, key: &str, part: Option<&str>) -> Result<T, Error> {
@@ -248,10 +263,10 @@ pub fn requires_unmet<T>(verb: &str, ty: &str, key: &str, part: Option<&str>) ->
         key: key.into(),
         part: part.map(|p| Box::new(Printed(p.into()))),
     };
-    Err(Error::Refused {
-        field: None,
-        reason: Refusal::Precondition(Box::new(case.into())),
-    })
+    Err(Error::refused(
+        None,
+        Refusal::Precondition(Box::new(case.into())),
+    ))
 }
 
 /// The limits every lake of the suite is opened with: the defaults, as
@@ -309,6 +324,16 @@ pub fn doors(store: &dyn LakeStore) -> Arc<dyn Catalog> {
 /// The lake's owner: a person holding every grant.
 pub fn owner(store: &dyn LakeStore) -> Principal {
     principal(store, PrincipalKind::Human, "owner", Grants::owner())
+}
+
+/// The owner of the lake named `lake`, with no store at hand.
+pub fn owner_of(lake: impl Into<lakelands_api::LakeId>) -> Principal {
+    Principal {
+        kind: PrincipalKind::Human,
+        id: "owner".into(),
+        lake: lake.into(),
+        grants: Grants::owner(),
+    }
 }
 
 /// A check's lake: its doors, and its owner, who writes most of what a
@@ -961,12 +986,24 @@ pub async fn events_from(
 /// feed followed by `next`, since a poll examines a bounded part of it.
 pub async fn followed(
     store: &dyn LakeStore,
+    from: Position,
+    filter: &lakelands_api::seam::FeedFilter,
+) -> Result<Vec<lakelands_api::event::Event>, Failure> {
+    let who = lakelands_api::Principal::store(store.lake());
+    followed_as(store, &who, from, filter).await
+}
+
+/// The events `filter` admits from `from` to the head that `who` may
+/// follow, oldest first.
+pub async fn followed_as(
+    store: &dyn LakeStore,
+    who: &Principal,
     mut from: Position,
     filter: &lakelands_api::seam::FeedFilter,
 ) -> Result<Vec<lakelands_api::event::Event>, Failure> {
     let mut events = Vec::new();
     loop {
-        let polled = store.feed().poll(from, filter, u32::MAX).await;
+        let polled = store.feed().poll(who, from, filter, u32::MAX).await;
         let batch = polled.must(&format!("reading the feed from {from} with {filter:?}"))?;
         events.extend(batch.events);
         if batch.next > batch.head || batch.next == from {
@@ -992,6 +1029,7 @@ pub fn reactive(depth: u32, cause: Option<Position>) -> WriteContext {
         cause,
         on_behalf_of: None,
         occasion: None,
+        asked_through: None,
     }
 }
 
@@ -1247,6 +1285,7 @@ pub fn source_record(ty: &str, key: &str, fields: Value) -> SourceRecord {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     }
 }
 

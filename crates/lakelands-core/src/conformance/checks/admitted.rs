@@ -89,10 +89,7 @@ async fn feed(
 }
 
 fn wrong_door(field: &str) -> Error {
-    Error::Refused {
-        field: Some(field.into()),
-        reason: Refusal::WrongDoor,
-    }
+    Error::refused(Some(field.into()), Refusal::WrongDoor)
 }
 
 /// `field` of `item` `key` at the head: its value, and the source its

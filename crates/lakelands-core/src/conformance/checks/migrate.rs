@@ -521,7 +521,7 @@ async fn the_preflight_names_every_dropped_field_and_an_empty_type_migrates_clea
 
 async fn a_migration_fills_a_fields_initial_into_the_records_that_hold_none(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use crate::conformance::checks::export::Scratch;
     use crate::conformance::checks::report_names::preview;
@@ -709,7 +709,7 @@ async fn a_migration_fills_a_fields_initial_into_the_records_that_hold_none(
         ..
     } = applied
     else {
-        return Err(Failure::new(format!("the apply answered {applied:?}")));
+        fail!("the apply answered {applied:?}");
     };
     let fired = set_off.fired;
     // The records the fill moves into a set join it in the same append.
@@ -766,9 +766,7 @@ async fn a_migration_fills_a_fields_initial_into_the_records_that_hold_none(
     let from = scratch.dir("from");
     crate::export::write(s, &from).await.must("exporting")?;
     let copy = (given.import)(from, store.lake().clone(), None, Default::default()).await;
-    let copy = copy
-        .map_err(|e| Failure::new(format!("importing: {e}")))?
-        .store;
+    let copy = copy.doing("importing")?.store;
     let imported = read(owner(copy.as_ref()), copy.as_ref()).await?;
     if rebuilt != here || imported != here {
         wrong.push(format!(
@@ -856,11 +854,11 @@ async fn a_fill_alone_fills_the_type_in_force(store: Store) -> Held {
     };
     let proposed = l.cat.propose(&l.own, write, "size".into()).await;
     let Ok(Outcome::Proposed { proposal, .. }) = proposed else {
-        return Err(Failure::new(format!("proposing the fill: {proposed:?}")));
+        fail!("proposing the fill: {proposed:?}");
     };
     let accepted = l.cat.accept(&l.own, &proposal).await;
     let Ok(Outcome::Applied { position: by, .. }) = accepted else {
-        return Err(Failure::new(format!("accepting the fill: {accepted:?}")));
+        fail!("accepting the fill: {accepted:?}");
     };
     // A version per migration, and the hash of the same declaration.
     let moved = [after, life().await?].map(|(v, h)| (v - before.0, h == before.1));

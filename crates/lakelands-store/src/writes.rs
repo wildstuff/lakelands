@@ -47,7 +47,7 @@ use lakelands_api::ontology::{
     Assignment, Authority, ConstraintDecl, EmbedDecl, FieldDecl, RelationDecl, Risk, TriggerDecl,
     TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect,
 };
-use lakelands_api::principal::{OCCASION_MAX_BYTES, WriteContext};
+use lakelands_api::principal::{ASKED_THROUGH_MAX_BYTES, OCCASION_MAX_BYTES, WriteContext};
 use lakelands_api::record::{Origin, StoredRecord};
 use lakelands_api::seam::VerbExecutor;
 use lakelands_api::write::{
@@ -82,6 +82,7 @@ mod migrate;
 mod plan;
 mod propose;
 mod record;
+mod sets;
 mod stands;
 mod touched;
 mod viewed;
@@ -98,10 +99,11 @@ use migrate::{fits, retarget_values, retargets, stored};
 pub(crate) use plan::Against;
 pub(crate) use plan::When;
 pub(crate) use plan::shown_plan;
-pub(crate) use record::Decide;
 pub(crate) use record::Envelope;
 pub use record::Write;
+pub(crate) use record::{Decide, Hold};
 pub(crate) use record::{Job, write_many};
+pub(crate) use sets::{Left, left_breaking};
 pub(crate) use stands::overruled;
 pub(crate) use touched::{Folding, Zone};
 
@@ -427,12 +429,61 @@ pub(crate) fn untold_setting(sees: &Sight<'_>, decl: &TypeDecl, key: &RecordKey)
     granted(decl.name.as_str() != SETTING_TYPE || sees.setting_told(key.as_str()))
 }
 
+/// Whether the principal of `sees` may retire a record of `decl` through
+/// `door`, judged before a record is read: no view, its `writes_only`
+/// applies, every field is its to write, and the door retires the type,
+/// else it is named the verbs that do which it is shown, or `wrong_door`
+/// (lakelands#1148).
+pub(crate) fn retires(sees: &Sight<'_>, door: Door, o: &Ontology, decl: &TypeDecl) -> Result<()> {
+    not_a_view(decl)?;
+    // Pinned at the retire door by a_holder_of_writes_only_writes_its_records_alone;
+    // the purge preflight answers this case not granted by construction
+    // (`Sight::writes` answers `Admit::Nothing`), so it cannot pin it.
+    sees.check_writes_only(decl)?;
+    granted(sees.may_retire(decl))?;
+    if door.admits_retirement(decl.retired_by) {
+        return Ok(());
+    }
+    let verbs: Vec<VerbName> = (o.verbs.values().map(|e| &e.decl))
+        .filter(|v| v.on == decl.name && matches!(v.effect, VerbEffect::Retire))
+        .filter(|v| sees.verb_shown(v))
+        .map(|v| v.name.clone())
+        .collect();
+    match verbs.is_empty() {
+        true => Err(Error::refused(None, Refusal::WrongDoor)),
+        false => Err(Error::refused(None, Refusal::VerbsOnly { verbs })),
+    }
+}
+
+/// The one judgment of a retire of `decl` at `key` by the principal of
+/// `sees` through `door`, a record door's and a purge's report's alike:
+/// [`retires`], a setting it is told, the live record `reach` finds it,
+/// and that record its to write as it stands (006), which is answered.
+pub(crate) fn judge_retire(
+    (sees, door, o): (&Sight<'_>, Door, &Ontology),
+    decl: &TypeDecl,
+    key: &RecordKey,
+    reach: impl FnOnce() -> Result<StoredRecord>,
+) -> Result<StoredRecord> {
+    retires(sees, door, o, decl)?;
+    untold_setting(sees, decl, key)?;
+    let before = reach()?;
+    granted(sees.writes_record(decl, Some(&before.fields), None))?;
+    Ok(before)
+}
+
 /// Refuse as not granted unless `ok`.
 pub(crate) fn granted(ok: bool) -> Result<()> {
     if ok {
         return Ok(());
     }
     Err(Error::not_granted())
+}
+
+/// Whether `s` is not empty, is at most `max` bytes and holds no control
+/// character: the form of a host's token.
+fn token_form(s: &str, max: usize) -> bool {
+    !s.is_empty() && s.len() <= max && !s.chars().any(char::is_control)
 }
 
 /// Refuse a write whose context is deeper than the lake's reactive
@@ -443,24 +494,34 @@ pub(crate) fn granted(ok: bool) -> Result<()> {
 /// holds a NUL, and not `who` itself, since one fact is recorded one way
 /// (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`),
 /// or whose `occasion` is empty, longer than [`OCCASION_MAX_BYTES`] or
-/// holds a control character: its shape is judged, never its meaning (088).
+/// holds a control character, as must its `asked_through`, bounded by
+/// [`ASKED_THROUGH_MAX_BYTES`]: their shape is judged, never their meaning
+/// (088, 122).
 /// Every write door calls it first, before any other check and before it
 /// takes the writer, so every door refuses it alike. It reads nothing. A
 /// host's `cause` is checked where the write appends, under the writer:
 /// that it is at or below the head, then the ceiling of the trigger whose
 /// firing it names ([`crate::lake::Lake::append_after`]).
-pub fn check_context(lake: &Lake, context: &WriteContext, who: &Principal) -> Result<()> {
+pub(crate) fn check_context(lake: &Lake, context: &WriteContext, who: &Principal) -> Result<()> {
     let max = lake.limits.max_reactive_depth;
     if context.depth > max {
         return Err(Error::refused(None, Refusal::TooDeep { max }));
     }
     if let Some(o) = &context.occasion
-        && (o.is_empty() || o.len() > OCCASION_MAX_BYTES || o.chars().any(char::is_control))
+        && !token_form(o, OCCASION_MAX_BYTES)
     {
         let case = Case::OccasionForm {
             max: OCCASION_MAX_BYTES,
         };
         return Err(Error::invalid_at(&"occasion".into(), case));
+    }
+    if let Some(a) = &context.asked_through
+        && !token_form(a, ASKED_THROUGH_MAX_BYTES)
+    {
+        let case = Case::AskedThroughForm {
+            max: ASKED_THROUGH_MAX_BYTES,
+        };
+        return Err(Error::invalid_at(&"asked_through".into(), case));
     }
     let Some(value) = &context.on_behalf_of else {
         return Ok(());
@@ -518,7 +579,7 @@ pub struct Shown {
 
 /// The record events of one append that are not in the projection yet.
 #[derive(Default)]
-pub struct Pending {
+pub(crate) struct Pending {
     records: BTreeMap<(TypeName, RecordKey), StoredRecord>,
     /// Its records in each series a `preceding` has read, by their matched
     /// values, kept as they are written: a long append of one type reads
@@ -541,6 +602,18 @@ pub struct Pending {
     calls: Option<BTreeMap<(TypeName, RecordKey), Vec<ProposalId>>>,
     /// What it holds of the views its sets of views read.
     viewed: Option<Box<viewed::Viewed>>,
+    /// Of a judge of candidates, what the earlier candidates of its call
+    /// would have left at their keys: read as a series' records alone,
+    /// so that a candidate is judged after them as the ingest window
+    /// judges a delivery's records in turn (lakelands#1849).
+    earlier: BTreeMap<(TypeName, RecordKey), StoredRecord>,
+    /// The records the unit being judged has written, each with what was
+    /// at its key before the unit's first write of it (`None`: the head's)
+    /// and the step of its last write: the sets a set rule judges at the
+    /// unit's end are those these reach (124).
+    changed: BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)>,
+    /// The step the unit is at: of an `accept_many`, its proposal's index.
+    pub(crate) step: usize,
 }
 
 /// Of each type and series, its `by` and then its matched fields, the
@@ -583,8 +656,28 @@ impl Pending {
             });
         let values: Vec<String> = values.iter().map(Value::to_string).collect();
         let keys = index.get(&values).into_iter().flatten();
-        keys.filter_map(|k| self.records.get(&(ty.clone(), k.clone())))
-            .collect()
+        let own = keys.filter_map(|k| self.records.get(&(ty.clone(), k.clone())));
+        let from = (ty.clone(), RecordKey::from(""));
+        let earlier = (self.earlier.range(from..))
+            .take_while(|((t, _), _)| t == ty)
+            .filter(|(_, r)| matched(r, series).is_some_and(|m| m == values))
+            .map(|(_, r)| r);
+        own.chain(earlier).collect()
+    }
+
+    /// What a judge of candidates holds before its next: nothing this
+    /// one planned but `left`, the record it would leave at its key where
+    /// the window would admit it, read in a series beside the earlier
+    /// candidates' ([`Self::in_series`]).
+    pub(crate) fn next_candidate(self, left: Option<StoredRecord>) -> Pending {
+        let mut earlier = self.earlier;
+        if let Some(r) = left {
+            earlier.insert((r.ty.clone(), r.key.clone()), r);
+        }
+        Pending {
+            earlier,
+            ..Default::default()
+        }
     }
 
     /// This append leaves `r` at its type and key, or, where `None`, none:
@@ -603,6 +696,9 @@ impl Pending {
             Some(r) => self.records.insert(at.clone(), r),
             None => self.records.remove(&at),
         };
+        let step = self.step;
+        let entry = self.changed.entry(at.clone());
+        entry.or_insert_with(|| (prior.clone(), step)).1 = step;
         let now = self.records.get(&at);
         for ((_, fields), index) in of {
             if let Some(m) = prior.as_ref().and_then(|p| matched(p, fields))
@@ -617,13 +713,48 @@ impl Pending {
         prior
     }
 
+    /// What the unit being judged has written, each with what was at its
+    /// key before and the step of its last write; the next unit starts
+    /// with none.
+    pub(crate) fn take_changed(
+        &mut self,
+    ) -> BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)> {
+        std::mem::take(&mut self.changed)
+    }
+
+    /// The records of `ty` this append has written, live or retired.
+    pub(crate) fn of_type<'p>(&'p self, ty: &TypeName) -> impl Iterator<Item = &'p StoredRecord> {
+        let from = (ty.clone(), RecordKey::from(""));
+        let ty = ty.clone();
+        (self.records.range(from..))
+            .take_while(move |((t, _), _)| *t == ty)
+            .map(|(_, r)| r)
+    }
+
+    /// A record as the head holds it, read once for the append's fold.
+    pub(crate) fn head(
+        &self,
+        view: &dyn ProjectionView,
+        ty: &TypeName,
+        key: &RecordKey,
+    ) -> Result<Option<StoredRecord>> {
+        self.reads.get(view, ty, key)
+    }
+
     /// Whether this append has written the record of `ty` at `key`.
     pub(crate) fn holds(&self, ty: &TypeName, key: &RecordKey) -> bool {
         self.records.contains_key(&(ty.clone(), key.clone()))
     }
 
+    /// Of a judge of candidates, whether an earlier candidate of its call
+    /// leaves the record of `ty` at `key`: the head's record there is
+    /// shadowed, read only as that candidate left it.
+    pub(crate) fn left_earlier(&self, ty: &TypeName, key: &RecordKey) -> bool {
+        self.earlier.contains_key(&(ty.clone(), key.clone()))
+    }
+
     /// A record as this append leaves it, or as the projection holds it.
-    pub fn record(
+    pub(crate) fn record(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -638,7 +769,7 @@ impl Pending {
     /// Reads the records of `ty` at `keys` together, ahead of the writes
     /// that will read them one by one; a record this append already
     /// planned at one of them is still answered as planned.
-    pub fn prime(
+    pub(crate) fn prime(
         &self,
         view: &dyn ProjectionView,
         ty: &TypeName,
@@ -648,7 +779,7 @@ impl Pending {
     }
 
     /// The records this append read from the projection, for its fold.
-    pub fn into_reads(self) -> crate::lake::Reads {
+    pub(crate) fn into_reads(self) -> crate::lake::Reads {
         if let Some(v) = self.viewed {
             self.reads.extend(v.into_reads());
         }
@@ -670,6 +801,7 @@ impl Pending {
             apart: self.apart.clone(),
             calls: self.calls.clone(),
             viewed: self.viewed.is_some(),
+            changed: std::mem::take(&mut self.changed),
         }
     }
 
@@ -685,6 +817,7 @@ impl Pending {
         (self.records, self.members) = (m.records, m.members);
         self.series = RefCell::new(m.series);
         (self.sealed, self.apart, self.calls) = (m.sealed, m.apart, m.calls);
+        self.changed = m.changed;
         match (&mut self.viewed, m.viewed) {
             (Some(v), true) => v.close(false),
             (viewed, _) => *viewed = None,
@@ -717,10 +850,13 @@ pub(crate) struct Mark {
     calls: Option<BTreeMap<(TypeName, RecordKey), Vec<ProposalId>>>,
     /// Whether it held what the views read, then opened to be put back.
     viewed: bool,
+    /// What the unit before the job had written, which a job put back
+    /// does not change.
+    changed: BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)>,
 }
 
 /// A record write, decided: the event to append and the record it makes.
-pub struct RecordPlan {
+pub(crate) struct RecordPlan {
     /// The record event.
     pub draft: Draft,
     /// The record after it.
@@ -763,7 +899,7 @@ pub(crate) struct Plan {
 /// the host's context. A preflight decides through one with no turn, as
 /// it takes no writer.
 #[derive(Clone, Copy)]
-pub(crate) struct Asked<'a> {
+pub struct Asked<'a> {
     pub lake: &'a Lake,
     pub who: &'a Principal,
     pub context: &'a WriteContext,
@@ -1237,7 +1373,7 @@ fn with_declared(
 }
 
 /// Check and normalise the values a patch carries against their fields.
-pub fn check_values(
+pub(crate) fn check_values(
     lake_types: &Ontology,
     decl: &TypeDecl,
     patch: &Patch,
@@ -1292,8 +1428,9 @@ fn satisfies(vt: &ValueTypeDecl, checked: &Value) -> Result<bool> {
 }
 
 /// On a create, set the key fields the patch leaves out from the key's
-/// components (`docs/log-format.md` §2.3), each read in its field's kind.
-fn fill_key_fields(
+/// components, an occurrence apart (`docs/log-format.md` §2.3), each read in
+/// its field's kind.
+pub(crate) fn fill_key_fields(
     o: &Ontology,
     decl: &TypeDecl,
     key: &RecordKey,
@@ -1304,10 +1441,12 @@ fn fill_key_fields(
     if decl.key.is_empty() || decl.key.iter().all(|k| patch.contains_key(k)) {
         return Ok(());
     }
-    let parts = lakelands_core::log::key_components(key);
+    // An occurrence says which repeat the record is, and fills no field.
+    let stem = lakelands_api::key::occurrence(decl, key).map_or(key.as_str(), |(stem, _)| stem);
+    let parts = lakelands_core::log::key_components(&stem.into());
     if parts.len() != decl.key.len() {
-        let (ty, fields, key, parts) =
-            (decl.name.clone(), decl.key.len(), key.clone(), parts.len());
+        let (ty, fields, key) = (decl.name.clone(), decl.key.len(), key.clone());
+        let parts = lakelands_core::log::key_components(&key).len();
         return Err(Error::invalid(Case::KeyComponents {
             ty,
             fields,
@@ -1370,6 +1509,12 @@ fn check_references(
             continue;
         };
         let to = RecordKey::from(to);
+        if let Some(b) = ontology.borrowed.get(target) {
+            // A borrowed record is another lake's: its key's shape is
+            // judged, never whether it exists.
+            crate::declare::borrowed_key_fits(&b.decl, name, &to)?;
+            continue;
+        }
         if target == ty && to == *key {
             continue;
         }
@@ -1466,7 +1611,7 @@ fn check_key_agrees(
         fields.insert(k.clone(), v.clone());
     }
     match lakelands_core::log::record_key(decl, &fields) {
-        Some(derived) if &derived != key => {
+        Some(derived) if !lakelands_api::key::agrees(decl, key, &derived) => {
             let (key, ty) = (key.clone(), decl.name.clone());
             Err(Error::invalid(Case::KeyDisagrees { key, ty, derived }))
         }
@@ -1509,7 +1654,7 @@ pub(crate) fn check_delivery(d: &lakelands_api::DeliveryId) -> Result<()> {
     Ok(())
 }
 
-fn cas(expected: Option<Version>, before: Option<&StoredRecord>) -> Result<()> {
+pub(crate) fn cas(expected: Option<Version>, before: Option<&StoredRecord>) -> Result<()> {
     let actual = before.map_or(Version(0), |b| b.version);
     match expected {
         Some(e) if e != actual => Err(Error::Conflict {
@@ -1547,12 +1692,12 @@ pub(crate) struct Target {
 impl Target {
     /// The record as the principal's write judges it, retired or not;
     /// another's is none.
-    pub fn own(&self) -> Option<&StoredRecord> {
+    pub(crate) fn own(&self) -> Option<&StoredRecord> {
         self.before.as_ref().filter(|_| self.mine)
     }
 
     /// The live record the principal reaches.
-    pub fn live(&self) -> Option<&StoredRecord> {
+    pub(crate) fn live(&self) -> Option<&StoredRecord> {
         self.own().filter(|b| !b.retired)
     }
 }
@@ -2050,6 +2195,7 @@ fn naming(d: &Declaration) -> (Naming, String) {
         Declaration::ObjectSet(o) => (Naming::ObjectSet, o.name.to_string()),
         Declaration::Function(f) => (Naming::Function, f.name.to_string()),
         Declaration::Setting(s) => (Naming::Setting, s.key.clone()),
+        Declaration::Borrow(b) => (Naming::Type, b.name.to_string()),
         Declaration::Withdraw(w) => (w.kind.naming(), w.name.clone()),
         _ => unreachable!("a declaration of a kind this release does not know"),
     }
@@ -2566,7 +2712,7 @@ impl Call<'_> {
 /// other end of the link that holds is named only where a record holds
 /// its key and the principal of `sees` is answered that link: by its ends,
 /// as deep as they go, and by `only` on the link type itself (006, 051).
-pub fn cardinality(
+pub(crate) fn cardinality(
     (view, sees): (&dyn ProjectionView, &Sight),
     pending: &Pending,
     (ty, r): (&TypeName, &RelationDecl),
@@ -2736,7 +2882,7 @@ pub fn record_output(
     ext: &External,
     input: &Value,
     output: Value,
-) -> std::result::Result<Position, (Error, bool)> {
+) -> std::result::Result<Position, Box<(Error, bool)>> {
     let id = log::output_id(&lake.id, ext.position);
     let draft = Draft {
         cause: Some(ext.position),
@@ -2757,17 +2903,20 @@ pub fn record_output(
         Ok(w) => w,
         Err(e) => {
             lake.writer().answers.push(draft);
-            return Err((e, true));
+            return Err(Box::new((e, true)));
         }
     };
     match lake.record_held(&mut w, Some(draft)) {
         Ok(events) => Ok(events[0].position),
-        Err(e) => Err((e, w.answers.iter().any(|d| d.id.as_ref() == Some(&id)))),
+        Err(e) => Err(Box::new((
+            e,
+            w.answers.iter().any(|d| d.id.as_ref() == Some(&id)),
+        ))),
     }
 }
 
 /// A host-side retention hold (`LakeStore::restrict` / `unrestrict`).
-pub fn restrict(
+pub(crate) fn restrict(
     lake: &Turn<'_>,
     ty: &TypeName,
     key: &RecordKey,

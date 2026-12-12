@@ -57,7 +57,7 @@ async fn writer(store: Store, given: &Given) -> Result<(Store, Taken), Failure> 
     let taken = planted.taken.clone();
     let writer = (given.fault)(store, Seams::default(), planted.wrap())
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again for writing: {e}")))?;
+        .doing("opening the lake again for writing")?;
     Ok((writer, taken))
 }
 
@@ -67,7 +67,7 @@ fn let_go(taken: &Taken) -> Result<Lease, Failure> {
     let (engine, lease) = held.ok_or_else(|| Failure::new("the writer took no lease"))?;
     engine
         .release_lease(&lease)
-        .map_err(|e| Failure::new(format!("letting the writer's lock go: {e}")))?;
+        .doing("letting the writer's lock go")?;
     Ok(lease)
 }
 
@@ -79,9 +79,7 @@ async fn settled(standing: &mut Standing) -> Result<lakelands_api::Result<()>, F
             return Ok(r);
         }
         if started.elapsed() > WAIT {
-            return Err(Failure::new(format!(
-                "the standby's tries came to nothing within {WAIT:?}"
-            )));
+            fail!("the standby's tries came to nothing within {WAIT:?}");
         }
         pause(TRY).await;
     }
@@ -109,7 +107,7 @@ async fn a_standby_takes_the_lease_once_the_writer_is_gone(store: Store, given: 
     let (standby, mut standing) =
         (given.standby)(writer.lake().clone(), Seams::default(), TRY, as_is)
             .await
-            .map_err(|e| Failure::new(format!("opening a standby beside the writer: {e}")))?;
+            .doing("opening a standby beside the writer")?;
 
     standby
         .reaches(wrote, WAIT)
@@ -207,7 +205,7 @@ async fn a_standby_whose_takeover_fails_answers_why_and_tries_no_more(
     let (standby, mut standing) =
         (given.standby)(writer.lake().clone(), Seams::default(), TRY, planted.wrap())
             .await
-            .map_err(|e| Failure::new(format!("opening a standby beside the writer: {e}")))?;
+            .doing("opening a standby beside the writer")?;
 
     let_go(&taken)?;
     let came = settled(&mut standing).await?;
@@ -235,8 +233,7 @@ async fn a_standby_whose_takeover_fails_answers_why_and_tries_no_more(
          it; the open answered {:?}",
         next.as_ref().err()
     );
-    let next =
-        next.map_err(|e| Failure::new(format!("the writer after the failed takeover: {e}")))?;
+    let next = next.doing("the writer after the failed takeover")?;
     next.close().await.must("closing the writer")?;
     standby.close().await.must("closing the standby")?;
     Ok(())

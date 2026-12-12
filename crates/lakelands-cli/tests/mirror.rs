@@ -85,12 +85,7 @@ fn target_types() -> Vec<Declaration> {
 }
 
 fn owner(lake: &dyn LakeStore) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.lake().clone(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of(lake.lake().clone())
 }
 
 /// The connection's principal: in the source it reads everything but
@@ -385,7 +380,12 @@ impl Two {
         };
         self.main
             .feed()
-            .poll(Position::GENESIS, &filter, 10_000)
+            .poll(
+                &lakelands_api::Principal::store(self.main.lake()),
+                Position::GENESIS,
+                &filter,
+                10_000,
+            )
             .await
             .unwrap()
             .events
@@ -451,19 +451,9 @@ impl Drop for Two {
             .into_iter()
             .filter_map(schema)
             .collect();
-        if schemas.is_empty() {
-            return;
-        }
         // On a thread of its own: the synchronous client runs a runtime of
         // its own, which a test's runtime thread cannot.
-        let _ = std::thread::spawn(move || {
-            for (url, schema) in schemas {
-                if let Ok(mut client) = postgres::Client::connect(&url, postgres::NoTls) {
-                    let _ = client.batch_execute(&format!("DROP SCHEMA \"{schema}\" CASCADE"));
-                }
-            }
-        })
-        .join();
+        lakelands_test_pg::drop_all_off_thread(schemas);
     }
 }
 
@@ -1703,6 +1693,7 @@ async fn a_copy_crosses_at_its_source_depth_and_a_chain_past_the_targets_ceiling
                 cause: None,
                 on_behalf_of: None,
                 occasion: None,
+                asked_through: None,
             });
             let owner = owner(two.crm.as_ref());
             async move {
@@ -1764,6 +1755,7 @@ async fn a_copy_crosses_at_its_source_depth_and_a_chain_past_the_targets_ceiling
             cause: None,
             on_behalf_of: None,
             occasion: None,
+            asked_through: None,
         });
         deep.retire(
             &owner(two.crm.as_ref()),
@@ -1953,5 +1945,59 @@ async fn a_removal_in_the_source_stops_a_type_with_a_field_it_may_take() {
             );
         }
         assert_eq!(seen[0], seen[1], "{engine:?}: the twins stop alike");
+    }
+}
+
+/// At the source's erase of one record's values (115), the record's type
+/// stops past the erase, naming the record and the way out, since its
+/// copy may hold what was erased; another type goes on, and a restart
+/// resumes once the host has copied the type again.
+#[tokio::test]
+async fn an_erase_in_the_source_stops_the_records_type() {
+    for engine in engines() {
+        let engine = &engine;
+        let two = Two::new("erased", engine).await;
+        two.upsert("partner", "acme", json!({"name": "acme"})).await;
+        two.upsert("customer", "c1", json!({"code": "c1", "name": "Ada"}))
+            .await;
+        let mut m = two.mirror().await.unwrap();
+        settle(&mut m).await;
+        let record = lakelands_api::write::Selection::Record {
+            ty: "customer".into(),
+            key: "c1".into(),
+            field: None,
+        };
+        two.crm
+            .erase_values(&record, false, None, false)
+            .await
+            .unwrap();
+        two.upsert("partner", "globex", json!({"name": "globex"}))
+            .await;
+        settle(&mut m).await;
+        let stopped = m.kept().types[&TypeName::from("customer")].stopped.clone();
+        let stopped = stopped.unwrap_or_else(|| panic!("{engine:?}: customer stopped"));
+        assert!(
+            stopped.why.contains("erased values of `customer` `c1`")
+                && stopped.why.contains("`mirror:crm:customer`"),
+            "{}",
+            stopped.why
+        );
+        assert!(
+            two.copy("partner", "globex").await.is_some(),
+            "{engine:?}: partner goes on"
+        );
+        drop(m);
+        two.upsert("customer", "c2", json!({"code": "c2", "name": "Bo"}))
+            .await;
+        let mut m = two.mirror().await.unwrap();
+        settle(&mut m).await;
+        assert!(
+            m.kept().types[&TypeName::from("customer")]
+                .stopped
+                .is_none()
+                && two.copy("customer", "c2").await.is_some(),
+            "{engine:?}: a restart resumes: {:?}",
+            m.kept()
+        );
     }
 }

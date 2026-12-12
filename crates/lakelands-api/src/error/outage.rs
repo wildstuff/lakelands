@@ -1,7 +1,8 @@
 //! Why a lake cannot answer now, and which seam a call needs: closed sets
 //! of cases with their parameters as data. A case's sentence is its
 //! template (`catalog!`, in `case.rs`), and a plain name's is written
-//! beside its name (`named!`); neither is built elsewhere. A host
+//! beside its name (`named!`, which also takes a name with parameters);
+//! neither is built elsewhere. A host
 //! renders the case in its users' language, and the sentence is the
 //! fallback and what is logged
 //! (`docs/decisions/015-errors-are-a-closed-set-writes-answer-an-outcome.md`,
@@ -29,6 +30,16 @@ pub struct Unknown {
     code: String,
     params: Map<String, Value>,
     message: String,
+}
+
+/// A case this build does not know is made by the wire's reader, which
+/// keeps what it cannot name; it is never read from a value.
+impl<'de> Deserialize<'de> for Unknown {
+    fn deserialize<D: Deserializer<'de>>(_d: D) -> Result<Unknown, D::Error> {
+        Err(serde::de::Error::custom(
+            "a case this build does not know is read from the wire, not from a value",
+        ))
+    }
 }
 
 impl Unknown {
@@ -95,6 +106,17 @@ impl Detail {
             e.line(),
             e.column()
         ))
+    }
+
+    /// A value that is not of the shape its type takes, as `strict`
+    /// refused it: the members the form takes when it names them, and
+    /// otherwise only that the shape is not the expected one — never the
+    /// value's own text, which may be a key.
+    pub fn shape(e: &crate::strict::Fault) -> Detail {
+        match e {
+            crate::strict::Fault::Positional { .. } => Detail(e.to_string()),
+            _ => Detail("not of the expected shape".into()),
+        }
     }
 
     /// A database's or a library's own words for a failure, as its caller
@@ -290,20 +312,23 @@ impl<T: Closed> Closed for Box<T> {
 }
 
 /// A closed set of plain names, written as its name and said as its
-/// sentence. A name this build does not know is kept, written back as it
-/// came, and said as itself in backticks, a backtick or a backslash in it
-/// escaped by a backslash, which no known name's sentence is.
+/// sentence. A case that takes parameters is written as an object naming
+/// its code and them; a plain one stays its name. A name this build does
+/// not know is kept, written back as it came, and said as itself in
+/// backticks, a backtick or a backslash in it escaped by a backslash,
+/// which no known name's sentence is.
 macro_rules! named {
     (
         $(#[$meta:meta])*
         pub enum $set:ident {
-            $( $(#[$doc:meta])* $case:ident = $name:literal => $sentence:literal, )*
+            $( $(#[$doc:meta])* $case:ident $( { $( $field:ident : $fty:ty ),* $(,)? } )? = $name:literal => $sentence:literal, )*
         }
     ) => {
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq, Eq)]
+        #[allow(missing_docs)]
         pub enum $set {
-            $( $(#[$doc])* $case, )*
+            $( $(#[$doc])* $case $( { $( $field: $fty ),* } )?, )*
             /// A name this build does not know.
             Unknown(String),
         }
@@ -312,16 +337,49 @@ macro_rules! named {
             /// Its name on the wire.
             pub fn name(&self) -> &str {
                 match self {
-                    $( $set::$case => $name, )*
+                    $( $set::$case $( { $( $field : _ ),* } )? => $name, )*
                     $set::Unknown(n) => n,
                 }
+            }
+
+            /// The case an object's members name, its parameters read
+            /// strictly.
+            #[doc(hidden)]
+            #[allow(dead_code)]
+            fn from_members<E: ::serde::de::Error>(
+                mut members: ::serde_json::Map<String, ::serde_json::Value>,
+            ) -> Result<$set, E> {
+                let code = $crate::strict::code::<E>(&mut members, "code")?;
+                Ok(match code.as_str() {
+                    $(
+                        $name => {
+                            $(
+                                $(
+                                    let $field: $fty = $crate::strict::value::<$fty, E>(
+                                        members.remove(stringify!($field)).ok_or_else(|| {
+                                            <E as ::serde::de::Error>::custom(format!(
+                                                "an object that takes `{}` names `{}`",
+                                                $name,
+                                                stringify!($field)
+                                            ))
+                                        })?,
+                                    )?;
+                                )*
+                            )?
+                            $set::$case $( { $( $field ),* } )?
+                        }
+                    )*
+                    _ => $set::Unknown(code),
+                })
             }
         }
 
         impl fmt::Display for $set {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 match self {
-                    $( $set::$case => f.write_str($sentence), )*
+                    $( $set::$case $( { $( $field ),* } )? => {
+                        write!(f, $sentence $(, $( $field = $field ),* )?)
+                    } )*
                     $set::Unknown(n) => {
                         let n = n.replace('\\', "\\\\").replace('`', "\\`");
                         write!(f, "`{n}`")
@@ -340,17 +398,38 @@ macro_rules! named {
 
         impl Serialize for $set {
             fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                s.serialize_str(self.name())
+                match self {
+                    $( $set::$case $( { $( $field ),* } )? => {
+                        let named = !stringify!($( $($field)* )?).is_empty();
+                        if named {
+                            use ::serde::ser::SerializeMap as _;
+                            let mut map = s.serialize_map(None)?;
+                            map.serialize_entry("code", $name)?;
+                            $( $( map.serialize_entry(stringify!($field), $field)?; )* )?
+                            map.end()
+                        } else {
+                            s.serialize_str($name)
+                        }
+                    } )*
+                    $set::Unknown(n) => s.serialize_str(n),
+                }
             }
         }
 
         impl<'de> Deserialize<'de> for $set {
             fn deserialize<D: Deserializer<'de>>(d: D) -> Result<$set, D::Error> {
-                let name = String::deserialize(d)?;
-                Ok(match name.as_str() {
-                    $( $name => $set::$case, )*
-                    _ => $set::Unknown(name),
-                })
+                let members = match <Value as Deserialize>::deserialize(d)? {
+                    Value::String(name) => {
+                        Map::from_iter([("code".to_owned(), Value::String(name))])
+                    }
+                    Value::Object(members) => members,
+                    _ => {
+                        return Err(<D::Error as ::serde::de::Error>::custom(
+                            "a name, or an object naming it and its parameters",
+                        ))
+                    }
+                };
+                $set::from_members::<D::Error>(members)
             }
         }
     };
@@ -711,6 +790,12 @@ catalog! {
         CreatedInAnother { format: u64, reads: u64 } => "its `lake_created` says log format {format}, another than its own line's or one this release does not read; it writes format {reads}",
         /// Its fence is below the fence of the event before it.
         FenceBelow { fence: u64, floor: u64 } => "it carries fence {fence}, below the fence {floor} of the event before it: fences never fall",
+        /// Its log format is below the format of an event before it.
+        FormatFalls { v: u64, floor: u64 } => "it is written in log format {v}, below the format {floor} of an event before it: a lake's formats never fall",
+        /// A body only a later log format has, written in an event of an earlier one.
+        KindSince { kind: String, v: u32, since: u32 } => "it is a `{kind}` event, which only log format {since} has, and it is written in log format {v}: no release wrote it",
+        /// A `context` member only a later log format has, written in an event of an earlier one.
+        MemberSince { member: String, v: u32, since: u32 } => "it carries `{member}`, which only log format {since} has, and it is written in log format {v}: no release wrote it",
         /// `context` carries `cause`, which the envelope carries.
         CauseInContext => "`context` carries `cause`, which the envelope carries",
         /// `context` carries `on_behalf_of`, which the envelope carries.
@@ -729,6 +814,9 @@ catalog! {
         /// no member, holds a member the patch holds too, or is not padded
         /// base64 of at least the tag's 16 bytes.
         BoxForm => "a `record_ingested` carries `sealed` with no `box`, or a `sealed.box` names no member in `sealed.fields`, or one the patch holds too, or is not padded base64 of at least 16 bytes",
+        /// A `values_removed` whose selection is a record or a quarantined
+        /// row, which only a `values_erased` carries.
+        RemovedSelection { selection: String } => "a `values_removed` carries a `{selection}` selection, which only a `values_erased` carries: a removal selects by its source",
         /// An event other than `record_ingested` carries `upstream`.
         UpstreamOn { kind: String } => "a `{kind}` event carries `upstream`, which only a `record_ingested` event carries",
         /// The hash does not match the event.
@@ -887,6 +975,7 @@ catalog! {
 }
 
 catalog! {
+    #[non_exhaustive]
     /// Why the lake cannot answer now. Retrying may help; the sentence says what the operator can do.
     pub enum Situation {
         /// Another writer holds the lake's writer lease.
@@ -929,6 +1018,8 @@ catalog! {
         } => "there is no lake `{lake}` [in the schema `{schema}`|where its location says]; open it with `create` to make it",
         /// This server serves no lake of the name.
         NotServed { lake: String } => "this server serves no lake `{lake}`",
+        /// The lake that lends a borrowed type could not be opened or did not answer; its own situation goes to the host's log, never into the answer, and `{ty}` is the borrowing lake's name for the type.
+        LenderUnreachable { lake: String, #[serde(rename = "type")] ty: TypeName } => "the lake `{lake}` that lends `{ty}` cannot answer now",
         /// A connection or a principal sent more requests in a second than the server's bound on its rate.
         RateBound { per: Per, most: Requests, retry_after: u64 } => "this {per} sent more than its bound of {most} a second; nothing was done: wait {retry_after} s and send it again",
         /// A principal has as many requests being answered as the server's bound lets one have at once.
@@ -959,6 +1050,8 @@ catalog! {
         KeyMissing { source: SourceId, key: KeyId } => "the key store does not give the key `{key}` of the source `{source}`, and no act forgot that source; a lost key is never read as an erasure",
         /// A sealed value that does not open under the key its event names.
         Unsealable { position: Position } => "a sealed value of the event at position {position} does not open under the key it names: the key store gives another key under that id, or the event was changed",
+        /// A key of a source that the key store gives with other bytes than the ones that sealed the source's values; nothing was read under it and nothing appended.
+        KeyOther { source: SourceId, key: KeyId, position: Position } => "the key store gives another key under `{key}` of the source `{source}` than the one that sealed the event at position {position}; nothing was opened or sealed under it and nothing appended: give the lake the key store that holds the key it sealed with",
         /// The write was decided while the projection was behind the log; nothing was appended.
         DecidedBehind => "this write was decided while the lake's projection was behind its log; nothing was appended",
         /// What was appended from a position is in the log and not folded yet.

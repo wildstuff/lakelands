@@ -110,6 +110,27 @@ macro_rules! ensure {
     }};
 }
 
+/// Fails the check at once with a formatted message.
+macro_rules! fail {
+    ($($msg:tt)+) => {
+        return Err($crate::conformance::Failure::new(format!($($msg)+)))
+    };
+}
+
+/// Fails the check unless `got == want`. The message is the claim,
+/// then both values: "<claim>: got {got:?}, want {want:?}".
+macro_rules! is {
+    ($got:expr, $want:expr, $($claim:tt)+) => {{
+        $crate::conformance::tally();
+        let (got, want) = (&$got, &$want);
+        if !(*got == *want) {
+            return Err($crate::conformance::Failure::new(format!(
+                "{}: got {:?}, want {:?}", format_args!($($claim)+), got, want
+            )));
+        }
+    }};
+}
+
 /// Fails the check unless the answer is a refusal as invalid whose case
 /// matches the pattern:
 /// `refused_as!(what, answer, Case::UnknownField { field, .. } if field == "x")`.
@@ -180,7 +201,15 @@ pub trait Harness: Send + Sync {
     /// a lake of its engine: the [`Import`] a check of the import is
     /// given. A harness that imports nothing answers `unbound`.
     fn importer(&self) -> Import {
-        Arc::new(|_, _, _, _| {
+        let through = self.importer_through();
+        Arc::new(move |dir, lake, into, seams| through(dir, lake, into, seams, None))
+    }
+
+    /// [`Harness::importer`] stopping at a position (`restore --through`):
+    /// the [`ImportThrough`] a check of a restore to a position is given.
+    /// A harness that imports nothing answers `unbound`.
+    fn importer_through(&self) -> ImportThrough {
+        Arc::new(|_, _, _, _, _| {
             Box::pin(async {
                 let op = "import".to_owned();
                 let seam = lakelands_api::error::Seam::Operation { op };
@@ -316,6 +345,8 @@ pub struct Given {
     pub harness: String,
     /// How the harness imports an export as a lake of its engine.
     pub import: Import,
+    /// How the harness imports an export through a position.
+    pub import_through: ImportThrough,
     /// How the harness writes to a lake's log below the store and opens
     /// the lake again.
     pub continued: Continue,
@@ -419,6 +450,19 @@ pub type Twin = Arc<dyn Fn(lakelands_api::LakeId, Seams) -> FreshLake<'static> +
 /// holds events).
 pub type Import = Arc<
     dyn Fn(PathBuf, lakelands_api::LakeId, Option<Arc<dyn LakeStore>>, Seams) -> ImportFuture
+        + Send
+        + Sync,
+>;
+
+/// [`Import`], the log through a position only where one is given.
+pub type ImportThrough = Arc<
+    dyn Fn(
+            PathBuf,
+            lakelands_api::LakeId,
+            Option<Arc<dyn LakeStore>>,
+            Seams,
+            Option<lakelands_api::Position>,
+        ) -> ImportFuture
         + Send
         + Sync,
 >;
@@ -669,7 +713,7 @@ thread_local! {
 }
 
 /// Counts one assertion of the check being run, at the place that wrote
-/// it: `ensure!`, `refused_as!` and [`Must`](fixture::Must) call it.
+/// it: `ensure!`, `is!`, `refused_as!` and [`Must`](fixture::Must) call it.
 #[track_caller]
 pub fn tally() {
     let at = std::panic::Location::caller();
@@ -770,6 +814,7 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         large_lake: harness.large_lake(),
         harness: harness.name().to_owned(),
         import: harness.importer(),
+        import_through: harness.importer_through(),
         continued: harness.continuer(),
         twin: harness.twinner(),
         fault: harness.faulter(),

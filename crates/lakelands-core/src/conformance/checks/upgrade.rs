@@ -93,8 +93,8 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out(
     let l = Lake::of(store.as_ref());
     l.declare(type_decl("t", vec![field("n", Number)])).await?;
     l.upsert("t", "a", json!({"n": 1})).await?;
-    let store = (open(store, Some(Some(1))).await)
-        .map_err(|e| Failure::new(format!("the writer's open of layout 1 was refused: {e}")))?;
+    let store =
+        (open(store, Some(Some(1))).await).doing("the writer's open of layout 1 was refused")?;
     let (why, n) = (store.rebuilt_at_open(), rebuilds.load(Ordering::SeqCst));
     let a = Lake::of(store.as_ref()).read("t", "a").await?;
     ensure!(
@@ -112,8 +112,7 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out(
         "the rebuild refolds the projection from the start, so `ghost`, which no event wrote, \
          is gone; it answered {ghost:?}"
     );
-    let store = (open(store, None).await)
-        .map_err(|e| Failure::new(format!("the next writer's open was refused: {e}")))?;
+    let store = (open(store, None).await).doing("the next writer's open was refused")?;
     let (why, n) = (store.rebuilt_at_open(), rebuilds.load(Ordering::SeqCst));
     ensure!(
         n == 1 && why.is_none(),
@@ -121,7 +120,7 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out(
     );
     for (found, what) in [(Some(3), "newer"), (None, "unmarked")] {
         let twin = (given.twin)(format!("layout-{what}").into(), Seams::default()).await;
-        let twin = twin.map_err(|e| Failure::new(format!("opening the {what} twin: {e}")))?;
+        let twin = twin.doing(format!("opening the {what} twin"))?;
         let refused = open(twin, Some(found)).await.err();
         let layout = refused.as_ref().and_then(Error::situation);
         ensure!(

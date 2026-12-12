@@ -350,7 +350,7 @@ fn heads_sql(s: &str, pt: &str) -> String {
 /// table changes so that a projection made before would answer wrongly,
 /// not fail: one made with another layout is never read, and is rebuilt
 /// from the log.
-pub(crate) const LAYOUT: u64 = 13;
+pub(crate) const LAYOUT: u64 = 14;
 
 /// Every table of a lake's schema: the log's and the lease's, then the
 /// projection's.
@@ -829,10 +829,9 @@ fn set_series(db: &mut Db, names: &Names, ty: &TypeName, state: &SeriesState) ->
 }
 
 /// The field a step of choosing names.
-#[allow(deprecated)]
 fn chosen_field(step: &Choose) -> Option<&FieldName> {
     match step {
-        Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => Some(f),
+        Choose::Start(f) | Choose::Keep(f) => Some(f),
         Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => Some(field),
     }
 }
@@ -840,7 +839,6 @@ fn chosen_field(step: &Choose) -> Option<&FieldName> {
 /// One step of a series pair's build, in a transaction of its own that
 /// moves no position: the pair's state is kept in `series.<type>`, and its
 /// rows under the derived field of `field`.
-#[allow(deprecated)]
 fn choose_series(
     db: &mut Db,
     names: &Names,
@@ -893,14 +891,8 @@ fn choose_series(
                 }
                 Ok(None)
             }
-            // A pair taken back: its rows go whole in one step, or a chunk
-            // a call, and its state leaves with the last.
-            Choose::Drop(field) => {
-                let _ = drop_chosen(db, names, ty, field, None, u32::MAX)?;
-                without(&mut state);
-                set_series(db, names, ty, &state)?;
-                Ok(None)
-            }
+            // A pair taken back: its rows go a chunk a call, and its state
+            // leaves with the last.
             Choose::DropChunk {
                 field,
                 after,
@@ -920,7 +912,6 @@ fn choose_series(
 
 /// One step of choosing an order index for `ty` (`ProjectionStore::
 /// choose_order`), in a transaction of its own that moves no position.
-#[allow(deprecated)]
 pub(crate) fn choose_order(
     db: &mut Db,
     names: &Names,
@@ -962,7 +953,7 @@ pub(crate) fn choose_order(
             if chosen.setting_building.contains(field)
     );
     let names_field = match step {
-        Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => named.contains(f),
+        Choose::Start(f) | Choose::Keep(f) => named.contains(f),
         Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => named.contains(field),
     };
     if matches!(step, Choose::Start(f) if !sortable(f)) || (names_field && !setting_build) {
@@ -986,17 +977,7 @@ pub(crate) fn choose_order(
         } => fill_chosen(db, names, ty, field, after.as_ref(), *limit),
         // A drop clears a chunk of the field's rows a call; its last, which
         // finds no more records, takes the mark away. Both write the mark,
-        // so one a writer went between is taken up by the next. `Drop` is
-        // the whole field in one step, kept for a host's build: it answers
-        // none.
-        Choose::Drop(field) => drop_chosen(db, names, ty, field, None, u32::MAX).and_then(|_| {
-            chosen.dropping.retain(|f| f != field);
-            if chosen == Chosen::default() {
-                set_sorted(db, names, ty, None)?;
-            }
-            set_chosen(db, names, ty, &chosen)?;
-            Ok(None)
-        }),
+        // so one a writer went between is taken up by the next.
         Choose::DropChunk {
             field,
             after,
@@ -1032,7 +1013,7 @@ pub(crate) fn choose_order(
 /// Mark the fields `ty`'s `sort_index` setting asks for as building, and
 /// ensure the type has a `sorted` mark: a read keeps the old road until
 /// each field's `Keep`. A field the setting no longer names is marked
-/// dropping, and a `Drop` clears its rows in parts. The setting and the
+/// dropping, and a `DropChunk` clears its rows in parts. The setting and the
 /// lake share the rows field by field: a chosen field the setting names is
 /// the setting's now.
 pub(crate) fn mark_sorted(db: &mut Db, names: &Names, ty: &TypeName) -> Result<()> {
@@ -1170,6 +1151,14 @@ pub(crate) fn look_index(
 
 /// Write the rows of `fields` for up to `limit` head records of `ty` after
 /// `after`; the key the chunk ended at, none once the type is filled.
+///
+/// A row goes by the whole key of `text_index_value`, `(ty, field,
+/// md5(value), key)`, and by the token the write that put the state wrote
+/// ([`engines::lookup_token`]), so the delete names the record and the
+/// value. Naming `ty`, `field` and `key` alone cannot seek the value,
+/// since `key` is the last column: such a delete walks every row the field
+/// holds, once for each chunk of the build, and a field being built holds a
+/// row for every record, because a write beside the build keeps them.
 fn fill_looked(
     db: &mut Db,
     names: &Names,
@@ -1180,25 +1169,35 @@ fn fill_looked(
 ) -> Result<Option<RecordKey>> {
     let after = after.map_or("", RecordKey::as_str);
     let page = head_records_after(db, names, ty, after, i64::from(limit))?;
+    let decl = type_at(db, names, ty, None)?;
     let (mut found, mut values, mut keys) = (Vec::new(), Vec::new(), Vec::new());
     for r in &page {
         for field in fields {
-            let Some(text) = r.fields.get(field).and_then(|v| v.as_str()) else {
+            let kind = decl
+                .as_ref()
+                .and_then(|d| engines::field_kind(d, field))
+                .copied();
+            let Some(token) = r
+                .fields
+                .get(field)
+                .and_then(|v| engines::lookup_token(v, kind))
+            else {
                 continue;
             };
             found.push(field.as_str().to_owned());
-            values.push(text.to_owned());
+            values.push(token);
             keys.push(r.key.as_str().to_owned());
         }
     }
-    let all: Vec<&str> = page.iter().map(|r| r.key.as_str()).collect();
-    let held: Vec<&str> = fields.iter().map(FieldName::as_str).collect();
     db.execute(
         &format!(
-            "DELETE FROM {} WHERE ty = $1 AND key = ANY($2) AND field = ANY($3)",
-            names.t("text_index")
+            "DELETE FROM {text} t USING unnest($2::text[], $3::text[], $4::text[]) \
+             AS d(field, value, key) WHERE t.ty = $1 AND t.field = d.field \
+             AND md5(t.value) = md5(d.value) AND t.key COLLATE \"C\" = d.key \
+             AND t.value = d.value",
+            text = names.t("text_index"),
         ),
-        &[&ty.as_str(), &all, &held],
+        &[&ty.as_str(), &found, &values, &keys],
     )?;
     db.execute(
         &format!(
@@ -1512,33 +1511,8 @@ pub(crate) fn mark_series(db: &mut Db, names: &Names, ty: &TypeName) -> Result<(
     )?;
     let named = engines::series_pairs(&decl, setting.as_ref().and_then(engines::setting_value));
     let mut state = series_of(db, names, ty)?;
-    // A pair the setting no longer names is taken back: its rows go in the
-    // writer's turn, as a `Drop` does, so none is left without a pair.
-    let gone: Vec<_> = state
-        .kept
-        .iter()
-        .chain(state.building.iter())
-        .filter(|p| !named.contains(p))
-        .cloned()
-        .collect();
-    for pair in &gone {
-        let field = FieldName::from(lakelands_api::seam::series_field(
-            pair.order.as_str(),
-            pair.series.as_str(),
-        ));
+    for field in engines::mark_pairs(&mut state, named) {
         let _ = drop_chosen(db, names, ty, &field, None, u32::MAX)?;
-    }
-    state.kept.retain(|p| named.contains(p));
-    state.building.retain(|p| named.contains(p));
-    let mut started = false;
-    for pair in named {
-        if !state.kept.contains(&pair) && !state.building.contains(&pair) {
-            state.building.push(pair);
-            started = true;
-        }
-    }
-    if started {
-        state.started += 1;
     }
     set_series(db, names, ty, &state)
 }

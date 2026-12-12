@@ -230,6 +230,65 @@ rm -rf ~/.cache/cargo-target-lakelands-<x>
 `worktree remove` refuses when the worktree still has uncommitted work, so
 look before you add `--force`.
 
+## Merge queue
+
+The gates judge a pull request at its own head, which stands on the
+develop it last merged, not on the develop it lands on. Two pull requests
+in different files can each take the last of a budget's room (`core-size`,
+`cfg-budget`, `seam-width`) with no conflict to show it: lakelands#2006
+and lakelands#2007 each passed `core-size` at their heads and the tree
+they made together did not.
+
+`ci.yml` therefore runs on `merge_group` too. The queue builds a
+temporary branch of develop, this pull request and those queued before
+it, and every check the ruleset requires must report success on it, or
+the queue waits out its timeout. So every required job keeps its name
+(and each matrix leg its own, `conformance (pg, pgvector)` and the
+rest) and reports there:
+
+- **Runs for real:** every `gate (<name>)` check, on the queue's tree
+  with the queue's base as `GATE_BASE`; and `fmt`, `deny (licenses)`,
+  `deny (advisories)`, `roster`, `conformance-page` and
+  `third-party-licences`, which take under a minute each and need no
+  engine.
+- **Reports without building:** `clippy`, `msrv`, `nextest`, every
+  `conformance (...)` leg, `pg-live`, `sqlite-lease-windows`,
+  `host-changes` and `host-surface` (the last two take a quarter of an
+  hour each). Their steps carry `if: github.event_name != 'merge_group'`
+  and one step says so. A job-level `if:` would not do: a skipped matrix
+  job reports one check under the job's name, never `conformance (mem,
+  plain)`, and the required names would never arrive. The pull
+  request's own run built them at its head, which is what they judge;
+  only the budgets are additive across pull requests.
+
+A merge whose combined tree breaks a budget is refused before it lands.
+
+The queue's merge commit reads `Merge pull request #N from <branch>`,
+which `no-external-decisions` exempts as GitHub's own subject on a
+message's first line, so the queue does not turn develop red.
+
+The `develop` ruleset takes one more rule, next to the required checks:
+
+```json
+{
+  "type": "merge_queue",
+  "parameters": {
+    "merge_method": "MERGE",
+    "grouping_strategy": "ALLGREEN",
+    "min_entries_to_merge": 1,
+    "max_entries_to_merge": 1,
+    "min_entries_to_merge_wait_minutes": 0,
+    "max_entries_to_build": 3,
+    "check_response_timeout_minutes": 20
+  }
+}
+```
+
+Until the rule is on, the `merge_group` trigger is inert and a pull
+request is judged at its head. Requiring branches to be up to date is
+the other way to make the head the combined tree, at the cost of a
+rebase per merge.
+
 ## Releasing
 
 Consumers pin Lakelands by tag, never by bare revision.
@@ -268,7 +327,12 @@ release deprecated, nor a line of `scripts/release/surface-accepted`
 (`docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md`).
 The notes of a minor release name what the list holds; once its tag
 stands, the next pull request sets the file's `baseline` to it and
-empties the list. The job pins `cargo-semver-checks` and its compiler
+empties the list, and `scripts/release/surface-baseline.sh` (the first
+step of the `host-surface` job) refuses a baseline that is not the newest
+minor tag merged into the branch; a tag at the commit itself is the
+release being cut and does not count; `surface-baseline-test.sh` holds
+it to a throwaway repository. After each minor tag the job is red on
+every pull request until the one that bumps the baseline merges. The job pins `cargo-semver-checks` and its compiler
 (the one `rust-toolchain.toml` pins) together (`ci.yml`, `host-surface`):
 the tool reads only the rustdoc formats it ships, so one moves with the
 other, in one pull request that shows the job green on both. The job

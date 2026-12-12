@@ -1,0 +1,65 @@
+{
+  "erasable": [],
+  "events": [
+    "0 lake_created",
+    "1 lease_taken",
+    "2 declared",
+    "3 declared",
+    "4 declared",
+    "5 declared",
+    "6 lease_taken",
+    "7 record_ingested",
+    "8 record_ingested",
+    "9 lease_taken",
+    "10 record_ingested",
+    "11 record_ingested"
+  ],
+  "head": 11,
+  "made_by": "0.36.0",
+  "records": [
+    [
+      "partner",
+      "p1",
+      {
+        "city": "Hamburg",
+        "id": "p1",
+        "name": "Harbor Supplies"
+      },
+      false
+    ],
+    [
+      "partner",
+      "p2",
+      {
+        "city": "Oslo",
+        "id": "p2",
+        "name": "Northwind Tools"
+      },
+      false
+    ],
+    [
+      "invoice",
+      "i1",
+      {
+        "net": "100.50",
+        "number": "i1",
+        "partner": "p1"
+      },
+      false
+    ],
+    [
+      "invoice",
+      "i2",
+      {
+        "net": "20",
+        "number": "i2",
+        "partner": "p2"
+      },
+      false
+    ]
+  ],
+  "types": [
+    "partner",
+    "invoice"
+  ]
+}

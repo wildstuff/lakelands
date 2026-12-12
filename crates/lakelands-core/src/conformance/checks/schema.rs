@@ -42,13 +42,13 @@ check!(
     "003: every type name starting `sys.` is reserved; an ordinary principal, even the owner, is refused declaring one and nothing is appended"
 );
 
-const VECTOR: &str = include_str!("../../../../../docs/log-format/vectors/23/schema-hash.json");
+const VECTOR: &str = include_str!("../../../../../docs/log-format/vectors/28/schema-hash.json");
 
 async fn the_schema_hash_of_the_log_formats_vector_is_the_one_it_pins(store: Store) -> Held {
-    let vector: Value = serde_json::from_str(VECTOR)
-        .map_err(|e| Failure::new(format!("the schema-hash vector does not parse: {e}")))?;
+    let vector: Value =
+        serde_json::from_str(VECTOR).doing("the schema-hash vector does not parse")?;
     let decl: TypeDecl = serde_json::from_value(vector["declaration"].clone())
-        .map_err(|e| Failure::new(format!("the vector's declaration does not read: {e}")))?;
+        .doing("the vector's declaration does not read")?;
     let want = vector["schema_hash"].as_str().unwrap_or_default();
 
     let l = Lake::of(store.as_ref());
@@ -182,7 +182,7 @@ async fn declare_refuses_bad_names_unknown_references_and_tool_name_collisions(
             "declare": "verb", "name": name, "on": "memo", "risk": "low",
             "effect": "write", "set": [{"field": "title", "value": "'x'"}]
         }))
-        .map_err(|e| Failure::new(format!("the check's verb does not read: {e}")))
+        .doing("the check's verb does not read")
     };
     // The colliding names come from the one generator, never spelled here.
     let generic = GENERIC_TOOLS[0];
@@ -231,7 +231,7 @@ async fn a_derived_relation_takes_no_tool_name(store: Store) -> Held {
         }
         let fields = json!([{"name": "ref", "type": {"kind": "text"}}]);
         serde_json::from_value(json!({"name": name, "fields": fields, "relations": [r]}))
-            .map_err(|e| Failure::new(format!("the check's type does not read: {e}")))
+            .doing("the check's type does not read")
     };
     let link_door = |t: &ToolSpec| matches!(t.door, Door::Link { .. } | Door::Unlink { .. });
     // Three characters, the relation and the unlink door's suffix: one
@@ -717,8 +717,7 @@ async fn a_declaration_answers_how_it_stands_in_force(store: Store, given: Given
     for step in ["live", "reopened", "rebuilt"] {
         if step == "reopened" {
             let reopened = (given.reopen)(store, Seams::default()).await;
-            store = reopened
-                .map_err(|e| Failure::new(format!("opening the lake again failed: {e}")))?;
+            store = reopened.doing("opening the lake again failed")?;
         }
         if step == "rebuilt" {
             store.rebuild().await.must("rebuilding")?;
@@ -887,7 +886,7 @@ async fn a_proposed_migration_in_force_is_filed_only_where_it_fills(store: Store
 
 check!(
     RECOMPUTED = the_door_computes_again_what_a_declaration_in_force_computes,
-    "022, extended (lakelands#565): `recompute` appends the declaration in force again as it was declared, at its next version; a function that reads a setting is computed again with the setting as it stands, where declaring it again changes nothing; called again it changes no record and still appends; without the `schema` grant it is not granted before the name is looked at, a name no function or type has and a type its caller is not shown are not found, a view and a type with no field computed outside the lake are invalid, and nothing is appended"
+    "022, extended (lakelands#565): `recompute` appends the declaration in force again as it was declared, at its next version; a function that reads a setting is computed again with the setting as it stands, where declaring it again changes nothing; called again it changes no record and still appends; without the `schema` grant it is not granted before the name is looked at, a name no function or type has and a type its caller is not shown, declared `secret` (120), are not found, a view and a type with no field computed outside the lake are invalid, and nothing is appended"
 );
 
 async fn the_door_computes_again_what_a_declaration_in_force_computes(store: Store) -> Held {
@@ -899,10 +898,12 @@ async fn the_door_computes_again_what_a_declaration_in_force_computes(store: Sto
     l.set("rate", json!("2")).await?;
     l.declare_as(rated.clone(), "declaring `rated`").await?;
     let gross = computed_by("gross", StorageKind::Decimal, "rated", &[]);
-    l.declare(type_decl(
-        "bill",
-        vec![field("net", StorageKind::Decimal), gross],
-    ))
+    // Declared `secret`, so `blind` is answered as if it were not there.
+    let bill = type_decl("bill", vec![field("net", StorageKind::Decimal), gross]);
+    l.declare(TypeDecl {
+        secret: true,
+        ..bill
+    })
     .await?;
     let n = vec![field("n", StorageKind::Number)];
     l.declare(view_of("bills", "bill", &[], n, &[("n", "count()")]))

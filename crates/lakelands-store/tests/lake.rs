@@ -4,6 +4,8 @@
 //! migrations over history, search paging and embedding, and the
 //! declarations the door refuses.
 
+mod probed;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -27,6 +29,7 @@ use lakelands_api::{
 };
 use lakelands_core::conformance::fixture::{invalid_case, searched};
 use lakelands_engine_mem::MemoryOpener;
+use probed::owner;
 use serde_json::json;
 
 fn name() -> String {
@@ -52,15 +55,6 @@ async fn open(lake: &str, mode: OpenMode) -> lakelands_api::Result<Arc<dyn LakeS
     lakelands_store::open(Location::memory(lake), seams(), mode).await
 }
 
-fn owner(lake: &str) -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: lake.into(),
-        grants: Grants::owner(),
-    }
-}
-
 fn field(name: &str, kind: StorageKind) -> FieldDecl {
     FieldDecl {
         annotations: Default::default(),
@@ -78,6 +72,8 @@ fn field(name: &str, kind: StorageKind) -> FieldDecl {
         sensitive: false,
         searchable: false,
         erasable: false,
+        state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,
@@ -89,6 +85,7 @@ fn ty(name: &str, fields: Vec<FieldDecl>) -> TypeDecl {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        secret: false,
         retired_by: Default::default(),
         name: name.into(),
         key: vec![],
@@ -134,13 +131,18 @@ async fn a_second_writer_is_refused_at_once_and_a_reader_opens_beside_it() {
 
 /// Only the writer's handle compacts: a handle opened read-only, and a
 /// writer that gave its lease up, refuse it as unavailable, as they refuse
-/// a checkpoint; the writer's compact appends nothing.
+/// a checkpoint and a laying again of the store's own types' marks; the writer's
+/// compact appends nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_only_handle_refuses_compact_and_the_writer_compacts_in_place() {
     let lake = name();
     let writer = open(&lake, OpenMode::Create).await.unwrap();
     let reader = open(&lake, OpenMode::Read).await.unwrap();
     let head = writer.head().await.unwrap();
+    let marks = || {
+        let marks = [("acme.llm_scope".into(), json!("cloud"))].into();
+        lakelands_core::conformance::backing::marking("sys.setting", marks)
+    };
     for (who, store) in [("a reader", &reader), ("a writer", &writer)] {
         if who == "a writer" {
             let report = writer.compact().await.unwrap();
@@ -153,6 +155,10 @@ async fn a_read_only_handle_refuses_compact_and_the_writer_compacts_in_place() {
         for (op, answer) in [
             ("compact", store.compact().await.map(|_| ())),
             ("checkpoint", store.checkpoint().await.map(|_| ())),
+            (
+                "lay_own_marks_again",
+                store.lay_own_marks_again(marks()).await.map(|_| ()),
+            ),
         ] {
             match answer {
                 Err(Error::Unavailable { situation }) => {
@@ -172,7 +178,12 @@ async fn a_new_lake_starts_with_its_creation_its_lease_and_its_system_types() {
     let store = open(&lake, OpenMode::Create).await.unwrap();
     let feed = store.feed();
     let batch = feed
-        .poll(Position(0), &FeedFilter::default(), 10)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap();
     let kinds: Vec<&str> = batch.events.iter().map(|e| e.body.kind()).collect();
@@ -216,6 +227,7 @@ async fn a_checkpoint_seals_a_segment_and_verification_follows_it() {
     let checkpoints = store
         .feed()
         .poll(
+            &lakelands_api::Principal::store(store.lake()),
             Position(0),
             &FeedFilter {
                 kinds: vec!["checkpoint".into()],
@@ -258,10 +270,28 @@ async fn the_feed_filters_by_kind_and_type_and_says_where_to_go_on() {
         types: vec!["b".into()],
         keys: Vec::new(),
     };
-    let batch = store.feed().poll(Position(0), &filter, 10).await.unwrap();
+    let batch = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &filter,
+            10,
+        )
+        .await
+        .unwrap();
     assert_eq!(batch.events.len(), 1);
     assert_eq!(batch.next, batch.head.next());
-    let later = store.feed().poll(batch.next, &filter, 10).await.unwrap();
+    let later = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            batch.next,
+            &filter,
+            10,
+        )
+        .await
+        .unwrap();
     assert!(later.events.is_empty());
 }
 
@@ -439,6 +469,7 @@ async fn ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let deliver = |records: Vec<SourceRecord>| {
         let cat = cat.clone();
@@ -496,6 +527,7 @@ async fn a_second_write_to_a_record_in_one_window_is_folded_over_the_first() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let deliver = |records: Vec<SourceRecord>| {
         let cat = cat.clone();
@@ -943,9 +975,10 @@ async fn a_lake_of_another_format_is_refused_at_an_open_and_left_as_it_was() {
 
 /// A lake a release continued in an older format is damaged, not another
 /// release's: a release refuses a lake whose first event it does not
-/// read, so it never appends an older format onto a newer lake. The
-/// open, in every mode, refuses it as damage at the tip, naming that
-/// format and the one this release writes, and leaves the lake as it
+/// read, so it never appends an older format onto a newer lake, and a
+/// lake's formats never fall. The open, in every mode, refuses it as
+/// damage at the tip, naming that format and the one before it, though
+/// this release reads the older one, and leaves the lake as it
 /// was: its tip stands, its projection is where it was, and its lease is
 /// free (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
 #[tokio::test(flavor = "multi_thread")]
@@ -969,9 +1002,9 @@ async fn a_lake_continued_in_an_older_format_is_damaged_at_the_tip_and_left_as_i
         assert!(
             matches!(e.situation(), Some(Situation::Damaged {
                 position: Some(p),
-                flaw: Flaw::FormatOther { v, reads: r },
+                flaw: Flaw::FormatFalls { v, floor },
                 ..
-            }) if *p == tip.0 && *v == u64::from(older) && *r == u64::from(reads)),
+            }) if *p == tip.0 && *v == u64::from(older) && *floor == u64::from(reads)),
             "{mode:?}: {e:?}"
         );
         assert_eq!(settled(&lake), before, "{mode:?} left the lake as it was");
@@ -1293,6 +1326,30 @@ async fn an_event_of_another_format_below_the_tip_is_refused_where_it_is_read() 
     }
 }
 
+/// An event of a format this release reads, below an event of a newer
+/// one before it, is damage `verify` finds at its position: a lake's
+/// formats never fall, though both ends say the release's format
+/// (lakelands#1824).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_below_the_format_before_it_is_refused_by_verify() {
+    use lakelands_api::error::{Flaw, Situation};
+    let reads = lakelands_api::event::LOG_FORMAT_VERSION;
+    let older = lakelands_api::event::OLDEST_LOG_FORMAT;
+    assert!(older < reads, "this release reads an older format");
+    let (lake, (tip, _)) = lake_continued_in(&[older, reads]).await;
+    let below = Position(tip.0 - 1);
+    let reader = open(&lake, OpenMode::Read).await.unwrap();
+    let r = reader.verify(None, None).await;
+    assert!(
+        matches!(&r, Err(e) if matches!(e.situation(), Some(Situation::Damaged {
+            position: Some(p),
+            flaw: Flaw::FormatFalls { v, floor },
+            ..
+        }) if *p == below && *v == u64::from(older) && *floor == u64::from(reads))),
+        "{r:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_store_dropped_without_closing_gives_its_lease_up() {
     let lake = name();
@@ -1399,6 +1456,7 @@ async fn an_ingest_that_carries_an_authored_field_is_refused_even_unchanged() {
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         }]
         .into_iter(),
     ));
@@ -1852,7 +1910,12 @@ async fn a_retried_external_verb_answers_its_first_position_and_output() {
     assert_eq!(output, &Some(json!({"call": 1})));
     let feed = store
         .feed()
-        .poll(*position, &FeedFilter::default(), 1)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            *position,
+            &FeedFilter::default(),
+            1,
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -2167,6 +2230,7 @@ async fn a_reference_must_name_a_live_record_or_one_earlier_in_the_window() {
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         },
         SourceRecord {
             source: None,
@@ -2178,6 +2242,7 @@ async fn a_reference_must_name_a_live_record_or_one_earlier_in_the_window() {
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         },
     ];
     let s: lakelands_api::SourceStream = Box::pin(Stream(records.into_iter()));
@@ -2815,6 +2880,7 @@ async fn an_embedding_declared_wrongly_is_refused_naming_the_field() {
             Err(Error::Refused {
                 field: Some(f),
                 reason: Refusal::Invalid(said),
+                ..
             }) => {
                 assert_eq!(f.as_str(), "vec", "{why}: {said}");
                 assert_eq!(said.case, why, "{said}");
@@ -2975,7 +3041,7 @@ async fn verify_refuses_a_known_at_that_goes_back_naming_its_position() {
     use lakelands_api::event::{Digest, EventId};
 
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/log-format/vectors/23/negative/known-at-goes-back/log")
+        .join("../../docs/log-format/vectors/28/negative/known-at-goes-back/log")
         .join(format!("{:020}.jsonl", 0));
     let text = std::fs::read_to_string(&path).unwrap();
     let events: Vec<CanonicalEvent> = text
@@ -3056,7 +3122,7 @@ fn the_seal_refuses_an_event_the_log_would_not_read() {
     for draft in refused {
         let what = format!("{draft:?}");
         let answer = lake.append(&mut w, vec![good.clone(), draft]);
-        let fits = matches!(&answer, Err(Error::Refused { field: None, reason: Refusal::Invalid(said) })
+        let fits = matches!(&answer, Err(Error::Refused { field: None, reason: Refusal::Invalid(said), .. })
             if said.at.is_empty()
                 && matches!(said.case, Case::IntegerTooLarge { .. } | Case::NotDateTime { .. }));
         assert!(fits, "the seal refuses {what}: {answer:?}");

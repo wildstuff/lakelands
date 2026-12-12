@@ -28,80 +28,18 @@ use crate::conformance::prelude::*;
 /// The setting the checks write.
 const KEPT: &str = "view_kept.by_s";
 
-check!(
-    KEPT_BUILD_READ_ANSWERS_AS_BEFORE =
-        a_kept_view_building_in_parts_answers_as_the_lake_did_before,
-    "099, R8: a `view_kept.<view>` setting on a view over a type with records builds the view in parts of `limits.order_chunk` records, each a turn beside the writer; `describe_type` does not say the view `kept` while it builds and says `kept` once it is, and every read of the view taken during the build, and after its `Keep`, answers exactly what the lake answered before the setting",
-    given
-);
-
-check!(
-    KEPT_BUILD_WRITE_BESIDE = a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept,
-    "099, R8: a record written beside a kept view's build is in its group once the view is kept, whichever side of the fill's cursor its key lies on: one keyed below the cursor is counted by the write, one keyed above it by the fill, and neither twice; the view then answers what it computes with the setting taken back",
-    given
-);
-
-check!(
-    KEPT_BUILD_WRITES_GO_ON = a_write_beside_a_kept_build_is_answered_before_the_setting_is,
-    "099, R8: a kept view's door answers when its build is whole, and a write sent beside the build waits for at most the turn in hand, so it is answered before the setting is",
-    given
-);
-
-check!(
-    KEPT_BUILD_RESTART_FINISHES = a_kept_build_stopped_between_parts_is_finished_by_the_next_open,
-    "099, R8: a kept view's build whose writer goes between two of its parts is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake computes the view at once as before, a write sent beside it is answered before a setting whose door waits for the build, and once that setting is whole the view is kept and answers what it computed",
-    given
-);
-
-check!(
-    KEPT_BUILD_SETTING_TAKEN_BACK =
-        a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean,
-    "099, R8: a `view_kept.<view>` setting taken back between two parts of its build ends clean: every read taken beside the build, and after the take-back landed, answers what the lake answered before the setting, the door that retired it answering only once the groups it had reached are gone, and `describe_type` says the view `not asked`",
-    given
-);
-
-check!(
-    KEPT_BUILD_SETTING_SET_AGAIN = a_kept_setting_set_again_after_a_take_back_is_whole,
-    "099, R8: a `view_kept.<view>` setting set again after its take-back builds the view whole from no cursor: once the second door answers, the view is kept and every read answers what the lake answered before the setting",
-    given
-);
-
-check!(
-    KEPT_BUILD_REBUILD_SAME_LAKE = a_rebuild_holds_a_kept_view_whole_at_its_event,
-    "099, R8: a `view_kept.<view>` setting is in the log and its build in the projection, so a projection rebuilt from the log holds the view whole at its event, with no mark: `describe_type` says it `kept` and every read answers what the built lake answered",
-    given
-);
-
-check!(
-    VIEW_BUILD_EXTREME_LOSES_ITS_HOLDER =
-        a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_next_smallest,
-    "099, R8: a kept view's extremes are read from the order its build walked, so a record written beside the build that takes the smallest of its group out of it leaves the group's `lo` the next smallest once the view is kept, and its `hi` the raised record; every read then answers what it computes with the setting taken back",
-    given
-);
-
-check!(
-    VIEW_BUILD_OVER_A_VIEW = a_kept_view_over_a_view_starts_after_its_inner_view_is_kept,
-    "099, R8: a `view_kept.<view>` setting on a view over a view, set before the inner view's setting is, leaves the outer view not `kept` while the inner's build runs; the door that builds the inner finishes the outer after it, so once both settings are in force the outer is kept and every read answers what it computes with the settings taken back",
-    given
-);
-
-check!(
-    KEPT_BUILD_TYPE_DECLARED_AGAIN = a_type_declared_again_beside_a_kept_build_is_whole_once_it_is,
-    "099, R8: a type declared again beside a kept view's build, with a field added, ends that build and makes the view whole again at the declaration's event: every read taken beside the declaration answers what the lake answered before the setting, and once the declaration answers the view is `kept` and answers what it computes with the setting taken back",
-    given
-);
-
-check!(
-    KEPT_BUILD_EXPORT_IMPORT_SAME_LAKE = a_copy_taken_beside_a_kept_build_imports_kept,
-    "099, R8: a lake exported while a kept view builds carries the setting alone, since none of the build is appended, and imported it is kept at its first open: the view answers as the lake it came from, and a record written to the copy after it is in its group",
-    given
-);
-
-check!(
-    VIEW_BUILDING_REFUSES_READERS = a_set_or_trigger_over_a_view_a_build_has_not_kept_is_refused,
-    "099, R9: a set of a kept view, and a trigger on it, declared while the view's build is not whole are refused `view_building`, naming the view and the set or the trigger, and append nothing; once the setting's door has answered, both land",
-    given
-);
+check! { KEPT_BUILD_READ_ANSWERS_AS_BEFORE = a_kept_view_building_in_parts_answers_as_the_lake_did_before, "099, R8: a `view_kept.<view>` setting on a view over a type with records builds the view in parts of `limits.order_chunk` records, each a turn beside the writer; `describe_type` does not say the view `kept` while it builds and says `kept` once it is, and every read of the view taken during the build, and after its `Keep`, answers exactly what the lake answered before the setting", given }
+check! { KEPT_BUILD_WRITE_BESIDE = a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept, "099, R8: a record written beside a kept view's build is in its group once the view is kept, whichever side of the fill's cursor its key lies on: one keyed below the cursor is counted by the write, one keyed above it by the fill, and neither twice; the view then answers what it computes with the setting taken back", given }
+check! { KEPT_BUILD_WRITES_GO_ON = a_write_beside_a_kept_build_is_answered_before_the_setting_is, "099, R8: a kept view's door answers when its build is whole, and a write sent beside the build waits for at most the turn in hand, so it is answered before the setting is", given }
+check! { KEPT_BUILD_RESTART_FINISHES = a_kept_build_stopped_between_parts_is_finished_by_the_next_open, "099, R8: a kept view's build whose writer goes between two of its parts is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake computes the view at once as before, a write sent beside it is answered before a setting whose door waits for the build, and once that setting is whole the view is kept and answers what it computed", given }
+check! { KEPT_BUILD_SETTING_TAKEN_BACK = a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean, "099, R8: a `view_kept.<view>` setting taken back between two parts of its build ends clean: every read taken beside the build, and after the take-back landed, answers what the lake answered before the setting, the door that retired it answering only once the groups it had reached are gone, and `describe_type` says the view `not asked`", given }
+check! { KEPT_BUILD_SETTING_SET_AGAIN = a_kept_setting_set_again_after_a_take_back_is_whole, "099, R8: a `view_kept.<view>` setting set again after its take-back builds the view whole from no cursor: once the second door answers, the view is kept and every read answers what the lake answered before the setting", given }
+check! { KEPT_BUILD_REBUILD_SAME_LAKE = a_rebuild_holds_a_kept_view_whole_at_its_event, "099, R8: a `view_kept.<view>` setting is in the log and its build in the projection, so a projection rebuilt from the log holds the view whole at its event, with no mark: `describe_type` says it `kept` and every read answers what the built lake answered", given }
+check! { VIEW_BUILD_EXTREME_LOSES_ITS_HOLDER = a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_next_smallest, "099, R8: a kept view's extremes are read from the order its build walked, so a record written beside the build that takes the smallest of its group out of it leaves the group's `lo` the next smallest once the view is kept, and its `hi` the raised record; every read then answers what it computes with the setting taken back", given }
+check! { VIEW_BUILD_OVER_A_VIEW = a_kept_view_over_a_view_starts_after_its_inner_view_is_kept, "099, R8: a `view_kept.<view>` setting on a view over a view, set before the inner view's setting is, leaves the outer view not `kept` while the inner's build runs; the door that builds the inner finishes the outer after it, so once both settings are in force the outer is kept and every read answers what it computes with the settings taken back", given }
+check! { KEPT_BUILD_TYPE_DECLARED_AGAIN = a_type_declared_again_beside_a_kept_build_is_whole_once_it_is, "099, R8: a type declared again beside a kept view's build, with a field added, ends that build and makes the view whole again at the declaration's event: every read taken beside the declaration answers what the lake answered before the setting, and once the declaration answers the view is `kept` and answers what it computes with the setting taken back", given }
+check! { KEPT_BUILD_EXPORT_IMPORT_SAME_LAKE = a_copy_taken_beside_a_kept_build_imports_kept, "099, R8: a lake exported while a kept view builds carries the setting alone, since none of the build is appended, and imported it is kept at its first open: the view answers as the lake it came from, and a record written to the copy after it is in its group", given }
+check! { VIEW_BUILDING_REFUSES_READERS = a_set_or_trigger_over_a_view_a_build_has_not_kept_is_refused, "099, R9: a set of a kept view, and a trigger on it, declared while the view's build is not whole are refused `view_building`, naming the view and the set or the trigger, and append nothing; once the setting's door has answered, both land", given }
 
 /// The view over `row`, counting its records, summing and bounding `n`, by
 /// `s`.
@@ -149,9 +87,7 @@ async fn groups(l: &Lake, view: &str) -> Result<Vec<String>, Failure> {
         .await
         .must(&format!("a find of `{view}`"))?;
     let Found::Records { rows, .. } = reply.data else {
-        return Err(Failure::new(format!(
-            "a find of `{view}` answered no records"
-        )));
+        fail!("a find of `{view}` answered no records");
     };
     let line = |r: &Record| {
         let of = |name: &str| r.fields.get(name).cloned().unwrap_or(Value::Null);
@@ -303,16 +239,15 @@ async fn a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept(
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     let kept = groups(&l, "by_s").await?;
     let late = l.read("by_s", "late").await?;
-    ensure!(
-        late.fields.get("c") == Some(&json!(2)),
-        "the group `late` must count the two records written beside the build once: it says \
-         {:?}",
-        late.fields.get("c")
+    is!(
+        late.fields.get("c"),
+        Some(&json!(2)),
+        "the group `late` must count the two records written beside the build once"
     );
-    ensure!(
-        late.fields.get("total") == Some(&json!(3)),
-        "the group `late` must sum `1` and `2`: it says {:?}",
-        late.fields.get("total")
+    is!(
+        late.fields.get("total"),
+        Some(&json!(3)),
+        "the group `late` must sum `1` and `2`"
     );
     // The kept view answers what it computes with the setting taken back:
     // every group the lake held before, and the write's beside them.
@@ -374,12 +309,8 @@ async fn a_write_beside_a_kept_build_is_answered_before_the_setting_is(
         }
     };
     let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the write: {e}")))?;
+    out[1].as_ref().doing("the setting")?;
+    out[0].as_ref().doing("the write")?;
     let order = done.lock().expect("the order").clone();
     ensure!(
         order == ["write", "setting"],
@@ -427,10 +358,8 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
     // in the mark and sends it, and does not wait for it.
     let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
     let continued = (given.continued)(None, lake, none, OpenMode::Write, Seams::default()).await;
-    let continued = continued.map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
-    let store = continued
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+    let continued = continued.doing("opening the lake again")?;
+    let store = continued.opened.doing("opening the lake again")?;
     let l = Lake::of(store.as_ref());
     let during = groups(&l, "by_s").await?;
     ensure!(
@@ -485,10 +414,10 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
     );
     let after = groups(&l, "by_s").await?;
     let late: Vec<&String> = after.iter().filter(|g| g.starts_with("late ")).collect();
-    ensure!(
-        late.len() == 1,
-        "the record written after the restart must be in one group, `late`; the view answers \
-         {after:?}"
+    is!(
+        late.len(),
+        1,
+        "the record written after the restart must be in one group, `late`"
     );
     let before_again: Vec<String> = after
         .iter()
@@ -501,10 +430,10 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
          before answer as they did.\n  before: {before:?}\n  after:  {before_again:?}"
     );
     let late = l.read("by_s", "late").await?;
-    ensure!(
-        late.fields.get("c") == Some(&json!(1)),
-        "the group `late` must count the record written after the restart once: it says {:?}",
-        late.fields.get("c")
+    is!(
+        late.fields.get("c"),
+        Some(&json!(1)),
+        "the group `late` must count the record written after the restart once"
     );
     Ok(())
 }
@@ -581,15 +510,9 @@ async fn a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(taker), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the take-back: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the take-back")?;
+    out[2].as_ref().doing("a read")?;
     let during = seen.lock().expect("the answers").clone();
     for (i, got) in during.iter().enumerate() {
         ensure!(
@@ -604,13 +527,12 @@ async fn a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean(
         "once the setting is taken back, every read answers what it answered before it: \
          {before:?} became {after:?}"
     );
-    ensure!(
-        keeping(&l, "by_s").await?
-            == Some(Kept::Computed {
-                why: NotKept::NotAsked
-            }),
-        "a setting taken back leaves the view computed, not asked; `describe_type` says {:?}",
-        keeping(&l, "by_s").await?
+    is!(
+        keeping(&l, "by_s").await?,
+        Some(Kept::Computed {
+            why: NotKept::NotAsked
+        }),
+        "a setting taken back leaves the view computed, not asked; `describe_type`"
     );
     Ok(())
 }
@@ -675,15 +597,9 @@ async fn a_kept_setting_set_again_after_a_take_back_is_whole(store: Store, given
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(taker), Box::pin(again)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the take-back: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting again: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the take-back")?;
+    out[2].as_ref().doing("the setting again")?;
     ensure!(
         is_kept(&keeping(&l, "by_s").await?),
         "a setting set again is built whole: `describe_type` says `kept`; it says {:?}",
@@ -775,23 +691,19 @@ async fn a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_n
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(writer)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the write: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the write")?;
     ensure!(
         is_kept(&keeping(&l, "by_s").await?),
         "the build beside the write must be whole, so `describe_type` says `kept`; it says {:?}",
         keeping(&l, "by_s").await?
     );
     let s0 = l.read("by_s", "s0").await?;
-    ensure!(
-        s0.fields.get("lo") == Some(&json!(0)),
-        "the group `s0` keeps its smallest from the order the build walked, `0`, once the \
-         record written beside it left; it says {:?}",
-        s0.fields.get("lo")
+    is!(
+        s0.fields.get("lo"),
+        Some(&json!(0)),
+        "the group `s0` keeps its smallest from the order the build walked, `0`, once the record  \
+         written beside it left"
     );
     ensure!(
         s0.fields.get("hi") == Some(&json!(size + 1)),
@@ -897,12 +809,8 @@ async fn a_kept_view_over_a_view_starts_after_its_inner_view_is_kept(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the settings: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read: {e}")))?;
+    out[0].as_ref().doing("the settings")?;
+    out[1].as_ref().doing("a read")?;
     let seen = seen.lock().expect("the answers").clone();
     let beside = seen.iter().filter(|(inner, _)| !*inner).count();
     ensure!(
@@ -992,15 +900,9 @@ async fn a_type_declared_again_beside_a_kept_build_is_whole_once_it_is(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(declarer), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the declaration: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the declaration")?;
+    out[2].as_ref().doing("a read")?;
     let during = seen.lock().expect("the answers").clone();
     for (i, got) in during.iter().enumerate() {
         ensure!(
@@ -1071,9 +973,9 @@ async fn a_copy_taken_beside_a_kept_build_imports_kept(store: Store, given: Give
         ..Seams::default()
     };
     let imported = (given.import)(dir, store.lake().clone(), None, seams).await;
-    let imported = imported.map_err(|e| Failure::new(format!("importing the copy: {e}")))?;
+    let imported = imported.doing("importing the copy")?;
     let opened = (imported.writer)(imported.store, Seams::default()).await;
-    let opened = opened.map_err(|e| Failure::new(format!("opening the copy to write: {e}")))?;
+    let opened = opened.doing("opening the copy to write")?;
     let i = Lake::of(opened.as_ref());
     ensure!(
         is_kept(&keeping(&i, "by_s").await?),
@@ -1097,10 +999,10 @@ async fn a_copy_taken_beside_a_kept_build_imports_kept(store: Store, given: Give
     .await
     .must("ingesting a record into the copy")?;
     let late = i.read("by_s", "late").await?;
-    ensure!(
-        late.fields.get("c") == Some(&json!(1)),
-        "a record written to the copy after its setting is in its group once: it says {:?}",
-        late.fields.get("c")
+    is!(
+        late.fields.get("c"),
+        Some(&json!(1)),
+        "a record written to the copy after its setting is in its group once"
     );
     Ok(())
 }

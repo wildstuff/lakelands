@@ -1,4 +1,4 @@
-package lakelands:data@0.23.1;
+package lakelands:data@0.38.0;
 
 /// The types every interface of the package shares: the contract of
 /// `lakelands-api`, type for type.
@@ -106,6 +106,11 @@ interface types {
         /// Where `only` or `only-any` narrows the type, a view over it,
         /// an aggregate and a count are refused.
         whole-sets-only: bool,
+        /// Where `only` or `only-any` narrows the type, its records are
+        /// read by key or as an unfiltered listing only: a filtered find,
+        /// a pattern, a search, its description and a walk through it are
+        /// refused.
+        key-or-listing-only: bool,
     }
 
     /// One field and the text values it may hold.
@@ -156,6 +161,10 @@ interface types {
         /// `context` of the events written as the writer, and is
         /// recorded, never judged.
         occasion: option<string>,
+        /// The host's word for the door the write was asked through; it
+        /// lands in the `context` of the events written as the writer,
+        /// and is recorded, never judged.
+        asked-through: option<string>,
     }
 
     // ------------------------------------------------------------------
@@ -219,6 +228,12 @@ interface types {
         searchable: bool,
         /// Whether a source's values are sealed under its key.
         erasable: bool,
+        /// Whether a value a type's verb wrote last is the state move's,
+        /// and so no owner's when its source is taken back.
+        state-move: bool,
+        /// Whether the field says which hand or plane wrote a record, and so
+        /// makes no owner whoever wrote it.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -250,6 +265,12 @@ interface types {
         searchable: bool,
         /// Whether a source's values are sealed under its key.
         erasable: bool,
+        /// Whether a value a type's verb wrote last is the state move's,
+        /// and so no owner's when its source is taken back.
+        state-move: bool,
+        /// Whether the field says which hand or plane wrote a record, and so
+        /// makes no owner whoever wrote it.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -343,6 +364,9 @@ interface types {
         field-meta: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// Whether the type's existence is kept from a principal who may
+        /// not see it: it answers as not declared, not refused by name.
+        secret: bool,
         /// Who retires its records: its authors, or only its verbs.
         retired-by: retired-by,
         description: option<string>,
@@ -479,6 +503,21 @@ interface types {
         group: option<string>,
     }
 
+    /// One field of a borrowed type's key: its name and kind.
+    record borrowed-key-field {
+        name: string,
+        kind: storage-kind,
+    }
+
+    /// A type another lake holds, named here so a reference can point at
+    /// it: the name the lender gives it, the lender's lake and the shape
+    /// of its key. It has no fields and no records in this lake.
+    record borrow-decl {
+        name: type-name,
+        lender: string,
+        key: list<borrowed-key-field>,
+    }
+
     variant declaration {
         %type(type-decl),
         value-type(value-type-decl),
@@ -487,6 +526,7 @@ interface types {
         object-set(object-set-decl),
         function(function-decl),
         setting(setting-decl),
+        %borrow(borrow-decl),
         withdraw(withdrawal),
     }
 
@@ -919,7 +959,7 @@ interface types {
     }
 
     /// A declaration's kind. A later kind is an addition.
-    enum declaration-kind { %type, value-type, verb, trigger, object-set, function, setting }
+    enum declaration-kind { %type, value-type, verb, trigger, object-set, function, setting, %borrow }
 
     /// A declaration sent to `declare` or `apply`, or proposed, as it
     /// stands in force after the call: its version, the position it has
@@ -1463,6 +1503,10 @@ interface types {
         searchable: bool,
         sensitive: bool,
         erasable: bool,
+        /// Whether a value a type's verb wrote last is the state move's.
+        state-move: bool,
+        /// Whether the field is a stamp, which makes no owner.
+        stamp: bool,
         description: option<string>,
         label: option<string>,
         embed: option<embed-decl>,
@@ -1563,6 +1607,9 @@ interface types {
         /// The listed lake settings, told to a holder of the schema
         /// grant.
         settings: list<setting-value>,
+        /// The types this lake borrows, listed to every principal of the
+        /// lake (123).
+        borrows: list<borrow-decl>,
         may: lake-rights,
     }
 
@@ -1579,6 +1626,8 @@ interface types {
     record proposals-reply { position: position, data: list<proposal> }
     record migration-report-reply { position: position, data: migration-report }
     record thin-reply { position: position, data: thin-report }
+    record judge-reply { position: position, data: judge-report }
+    record vector-coverage-reply { position: position, data: list<vector-coverage> }
 
     /// What a change to the ontology would do, before it does it (062).
     record plan {
@@ -1715,6 +1764,16 @@ interface types {
         function(string),
         proposal(proposal-id),
         quarantined(quarantine-id),
+        /// A constraint of the type, among those its caller is shown (113).
+        constraint(constraint-name),
+        /// A type this lake borrows, asked of its own reads.
+        borrowed(borrowed-ref),
+    }
+
+    /// A borrowed type and the lake that lends it.
+    record borrowed-ref {
+        %type: type-name,
+        lender: lake-id,
     }
 
     /// A quarantined record's id: its source, the delivery that first
@@ -1741,6 +1800,7 @@ interface types {
         too-large(u32),
         migration(migration-report),
         decided,
+        repeated(u64),
         unanswered(said),
         declined(said),
         out-of-range(position),
@@ -1748,6 +1808,7 @@ interface types {
 
     record refused {
         field: option<field-name>,
+        %type: option<type-name>,
         reason: refusal,
     }
 
@@ -1791,6 +1852,16 @@ interface types {
         %from: option<u64>,
         %record: option<record-ref>,
         quarantine-full: option<u32>,
+        error: error,
+    }
+
+    /// What an `accept-many` answers when it fails (lakelands#1802): the
+    /// error, and, for a proposal of the list that was refused, its place
+    /// in the list (from 0) and its id. Nothing of the list was accepted.
+    /// A refusal of the call itself, before any proposal, names none.
+    record accept-error {
+        index: option<u64>,
+        proposal: option<proposal-id>,
         error: error,
     }
 
@@ -1854,6 +1925,7 @@ interface types {
         set-off: u32,
         max-set-changes: u32,
         quarantined: list<type-quarantined>,
+        beyond-sight: bool,
     }
 
     /// The records a purge takes whose one field with a declared
@@ -1971,14 +2043,53 @@ interface types {
         values: u64,
     }
 
-    /// Which of a source's values a removal takes back: what it wrote
-    /// before a time of the log's clock, in one delivery or any of a set,
-    /// or of what it says it observed before a time (its `seen-at`).
+    /// Which values an act takes back: of a source, what it wrote before
+    /// a time of the log's clock, in one delivery or any of a set, or of
+    /// what it says it observed before a time (its `seen-at`), which a
+    /// removal takes; or every hand's values of one record, one field of
+    /// it, or one quarantined row, which an erase takes (115).
     variant selection {
         written-before(timestamp),
         delivery(delivery-id),
         seen-before(timestamp),
         deliveries(list<delivery-id>),
+        %record(record-selection),
+        quarantined(quarantine-id),
+    }
+
+    /// One record an erase names by the key the head reads it at, and
+    /// the one field of it, or none for every field.
+    record record-selection {
+        %type: type-name,
+        key: record-key,
+        field: option<field-name>,
+    }
+
+    /// What one erase took, or its preflight says it would: the
+    /// selection, the records and values it takes, the versions it
+    /// selects, the keys it destroys, the records it keeps live with a
+    /// value it never takes, the references, the values it redacts only,
+    /// what is computed again, the constraints left broken, the events its
+    /// restate folds, the position, a preflight's id, the entry it closed
+    /// and the sources whose mirrors stop.
+    record erase-report {
+        selection: selection,
+        types: list<forget-records>,
+        fields: list<removed-field>,
+        versions: u64,
+        keys: list<key-id>,
+        apart: list<key-id>,
+        kept: list<forget-records>,
+        references: list<purge-reference>,
+        unshredded: u64,
+        recomputed: list<record-field>,
+        views: list<type-name>,
+        breaches: list<breach>,
+        log-events: u64,
+        position: position,
+        report-id: string,
+        quarantined: option<quarantine-id>,
+        sources: list<source-id>,
     }
 
     /// The values one field of one type loses to a removal.
@@ -2028,6 +2139,7 @@ interface types {
         reclaim-owed: option<string>,
         report-id: string,
         quarantined: list<type-quarantined>,
+        beyond-sight: bool,
     }
 
     /// A thinning act's cut: the field of instants or dates the host
@@ -2048,6 +2160,78 @@ interface types {
         records: u64,
         through: position,
         reclaimed: option<compact-report>,
+    }
+
+    /// A judgement asked of one type's rules (113): the records, the
+    /// rules, and the read's axes and clock a stored record is read and
+    /// judged at; a candidate is judged at the store's clock.
+    record judge {
+        subject: subject,
+        rules: rules,
+        at: read-at,
+    }
+
+    /// The records a judge judges, of one kind per call; keys and
+    /// candidates together are at most the lake's `max-limit`.
+    variant subject {
+        /// Stored records of the type, by key; a key it does not hold is
+        /// refused `not-found`.
+        keys(list<record-key>),
+        /// Records not stored, judged as the ingest window judges them;
+        /// each is of the call's type.
+        candidates(list<source-record>),
+    }
+
+    /// The rules a judge judges: the type's constraints the caller is
+    /// shown, or those of them it names (absent, every one); or one
+    /// condition it proposes, declaring nothing.
+    variant rules {
+        declared(option<list<constraint-name>>),
+        proposed(proposed-rule),
+    }
+
+    /// A condition a judge is asked of, checked where a constraint is and
+    /// answered under `name`.
+    record proposed-rule {
+        name: constraint-name,
+        holds: condition,
+    }
+
+    /// What the rules say: every record in the subject's order, and every
+    /// rule not judged whole. A rule may be in both: read them together.
+    record judge-report {
+        records: list<judged-record>,
+        unjudged: list<unjudged>,
+    }
+
+    /// What the rules say of one record: every refusal a write of it
+    /// would give in the part judged; empty, it breaks nothing judged.
+    record judged-record {
+        index: u32,
+        key: record-key,
+        refusals: list<refusal>,
+    }
+
+    /// A rule not judged whole, and why.
+    record unjudged {
+        constraint: constraint-name,
+        why: unjudged-why,
+    }
+
+    /// Why a rule was not judged whole.
+    variant unjudged-why {
+        /// Over stored records it reads what only the write that wrote
+        /// them decided, and no read judges that part.
+        the-write-alone,
+        /// The evaluator answered a case over the record at `index`.
+        unevaluable(unevaluable),
+    }
+
+    /// The record a rule could not be evaluated over, and the case the
+    /// evaluator answered, said at no place.
+    record unevaluable {
+        index: u32,
+        case: said,
     }
 
     /// A field of a type.

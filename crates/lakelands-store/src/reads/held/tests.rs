@@ -28,7 +28,6 @@ fn a_record_the_head_does_not_hold_keeps_its_hold() {
 #[test]
 fn a_reads_holds_and_its_searchs_head_are_one_view() {
     use lakelands_api::engine::OpenMode;
-    use lakelands_api::principal::{Grants, Principal, PrincipalKind};
     use lakelands_api::seam::Seams;
     let seams = Seams {
         engines: vec![std::sync::Arc::new(
@@ -38,12 +37,7 @@ fn a_reads_holds_and_its_searchs_head_are_one_view() {
     };
     let location = lakelands_api::Location::memory("held");
     let lake = Lake::open(&location, seams, OpenMode::Create).expect("the lake opens");
-    let who = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "held".into(),
-        grants: Grants::owner(),
-    };
+    let who = lakelands_core::conformance::fixture::owner_of("held");
     let then = || lake.engine.view(None).expect("a view");
     let at = then().position().unwrap_or(Position::GENESIS);
     let head = super::super::Head::new(&lake, &who, at, None).expect("the head is read");

@@ -354,7 +354,7 @@ async fn what_would_unkeep_a_trigger_on_a_view_is_refused(store: Store) -> Held 
         let wrote = l.cat.upsert(&only, &ty, &key, open, WriteOpts::default());
         let fired = match wrote.await.must(&format!("`only` writing `{key}`"))? {
             lakelands_api::Outcome::Applied { set_off, .. } => set_off.fired,
-            other => return Err(Failure::new(format!("`{key}` answered {other:?}"))),
+            other => fail!("`{key}` answered {other:?}"),
         };
         answers.push(fired);
     }
@@ -395,6 +395,7 @@ async fn what_a_trigger_on_a_kept_view_fires_is_held_to_the_ceiling(
             Err(lakelands_api::Error::Refused {
                 field,
                 reason: Refusal::TooLarge { max: 1 },
+                ..
             }) => Some(field.is_some()),
             _ => None,
         };
@@ -715,6 +716,7 @@ async fn a_trigger_on_a_view_grouped_by_a_term_fires_as_on_its_twin(
             Err(lakelands_api::Error::Refused {
                 field: Some(field),
                 reason: Refusal::TooLarge { max: 1 },
+                ..
             }) => Some(field.to_string().replace(end, "")),
             _ => None,
         };

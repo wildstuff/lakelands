@@ -55,10 +55,29 @@ impl Fault {
 /// `declarations[2]`, and inside a declaration where in it.
 pub(crate) fn args<T: DeserializeOwned>(door: &str, a: &Map<String, Value>) -> Result<T, Fault> {
     let v = Value::Object(a.clone());
-    serde_path_to_error::deserialize(v.clone()).map_err(|e| {
-        let at = path(&e);
-        let mut said = misfit::<T>(v.clone());
+    lakelands_api::strict::read(v.clone()).map_err(|e| {
+        // A refusal below the root that a buffered read said in words
+        // carries the place inside it; the reader's path says where that
+        // sits among the arguments.
+        let at = match e.inner() {
+            lakelands_api::strict::Fault::Positional {
+                at: Some(inner), ..
+            } => match path(&e) {
+                Some(outer) => Some(join(&outer, inner)),
+                None => Some(inner.clone()),
+            },
+            _ => path(&e),
+        };
+        // A positional refusal says all there is to say: the value's
+        // members are not named. No second reading improves on it.
+        let positional = matches!(e.inner(), lakelands_api::strict::Fault::Positional { .. });
+        let mut said = if positional {
+            None
+        } else {
+            misfit::<T>(v.clone())
+        };
         if said.is_none()
+            && !positional
             && let Some((within, inner)) =
                 located(&v, &e).and_then(|d| in_declaration(d, String::new()))
         {
@@ -97,7 +116,7 @@ fn needed_by_mode(v: &Value) -> Said {
 }
 
 /// Where a read failed, as its path says it; `None` at the root.
-fn path(e: &serde_path_to_error::Error<serde_json::Error>) -> Option<String> {
+fn path(e: &serde_path_to_error::Error<lakelands_api::strict::Fault>) -> Option<String> {
     let path = e.path().to_string();
     (path != ".").then_some(path)
 }
@@ -124,7 +143,7 @@ fn misfit<T: DeserializeOwned>(v: Value) -> Option<(Option<String>, Said)> {
 /// The value at the place a read failed.
 fn located<'v>(
     v: &'v Value,
-    e: &serde_path_to_error::Error<serde_json::Error>,
+    e: &serde_path_to_error::Error<lakelands_api::strict::Fault>,
 ) -> Option<&'v Value> {
     use serde_path_to_error::Segment;
     e.path().iter().try_fold(v, |v, s| match s {
@@ -165,7 +184,7 @@ fn in_declaration(v: &Value, at: String) -> Option<(String, Said)> {
 /// Why the members of a declaration of `kind` do not read, if they do not.
 fn declared(kind: &str, members: Value) -> Option<(Naming, Said)> {
     fn one<T: DeserializeOwned>(v: Value) -> Option<Said> {
-        let e = serde_path_to_error::deserialize::<_, T>(v.clone()).err()?;
+        let e = lakelands_api::strict::read::<T>(v.clone()).err()?;
         let (at, said) = misfit::<T>(v).unwrap_or_else(|| {
             let fault = e.inner().into();
             (path(&e), Case::ArgumentsUnfit { fault }.into())
@@ -441,7 +460,7 @@ fn said(answer: &mut Value) {
             .iter_mut()
             .filter(|p| p["write"].get("plan").is_some())
         {
-            let plan = serde_json::from_value(p["write"]["plan"].clone());
+            let plan = lakelands_api::strict::from_value(p["write"]["plan"].clone());
             if let Ok(plan) = plan {
                 p["said"] = Value::from(crate::say::plan(&plan));
             }
@@ -458,7 +477,8 @@ fn said(answer: &mut Value) {
         }
         None => return,
     };
-    if let Ok(plan) = serde_json::from_value::<lakelands_api::write::Plan>(plan.clone()) {
+    if let Ok(plan) = lakelands_api::strict::from_value::<lakelands_api::write::Plan>(plan.clone())
+    {
         answer["said"] = Value::from(crate::say::plan(&plan));
     }
 }
@@ -522,8 +542,10 @@ pub(crate) fn unknown_argument(spec: &ToolSpec, arguments: &Map<String, Value>) 
 /// Run one catalog door with its arguments, as `who`. `label` names the
 /// door in a refusal of the arguments. [`Door::Pin`], [`Door::Subscribe`] and
 /// [`Door::Unsubscribe`] belong to the MCP session, which answers them
-/// itself; here they are refused. A read is clocked by `clock` where the
-/// session keeps one (`ReadAt::clock`, a pin of the head).
+/// itself, and [`Door::Borrowed`] to the session's lending
+/// ([`crate::borrowed`]), read in another lake; here they are refused. A
+/// read is clocked by `clock` where the session keeps one (`ReadAt::clock`,
+/// a pin of the head).
 pub(crate) async fn run(
     c: &dyn Catalog,
     who: &Principal,
@@ -648,11 +670,37 @@ pub(crate) async fn run(
                 None => to_json(&c.describe(who, d.at).await?),
             }
         }
+        Door::VectorCoverage { ty } => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct D {}
+            let _: D = args(label, &a)?;
+            to_json(&c.vector_coverage(who, ty).await?)
+        }
+        Door::PurgePreflight { source } => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                #[serde(default, rename = "type")]
+                ty: Option<TypeName>,
+            }
+            let p: P = args(label, &a)?;
+            to_json(&c.purge_preflight(who, source, p.ty.as_ref()).await?)
+        }
+        Door::RemoveValuesPreflight { source } => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                selection: lakelands_api::write::Selection,
+            }
+            let p: P = args(label, &a)?;
+            to_json(&c.remove_values_preflight(who, source, &p.selection).await?)
+        }
         Door::Pin => {
             let tool = label.into();
             return Err(Fault::arguments(Case::NoSessionToPin { tool }));
         }
-        Door::Subscribe | Door::Unsubscribe => {
+        Door::Subscribe | Door::Unsubscribe | Door::Borrowed => {
             let tool = label.into();
             return Err(Fault::arguments(Case::NoSession { tool }));
         }
@@ -713,6 +761,14 @@ pub(crate) async fn run(
             let mut f: ProposalFilter = args(label, &a)?;
             f.at.clock = clock;
             to_json(&c.proposals(who, f).await?)
+        }
+        Door::AcceptMany => {
+            #[derive(Deserialize)]
+            struct M {
+                proposals: Vec<ProposalId>,
+            }
+            let m: M = args(label, &a)?;
+            to_json(&c.accept_many(who, &m.proposals).await?)
         }
         Door::Accept | Door::Reject => {
             #[derive(Deserialize)]
@@ -784,7 +840,7 @@ pub(crate) async fn run(
             let d: D = args(label, &a)?;
             to_json(&c.declare(who, d.declaration).await?)
         }
-        Door::Apply => {
+        Door::Apply | Door::ApplyDryRun => {
             // No tool's schema checks these routes' members, so the
             // arguments refuse one they do not take.
             #[derive(Deserialize)]
@@ -793,7 +849,11 @@ pub(crate) async fn run(
                 declarations: Vec<Declaration>,
             }
             let d: D = args(label, &a)?;
-            to_json(&c.apply(who, d.declarations).await?)
+            if *door == Door::Apply {
+                to_json(&c.apply(who, d.declarations).await?)
+            } else {
+                to_json(&c.apply_dry_run(who, d.declarations).await?)
+            }
         }
         Door::Recompute => {
             #[derive(Deserialize)]
@@ -850,10 +910,10 @@ pub(crate) async fn run(
             }
             let m: M = args(label, &a)?;
             let wrong = |field: &str, case: Case| {
-                Fault::Contract(Error::Refused {
-                    field: Some(field.into()),
-                    reason: Refusal::Invalid(Box::new(case.into())),
-                })
+                Fault::Contract(Error::refused(
+                    Some(field.into()),
+                    Refusal::Invalid(Box::new(case.into())),
+                ))
             };
             match (m.to, m.value_type) {
                 (Some(to), None) => {
@@ -1002,7 +1062,7 @@ mod tests {
                 assert!(
                     matches!(
                         &answer,
-                        Err(Fault::Contract(Error::Refused { field: Some(f), reason: Refusal::Invalid(_) }))
+                        Err(Fault::Contract(Error::Refused { field: Some(f), reason: Refusal::Invalid(_), .. }))
                             if f.as_str() == field
                     ),
                     "on {name}, {args} was not refused as invalid naming `{field}`"

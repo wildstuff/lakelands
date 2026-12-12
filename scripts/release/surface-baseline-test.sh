@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Holds scripts/release/surface-baseline.sh to a throwaway repository: a
+# baseline older than the newest minor tag is refused (exit 1); a current
+# one passes; a pre-release tag at HEAD (a rehearsal of the next minor)
+# and a patch tag are not the newest minor; a release tag at HEAD does
+# not count, so its own commit answers to the release before it; a
+# repository with no minor tag cannot run (exit 2). It needs neither `gh`
+# nor a network.
+# Usage: scripts/release/surface-baseline-test.sh
+set -euo pipefail
+repo="$(git rev-parse --show-toplevel)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+git init -q .
+git config user.email t@example.invalid
+git config user.name t
+mkdir -p scripts/release
+cp "$repo/scripts/release/surface-baseline.sh" scripts/release/
+baseline() { printf 'baseline %s\n' "$1" > scripts/release/surface-accepted; }
+commit() { git add -A; git commit -q -m "$1"; }
+fail() { echo "surface-baseline-test: $*" >&2; exit 1; }
+# expect <status> <what>: the script's exit status
+expect() {
+    local want="$1" status=0
+    scripts/release/surface-baseline.sh >/dev/null 2>&1 || status=$?
+    [ "$status" -eq "$want" ] || fail "$2: exit $status, not $want"
+}
+
+baseline v0.1.0; commit start
+expect 2 "no minor tag"
+
+git tag -a v0.1.0 -m r
+expect 2 "the only minor tag is at HEAD, the release being cut"
+git commit -q --allow-empty -m patch; git tag -a v0.1.1 -m r
+expect 0 "baseline is the newest minor tag (a patch tag is not a minor)"
+
+git commit -q --allow-empty -m next; git tag -a v0.2.0 -m r
+expect 0 "the minor tag v0.2.0 at HEAD is the release being cut"
+git commit -q --allow-empty -m after-v0.2.0
+expect 1 "the baseline v0.1.0 is older than the minor tag v0.2.0"
+
+baseline v0.2.0; commit bump
+expect 0 "baseline v0.2.0 is current"
+
+# A rehearsal of the next minor, with the baseline still the last release.
+git tag -a v0.3.0-rc.1 -m r
+expect 0 "an rc tag at HEAD is ignored"
+baseline v0.1.0; commit stale
+git tag -d v0.3.0-rc.1 >/dev/null; git tag -a v0.3.0-rc.1 -m r
+expect 1 "an rc tag at HEAD does not excuse a stale baseline"
+
+# The release's own commit: the tag at HEAD is the release being cut.
+baseline v0.2.0; commit bump2
+git tag -a v0.3.0 -m r
+expect 0 "a minor tag at HEAD is the release being cut"
+git commit -q --allow-empty -m after
+expect 1 "after the tag stands, the baseline v0.2.0 is stale"
+
+echo "surface-baseline-test: the check refuses a stale baseline and passes a current one (10 cases)"

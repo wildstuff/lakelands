@@ -174,10 +174,10 @@ async fn a_cause_past_the_head_is_refused_and_appends_nothing(store: Store) -> H
     };
     match write(store.catalog(reactive(1, Some(past))), "j1").await {
         Ok(o) => {
-            return Err(Failure::new(format!(
+            fail!(
                 "a cause {past} past the head {head} must be refused; the write landed at {}",
                 o.position()
-            )));
+            );
         }
         Err(e) => {
             ensure!(
@@ -396,10 +396,10 @@ async fn the_reactive_ceiling_holds_on_every_door_that_writes(store: Store) -> H
     {
         Err(e) if matches!(reason(&e), Some(Refusal::TooDeep { max }) if *max == ceiling) => {}
         other => {
-            return Err(Failure::new(format!(
+            fail!(
                 "`migrate_value_type_apply` through a context past the ceiling must be refused \
                  as too_deep naming the lake's ceiling {ceiling}; it answered {other:?}"
-            )));
+            );
         }
     }
     head_unmoved(

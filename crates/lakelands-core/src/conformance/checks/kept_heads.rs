@@ -202,7 +202,7 @@ async fn a_kept_zoned_view_cut_under_another_tzdb_copy_is_folded_again_at_a_writ
         })
     };
     let store = (given.fault)(store, Seams::default(), wrap).await;
-    let store = store.map_err(|e| Failure::new(format!("the writer's open was refused: {e}")))?;
+    let store = store.doing("the writer's open was refused")?;
     ensure!(
         !armed.load(Ordering::SeqCst),
         "the writer's open meets the projection the check marks"
@@ -341,8 +341,7 @@ async fn a_fields_provenance_reads_as_written_where_it_agrees_with_the_version_a
     l.declare_json(json!({"declare": "function", "name": "echo", "backing": "conformance", "inputs": [{"name": "g", "type": {"kind": "text"}}], "config": {"token": "kept_heads", "echo": "g"}}))
         .await?;
     let tag = json!({"name": "tag", "type": {"kind": "text"}, "authority": "derived", "function": "echo", "depends_on": ["g"]});
-    let tag: FieldDecl = serde_json::from_value(tag)
-        .map_err(|e| Failure::new(format!("the check's field does not read: {e}")))?;
+    let tag: FieldDecl = serde_json::from_value(tag).doing("the check's field does not read")?;
     // `fed` is `tick` with its written fields a source's.
     for (ty, by) in [
         (TICK, field as fn(&str, StorageKind) -> FieldDecl),
@@ -417,7 +416,7 @@ async fn a_fields_provenance_reads_as_written_where_it_agrees_with_the_version_a
     store.rebuild().await.must("rebuilding the lake")?;
     let rebuilt = both(&l).await?;
     let store = reopen(store, Default::default()).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+    let store = store.doing("reopening the lake")?;
     let reopened = both(&Lake::of(store.as_ref())).await?;
     held(
         format!("a rebuild reads the records as written: {rebuilt:?}, not {read:?}"),

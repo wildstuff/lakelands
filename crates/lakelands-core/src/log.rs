@@ -218,6 +218,41 @@ pub fn positional_id(lake: &LakeId, position: Position) -> EventId {
     ])
 }
 
+/// The log format that brought `values_erased` and a `values_removed` of a
+/// `record` or a `quarantined` selection: the two bodies [`OLDEST_LOG_FORMAT`]
+/// says format 23 lacks. A later format keeps them, so this is a floor of its
+/// own rather than [`LOG_FORMAT_VERSION`], which moves as releases write on
+/// (`docs/log-format.md` §6).
+pub(crate) const ERASURE_SINCE: u32 = 24;
+
+/// The log format that brought `context.asked_through`
+/// (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`).
+pub(crate) const ASKED_THROUGH_SINCE: u32 = 26;
+
+/// The log format that brought the `borrow` declaration.
+pub(crate) const BORROW_SINCE: u32 = 27;
+
+/// The log format that brought a constraint's `over`: a set rule
+/// (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
+pub(crate) const SET_RULE_SINCE: u32 = 28;
+
+/// Whether `body` declares a type, or migrates one to a shape, with a
+/// constraint that names `over`.
+fn set_rule_in(body: &EventBody) -> bool {
+    use lakelands_api::write::Declaration;
+    let types: Vec<&lakelands_api::ontology::TypeDecl> = match body {
+        EventBody::Declared {
+            declaration: Declaration::Type(t),
+            ..
+        } => vec![t],
+        EventBody::Migrated { migration, .. } => std::iter::once(&migration.to)
+            .chain(&migration.views)
+            .collect(),
+        _ => Vec::new(),
+    };
+    (types.iter()).any(|t| t.constraints.iter().any(|c| c.over.is_some()))
+}
+
 /// Whether this release reads an event written in log format `v`: from
 /// [`OLDEST_LOG_FORMAT`], the format a release kept its promise from, to
 /// the one it writes
@@ -275,7 +310,16 @@ fn padded(b: &str) -> bool {
 /// (`docs/log-format.md` §1.1); and `sealed.box` on any but a
 /// `record_ingested`, and a `record_ingested`'s `sealed` with no box, or
 /// one of a form a reader without the key refuses (`docs/log-format.md`
-/// §1.4). No door puts any there; a reader holds the
+/// §1.4); and a `values_removed` whose selection is a record or a
+/// quarantined row, which only a `values_erased` carries
+/// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`);
+/// and a `values_erased`, or a `values_removed` of a record or a quarantined
+/// selection, in an event written in a log format earlier than the one that
+/// brought them, 24 ([`OLDEST_LOG_FORMAT`]'s doc, `docs/log-format.md` §6);
+/// and a `context.asked_through` in an event written in a log format earlier
+/// than 26 (122); and a `borrow` declaration in one earlier than 27; and a
+/// constraint's `over`, a set rule (124), in one earlier than 28.
+/// No door puts any there; a reader holds the
 /// rule for a log written by something else.
 #[doc(hidden)]
 pub fn misplaced(event: &Event) -> Option<Flaw> {
@@ -294,6 +338,62 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
     }
     if event.origin == lakelands_api::record::Origin::Initial {
         return Some(Flaw::InitialOrigin);
+    }
+    if event.v < ERASURE_SINCE {
+        use lakelands_api::write::Selection;
+        let kind = match &event.body {
+            EventBody::ValuesErased { .. } => Some("values_erased"),
+            EventBody::ValuesRemoved {
+                selection: Selection::Record { .. } | Selection::Quarantined(_),
+                ..
+            } => Some("values_removed"),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            return Some(Flaw::KindSince {
+                kind: kind.to_owned(),
+                v: event.v,
+                since: ERASURE_SINCE,
+            });
+        }
+    }
+    if event.v < BORROW_SINCE
+        && let EventBody::Declared {
+            declaration: lakelands_api::write::Declaration::Borrow(_),
+            ..
+        } = &event.body
+    {
+        return Some(Flaw::KindSince {
+            kind: "declared borrow".to_owned(),
+            v: event.v,
+            since: BORROW_SINCE,
+        });
+    }
+    if event.v < SET_RULE_SINCE && set_rule_in(&event.body) {
+        return Some(Flaw::MemberSince {
+            member: "over".to_owned(),
+            v: event.v,
+            since: SET_RULE_SINCE,
+        });
+    }
+    if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {
+        return Some(Flaw::MemberSince {
+            member: "asked_through".to_owned(),
+            v: event.v,
+            since: ASKED_THROUGH_SINCE,
+        });
+    }
+    if let EventBody::ValuesRemoved { selection, .. } = &event.body {
+        use lakelands_api::write::Selection;
+        let named = match selection {
+            Selection::Record { .. } => Some("record"),
+            Selection::Quarantined(_) => Some("quarantined"),
+            _ => None,
+        };
+        if let Some(selection) = named {
+            let selection = selection.to_owned();
+            return Some(Flaw::RemovedSelection { selection });
+        }
     }
     let kind = event_kind(&event.body);
     let seals = matches!(
@@ -360,7 +460,9 @@ fn format_of(line: &Value) -> u64 {
 /// the event that carries the contradiction: a `lake_created` whose own
 /// line says a `v` other than the `format` it says (one release wrote the
 /// line and its body at once), and a last event older than the first (a
-/// release appends only onto a lake whose first event it reads). An end
+/// release appends only onto a lake whose first event it reads, so a
+/// lake's formats never fall), as `format_falls` where this release reads
+/// the tip's format and `format_other` where it does not. An end
 /// that is no value at all, or no JSON, is left to the caller, which says
 /// what is wrong with it.
 ///
@@ -392,11 +494,15 @@ pub fn one_format(
     if let (Some(line), Some(last)) = (first.and_then(number), tip.and_then(number))
         && last < line
     {
-        return Err(crate::damaged(
-            Part::Log,
-            Some(at.1),
-            Flaw::FormatOther { v: last, reads },
-        ));
+        // A tip this release does not read is named by its number first.
+        let flaw = match reads_format(last) {
+            true => Flaw::FormatFalls {
+                v: last,
+                floor: line,
+            },
+            false => Flaw::FormatOther { v: last, reads },
+        };
+        return Err(crate::damaged(Part::Log, Some(at.1), flaw));
     }
     let said = [
         first.map(format_of),

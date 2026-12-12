@@ -3,6 +3,7 @@
 //! `docs/decisions/015-errors-are-a-closed-set-writes-answer-an-outcome.md`,
 //! `docs/decisions/004-the-change-feed-is-the-log.md`).
 
+use lakelands_api::error::Naming;
 use lakelands_api::principal::WriteContext;
 
 use super::only::{alice, claim_with, claims, de, holder};
@@ -10,60 +11,18 @@ use crate::conformance::backing::EXECUTOR;
 use crate::conformance::fixture::{doors, owner, read, reviewer};
 use crate::conformance::prelude::*;
 
-check!(
-    VERB_BY_RISK = a_low_verb_runs_and_a_higher_one_is_proposed,
-    "013: a `low` verb that writes authored fields runs at once; any other risk is recorded as a proposal and runs only when accepted; a call is refused for its payload before its record, for its record before its version, and a retry answers before the grants (013, extended); a payload member the verb does not declare, even a field of its type, is refused naming the verb and the member, not as a field the type lacks (lakelands#656)"
-);
-
-check!(
-    EXTERNAL_UNBOUND = an_external_verb_without_an_executor_is_unbound,
-    "013 and 015: a verb whose effect reaches outside the lake runs only through a bound executor; `describe` names the executor and says beforehand that it is not bound; without one, calling it at any risk or proposing a call of it answers `unbound` naming the executor, after the grant and before the payload (013, extended), and nothing is appended"
-);
-
-check!(
-    NOT_PROPOSED_IF_IT_COULD_NOT_RUN = a_riskier_call_that_could_not_run_now_is_not_proposed,
-    "013, extended, and 024, extended: a call that would become a proposal is checked as if it ran now: at a stale version it is a conflict, and where its `requires` does not hold it is refused as a precondition, the version first; nothing is appended"
-);
-
-check!(
-    ACCEPT_AFTER_REDECLARE = accepting_a_call_after_its_verb_was_declared_differently_is_refused,
-    "013, extended (lakelands#371): accepting a call whose verb was declared differently after the call was proposed, its effect or its payload changed, is refused as invalid naming the verb and leaves the proposal pending, as a scope that no longer fits does; a verb declared again with the same content, or changed and changed back, is accepted"
-);
-
-check!(
-    ACCEPT_APPLIES = accepting_a_proposal_applies_its_write_as_the_proposers,
-    "013 and 004: a proposal is a `write_proposed` event; accepting it appends `write_accepted`, then the verb's run caused by that acceptance and its write caused by that run, written as the proposer; an accepted upsert and an accepted retirement are written as their proposers too, each caused by its acceptance"
-);
-
-check!(
-    ACCEPTED_FOR_THE_PROPOSER = an_accepted_write_names_whom_its_proposer_wrote_for,
-    "088 (lakelands#1489): `agent:a`, bound for `human:alice`, proposes an upsert, and `human:bob`, bound for no one, accepts it; `write_accepted` names `human:bob` and no `on_behalf_of`, and the upsert names `agent:a` for `human:alice`, as the proposer wrote it; and (lakelands#1584) the `write_proposed` and the upsert carry the proposer's occasion, `again`, the upsert being the proposer's write, while the `write_accepted` carries the accepter's, `live`, the acceptance being the accepter's act"
-);
-
-check!(
-    REJECT_AND_DECIDED = a_rejected_proposal_writes_nothing_and_a_decided_one_stays_decided,
-    "013: rejecting appends `write_rejected` and nothing else; a decided proposal is refused as decided"
-);
-
-check!(
-    WHO_DECIDES = only_a_reviewer_decides_and_a_proposer_sees_its_own_proposals,
-    "006, 013 and Catalog::proposals: accept and reject need the review grant, checked before the proposal is looked up (013, extended); without it, `proposals` lists only the principal's own"
-);
-
-check!(
-    NOT_SHOWN_NOT_DECIDED = a_proposal_on_a_type_its_reviewer_is_not_shown_is_not_there,
-    "006 and 013, extended (lakelands#762): to a reviewer not shown a type a proposal names, or for a link type either end type, the proposal is not there: `proposals` does not list it, and `accept` and `reject` answer as for a proposal id that does not exist, word for word, before anything else of it is told: an upsert, a call on a link, a pinned one whose hidden end moved since, a migration, a bundle that redeclares the type, puts a verb on it, or relates or refers a new type to it, and a migration that drops a relation to it, pending or decided; a restatement of a type related to it through a computed link field, as a bundle and as a migration, is listed and decided; nothing is appended; every other proposal is listed as to a reviewer shown everything, and decided, a page of any size being the listing's first entries past the hidden ones (lakelands#888); a reviewer shown the type decides it"
-);
-
-check!(
-    TOLD_AS_LISTED = an_accepts_refusal_names_what_its_reviewers_listing_shows,
-    "006 and 013, extended (lakelands#780): a refusal of the proposer's write at its accept is judged by the reviewer's view, as its listing is: whole to a reviewer shown each field, type, key and value it names: a reference to a record retired since, a value its field no longer takes, a field required since that it leaves out, which names that field alone; a reviewer listed the write in part, by a field or a type it is kept from, is refused the accept as not granted before the write is judged (lakelands#867), its proposer too once its grants keep it from the field (lakelands#791); one listed it whole and kept from a field required since that the write leaves out is told the write changed since it was proposed, naming only the type and key written; a call whose `requires` no longer holds is whole to a reviewer who reads what it reads, and not there to one kept from it (lakelands#779); a conflict names versions only and is whole to each, and so is a retirement's refusal, of a record gone or changed since, which names its type and key alone; nothing is appended and the proposal stays pending"
-);
-
-check!(
-    VERB_PROCEDURE_VERSION = a_verbs_write_carries_the_verbs_procedure_version,
-    "010 and the log format §1.1: a value a verb produced carries, as its procedure and procedure_version, the verb's name and the version of its declaration"
-);
+check! { VERB_BY_RISK = a_low_verb_runs_and_a_higher_one_is_proposed, "013: a `low` verb that writes authored fields runs at once; any other risk is recorded as a proposal and runs only when accepted; a call is refused for its payload before its record, for its record before its version, and a retry answers before the grants (013, extended); a payload member the verb does not declare, even a field of its type, is refused naming the verb and the member, not as a field the type lacks (lakelands#656)" }
+check! { EXTERNAL_UNBOUND = an_external_verb_without_an_executor_is_unbound, "013 and 015: a verb whose effect reaches outside the lake runs only through a bound executor; `describe` names the executor and says beforehand that it is not bound; without one, calling it at any risk or proposing a call of it answers `unbound` naming the executor, after the grant and before the payload (013, extended), and nothing is appended" }
+check! { NOT_PROPOSED_IF_IT_COULD_NOT_RUN = a_riskier_call_that_could_not_run_now_is_not_proposed, "013, extended, and 024, extended: a call that would become a proposal is checked as if it ran now: at a stale version it is a conflict, and where its `requires` does not hold it is refused as a precondition, the version first; nothing is appended" }
+check! { ACCEPT_AFTER_REDECLARE = accepting_a_call_after_its_verb_was_declared_differently_is_refused, "013, extended (lakelands#371): accepting a call whose verb was declared differently after the call was proposed, its effect or its payload changed, is refused as invalid naming the verb and leaves the proposal pending, as a scope that no longer fits does; a verb declared again with the same content, or changed and changed back, is accepted" }
+check! { ACCEPT_APPLIES = accepting_a_proposal_applies_its_write_as_the_proposers, "013 and 004: a proposal is a `write_proposed` event; accepting it appends `write_accepted`, then the verb's run caused by that acceptance and its write caused by that run, written as the proposer; an accepted upsert and an accepted retirement are written as their proposers too, each caused by its acceptance" }
+check! { ACCEPT_MANY = several_proposals_are_accepted_as_one_or_none, "117 (lakelands#1802): `accept_many` accepts a list of proposals in one append, all or none: each is judged as the ones before it in the list left the lake, so a pinned upsert a sibling earlier in the list wrote over is refused as changed, naming its place in the list and its id; so is a decided proposal, one whose record the asker may write only in part, and a proposal whose id a later entry of the list repeats, which is refused as repeated naming the place of its first copy; and a write that is not an upsert, a retirement, a call or a declaration bundle; a call handed to an executor and any other write — a migration of a type or of a value type included — is refused as the wrong door at its place, and a principal without the review grant is refused before any entry; a refusal appends nothing and leaves every proposal of the list pending; a list accepted answers an outcome for each, in order, their events contiguous after the head. A declaration bundle is judged at the head its predecessors left — a bundle redeclaring a type an earlier entry of the list declared differently is refused as invalid naming the type, and nothing of the first declaration is written, and a pinned write whose type an earlier entry redeclared is refused as changed at its place — and two declarations accepted together append each acceptance and its `declared`, in list order, leaving both types in force" }
+check! { ACCEPTED_FOR_THE_PROPOSER = an_accepted_write_names_whom_its_proposer_wrote_for, "088 (lakelands#1489): `agent:a`, bound for `human:alice`, proposes an upsert, and `human:bob`, bound for no one, accepts it; `write_accepted` names `human:bob` and no `on_behalf_of`, and the upsert names `agent:a` for `human:alice`, as the proposer wrote it; and (lakelands#1584) the `write_proposed` and the upsert carry the proposer's occasion, `again`, the upsert being the proposer's write, while the `write_accepted` carries the accepter's, `live`, the acceptance being the accepter's act; and (122, lakelands#1906) the same holds of the door each was asked through, the proposal's `connection:ledger` and the acceptance's `mcp_stdio`; and an accepted bundle and migration make the proposer's events under the proposer's occasion and door" }
+check! { REJECT_AND_DECIDED = a_rejected_proposal_writes_nothing_and_a_decided_one_stays_decided, "013: rejecting appends `write_rejected` and nothing else; a decided proposal is refused as decided" }
+check! { WHO_DECIDES = only_a_reviewer_decides_and_a_proposer_sees_its_own_proposals, "006, 013 and Catalog::proposals: accept and reject need the review grant, checked before the proposal is looked up (013, extended); without it, `proposals` lists only the principal's own" }
+check! { NOT_SHOWN_NOT_DECIDED = a_proposal_on_a_type_its_reviewer_is_not_shown_is_not_there, "006 and 013, extended (lakelands#762): to a reviewer not shown a type a proposal names, or for a link type either end type, the proposal is not there: `proposals` does not list it, and `accept` and `reject` answer as for a proposal id that does not exist, word for word, before anything else of it is told: an upsert, a call on a link, a pinned one whose hidden end moved since, a migration, a bundle that redeclares the type, puts a verb on it, or relates or refers a new type to it, and a migration that drops a relation to it, pending or decided; a restatement of a type related to it through a computed link field, as a bundle and as a migration, is listed and decided; nothing is appended; every other proposal is listed as to a reviewer shown everything, and decided, a page of any size being the listing's first entries past the hidden ones (lakelands#888); a reviewer shown the type decides it" }
+check! { TOLD_AS_LISTED = an_accepts_refusal_names_what_its_reviewers_listing_shows, "006 and 013, extended (lakelands#780): a refusal of the proposer's write at its accept is judged by the reviewer's view, as its listing is: whole to a reviewer shown each field, type, key and value it names: a reference to a record retired since, a value its field no longer takes, a field required since that it leaves out, which names that field alone; a reviewer listed the write in part, by a field or a type it is kept from, is refused the accept as not granted before the write is judged (lakelands#867), its proposer too once its grants keep it from the field (lakelands#791); one listed it whole and kept from a field required since that the write leaves out is told the write changed since it was proposed, naming only the type and key written; a call whose `requires` no longer holds is whole to a reviewer who reads what it reads, and not there to one kept from it (lakelands#779); a conflict names versions only and is whole to each, and so is a retirement's refusal, of a record gone or changed since, which names its type and key alone; nothing is appended and the proposal stays pending" }
+check! { VERB_PROCEDURE_VERSION = a_verbs_write_carries_the_verbs_procedure_version, "010 and the log format §1.1: a value a verb produced carries, as its procedure and procedure_version, the verb's name and the version of its declaration" }
 
 async fn ledger(store: &dyn LakeStore) -> Result<Lake, Failure> {
     let l = Lake::of(store);
@@ -547,6 +506,255 @@ async fn accepting_a_proposal_applies_its_write_as_the_proposers(store: Store) -
     Ok(())
 }
 
+async fn several_proposals_are_accepted_as_one_or_none(store: Store) -> Held {
+    let l = ledger(store.as_ref()).await?;
+    let Lake { cat, own } = &l;
+    let propose = async |write: Value| {
+        let proposed = cat.propose(own, de(write), "a write".into()).await;
+        proposal(&proposed.must("a proposal")?).map(|(_, id)| id)
+    };
+    // Pinned to `i` at version 1, or by `clerk`, who holds only open
+    // invoices, to `j` as it stood; `narrow` reviews only open ones.
+    let pinned = |status: &str| {
+        json!({"write": "upsert", "type": "invoice", "key": "i",
+               "patch": {"status": status}, "opts": {"expected_version": 1}})
+    };
+    let first = propose(pinned("held")).await?;
+    let second = propose(pinned("sent")).await?;
+    let decided = propose(pinned("late")).await?;
+    let rejected = cat.reject(own, &decided, "no".into()).await;
+    rejected.must("rejecting a proposal")?;
+    l.upsert("invoice", "j", json!({"status": "open"})).await?;
+    let open = json!({"invoice": {"only": {"status": "open"}}});
+    let clerk = json!({"default": "write", "types": open});
+    let clerk = holder(store.as_ref(), "clerk", clerk);
+    let narrow = json!({"default": "read", "review": true, "types": open});
+    let narrow = holder(store.as_ref(), "narrow", narrow);
+    let on_j = |p: Value| json!({"write": "upsert", "type": "invoice", "key": "j", "patch": p});
+    let by = async |who: &Principal, write: Value| {
+        let proposed = cat.propose(who, de(write), "a write".into()).await;
+        proposal(&proposed.must("a proposal")?).map(|(_, id)| id)
+    };
+    let pin_a = by(&clerk, on_j(json!({"paid_ref": "a"}))).await?;
+    let pin_b = by(&clerk, on_j(json!({"paid_ref": "b"}))).await?;
+    let whole = propose(on_j(json!({"paid_ref": "c"}))).await?;
+    let away = propose(on_j(json!({"status": "sent"}))).await?;
+    let bundle = |name: &str, field: &str| {
+        json!({"write": "declare", "declarations": [{"declare": "type",
+            "name": name, "fields": [{"name": field, "type": {"kind": "text"}}]}]})
+    };
+    let (declares, declares_again) = (
+        propose(bundle("memo", "t")).await?,
+        propose(bundle("memo", "u")).await?,
+    );
+    // A migration of a type, and a bundle redeclaring one the list already
+    // holds differently: the redeclaration moves the version `pin_a` was
+    // judged on.
+    let wider = type_decl(
+        "invoice",
+        vec![
+            field("status", StorageKind::Text),
+            field("paid_ref", StorageKind::Text),
+            field("extra", StorageKind::Text),
+        ],
+    );
+    let migration = propose(json!({"write": "migrate", "migration": {"to": wider}})).await?;
+    let redeclare = propose(
+        json!({"write": "declare", "declarations": [{"declare": "type",
+        "name": "invoice", "fields": [{"name": "status", "type": {"kind": "text"}},
+        {"name": "paid_ref", "type": {"kind": "text"}},
+        {"name": "note", "type": {"kind": "text"}}]}]}),
+    )
+    .await?;
+    let all = [
+        &first,
+        &second,
+        &pin_a,
+        &pin_b,
+        &whole,
+        &away,
+        &declares,
+        &declares_again,
+        &migration,
+        &redeclare,
+    ];
+    let (ty, key) = ("invoice".into(), Some("j".into()));
+    let changed = Some(Error::invalid(Case::WriteChangedSinceProposed { ty, key }));
+    let no = |reason| Some(Error::refused(None, reason));
+    let (f, s, d, w) = (&first, &second, &decided, &whole);
+    // Each is refused at 1 as a lone accept of it would be; `None` is the
+    // conflict of a pinned version that is no longer the record's.
+    use Refusal::{Decided, NotGranted, Repeated, WrongDoor};
+    let declared_since = Some(Error::invalid(Case::DeclaredSinceProposed {
+        what: Naming::Type,
+        name: "memo".into(),
+    }));
+    // A copy repeated at 1 or further on names its second place as index and
+    // the place of its first copy as the reason's index.
+    let l2 = |a: [&ProposalId; 2]| -> Vec<ProposalId> { a.map(Clone::clone).into() };
+    let l3 = |a: [&ProposalId; 3]| -> Vec<ProposalId> { a.map(Clone::clone).into() };
+    for (who, list, at, want, why) in [
+        (own, l2([f, s]), 1, None, "an upsert a sibling moved"),
+        (own, l2([f, d]), 1, no(Decided), "a decided proposal"),
+        (
+            own,
+            l2([f, f]),
+            1,
+            no(Repeated { index: 0 }),
+            "a proposal listed twice",
+        ),
+        (
+            own,
+            l3([f, w, f]),
+            2,
+            no(Repeated { index: 0 }),
+            "a proposal listed again after an entry between",
+        ),
+        (own, l2([&pin_a, &pin_b]), 1, changed.clone(), "a moved pin"),
+        (own, l2([f, &migration]), 1, no(WrongDoor), "a migration"),
+        (
+            own,
+            l2([&redeclare, &pin_a]),
+            1,
+            changed,
+            "a pinned proposal on a type a sibling redeclared",
+        ),
+        (
+            &narrow,
+            l2([w, &away]),
+            1,
+            no(NotGranted),
+            "one listed in part",
+        ),
+        (
+            own,
+            l2([&declares, &declares_again]),
+            1,
+            declared_since,
+            "a redeclared type",
+        ),
+    ] {
+        let before = store.head().await.must("reading the head")?;
+        let err = cat.accept_many(who, &list).await.must_fail(why)?;
+        head_unmoved(store.as_ref(), before, why).await?;
+        ensure!(
+            matches!(&err, Error::Accepting { index, proposal, error } if *index as usize == at
+                && *proposal == list[at]
+                && want.as_ref().map_or(matches!(**error, Error::Conflict { .. }), |w| **error == *w)),
+            "accepting a list holding {why} at {at} must be refused naming that place, its id \
+             and {want:?}; it failed with {err:?}"
+        );
+        let listed = cat.proposals(own, ProposalFilter::default());
+        let listed = listed.await.must("listing proposals")?.data;
+        let pending = |id: &&ProposalId| {
+            listed
+                .iter()
+                .any(|p| p.id == **id && p.state == ProposalState::Pending)
+        };
+        let kept = all.iter().all(pending);
+        ensure!(kept, "a refused list leaves its proposals pending ({why})");
+    }
+    // The refused declaration bundle wrote none of its types: the first
+    // entry's `memo` is not in force either.
+    let described = l.describe().await?;
+    ensure!(
+        !described.types.iter().any(|t| t.name.as_str() == "memo"),
+        "a list refused at its second declaration writes nothing of the first"
+    );
+    // Without `review` nothing of a list is decided, and no place named.
+    let err = cat.accept_many(&clerk, std::slice::from_ref(&whole)).await;
+    let err = err.must_fail("accepting without `review`")?;
+    ensure!(
+        err == Error::refused(None, Refusal::NotGranted),
+        "a list accepted without `review` must be refused as not granted, naming no \
+         place; it failed with {err:?}"
+    );
+    for id in all {
+        let rejected = cat.reject(own, id, "done".into()).await;
+        rejected.must("rejecting a proposal")?;
+    }
+    let free = |status: &str| json!({"write": "upsert", "type": "invoice", "key": "i", "patch": {"status": status}});
+    let (a, b) = (propose(free("held")).await?, propose(free("sent")).await?);
+    let before = store.head().await.must("reading the head")?;
+    let accepted = cat.accept_many(own, &[a.clone(), b.clone()]).await;
+    let accepted = accepted.must("accepting two proposals together")?;
+    let head = store.head().await.must("reading the head")?;
+    let r = l.read("invoice", "i").await?;
+    let logged = kinds_from(store.as_ref(), before.next()).await?;
+    let accepts = logged
+        .iter()
+        .filter(|b| matches!(b, EventBody::WriteAccepted { .. }))
+        .count();
+    ensure!(
+        accepted.len() == 2
+            && accepted[0].position() < accepted[1].position()
+            && accepted[1].position() == head
+            && accepts == 2
+            && logged.len() == 4
+            && value(&r, "status") == Some(&json!("sent")),
+        "two proposals accepted together must append each acceptance and its write, \
+         in list order, and answer an outcome for each; it answered {accepted:?}, \
+         appended {:?}, and `status` reads {:?}",
+        logged.iter().map(EventBody::kind).collect::<Vec<_>>(),
+        value(&r, "status")
+    );
+    let before = store.head().await.must("reading the head")?;
+    let again = cat.accept_many(own, &[a]).await;
+    let again = again.must_fail("accepting it again")?;
+    head_unmoved(store.as_ref(), before, "accepting an accepted one").await?;
+    ensure!(
+        matches!(&again, Error::Accepting { index: 0, error, .. }
+            if matches!(**error, Error::Refused { reason: Refusal::Decided, .. })),
+        "an accepted proposal listed again is refused as decided at 0; it failed with {again:?}"
+    );
+    // A declaration bundle accepted as one list: each declaration judged at
+    // the head the one before it left, and both in force after the append.
+    let (alpha, beta) = (
+        propose(bundle("alpha", "t")).await?,
+        propose(bundle("beta", "u")).await?,
+    );
+    let before = store.head().await.must("reading the head")?;
+    let accepted = cat.accept_many(own, &[alpha, beta]).await;
+    let accepted = accepted.must("accepting two declarations together")?;
+    let head = store.head().await.must("reading the head")?;
+    let logged = kinds_from(store.as_ref(), before.next()).await?;
+    let stands: Vec<_> = accepted
+        .iter()
+        .flat_map(|o| match o {
+            Outcome::Applied { declared, .. } => declared.as_slice(),
+            Outcome::Proposed { .. } => &[],
+        })
+        .map(|d| (d.name.as_str(), d.version, d.appended))
+        .collect();
+    let described = l.describe().await?;
+    let in_force = |ty: &str| described.types.iter().any(|t| t.name.as_str() == ty);
+    ensure!(
+        accepted.len() == 2
+            && accepted[0].position() < accepted[1].position()
+            && accepted[1].position() == head
+            && matches!(
+                logged.as_slice(),
+                [
+                    EventBody::WriteAccepted { .. },
+                    EventBody::Declared { .. },
+                    EventBody::WriteAccepted { .. },
+                    EventBody::Declared { .. },
+                ]
+            )
+            && stands == [("alpha", 1, true), ("beta", 1, true)]
+            && in_force("alpha")
+            && in_force("beta"),
+        "two declarations accepted together must each be judged at the head the one \
+         before it left, append its acceptance and its `declared`, in list order, and \
+         leave both types in force; it answered {accepted:?}, appended {:?}, declared \
+         {stands:?}, and the lake holds `alpha` {} and `beta` {}",
+        logged.iter().map(EventBody::kind).collect::<Vec<_>>(),
+        in_force("alpha"),
+        in_force("beta"),
+    );
+    Ok(())
+}
+
 async fn a_rejected_proposal_writes_nothing_and_a_decided_one_stays_decided(store: Store) -> Held {
     let l = ledger(store.as_ref()).await?;
     let Lake { cat, own } = &l;
@@ -906,11 +1114,7 @@ async fn a_verbs_write_carries_the_verbs_procedure_version(store: Store) -> Held
     Ok(())
 }
 
-check!(
-    EXECUTOR_RECORDED =
-        an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position,
-    "seams, VerbExecutor, and 013: `describe` says the bound executor is bound; the executor's answer is recorded as output_recorded caused by the event that made the verb due and returned in the outcome's output; a failure is recorded in the error's wire form at a real position; a retry of the same call answers the first outcome, its position and output, `null` included, and like a rebuild runs nothing again"
-);
+check! { EXECUTOR_RECORDED = an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position, "seams, VerbExecutor, and 013: `describe` says the bound executor is bound; the executor's answer is recorded as output_recorded caused by the event that made the verb due and returned in the outcome's output; a failure is recorded in the error's wire form at a real position; a retry of the same call answers the first outcome, its position and output, `null` included, and like a rebuild runs nothing again" }
 
 async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position(
     store: Store,
@@ -961,10 +1165,10 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
         ..
     } = &first
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "an external verb answers `applied` with its executor's output; `dispatch` \
              answered {first:?}"
-        )));
+        );
     };
     ensure!(
         *output == json!({"done": "dispatch", "record": key}) && executed(key) == 1,
@@ -1038,10 +1242,7 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
     Ok(())
 }
 
-check!(
-    EXECUTOR_DECLINES = an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_says_so,
-    "013, extended (lakelands#812): an executor's error is recorded as the wire carries it, `error`, its `reason` where it is a refusal, and `message`; one whose wire form holds an integer beyond ±(2^53 − 1) is recorded as its sentence, `{\"error\": …}`, and a retry answers it; a call the executor declines by `Error::declined` is recorded as `refused` / `declined` with the case `call_declined` naming the verb, said at the verb, and one it declines by `Error::declined_because` carries the host's reason as the case's `reason`, and one it answers `not_granted` or an outage is recorded as that, each telling what it is; a retry under the call's key answers the same and runs nothing; so is the acceptance of a proposed external call its executor declines"
-);
+check! { EXECUTOR_DECLINES = an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_says_so, "013, extended (lakelands#812): an executor's error is recorded as the wire carries it, `error`, its `reason` where it is a refusal, and `message`; one whose wire form holds an integer beyond ±(2^53 − 1) is recorded as its sentence, `{\"error\": …}`, and a retry answers it; a call the executor declines by `Error::declined` is recorded as `refused` / `declined` with the case `call_declined` naming the verb, said at the verb, and one it declines by `Error::declined_because` carries the host's reason as the case's `reason`, and one it answers `not_granted` or an outage is recorded as that, each telling what it is; a retry under the call's key answers the same and runs nothing; so is the acceptance of a proposed external call its executor declines" }
 
 async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_says_so(
     store: Store,
@@ -1090,6 +1291,7 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
     let verb = |name: &str| Place::Verb { name: name.into() };
     let declined = |name: &str| Error::Refused {
         field: None,
+        ty: None,
         reason: Refusal::Declined(Box::new(
             Said::from(Case::CallDeclined {
                 verb: name.into(),
@@ -1104,10 +1306,7 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
          it made {:?}",
         Error::declined(&"judge".into())
     );
-    let ungranted = Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    };
+    let ungranted = Error::refused(None, Refusal::NotGranted);
     for (flag, once, expected) in [
         ("decline", "judge-declined", Some(declined("judge"))),
         (
@@ -1130,10 +1329,10 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
             ..
         } = &first
         else {
-            return Err(Failure::new(format!(
+            fail!(
                 "an external verb whose executor errs answers `applied` with its output; \
                  `judge` answered {first:?} for `{flag}`"
-            )));
+            );
         };
         let wire = serde_json::from_value::<Error>(output.clone());
         let tells = match &expected {
@@ -1215,10 +1414,10 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
         ..
     } = &accepted
     else {
-        return Err(Failure::new(format!(
+        fail!(
             "the acceptance of an external call answers `applied` with its output; it \
              answered {accepted:?}"
-        )));
+        );
     };
     let read = serde_json::from_value::<Error>(output.clone());
     ensure!(
@@ -1229,31 +1428,11 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
     Ok(())
 }
 
-check!(
-    RETRY_EXTERNAL_PAST_HOST =
-        a_retried_external_verb_answers_its_call_though_a_host_write_names_it,
-    "013 and 021, extended: a host write naming an external verb's `verb_called` as its cause does not become the call's outcome; a retry with the call's idempotency key answers the verb's position and its recorded output, for a verb on a record and one on its type"
-);
-
-check!(
-    RETRY_WRITE_PAST_HOST = a_retried_write_verb_answers_its_own_write_though_a_host_write_names_it,
-    "013 and 021, extended: a retry of a write verb answers the record write the verb itself made and its version, though a later host write names the verb's `verb_called` as its cause"
-);
-
-check!(
-    RETRY_PROPOSED_PAST_ACCEPT = a_retried_proposed_call_answers_its_proposal_after_it_is_accepted,
-    "013 and 015: a retry of a call that was proposed answers the proposal, its first outcome, after the proposal was accepted and a host write named the accepted call as its cause"
-);
-
-check!(
-    ACCEPT_AGAIN = an_accept_sent_again_answers_by_the_verb_as_it_was_accepted,
-    "013, extended (lakelands#616): an accept sent again for a call of an external verb answers the first acceptance, its recorded output included, and runs nothing, whatever the verb is declared as since; for a write verb it is `decided`, though the verb is declared external since"
-);
-
-check!(
-    UNANSWERED = a_call_sent_again_while_its_executor_runs_is_unanswered,
-    "013, extended (lakelands#616): while the executor of an external call still runs, the call sent again under its key, through `call`, `upsert`, `link`, `unlink` or `propose`, runs nothing and is refused as `unanswered`, naming the call's position, and so is the accept sent again while the executor of an accepted call runs; a link door asks its own questions before such a retry, so a link under that key naming `from` is refused for that (035, extended); once the executor has answered, each answers the first outcome, its output included"
-);
+check! { RETRY_EXTERNAL_PAST_HOST = a_retried_external_verb_answers_its_call_though_a_host_write_names_it, "013 and 021, extended: a host write naming an external verb's `verb_called` as its cause does not become the call's outcome; a retry with the call's idempotency key answers the verb's position and its recorded output, for a verb on a record and one on its type" }
+check! { RETRY_WRITE_PAST_HOST = a_retried_write_verb_answers_its_own_write_though_a_host_write_names_it, "013 and 021, extended: a retry of a write verb answers the record write the verb itself made and its version, though a later host write names the verb's `verb_called` as its cause" }
+check! { RETRY_PROPOSED_PAST_ACCEPT = a_retried_proposed_call_answers_its_proposal_after_it_is_accepted, "013 and 015: a retry of a call that was proposed answers the proposal, its first outcome, after the proposal was accepted and a host write named the accepted call as its cause" }
+check! { ACCEPT_AGAIN = an_accept_sent_again_answers_by_the_verb_as_it_was_accepted, "013, extended (lakelands#616): an accept sent again for a call of an external verb answers the first acceptance, its recorded output included, and runs nothing, whatever the verb is declared as since; for a write verb it is `decided`, though the verb is declared external since" }
+check! { UNANSWERED = a_call_sent_again_while_its_executor_runs_is_unanswered, "013, extended (lakelands#616): while the executor of an external call still runs, the call sent again under its key, through `call`, `upsert`, `link`, `unlink` or `propose`, runs nothing and is refused as `unanswered`, naming the call's position, and so is the accept sent again while the executor of an accepted call runs; a link door asks its own questions before such a retry, so a link under that key naming `from` is refused for that (035, extended); once the executor has answered, each answers the first outcome, its output included" }
 
 /// A host's write of `job` `key`, naming `cause` as what it follows from.
 async fn host_write(store: &dyn LakeStore, key: &str, cause: Position) -> Result<Outcome, Failure> {
@@ -1315,9 +1494,7 @@ async fn a_retried_external_verb_answers_its_call_though_a_host_write_names_it(
             ..
         } = &first
         else {
-            return Err(Failure::new(format!(
-                "`{verb}` answers `applied` with its output; it answered {first:?}"
-            )));
+            fail!("`{verb}` answers `applied` with its output; it answered {first:?}");
         };
         host_write(store.as_ref(), "retry-ext", *position).await?;
         let again = call_once(&l, verb, key, &once);
@@ -1343,9 +1520,7 @@ async fn a_retried_write_verb_answers_its_own_write_though_a_host_write_names_it
         ..
     } = &first
     else {
-        return Err(Failure::new(format!(
-            "`close` answers its write with the record's version; it answered {first:?}"
-        )));
+        fail!("`close` answers its write with the record's version; it answered {first:?}");
     };
     let called = log_events(store.as_ref())
         .await?
@@ -1548,10 +1723,10 @@ async fn a_call_sent_again_while_its_executor_runs_is_unanswered(store: Store) -
             },
         ) = first
         else {
-            return Err(Failure::new(format!(
+            fail!(
                 "{what} of an external verb answers `applied` with its output; it answered \
                  {first:?}"
-            )));
+            );
         };
         // An acceptance is named by its own position, before its call's.
         let by_call = *what == "the call";
@@ -1786,10 +1961,7 @@ async fn an_accepts_refusal_names_what_its_reviewers_listing_shows(store: Store)
             "conflict",
         ),
     ];
-    let not_granted = json!(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let not_granted = json!(Error::refused(None, Refusal::NotGranted));
     let told = async |who: &Principal, id| json!(l.cat.accept(who, id).await.err());
     let mut wrong = Vec::new();
     for (id, key, partial, hidden, whole, said) in rows {
@@ -1841,11 +2013,14 @@ async fn an_accepted_write_names_whom_its_proposer_wrote_for(store: Store) -> He
         Grants {
             default: Access::Read,
             review: true,
+            schema: true,
+            restricted: true,
             ..Grants::default()
         },
     );
     let for_alice = store.catalog(WriteContext {
         occasion: Some("again".into()),
+        asked_through: Some("connection:ledger".into()),
         ..super::context::made_for("human:alice")
     });
     let write =
@@ -1854,26 +2029,80 @@ async fn an_accepted_write_names_whom_its_proposer_wrote_for(store: Store) -> He
         .propose(&agent, de(write), "for alice".into())
         .await;
     let (at, id) = proposal(&proposed.must("`agent:a` proposing for alice")?)?;
-    (store.catalog(super::context::on_occasion("live")))
-        .accept(&bob, &id)
-        .await
-        .must("`human:bob` accepting")?;
+    (store.catalog(WriteContext {
+        asked_through: Some("mcp_stdio".into()),
+        ..super::context::on_occasion("live")
+    }))
+    .accept(&bob, &id)
+    .await
+    .must("`human:bob` accepting")?;
     let events = events_from(store.as_ref(), at).await?;
     let named = |is: fn(&EventBody) -> bool| {
         (events.iter().find(|e| is(&e.body))).map(|e| {
-            let occasion = e.context.occasion.as_deref();
-            (e.writer.as_str(), e.on_behalf_of.as_deref(), occasion)
+            let c = &e.context;
+            let door = c.asked_through.as_deref();
+            let said = (c.occasion.as_deref(), door);
+            (e.writer.as_str(), e.on_behalf_of.as_deref(), said)
         })
     };
     let proposed = named(|b| matches!(b, EventBody::WriteProposed { .. }));
     let accepted = named(|b| matches!(b, EventBody::WriteAccepted { .. }));
     let upserted = named(|b| matches!(b, EventBody::RecordUpserted { .. }));
-    ensure!(
-        proposed == Some(("agent:a", Some("human:alice"), Some("again")))
-            && accepted == Some(("human:bob", None, Some("live")))
-            && upserted == Some(("agent:a", Some("human:alice"), Some("again"))),
-        "the proposal and the upsert name `agent:a` for `human:alice` under `again`, the \
-         acceptance `human:bob` for no one under `live`: {proposed:?}, {accepted:?}, {upserted:?}"
+    let (again, live) = (
+        (Some("again"), Some("connection:ledger")),
+        (Some("live"), Some("mcp_stdio")),
     );
+    ensure!(
+        proposed == Some(("agent:a", Some("human:alice"), again))
+            && accepted == Some(("human:bob", None, live))
+            && upserted == Some(("agent:a", Some("human:alice"), again)),
+        "the proposal and the upsert name `agent:a` for `human:alice` under `again` through \
+         `connection:ledger`, the acceptance `human:bob` for no one under `live` through \
+         `mcp_stdio`: {proposed:?}, {accepted:?}, {upserted:?}"
+    );
+    // A bundle and a migration: the events the proposer's write makes are
+    // the proposer's too, the door and occasion with them.
+    let wider = type_decl(
+        "invoice",
+        vec![
+            field("status", StorageKind::Text),
+            field("paid_ref", StorageKind::Text),
+            field("extra", StorageKind::Text),
+        ],
+    );
+    for write in [
+        json!({"write": "declare", "declarations": [{"declare": "type", "name": "memo",
+               "fields": [{"name": "t", "type": {"kind": "text"}}]}]}),
+        json!({"write": "migrate", "migration": {"to": wider}}),
+    ] {
+        let kind = write["write"].clone();
+        let sent = for_alice
+            .propose(&agent, de(write), "for alice".into())
+            .await;
+        let (at, id) = proposal(&sent.must("`agent:a` proposing a change")?)?;
+        (store.catalog(WriteContext {
+            asked_through: Some("mcp_stdio".into()),
+            ..super::context::on_occasion("live")
+        }))
+        .accept(&bob, &id)
+        .await
+        .must("`human:bob` accepting a change")?;
+        let made = events_from(store.as_ref(), at).await?;
+        let theirs: Vec<_> = made
+            .iter()
+            .filter(|e| e.writer == "agent:a" && !matches!(e.body, EventBody::WriteProposed { .. }))
+            .map(|e| {
+                (
+                    e.context.occasion.as_deref(),
+                    e.context.asked_through.as_deref(),
+                )
+            })
+            .collect();
+        ensure!(
+            !theirs.is_empty() && theirs.iter().all(|t| *t == again),
+            "an accepted {kind} makes `agent:a`'s events under `again` through \
+             `connection:ledger`: {theirs:?}"
+        );
+    }
     Ok(())
 }

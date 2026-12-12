@@ -18,6 +18,7 @@
 //! triggers/<name>.yaml        one trigger per file
 //! object_sets/<name>.yaml     one object set per file
 //! settings/<key>.yaml         one host setting per file
+//! borrows/<name>.yaml         one type another lake holds, per file
 //! aging_rules/<name>.yaml     one aging rule per file
 //! ```
 //!
@@ -25,7 +26,7 @@
 //! choose; the declaration's name is its `name` key. Anything whose path
 //! has a segment starting with `.` is ignored, and so is a file outside
 //! the lanes that is not YAML (a `README.md`). Refused: a YAML file
-//! outside the eight lanes, a file in a lane that is not YAML, and a
+//! outside the nine lanes, a file in a lane that is not YAML, and a
 //! directory inside a lane.
 //!
 //! # Rules every file follows
@@ -52,8 +53,13 @@
 //!   strings, and each must parse. A string literal inside an expression
 //!   is single-quoted, so the YAML around it is double-quoted:
 //!   `"status = 'open'"`. The typed form (a mapping) is accepted too.
+//! - A type carries what the JSON form carries: its `constraints`, each
+//!   with its `holds` condition, and a field's `state_move` and `stamp`
+//!   flags. A `borrows/` file names a type another lake holds, with its
+//!   `lender` and its `key` fields in order, each with its kind; a
+//!   reference may point at it.
 //! - Named parts of a declaration (fields, relations, measures, payload
-//!   fields, inputs, assignments) are written as a mapping from name to
+//!   fields, inputs, assignments, constraints, key fields) are written as a mapping from name to
 //!   entry, and keep the order they are written in.
 //!
 //! # Field types
@@ -312,7 +318,8 @@ use lakelands_api::write::Declaration;
 use lakelands_api::{Patch, TypeName, VerbName};
 
 use doc::{
-    AgingRuleDoc, FunctionDoc, ObjectSetDoc, SettingDoc, TriggerDoc, TypeDoc, ValueTypeDoc, VerbDoc,
+    AgingRuleDoc, BorrowDoc, FunctionDoc, ObjectSetDoc, SettingDoc, TriggerDoc, TypeDoc,
+    ValueTypeDoc, VerbDoc,
 };
 use lower::{Known, Lower};
 
@@ -395,7 +402,7 @@ pub enum Problem {
     Contradiction,
 }
 
-/// The eight lanes of a bundle, in the order their declarations come out;
+/// The nine lanes of a bundle, in the order their declarations come out;
 /// the aging rules last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Lane {
@@ -406,11 +413,12 @@ enum Lane {
     Triggers,
     ObjectSets,
     Settings,
+    Borrows,
     AgingRules,
 }
 
 impl Lane {
-    const ALL: [Lane; 8] = [
+    const ALL: [Lane; 9] = [
         Lane::ValueTypes,
         Lane::Types,
         Lane::Functions,
@@ -418,6 +426,7 @@ impl Lane {
         Lane::Triggers,
         Lane::ObjectSets,
         Lane::Settings,
+        Lane::Borrows,
         Lane::AgingRules,
     ];
 
@@ -430,6 +439,7 @@ impl Lane {
             Lane::Triggers => "triggers",
             Lane::ObjectSets => "object_sets",
             Lane::Settings => "settings",
+            Lane::Borrows => "borrows",
             Lane::AgingRules => "aging_rules",
         }
     }
@@ -484,6 +494,7 @@ struct Docs<'a> {
     triggers: Vec<(&'a str, TriggerDoc)>,
     object_sets: Vec<(&'a str, ObjectSetDoc)>,
     settings: Vec<(&'a str, SettingDoc)>,
+    borrows: Vec<(&'a str, BorrowDoc)>,
     aging_rules: Vec<(&'a str, AgingRuleDoc)>,
 }
 
@@ -598,6 +609,14 @@ impl<'a> Reading<'a> {
                     } else {
                         self.settings.insert(d.key.clone(), file);
                         self.docs.settings.push((file, d));
+                    }
+                }
+            }
+            Lane::Borrows => {
+                if let Some(d) = self.doc::<BorrowDoc>(file, text, lane) {
+                    self.known.types.insert(d.name.clone());
+                    if self.declare(file, Naming::Type, &d.name) {
+                        self.docs.borrows.push((file, d));
                     }
                 }
             }
@@ -876,6 +895,10 @@ fn lower_all(
         d.0.key.clone()
     });
 
+    let borrows = sorted(each(docs.borrows, known, errors, lower::borrow), |d| {
+        d.name.clone()
+    });
+
     let tool_owners: Vec<(Owner, &str)> = types
         .iter()
         .map(|(f, d)| (Owner::Type(d.name.clone()), *f))
@@ -920,6 +943,7 @@ fn lower_all(
             .into_iter()
             .map(|(_, d)| Declaration::ObjectSet(d)),
     );
+    out.extend(borrows.into_iter().map(|(_, d)| Declaration::Borrow(d)));
     let mut values = Vec::new();
     for (_, (d, value)) in settings {
         values.extend(value);

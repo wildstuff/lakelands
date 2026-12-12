@@ -29,126 +29,30 @@ use super::EngineHarness;
 use crate::conformance::fixture::{Must, is_invalid, reason};
 use crate::conformance::{Failure, Held};
 
-engine_check!(
-    VIEW_AT_A_POSITION = a_view_at_a_position_sees_the_states_then,
-    "seams §Engine: the projection keeps every superseded state, so a view at an earlier position reads the lake as it was right after folding it"
-);
-
-engine_check!(
-    PAST_THE_FOLD = a_view_past_the_folded_position_is_refused,
-    "seams §Engine: a view at a position the projection has not folded is refused as out of range, naming the head"
-);
-
-engine_check!(
-    ROLLBACK = a_rolled_back_transaction_leaves_nothing,
-    "seams §Engine: the fold writes one transaction per append, so a crash or an abandoned append leaves the projection at a whole append"
-);
-
-engine_check!(
-    EDGES_IN_OUT_BOTH = edges_walk_in_out_and_both,
-    "026: out gives the links a record declares, in the links that point at it, both their union with each link once; the store's walks are built on them"
-);
-
-engine_check!(
-    EDGES_TO_RETIRED = edges_to_a_retired_record_are_returned,
-    "026: an engine returns a link to a retired or missing record as it is; hiding that end is the store's"
-);
-
-engine_check!(
-    EDGES_OF_MANY_KEYS = edges_over_many_keys_answer_each_key_as_it_answers_alone,
-    "seams §ProjectionView (lakelands#227): edges over many records of one type answer one list per key, in the keys' order, each what the key alone answers, at the head and at an earlier position; a link between two of the keys is in both lists"
-);
-
-engine_check!(
-    GET_MANY = get_many_answers_what_get_answers_key_by_key,
-    "seams §ProjectionView (lakelands#227): get_many answers each record of the keys that exists at the view's position, retired and restricted ones included, once, in key order; a key with no record is left out"
-);
-
-engine_check!(
-    EDGES_FOLLOW_THE_LATEST_STATE = edges_follow_a_records_latest_state,
-    "026: a record put again links where its new state says, and no longer where its earlier state did, in both directions"
-);
-
-engine_check!(
-    COMMIT_INVALID = a_commit_backwards_or_with_a_put_past_through_is_invalid,
-    "seams §ProjectionStore: a commit never moves the projection backwards, and never commits a state valid from after the position it says it folded through"
-);
-
-engine_check!(
-    OPEN_TRANSACTION = a_view_does_not_see_an_open_transaction,
-    "seams §ProjectionStore: nothing put in a transaction is visible to any view until it commits, and then all of it at once"
-);
-
-engine_check!(
-    VIEW_KEEPS_POSITION = a_view_keeps_its_position_after_later_commits,
-    "seams §LakeEngine: a view keeps answering its own position while the fold moves on"
-);
-
-engine_check!(
-    SAME_POSITION = a_put_at_the_same_position_replaces_the_state_there,
-    "seams §ProjectionStore: a put of the same thing at the same position replaces the state there; the fold writing a state again never adds a second one"
-);
-
-engine_check!(
-    THINNED_TABLES = thinned_acts_and_tombstones_read_at_the_head,
-    "102 §What is decided, seams §ProjectionStore and §ProjectionView: an act's row keeps the position it began at while each part moves `through` and `gone`, and a thinned record's tombstone answers its horizon at the head in every read"
-);
-
-engine_check!(
-    A_KEYS_STATES = a_keys_states_read_in_order_within_their_bounds,
-    "102, seams §ProjectionStore: `states` reads a key's states after `after` and at or before `through`, oldest first, at most `limit`, the transaction's own puts with them — one before a later state in its order, one at a state's position in its place — and none once they are dropped"
-);
-
-engine_check!(
-    PUT_BEFORE_A_LATER_STATE = a_put_before_a_later_state_ends_where_that_state_begins,
-    "seams §ProjectionStore: a state put at a position before a later state of the same thing is valid until that later state begins, which stays the latest"
-);
-
-engine_check!(
-    VECTOR_PUT_BEFORE_A_LATER_STATE = a_vector_put_before_a_later_state_reads_as_put,
-    "072, seams §ProjectionStore: a state put again before a later state with another vector reads that vector at its position, while the later state, which named the elements the earlier one stored, still reads them"
-);
-
-engine_check!(
-    PUTS_IN_ONE_TRANSACTION =
-        several_puts_of_one_thing_in_one_transaction_leave_what_they_leave_one_by_one,
-    "seams §ProjectionStore: puts of the same things in one transaction, at later positions, at the same one or before a later one, leave the history and the head's indexes a commit after each put would leave"
-);
-
-engine_check!(
-    MUCH_WRITTEN_KEY = a_much_written_key_is_put_and_read_as_one_written_twice,
-    "seams §Engine (lakelands#596): a key put forty thousand times answers at the head, at an earlier position, in a page and in a count as a key put twice; what its puts and reads cost is counted in each disk engine's own tests"
-);
-
-engine_check!(
-    HEAD_ONLY_NAME = a_head_only_name_keeps_one_state_for_each_key,
-    "seams §ProjectionStore (lakelands#629): under a head-only name, `sys:order.<view>`, a put replaces its key's state and an end deletes it, a rollback leaves what the key held, and a page in key order after a key reads the next key's one row, an ended key between them read as none; it is read at the head only. `end_head_only` deletes every key's state at once, whether put before or earlier in the transaction, and keeps a key put after it in the same transaction, also where the transaction's puts are written a page at a time around it (2 600 puts); it leaves a sibling name (`sys:order.vx`) as it was, and refuses a name that is not head-only as invalid, leaving that type's records"
-);
-
-engine_check!(
-    ORDER_ENTRY = an_order_entry_keeps_one_state_for_each_key,
-    "seams §ProjectionStore and §ProjectionView (lakelands#1690): an order entry put at a key is read by `order` as the bytes it was put with, a put replaces the key's entry and a put with no entry deletes it, and `order_page` answers the entries after a key in key order, a page from the start skipping the empty key; a rolled-back transaction leaves the entries as they were; `end_order` deletes every entry of its name alone, keeping a sibling order and what is put after it in the same transaction, and the order holds none of the records"
-);
-
-engine_check!(
-    WITHDRAWAL_IS_A_DECLARATION = a_withdrawal_is_a_declaration_in_force_under_the_same_name,
-    "seams §ProjectionView (lakelands#1503): after a withdrawal is put at a position, `declarations()` answers it, and not the declaration it withdrew, as the one declaration in force under that name, since its own position"
-);
-
-engine_check!(
-    RETIRED_SETTING_POSITION = a_retired_setting_scanned_in_the_past_carries_its_last_change,
-    "seams §ProjectionView (lakelands#1503): a scan with retired records at a view behind the head answers a setting retired by then with `retired` set and the position of the retirement, and a setting retired after it as live at its own earlier position"
-);
-
-engine_check!(
-    CLEAR = clear_empties_the_projection_and_the_vector_index,
-    "seams §ProjectionStore: clear deletes every state, kept history and the vector index included, and leaves nothing folded, for a rebuild from the log"
-);
-
-engine_check!(
-    OTHER_LAYOUT = reopening a_projection_of_another_layout_is_refused_until_it_is_rebuilt,
-    "004 and seams §EngineOpener (lakelands#678): a disk engine marks a projection with the layout it was made with; a writer's open, a creator's and a reader's refuse one marked with another or with none, naming the layout found, the one wanted and `lakelands rebuild`, since a table it lacks would answer wrongly without failing; one opened for a rebuild is neither read nor made before `clear` makes it anew at the engine's layout, and every open then reads what was folded since"
-);
+engine_check! { VIEW_AT_A_POSITION = a_view_at_a_position_sees_the_states_then, "seams §Engine: the projection keeps every superseded state, so a view at an earlier position reads the lake as it was right after folding it" }
+engine_check! { PAST_THE_FOLD = a_view_past_the_folded_position_is_refused, "seams §Engine: a view at a position the projection has not folded is refused as out of range, naming the head" }
+engine_check! { ROLLBACK = a_rolled_back_transaction_leaves_nothing, "seams §Engine: the fold writes one transaction per append, so a crash or an abandoned append leaves the projection at a whole append" }
+engine_check! { EDGES_IN_OUT_BOTH = edges_walk_in_out_and_both, "026: out gives the links a record declares, in the links that point at it, both their union with each link once; the store's walks are built on them" }
+engine_check! { EDGES_TO_RETIRED = edges_to_a_retired_record_are_returned, "026: an engine returns a link to a retired or missing record as it is; hiding that end is the store's" }
+engine_check! { EDGES_OF_MANY_KEYS = edges_over_many_keys_answer_each_key_as_it_answers_alone, "seams §ProjectionView (lakelands#227): edges over many records of one type answer one list per key, in the keys' order, each what the key alone answers, at the head and at an earlier position; a link between two of the keys is in both lists" }
+engine_check! { GET_MANY = get_many_answers_what_get_answers_key_by_key, "seams §ProjectionView (lakelands#227): get_many answers each record of the keys that exists at the view's position, retired and restricted ones included, once, in key order; a key with no record is left out" }
+engine_check! { EDGES_FOLLOW_THE_LATEST_STATE = edges_follow_a_records_latest_state, "026: a record put again links where its new state says, and no longer where its earlier state did, in both directions" }
+engine_check! { COMMIT_INVALID = a_commit_backwards_or_with_a_put_past_through_is_invalid, "seams §ProjectionStore: a commit never moves the projection backwards, and never commits a state valid from after the position it says it folded through" }
+engine_check! { OPEN_TRANSACTION = a_view_does_not_see_an_open_transaction, "seams §ProjectionStore: nothing put in a transaction is visible to any view until it commits, and then all of it at once" }
+engine_check! { VIEW_KEEPS_POSITION = a_view_keeps_its_position_after_later_commits, "seams §LakeEngine: a view keeps answering its own position while the fold moves on" }
+engine_check! { SAME_POSITION = a_put_at_the_same_position_replaces_the_state_there, "seams §ProjectionStore: a put of the same thing at the same position replaces the state there; the fold writing a state again never adds a second one" }
+engine_check! { THINNED_TABLES = thinned_acts_and_tombstones_read_at_the_head, "102 §What is decided, seams §ProjectionStore and §ProjectionView: an act's row keeps the position it began at while each part moves `through` and `gone`, and a thinned record's tombstone answers its horizon at the head in every read" }
+engine_check! { A_KEYS_STATES = a_keys_states_read_in_order_within_their_bounds, "102, seams §ProjectionStore: `states` reads a key's states after `after` and at or before `through`, oldest first, at most `limit`, the transaction's own puts with them — one before a later state in its order, one at a state's position in its place — and none once they are dropped" }
+engine_check! { PUT_BEFORE_A_LATER_STATE = a_put_before_a_later_state_ends_where_that_state_begins, "seams §ProjectionStore: a state put at a position before a later state of the same thing is valid until that later state begins, which stays the latest" }
+engine_check! { VECTOR_PUT_BEFORE_A_LATER_STATE = a_vector_put_before_a_later_state_reads_as_put, "072, seams §ProjectionStore: a state put again before a later state with another vector reads that vector at its position, while the later state, which named the elements the earlier one stored, still reads them" }
+engine_check! { PUTS_IN_ONE_TRANSACTION = several_puts_of_one_thing_in_one_transaction_leave_what_they_leave_one_by_one, "seams §ProjectionStore: puts of the same things in one transaction, at later positions, at the same one or before a later one, leave the history and the head's indexes a commit after each put would leave" }
+engine_check! { MUCH_WRITTEN_KEY = a_much_written_key_is_put_and_read_as_one_written_twice, "seams §Engine (lakelands#596): a key put forty thousand times answers at the head, at an earlier position, in a page and in a count as a key put twice; what its puts and reads cost is counted in each disk engine's own tests" }
+engine_check! { HEAD_ONLY_NAME = a_head_only_name_keeps_one_state_for_each_key, "seams §ProjectionStore (lakelands#629): under a head-only name, `sys:order.<view>`, a put replaces its key's state and an end deletes it, a rollback leaves what the key held, and a page in key order after a key reads the next key's one row, an ended key between them read as none; it is read at the head only. `end_head_only` deletes every key's state at once, whether put before or earlier in the transaction, and keeps a key put after it in the same transaction, also where the transaction's puts are written a page at a time around it (2 600 puts); it leaves a sibling name (`sys:order.vx`) as it was, and refuses a name that is not head-only as invalid, leaving that type's records" }
+engine_check! { ORDER_ENTRY = an_order_entry_keeps_one_state_for_each_key, "seams §ProjectionStore and §ProjectionView (lakelands#1690): an order entry put at a key is read by `order` as the bytes it was put with, a put replaces the key's entry and a put with no entry deletes it, and `order_page` answers the entries after a key in key order, a page from the start skipping the empty key; a rolled-back transaction leaves the entries as they were; `end_order` deletes every entry of its name alone, keeping a sibling order and what is put after it in the same transaction, and the order holds none of the records" }
+engine_check! { WITHDRAWAL_IS_A_DECLARATION = a_withdrawal_is_a_declaration_in_force_under_the_same_name, "seams §ProjectionView (lakelands#1503): after a withdrawal is put at a position, `declarations()` answers it, and not the declaration it withdrew, as the one declaration in force under that name, since its own position" }
+engine_check! { RETIRED_SETTING_POSITION = a_retired_setting_scanned_in_the_past_carries_its_last_change, "seams §ProjectionView (lakelands#1503): a scan with retired records at a view behind the head answers a setting retired by then with `retired` set and the position of the retirement, and a setting retired after it as live at its own earlier position" }
+engine_check! { CLEAR = clear_empties_the_projection_and_the_vector_index, "seams §ProjectionStore: clear deletes every state, kept history and the vector index included, and leaves nothing folded, for a rebuild from the log" }
+engine_check! { OTHER_LAYOUT = reopening a_projection_of_another_layout_is_refused_until_it_is_rebuilt, "004 and seams §EngineOpener (lakelands#678): a disk engine marks a projection with the layout it was made with; a writer's open, a creator's and a reader's refuse one marked with another or with none, naming the layout found, the one wanted and `lakelands rebuild`, since a table it lacks would answer wrongly without failing; one opened for a rebuild is neither read nor made before `clear` makes it anew at the engine's layout, and every open then reads what was folded since" }
 
 fn a_projection_of_another_layout_is_refused_until_it_is_rebuilt(
     engine: &dyn LakeEngine,

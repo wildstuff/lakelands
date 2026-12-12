@@ -262,7 +262,7 @@ async fn an_initial_value_is_declared_on_an_authored_field_of_a_types_own(store:
     let mut said = Vec::new();
     for (what, declaration, want) in cases {
         let d: Declaration = serde_json::from_value(declaration)
-            .map_err(|e| Failure::new(format!("the declaration of {what} does not read: {e}")))?;
+            .doing(format!("the declaration of {what} does not read"))?;
         let answer = l.cat.declare(&l.own, d).await;
         let got = match refused_on(&answer) {
             Some(("f", Refusal::Invalid(..))) => 'i',
@@ -308,7 +308,7 @@ async fn an_initial_value_is_declared_on_an_authored_field_of_a_types_own(store:
     let write = ProposedWrite::Migrate { migration, report };
     let id = match l.cat.propose(&l.own, write, "g is h".into()).await {
         Ok(Outcome::Proposed { proposal, .. }) => proposal,
-        other => return Err(Failure::new(format!("proposing the rename: {other:?}"))),
+        other => fail!("proposing the rename: {other:?}"),
     };
     l.declare_json(ty(json!({"type": status, "initial": "paid"}), none()))
         .await?;

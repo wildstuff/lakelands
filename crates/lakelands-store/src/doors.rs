@@ -24,8 +24,8 @@ use lakelands_api::seam::{
     ZONE_SETTING,
 };
 use lakelands_api::write::{
-    AgeReport, Change, CompactReport, Declaration, ForgetReport, ForgetSetReport, IngestOpts,
-    Migration, MigrationReport, Outcome, Plan, Proposal, ProposalFilter, ProposedWrite,
+    AgeReport, Change, CompactReport, Declaration, EraseReport, ForgetReport, ForgetSetReport,
+    IngestOpts, Migration, MigrationReport, Outcome, Plan, Proposal, ProposalFilter, ProposedWrite,
     PurgeReport, Recompute, RemoveReport, Selection, ValueTypeMigration, ValueTypeReport,
     WriteOpts,
 };
@@ -215,7 +215,18 @@ pub async fn import(
     seams: Seams,
     dir: std::path::PathBuf,
 ) -> Result<crate::import::Imported> {
-    exec::run(move || crate::import::import(&location, seams, &dir)).await
+    import_through(location, seams, dir, None).await
+}
+
+/// [`import`], the log through `through` only where it is given: the lake's
+/// head is that position (077 § A restore may stop at a position).
+pub async fn import_through(
+    location: Location,
+    seams: Seams,
+    dir: std::path::PathBuf,
+    through: Option<lakelands_api::Position>,
+) -> Result<crate::import::Imported> {
+    exec::run(move || crate::import::import(&location, seams, &dir, through)).await
 }
 
 /// `who` as a write's call sees the lake: followed through its renames,
@@ -365,7 +376,7 @@ impl Doors {
     }
 
     /// One record write decided and appended alone ([`crate::batch`]).
-    pub(crate) async fn alone(
+    pub async fn alone(
         &self,
         who: &Principal,
         write: writes::Write,
@@ -749,8 +760,8 @@ impl Doors {
         let at = exec::write(&self.lake, record).await?;
         // The executor ran: where its answer reached the log or is held, a
         // retry answers it; where neither, it is lost but for this sentence.
-        let at = at.map_err(|(e, held)| match e {
-            e @ Error::Unavailable { .. } => {
+        let at = at.map_err(|held| match *held {
+            (e @ Error::Unavailable { .. }, held) => {
                 let (answered, cause) = (recorded.clone(), Box::new(e));
                 Error::unavailable(match held {
                     true => Situation::AnswerHeld {
@@ -761,7 +772,7 @@ impl Doors {
                     false => Situation::AnswerLost { answered, cause },
                 })
             }
-            e => e,
+            (e, _) => e,
         })?;
         Ok((at, recorded))
     }
@@ -860,6 +871,107 @@ impl Catalog for Doors {
         let ty = ty.clone();
         self.read(who, (get.at, None), move |r| r.get(&ty, &get))
             .await
+    }
+
+    async fn may_read(&self, who: &Principal, ty: &TypeName, at: ReadAt) -> Result<Reply<()>> {
+        let ty = ty.clone();
+        self.read(who, (at, None), move |r| r.may_read(&ty)).await
+    }
+
+    async fn judge(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        judge: lakelands_api::judge::Judge,
+    ) -> Result<Reply<lakelands_api::judge::JudgeReport>> {
+        use lakelands_api::judge::Subject;
+        let (ty, rules) = (ty.clone(), judge.rules);
+        let records = match judge.subject {
+            Subject::Keys(keys) => {
+                let (own, sets) = (ty.clone(), keys.clone());
+                let read =
+                    move |r: &crate::reads::Reader<'_>| r.judge(&ty, &keys, &rules, &judge.at);
+                let report = self.read(who, (judge.at, None), read).await?;
+                // Its sets too, as the write would judge them (124).
+                let (lake, who) = (self.lake.clone(), who.clone());
+                exec::run(move || {
+                    let (who, ..) = seen(&lake, who)?;
+                    let context = WriteContext::default();
+                    let asked = writes::Asked {
+                        lake: &lake,
+                        who: &who,
+                        context: &context,
+                    };
+                    asked.judge_stored_sets(&own, &sets)
+                })
+                .await?;
+                return Ok(report);
+            }
+            Subject::Candidates(records) => records,
+        };
+        same_lake(&self.lake, who)?;
+        let (lake, who) = (self.lake.clone(), who.clone());
+        exec::run(move || {
+            let (who, ..) = seen(&lake, who)?;
+            let context = WriteContext::default();
+            let asked = writes::Asked {
+                lake: &lake,
+                who: &who,
+                context: &context,
+            };
+            let (position, data) = crate::ingest::judge_candidates(asked, &ty, &records, &rules)?;
+            Ok(Reply { position, data })
+        })
+        .await
+    }
+
+    async fn vector_coverage(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+    ) -> Result<Reply<Vec<lakelands_api::read::VectorCoverage>>> {
+        let ty = ty.clone();
+        let read = move |r: &crate::reads::Reader<'_>| {
+            let decl = r.sight.ty(&ty)?.clone();
+            r.lake.covered(r.view.as_ref(), &decl, Some(r.sight))
+        };
+        self.read(who, (ReadAt::default(), None), read).await
+    }
+
+    async fn purge_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        ty: Option<&TypeName>,
+    ) -> Result<PurgeReport> {
+        writes::check_source(source)?;
+        same_lake(&self.lake, who)?;
+        let (lake, who, source, ty) = (self.lake.clone(), who.clone(), source.clone(), ty.cloned());
+        let context = self.context.clone();
+        exec::run(move || {
+            let (who, ..) = seen(&lake, who)?;
+            writes::check_context(&lake, &context, &who)?;
+            crate::purge::preflight(&lake, &source, ty.as_ref(), Some(&who))
+        })
+        .await
+    }
+
+    async fn remove_values_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        selection: &Selection,
+    ) -> Result<RemoveReport> {
+        writes::check_source(source)?;
+        same_lake(&self.lake, who)?;
+        let (lake, who, source) = (self.lake.clone(), who.clone(), source.clone());
+        let (context, selection) = (self.context.clone(), selection.clone());
+        exec::run(move || {
+            let (who, ..) = seen(&lake, who)?;
+            writes::check_context(&lake, &context, &who)?;
+            crate::remove::preflight(&lake, &source, &selection, Some(&who))
+        })
+        .await
     }
 
     async fn upsert(
@@ -1052,6 +1164,25 @@ impl Catalog for Doors {
         self.detached(who, (MadeDue::Accepted, false), accept).await
     }
 
+    async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>> {
+        let (doors, who, list) = (self.clone(), who.clone(), proposals.to_vec());
+        // In a task of its own, as an accept alone is: a caller who goes
+        // away does not stop it between its append and its answer.
+        let task = tokio::spawn(async move {
+            let asked = who.clone();
+            let accept = move |c: &Call<'_>| owing(|| c.accept_many(&list, &asked));
+            let (accepted, own) = doors.write(&who, accept).await?;
+            let mut outcomes = Vec::with_capacity(accepted.len());
+            for (outcome, at) in accepted {
+                let own = own.range(at).copied().collect();
+                let by = (MadeDue::Accepted, false);
+                outcomes.push(doors.handed(&who, ((outcome, None), own), by).await?);
+            }
+            Ok(outcomes)
+        });
+        task.await.unwrap_or_else(|e| Err(exec::stopped(&e)))
+    }
+
     async fn accept_planned(
         &self,
         who: &Principal,
@@ -1128,6 +1259,15 @@ impl Catalog for Doors {
 
     async fn apply(&self, who: &Principal, declarations: Vec<Declaration>) -> Result<Outcome> {
         self.write_settled(who, move |c| c.apply(declarations))
+            .await
+    }
+
+    async fn apply_dry_run(
+        &self,
+        who: &Principal,
+        declarations: Vec<Declaration>,
+    ) -> Result<Reply<Plan>> {
+        self.write(who, move |c| c.apply_dry_run(declarations))
             .await
     }
 
@@ -1287,6 +1427,12 @@ impl Doors {
             let case = lakelands_api::error::Case::LimitRange { max };
             return Err(Error::invalid_at(&"commit_window".into(), case));
         }
+        // Keeping a refused record aside writes the rest: no call asks both
+        // (125).
+        if opts.all_or_nothing && opts.quarantine_refused {
+            let case = lakelands_api::error::Case::AllOrNothingQuarantine;
+            return Err(Error::invalid_at(&"all_or_nothing".into(), case));
+        }
         Ok(())
     }
 }
@@ -1377,6 +1523,10 @@ impl LakeStore for Store {
         self.lake.rebuilt_at_open()
     }
 
+    fn upgraded_at_open(&self) -> Option<u32> {
+        self.lake.upgraded_at_open()
+    }
+
     async fn restrict(&self, ty: &TypeName, key: &RecordKey, reason: String) -> Result<Position> {
         let (ty, key) = (ty.clone(), key.clone());
         exec::write(&self.lake, move |t| {
@@ -1419,7 +1569,7 @@ impl LakeStore for Store {
     ) -> Result<PurgeReport> {
         writes::check_source(source)?;
         let (lake, source, ty) = (self.lake.clone(), source.clone(), ty.cloned());
-        exec::run(move || crate::purge::preflight(&lake, &source, ty.as_ref())).await
+        exec::run(move || crate::purge::preflight(&lake, &source, ty.as_ref(), None)).await
     }
 
     async fn purge_source(
@@ -1533,7 +1683,29 @@ impl LakeStore for Store {
     ) -> Result<RemoveReport> {
         writes::check_source(source)?;
         let (lake, source, selection) = (self.lake.clone(), source.clone(), selection.clone());
-        exec::run(move || crate::remove::preflight(&lake, &source, &selection)).await
+        exec::run(move || crate::remove::preflight(&lake, &source, &selection, None)).await
+    }
+
+    async fn erase_values(
+        &self,
+        selection: &Selection,
+        require_shredded: bool,
+        report_id: Option<&str>,
+        preflight: bool,
+    ) -> Result<EraseReport> {
+        let (selection, id) = (selection.clone(), report_id.map(str::to_owned));
+        let asked = (require_shredded, id, preflight);
+        // The host's act, under the writer's lock: one append, or none.
+        let (mut report, own) = exec::write(&self.lake, move |t| {
+            let mut w = t.for_write()?;
+            let (shredded, id, preflight) = (asked.0, asked.1.as_deref(), asked.2);
+            crate::erase::erase(t, &mut w, &selection, (shredded, id, preflight))
+        })
+        .await?;
+        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await {
+            report.position = report.position.max(last);
+        }
+        Ok(report)
     }
 
     async fn thin_values(
@@ -1586,8 +1758,20 @@ impl LakeStore for Store {
         exec::write(&self.lake, |t| t.checkpoint()).await
     }
 
+    async fn lay_own_marks_again(
+        &self,
+        vocabulary: Arc<dyn lakelands_api::seam::SystemVocabulary>,
+    ) -> Result<Option<Position>> {
+        exec::write(&self.lake, move |t| t.lay_own_marks_again(&*vocabulary)).await
+    }
+
     async fn close(&self) -> Result<()> {
         exec::write(&self.lake, |t| t.close()).await
+    }
+
+    async fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let lake = self.lake.clone();
+        exec::run(move || lake.engine.release_idle(older_than)).await
     }
 }
 
@@ -1632,18 +1816,34 @@ pub struct Feed {
 
 #[async_trait]
 impl ChangeFeed for Feed {
-    async fn poll(&self, from: Position, filter: &FeedFilter, limit: u32) -> Result<FeedBatch> {
-        let (lake, filter) = (self.lake.clone(), filter.clone());
+    async fn poll(
+        &self,
+        who: &Principal,
+        from: Position,
+        filter: &FeedFilter,
+        limit: u32,
+    ) -> Result<FeedBatch> {
+        same_lake(&self.lake, who)?;
+        let (lake, filter, who) = (self.lake.clone(), filter.clone(), who.clone());
         exec::run(move || {
+            // One who reads everything reads the log as it is; anyone else
+            // is judged by the reads' own gate, at the head.
+            let judged = !who.grants.reads_everything();
             let (read, mut next, head) = polled(&lake, from, &filter, limit)?;
             let (mut events, mut ends): (Vec<_>, Vec<_>) = read.into_iter().unzip();
             // A reaction the projection cannot decide yet, while a rebuild
             // runs, is left to the next poll with what follows it.
-            let (overruled, cut) = crate::writes::overruled(&lake, &events)?;
+            let (mut overruled, cut) = crate::writes::overruled(&lake, &events)?;
             if let Some(cut) = cut {
                 events.retain(|e| e.position < cut);
                 ends.truncate(events.len());
                 next = cut;
+            }
+            if judged {
+                let mut kept = followed(&lake, who, &filter.types, &events)?.into_iter();
+                let both = events.into_iter().zip(ends);
+                (events, ends) = both.filter(|_| kept.next().unwrap_or(false)).unzip();
+                overruled.retain(|p| events.binary_search_by_key(p, |e| e.position).is_ok());
             }
             ends.dedup();
             Ok(FeedBatch {
@@ -1663,7 +1863,13 @@ impl ChangeFeed for Feed {
         Ok(())
     }
 
-    async fn wait(&self, after: Position, within: std::time::Duration) -> Result<Position> {
+    async fn wait(
+        &self,
+        who: &Principal,
+        after: Position,
+        within: std::time::Duration,
+    ) -> Result<Position> {
+        same_lake(&self.lake, who)?;
         if self.lake.is_writer() {
             return Ok(self.lake.wait_past(after, within).await);
         }
@@ -1674,6 +1880,44 @@ impl ChangeFeed for Feed {
             reached => reached,
         }
     }
+}
+
+/// Which of `events` `who` may follow, one answer an event, once each of
+/// the filter's `types` is one `who` may read, refused as `may_read`
+/// refuses it: each type an event is about one `who` may read, and each
+/// record one `who` may get, every type and record judged once. An event
+/// about no type is the lake's, and only one who reads everything follows
+/// it.
+fn followed(
+    lake: &Lake,
+    who: Principal,
+    types: &[TypeName],
+    events: &[lakelands_api::event::Event],
+) -> Result<Vec<bool>> {
+    use std::collections::HashMap;
+    let read = reading(lake, who, Default::default(), None, |r| {
+        types.iter().try_for_each(|ty| r.may_read(ty))?;
+        let (mut types, mut records) = (HashMap::new(), HashMap::new());
+        let mut follows = |a: &lakelands_api::engine::About| match (&a.ty, &a.key) {
+            (None, _) => false,
+            (Some(ty), key) => {
+                let typed = *types
+                    .entry(ty.clone())
+                    .or_insert_with(|| r.may_read(ty).is_ok());
+                typed
+                    && key.as_ref().is_none_or(|key| {
+                        *records
+                            .entry((ty.clone(), key.clone()))
+                            .or_insert_with(|| r.may_follow(ty, key))
+                    })
+            }
+        };
+        Ok(events
+            .iter()
+            .map(|e| feed::about(&e.body).iter().all(&mut follows))
+            .collect())
+    })?;
+    Ok(read.data)
 }
 
 /// An event with the last position of its append.

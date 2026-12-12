@@ -143,9 +143,7 @@ async fn rows(
 ) -> Result<(Vec<String>, Option<Cursor>), Failure> {
     let reply = cat.query(who, p).await.must(what)?;
     let QueryResult::Rows { rows, next_cursor } = reply.data else {
-        return Err(Failure::new(format!(
-            "{what} answered something other than rows"
-        )));
+        fail!("{what} answered something other than rows");
     };
     Ok((rows.iter().map(show).collect(), next_cursor))
 }
@@ -436,8 +434,7 @@ async fn components_with_no_start_type_grow_from_every_linked_record(
         p.as_object_mut()
             .expect("an object")
             .extend(extra.as_object().cloned().unwrap_or_default());
-        serde_json::from_value(p)
-            .map_err(|e| Failure::new(format!("`start: {{}}` is a pattern: {e}")))
+        serde_json::from_value(p).doing("`start: {}` is a pattern")
     };
     let (cat, own) = (doors(store.as_ref()), owner(store.as_ref()));
     let (got, _) = rows(
@@ -601,7 +598,7 @@ async fn components_with_no_start_type_grow_from_every_linked_record(
             ..crate::conformance::fixture::limits()
         };
         let reopened = (given.relimit)(store.clone(), Seams::default(), limits).await;
-        let reopened = reopened.map_err(|e| Failure::new(format!("reopening the lake: {e}")))?;
+        let reopened = reopened.doing("reopening the lake")?;
         let (cat, own) = (doors(reopened.as_ref()), owner(reopened.as_ref()));
         let answer = cat.query(&own, unstarted(json!({}))?).await;
         let what = format!("unstarted components under a ceiling of {max}");

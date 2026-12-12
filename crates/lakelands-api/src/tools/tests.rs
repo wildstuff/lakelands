@@ -481,7 +481,9 @@ fn no_schema_carries_an_empty_enum() {
 #[test]
 fn the_generic_tools_emitted_are_exactly_the_generic_list() {
     let (invoice, link_type) = linked_invoice();
-    let t = tools_ok(&lake(vec![invoice, link_type], vec![], OWNER));
+    let mut owned = lake(vec![invoice, link_type], vec![], OWNER);
+    owned.borrows = vec![part()];
+    let t = tools_ok(&owned);
     assert!(
         names(&t).contains(&"invoice_approved_by_link"),
         "the fixture's link relation has its tools"
@@ -811,4 +813,44 @@ fn a_tool_name_too_long_names_the_declaration_it_comes_from() {
             relation: relation.clone(),
             ty: t.clone()
         }));
+}
+
+/// `part`, borrowed of `stock` and keyed there by `sku`.
+fn part() -> crate::write::BorrowDecl {
+    crate::write::BorrowDecl {
+        name: "part".into(),
+        lender: "stock".into(),
+        key: vec![crate::write::BorrowedKeyField {
+            name: "sku".into(),
+            kind: StorageKind::Text,
+        }],
+    }
+}
+
+/// `borrowed` is offered where the lake borrows a type, and only there:
+/// one tool for every borrowed type, named among its `type`s.
+#[test]
+fn a_borrowed_type_is_one_borrowed_tool_offered_only_where_one_is_borrowed() {
+    let none = tools_ok(&lake(vec![invoice()], vec![], OWNER));
+    assert!(!names(&none).contains(&"borrowed"), "{:?}", names(&none));
+
+    let mut borrowing = lake(vec![invoice()], vec![], OWNER);
+    let mut bin = part();
+    bin.name = "bin".into();
+    borrowing.borrows = vec![part(), bin];
+    let t = tools_ok(&borrowing);
+    let b: Vec<&ToolSpec> = t.iter().filter(|t| t.name == "borrowed").collect();
+    assert_eq!(b.len(), 1, "{:?}", names(&t));
+    assert_eq!(b[0].door, Door::Borrowed);
+    assert_eq!(
+        b[0].input_schema["properties"]["type"]["enum"],
+        json!(["part", "bin"])
+    );
+    assert_eq!(b[0].input_schema["required"], json!(["type", "read"]));
+
+    // A reader that may not even find in this lake still reads what it
+    // borrows: the lender decides what it shows.
+    let mut bare = lake(vec![], vec![], LakeRights::default());
+    bare.borrows = vec![part()];
+    assert!(names(&tools_ok(&bare)).contains(&"borrowed"));
 }

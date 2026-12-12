@@ -107,10 +107,10 @@ async fn a_reach_without_the_lease_follows_the_writers_fold(store: Store, given:
     };
     let reader = (open(Some(store), OpenMode::Read).await)
         .and_then(|c| c.opened)
-        .map_err(|e| Failure::new(format!("opening the lake read-only: {e}")))?;
+        .doing("opening the lake read-only")?;
     let writer = (open(None, OpenMode::Write).await)
         .and_then(|c| c.opened)
-        .map_err(|e| Failure::new(format!("opening the lake's writer beside it: {e}")))?;
+        .doing("opening the lake's writer beside it")?;
     let w = Lake::of(writer.as_ref());
     let at = writer
         .head()
@@ -183,7 +183,7 @@ async fn a_retry_after_the_writer_went_away_answers_the_first_outcome(
         .must("writing `n1` with idempotency key `lost-1`")?;
     let store = reopen(store, Seams::default())
         .await
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+        .doing("opening the lake again")?;
     let head = store
         .head()
         .await

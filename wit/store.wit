@@ -1,4 +1,4 @@
-package lakelands:data@0.23.1;
+package lakelands:data@0.38.0;
 
 /// One open lake and its data doors: the store facade (`LakeStore`),
 /// the per-type doors, proposals and ingest of the catalog (`Catalog`),
@@ -14,11 +14,11 @@ interface store {
     use types.{
         lake-id, type-name, record-key, relation-name, verb-name, proposal-id, source-id, position,
         principal, write-context, limits, verification, error, timestamp, age-report, purge-report,
-        compact-report, vector-coverage, forget-report, forget-set-report, selection, remove-report,
-        thin, thin-report, thin-reply,
+        compact-report, vector-coverage, forget-report, forget-set-report, selection, remove-report, erase-report,
+        thin, thin-report, thin-reply, judge, judge-reply, vector-coverage-reply,
         find, found-reply, get, record-reply, patch, write-opts, outcome,
-        proposed-write, proposal-filter, proposals-reply, source-record, committed, ingest-error, ingest-opts,
-        feed-filter, feed-batch, version,
+        proposed-write, proposal-filter, proposals-reply, source-record, committed, ingest-error, accept-error, ingest-opts,
+        feed-filter, feed-batch, version, read-at,
     };
 
     /// The lake `lake`, opened by the host. Which lakes a caller may
@@ -36,6 +36,9 @@ interface store {
         /// Why the writer's open rebuilt the projection, where it did: an
         /// older build laid it out.
         rebuilt-at-open: func() -> option<string>;
+        /// The log format the writer's open carried the lake up from,
+        /// where it did: an older release wrote its last event.
+        upgraded-at-open: func() -> option<u32>;
         limits: func() -> limits;
         /// The lake's last position.
         head: func() -> result<position, error>;
@@ -104,6 +107,14 @@ interface store {
         /// What `remove-values` would do, appending nothing, with the time
         /// it is expected to hold the writer's lock.
         remove-values-preflight: func(source: source-id, selection: selection) -> result<remove-report, error>;
+        /// Erase every hand's values of one record, one field of it, or
+        /// one quarantined row, at every position, in one append under the
+        /// writer's lock, an open entry closed `removed` beside it; the
+        /// record stays live and a key, a reference or an initial value is
+        /// never taken. With `require-shredded`, refused while a value
+        /// would be redacted only; with `preflight`, say what the act would
+        /// take, appending nothing.
+        erase-values: func(selection: selection, require-shredded: bool, report-id: option<string>, preflight: bool) -> result<erase-report, error>;
         /// Thin a type: take out of the projection every record whose field
         /// `thin.by` is certainly before `thin.before`, as one act in parts
         /// beside the writer, keeping the folds of the kept views over it;
@@ -147,6 +158,10 @@ interface store {
         /// Accept a proposed change to the ontology against the plan of
         /// its change made now.
         accept-planned: func(who: principal, proposal: proposal-id, plan-id: string) -> result<outcome, error>;
+        /// Accept several proposals as one, all or none: each checked as
+        /// `accept` checks it, after the ones before it in the list.
+        /// Answers each outcome in the list's order.
+        accept-many: func(who: principal, proposals: list<proposal-id>) -> result<list<outcome>, accept-error>;
         reject: func(who: principal, proposal: proposal-id, reason: string) -> result<outcome, error>;
         proposals: func(who: principal, filter: proposal-filter) -> result<proposals-reply, error>;
         /// Feed the lake the records of one delivery from a source, each
@@ -162,6 +177,32 @@ interface store {
         /// over it; the log keeps every value it took. With `preflight`,
         /// say what the act would take, appending nothing.
         thin: func(who: principal, %type: type-name, thin: thin, preflight: bool) -> result<thin-reply, error>;
+        /// Judge records of `type` by its rules: stored keys at
+        /// `judge.at`, or candidates as the ingest window would, against
+        /// the constraints the principal is shown or one it proposes;
+        /// appending nothing (113). It is no tool.
+        judge: func(who: principal, %type: type-name, judge: judge) -> result<judge-reply, error>;
+        /// Whether `who` may read records of `type` by key at `at`: the
+        /// position where admitted, or the error `get` of any key of the
+        /// type would be refused with (119). It says nothing of any one
+        /// record. It is no tool.
+        may-read: func(who: principal, %type: type-name, at: read-at) -> result<position, error>;
+        /// `vector-coverage` of the lake store as `who` is answered it: the
+        /// embedding fields of the type it reads, over the records it is
+        /// answered (116). It is no tool.
+        vector-coverage: func(who: principal, %type: type-name) -> result<vector-coverage-reply, error>;
+        /// `purge-preflight` of the lake store asked by `who` through this
+        /// catalog's context, as a write is judged: answered where `who`
+        /// may retire every record the purge would take, naming only what
+        /// it is shown, and refused not granted otherwise (116). It is no
+        /// tool.
+        purge-preflight: func(who: principal, source: source-id, %type: option<type-name>) -> result<purge-report, error>;
+        /// `remove-values-preflight` of the lake store asked by `who`
+        /// through this catalog's context, as a write is judged: answered
+        /// where `who` may take back every value the removal would take,
+        /// naming only what it is shown, and refused not granted otherwise
+        /// (116). It is no tool.
+        remove-values-preflight: func(who: principal, source: source-id, selection: selection) -> result<remove-report, error>;
     }
 
     /// The change feed (`ChangeFeed`): the consumer keeps its own

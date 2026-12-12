@@ -63,7 +63,7 @@ async fn codes(l: &Lake, filter: &str, as_of: Option<Position>) -> Result<Vec<St
     };
     let found = l.cat.find(&l.own, &TypeName::from("code"), find).await;
     let Found::Records { rows, total, .. } = found.must(filter)?.data else {
-        return Err(Failure::new(format!("`{filter}` answered groups")));
+        fail!("`{filter}` answered groups");
     };
     let ids: Vec<String> = rows
         .iter()

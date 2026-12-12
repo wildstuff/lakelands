@@ -291,7 +291,7 @@ fn scaled(expr: &str) -> Result<Declaration, Failure> {
         "inputs": [{"name": "net", "type": {"kind": "decimal"}}],
         "expr": expr
     }))
-    .map_err(|e| Failure::new(format!("the check's function does not read: {e}")))
+    .doing("the check's function does not read")
 }
 
 async fn a_derived_field_accepts_no_value_from_a_source_or_a_verb_either(store: Store) -> Held {
@@ -305,7 +305,7 @@ async fn a_derived_field_accepts_no_value_from_a_source_or_a_verb_either(store: 
         "declare": "verb", "name": "inflate", "on": "bill", "risk": "low",
         "effect": "write", "set": [{"field": "gross", "value": "'99'"}]
     }))
-    .map_err(|e| Failure::new(format!("the check's verb does not read: {e}")))?;
+    .doing("the check's verb does not read")?;
     let declared = cat.declare(own, verb).await;
     l.upsert("bill", "b", json!({"net": "1"})).await?;
 

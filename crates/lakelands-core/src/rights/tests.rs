@@ -87,10 +87,7 @@ fn held(who: &Principal) -> Sight<'_> {
 
 /// A refusal naming `field`, for `reason`.
 fn refused_on<T>(field: &str, reason: Refusal) -> Result<T, Error> {
-    Err(Error::Refused {
-        field: Some(field.into()),
-        reason,
-    })
+    Err(Error::refused(Some(field.into()), reason))
 }
 
 #[test]
@@ -126,8 +123,11 @@ fn a_search_probes_every_searchable_field_it_reads_and_the_vector_it_names() {
     let mut decl = invoice();
     decl.fields[2].searchable = true; // iban, sensitive
     let reader = principal(Access::Read, &[("iban", Access::Masked)]);
-    let search = |who, v: &[&FieldName]| held(who).check_search(&decl, None, v);
-    assert!(search(&reader, &[]).is_ok(), "`iban` is not searched");
+    let search = |who, v: &[&FieldName]| held(who).check_search(&decl, (None, v.is_empty()), v);
+    let none = Err(Error::invalid(Case::NoSearchableField {
+        ty: decl.name.clone(),
+    }));
+    assert_eq!(search(&reader, &[]), none, "`iban` is not searched");
     assert_eq!(held(&reader).searched_fields(&decl).count(), 0);
     let granted = principal(Access::Read, &[]);
     assert!(search(&granted, &[]).is_ok());
@@ -145,7 +145,7 @@ fn a_search_limited_to_named_fields_probes_those_and_judges_reading_first() {
         |field: &str, case: Case| refused_on(field, Refusal::Invalid(Box::new(case.into())));
     let search = |decl: &TypeDecl, named: &[&str]| {
         let named: Vec<FieldName> = named.iter().map(|&n| n.into()).collect();
-        held(&reader).check_search(decl, Some(&named), &[])
+        held(&reader).check_search(decl, (Some(&named), true), &[])
     };
     let ty = || decl.name.clone();
     assert!(search(&decl, &["note"]).is_ok(), "`iban` is not named");
@@ -178,7 +178,7 @@ fn a_search_over_an_embedded_vector_probes_the_fields_it_is_embedded_from() {
     });
     let vec = FieldName::from("vec");
     let reader = principal(Access::Read, &[("note", Access::Masked)]);
-    let search = |who, v: &[&FieldName]| held(who).check_search(&decl, None, v);
+    let search = |who, v: &[&FieldName]| held(who).check_search(&decl, (None, false), v);
     assert_eq!(
         search(&reader, &[&vec]),
         refused_on("note", Refusal::NotGranted),
@@ -220,10 +220,7 @@ fn ingest_needs_the_ingest_grant_and_writes_source_and_shared_fields_only() {
     let from = |s| (Door::Source, Some(s));
     assert_eq!(
         held(&feed).check_write(&invoice(), from(&crm), &patch),
-        Err(Error::Refused {
-            field: None,
-            reason: Refusal::NotGranted
-        })
+        Err(Error::refused(None, Refusal::NotGranted))
     );
     feed.grants.ingest = true;
     let feed = held(&feed);

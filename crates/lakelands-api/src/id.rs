@@ -69,7 +69,8 @@ macro_rules! name {
 
 name! {
     /// A lake: one world with one truth, one log and one writer. Nothing
-    /// is ever read or written across two lakes.
+    /// is ever written across two lakes, and a borrowed type is read in
+    /// its lender, never in the lake that borrows it.
     LakeId,
     /// A type declared in a lake's ontology. Names beginning with `sys.`
     /// are reserved for system types (`docs/decisions/003-reservation-by-namespace.md`).

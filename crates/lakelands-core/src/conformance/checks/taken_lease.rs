@@ -21,9 +21,7 @@ check!(
 async fn a_handle_whose_lease_another_writer_took_is_no_writer(store: Store, given: Given) -> Held {
     let fails: Fails = Arc::default();
     let opened = (given.fault)(store, Seams::default(), failing(&fails));
-    let store = opened
-        .await
-        .map_err(|e| Failure::new(format!("opening the lake again for writing: {e}")))?;
+    let store = opened.await.doing("opening the lake again for writing")?;
     let l = Lake::of(store.as_ref());
     l.declare(type_of("note", &[("text", StorageKind::Text)]))
         .await?;

@@ -241,10 +241,10 @@ async fn a_cursor_handed_to_a_find_of_another_order_length_is_refused(store: Sto
                     ..
                 } => c,
                 other => {
-                    return Err(Failure::new(format!(
+                    fail!(
                         "four records of `{ty}` in pages of two answered no next page: \
                          {other:?}"
-                    )));
+                    );
                 }
             };
             let what = format!(
@@ -305,9 +305,7 @@ async fn a_cursor_continues_only_the_read_it_was_handed_out_for(store: Store) ->
             Found::Groups { .. } => return Err(Failure::new("`find` answered groups")),
         },
         Err(e) => {
-            return Err(Failure::new(format!(
-                "the first page of `find` failed: {e}"
-            )));
+            fail!("the first page of `find` failed: {e}");
         }
     };
     let of_search = next(

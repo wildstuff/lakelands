@@ -173,11 +173,11 @@ async fn changing_an_input_keeps_a_dependent_field_declared_keep_and_shows_it_ol
         value(&rec, "verdict")
     );
     let (Some(v), Some(amt)) = (rec.meta.get("verdict"), rec.meta.get("amount")) else {
-        return Err(Failure::new(format!(
+        fail!(
             "a read with with_meta must carry provenance for every field with a value; \
              it carried it for {:?}",
             rec.meta.keys().collect::<Vec<_>>()
-        )));
+        );
     };
     ensure!(
         v.position < amt.position && v.known_at <= amt.known_at,
@@ -304,7 +304,7 @@ async fn a_patch_with_an_undeclared_field_is_refused_whole(store: Store) -> Held
         ensure!(
             matches!(
                 &err,
-                Error::Refused { reason: Refusal::Invalid(..), field }
+                Error::Refused { reason: Refusal::Invalid(..), field, .. }
                     if field.as_ref().is_none_or(|f| f.as_str() == "remark")
             ),
             "a patch carrying `remark`, which `memo` does not declare, must be refused as \

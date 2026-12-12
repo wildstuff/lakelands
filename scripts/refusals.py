@@ -82,6 +82,19 @@ are objects: `code`, the parameters by the names below, and `message`.
 A host renders a code it knows in its users' language, and one it does
 not know by its message. The rules a code keeps are in
 `docs/decisions/015-errors-are-a-closed-set-writes-answer-an-outcome.md`.
+
+An authored write's idempotency key belongs to its writer: the id of
+such a write is derived from the writer's name and the key, so one key
+from one writer is one write, and a retry under a renamed writer is a
+second write. A host drains the retries it may still send under a
+writer's name before it renames the writer
+(`docs/decisions/118-a-rename-ends-an-idempotency-keys-reach.md`).
+
+A refusal of `not_found` names what is missing by its `kind`. One of them
+is `borrowed` (`type`, `lender`): the lake's own `get`, `find`, `search` or
+`query` of a type it borrows is answered with the type and the lake that
+lends it, and the caller reads that type by the borrowed read, which the
+lender answers. A name no lake declares stays `type`.
 """
 
 
@@ -104,7 +117,11 @@ ENTRY = re.compile(
 )
 
 
-NAMED_ENTRY = re.compile(r"((?:[ \t]*///[^\n]*\n)*)[ \t]*([A-Z]\w*)\s*=\s*\"(\w+)\"\s*=>\s*\"((?:[^\"\\\\]|\\\\.)*)\",")
+NAMED_ENTRY = re.compile(
+    r"((?:[ \t]*///[^\n]*\n)*)[ \t]*([A-Z]\w*)\s*"
+    r"(?:\{\s*((?:\w+\s*:\s*[\w:<>]+)(?:\s*,\s*\w+\s*:\s*[\w:<>]+)*)?\s*\})?\s*"
+    r"=\s*\"(\w+)\"\s*=>\s*\"((?:[^\"\\\\]|\\\\.)*)\","
+)
 # A plain-name set's sentences, by its name: what a parameter of it says.
 NAMED = {}
 
@@ -141,7 +158,25 @@ def catalog():
             cases = []
             for e in NAMED_ENTRY.finditer(body[head.end() :]):
                 cdoc = " ".join(l.strip()[3:].strip() for l in e.group(1).splitlines() if l.strip())
-                cases.append((e.group(3), [], e.group(4).replace('\\"', '"'), cdoc))
+                params = [
+                    (name, ty)
+                    for name, ty in re.findall(
+                        r"(\w+)\s*:\s*([\w:<>]+(?:<[\w:<>]+>)?)", e.group(3) or ""
+                    )
+                ]
+                template = e.group(5).replace('\\"', '"').replace("{{", "\0").replace("}}", "\1")
+                said = set(re.findall(r"\{\??(\w+)\}", template))
+                if said != {name for name, _ in params}:
+                    UNNAMED.append(
+                        f"{head.group(2)}::{e.group(2)} names {sorted(said)} and has "
+                        f"{sorted(n for n, _ in params)}"
+                    )
+                for name, ty in params:
+                    mark = name + "!t:" + ty + "}"
+                    template = template.replace("{" + name + "}", "{" + mark)
+                    template = template.replace("{?" + name + "}", "{?" + mark)
+                template = template.replace("\0", "{{").replace("\1", "}}")
+                cases.append((e.group(4), params, template, cdoc))
             NAMED[head.group(2)] = [t for _, _, t, _ in cases]
             sets.append((head.group(2), doc, cases))
     for path in sorted(ERRORS.rglob("*.rs")):
@@ -277,6 +312,8 @@ its own sentence. The other types:
 - **`Value`**: a JSON value the caller gave;
 - **`Printed`**: a part of a declared condition in its text form, a
   string;
+- **`RecordRef`**: a record by its type and key, an object with `type`
+  and `key`, said "`t` `k`";
 - **`Error`**: a nested error, as the error's own JSON;
 - **`bool`**: a flag, said only by the segment it switches.
 
@@ -290,7 +327,7 @@ SCALARS = {
     "ParamName", "TriggerName", "ConstraintName", "PreconditionName", "ValueTypeName", "LakeId", "SourceId", "KeyId",
     "Names",
     "Detail", "Error", "i32", "Timestamp", "ProposalId", "FieldType", "Bound",
-    "Printed", "Requests",
+    "Printed", "Requests", "RecordRef",
 }
 
 
@@ -592,7 +629,7 @@ SAMPLE = {
     "TriggerName": "g", "ConstraintName": "c", "PreconditionName": "pc", "ValueTypeName": "vt", "LakeId": "lake", "SourceId": "src", "KeyId": "1",
     "Names": ["a"], "Detail": "d", "Error": {"error": "refused", "reason": {"refusal": "not_granted"}},
     "Timestamp": "2026-01-01T00:00:00Z", "ProposalId": "p-1", "FieldType": {"kind": "text"},
-    "Bound": {"model": "m", "dimensions": 2}, "Printed": "a = 1", "Requests": 1,
+    "Bound": {"model": "m", "dimensions": 2}, "RecordRef": {"type": "t", "key": "k"}, "Printed": "a = 1", "Requests": 1,
 }
 
 

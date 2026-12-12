@@ -127,7 +127,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   `Unbound`, and a reranker that fails makes it `Unavailable`; neither
   falls back to the first stage. `limits.max_rerank_top` (100) bounds
   `top`. Bind it at open in `Seams::rerank` or later with
-  `LakeStore::bind_rerank`. A stock `lakelands serve` binds none, so
+  `LakeStore::bind_rerank`. A stock `lakelands serve --mcp` binds none, so
   there `rerank` is refused as `unbound` until a host binds one. See
   `docs/seams.md` §`Reranker`.
 - **`VerbExecutor`.** A verb declared `low` runs at once; any other
@@ -160,7 +160,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   It acknowledges on its own side. The host keeps the
   position it has read up to; the store keeps no consumer state. A relay onto a message bus is the
   host's code, never Lakelands'; the dedup key of a change is
-  `{lake}:{position}`. For webhooks, `lakelands serve` has a consumer of
+  `{lake}:{position}`. For webhooks, `lakelands serve --mcp` has a consumer of
   its own: the `deliver` section of the root's `lakelands.json` names
   endpoints, and the process that writes a lake posts its fired triggers
   and object-set changes to them, in order, signed and retried, keeping
@@ -264,7 +264,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   The aging rules run when the host calls `LakeStore::age(today)`, once
   a day, with the date (`docs/decisions/036-aging-runs-by-date-once.md`);
   `lakelands age --today <YYYY-MM-DD>` is the same call from the CLI, and
-  `lakelands serve` makes it daily when the root's `lakelands.json` has an
+  `lakelands serve --mcp` makes it daily when the root's `lakelands.json` has an
   `aging` section: the day of the lake's calendar, read in the zone its
   `zone` setting names (101), once at start and at each rollover
   (`docs/seams.md` §aging). A rule moves the records whose field holds
@@ -319,7 +319,24 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   `serve` bind `lakelands-backings`' file keyring where the root's
   `lakelands.json` names one, `"keys": {"keyring": "<directory>"}`,
   relative to the root, and refuse a keyring inside a lake's directory.
-  Without one a value that would be sealed is refused.
+  Without one a value that would be sealed is refused. The file keyring
+  keeps a lake's keys in one SQLite file, `<lake>.keys.db`, readable by
+  its owner alone. Each key's row says when the key was made, in UTC, for
+  the operator reading the file; a key moved from the JSON keyring says
+  nothing, its time being unknown. The file's `user_version` is its
+  format version: a keyring of a newer version, written by a later
+  release, is refused in words and left unread. Nothing a selection reads
+  is kept there: no delivery id, no time a record was seen, no position,
+  no value of a record. A window of keys made apart is one transaction and one
+  sync, and processes sharing the directory are serialised by SQLite's
+  own lock. A destroyed key is overwritten in the file (`secure_delete`)
+  and the rollback journal is deleted at each commit, so neither holds
+  it afterwards; but the journal, while a destroy runs, holds the pages it
+  changes, and a deleted file's blocks are freed, not overwritten. On an
+  SSD, a copy-on-write file system (btrfs, ZFS, APFS) or under a
+  snapshot, a block once written may outlive both: keep the keyring
+  directory on a volume whose freed blocks you trust, or encrypted at
+  rest, if a destroyed key must be unrecoverable from the disk itself.
   - **The act:** `LakeStore::forget_source(source, None)`
     (`lakelands forget --source <id> --report <id>`) appends `source_forgotten`,
     retires what the source made and alone brought, has the key store destroy its
@@ -382,8 +399,11 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     keyring stays out of the lake's backup set: a backup that carries
     both carries what forgetting destroys. `lakelands backup` never
     writes a key into its directory; `--keys-to <dir>` copies the lake's
-    keyring file into a directory of its own, and is refused inside the
-    backup's, around it or inside a lake's; it copies nothing, and says
+    keyring file (`<lake>.keys.db`, a consistent copy taken by SQLite)
+    into a directory of its own, and is refused inside the
+    backup's, around it or inside a lake's, and in the keyring's own
+    directory (the copy would land over the live file under a running
+    `serve`'s open connection, whose next write would fail); it copies nothing, and says
     so, where the keyring holds no file for the lake. A disk snapshot, a PostgreSQL
     WAL archive or a copy outside the lake is out of the act's reach. An
     import finishes a forgetting its export holds, so a key store
@@ -504,6 +524,21 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     read the lake's own figures (lakelands#1152), while each CLI command
     opens a handle of its own and reads the constant. Plan the act's
     window by the measured times all the same.
+  **Erasing a record's or a field's values**
+  (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`):
+  `LakeStore::erase_values(selection, require_shredded, report_id,
+  preflight)` takes `Selection::Record` (a type, a key and optionally a
+  field: every hand's values, authored and sourced alike) or
+  `Selection::Quarantined` (a quarantined row by id), beside forgetting a
+  source and taking back its values. It never takes key fields, reference
+  fields, `initial` values or those of a `sys.` type: it counts them in
+  `kept` and the record stays live. A record's or a field's erase
+  redacts and destroys no key; it appends one `values_erased`, and
+  `require_shredded` refuses it, `erase_not_shredded`, while a value is
+  plaintext. Erasing a quarantined row destroys the apart key of its
+  delivery, if it had one. It has no command and no door: a host calls
+  it from its own code, and `remove_values` refuses these selections as
+  `remove_erases`.
   **Quarantining a refused record**
   (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`):
   an ingest with `IngestOpts::quarantine_refused` keeps a record
@@ -572,7 +607,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   Lakelands (`docs/decisions/030-a-lake-directory-verifies-without-its-engine.md`);
   an export is the whole log, unmasked, so it is handed over as the
   lake itself would be. An export only reads: it needs no writer, appends
-  nothing, and runs beside a `lakelands serve` that holds the lake.
+  nothing, and runs beside a `lakelands serve --mcp` that holds the lake.
   Opening a lake on SQLite reads the end of each log segment's index
   and the first line of each after the first, not the index: what an
   open costs follows the number of segments, one
@@ -781,7 +816,7 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   seals, queue, tip, fold, lease and the times of its appends, folds,
   commits and reads, labelled with the lake and its engine, and keeps no
   number of its own. A meter that panics loses that number and nothing
-  else. `lakelands serve` binds its own where `server.metrics` is set
+  else. `lakelands serve --mcp` binds its own where `server.metrics` is set
   (below; `docs/seams.md`, `Meter`).
 
 **Moving a lake to another engine.** An installation runs one engine,
@@ -845,7 +880,10 @@ read — a whole archive of another release is refused as its lake is,
 and is not damaged — 3 not checked). `lakelands restore <dir>` is
 `import` of the directory, with `--keys-from <dir>` putting the lake's
 keyring file back first, only where the root's keyring has none, and
-taking it out again where the import is refused. Both `--keys-to` and
+taking it out again where the import is refused. A copy that does not
+read as a keyring is refused as damaged: take another copy. A file of the
+root's keyring that does not open as one is refused in words and left as
+it is. Both `--keys-to` and
 `--keys-from` need the root's file keyring named in its
 `lakelands.json`, `"keys": {"keyring": "<directory>"}`, which
 `lakelands init` does not write; without it each is refused, and a
@@ -961,6 +999,34 @@ nothing of it is read, and no command translates it (`log_format` and
 `format_other` in `docs/refusals.md`; `docs/log-format.md` §6;
 `docs/decisions/098-a-lake-stores-what-it-cannot-derive.md`). Profiles
 are made anew, and `lakelands upgrade` is gone.
+- **A lake of format 23 is carried up from 0.27.0** (lakelands#1824).
+  0.24.0 through 0.26.0 refused it; 0.27.0 reads it as 0.23.0 answered it, and the
+  first writer's open writes its `lease_taken` in format 24, from which
+  the lake is written in 24. Nothing is rewritten and no projection is
+  rebuilt. The CLI says so (`the lake was carried up from log format 23
+  to 24 at this open`), and a host reads the format it was carried up
+  from at `LakeStore::upgraded_at_open` (`Some(23)` at that open, `None`
+  at every later one), to report the upgrade as its own event. A lake
+  only read, exported or imported is not carried up. The way back from
+  a carried-up lake is the backup taken before it.
+- **Lakes of formats 23 and 24 are carried up from 0.32.0**
+  (lakelands#1872), the same way, to format 25: `upgraded_at_open` answers
+  `Some(23)` or `Some(24)`, and the CLI names both numbers.
+- **Lakes of formats 23 to 25 are carried up to 26 from 0.36.0**
+  (lakelands#1906), the same way: `upgraded_at_open` answers `Some(23)`,
+  `Some(24)` or `Some(25)`.
+- **Lakes of formats 23 to 26 are carried up to 27 from 0.37.0**
+  (lakelands#1930), the same way: `upgraded_at_open` answers `Some(23)`
+  to `Some(26)`.
+- **The file keyring moves to SQLite from 0.37.0** (lakelands#1940).
+  The first use of a lake's keys reads `<lake>.keys.json`, writes every
+  key and every destroyed source into `<lake>.keys.db` in one
+  transaction, and then removes the JSON; a run stopped between the two
+  finishes the move at the next use, and where both files are present
+  the database stands and the JSON is removed. 0.36.0 and earlier cannot
+  read `<lake>.keys.db`: the way back is the keyring backup taken before
+  the upgrade (`--keys-to`, below). `restore --keys-from` reads a copy of
+  either form, and `--keys-to` writes the database form.
 - **The way back is the release that wrote the lake.** A lake of format
   23 is refused by a release before it, by the format on its first line,
   and a lake of an older format stays what it was, for the release that
@@ -1071,6 +1137,162 @@ variants breaks a host that builds either variant as a literal without
 through `Location::sqlite` and `Location::postgres`, or reads a location
 file, changes nothing.
 
+## Erasing one person from a source many share
+
+A source that carries many people's records, and a request to erase one
+of them, without forgetting the source. A delivery for each person is the
+fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`).
+
+1. **A delivery per record at the ingest, sealed apart.** `lakelands
+   ingest FILE --source ID --sealed-apart`, with a `"delivery"` named on
+   each line of the file (over REST, `?sealed_apart=true`, the same per
+   line). Each delivery's values seal under a key of its own, which needs
+   a key store that makes such keys (the file keyring does). Proven by
+   `a_delivery_a_record_names_is_sealed_under_a_key_of_its_own`, and from
+   the CLI by `ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone`.
+2. **The host keeps which deliveries are whose.** The lake knows
+   deliveries, not people: the host's own table says that person P is
+   delivery `d1` and `d7`. Nothing in the lake can recover it.
+3. **Cut a delivery at the smallest unit that must ever be destroyed.**
+   A key is sealed per delivery, so nothing finer than one delivery can be
+   shredded. When a host needs both to erase one customer and to take back
+   one whole import, name a delivery for each customer and import, such as
+   `customer-42/2026-12`, each sealed apart. Erasing a customer is taking
+   back every delivery of that customer in one act (`Selection::Deliveries`;
+   `lakelands values remove --source ID --delivery customer-42/2026-11
+   --delivery customer-42/2026-12 --require-shredded`); taking back an
+   import is the same act over every customer's delivery of that import.
+   The selection is a list, not a prefix, so the host's table of step 2
+   keeps every delivery id it wrote. The cost is in the keyring: about
+   170 bytes a key (measured: 10.2 MB at 60 000 keys, lakelands#1967), so
+   100 000 customer and import pairs are about 17 MB. The CLI repeats
+   `--delivery`; `a_set_of_deliveries_shreds_what_it_takes_whole` proves a
+   set is taken whole.
+4. **The act.** `remove_values(source, Selection::Deliveries(ids),
+   require_shredded: true, report_id)`; the CLI line is `lakelands
+   values remove --source ID --delivery d1 --delivery d7
+   --require-shredded --preflight`, then the same with `--report <id>`.
+   It destroys those keys and no other. Proven by
+   `a_set_of_deliveries_shreds_what_it_takes_whole`, and from the CLI by
+   `ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone`.
+   `require_shredded` refuses a delivery that was not sealed apart
+   (`remove_not_shredded`), shown by the same CLI check.
+5. **What the report says.** `RemoveReport::said`: the values taken,
+   those shredded and those redacted only, the records retired, what is
+   kept of another hand, and the keys destroyed. Read the preflight's
+   first; the act is a rebuild, as the cost note above says.
+6. **What stays plaintext whatever is done.** Key fields, reference
+   fields and source ids: a person named in a key, a reference or the
+   source's id is not erased by this act. Keep people out of them (a
+   surrogate key), or erase the record's other values with
+   `erase_values`, which also keeps them
+   (`keys_and_references_are_never_taken`).
+7. **When a source per person is the simpler fit.** `forget_source`
+   destroys a source's keys whole and needs no table
+   (`docs/decisions/058-a-source-may-be-forgotten.md`). Use it when the
+   people are few enough to be sources of their own; for many, keep a
+   few sources and a delivery per person under them. A delivery per
+   person has its own cost, in the keyring: sending a call again under
+   `sealed_apart` makes one more key for each record that would seal,
+   the duplicates too, and each is kept until its source is destroyed.
+
+## One lake per domain, and what crosses between lakes
+
+A lake is one world: one log, one writer, one map, and every answer
+checked against its own log. A host that keeps one company's data in
+several lakes, one per business domain, cuts them along the lines it
+already thinks in, and decides at that cut what each lake holds; the
+store moves nothing between them by itself.
+
+### How a host cuts lakes
+
+The cut is made when a lake is created, and it is final for that log:
+
+- **A lake is born whole.** `lake_created` opens its log, and every
+  event after it names the lake (`docs/log-format.md`, `lake`), so the
+  lake's name is in every hash of its chain.
+- **An import is a birth, never a merge.** `lakelands_store::import`
+  goes only into a lake that holds nothing, and every event of the
+  export must belong to the lake it makes
+  (`docs/decisions/030-a-lake-directory-verifies-without-its-engine.md`).
+- **No act splits a log or merges two.** A dataset that outgrows one
+  writer becomes several lakes the host adds up, not partitions of one
+  (`docs/decisions/076-a-lake-keeps-one-writer-and-a-dataset-that-outgrows-it-becomes-several-lakes.md`).
+
+What a host can do later, and what each way loses:
+
+- **Export, leave a source out, and import as a new lake.** The new lake
+  holds what the host kept, under another name, and starts its own
+  history; what was left out is gone from it, and a reader of the old
+  lake's positions reads them in the old lake only. Forgetting a source
+  in place (`docs/decisions/058-a-source-may-be-forgotten.md`) keeps the
+  lake and its history, and erases that source's values.
+- **Mirror the current state into another lake.** The copy carries its
+  provenance by reference (`upstream`: the source lake and the position
+  of the state it reflects), and starts from what the source holds when
+  the mirror starts; the source's history is not replayed into it.
+
+### Three ways to share records
+
+1. **One lake, with grants that admit some records.** A grant's `only`
+   admits the records that hold its pairs
+   (`docs/decisions/051-a-grant-may-admit-only-some-records.md`), so each
+   party reads its own part of one lake. It fits parties that share one
+   map and one writer, and may know each other is there. Some things
+   show through on purpose: a version that moves on a hidden change, a
+   key a create finds taken, a cardinality refusal that says a record
+   exists, and the counts a value type's renames report
+   (`docs/decisions/109-what-is-hidden-answers-as-what-is-not-declared.md`,
+   "Some things are still told, on purpose").
+2. **A lake each, with a mirror.** The target holds a copy of the types
+   it maps, so its own writes, sets, triggers and kept views act on them,
+   and a read does not depend on the source being there. It fits data
+   the target must act on; the cost is every value held twice, under two
+   sets of grants, retentions and erasures (`docs/seams.md`, the mirror).
+3. **A lake each, with a borrowed type.** The borrowing lake holds
+   addresses of the lender's records and nothing of their state, and the
+   lender answers what is read through them
+   (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+   It fits a record that should live in one place, under one set of
+   grants, one retention and one erasure, which another lake's readers
+   see beside their own records. It is no join, no integrity at the
+   write and no transaction across lakes, and nothing is fed, written or
+   granted across them.
+
+### Reading a borrowed type
+
+- **The lender is a lake the process holds, or opens to read.** The HTTP
+  door of `serve --mcp` (`server.bind` set in the root's config) reads a
+  lender among the lakes it serves; its stdio session opens every other
+  lake of the root read-only by its `Location`, which takes no lease, anew for each borrowed read, so a read sees the lender
+  as it is then and no lender is held open across the session. A lender
+  neither can reach, or one that does not open, answers
+  `lender_unreachable` (503 over REST) for the whole call, and the
+  cause goes to the server's standard error, never into the answer. No
+  lender served by another server is named: a host reads that one
+  through its own REST route.
+- **The caller is resolved in the lender, with its own credential.**
+  The key a REST call carries, the principal a host forwards for, or the
+  local user `serve --mcp` acts as (the owner, or the entry `--as`
+  names) is resolved in the lender as a call to it would be, and the
+  lender's grants decide. A forwarded caller is read in a lender only
+  where the forwarding host may forward to that lake. A caller who
+  holds nothing in the lender, or is not shown the type, gets each key
+  `borrowed_not_shown`.
+- **The answers are the lender's.** `get`, `find`, `search` and
+  `resolve` of a borrowed type pass through what the lender answers,
+  at the lender's position; `as_of` pins the lender. A key the lender
+  shows no record at is `borrowed_gone` in its entry; a lender that now
+  keys the type otherwise refuses the whole call `borrowed_rekeyed`
+  (422 over REST). A `get` carries no ETag. `docs/rest.md` has the
+  routes, and the MCP `borrowed` tool the same reads.
+- **Resolution is per page.** A host reads a page of the borrowing
+  lake's records at that lake's position, then resolves the keys the
+  page names in one call, at most the lender's `max_limit` of them. The two answers
+  stand at two positions, one per lake, and no cut across lakes is
+  promised. A dangling reference is listed with `eq` or `in` over the
+  field, resolved, and read as `borrowed_gone`.
+
 ## Serving a lake from more than one process
 
 A lake has one writer: the process that holds its lease. Another process
@@ -1090,6 +1312,10 @@ write to the writer over the writer's REST door, the link between hosts.
   `unavailable` as `forward_lost`, and is never sent again, so it
   lands once at most. Whether it landed is learnt by retrying it with
   its idempotency key, which answers the first outcome if it did.
+- **A copy is not a standby.** Following the REST feed
+  (`docs/decisions/037-the-feed-over-a-network-door.md`) from another
+  machine gives a copy of the lake, not a standby: it holds no lease and
+  takes over no writes.
 - **Read-your-writes.** A read through the handle waits, at most
   `read_wait_millis` (2 000 ms), until the handle's engine has folded
   the highest position a writer has answered this handle. It looks
@@ -1143,7 +1369,7 @@ write to the writer over the writer's REST door, the link between hosts.
   gives the lease up again, what the try appended stays in the log, and
   the future `standby` answers beside the store answers its error.
   Where the root has a `standby` section (`try_millis`, 1 000 ms),
-  `lakelands serve` opens every lake that way: its door serves reads at
+  `lakelands serve --mcp` opens every lake that way: its door serves reads at
   once and `/readyz` answers `not_ready` until it holds every lake's
   lease, its stdio session is served from the start, and the command
   ends when that client closes, standing by or not; deliveries, ticker,
@@ -1324,9 +1550,11 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   held by a lease; one process may write many lakes. See
   `docs/decisions/008-one-writer-per-lake.md`.
 - **No query across lakes.** A lake is one world with one truth; a host
-  that needs data from two lakes reads each of them, or mirrors the types
-  one lake needs from the other. A mirror carries its provenance, and a
-  lake whose types many lakes share is mirrored into each of them.
+  that needs data from two lakes reads each of them, mirrors the types
+  one lake needs from the other, or borrows a type and resolves its
+  addresses in the lender. A mirror carries its provenance, and a
+  lake whose types many lakes share is mirrored into each of them. See
+  "One lake per domain, and what crosses between lakes" above.
 - **A set over a large type is declared within a bound.** A set's
   declaration decides the records already there in one append, at most
   `max_set_changes` of them (20 000 unless the location sets it). Past
@@ -1453,6 +1681,45 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   admits is named in the value type's or the migration's report, in
   `breaches`, with its type. See
   `docs/decisions/059-a-type-declares-its-constraints.md`.
+- **A rule over several records is a set rule the store holds
+  (lakelands#1977).** A constraint that names `over`, a reference field
+  of its type, is a set rule: its `holds` is read once per parent over
+  that parent's set, every live record of the type that names it, with
+  `count`, `sum`, `min`, `max`, `avg`, `first` and `last` standing in
+  it. It is declared on the type that holds the reference. A host that
+  kept such a rule at its own door (the legs of an entry sum to zero and
+  are at least two) drops it, and a writer that goes past that door is
+  judged too. The set is every held record that shares the reference,
+  never a commit window's records, and a unit's own writes are laid over
+  the head. A set rule is judged once, at the end of the unit, for each
+  parent the unit touches, under the write. The unit per door: one
+  record for `upsert`, `retire`, `link`, `unlink`, a verb's `call` and
+  `accept`; the list for `accept_many`; the call for `ingest` and
+  `ingest_with` that asks `all_or_nothing`; the walk for a migration and
+  `apply`. A set rule that needs two members cannot be passed by a unit
+  of one record, so the host writes it through `accept_many` or an
+  all-or-nothing ingest. **What it costs.** A judge looks up the parent's
+  set in the exact-text index of the reference, which every engine keeps,
+  then reads each member's latest state: one `equal` Scan per touched
+  parent, and time in proportion to the set's size. A set rule that
+  reads `previous`, `changed`, the clock or `preceding`, which belong to one
+  record's write, is refused `constraint_reads_beyond` (`one_records_write`)
+  at declaration, and `set_rule_reach` takes over from the caller. That is cheap for an
+  entry's few legs and costly for an account's millions of postings; a
+  rule over the second is a kept view's work. **The bound.** An
+  all-or-nothing ingest is one window, at most the call's `commit_window`
+  or else `limits.commit_window_max` (4096 unless set); a call with more
+  records is refused `all_or_nothing_over`, so the host splits it, and
+  no call spans two windows. A broken set is refused `set_rule_broken`,
+  naming the rule, the type and the parent, never a value, and a writer
+  kept from a member or a field the rule reads is refused
+  `not_granted`. A set a host already holds broken keeps serving reads
+  and is judged at the next unit that touches it; a migration that
+  adds or changes a set rule walks every parent with members and is
+  refused `constraint_left_broken` where one breaks. See
+  `docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`
+  and
+  `docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`.
 - **A host asks whether a record write would land without writing it
   (lakelands#1329).** `LakeStore::upsert_preflight(who, context, ty,
   key, patch, expected)` is `upsert`'s own decision at the head,
@@ -1667,7 +1934,9 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   survives this and is recorded by that write. While another writer
   holds the lease, every write, rebuild and compaction is refused with
   the lease's situation and appends nothing, and the handle reads on.
-- **Health and readiness of `lakelands serve`.** With the `server`
+- **Health and readiness of `lakelands serve --mcp`.** `serve` refuses to
+  run without `--mcp`; it serves HTTP as well when the root's `server`
+  section sets `bind` (`docs/settings.md`), else stdio only. With that
   section configured, the HTTP door answers `GET /livez` (`200`, the
   process is up) and `GET /readyz` (`200` when every lake it serves is
   open, holding its writer lease as its handle knows it, and answering
@@ -1681,7 +1950,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   or a position (`docs/rest.md`, Health and readiness). A host that embeds
   `lakelands-server` tells the door when its lakes are open with
   `HttpServer::health().serving(lakes)`; until then it is `starting`.
-- **Metrics of `lakelands serve` (lakelands#1371).** With
+- **Metrics of `lakelands serve --mcp` (lakelands#1371).** With
   `"server": {"metrics": {"bind": "127.0.0.1:9464"}}` in the root's
   `lakelands.json`, `serve` binds a meter to every lake it opens and
   answers `GET /metrics` at that address in the Prometheus text format,
@@ -1706,7 +1975,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   `docs/decisions/079-a-lake-is-measured-through-a-meter-the-host-binds.md`).
   A host that embeds the store binds its own `Meter` in `Seams::meter`
   instead (`docs/seams.md`).
-- **The threads of `lakelands serve` (lakelands#1373).** `serve` runs
+- **The threads of `lakelands serve --mcp` (lakelands#1373).** `serve` runs
   on a multi-threaded runtime: as many threads as the `server` section's
   `workers` names, or the machine's cores, at most 8; every other
   command runs on one. The threads run the doors, the sessions and their
@@ -1733,8 +2002,13 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   proxy bounds its callers already. A request over a rate or in flight
   is answered `429` with `Retry-After` and `unavailable` with
   `rate_bound` or `in_flight_bound`, a body over the size `413` with
-  `body_too_large`; nothing of it is read or written. An ingest holds
-  its principal's slot until its last window is committed. Over MCP the
+  `body_too_large`; nothing of it is parsed or written. An ingest holds
+  its principal's slot until its last window is committed, and holds up
+  to `body_bytes` of the answer its client has not read yet, so a
+  longer answer needs a client that reads while it writes. A connection
+  whose client has taken nothing of an answer, with nothing the server
+  read from it, for fifteen seconds is closed, with a line naming the
+  peer on the error stream; this holds on every HTTP door. Over MCP the
   body is read before the principal is counted, so an MCP request spends
   its read, up to `body_bytes`, before a principal's bound refuses it.
   `/livez` and `/readyz` are not counted. MCP over stdio is not bounded
@@ -1892,7 +2166,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   - **Told:** `describe_type` tells a holder of `schema` who reads the
     field what the lake chose, in `chosen`, and what it still sorts
     whole, in `sorted_whole`, with its pages and their time; `lakelands
-    serve` prints a line when one grows. A reader-only process counts
+    serve --mcp` prints a line when one grows. A reader-only process counts
     its pages for `sorted_whole` but builds nothing.
   See `docs/decisions/041-a-sorted-page-reads-its-page.md`.
 - **A view that is read often may be kept.** A view's read walks its
@@ -2015,7 +2289,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
 ## What a market tick costs
 
 `crates/lakelands-cli/examples/tick_bench.rs` measures a tick workload through
-`lakelands serve` (build and flags in its header). A tick has `symbol`, `at`
+`lakelands serve --mcp` (build and flags in its header). A tick has `symbol`, `at`
 (under an order index), `price`, `size` and `seq`, keyed by all three; 5 000 series
 of uneven size (weight `1 / (rank + 1)^0.9`) get their ticks in time order. The
 first 20 000 records are written by 16 callers, an `upsert` each (writes a second, p99

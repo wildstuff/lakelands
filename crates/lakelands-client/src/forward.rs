@@ -23,8 +23,12 @@
 //!   `unrestrict`, `checkpoint`, `age`, `purge_source`, the forgettings,
 //!   `remove_values`, `compact`) are `ReadOnly`, the lease another's,
 //!   whatever they would have done: they are run where the writer is.
-//!   The others, the preflights among them, and the feed are the local
-//!   handle's, once it has folded the handle's own writes.
+//!   The others, the host preflights among them, and the feed are the
+//!   local handle's, once it has folded the handle's own writes. The
+//!   catalog's principal-asked `purge_preflight` and
+//!   `remove_values_preflight` are a write's questions, so they go to the
+//!   writer as a write does
+//!   (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
 
 use std::cell::Cell;
 use std::fmt;
@@ -316,6 +320,36 @@ impl Catalog for ForwardingCatalog {
         self.read().await?.get(who, ty, get).await
     }
 
+    async fn may_read(&self, who: &Principal, ty: &TypeName, at: ReadAt) -> Result<Reply<()>> {
+        self.read().await?.may_read(who, ty, at).await
+    }
+
+    async fn vector_coverage(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+    ) -> Result<Reply<Vec<VectorCoverage>>> {
+        self.read().await?.vector_coverage(who, ty).await
+    }
+
+    async fn purge_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        ty: Option<&TypeName>,
+    ) -> Result<PurgeReport> {
+        forward!(self, c => c.purge_preflight(who, source, ty);)
+    }
+
+    async fn remove_values_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        selection: &lakelands_api::write::Selection,
+    ) -> Result<lakelands_api::write::RemoveReport> {
+        forward!(self, c => c.remove_values_preflight(who, source, selection);)
+    }
+
     async fn upsert(
         &self,
         who: &Principal,
@@ -389,6 +423,10 @@ impl Catalog for ForwardingCatalog {
         forward!(self, c => c.accept(who, proposal);)
     }
 
+    async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>> {
+        forward!(self, c => c.accept_many(who, proposals);)
+    }
+
     async fn accept_planned(
         &self,
         who: &Principal,
@@ -447,6 +485,14 @@ impl Catalog for ForwardingCatalog {
 
     async fn apply(&self, who: &Principal, declarations: Vec<Declaration>) -> Result<Outcome> {
         forward!(self, c => c.apply(who, declarations); declarations)
+    }
+
+    async fn apply_dry_run(
+        &self,
+        who: &Principal,
+        declarations: Vec<Declaration>,
+    ) -> Result<Reply<Plan>> {
+        forward!(self, c => c.apply_dry_run(who, declarations); declarations)
     }
 
     async fn recompute(&self, who: &Principal, what: Recompute) -> Result<Outcome> {
@@ -598,6 +644,10 @@ impl LakeStore for ForwardingLake {
         self.local.rebuilt_at_open()
     }
 
+    fn upgraded_at_open(&self) -> Option<u32> {
+        self.local.upgraded_at_open()
+    }
+
     async fn restrict(&self, _: &TypeName, _: &RecordKey, _: String) -> Result<Position> {
         Err(self.read_only())
     }
@@ -689,6 +739,20 @@ impl LakeStore for ForwardingLake {
         self.local.remove_values_preflight(source, selection).await
     }
 
+    async fn erase_values(
+        &self,
+        selection: &Selection,
+        shredded: bool,
+        id: Option<&str>,
+        preflight: bool,
+    ) -> Result<lakelands_api::write::EraseReport> {
+        if !preflight {
+            return Err(self.read_only());
+        }
+        self.caught_up().await?;
+        self.local.erase_values(selection, shredded, id, true).await
+    }
+
     async fn compact(&self) -> Result<CompactReport> {
         Err(self.read_only())
     }
@@ -699,6 +763,13 @@ impl LakeStore for ForwardingLake {
 
     fn bind_rerank(&self, backend: Arc<dyn Reranker>) -> Result<()> {
         self.local.bind_rerank(backend)
+    }
+
+    async fn lay_own_marks_again(
+        &self,
+        _: Arc<dyn lakelands_api::seam::SystemVocabulary>,
+    ) -> Result<Option<Position>> {
+        Err(self.read_only())
     }
 
     async fn close(&self) -> Result<()> {

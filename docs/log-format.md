@@ -1,10 +1,11 @@
 # The log format
 
-**Format version 23.** Reviewed so that a verifier can be written from
-this document alone (lakelands#14). A release reads and writes one
-format version, this one: every event of a lake carries it, from
-position 0, and a lake written in another is refused by name and never
-read in part (§6).
+**Format version 28.** Reviewed so that a verifier can be written from
+this document alone (lakelands#14). A release writes one format version,
+this one, and reads the formats from 23 to it: a new lake carries this
+one from position 0, a lake of an older of them is carried up by a
+writer's open, and a lake of any other format is refused by name and
+never read in part (§6).
 
 A lake's event log is its truth (`docs/decisions/001-the-log-is-the-truth.md`).
 This document specifies the log so that a lake can be read, verified and
@@ -48,7 +49,7 @@ every kind, and `body`, which holds the kind and its payload.
 | `seen_at` | string | when known | When the source observed the values (§1.3). |
 | `upstream` | object | when read from another lake | `{ "lake", "position" }`: the lake whose log the values were read from (its lake id) and the position of the event there whose state they are (an integer). Only on `record_ingested`; a reader refuses it on any other kind, naming the kind. The ingesting principal states it, as it states `seen_at`. |
 | `procedure` | object | when one did | `{ "name", "version" }`, both strings, of the procedure that produced the values: for a verb, its name and its declaration's `version` in decimal digits; for a function backing, the function's name and its declaration's `version`; for an embedding, the model as the backend names it and the version it reports. |
-| `context` | object | always | The host's context for the write: `{ "origin": "direct" \| "reactive" \| "scheduled", "depth": n }`, `depth` an integer ≥ 0, and `"occasion"` where the host named one: a string of 1 to 128 bytes holding no control character, the host's word for why the write was made, such as `live`, `caught-up` or `again`. Every event a write appends as its writer carries the occasion that write's host gave, the writes an accepted proposal makes carrying the proposer's, from its `write_proposed`, and the `write_accepted` the accepter's; an event written as `system:lakelands` carries none, and with none named the member is absent, so the event's bytes and hash are what they were before the member. The store gives it no meaning (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`); a reader checks its form no more than it checks `on_behalf_of`'s. It never carries `cause` or `on_behalf_of`: a reader refuses a `context` that does, naming the member. |
+| `context` | object | always | The host's context for the write: `{ "origin": "direct" \| "reactive" \| "scheduled", "depth": n }`, `depth` an integer ≥ 0, and `"occasion"` where the host named one: a string of 1 to 128 bytes holding no control character, the host's word for why the write was made, such as `live`, `caught-up` or `again`; and `"asked_through"` where the host named one: a string of the same form, the host's word for the door the write was asked through, such as `mcp_stdio` or `rest`. Every event a write appends as its writer carries the occasion that write's host gave, the writes an accepted proposal makes carrying the proposer's, from its `write_proposed`, and the `write_accepted` the accepter's; an event written as `system:lakelands` carries none, and with none named the member is absent, so the event's bytes and hash are what they were before the member. The store gives neither meaning (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`, `docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`); neither is part of a record id or of the duplicate judgement; a reader refuses `asked_through` on an event of a format before 26, naming it; a reader checks its form no more than it checks `on_behalf_of`'s. It never carries `cause` or `on_behalf_of`: a reader refuses a `context` that does, naming the member. |
 | `cause` | integer | consequences | The position of the event this one follows from: a verb's write names its `verb_called`, an accepted proposal's write names its `write_accepted`, a fired trigger names the write that fired it. An event of a host's write that the store sets no cause for names the position the host gave, at or below the head when it was appended (`docs/decisions/021-the-write-context-belongs-to-the-host.md`); any kind may carry it. |
 | `fence` | integer | always | The fencing token of the writer lease the event was appended under (§4); `0` for the event at position 0, which is written before any lease exists in the lake. |
 | `idempotency_key` | string | when given | The caller's idempotency key of an authored write. |
@@ -88,7 +89,7 @@ one JSON object followed by one line feed (`0x0A`). The lines are a
 restored exactly
 (`docs/decisions/083-a-log-stores-what-an-append-shares-once-and-seals-a-records-values-in-one-box.md`):
 
-- **A frame** is a line `{"events": n, "frame": F, "v": 23}`, `n` at
+- **A frame** is a line `{"events": n, "frame": F, "v": 25}`, `n` at
   least 1, followed by the lines of the n events it covers, all in its
   segment. `F` holds members that all n events hold with equal values:
   top-level ones other than `v`, `id`, `hash`, `position`, `prev`,
@@ -366,10 +367,21 @@ the key store does not give fails the fold closed, naming the source and
 the key: a lost key is never read as an erasure. A writer never asks for
 a new key of a source whose sealed values the log holds when the key
 store has lost the version it last sealed with: the write is refused the
-same way, so a wrong key store fails at the write, not at a later
-rebuild. A verifier without the
+same way, and a key the key store stops giving between two ingest
+windows refuses the next window before it appends. A key the key store
+gives with other bytes than the ones that sealed is refused as
+`key_other`, naming the source, the version and a position: every
+version the log names is proven at the writer's open (a projection laid
+out before the list of the sources that sealed is rebuilt by that open
+first), and a key asked again at an ingest window is proven before it
+seals, by opening the first value the version sealed (or, where that
+value was sealed apart under a key since destroyed, the next one whose
+key apart stands). A version none of whose values can be opened any more
+is taken as given. So a wrong key store fails at the open or the write,
+not at a later rebuild. A key apart is not proven yet: other bytes under
+one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/23/` holds
+each sealed member, or of its box. `docs/log-format/vectors/28/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -384,7 +396,7 @@ that would pass either, and stores each run as one block. A block is two
 parts, one after the other in its segment:
 
 ```text
-{"block":{"end":E,"events":n,"first":F,"hash":H,"prev":P,"raw":r,"stored":z},"v":23}\n
+{"block":{"end":E,"events":n,"first":F,"hash":H,"prev":P,"raw":r,"stored":z},"v":25}\n
 <z bytes: the zlib stream (RFC 1950) of the block's r bytes of lines>\n
 ```
 
@@ -467,7 +479,7 @@ the writer chose.
 
 | Kind | Payload | Fold |
 |---|---|---|
-| `declared` | `declaration`, `version` (integer), `schema_hash` (string, types only), `with_the_set` (`true`, or absent) | A declaration enters the ontology, or replaces its earlier version, from this position on. `declaration.declare` is `type`, `value_type`, `verb`, `trigger`, `object_set`, `function`, `setting` or `withdraw`, with the declaration's members beside it. A `withdraw` names the `kind` (`trigger`, `verb`, `object_set` or `function`) and `name` of a declaration in force and takes it out of force from this position on; a fold at a position before it still holds it. The members of an object set withdrawn are members no more from this position on, with no `object_set_changed` for each; a later declaration of the set decides its membership as a new set's. `version` is 1 for the first declaration of that `declare` and `name`, one more for each later one; a withdrawal counts as a declaration of the kind and name it withdraws, so its version is one more than the one it withdraws, and a later declaration of that name one more again. A new version here never reshapes stored records. `with_the_set: true` says that another `declared` of the same set follows in this append: a set that holds a function, or a type the lake held before it, carries it on every `declared` but its last, the link types the system declares among them. The records the set's declarations compute again are computed once, at the set's last `declared`, with the ontology as the whole set leaves it; at a position inside the set they read as before it. A log never ends inside a set, where its last `declared` carries it (the memberships an object set of the set changed come after their `declared` and carry no mark), and a fold refuses one that does. |
+| `declared` | `declaration`, `version` (integer), `schema_hash` (string, types only), `with_the_set` (`true`, or absent) | A declaration enters the ontology, or replaces its earlier version, from this position on. `declaration.declare` is `type`, `value_type`, `verb`, `trigger`, `object_set`, `function`, `setting`, `borrow` or `withdraw`, with the declaration's members beside it. A `borrow` (format 27) names a type of another lake, `name` as the lender names it, the `lender` lake and the `key`'s shape, a list of `{ "name", "kind" }` in key order; it has no fields, records or schema hash, and a `reference` may target it: the log holds the key and nothing of the lender's record, and a write is checked against the shape, never against the record's existence. A `borrow` is never withdrawn. A `withdraw` names the `kind` (`trigger`, `verb`, `object_set` or `function`) and `name` of a declaration in force and takes it out of force from this position on; a fold at a position before it still holds it. The members of an object set withdrawn are members no more from this position on, with no `object_set_changed` for each; a later declaration of the set decides its membership as a new set's. `version` is 1 for the first declaration of that `declare` and `name`, one more for each later one; a withdrawal counts as a declaration of the kind and name it withdraws, so its version is one more than the one it withdraws, and a later declaration of that name one more again. A new version here never reshapes stored records. `with_the_set: true` says that another `declared` of the same set follows in this append: a set that holds a function, or a type the lake held before it, carries it on every `declared` but its last, the link types the system declares among them. The records the set's declarations compute again are computed once, at the set's last `declared`, with the ontology as the whole set leaves it; at a position inside the set they read as before it. A log never ends inside a set, where its last `declared` carries it (the memberships an object set of the set changed come after their `declared` and carry no mark), and a fold refuses one that does. |
 | `value_type_migrated` | `declaration`, `version`, `renames`, `report_id`, `types` | A value type's new declaration enters the ontology at `version`, as a `declared` of it would, and every stored record of the `types` that holds an old value of `renames` (a list of `[old, new]` text pairs) in a field of the value type holds the new one, retired and restricted records included, by the fold: a field computed by a function with a backing keeps what its backing answered. A record it changes stands at this position, with its version, its flags and each field's provenance as they were; one it does not change is as it was. The pairs map each value as it stood before the event, so a chain (`a → b`, `b → c`) and a swap read the same in any order. `types` names, in name order, every type, not a view, with a field of the value type; a fold refuses an event whose `types` differs. After it, the derived fields and the fields computed by a function of those types are computed again, as of this event, as a `declared` that revises them computes them (§2.3), and their calls are owed with this event as their cause. The system's `declared` of each type whose field's `initial` named an old value follows in the same append, one set; then the set memberships the renamed records change, each caused by this event (§2.5). |
 | `migrated` | `migration` (`to`, `renames`; `relation_renames` and `fill`, each left out when empty), `schema_hash`, `version`, `report_id`, `rekeyed` (`[]`) | A type's shape changes and every stored record of it is converted by the fold, by the lossless conversions the preflight report `report_id` checked. Each live record that then holds no value for a field `fill` names takes that field's `initial` from `to`, with the provenance of origin `initial` at this position (050); a retired record is left as it was. Each live record takes, in each field `to` makes one of `authority: writer` (added so, or changed to it), the `writer` of the provenance of a field it held written at the position that made it, else `system:lakelands`, with, where `to` keeps per-field provenance, the provenance of origin `system` at this position naming that writer; what the field held before is dropped (084). When `rekeyed` lists keys, the fold also moves those records to their new keys (§2.3). When `relation_renames` lists pairs of an old and a new name, each renamed relation keeps its edges, and the fold moves the link records of one carried by them to the link type of its new name (§2.3, "Link records"). Where `to` computes otherwise than the type did (its derived expressions, the functions its fields name, what its embeddings are made from, or which are computed at the read), or where `fill` is not empty and the type computes, the derived fields and the fields computed by a function of the type are computed again, as of this event, as a `declared` that revises them computes them (§2.3), and the set memberships that moves follow in the same append, each caused by this event (§2.5); a field computed by a function with a backing keeps what its backing answered until its call answers. |
 
@@ -503,6 +515,16 @@ this object:
   field, on a field that names a record, on a field only authors or the
   fold write and on a relation's field, and a field that was erasable is
   never declared without it (`docs/decisions/058-a-source-may-be-forgotten.md`).
+  Nor is `state_move`: it says whose a value a verb wrote is when a
+  source's records are taken back, not what a record holds. It is
+  refused on a key field, on a field of a view, on a field a source
+  writes or that is derived, and on a field that is not a type's own
+  (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
+  Nor is `stamp`: it says a field names which hand or plane wrote a
+  record, so no write of it makes an owner when a source's records are
+  taken back. It is refused on a key field, on a field of a view, on a
+  derived field, and on a field that is not a type's own
+  (`docs/decisions/121-a-stamp-makes-no-owner.md`).
 - A relation is exactly `{ "name", "target", "cardinality", "fields" }`.
   `cardinality` is always written, `many_to_one` when the declaration
   leaves it out; `fields` is `[]` when the relation has none.
@@ -554,13 +576,14 @@ this object:
 | `record_upserted` | `type`, `key`, `version`, `patch`, `made` | An authored write. Its `patch` may carry a field of `authority: verb` too, written by a verb's call or by an aging rule (lakelands#1130). `patch` is sparse: each member sets a field, `null` clears it, an absent field is unchanged (`docs/decisions/012-writes-touch-only-their-fields.md`). `made` is described below the table. |
 | `record_ingested` | `type`, `key`, `version`, `patch`, `made` | A write from a source; `source` is set in the envelope. Only `source` and `shared` fields may appear in the patch, and an `authored` field whose `admits` names the event's `source` (`docs/decisions/069-an-authored-field-may-admit-a-named-source.md`). `made` as on `record_upserted`. |
 | `record_retired` | `type`, `key`, `version` | The record is retired: invisible to reads at or after this position, its history kept. A verb whose `effect` is `retire` writes it, caused by its `verb_called` and carrying the verb as its `procedure` (lakelands#1148). The same append closes its pending `compute`s (see `write_proposed`). |
-| `values_removed` | `source`, `selection` (`{"written_before": <time>}`, `{"delivery": <id>}`, `{"seen_before": <time>}` or `{"deliveries": [<id>, …]}`, its ids in order, each once), `before` (for a `written_before`, the first position it does not reach), `keys` (the versions of the source's key it destroys, oldest first; absent where none), `apart` (the source's keys of deliveries sealed apart it destroys, in id order; absent where none) | The host took back part of the source (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`): each non-null member of the patch of a `record_ingested` of the source before this position that the selection names (below `before`, of that `delivery` or of any of the `deliveries`, or stating a `seen_at` before that time), a key field and a reference field excepted, folds as erased, as at `source_forgotten`. A value sealed under a version `keys` names, or a key `apart` names, which the key store no longer gives, folds as erased, not as a lost key, and an output sealed under one records nothing. The `record_retired` of each record the source made left holding nothing of another hand follows in the same append. |
+| `values_removed` | `source`, `selection` (`{"written_before": <time>}`, `{"delivery": <id>}`, `{"seen_before": <time>}` or `{"deliveries": [<id>, …]}`, its ids in order, each once; these four and no other: a `record` or a `quarantined` selection is refused as damage where it is read, by a reader and by a rebuild alike, and is never folded as selecting nothing), `before` (for a `written_before`, the first position it does not reach), `keys` (the versions of the source's key it destroys, oldest first; absent where none), `apart` (the source's keys of deliveries sealed apart it destroys, in id order; absent where none) | The host took back part of the source (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`): each non-null member of the patch of a `record_ingested` of the source before this position that the selection names (below `before`, of that `delivery` or of any of the `deliveries`, or stating a `seen_at` before that time), a key field and a reference field excepted, folds as erased, as at `source_forgotten`. A value sealed under a version `keys` names, or a key `apart` names, which the key store no longer gives, folds as erased, not as a lost key, and an output sealed under one records nothing. The `record_retired` of each record the source made left holding nothing of another hand follows in the same append. |
+| `values_erased` | `selection` (`{"record": {"type": <type>, "key": <key>}}`, with `"field": <field>` beside them for one field of it, or `{"quarantined": <id>}`, and no other), `keys` (the versions of the record's key it destroys, oldest first; absent where none), `apart` (the apart keys it destroys, in id order; absent where none) | The host erased values of one record, one field or one quarantined row (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`). A `record` selection selects every `record_upserted` and `record_ingested` of the record before this position, of every hand, following its key back through every `migrated` that re-keyed it, and ending where another record had taken a key it held. Each non-null member of the patch of every selected write, and every cell of every version of a quarantined id, folds as erased at its own position, `as_of` included; a key field, a reference field and an `initial` excepted. A value sealed under a version `keys` names, or under a key `apart` names, which the key store no longer gives, folds as erased, not as a lost key. A record left holding no value stays live, its provenance kept with `erased: true`. Derived values, sets and triggers over an erased value are recomputed or waited as for `values_removed`. Written by the host through the store facade, or by `system:lakelands` after a `quarantine_closed` in the same append where the lake's `erase_on_close` is set; where the id is open, its `quarantine_closed` with `why: removed` follows it in the same append. |
 | `values_thinned` | `type`, `by`, `before`, `keys` (the records this part takes, in order, each once) | One part of a thinning act (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`): the records of the type whose `by` field, of instants or of dates, is certainly before `before`, and whose key the act had not already taken, are taken. The first part begins the act and carries the horizon; a later part carries the same horizon and the keys it takes. The log keeps every event, and a rebuild folds the parts again. The kind landed at S1 of 102 and the engines' two stored tables at S2: `thinned_types (ty, by, before, at, through, gone)`, one row for each act on a type, and `thinned (ty, key, before, at)`, one row for each record an act took, both read at the head in every read. The act's fold, which deletes the records' states and marks their groups stranded, lands at S3 and S5, so a fold of this version records the part and changes nothing else. |
 | `source_forgotten` | `source`, `keys` (the versions of its key, a list), `act` (the position of the act's first event) | The host forgot the source (`docs/decisions/058-a-source-may-be-forgotten.md`): its keys are destroyed, and every value it sealed, before this position and after, folds as erased: the field holds no value, and its provenance is kept with `erased: true`; an `output_recorded` it sealed records nothing, and one that names it by `output_at` fills nothing. Every `source_forgotten` names its act by its first position, and the act's `act_whole` names the same, so an act a crash left between its turns reads as itself even when another act begins and ends before it is taken up again. A sealed value whose key the key store does not give, where no `source_forgotten` of its source is in the log, is not erased: the fold fails closed. The `record_retired` of each record the source made and alone brought follows in the same append. |
 | `record_restricted` | `type`, `key`, `version`, `reason` | The record is withheld from principals without the `restricted` grant (a retention hold); `reason` is the host's. Written by the host through the store facade, never by a caller's door. |
 | `record_unrestricted` | `type`, `key`, `version` | The hold is lifted. |
 | `record_quarantined` | `type`, `key` (as sent), `id` (`{ "source", "delivery", "index" }`), `version` (from 1), `cells`, `sealed`, `seen_at`, `upstream`, `refusal` | A record of an ingest that asked `quarantine_refused` was refused by a rule of the record and kept, and the stream went on (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`). The envelope names the `source` and its record's `delivery` in that call, which is the id's only for its first version, and the caller as `writer`; `cells` are the members as sent, each in its canonical form and never coerced to its field, those `sealed` names left out (§1.4); `refusal` is the error its writer would have been answered, in its wire form. Each is one version of its id, which opens again where it was closed. No record is written: no read, set or trigger sees it. It may be a record the host refused before any ingest, kept through its own door: its `refusal` is then a `declined` of case `refused_by_host`, naming the host's cause and sentence, and its `id` may name the host's run in place of the delivery and the record's line in place of its place (lakelands#1596). Neither changes the event's form, so a reader reads it as any other. The fold keeps the last version of each id; `source_forgotten` erases every sealed cell, and a `values_removed` erases those of the versions it selects as it selects a `record_ingested`. |
-| `quarantine_closed` | `id`, `type`, `key`, `why` (`resubmitted`, `landed`, `dismissed`, `forgotten`, `removed` or `purged`) | A quarantined record closed, in the same append as what closed it (085): its resubmission written or a duplicate, under the resubmission's envelope; a `record_upserted` or `record_ingested` of a caller's write door at its type and key, `system:lakelands`'s; a dismiss, under the dismisser as `writer`, origin `authored`, its `source` set; a `source_forgotten`, a `values_removed` that selects its last version, or a purge of its source or of its type of that source, `system:lakelands`'s. The fold keeps its id, last version, close and why, and drops its cells. |
+| `quarantine_closed` | `id`, `type`, `key`, `why` (`resubmitted`, `landed`, `dismissed`, `forgotten`, `removed` or `purged`) | A quarantined record closed, in the same append as what closed it (085): its resubmission written or a duplicate, under the resubmission's envelope; a `record_upserted` or `record_ingested` of a caller's write door at its type and key, `system:lakelands`'s; a dismiss, under the dismisser as `writer`, origin `authored`, its `source` set; a `source_forgotten`, a `values_removed` that selects its last version, a `values_erased` of its id, or a purge of its source or of its type of that source, `system:lakelands`'s. The fold keeps its id, last version, close and why, and drops its cells. |
 | `source_purged` | `source`, `type` (optional) | A purge of `source`, or of `source` from `type`, began (`docs/decisions/039-a-source-is-retracted-as-one.md`, 099): the act's first event, written by `system:lakelands`, its retirements following and its `act_whole` closing it. The fold keeps it, keyed by its position, in the list `sys:purged` with whether the act is whole, so a writer's open tells an act a crash stopped from a purge that took less. |
 | `act_whole` | `act` (a position) | The act that began at `act` is whole: appended last of its appends, so a reader of the log alone tells one whole from one a writer stopped between its parts. The fold marks the act's entry in `sys:purged` whole. |
 
@@ -610,6 +633,20 @@ the key fields, or both; when both are given they must agree, or the
 write is refused. A type with no key fields takes the writer's key as it
 is. No key holds `0x00` (§3).
 
+For a type that declares key fields, the key may end in one more
+component, `#<n>`: the n-th record with those key field values. `n` is a
+decimal integer of at least 2 with no leading zero. Since a `:` inside a
+component is written `%3A`, a key of one component more than the type has
+key fields reads one way. `K-102:2026-10-02:1200` and
+`K-102:2026-10-02:1200:#2` are two records with the same key fields. A key
+agrees with its key fields where its first components are the fields' and
+either nothing follows or one such component does; `#1`, `#0`, `#02`,
+`#x`, two such components, and any other further component are refused. A
+writer that gives the key fields alone gets the key without one, and a
+record created by a key with one takes its key fields from the components
+before it. A link type's key takes none. A type with no key fields takes a
+key that ends so as it takes any other.
+
 **Re-keying.** A `migrated` event whose `rekeyed` lists
 `{ "type", "from", "to" }` moves each listed record: from that event's
 position on, the record is at `to`, with its fields, its `version` and
@@ -620,7 +657,8 @@ version 1. Every `reference` value, in any record, that names a listed
 `from` of its target type names the `to` from that position on. The list
 covers every type the migration re-keys: the migrated type, and every
 type whose key fields reference a re-keyed type, link types among them;
-it is explicit, so a reader applies it without making keys again.
+it is explicit, so a reader applies it without making keys again. A
+record's `#<n>` is carried to its new key.
 
 **Link records.** A relation declared with neither `via` nor `derived`
 is carried by **link records**: ordinary records of a **link type** the store derives from
@@ -1129,9 +1167,10 @@ float, and so is a vector of zeros.
 
 ## 6. Versioning
 
-**A release writes one format version, and reads that one.** Format 23
-begins a new record: 0.23.0 starts with no past behind it, and no format
-before 23 is read, kept or converted
+**A release writes one format version, and reads that one and the
+formats from `OLDEST_LOG_FORMAT` up to it.** Format 23 begins a new
+record: 0.23.0 starts with no past behind it, and no format before 23 is
+read, kept or converted
 (`docs/decisions/098-a-lake-stores-what-it-cannot-derive.md`). Every
 event carries the version it was written in as `v`, and
 `lake_created.format` says the version the lake was made in, the same as
@@ -1157,8 +1196,14 @@ newer, and never read in part.** A reader reads a line's `v` before
 any other member of it, a frame line's as an event's (§1.2); a line with
 no `v` is in format 0. (A verification of an export checks first that
 each line is canonical, and `v` next.) Nothing is translated: a lake of
-an older format is not upgraded, and its data comes in again by a new
-lake.
+a format the release does not read is not upgraded, and its data comes
+in again by a new lake. A lake of a format the release reads but does not write is read as
+it stands, each event keeping its `v`, its bytes and its hash, and a
+writer's open carries it up: the `lease_taken` it appends is written in
+the release's format, as every event after it is
+(`LakeStore::upgraded_at_open` names the format it was carried up from,
+for that open alone). A reader's open, an export and an import append
+nothing and carry nothing up.
 
 - An open of a lake whose three numbers do not contradict each other —
   its first event and its `lake_created` name one format, and its newest
@@ -1172,13 +1217,20 @@ lake.
   damage, refused before the lake is opened, at the event that carries
   the contradiction: a `lake_created` whose format is not its own line's
   `v` (`created_in_another`), and a newest event in a format below its
-  first's (`format_other`), since a release appends only onto a lake
-  whose first event it reads. Nothing of the lake is judged, made, folded
-  or appended to; a backup is the remedy.
-- Wherever else an event is read (a verification of the lake or of an
-  export, the feed, a rebuild, an import), one in a format the release
+  first's (`format_falls`), since a release appends only onto a lake
+  whose first event it reads, in a format not below it. Nothing of the
+  lake is judged, made, folded or appended to; a backup is the remedy.
+- Wherever else a stored line is read (a verification of the lake or of
+  an export, the feed, a rebuild, an import), one in a format the release
   does not read is refused at its position, naming both numbers
-  (`format_other`).
+  (`format_other`): the reader of a line judges its `v` first.
+- An event in a format below an event's before it, which no writer
+  appends, is refused at its position (`format_falls`) where the whole
+  log is walked in order: a verification of the lake, and a verification
+  of an export, which an import runs before it takes anything. The feed
+  and a rebuild read a log the open has judged by its ends and do not
+  judge the fall again; a fall between the ends is found by verifying the
+  lake. A lake's formats never fall.
 - A `lake_created` that says another format than its own line, or one
   the release does not read, is refused where it is read by a flaw of
   its own (`created_in_another`), at whatever position it stands; a
@@ -1187,9 +1239,45 @@ lake.
   and at import, and found by `verify` and by the verification of an
   export where it was written below them (`fence_below`, §4).
 
+**Format 24** adds the kind `values_erased` (§2.3) and closes
+`values_removed`'s selection to its four forms
+(`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`).
+Nothing else changes, so an event of format 23 reads as format 24 reads
+it: format 23 wrote no `values_erased` and no `values_removed` of a
+`record` or a `quarantined` selection. A lake of format 23 is read, and
+carried up by a writer's open (lakelands#1824); a lake of a format
+before 23 is refused as `log_format`.
+
+**Format 25** adds the `#<n>` component of a key (§2.3, "The key",
+lakelands#1872). Nothing else changes, and every key of format 23 or 24
+means what it meant, so an event of either reads as format 25 reads it.
+Lakes of formats 23 and 24 are read, and carried up to 25 by a writer's
+open.
+
+**Format 26** adds `context.asked_through` (§1.1, lakelands#1906). Nothing
+else changes, so an event of format 23, 24 or 25 reads as format 26 reads
+it, and none may carry the member: a reader refuses it on an event of an
+earlier format as damage (`member_since`). Lakes of formats 23 to 25 are
+read, and carried up to 26 by a writer's open.
+
+**Format 27** adds the declaration `borrow` (§2.3, `declared`). Nothing
+else changes, so an event of format 23 to 26 reads as format 27 reads it,
+and none may carry a `borrow`: a reader refuses it on an event of an
+earlier format as damage (`kind_since`). Lakes of formats 23 to 26 are
+read, and carried up to 27 by a writer's open.
+
+**Format 28** adds a constraint's `over` (§2.2, `declared` and
+`migrated`), a set rule
+(`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`),
+and the aggregates in its `holds` (Appendix B). Nothing else changes, so
+an event of format 23 to 27 reads as format 28 reads it, and none may
+carry an `over`: a reader refuses it on an event of an earlier format as
+damage (`member_since`). Lakes of formats 23 to 27 are read, and carried
+up to 28 by a writer's open.
+
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
-first line. A backup is the way back.
+first line, or, for a lake carried up, on its newest. A backup is the way back.
 
 ## Appendix A. Encodings
 
@@ -1221,8 +1309,8 @@ with that declaration's members beside it. Every member not marked
 
 | Declaration | Members (default when absent) |
 |---|---|
-| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`)) |
-| a field (in `fields`, a relation's `fields`, a verb's `payload`, a function's `inputs`; an input may leave `type` out, and is bound by a field of any kind) | `name` and `type` (required, but for such an input), `required` (`false`), `authority` (`authored`), `admits` (`[]`: the source ids an `ingest` may write the field under, on a type's own `authored` field alone), `derived` (none), `computed_at` (none), `depends_on` (`[]`), `on_input_change` (`keep`), `initial` (none; on a type's own field alone), `sensitive` (`false`), `searchable` (`false`), `description`, `label` (none), `annotations` (`{}`) |
+| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash)) |
+| a field (in `fields`, a relation's `fields`, a verb's `payload`, a function's `inputs`; an input may leave `type` out, and is bound by a field of any kind) | `name` and `type` (required, but for such an input), `required` (`false`), `authority` (`authored`), `admits` (`[]`: the source ids an `ingest` may write the field under, on a type's own `authored` field alone), `derived` (none), `computed_at` (none), `depends_on` (`[]`), `on_input_change` (`keep`), `initial` (none; on a type's own field alone), `erasable` (`false`; on a type's own field alone), `state_move` (`false`; on a type's own field alone), `stamp` (`false`; on a type's own field alone), `sensitive` (`false`), `searchable` (`false`), `description`, `label` (none), `annotations` (`{}`) |
 | a field's `type` | `kind` (required), `value_type`, `target`, `dimensions` (none) |
 | a relation | `name` and `target` (required), `cardinality` (`many_to_one`), `authority` (`authored`; who writes its links, when link records carry it), `inverse`, `via` (none), `fields` (`[]`), `description` (none), `annotations` (`{}`), `derived` (none: `{ "match": [ { "from", "to" } ], "where" }`, a field of the owner and one of the target per pair, and `where` (none) a condition over `from.<field>` and `to.<field>`) |
 | a `view` | `source` and `measures` (required; each measure `{ "name", "expr" }`), `where` (none), `group_by` (`[]`), `params` (`[]`: each `{ "name", "kind" }`, a kind of `text`, `number`, `decimal`, `boolean`, `date_time` or `date`), `merge` (`[]`: each `{ "source", "where", "group_by", "measures" }`; `source` and `measures` required, `where` none, `group_by` `[]`) |
@@ -1405,7 +1493,7 @@ A literal is `{ "type": "null" }`, `{ "type": "bool", "value": true }`,
 `func` is one of `now`, `today`, `known_at`, `seen_at`, `previous`,
 `setting`, `changed`, `exists`, `coalesce`, `if`, `lower`, `upper`, `trim`, `len`,
 `concat`, `substr`, `contains`, `replace`, `starts_with`, `matches`,
-`abs`, `round`, `count`, `sum`, `min`, `max`, `avg`, spelled in the text
+`extract`, `abs`, `round`, `count`, `sum`, `min`, `max`, `avg`, spelled in the text
 form exactly as here; and `date_bucket`, whose two
 arguments are the value and its unit as a string literal (`day`, `week`,
 `month`, `quarter` or `year`), answering the instant at which the UTC
@@ -1444,12 +1532,19 @@ its members are ordered by: the first argument on the member whose
 second is the least (`first`) or the greatest (`last`), equal ones
 taken in key order; null where that member's first argument is null
 and where no member's second argument holds a value (lakelands#1603).
-`preceding`, with three or more arguments, each a path
+The aggregates `count`, `sum`, `min`, `max`, `avg`, `first` and `last`
+stand in a view's measures and, from format 28, in the `holds` of a
+constraint that names `over`: each argument of one reads a field of
+each member of the set, and a path outside any reads the parent through
+`over`, one step; a `count` or `sum` of no member is 0, and the others
+are null (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
+`preceding`, with two or more arguments, each a path
 of one identifier naming a field of the record's type, `preceding(f, by, match…)`: in a
 constraint and in the `when` of a trigger on a type that is no view
 (lakelands#1604), `f` on the live record of the type, other than this
 one, that holds this record's value in each `match` field and whose
 `by` is the greatest below this record's, the first by key among ties;
+with no `match` field the type is one series (lakelands#1954);
 null where none is (lakelands#1552,
 `docs/decisions/059-a-type-declares-its-constraints.md`).
 `in_force`, with three or more arguments,
@@ -1485,7 +1580,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/23/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/28/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration

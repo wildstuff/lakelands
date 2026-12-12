@@ -21,6 +21,7 @@ use crate::canonical;
 use crate::conformance::fixture::{self, doors, owner, type_of};
 use crate::conformance::prelude::*;
 use crate::export::{self, Manifest};
+use lakelands_api::LakeId;
 
 check!(
     ONE_FILE_PER_SEGMENT = an_export_writes_one_file_per_segment_of_canonical_lines,
@@ -68,6 +69,18 @@ check!(
 check!(
     BACKUP_CUT = a_backup_taken_while_writes_land_restores_the_lake_at_its_cut,
     "077: a backup run while writes land, each before a page of the feed it reads, holds the log through the head it read before them, its cut, and imported into a fresh lake answers at its head as the lake answers at the cut: the head, its hash, the feed, and every type's records with provenance; run again while writes land, it copies after its last line through its own cut",
+    given
+);
+
+check!(
+    THROUGH = a_restore_through_a_position_holds_the_lake_at_the_end_of_an_append,
+    "077: a restore through a position imports the directory's log through that position and stops: through the genesis the lake holds its `lake_created`, through the end of an append its head is that position and verifies to the hash the lake held there; a position inside an append is refused as a failed precondition, `restore_inside_append`, naming the append's end, and one past the directory's head `restore_past_head`, naming the head; the directory is not changed, and a backup run after it extends it from its last line",
+    given
+);
+
+check!(
+    THROUGH_VERIFY = a_verify_through_a_position_reads_no_damage_past_it,
+    "077: a verify of a directory through a position checks the files that hold the prefix, so a damaged byte in a later file does not refuse it while the unbounded verify does, and it refuses a position inside an append naming its end and one past the head naming the head",
     given
 );
 
@@ -152,6 +165,14 @@ check!(
 );
 
 check!(
+    ASKED_THROUGH_IN_FORMAT_25 = an_asked_through_in_format_25_is_damage,
+    "122 and 054: a lake of format 25 whose last event carries `context.asked_through`, its hashes and `lake_created` made right, is refused by its verification and by its import at that event's position, as damage naming the member and the two formats (`member_since`)",
+    given
+);
+
+check! { OVER_IN_FORMAT_27 = an_over_in_format_27_is_damage, "124 and 054: a lake of format 27 whose type declaration carries a constraint's `over`, its hashes and `lake_created` made right, is refused by its verification and by its import at that event's position, as damage naming the member and the two formats (`member_since`)", given }
+
+check!(
     ON_BEHALF_OF_PLACE = an_on_behalf_of_out_of_its_place_is_refused_naming_it,
     "088 (lakelands#1489) and log-format §1.1: `on_behalf_of` sits in the envelope, never inside `context`; an export whose line carries it in `context`, its hash made right, is refused by its verification and its import at that position, naming the member",
     given
@@ -192,13 +213,13 @@ async fn write(store: &dyn LakeStore, dir: &Path) -> Result<Manifest, Failure> {
 }
 
 fn read(dir: &Path, file: &str) -> Result<Vec<u8>, Failure> {
-    fs::read(dir.join(file)).map_err(|e| Failure::new(format!("reading {file} of the export: {e}")))
+    fs::read(dir.join(file)).doing(format!("reading {file} of the export"))
 }
 
 /// The files under `log/`, sorted.
 pub(super) fn files(dir: &Path) -> Result<Vec<String>, Failure> {
     let mut out: Vec<String> = fs::read_dir(dir.join("log"))
-        .map_err(|e| Failure::new(format!("listing the export's log/: {e}")))?
+        .doing("listing the export's log/")?
         .filter_map(|e| e.ok())
         .map(|e| format!("log/{}", e.file_name().to_string_lossy()))
         .collect();
@@ -262,10 +283,10 @@ async fn an_export_writes_one_file_per_segment_of_canonical_lines(
     let listed = match &all[sealed_at.0 as usize].body {
         EventBody::Checkpoint { segments, .. } => segments.clone(),
         other => {
-            return Err(Failure::new(format!(
+            fail!(
                 "the event at {sealed_at} is the checkpoint, and it is {}",
                 other.kind()
-            )));
+            );
         }
     };
     let digest = canonical::hex(&Sha256::digest(restored(&dir, &want[0])?));
@@ -306,7 +327,7 @@ async fn an_export_verifies_to_the_through_and_hash_the_lake_answers(
         (manifest.lake, manifest.through, manifest.hash)
     );
     let on_disk: Manifest = serde_json::from_slice(&read(&dir, "export.json")?)
-        .map_err(|e| Failure::new(format!("export.json is not a manifest: {e}")))?;
+        .doing("export.json is not a manifest")?;
     ensure!(
         on_disk == manifest,
         "export.json is the manifest the export answered, and it is {on_disk:?}"
@@ -335,7 +356,7 @@ async fn an_export_verifies_to_the_through_and_hash_the_lake_answers(
             Some(bytes) => fs::write(&manifest_path, bytes),
             None => fs::remove_file(&manifest_path),
         }
-        .map_err(|e| Failure::new(format!("changing export.json: {e}")))?;
+        .doing("changing export.json")?;
         let again = export::verify(&dir).must(&format!("verifying the export with {what}"))?;
         ensure!(
             again == files_say,
@@ -367,10 +388,10 @@ async fn as_exported(store: &dyn LakeStore, dir: &Path, to: &Path) -> Result<boo
 
 /// `from`'s files under `log/`, copied into `to`.
 fn copied(from: &Path, to: &Path) -> Result<(), Failure> {
-    fs::create_dir_all(to.join("log")).map_err(|e| Failure::new(format!("making {to:?}: {e}")))?;
+    fs::create_dir_all(to.join("log")).doing(format!("making {to:?}"))?;
     for f in files(from)? {
         let copy = fs::copy(from.join(&f), to.join(&f));
-        copy.map_err(|e| Failure::new(format!("copying {f}: {e}")))?;
+        copy.doing(format!("copying {f}"))?;
     }
     Ok(())
 }
@@ -426,9 +447,15 @@ struct Writing(Store);
 
 #[async_trait::async_trait]
 impl ChangeFeed for Writing {
-    async fn poll(&self, from: Position, filter: &FeedFilter, n: u32) -> Result<FeedBatch, Error> {
+    async fn poll(
+        &self,
+        who: &lakelands_api::Principal,
+        from: Position,
+        filter: &FeedFilter,
+        n: u32,
+    ) -> Result<FeedBatch, Error> {
         let _ = invoices(self.0.as_ref(), 100 + from.0 as u32, 1).await;
-        self.0.feed().poll(from, filter, n).await
+        self.0.feed().poll(who, from, filter, n).await
     }
     async fn ack(&self, consumer: &str, through: Position) -> Result<(), Error> {
         self.0.feed().ack(consumer, through).await
@@ -437,7 +464,7 @@ impl ChangeFeed for Writing {
 
 async fn a_backup_taken_while_writes_land_restores_the_lake_at_its_cut(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use lakelands_api::{Find, ReadAt};
     let scratch = Scratch::new(given.scratch.clone());
@@ -471,7 +498,7 @@ async fn a_backup_taken_while_writes_land_restores_the_lake_at_its_cut(
         cut.through
     );
     let imported = (given.import)(dir, store.lake().clone(), None, import_seams()).await;
-    let imported = imported.map_err(|e| Failure::new(format!("restoring the backup: {e}")))?;
+    let imported = imported.doing("restoring the backup")?;
     let i = imported.store.as_ref();
     let mut feed = log_events(s).await?;
     feed.truncate(cut.through.0 as usize + 1);
@@ -514,7 +541,7 @@ async fn a_backup_cuts_a_torn_tail_and_refuses_a_log_the_lake_does_not_continue(
     let tear = || -> Result<Vec<Vec<u8>>, Failure> {
         let torn = [read(&dir, &only)?, half.to_vec()].concat();
         let w = fs::write(dir.join(&only), torn).and_then(|()| fs::write(dir.join(&next), half));
-        w.map_err(|e| Failure::new(format!("tearing the backup: {e}")))?;
+        w.doing("tearing the backup")?;
         Ok(vec![read(&dir, &only)?, read(&dir, &next)?])
     };
     tear()?;
@@ -548,10 +575,7 @@ async fn a_backup_cuts_a_torn_tail_and_refuses_a_log_the_lake_does_not_continue(
     Ok(())
 }
 
-async fn a_damaged_backup_is_refused_at_its_import(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_damaged_backup_is_refused_at_its_import(store: Store, given: Given) -> Held {
     let (scratch, s) = (Scratch::new(given.scratch.clone()), store.as_ref());
     invoices(s, 0, 3).await?;
     store.checkpoint().await.must("checkpointing")?;
@@ -585,8 +609,7 @@ async fn a_damaged_backup_is_refused_at_its_import(
             1 => flip(&names[names.len() - 1], true, &dir)?,
             _ => fs::remove_file(dir.join(&names[0])).map_err(|e| Failure::new(format!("{e}")))?,
         }
-        let imported = (given.import)(dir, store.lake().clone(), None, import_seams()).await;
-        let why = refused(imported, damage)?;
+        let why = import_refused(&given, dir, store.lake(), damage).await?;
         ensure!(
             damaged(&why).is_some(),
             "a backup with {damage} is refused as damaged at its import; it was refused with: {why}"
@@ -605,8 +628,7 @@ async fn an_export_into_a_directory_that_holds_anything_is_refused(
     backup(s, &dir).await?;
     let only = export::file_name(Position::GENESIS);
     let kept = read(&dir, &only)?;
-    fs::write(dir.join("notes.txt"), b"kept\n")
-        .map_err(|e| Failure::new(format!("writing into {dir:?}: {e}")))?;
+    fs::write(dir.join("notes.txt"), b"kept\n").doing(format!("writing into {dir:?}"))?;
     let said = export::write(s, &dir).await.map(|_| ());
     let again = export::backup(s, &*s.feed(), &dir).await.map(|_| ());
     ensure!(
@@ -616,7 +638,7 @@ async fn an_export_into_a_directory_that_holds_anything_is_refused(
          {said:?} and {again:?}"
     );
     let left = fs::read_dir(&dir).map(Iterator::count);
-    let left = left.map_err(|e| Failure::new(format!("listing {dir:?}: {e}")))?;
+    let left = left.doing(format!("listing {dir:?}"))?;
     ensure!(
         left == 2
             && files(&dir)? == [only.clone()]
@@ -626,7 +648,7 @@ async fn an_export_into_a_directory_that_holds_anything_is_refused(
     );
     let lone = scratch.dir("lone");
     let made = fs::create_dir_all(&lone).and_then(|()| fs::write(lone.join("export.json"), "{}"));
-    made.map_err(|e| Failure::new(format!("writing into {lone:?}: {e}")))?;
+    made.doing(format!("writing into {lone:?}"))?;
     let new = backup(s, &lone).await?;
     ensure!(
         new.since.is_none() && files(&lone)? == [only],
@@ -673,14 +695,13 @@ fn restored(dir: &Path, file: &str) -> Result<Vec<u8>, Failure> {
 pub(super) fn rewrite(dir: &Path, file: &str, lines: &[Vec<u8>]) -> Held {
     let mut bytes = lines.join(&b'\n');
     bytes.push(b'\n');
-    fs::write(dir.join(file), bytes).map_err(|e| Failure::new(format!("damaging {file}: {e}")))
+    fs::write(dir.join(file), bytes).doing(format!("damaging {file}"))
 }
 
 /// `line` with `change` applied to its object and its hash computed
 /// again, so only the change is wrong.
 pub(super) fn rehashed(line: &[u8], change: impl FnOnce(&mut Value)) -> Result<Vec<u8>, Failure> {
-    let mut event: Value = serde_json::from_slice(line)
-        .map_err(|e| Failure::new(format!("an exported line is not JSON: {e}")))?;
+    let mut event: Value = serde_json::from_slice(line).doing("an exported line is not JSON")?;
     change(&mut event);
     let members = event
         .as_object_mut()
@@ -691,11 +712,71 @@ pub(super) fn rehashed(line: &[u8], change: impl FnOnce(&mut Value)) -> Result<V
     Ok(canonical::to_vec(&event))
 }
 
+/// `file`'s line `at`, or its last, changed by `change`, its hash made
+/// right, so only the change is wrong.
+pub(super) fn edit(
+    dir: &Path,
+    file: &str,
+    at: Option<usize>,
+    change: impl FnOnce(&mut Value),
+) -> Held {
+    let mut lines = lines_of(dir, file)?;
+    let at = at.unwrap_or(lines.len().saturating_sub(1));
+    lines[at] = rehashed(&lines[at], change)?;
+    rewrite(dir, file, &lines)
+}
+
+/// The error an import of `dir` into a fresh `lake` was refused with, or
+/// a failure naming `what` if it was imported.
+async fn import_refused(
+    given: &Given,
+    dir: PathBuf,
+    lake: &LakeId,
+    what: &str,
+) -> Result<Error, Failure> {
+    refused(
+        (given.import)(dir, lake.clone(), None, import_seams()).await,
+        what,
+    )
+}
+
+/// What the two doors an operator uses, verify and an import into a
+/// fresh `lake`, answer for `dir`; a failure naming `what` if it imported.
+async fn both_doors(
+    given: &Given,
+    dir: PathBuf,
+    lake: &LakeId,
+    what: &str,
+) -> Result<[(&'static str, Option<Error>); 2], Failure> {
+    let verified = export::verify(&dir).err();
+    let imported = import_refused(given, dir, lake, what).await?;
+    Ok([("verify", verified), ("an import", Some(imported))])
+}
+
+/// The one file of a small lake's export.
+fn only_file(dir: &Path) -> Result<String, Failure> {
+    match files(dir)?.as_slice() {
+        [one] => Ok(one.clone()),
+        more => Err(Failure::new(format!(
+            "a small lake's export is one file: {more:?}"
+        ))),
+    }
+}
+
+/// A scratch, and in its `from` an export of a lake of one invoice.
+async fn one_invoice(store: &dyn LakeStore, given: &Given) -> Result<(Scratch, PathBuf), Failure> {
+    let scratch = Scratch::new(given.scratch.clone());
+    invoices(store, 0, 1).await?;
+    let from = scratch.dir("from");
+    write(store, &from).await?;
+    Ok((scratch, from))
+}
+
 /// Every event of `file` rewritten into log format `older`, each hash and
 /// the next line's `prev` made right and `lake_created` saying the same
 /// format, so the whole file is one release's and only its log format is
 /// another's.
-fn as_format(dir: &Path, file: &str, older: u32) -> Result<Vec<Vec<u8>>, Failure> {
+pub(super) fn as_format(dir: &Path, file: &str, older: u32) -> Result<Vec<Vec<u8>>, Failure> {
     let mut prev = Value::Null;
     let mut lines = Vec::new();
     for line in lines_of(dir, file)? {
@@ -708,8 +789,7 @@ fn as_format(dir: &Path, file: &str, older: u32) -> Result<Vec<Vec<u8>>, Failure
                 e["body"]["format"] = json!(older);
             }
         })?;
-        let event: Value = serde_json::from_slice(&line)
-            .map_err(|e| Failure::new(format!("an exported line is not JSON: {e}")))?;
+        let event: Value = serde_json::from_slice(&line).doing("an exported line is not JSON")?;
         prev = event["hash"].clone();
         lines.push(line);
     }
@@ -726,8 +806,8 @@ fn as_block(dir: &Path, file: &str, lines: &[Vec<u8>]) -> Held {
         .iter()
         .skip(1)
         .map(|line| {
-            let event: Value = serde_json::from_slice(line)
-                .map_err(|e| Failure::new(format!("an exported line is not JSON: {e}")))?;
+            let event: Value =
+                serde_json::from_slice(line).doing("an exported line is not JSON")?;
             Ok(export::stored_of(&event))
         })
         .collect::<Result<_, Failure>>()?;
@@ -748,8 +828,7 @@ fn as_block(dir: &Path, file: &str, lines: &[Vec<u8>]) -> Held {
     bytes.push(b'\n');
     bytes.extend_from_slice(&frame.bytes);
     bytes.push(b'\n');
-    fs::write(dir.join(file), bytes)
-        .map_err(|e| Failure::new(format!("laying the block of {file}: {e}")))
+    fs::write(dir.join(file), bytes).doing(format!("laying the block of {file}"))
 }
 
 async fn a_damaged_export_is_refused_naming_the_position(store: Store, scratch: PathBuf) -> Held {
@@ -767,7 +846,6 @@ async fn a_damaged_export_is_refused_naming_the_position(store: Store, scratch: 
         export::file_name(Position::GENESIS),
         export::file_name(sealed_at),
     );
-    let last = (head.0 - sealed_at.0) as usize;
     let fresh = |what: &str| {
         let dir = scratch.dir(what);
         let store = store.clone();
@@ -798,27 +876,22 @@ async fn a_damaged_export_is_refused_naming_the_position(store: Store, scratch: 
     // The last line feed missing.
     let dir = fresh("feed").await?;
     let bytes = read(&dir, &active)?;
-    fs::write(dir.join(&active), &bytes[..bytes.len() - 1])
-        .map_err(|e| Failure::new(format!("damaging {active}: {e}")))?;
+    fs::write(dir.join(&active), &bytes[..bytes.len() - 1]).doing(format!("damaging {active}"))?;
     refused_at(&dir, head, "its last line feed missing")?;
 
     // The last event's known_at before the one before it (log-format
     // §1.3), its hash made right.
     let dir = fresh("known_at").await?;
-    let mut lines = lines_of(&dir, &active)?;
-    lines[last] = rehashed(&lines[last], |e| {
-        e["known_at"] = json!("2000-01-01T00:00:00.000000Z");
+    edit(&dir, &active, None, |e| {
+        e["known_at"] = json!("2000-01-01T00:00:00.000000Z")
     })?;
-    rewrite(&dir, &active, &lines)?;
     refused_at(&dir, head, "its last event's known_at going back")?;
 
     // A checkpoint naming the wrong position before it, its hash made right.
     let dir = fresh("through").await?;
-    let mut lines = lines_of(&dir, &active)?;
-    lines[0] = rehashed(&lines[0], |e| {
-        e["body"]["through"] = json!(sealed_at.0.saturating_sub(2));
+    edit(&dir, &active, Some(0), |e| {
+        e["body"]["through"] = json!(sealed_at.0.saturating_sub(2))
     })?;
-    rewrite(&dir, &active, &lines)?;
     refused_at(
         &dir,
         sealed_at,
@@ -827,15 +900,13 @@ async fn a_damaged_export_is_refused_naming_the_position(store: Store, scratch: 
 
     // A missing file: the sealed segment is gone.
     let dir = fresh("missing").await?;
-    fs::remove_file(dir.join(&first))
-        .map_err(|e| Failure::new(format!("removing {first}: {e}")))?;
+    fs::remove_file(dir.join(&first)).doing(format!("removing {first}"))?;
     refused_at(&dir, Position::GENESIS, "its first file missing")?;
 
     // Every file gone: log/ is empty.
     let dir = fresh("empty").await?;
     for file in [&first, &active] {
-        fs::remove_file(dir.join(file))
-            .map_err(|e| Failure::new(format!("removing {file}: {e}")))?;
+        fs::remove_file(dir.join(file)).doing(format!("removing {file}"))?;
     }
     refused_at(&dir, Position::GENESIS, "an empty log/")?;
 
@@ -845,14 +916,13 @@ async fn a_damaged_export_is_refused_naming_the_position(store: Store, scratch: 
         dir.join(&first),
         dir.join(export::file_name(Position(head.0 + 5))),
     )
-    .map_err(|e| Failure::new(format!("copying {first}: {e}")))?;
+    .doing(format!("copying {first}"))?;
     refused_at(&dir, head.next(), "a file too many after the last")?;
 
     // A file named by its first position in fewer than 20 digits.
     let dir = fresh("name").await?;
     let short = format!("log/{}.jsonl", sealed_at.0);
-    fs::rename(dir.join(&active), dir.join(&short))
-        .map_err(|e| Failure::new(format!("renaming {active}: {e}")))?;
+    fs::rename(dir.join(&active), dir.join(&short)).doing(format!("renaming {active}"))?;
     refused_at(&dir, sealed_at, "a file named without its 20 digits")?;
 
     // Two lines out of order in the active file.
@@ -899,7 +969,7 @@ async fn exported_lake(
     store.checkpoint().await.must("checkpointing")?;
     let writer = reopen(store, import_seams())
         .await
-        .map_err(|e| Failure::new(format!("opening the lake for a second writer: {e}")))?;
+        .doing("opening the lake for a second writer")?;
     let store = writer.as_ref();
     rekey::lake(store, rekey::IBANS).await?;
     rekey::apply(store).await?;
@@ -1133,7 +1203,7 @@ async fn answers(store: &dyn LakeStore, earlier: Position) -> Result<Value, Fail
 
 async fn an_export_imported_into_a_fresh_lake_answers_as_the_lake_it_came_from(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let scratch = Scratch::new(given.scratch.clone());
     let (store, earlier) = exported_lake(store, &given.reopen).await?;
@@ -1146,7 +1216,7 @@ async fn an_export_imported_into_a_fresh_lake_answers_as_the_lake_it_came_from(
         ..
     } = (given.import)(from.clone(), lake.clone(), None, import_seams())
         .await
-        .map_err(|e| Failure::new(format!("importing the export into a fresh lake: {e}")))?;
+        .doing("importing the export into a fresh lake")?;
     let (want, got) = (
         answers(store.as_ref(), earlier).await?,
         answers(imported.as_ref(), earlier).await?,
@@ -1189,7 +1259,7 @@ async fn an_export_imported_into_a_fresh_lake_answers_as_the_lake_it_came_from(
     let highest = highest.await?.iter().map(|e| e.fence).max().unwrap_or(0);
     let writer = writer(imported, import_seams())
         .await
-        .map_err(|e| Failure::new(format!("opening the imported lake for writing: {e}")))?;
+        .doing("opening the imported lake for writing")?;
     invoices(writer.as_ref(), 5, 1).await?;
     let log = log_events(writer.as_ref()).await?;
     let taken = log.iter().rev().find_map(|e| match &e.body {
@@ -1209,7 +1279,7 @@ async fn an_export_imported_into_a_fresh_lake_answers_as_the_lake_it_came_from(
 
 async fn an_import_is_refused_for_a_damaged_export_another_lake_or_a_lake_holding_events(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let scratch = Scratch::new(given.scratch.clone());
     let (store, _) = exported_lake(store, &given.reopen).await?;
@@ -1236,20 +1306,16 @@ async fn an_import_is_refused_for_a_damaged_export_another_lake_or_a_lake_holdin
         .ok_or_else(|| Failure::new("the third line holds no digit 1 to change"))?;
     lines[2][at] = b'2';
     rewrite(&damaged, &first, &lines)?;
-    let why = refused(
-        (given.import)(damaged, lake.clone(), None, import_seams()).await,
-        "an export with a byte changed at position 2",
-    )?;
+    let what = "an export with a byte changed at position 2";
+    let why = import_refused(&given, damaged, &lake, what).await?;
     ensure!(
         matches!(why.situation(), Some(Situation::Damaged { position: Some(p), .. }) if p.0 == 2),
         "an export with a byte changed at position 2 must be refused naming that position; it \
          was refused with: {why}"
     );
     let other = lakelands_api::LakeId::from("another-lake");
-    let e = refused(
-        (given.import)(from.clone(), other, None, import_seams()).await,
-        "the export imported as another lake",
-    )?;
+    let what = "the export imported as another lake";
+    let e = import_refused(&given, from.clone(), &other, what).await?;
     precondition(&e, "the export imported as another lake")?;
     ensure!(
         matches!(e.case().map(|s| &s.case), Some(Case::ImportOtherLake { held, lake: to, .. })
@@ -1273,29 +1339,21 @@ async fn an_import_is_refused_for_a_damaged_export_another_lake_or_a_lake_holdin
 
 async fn an_import_refuses_a_declaration_member_it_does_not_know_naming_it(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
-    let scratch = Scratch::new(given.scratch.clone());
-    invoices(store.as_ref(), 0, 1).await?;
-    let from = scratch.dir("from");
-    write(store.as_ref(), &from).await?;
+    let (_scratch, from) = one_invoice(store.as_ref(), &given).await?;
     let file = files(&from)?.remove(0);
-    let mut lines = lines_of(&from, &file)?;
-    let at = lines
-        .iter()
-        .position(|l| {
-            serde_json::from_slice::<Value>(l).is_ok_and(|e| {
-                e["body"]["kind"] == "declared" && e["body"]["declaration"]["name"] == "invoice"
-            })
+    let at = lines_of(&from, &file)?.iter().position(|l| {
+        serde_json::from_slice::<Value>(l).is_ok_and(|e| {
+            e["body"]["kind"] == "declared" && e["body"]["declaration"]["name"] == "invoice"
         })
-        .ok_or_else(|| Failure::new("the export holds no `declared` event of `invoice`"))?;
-    lines[at] = rehashed(&lines[at], |e| {
-        e["body"]["declaration"]["icon"] = json!("receipt");
+    });
+    let at = at.ok_or_else(|| Failure::new("the export holds no `declared` event of `invoice`"))?;
+    edit(&from, &file, Some(at), |e| {
+        e["body"]["declaration"]["icon"] = json!("receipt")
     })?;
-    rewrite(&from, &file, &lines)?;
-    let imported = (given.import)(from, store.lake().clone(), None, import_seams()).await;
     let what = "an export whose declaration of `invoice` carries `icon`";
-    let why = refused(imported, what)?;
+    let why = import_refused(&given, from, store.lake(), what).await?;
     // No event: the parser's own words, the flaw's foreign detail, name the
     // member and the declaration; words compared on purpose, no case holds them.
     let named = matches!(damaged(&why), Some(Flaw::NotAnEvent { detail })
@@ -1308,10 +1366,7 @@ async fn an_import_refuses_a_declaration_member_it_does_not_know_naming_it(
     Ok(())
 }
 
-async fn an_import_refuses_a_context_carrying_cause_naming_it(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn an_import_refuses_a_context_carrying_cause_naming_it(store: Store, given: Given) -> Held {
     let scratch = Scratch::new(given.scratch.clone());
     invoices(store.as_ref(), 0, 1).await?;
     let written = log_events(store.as_ref()).await?;
@@ -1340,15 +1395,17 @@ async fn an_import_refuses_a_context_carrying_cause_naming_it(
         let from = scratch.dir(&format!("from{n}"));
         write(store.as_ref(), &from).await?;
         let file = files(&from)?.remove(0);
-        let mut lines = lines_of(&from, &file)?;
-        let at = upserted.position.0 as usize;
-        lines[at] = rehashed(&lines[at], |e| match n {
-            0 => e["context"]["cause"] = json!(0),
-            _ => e["origin"] = json!("initial"),
-        })?;
-        rewrite(&from, &file, &lines)?;
-        let imported = (given.import)(from, store.lake().clone(), None, import_seams()).await;
-        let why = refused(imported, &format!("an export whose line {said}"))?;
+        edit(
+            &from,
+            &file,
+            Some(upserted.position.0 as usize),
+            |e| match n {
+                0 => e["context"]["cause"] = json!(0),
+                _ => e["origin"] = json!("initial"),
+            },
+        )?;
+        let what = format!("an export whose line {said}");
+        let why = import_refused(&given, from, store.lake(), &what).await?;
         ensure!(
             damaged(&why) == Some(&flaw),
             "an export whose line {said} must be refused naming it; it was refused with: {why:?}"
@@ -1357,10 +1414,57 @@ async fn an_import_refuses_a_context_carrying_cause_naming_it(
     Ok(())
 }
 
-async fn an_on_behalf_of_out_of_its_place_is_refused_naming_it(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn an_asked_through_in_format_25_is_damage(store: Store, given: Given) -> Held {
+    let (_scratch, dir) = one_invoice(store.as_ref(), &given).await?;
+    let head = store.head().await.must("reading the head")?;
+    let active = (files(&dir)?.pop()).ok_or_else(|| Failure::new("the export holds a file"))?;
+    as_format(&dir, &active, 25)?;
+    edit(&dir, &active, None, |e| {
+        e["context"]["asked_through"] = json!("mcp_stdio")
+    })?;
+    let what = "a lake of format 25 carrying `asked_through`";
+    for (door, e) in both_doors(&given, dir, store.lake(), what).await? {
+        let ok = matches!(e.as_ref().and_then(Error::situation),
+            Some(Situation::Damaged { position: Some(p), flaw: Flaw::MemberSince { member, v: 25, since: 26 }, .. })
+                if *p == head && member == "asked_through");
+        ensure!(
+            ok,
+            "{door} of a format-25 lake carrying `asked_through` is damage at {head}; it answered {e:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn an_over_in_format_27_is_damage(store: Store, given: Given) -> Held {
+    let scratch = Scratch::new(given.scratch.clone());
+    let l = Lake::of(store.as_ref());
+    l.declare(type_of("entry", &[("total", Number)])).await?;
+    let line = json!({"declare": "type", "name": "line", "fields": [
+        {"name": "entry", "type": {"kind": "reference", "target": "entry"}},
+        {"name": "amount", "type": {"kind": "number"}}],
+        "constraints": [{"name": "lines_sum", "over": "entry",
+                         "holds": "sum(amount) = entry.total"}]});
+    l.declare_json(line).await?;
+    let declared = store.head().await.must("reading the head")?;
+    l.upsert("entry", "e1", json!({"total": 0})).await?;
+    let dir = scratch.dir("from");
+    write(store.as_ref(), &dir).await?;
+    let active = only_file(&dir)?;
+    as_format(&dir, &active, 27)?;
+    let what = "a lake of format 27 carrying a constraint's `over`";
+    for (door, e) in both_doors(&given, dir, store.lake(), what).await? {
+        let ok = matches!(e.as_ref().and_then(Error::situation),
+            Some(Situation::Damaged { position: Some(p), flaw: Flaw::MemberSince { member, v: 27, since: 28 }, .. })
+                if *p == declared && member == "over");
+        ensure!(
+            ok,
+            "{door} of a format-27 lake carrying `over` is damage at {declared}; it answered {e:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn an_on_behalf_of_out_of_its_place_is_refused_naming_it(store: Store, given: Given) -> Held {
     let cases: [Misplaced; 1] = [(
         "carries `on_behalf_of` in its `context`",
         Flaw::OnBehalfOfInContext,
@@ -1376,29 +1480,16 @@ type Misplaced = (&'static str, Flaw, fn(&mut Value));
 /// An export whose last line, its hash made right, is changed by each of
 /// `cases` is refused by its verification and its import at that
 /// position, naming the case's flaw.
-async fn misplaced_refused(
-    store: Store,
-    given: crate::conformance::Given,
-    cases: &[Misplaced],
-) -> Held {
-    let scratch = Scratch::new(given.scratch.clone());
-    invoices(store.as_ref(), 0, 1).await?;
+async fn misplaced_refused(store: Store, given: Given, cases: &[Misplaced]) -> Held {
+    let (scratch, from) = one_invoice(store.as_ref(), &given).await?;
     let head = store.head().await.must("reading the head")?;
-    let from = scratch.dir("from");
-    write(store.as_ref(), &from).await?;
-    let names = files(&from)?;
-    let active = names[names.len() - 1].clone();
+    let active = (files(&from)?.pop()).ok_or_else(|| Failure::new("the export holds a file"))?;
     for (n, (said, flaw, made)) in cases.iter().enumerate() {
         let dir = scratch.dir(&format!("misplaced-{n}"));
         copied(&from, &dir)?;
-        let mut lines = lines_of(&dir, &active)?;
-        let last = lines.len() - 1;
-        lines[last] = rehashed(&lines[last], made)?;
-        rewrite(&dir, &active, &lines)?;
-        let verified = export::verify(&dir);
-        let imported = (given.import)(dir, store.lake().clone(), None, import_seams()).await;
-        let imported = refused(imported, &format!("an export whose last line {said}"))?;
-        for (door, e) in [("verify", verified.err()), ("an import", Some(imported))] {
+        edit(&dir, &active, None, made)?;
+        let what = format!("an export whose last line {said}");
+        for (door, e) in both_doors(&given, dir, store.lake(), &what).await? {
             ensure!(
                 e.as_ref().and_then(damaged) == Some(flaw)
                     && matches!(e.as_ref().and_then(Error::situation),
@@ -1413,26 +1504,17 @@ async fn misplaced_refused(
 
 async fn an_import_refuses_an_id_not_of_its_form_naming_its_position(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
-    let scratch = Scratch::new(given.scratch.clone());
-    invoices(store.as_ref(), 0, 1).await?;
-    let from = scratch.dir("from");
-    write(store.as_ref(), &from).await?;
+    let (_scratch, from) = one_invoice(store.as_ref(), &given).await?;
     let file = (files(&from)?.pop()).ok_or_else(|| Failure::new("the export holds a file"))?;
-    let mut lines = lines_of(&from, &file)?;
-    let at = lines.len() - 1;
-    let position = serde_json::from_slice::<Value>(&lines[at]).ok();
-    let position = position.and_then(|e| e["position"].as_u64());
-    lines[at] = rehashed(&lines[at], |e| {
+    let mut position = None;
+    edit(&from, &file, None, |e| {
+        position = e["position"].as_u64();
         e["id"] = json!(e["id"].as_str().map(str::to_uppercase));
     })?;
-    rewrite(&from, &file, &lines)?;
-    let imported = (given.import)(from, store.lake().clone(), None, import_seams()).await;
-    let why = refused(
-        imported,
-        "an export whose last line's `id` is upper-case hex",
-    )?;
+    let what = "an export whose last line's `id` is upper-case hex";
+    let why = import_refused(&given, from, store.lake(), what).await?;
     ensure!(
         matches!(why.situation(), Some(Situation::Damaged { position: Some(p), flaw: Flaw::IdNotOfForm, .. })
             if Some(p.0) == position),
@@ -1444,7 +1526,7 @@ async fn an_import_refuses_an_id_not_of_its_form_naming_its_position(
 
 async fn a_lake_is_written_in_one_format_and_another_is_refused_whole(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let reads = lakelands_api::event::LOG_FORMAT_VERSION;
     let scratch = Scratch::new(given.scratch.clone());
@@ -1505,19 +1587,13 @@ async fn a_lake_is_written_in_one_format_and_another_is_refused_whole(
             false => (&first, Position::GENESIS),
         };
         let dir = scratch.dir(&format!("other-{n}"));
-        fs::create_dir_all(dir.join("log"))
-            .map_err(|e| Failure::new(format!("making the other export: {e}")))?;
+        fs::create_dir_all(dir.join("log")).doing("making the other export")?;
         for f in &names {
-            fs::copy(from.join(f), dir.join(f))
-                .map_err(|e| Failure::new(format!("copying {f}: {e}")))?;
+            fs::copy(from.join(f), dir.join(f)).doing(format!("copying {f}"))?;
         }
-        let mut lines = lines_of(&dir, file)?;
-        let line = if last { lines.len() - 1 } else { 0 };
-        lines[line] = rehashed(&lines[line], |e| change(e))?;
-        rewrite(&dir, file, &lines)?;
-        let verified = export::verify(&dir);
-        let imported = (given.import)(dir, lake.clone(), None, import_seams()).await;
-        let imported = refused(imported, "an export holding an event of another format")?;
+        edit(&dir, file, (!last).then_some(0), |e| change(e))?;
+        let asked = "an export holding an event of another format";
+        let doors = both_doors(&given, dir, &lake, asked).await?;
         // An archive is refused as the open of the same events refuses it:
         // another release's data is `log_format`, and the two ends
         // contradicting each other is damage named as the open names it. A
@@ -1533,7 +1609,7 @@ async fn a_lake_is_written_in_one_format_and_another_is_refused_whole(
             },
             _ => want,
         };
-        for (door, e) in [("verify", verified.err()), ("an import", Some(imported))] {
+        for (door, e) in doors {
             ensure!(
                 e.as_ref().and_then(damaged) == Some(&want)
                     && matches!(e.as_ref().and_then(Error::situation),
@@ -1548,7 +1624,7 @@ async fn a_lake_is_written_in_one_format_and_another_is_refused_whole(
 
 async fn a_lake_another_release_wrote_is_not_opened_and_its_event_is_refused_where_it_is_read(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use crate::conformance::Lines;
     use lakelands_api::engine::OpenMode;
@@ -1595,9 +1671,7 @@ async fn a_lake_another_release_wrote_is_not_opened_and_its_event_is_refused_whe
         for (n, mode) in modes.into_iter().enumerate() {
             let lines = if n == 0 { line(other) } else { nothing() };
             let c = (given.continued)(held.take(), lake.clone(), lines, mode, Seams::default());
-            let c = c
-                .await
-                .map_err(|e| Failure::new(format!("continuing the lake below the store: {e}")))?;
+            let c = c.await.doing("continuing the lake below the store")?;
             let e = c.opened.err();
             // A tip newer than the first event is another release's lake,
             // refused as `log_format`; one older than it is a
@@ -1647,10 +1721,8 @@ async fn a_lake_another_release_wrote_is_not_opened_and_its_event_is_refused_whe
     );
     let c = c
         .await
-        .map_err(|e| Failure::new(format!("continuing the lake in the release's format: {e}")))?;
-    let reader = c
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake to read: {e}")))?;
+        .doing("continuing the lake in the release's format")?;
+    let reader = c.opened.doing("opening the lake to read")?;
     let refused = |e: Option<&Error>| {
         matches!(e.and_then(Error::situation), Some(Situation::Damaged {
             position: Some(p),
@@ -1669,9 +1741,7 @@ async fn a_lake_another_release_wrote_is_not_opened_and_its_event_is_refused_whe
     held = Some(reader);
     for mode in [OpenMode::Write, OpenMode::Rebuild] {
         let c = (given.continued)(held.take(), lake.clone(), nothing(), mode, Seams::default());
-        let c = c
-            .await
-            .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+        let c = c.await.doing("opening the lake again")?;
         let (e, after) = (c.opened.err(), c.after);
         ensure!(
             refused(e.as_ref())
@@ -1687,13 +1757,13 @@ async fn a_lake_another_release_wrote_is_not_opened_and_its_event_is_refused_whe
 check!(
     OLDER_FORMAT_REFUSED =
         a_lake_and_an_export_of_format_22_are_refused_and_nothing_of_them_is_read,
-    "098 and the log format §6: a release reads one format and older ones are not read at all. A lake every line of which is of format 22 and which says so in its `lake_created` is refused at an open in every mode as `log_format`, naming the lake, 22 and the one format this release reads, leaving its log, its projection and its lease as they were; an export of format 22 is refused by its verification and its import as `log_format` the same way, naming its lake, 22 and the one format this release reads, and no lake is left behind it",
+    "098 and the log format §6: a release reads the formats from its oldest to its own and older ones are not read at all. A lake every line of which is of format 22 and which says so in its `lake_created` is refused at an open in every mode as `log_format`, naming the lake, 22 and the formats this release reads, leaving its log, its projection and its lease as they were; an export of format 22 is refused by its verification and its import as `log_format` the same way, naming its lake, 22 and the formats this release reads, and no lake is left behind it",
     given
 );
 
 async fn a_lake_and_an_export_of_format_22_are_refused_and_nothing_of_them_is_read(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use crate::conformance::Lines;
     use crate::conformance::fixture::canonical_line;
@@ -1710,27 +1780,17 @@ async fn a_lake_and_an_export_of_format_22_are_refused_and_nothing_of_them_is_re
     // its hash and the next one's `prev` made right.
     let from = scratch.dir("from");
     write(store.as_ref(), &from).await?;
-    let file = match files(&from)?.as_slice() {
-        [one] => one.clone(),
-        more => {
-            return Err(Failure::new(format!(
-                "a small lake's export is one file: {more:?}"
-            )));
-        }
-    };
+    let file = only_file(&from)?;
     as_format(&from, &file, OLDER)?;
     let lake: lakelands_api::LakeId = format!("{}_{OLDER}", store.lake()).into();
-    let verified = export::verify(&from);
-    let imported = (given.import)(from, lake.clone(), None, import_seams()).await;
-    let imported = refused(imported, "an export of format 22")?;
-    for (door, e) in [("verify", verified.err()), ("an import", Some(imported))] {
+    for (door, e) in both_doors(&given, from, &lake, "an export of format 22").await? {
         ensure!(
             matches!(e.as_ref().and_then(Error::situation),
                 Some(Situation::LogFormat { lake: l, found, reads: r, oldest })
                     if l == store.lake().as_str() && *found == u64::from(OLDER)
-                        && *r == u64::from(reads) && *oldest == Some(u64::from(reads))),
+                        && *r == u64::from(reads) && *oldest == Some(lakelands_api::event::OLDEST_LOG_FORMAT.into())),
             "{door} of an export of format {OLDER} is refused as `log_format`, naming the \
-             lake, that format and the one this release reads, {reads}; it answered {e:?}"
+             lake, that format and the formats this release reads, up to {reads}; it answered {e:?}"
         );
     }
     // Then a lake: the same events laid in a log of their own, as a
@@ -1756,17 +1816,15 @@ async fn a_lake_and_an_export_of_format_22_are_refused_and_nothing_of_them_is_re
         let lines = lines.take();
         let lines = lines.unwrap_or_else(|| Box::new(|_, _| (Vec::new(), 0)));
         let c = (given.continued)(None, lake.clone(), lines, mode, Seams::default());
-        let c = c
-            .await
-            .map_err(|e| Failure::new(format!("laying the older lake below the store: {e}")))?;
+        let c = c.await.doing("laying the older lake below the store")?;
         let e = c.opened.err();
         ensure!(
             matches!(e.as_ref().and_then(Error::situation),
                 Some(Situation::LogFormat { lake: l, found, reads: r, oldest })
                     if l == lake.as_str() && *found == u64::from(OLDER)
-                        && *r == u64::from(reads) && *oldest == Some(u64::from(reads))),
+                        && *r == u64::from(reads) && *oldest == Some(lakelands_api::event::OLDEST_LOG_FORMAT.into())),
             "a lake of format {OLDER} is refused at an open for {mode:?} as `log_format`, naming \
-             the lake, that format and the one this release reads, {reads}; it answered {e:?}"
+             the lake, that format and the formats this release reads, up to {reads}; it answered {e:?}"
         );
         let before = &*first.get_or_insert(c.before.clone());
         ensure!(
@@ -1787,13 +1845,13 @@ async fn a_lake_and_an_export_of_format_22_are_refused_and_nothing_of_them_is_re
 check!(
     OLDER_ARCHIVE_REFUSED =
         an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_written,
-    "098 and the log format §6: a backup or an export of another release's format is the operator's data, not damage. An archive whose two ends contradict each other — a first line whose own `lake_created` says a format other than its `v`, or a last line older than the first — is damage, refused as the open of the same events refuses it. Its verification — the check `restore <dir> --check` runs — and its import — what `restore <dir>` and `import <dir>` run — are refused as `log_format`, naming its lake, 22 and the one format this release reads and writes; the target lake is not looked at, so an import into a lake that holds events answers `log_format` and not its non-empty precondition, and the lake's head is where it was. An archive of that format whose appends are stored as blocks — any append of two events or more — is refused the same way, its ends read from the events its line and its block restore to rather than from its bytes as lines",
+    "098 and the log format §6: a backup or an export of another release's format is the operator's data, not damage. An archive whose two ends contradict each other — a first line whose own `lake_created` says a format other than its `v`, or a last line older than the first — is damage, refused as the open of the same events refuses it. Its verification — the check `restore <dir> --check` runs — and its import — what `restore <dir>` and `import <dir>` run — are refused as `log_format`, naming its lake, 22 and the formats this release reads and the one it writes; the target lake is not looked at, so an import into a lake that holds events answers `log_format` and not its non-empty precondition, and the lake's head is where it was. An archive of that format whose appends are stored as blocks — any append of two events or more — is refused the same way, its ends read from the events its line and its block restore to rather than from its bytes as lines",
     given
 );
 
 async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_written(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     const OLDER: u32 = 22;
     let reads = lakelands_api::event::LOG_FORMAT_VERSION;
@@ -1807,20 +1865,13 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
     let lake = store.lake().clone();
     let from = scratch.dir("from");
     write(store.as_ref(), &from).await?;
-    let file = match files(&from)?.as_slice() {
-        [one] => one.clone(),
-        more => {
-            return Err(Failure::new(format!(
-                "a small lake's export is one file: {more:?}"
-            )));
-        }
-    };
+    let file = only_file(&from)?;
     as_format(&from, &file, OLDER)?;
     let as_older = |e: &Error| {
         matches!(e.situation(),
             Some(Situation::LogFormat { lake: l, found, reads: r, oldest })
                 if l == lake.as_str() && *found == u64::from(OLDER)
-                    && *r == u64::from(reads) && *oldest == Some(u64::from(reads)))
+                    && *r == u64::from(reads) && *oldest == Some(lakelands_api::event::OLDEST_LOG_FORMAT.into()))
     };
     // What `restore --check` runs.
     let e = export::verify(&from)
@@ -1829,15 +1880,13 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
     ensure!(
         as_older(&e),
         "the verification of an archive of format {OLDER}, which `restore --check` runs, is \
-         refused as `log_format`, naming its lake, that format and the one this release reads, \
-         {reads}; it answered {e:?}"
+         refused as `log_format`, naming its lake, that format and the formats this release reads, \
+         up to {reads}; it answered {e:?}"
     );
     // What `restore` and `import` run, into a lake that holds nothing.
     let fresh: lakelands_api::LakeId = format!("{}_{OLDER}", lake).into();
-    let e = refused(
-        (given.import)(from.clone(), fresh, None, import_seams()).await,
-        "an archive of format 22 into a lake that holds nothing",
-    )?;
+    let what = "an archive of format 22 into a lake that holds nothing";
+    let e = import_refused(&given, from.clone(), &fresh, what).await?;
     ensure!(
         as_older(&e),
         "an import of an archive of format {OLDER}, which `restore` and `import` run into a \
@@ -1876,14 +1925,7 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
     // damage read off the bytes of a block as if they were lines.
     let blocked_from = scratch.dir("blocked");
     write(store.as_ref(), &blocked_from).await?;
-    let blocked_file = match files(&blocked_from)?.as_slice() {
-        [one] => one.clone(),
-        more => {
-            return Err(Failure::new(format!(
-                "a small lake's export is one file: {more:?}"
-            )));
-        }
-    };
+    let blocked_file = only_file(&blocked_from)?;
     let blocked = as_format(&blocked_from, &blocked_file, OLDER)?;
     as_block(&blocked_from, &blocked_file, &blocked)?;
     let bytes = read(&blocked_from, &blocked_file)?;
@@ -1915,10 +1957,8 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
          and its block restore to; it answered {e:?}"
     );
     let fresh: lakelands_api::LakeId = format!("{}_{OLDER}_blocked", lake).into();
-    let e = refused(
-        (given.import)(blocked_from.clone(), fresh, None, import_seams()).await,
-        "a block-bearing archive of format 22 into a lake that holds nothing",
-    )?;
+    let what = "a block-bearing archive of format 22 into a lake that holds nothing";
+    let e = import_refused(&given, blocked_from.clone(), &fresh, what).await?;
     ensure!(
         as_older(&e),
         "an import of an archive of format {OLDER} whose appends are blocks is refused as \
@@ -1978,7 +2018,7 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
             Seams::default(),
         )
         .await
-        .map_err(|e| Failure::new(format!("laying a contradictory lake below the store: {e}")))?;
+        .doing("laying a contradictory lake below the store")?;
         let open = c.opened.err();
         ensure!(
             matches!(
@@ -1990,21 +2030,14 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
         // The same events as an archive, and the two doors an operator
         // uses, refused as that open refuses them.
         let dir = scratch.dir(&format!("contradiction{n}"));
-        fs::create_dir_all(dir.join("log"))
-            .map_err(|e| Failure::new(format!("making {}: {e}", dir.display())))?;
+        fs::create_dir_all(dir.join("log")).doing(format!("making {}", dir.display()))?;
         for name in files(&from)? {
-            fs::copy(from.join(&name), dir.join(&name))
-                .map_err(|e| Failure::new(format!("copying {name}: {e}")))?;
+            fs::copy(from.join(&name), dir.join(&name)).doing(format!("copying {name}"))?;
         }
         rewrite(&dir, &file, &bytes)?;
-        let verified = export::verify(&dir).err();
-        let target: lakelands_api::LakeId = format!("{}_backup{n}", store.lake()).into();
-        let imported = refused(
-            (given.import)(dir, target, None, import_seams()).await,
-            what,
-        )?;
+        let target: LakeId = format!("{}_backup{n}", store.lake()).into();
         let open_said = open.as_ref().and_then(Error::situation);
-        for (door, e) in [("verify", verified), ("an import", Some(imported))] {
+        for (door, e) in both_doors(&given, dir, &target, what).await? {
             let said = e.as_ref().and_then(Error::situation);
             ensure!(
                 said == open_said,
@@ -2025,7 +2058,7 @@ check!(
 
 async fn an_export_holding_an_integer_no_reader_reads_exactly_is_damaged_at_its_position(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let scratch = Scratch::new(given.scratch.clone());
     let at = invoices(store.as_ref(), 0, 1).await?;
@@ -2037,10 +2070,9 @@ async fn an_export_holding_an_integer_no_reader_reads_exactly_is_damaged_at_its_
         let from = scratch.dir(&format!("from{held}"));
         write(store.as_ref(), &from).await?;
         let file = files(&from)?.remove(0);
-        let mut lines = lines_of(&from, &file)?;
-        let line = at.0 as usize;
-        lines[line] = rehashed(&lines[line], |e| e["body"]["patch"]["amount"] = json!(n))?;
-        rewrite(&from, &file, &lines)?;
+        edit(&from, &file, Some(at.0 as usize), |e| {
+            e["body"]["patch"]["amount"] = json!(n)
+        })?;
         let verified = export::verify(&from);
         let named = matches!(verified.as_ref().err().and_then(Error::situation),
             Some(Situation::Damaged { position: Some(p), flaw: Flaw::IntegerTooLarge { .. }, .. }) if *p == at);
@@ -2062,10 +2094,7 @@ async fn an_export_holding_an_integer_no_reader_reads_exactly_is_damaged_at_its_
     Ok(())
 }
 
-async fn a_verify_reads_no_further_than_it_is_asked(
-    store: Store,
-    given: crate::conformance::Given,
-) -> Held {
+async fn a_verify_reads_no_further_than_it_is_asked(store: Store, given: Given) -> Held {
     use lakelands_api::engine::OpenMode;
     use lakelands_api::event::{Digest, Event, EventId};
     use lakelands_api::seam::Seams;
@@ -2103,12 +2132,8 @@ async fn a_verify_reads_no_further_than_it_is_asked(
         (vec![damaged, after], 0)
     });
     let c = (given.continued)(Some(store), lake, lines, OpenMode::Read, Seams::default());
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("continuing the lake below the store: {e}")))?;
-    let reader = c
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake to read: {e}")))?;
+    let c = c.await.doing("continuing the lake below the store")?;
+    let reader = c.opened.doing("opening the lake to read")?;
     let at = tip.next();
     let held = reader.verify(None, Some(tip)).await;
     ensure!(
@@ -2125,16 +2150,13 @@ async fn a_verify_reads_no_further_than_it_is_asked(
              refused as `damaged` there; it answered {refused:?}"
         );
     }
-    reader
-        .close()
-        .await
-        .map_err(|e| Failure::new(format!("closing the lake: {e}")))?;
+    reader.close().await.doing("closing the lake")?;
     Ok(())
 }
 
 async fn a_projection_folded_past_its_log_opens_only_for_a_rebuild(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     use crate::conformance::Lines;
     use lakelands_api::engine::OpenMode;
@@ -2152,9 +2174,7 @@ async fn a_projection_folded_past_its_log_opens_only_for_a_rebuild(
         let ahead = if n == 0 { 2 } else { 0 };
         let lines: Lines = Box::new(move |_, _| (Vec::new(), ahead));
         let c = (given.continued)(held.take(), lake.clone(), lines, mode, Seams::default());
-        let c = c
-            .await
-            .map_err(|e| Failure::new(format!("committing the projection ahead: {e}")))?;
+        let c = c.await.doing("committing the projection ahead")?;
         let (tip, folded) = (c.before.tip.as_ref().map(|t| t.0), c.before.folded_through);
         ensure!(
             tip.is_some() && folded == tip.map(|t| Position(t.0 + 2)),
@@ -2181,9 +2201,7 @@ async fn a_projection_folded_past_its_log_opens_only_for_a_rebuild(
     }
     let nothing: Lines = Box::new(|_, _| (Vec::new(), 0));
     let c = (given.continued)(None, lake, nothing, OpenMode::Rebuild, Seams::default());
-    let c = c
-        .await
-        .map_err(|e| Failure::new(format!("reading the lake below the store: {e}")))?;
+    let c = c.await.doing("reading the lake below the store")?;
     let rebuilt = c.opened.map_err(|e| {
         Failure::new(format!(
             "an open to rebuild makes the projection from the log; it answered {e}"
@@ -2228,7 +2246,7 @@ fn tally_view(name: &str, source: &str) -> lakelands_api::ontology::TypeDecl {
 
 async fn a_cycle_of_views_from_an_imported_log_is_refused_on_read(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let scratch = Scratch::new(given.scratch.clone());
     let l = Lake::of(store.as_ref());
@@ -2293,7 +2311,7 @@ async fn a_cycle_of_views_from_an_imported_log_is_refused_on_read(
         store: imported, ..
     } = (given.import)(from, store.lake().clone(), None, import_seams())
         .await
-        .map_err(|e| Failure::new(format!("importing the export with the cycle: {e}")))?;
+        .doing("importing the export with the cycle")?;
     let cat = doors(imported.as_ref());
     let own = owner(imported.as_ref());
     for view in ["view_a", "view_b"] {
@@ -2393,7 +2411,14 @@ pub(super) async fn append_ends(
 ) -> Result<BTreeMap<Position, Position>, Failure> {
     let (feed, mut from, mut ends) = (store.feed(), Position::GENESIS, BTreeMap::new());
     loop {
-        let batch = feed.poll(from, &FeedFilter::default(), 100).await;
+        let batch = feed
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                from,
+                &FeedFilter::default(),
+                100,
+            )
+            .await;
         let batch = batch.must(&format!("polling the feed from {from}"))?;
         if batch.events.is_empty() {
             return Ok(ends);
@@ -2483,7 +2508,7 @@ async fn ingested(store: &dyn LakeStore) -> Held {
 
 async fn an_export_frames_each_append_and_imports_byte_for_byte(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let scratch = Scratch::new(given.scratch.clone());
     ingested(store.as_ref()).await?;
@@ -2492,10 +2517,7 @@ async fn an_export_frames_each_append_and_imports_byte_for_byte(
     let ends = append_ends(store.as_ref()).await?;
     copy_form(&from, &ends)?;
     let imported = (given.import)(from.clone(), store.lake().clone(), None, import_seams());
-    let imported = imported
-        .await
-        .map_err(|e| Failure::new(format!("importing the framed export: {e}")))?
-        .store;
+    let imported = imported.await.doing("importing the framed export")?.store;
     let (want, got) = (
         store.verify(None, None).await.must("verifying the lake")?,
         imported
@@ -2534,8 +2556,7 @@ async fn an_export_frames_each_append_and_imports_byte_for_byte(
 
 /// `line`, a line of an export's file, with `change` applied to it.
 fn changed(line: &[u8], change: impl FnOnce(&mut Value)) -> Result<Vec<u8>, Failure> {
-    let mut value: Value = serde_json::from_slice(line)
-        .map_err(|e| Failure::new(format!("an exported line is not JSON: {e}")))?;
+    let mut value: Value = serde_json::from_slice(line).doing("an exported line is not JSON")?;
     change(&mut value);
     Ok(canonical::to_vec(&value))
 }
@@ -2607,7 +2628,7 @@ fn unstood(units: &[Stood]) -> Vec<u8> {
 
 async fn a_framed_export_whose_stored_form_breaks_is_refused_naming_the_flaw(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let scratch = Scratch::new(given.scratch.clone());
     ingested(store.as_ref()).await?;
@@ -2625,23 +2646,23 @@ async fn a_framed_export_whose_stored_form_breaks_is_refused_naming_the_flaw(
         Stood::Block(head, lines) => Some((k, head.clone(), lines.clone())),
         Stood::Line(_) => None,
     }) else {
-        return Err(Failure::new(format!(
+        fail!(
             "{file} of an export of a lake that ingested records in one delivery holds a block, \
              and it holds none"
-        )));
+        );
     };
     let frame: Option<Value> = lines.first().and_then(|l| serde_json::from_slice(l).ok());
     let (Some(p), Some(frame)) = (
         head["block"]["first"].as_u64(),
         frame.filter(crate::log::is_frame),
     ) else {
-        return Err(Failure::new(format!(
+        fail!(
             "the block of {file} names its first position, and its events, which share \
              `known_at`, begin with a frame line; they are {head} and {:?}",
             lines
                 .first()
                 .map(|l| String::from_utf8_lossy(l).into_owned())
-        )));
+        );
     };
     let known_at = frame["frame"]["known_at"].clone();
     let second = 2;
@@ -2766,7 +2787,7 @@ async fn a_framed_export_whose_stored_form_breaks_is_refused_naming_the_flaw(
     for (i, (what, at, flaw, bytes)) in breaks.into_iter().enumerate() {
         let dir = scratch.dir(&format!("broken-{i}"));
         copied(&from, &dir)?;
-        fs::write(dir.join(&file), bytes).map_err(|e| Failure::new(format!("damaging: {e}")))?;
+        fs::write(dir.join(&file), bytes).doing("damaging")?;
         let said = export::verify(&dir);
         let named = match said.as_ref().err().and_then(Error::situation) {
             Some(Situation::Damaged { position, flaw, .. }) => Some((*position, flaw)),
@@ -2777,8 +2798,8 @@ async fn a_framed_export_whose_stored_form_breaks_is_refused_naming_the_flaw(
             "verifying an export with {what} is refused as `damaged` at {at}, naming {flaw:?}, \
              and it answered {said:?}"
         );
-        let imported = (given.import)(dir, store.lake().clone(), None, import_seams()).await;
-        let e = refused(imported, &format!("an import of an export with {what}"))?;
+        let asked = format!("an import of an export with {what}");
+        let e = import_refused(&given, dir, store.lake(), &asked).await?;
         ensure!(
             damaged(&e) == Some(&flaw),
             "an import of an export with {what} is refused as `damaged`, naming {flaw:?}, and it \
@@ -2790,7 +2811,7 @@ async fn a_framed_export_whose_stored_form_breaks_is_refused_naming_the_flaw(
 
 async fn a_backup_stopped_among_a_frames_lines_writes_its_run_again_whole(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (scratch, s) = (Scratch::new(given.scratch.clone()), store.as_ref());
     ingested(s).await?;
@@ -2799,9 +2820,7 @@ async fn a_backup_stopped_among_a_frames_lines_writes_its_run_again_whole(
     let last = files(&whole)?.pop().unwrap_or_default();
     let lines = copy_lines(&whole, &last)?;
     let Some((start, _)) = lines.last().and_then(|l| l.block) else {
-        return Err(Failure::new(format!(
-            "the last event of {last} is in a block, the last delivery's, and it is not"
-        )));
+        fail!("the last event of {last} is in a block, the last delivery's, and it is not");
     };
     let bytes = read(&whole, &last)?;
     let start = start as usize;
@@ -2815,10 +2834,7 @@ async fn a_backup_stopped_among_a_frames_lines_writes_its_run_again_whole(
         ),
         (bytes.len() - 1, "its block but its last line feed"),
     ] {
-        let tear = |dir: &Path| {
-            fs::write(dir.join(&last), &bytes[..cut])
-                .map_err(|e| Failure::new(format!("tearing: {e}")))
-        };
+        let tear = |dir: &Path| fs::write(dir.join(&last), &bytes[..cut]).doing("tearing");
         stopped_and_run_again(s, &given, (&whole, &scratch), tear, what).await?;
     }
     Ok(())
@@ -2829,7 +2845,7 @@ async fn a_backup_stopped_among_a_frames_lines_writes_its_run_again_whole(
 /// writes, and restores the lake at its head.
 pub(super) async fn stopped_and_run_again(
     s: &dyn LakeStore,
-    given: &crate::conformance::Given,
+    given: &Given,
     (whole, scratch): (&Path, &Scratch),
     tear: impl Fn(&Path) -> Held,
     what: &str,
@@ -2850,7 +2866,7 @@ pub(super) async fn stopped_and_run_again(
     let restored = (given.import)(dir.clone(), s.lake().clone(), None, import_seams());
     let restored = restored
         .await
-        .map_err(|e| Failure::new(format!("restoring the backup stopped after {what}: {e}")))?
+        .doing(format!("restoring the backup stopped after {what}"))?
         .store;
     let (want, got) = (s.head().await, restored.head().await);
     ensure!(
@@ -2863,7 +2879,7 @@ pub(super) async fn stopped_and_run_again(
 
 async fn an_append_torn_between_its_blocks_is_refused_and_a_backup_writes_it_again(
     store: Store,
-    given: crate::conformance::Given,
+    given: Given,
 ) -> Held {
     let (scratch, s) = (Scratch::new(given.scratch.clone()), store.as_ref());
     let (before, delivered, head) = super::stored_form::big(s).await?;
@@ -2881,10 +2897,10 @@ async fn an_append_torn_between_its_blocks_is_refused_and_a_backup_writes_it_aga
             .and_then(|l| l.block)
     };
     let (Some((cut, end)), Some((first, _))) = (at(second), at(before.next())) else {
-        return Err(Failure::new(format!(
+        fail!(
             "the delivery of {last} is stored in two blocks, the second from {second}, and it \
              is not"
-        )));
+        );
     };
     ensure!(
         first < cut && end == delivered && head == delivered.next(),
@@ -2896,7 +2912,7 @@ async fn an_append_torn_between_its_blocks_is_refused_and_a_backup_writes_it_aga
     // Verified, and imported, the file torn between the blocks is refused.
     let dir = scratch.dir("torn");
     copied(&whole, &dir)?;
-    fs::write(dir.join(&last), torn).map_err(|e| Failure::new(format!("tearing: {e}")))?;
+    fs::write(dir.join(&last), torn).doing("tearing")?;
     let flaw = Flaw::AppendShort { end: delivered };
     let said = export::verify(&dir);
     let named = match said.as_ref().err().and_then(Error::situation) {
@@ -2908,20 +2924,15 @@ async fn an_append_torn_between_its_blocks_is_refused_and_a_backup_writes_it_aga
         "verifying a copy whose last append is torn between its blocks is refused as `damaged` \
          at {second}, naming {flaw:?}, and it answered {said:?}"
     );
-    let imported = (given.import)(dir, store.lake().clone(), None, import_seams()).await;
-    let e = refused(
-        imported,
-        "an import of a copy torn between an append's blocks",
-    )?;
+    let what = "an import of a copy torn between an append's blocks";
+    let e = import_refused(&given, dir, store.lake(), what).await?;
     ensure!(
         damaged(&e) == Some(&flaw),
         "an import of a copy torn between an append's blocks is refused as `damaged`, naming \
          {flaw:?}, and it answered {e}"
     );
     // A backup stopped there writes the append again whole.
-    let tear = |dir: &Path| {
-        fs::write(dir.join(&last), torn).map_err(|e| Failure::new(format!("tearing: {e}")))
-    };
+    let tear = |dir: &Path| fs::write(dir.join(&last), torn).doing("tearing");
     let what = "the first of its last append's blocks";
     let run = stopped_and_run_again(s, &given, (&whole, &scratch), tear, what).await?;
     ensure!(
@@ -2931,4 +2942,159 @@ async fn an_append_torn_between_its_blocks_is_refused_and_a_backup_writes_it_aga
         before.next()
     );
     Ok(())
+}
+
+/// The directory's files and their bytes.
+fn bytes_of(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, Failure> {
+    files(dir)?
+        .into_iter()
+        .map(|f| Ok((f.clone(), read(dir, &f)?)))
+        .collect()
+}
+
+/// The case a refusal carries.
+fn case_of<T>(e: &Result<T, Error>) -> Option<&Case> {
+    e.as_ref().err()?.case().map(|s| &s.case)
+}
+
+async fn a_restore_through_a_position_holds_the_lake_at_the_end_of_an_append(
+    store: Store,
+    given: Given,
+) -> Held {
+    let (scratch, s) = (Scratch::new(given.scratch.clone()), store.as_ref());
+    ingested(s).await?;
+    let dir = scratch.dir("backup");
+    backup(s, &dir).await?;
+    let ends = append_ends(s).await?;
+    let head = s.head().await.must("reading the head")?;
+    let before = bytes_of(&dir)?;
+    let through = |at: Position| {
+        (given.import_through)(
+            dir.clone(),
+            store.lake().clone(),
+            None,
+            import_seams(),
+            Some(at),
+        )
+    };
+    let Some((&inside, &end)) = ends.iter().rev().find(|(p, e)| p < e) else {
+        return Err(Failure::new("the lake holds an append of several events"));
+    };
+    let at = through(Position::GENESIS)
+        .await
+        .doing("restoring through the genesis")?;
+    let got = at.store.head().await.must("reading the restored head")?;
+    ensure!(
+        got == Position::GENESIS,
+        "restored through the genesis the lake's head is that position; it is {got}"
+    );
+    let cut = through(end).await.map_err(|e| {
+        Failure::new(format!(
+            "restoring through the end of an append, {end}: {e}"
+        ))
+    })?;
+    let (want, is) = (
+        s.verify(None, Some(end)).await.must("verifying the lake")?,
+        cut.store
+            .verify(None, None)
+            .await
+            .must("verifying the restored lake")?,
+    );
+    ensure!(
+        (want.through, &want.hash) == (is.through, &is.hash) && is.through == end,
+        "restored through {end} the lake verifies to {} {}, as the lake did there, {} {}",
+        is.through,
+        is.hash.0,
+        want.through,
+        want.hash.0
+    );
+    let told = append_ends(cut.store.as_ref()).await?;
+    ensure!(
+        told.iter().all(|(p, e)| ends.get(p) == Some(e))
+            && told.len() == ends.range(..=end).count(),
+        "the restored lake's feed tells the appends the lake's tells through {end}"
+    );
+    let (past, over) = (Position(head.0 + 1), through(inside).await);
+    ensure!(
+        case_of(&over)
+            == Some(&Case::RestoreInsideAppend {
+                position: inside,
+                end
+            }),
+        "a position inside an append is refused `restore_inside_append` naming its end {end}; it \
+         answered {:?}",
+        over.as_ref().map(|_| ())
+    );
+    let beyond = through(past).await;
+    ensure!(
+        case_of(&beyond)
+            == Some(&Case::RestorePastHead {
+                position: past,
+                head
+            }),
+        "a position past the head is refused `restore_past_head` naming {head}; it answered {:?}",
+        beyond.as_ref().map(|_| ())
+    );
+    ensure!(
+        bytes_of(&dir)? == before,
+        "a restore through a position changes nothing in the directory"
+    );
+    let l = Lake::of(s);
+    let more = fixture::source_record("reading", "r99", json!({"amount": 99}));
+    fixture::delivered(s, &l, "meter", vec![more], "ingesting one more").await?;
+    let more = s.head().await.must("reading the head")?;
+    let run = backup(s, &dir).await?;
+    ensure!(
+        run.since == Some(head)
+            && run.through == more
+            && as_exported(s, &dir, &scratch.dir("e")).await?,
+        "a backup run after the restores extends the directory from {head}; it answered {run:?}"
+    );
+    Ok(())
+}
+
+async fn a_verify_through_a_position_reads_no_damage_past_it(store: Store, given: Given) -> Held {
+    let (scratch, s) = (Scratch::new(given.scratch.clone()), store.as_ref());
+    ingested(s).await?;
+    let dir = scratch.dir("export");
+    write(s, &dir).await?;
+    let names = files(&dir)?;
+    let (Some(last), true) = (names.last(), names.len() > 1) else {
+        return Err(Failure::new("the export holds more than one file"));
+    };
+    let ends = append_ends(s).await?;
+    let digits = last.trim_start_matches("log/").trim_end_matches(".jsonl");
+    let first_of_last = Position(digits.parse().doing(last)?);
+    let early = ends
+        .iter()
+        .filter(|(_, e)| **e < first_of_last)
+        .map(|(_, e)| *e)
+        .max()
+        .ok_or_else(|| Failure::new("an append ends before the last file"))?;
+    let head = s.head().await.must("reading the head")?;
+    let past = export::verify_through(&dir, Some(Position(head.0 + 1)));
+    ensure!(
+        case_of_any(&past)
+            == Some(Case::RestorePastHead {
+                position: Position(head.0 + 1),
+                head
+            }),
+        "a position past the head is refused naming it; it answered {past:?}"
+    );
+    let mut bytes = read(&dir, last)?;
+    let n = bytes.len() - 2;
+    bytes[n] ^= 1;
+    fs::write(dir.join(last), bytes).doing(format!("damaging {last}"))?;
+    let whole = export::verify(&dir);
+    let part = export::verify_through(&dir, Some(early));
+    ensure!(
+        whole.is_err() && part.as_ref().is_ok_and(|v| v.through == early),
+        "a byte damaged in {last} refuses the unbounded verify and not one through {early}, before \
+         it: {whole:?}, {part:?}"
+    );
+    Ok(())
+}
+
+fn case_of_any<T>(e: &Result<T, Error>) -> Option<Case> {
+    case_of(e).cloned()
 }

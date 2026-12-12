@@ -345,6 +345,18 @@ pub(crate) fn holds_at(n: usize) -> String {
     format!("since <= ?{n} AND (until IS NULL OR until > ?{n})")
 }
 
+/// End the transaction `done` ran in: committed where it held, rolled
+/// back where it failed.
+fn ended<T>(conn: &Connection, done: Result<T>) -> Result<T> {
+    match done {
+        Ok(v) => conn.execute_batch("COMMIT").map(|()| v).map_err(sql),
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
 /// Run one cached statement.
 pub(crate) fn run(conn: &Connection, statement: &str, args: impl Params) -> Result<()> {
     conn.prepare_cached(statement)
@@ -561,7 +573,7 @@ fn routes_query(
 /// raised whenever a table changes so that a projection made before
 /// would answer wrongly, not fail: one made with another layout is never
 /// read, and is rebuilt from the log.
-pub(crate) const LAYOUT: u64 = 11;
+pub(crate) const LAYOUT: u64 = 12;
 
 /// The layout `conn`'s projection was made with: none where it holds no
 /// `meta`, or was made before projections were marked.
@@ -741,7 +753,6 @@ fn set_series(conn: &Connection, ty: &TypeName, state: &SeriesState) -> Result<(
 
 /// One step of choosing an order index for `ty` (`ProjectionStore::
 /// choose_order`), in a transaction of its own that moves no position.
-#[allow(deprecated)]
 pub(crate) fn choose_order(
     conn: &Connection,
     ty: &TypeName,
@@ -783,7 +794,7 @@ pub(crate) fn choose_order(
             if chosen.setting_building.contains(field)
     );
     let names_field = match step {
-        Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => named.contains(f),
+        Choose::Start(f) | Choose::Keep(f) => named.contains(f),
         Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => named.contains(field),
     };
     // Nothing is chosen on a lake a writer that keeps no chosen field
@@ -806,18 +817,7 @@ pub(crate) fn choose_order(
         } => fill_chosen(conn, ty, field, after.as_ref(), *limit),
         // A drop clears a chunk of the field's rows a call; its last, which
         // finds no more records, takes the mark away. Both write the mark,
-        // so one a writer went between is taken up by the next. `Drop` is
-        // the whole field in one step, kept for a host's build: it answers
-        // none.
-        Choose::Drop(field) => {
-            let _ = drop_chosen(conn, ty, field, None, u32::MAX)?;
-            chosen.dropping.retain(|f| f != field);
-            if chosen == Chosen::default() {
-                set_sorted(conn, ty, None)?;
-            }
-            set_chosen(conn, ty, &chosen)?;
-            Ok(None)
-        }
+        // so one a writer went between is taken up by the next.
         Choose::DropChunk {
             field,
             after,
@@ -844,20 +844,13 @@ pub(crate) fn choose_order(
             Ok(None)
         }
     })();
-    match done {
-        Ok(next) => conn.execute_batch("COMMIT").map(|()| next).map_err(sql),
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
-    }
+    ended(conn, done)
 }
 
 /// The field a step of choosing names.
-#[allow(deprecated)]
 fn chosen_field(step: &Choose) -> Option<&FieldName> {
     match step {
-        Choose::Start(f) | Choose::Keep(f) | Choose::Drop(f) => Some(f),
+        Choose::Start(f) | Choose::Keep(f) => Some(f),
         Choose::Fill { field, .. } | Choose::DropChunk { field, .. } => Some(field),
     }
 }
@@ -865,7 +858,6 @@ fn chosen_field(step: &Choose) -> Option<&FieldName> {
 /// One step of a series pair's build, in a transaction of its own that
 /// moves no position: the pair's state is kept in `series.<type>`, and its
 /// rows under the derived field of `field`.
-#[allow(deprecated)]
 fn choose_series(
     conn: &Connection,
     ty: &TypeName,
@@ -917,14 +909,8 @@ fn choose_series(
                 }
                 Ok(None)
             }
-            // A pair taken back: its rows go whole in one step, or a chunk
-            // a call, and its state leaves with the last.
-            Choose::Drop(field) => {
-                let _ = drop_chosen(conn, ty, field, None, u32::MAX)?;
-                without(&mut state);
-                set_series(conn, ty, &state)?;
-                Ok(None)
-            }
+            // A pair taken back: its rows go a chunk a call, and its state
+            // leaves with the last.
             Choose::DropChunk {
                 field,
                 after,
@@ -939,13 +925,7 @@ fn choose_series(
             }
         }
     })();
-    match done {
-        Ok(next) => conn.execute_batch("COMMIT").map(|()| next).map_err(sql),
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
-    }
+    ended(conn, done)
 }
 
 /// One step of building the exact-text index a `lookup_index.<type>`
@@ -992,17 +972,19 @@ pub(crate) fn look_index(
             }
         }
     })();
-    match done {
-        Ok(next) => conn.execute_batch("COMMIT").map(|()| next).map_err(sql),
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
-    }
+    ended(conn, done)
 }
 
 /// Write the rows of `fields` for up to `limit` head records of `ty` after
 /// `after`; the key the chunk ended at, none once the type is filled.
+///
+/// A row goes by the primary key, and by the token the write that put the
+/// state wrote ([`engines::lookup_token`]), so the delete names the record
+/// and the value. Naming `ty`, `field` and `key` alone cannot seek the
+/// value, since `key` is the last column of the key: such a delete walks
+/// every row the field holds, once for each record of the build. During a
+/// build the field's rows exist for every record, because a write beside
+/// the build keeps them too, so that walk costs the type's square.
 fn fill_looked(
     conn: &Connection,
     ty: &TypeName,
@@ -1010,6 +992,7 @@ fn fill_looked(
     after: Option<&RecordKey>,
     limit: u32,
 ) -> Result<Option<RecordKey>> {
+    let decl = type_at(conn, ty, None)?;
     let after = after.map_or("", RecordKey::as_str);
     let page = records(
         conn,
@@ -1019,19 +1002,28 @@ fn fill_looked(
     let mut last = None;
     for r in &page {
         for field in fields {
-            run(
-                conn,
-                "DELETE FROM text_index WHERE ty = ?1 AND field = ?2 AND key = ?3",
-                params![ty.as_str(), field.as_str(), r.key.as_str()],
-            )?;
-            let Some(text) = r.fields.get(field).and_then(|v| v.as_str()) else {
+            let kind = decl
+                .as_ref()
+                .and_then(|d| engines::field_kind(d, field))
+                .copied();
+            let Some(token) = r
+                .fields
+                .get(field)
+                .and_then(|value| engines::lookup_token(value, kind))
+            else {
                 continue;
             };
             run(
                 conn,
+                "DELETE FROM text_index \
+                 WHERE ty = ?1 AND field = ?2 AND value = ?3 AND key = ?4",
+                params![ty.as_str(), field.as_str(), token, r.key.as_str()],
+            )?;
+            run(
+                conn,
                 "INSERT OR IGNORE INTO text_index (ty, field, value, key) \
                  VALUES (?1, ?2, ?3, ?4)",
-                params![ty.as_str(), field.as_str(), text, r.key.as_str()],
+                params![ty.as_str(), field.as_str(), token, r.key.as_str()],
             )?;
         }
         last = Some(r.key.clone());
@@ -1256,13 +1248,7 @@ pub(crate) fn catch_up_sorted(conn: &Connection) -> Result<()> {
             (behind.iter())
                 .try_for_each(|ty| rebuild_sorted(conn, &TypeName::from(ty.as_str()), folded))
         });
-    match rebuilt {
-        Ok(()) => conn.execute_batch("COMMIT").map_err(sql),
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
-    }
+    ended(conn, rebuilt)
 }
 
 /// Record that every order index the lake keeps is kept through
@@ -1762,7 +1748,7 @@ pub(crate) fn put_record(
 /// Mark the fields `ty`'s `sort_index` setting asks for as building, and
 /// ensure the type has a `sorted` mark: reads answer as before until each
 /// field's `Keep`. A field the setting no longer names is marked dropping,
-/// and a `Drop` clears its rows in parts. The setting and the lake share
+/// and a `DropChunk` clears its rows in parts. The setting and the lake share
 /// the rows field by field: a chosen field the setting names is the
 /// setting's now.
 fn start_sorted(conn: &Connection, ty: &TypeName) -> Result<()> {
@@ -1825,33 +1811,8 @@ fn mark_series(conn: &Connection, ty: &TypeName) -> Result<()> {
         .map(|d| engines::series_pairs(d, setting.as_ref().and_then(engines::setting_value)))
         .unwrap_or_default();
     let mut state = series_state(conn, ty)?;
-    // A pair the setting no longer names is taken back: its rows go in the
-    // writer's turn, as a `Drop` does, so none is left without a pair.
-    let gone: Vec<_> = state
-        .kept
-        .iter()
-        .chain(state.building.iter())
-        .filter(|p| !named.contains(p))
-        .cloned()
-        .collect();
-    for pair in &gone {
-        let field = FieldName::from(lakelands_api::seam::series_field(
-            pair.order.as_str(),
-            pair.series.as_str(),
-        ));
+    for field in engines::mark_pairs(&mut state, named) {
         let _ = drop_chosen(conn, ty, &field, None, u32::MAX)?;
-    }
-    state.kept.retain(|p| named.contains(p));
-    state.building.retain(|p| named.contains(p));
-    let mut started = false;
-    for pair in named {
-        if !state.kept.contains(&pair) && !state.building.contains(&pair) {
-            state.building.push(pair);
-            started = true;
-        }
-    }
-    if started {
-        state.started += 1;
     }
     set_series(conn, ty, &state)
 }
@@ -2239,13 +2200,7 @@ pub(crate) fn catch_up_text_stats(conn: &Connection) -> Result<()> {
             params![TEXT_STATS, folded],
         )
     })();
-    match counted {
-        Ok(()) => conn.execute_batch("COMMIT").map_err(sql),
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK");
-            Err(e)
-        }
-    }
+    ended(conn, counted)
 }
 
 /// The counts of `ty`'s fields over its live heads that are not held,

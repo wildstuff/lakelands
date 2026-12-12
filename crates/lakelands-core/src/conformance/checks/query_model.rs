@@ -268,7 +268,7 @@ async fn a_query_models_refusal_names_no_model_to_one_not_shown_the_field(
     let mut lakes = vec![store.clone()];
     for e in [Some(vector("e", 2)), None] {
         let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-        let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+        let twin = twin.doing("the harness opened no twin")?;
         let t = Lake::of(twin.as_ref());
         let fields = std::iter::once(titled())
             .chain(e)
@@ -330,7 +330,7 @@ async fn a_query_models_refusal_names_no_model_to_one_not_shown_the_field(
                 Access::None => case_of(&got[0]) == Some(unknown.clone()),
                 _ => matches!(
                     got[0].as_ref().err().map(Error::unwrapped),
-                    Some(Error::Refused { field: Some(f), reason: Refusal::NotGranted })
+                    Some(Error::Refused { field: Some(f), reason: Refusal::NotGranted, .. })
                         if f.as_str() == "e"
                 ),
             };

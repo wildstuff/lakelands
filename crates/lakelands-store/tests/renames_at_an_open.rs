@@ -67,12 +67,7 @@ async fn a_renaming_migration_is_read_back_at_an_open_in_every_mode() {
         engines: vec![opener.clone()],
         ..Seams::default()
     };
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: LAKE.into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of(LAKE);
 
     // `account` is declared with `holder`, written, and migrated twice:
     // `holder` to `keeper`, `keeper` to `owner`.

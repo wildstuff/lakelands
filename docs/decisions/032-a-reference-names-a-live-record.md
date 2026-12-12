@@ -95,6 +95,18 @@ Retiring a record that others refer to stays allowed. The references
 then name a retired record, and a walk hides that end as it hides any
 retired record (`docs/decisions/026-the-store-walks-the-graph.md`).
 
+### Across lakes, a reference names a well-formed address
+
+A `reference` whose target is a borrowed type
+(`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`)
+names a record of another lake. The rule above narrows for it to a
+well-formed address: a write checks the key against the shape the
+borrow declares, and never whether the lender holds the record, since
+the lender's state is not the borrowing lake's to read at its write
+door. A dangling reference across lakes is a state a reader lists, by
+`eq` or `in` over the field and a resolution that answers its key
+`borrowed_gone`, not a fault.
+
 ## Why
 
 A relation carried by a reference field is only as good as the key it
@@ -142,3 +154,5 @@ for the partner to be committed.
 - A migration that gives a reference another target converts only the
   values that name a live record of it; before, every value was kept,
   naming a record of the old target (lakelands#1071).
+- Across lakes, a reference names a well-formed address, and a dangling
+  one is a listable state (123, lakelands#1933).

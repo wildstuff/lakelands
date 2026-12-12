@@ -85,6 +85,11 @@ impl<'a> Reader<'a> {
         if find.aggregate.is_some() || find.total || find.retired {
             self.sight.check_whole_set(ty)?;
         }
+        // A filter selects among the records, refused under
+        // `key_or_listing_only` (109).
+        if find.filter.is_some() {
+            self.sight.check_key_or_listing(ty)?;
+        }
         let params = self.bind_params(&decl, &find.params)?;
         for o in &find.order_by {
             if let Some((field, case)) = o.misfit() {
@@ -140,6 +145,7 @@ impl<'a> Reader<'a> {
         self.sight.check_probe(&decl, probed.iter())?;
         for o in find.order_by.iter().filter(|o| o.by != OrderBy::Latest) {
             Self::steady_order(&decl, o.field.as_str())?;
+            crate::declare::ordered_across(&self.shape.ontology, &decl, &o.field)?;
         }
         // What can never be evaluated is refused, once the reader is known
         // to read the fields it names (028, extended).
@@ -149,6 +155,7 @@ impl<'a> Reader<'a> {
             .chain(asked)
         {
             crate::declare::evaluates(&e, &decl, &at)?;
+            crate::declare::compared_across(&self.shape.ontology, &decl, &e)?;
         }
         let asked = find
             .after
@@ -470,6 +477,28 @@ impl<'a> Reader<'a> {
         })
     }
 
+    /// Whether this reader may read records of `ty` by key: the gate of
+    /// [`Self::get`] before any key, its view's parameters apart (119).
+    pub fn may_read(&self, ty: &TypeName) -> Result<()> {
+        self.named_type(ty).map(drop)
+    }
+
+    /// Whether this reader may follow the changes of record `key` of `ty`:
+    /// whether [`Self::get`] answers it as the head holds it, retired or
+    /// not, so that its owner hears of its retirement.
+    pub fn may_follow(&self, ty: &TypeName, key: &RecordKey) -> bool {
+        let get = Get {
+            key: key.clone(),
+            with_meta: false,
+            params: Default::default(),
+            at: Default::default(),
+        };
+        let retired = self.retired.replace(true);
+        let follows = self.get(ty, &get).is_ok();
+        self.retired.set(retired);
+        follows
+    }
+
     /// `get`.
     pub fn get(&self, ty: &TypeName, get: &Get) -> Result<Record> {
         let decl = self.named_type(ty)?.clone();
@@ -513,7 +542,14 @@ impl<'a> Reader<'a> {
             }
             found.map(|(r, _)| r)
         };
+        // A read that admits retired records ([`Self::may_follow`]) answers
+        // one as it was held, which `visible` would take for not there.
+        let admitted = |mut r: StoredRecord| {
+            r.retired &= !self.retired.get();
+            r
+        };
         stored
+            .map(admitted)
             .and_then(|r| self.sight.visible(&decl, &r, get.with_meta))
             .ok_or_else(missing)
     }

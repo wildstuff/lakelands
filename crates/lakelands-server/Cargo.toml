@@ -17,6 +17,7 @@ http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 lakelands-api.workspace = true
+lakelands-core.workspace = true
 lakelands-cypher.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -30,7 +31,7 @@ lakelands-engine-sqlite.workspace = true
 lakelands-store.workspace = true
 # The official SDK, as a client only: proves it talks to this server.
 rmcp = { version = "3.4", default-features = false, features = ["client", "transport-async-rw", "transport-streamable-http-client-reqwest"] }
-tokio = { workspace = true, features = ["macros", "process", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "process", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

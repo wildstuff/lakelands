@@ -1,0 +1,605 @@
+{
+  "about": "The lake's events after position 7 of `log/`, each following the one before it without a gap, in the one format like every other line. `shows` names what a line is there to show, and each verifier holds one check for each name. `misplaced` holds lines that are not of the lake: each stands at its position after the event before it, its hash made right, and breaks one rule for where a member sits, so a reader refuses it for that alone.",
+  "events": [
+    {
+      "shows": "rekeyed",
+      "about": "A `migrated` event that re-keys `account` from `number` to `iban`, moving key `7` to `DE%3A01`: a `:` in the new key is percent-encoded (§2.3).",
+      "line": "{\"body\":{\"kind\":\"migrated\",\"migration\":{\"to\":{\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"iban\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"key\":[\"iban\"],\"name\":\"account\"}},\"rekeyed\":[{\"from\":\"7\",\"to\":\"DE%3A01\",\"type\":\"account\"}],\"report_id\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"schema_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"5f0d05017d45ec694635a4a41f8ce419be03866ad413928a605b60e6b25e5ac9\",\"id\":\"e2a5c0f1b7d94a36a8c1f0e3b2d4c5a6\",\"known_at\":\"2026-09-25T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":8,\"prev\":\"31fb09813610b683149fba60f3eaf905939cb3004089420c8b127993bd5d61fc\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "5f0d05017d45ec694635a4a41f8ce419be03866ad413928a605b60e6b25e5ac9"
+    },
+    {
+      "shows": "upstream",
+      "about": "A record ingested with `upstream`, the lake and position its values were read from (§1.1). The member is not in the event's id (§3).",
+      "line": "{\"body\":{\"key\":\"r1\",\"kind\":\"record_ingested\",\"patch\":{\"body\":\"warm\"},\"type\":\"reading\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"bcea4fc70a32b6d92d8a61333ad31e58abac957c8826bafd93c560e477610b17\",\"id\":\"d6ef5716acb6d366cff5aa00a6bc4d59\",\"known_at\":\"2026-09-25T08:00:01.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":9,\"prev\":\"5f0d05017d45ec694635a4a41f8ce419be03866ad413928a605b60e6b25e5ac9\",\"source\":\"mirror\",\"upstream\":{\"lake\":\"upstream-lake\",\"position\":42},\"v\":28,\"writer\":\"service:mirror\"}",
+      "hash": "bcea4fc70a32b6d92d8a61333ad31e58abac957c8826bafd93c560e477610b17"
+    },
+    {
+      "shows": "date_bucket",
+      "about": "A `declared` type whose derived field calls `date_bucket` (Appendix B).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"at\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"derived\",\"depends_on\":[\"at\"],\"derived\":\"date_bucket(at, 'month')\",\"name\":\"month\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}}],\"name\":\"stamp\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"af975c42e66f6749618499167e196f6c09461f8479960646a8130dc26e92933c\",\"id\":\"d93e81e87a30570987e8efd6dfdd0441\",\"known_at\":\"2026-09-25T08:00:02.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":10,\"prev\":\"bcea4fc70a32b6d92d8a61333ad31e58abac957c8826bafd93c560e477610b17\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "af975c42e66f6749618499167e196f6c09461f8479960646a8130dc26e92933c"
+    },
+    {
+      "shows": "proposed_declare",
+      "about": "A `write_proposed` whose write is `declare`, a set of declarations (§2.4).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p-declare\",\"why\":\"a place for tickets\",\"write\":{\"declarations\":[{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"title\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"ticket\"}],\"write\":\"declare\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"a13c0d61f98019f614c83a96e696a13aada5f8bac1ad834449431bb37dc6aaff\",\"id\":\"710183001aa81e61bd20094ab98d5da5\",\"known_at\":\"2026-09-25T08:00:04.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":11,\"prev\":\"af975c42e66f6749618499167e196f6c09461f8479960646a8130dc26e92933c\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "a13c0d61f98019f614c83a96e696a13aada5f8bac1ad834449431bb37dc6aaff"
+    },
+    {
+      "shows": "proposed_migrate",
+      "about": "A `write_proposed` whose write is `migrate`, a migration with the report its preflight answered (§2.4).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p-migrate\",\"why\":\"a text body\",\"write\":{\"migration\":{\"to\":{\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"body\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"reading\"}},\"report\":{\"fields\":[],\"from_schema_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"lossless\":true,\"records_scanned\":1,\"report_id\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"to_schema_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"type\":\"reading\"},\"write\":\"migrate\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"63a0f70c33f20fa10abfa36c1c5cae31d6682b0e3fef117ac6ba321e3c66e4e3\",\"id\":\"c649be135b07d0bb87c366689583eade\",\"known_at\":\"2026-09-25T08:00:05.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":12,\"prev\":\"a13c0d61f98019f614c83a96e696a13aada5f8bac1ad834449431bb37dc6aaff\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "63a0f70c33f20fa10abfa36c1c5cae31d6682b0e3fef117ac6ba321e3c66e4e3"
+    },
+    {
+      "shows": "annotations",
+      "about": "A `declared` type carrying `annotations` on the type, on two fields and on a relation. Its schema hash is the one the same type without them hashes to: annotations are not shape.",
+      "line": "{\"body\":{\"declaration\":{\"annotations\":{\"acme.icon\":\"books\",\"acme.package\":{\"name\":\"library\",\"version\":\"2.1.0\"}},\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"annotations\":{\"acme.format\":\"shelf-code\"},\"authority\":\"authored\",\"name\":\"code\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"annotations\":{\"acme.unit\":\"books\",\"acme.weight\":1.5},\"authority\":\"authored\",\"name\":\"capacity\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"key\":[\"code\"],\"name\":\"shelf\",\"relations\":[{\"annotations\":{\"acme.plural\":\"rooms\"},\"cardinality\":\"many_to_one\",\"name\":\"room\",\"target\":\"room\",\"via\":\"code\"}]},\"kind\":\"declared\",\"schema_hash\":\"55aad88dd83990a5fabb528707e4ae79b3484b583b81af53fc6a60f76591fc15\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"ee5f2ff881421fadec49f5dffec26e3d1edb601bacbcf64fc45debd273125f2c\",\"id\":\"5a0e7d1c3b9f4e2a8c6d0b1f7e3a9c54\",\"known_at\":\"2026-09-29T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":13,\"prev\":\"63a0f70c33f20fa10abfa36c1c5cae31d6682b0e3fef117ac6ba321e3c66e4e3\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "ee5f2ff881421fadec49f5dffec26e3d1edb601bacbcf64fc45debd273125f2c"
+    },
+    {
+      "shows": "derived_relation",
+      "about": "A `declared` type whose relation `shelf` is derived from its `shelf_code` matching the target's `code`. Its schema hash is the one the same type with the relation carried by link records hashes to: `derived` is not shape.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"number\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"name\":\"shelf_code\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"key\":[\"number\"],\"name\":\"slip\",\"relations\":[{\"cardinality\":\"many_to_one\",\"derived\":{\"match\":[{\"from\":\"shelf_code\",\"to\":\"code\"}]},\"inverse\":\"slips\",\"name\":\"shelf\",\"target\":\"shelf\"}]},\"kind\":\"declared\",\"schema_hash\":\"70337c133317f99137404cda85ec3d35abd3640342cc47657abd085ee7a13c1f\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"972135f97a45a48ef2af84eb27332c4bcdf4865c39fb88293666eef36435239f\",\"id\":\"6b1f8e2d4c0a9f3e7d5b1a2c8e4f6d09\",\"known_at\":\"2026-10-01T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":14,\"prev\":\"ee5f2ff881421fadec49f5dffec26e3d1edb601bacbcf64fc45debd273125f2c\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "972135f97a45a48ef2af84eb27332c4bcdf4865c39fb88293666eef36435239f"
+    },
+    {
+      "shows": "max_depth",
+      "about": "A `declared` trigger with `max_depth` 1.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"trigger\",\"max_depth\":1,\"name\":\"shelved\",\"on\":\"slip\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"6c2bceb36ea355a15c5088b5d192da026eade88c4d4c8d637b0aeaa255d04041\",\"id\":\"7c2a9e4f1b8d3c6a0e5f2b9d4a7c1e83\",\"known_at\":\"2026-10-01T08:00:01.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":15,\"prev\":\"972135f97a45a48ef2af84eb27332c4bcdf4865c39fb88293666eef36435239f\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "6c2bceb36ea355a15c5088b5d192da026eade88c4d4c8d637b0aeaa255d04041"
+    },
+    {
+      "shows": "retired_guard",
+      "about": "A `declared` trigger on `slip` whose guard is `retired()`, so it fires only when a write retires a slip (Appendix B).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"trigger\",\"name\":\"slip_retired\",\"on\":\"slip\",\"when\":\"retired()\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d2ed7f3aa33f8cf1c08324a5c0aaeccd51a85a2ec62130e4e2437883fa53e471\",\"id\":\"8d3b0f5a2c9e4d7b1f6a3c0e9b5d2f74\",\"known_at\":\"2026-10-01T08:00:02.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":16,\"prev\":\"6c2bceb36ea355a15c5088b5d192da026eade88c4d4c8d637b0aeaa255d04041\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "d2ed7f3aa33f8cf1c08324a5c0aaeccd51a85a2ec62130e4e2437883fa53e471"
+    },
+    {
+      "shows": "view_params",
+      "about": "A `declared` view over `slip` that counts the slips on one shelf, the shelf a read binds as `shelf`: a view's `params` and a call of `param` (Appendix A, Appendix B).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"shelf_code\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"name\":\"slips\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"key\":[\"shelf_code\"],\"name\":\"slips_on_shelf\",\"view\":{\"group_by\":[\"shelf_code\"],\"measures\":[{\"expr\":\"count()\",\"name\":\"slips\"}],\"params\":[{\"kind\":\"text\",\"name\":\"shelf\"}],\"source\":\"slip\",\"where\":\"shelf_code = param('shelf')\"}},\"kind\":\"declared\",\"schema_hash\":\"8767c83c571e9dd36cc09b5021ae2e0e5b3bebcb6e00a4d9aa61fdb4771a0ff3\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"671ce5e31dd3f017a293427cacf3ef84737db9972c855c972b92e6fe6743b7a7\",\"id\":\"2c7e9a4f1b8d3e6a0f5c9b2d7e4a1f83\",\"known_at\":\"2026-10-01T08:00:03.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":17,\"prev\":\"d2ed7f3aa33f8cf1c08324a5c0aaeccd51a85a2ec62130e4e2437883fa53e471\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "671ce5e31dd3f017a293427cacf3ef84737db9972c855c972b92e6fe6743b7a7"
+    },
+    {
+      "shows": "verb_on_type",
+      "about": "A `declared` verb `print_slip` on the type `slip` (`scope: type`).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"verb\",\"effect\":\"external\",\"executor\":\"printer\",\"name\":\"print_slip\",\"on\":\"slip\",\"risk\":\"low\",\"scope\":\"type\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"80b4d5899ef1f8540989abcaccb1159d4e34053a9d989147aeb8df6cbb91764e\",\"id\":\"9e4c1a7b3d5f2e8a6c0b4d9f1a3e5c72\",\"known_at\":\"2026-10-01T08:00:04.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":18,\"prev\":\"671ce5e31dd3f017a293427cacf3ef84737db9972c855c972b92e6fe6743b7a7\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "80b4d5899ef1f8540989abcaccb1159d4e34053a9d989147aeb8df6cbb91764e"
+    },
+    {
+      "shows": "verb_called_on_type",
+      "about": "The `verb_called` of `print_slip`, which carries no `key`.",
+      "line": "{\"body\":{\"kind\":\"verb_called\",\"payload\":{},\"verb\":\"print_slip\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"51cf1eaca0feb9b1b3a53191ee0678cdf920522eb4cfbe71e23c9d25bfb89130\",\"id\":\"a5f3c8e1b7d9024f6e2a8c4b1d7f3e96\",\"known_at\":\"2026-10-01T08:00:05.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":19,\"prev\":\"80b4d5899ef1f8540989abcaccb1159d4e34053a9d989147aeb8df6cbb91764e\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "51cf1eaca0feb9b1b3a53191ee0678cdf920522eb4cfbe71e23c9d25bfb89130"
+    },
+    {
+      "shows": "view_merge",
+      "about": "A `declared` view `shelf_load` that counts the slips on each shelf and merges `shelf`, counted by its `code`, on the same key (Appendix A).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"shelf_code\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"name\":\"slips\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}},{\"authority\":\"authored\",\"name\":\"shelves\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"key\":[\"shelf_code\"],\"name\":\"shelf_load\",\"view\":{\"group_by\":[\"shelf_code\"],\"measures\":[{\"expr\":\"count()\",\"name\":\"slips\"}],\"merge\":[{\"group_by\":[\"code\"],\"measures\":[{\"expr\":\"count()\",\"name\":\"shelves\"}],\"source\":\"shelf\"}],\"source\":\"slip\"}},\"kind\":\"declared\",\"schema_hash\":\"8ad6949d4e314cef5a6fbf5a696348c7a75dd20942b688d1e757b663086aea2c\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"5d0653106447d9e1d6ef53efcf86f604166b92cec1225c4766d0bdc0b48c193a\",\"id\":\"4e1a7c9b2d6f0a3e8c5b1d7f9a2e6c40\",\"known_at\":\"2026-10-02T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":20,\"prev\":\"51cf1eaca0feb9b1b3a53191ee0678cdf920522eb4cfbe71e23c9d25bfb89130\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "5d0653106447d9e1d6ef53efcf86f604166b92cec1225c4766d0bdc0b48c193a"
+    },
+    {
+      "shows": "value_type",
+      "about": "A `declared` value type `slip_state` over three states (Appendix A).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"value_type\",\"kind\":\"text\",\"name\":\"slip_state\",\"one_of\":[\"open\",\"filed\",\"void\"]},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d9f6962c76d437df2b0fa7900e0cd06f720b35ed1f948ef8592a66a6e094782f\",\"id\":\"5f2b8d0c3e7a1b4f9d6c2e8a0b3f7d51\",\"known_at\":\"2026-10-03T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":21,\"prev\":\"5d0653106447d9e1d6ef53efcf86f604166b92cec1225c4766d0bdc0b48c193a\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "d9f6962c76d437df2b0fa7900e0cd06f720b35ed1f948ef8592a66a6e094782f"
+    },
+    {
+      "shows": "proposed_tightening",
+      "about": "A `write_proposed` whose write is `migrate_value_type`: `slip_state` over two of its states, with the report its preflight answered.",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p-fewer-states\",\"why\":\"no slip is void\",\"write\":{\"report\":{\"fields\":[],\"fits\":true,\"from_version\":1,\"misfits\":0,\"records_scanned\":0,\"report_id\":\"aae9d1fe02acd002151ccd3968dd93dd27a19c51b1f024ea8c27123cd10c152a\",\"value_type\":\"slip_state\"},\"to\":{\"kind\":\"text\",\"name\":\"slip_state\",\"one_of\":[\"open\",\"filed\"]},\"write\":\"migrate_value_type\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"c916de606e604317f49b15123d65177ba57ec45e3d59d4a568221c05b21456ae\",\"id\":\"6a3c9e1d4f8b2c5a0e7d3f9b1c4a8e62\",\"known_at\":\"2026-10-03T08:00:01.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":22,\"prev\":\"d9f6962c76d437df2b0fa7900e0cd06f720b35ed1f948ef8592a66a6e094782f\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "c916de606e604317f49b15123d65177ba57ec45e3d59d4a568221c05b21456ae"
+    },
+    {
+      "shows": "floor",
+      "about": "A `declared` type `loan` whose derived field `days` is `floor((back_on - out_on) / 1d)`, the whole days between two instants: a call of `floor` (Appendix B).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"out_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"authored\",\"name\":\"back_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"derived\",\"depends_on\":[\"out_on\",\"back_on\"],\"derived\":\"floor((back_on - out_on) / 1d)\",\"name\":\"days\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"name\":\"loan\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"f5c039d10c55c6ded419a882027df0dcb7a9fe83d49be4e6147ce41ce7a616db\",\"id\":\"7b4d0f2e5a9c3d6b1f8e4a0c2d5b9f73\",\"known_at\":\"2026-10-04T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":23,\"prev\":\"c916de606e604317f49b15123d65177ba57ec45e3d59d4a568221c05b21456ae\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "f5c039d10c55c6ded419a882027df0dcb7a9fe83d49be4e6147ce41ce7a616db"
+    },
+    {
+      "shows": "date_bucket_by_width",
+      "about": "A `declared` type `shift` whose derived field `week` is `date_bucket(on, 7d, '2026-01-05T00:00:00Z')`, the start of the window of seven days from a Monday: a call of `date_bucket` by a width (Appendix B).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"derived\",\"depends_on\":[\"on\"],\"derived\":\"date_bucket(on, 7d, '2026-01-05T00:00:00Z')\",\"name\":\"week\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}}],\"name\":\"shift\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"ef892a7a826b59d9616a2e071958e9a337ebd2913f4e0cecf9f2411235fce7fd\",\"id\":\"8c5e1a3f6b0d4e7c2a9f5b1d3e6c0a84\",\"known_at\":\"2026-10-04T08:00:01.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":24,\"prev\":\"f5c039d10c55c6ded419a882027df0dcb7a9fe83d49be4e6147ce41ce7a616db\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "ef892a7a826b59d9616a2e071958e9a337ebd2913f4e0cecf9f2411235fce7fd"
+    },
+    {
+      "shows": "in_set",
+      "about": "A `declared` object set `long_loans` whose `where` is `in_set('lent') and days > 30`: a call of `in_set` (Appendix B). The vector holds the line, not a lake that declares `lent`.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"object_set\",\"name\":\"long_loans\",\"of\":\"loan\",\"where\":\"in_set('lent') and days > 30\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"381ed4e0c7059c52902a31b15e076da133b48106ca11ec50b15fa55b0d7fa949\",\"id\":\"9d6f2b4a7c1e5f8d3b0a6c2e4f7d1b95\",\"known_at\":\"2026-10-04T08:00:02.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":25,\"prev\":\"ef892a7a826b59d9616a2e071958e9a337ebd2913f4e0cecf9f2411235fce7fd\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "381ed4e0c7059c52902a31b15e076da133b48106ca11ec50b15fa55b0d7fa949"
+    },
+    {
+      "shows": "relation_renames",
+      "about": "A `migrated` event of `loan` whose migration names a relation's rename, `relation_renames`, from `lent_to` to `borrower`: the relation keeps its edges (§2.3).",
+      "line": "{\"body\":{\"kind\":\"migrated\",\"migration\":{\"relation_renames\":[[\"lent_to\",\"borrower\"]],\"to\":{\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"out_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"authored\",\"name\":\"back_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"derived\",\"depends_on\":[\"out_on\",\"back_on\"],\"derived\":\"floor((back_on - out_on) / 1d)\",\"name\":\"days\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"name\":\"loan\",\"relations\":[{\"cardinality\":\"many_to_one\",\"name\":\"borrower\",\"target\":\"loan\"}]}},\"report_id\":\"4f1d0c9b7a6e5d3c2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c\",\"schema_hash\":\"ef357c24258676b46f36e03e65d41c127d312174b77c6e32b9645e5e3032874e\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"556a186ff9cb7bcbec4de014f5ce7bdbc101962793eb852ab55a32ba27441ae9\",\"id\":\"2c8e5a1f7d3b4096a1e5c7d9f0b2a468\",\"known_at\":\"2026-10-04T08:00:03.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":26,\"prev\":\"381ed4e0c7059c52902a31b15e076da133b48106ca11ec50b15fa55b0d7fa949\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "556a186ff9cb7bcbec4de014f5ce7bdbc101962793eb852ab55a32ba27441ae9"
+    },
+    {
+      "shows": "view_kept",
+      "about": "A `record_upserted` of the `sys.setting` `view_kept.loan_days`, which asks for the view `loan_days` to be kept. It is the setting's first version, so it carries `made`. The vector holds the line, not a lake that declares the view.",
+      "line": "{\"body\":{\"key\":\"view_kept.loan_days\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"key\":\"view_kept.loan_days\",\"value\":true},\"type\":\"sys.setting\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"50d43498830f1a453aad727c987caa5d1875beff25e24b312453c89da0c1f223\",\"id\":\"7b1f4e9a2c6d4835b0a7e3c1d5f29b64\",\"known_at\":\"2026-10-05T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":27,\"prev\":\"556a186ff9cb7bcbec4de014f5ce7bdbc101962793eb852ab55a32ba27441ae9\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "50d43498830f1a453aad727c987caa5d1875beff25e24b312453c89da0c1f223"
+    },
+    {
+      "shows": "made_again",
+      "about": "A `record_upserted` of the `loan` `l1` at `version` 4 that carries `made`: the write found no live record under the key, and a version above 1 says the record was retired before and is made again (§2.3). The vector holds the line, not the three events before it.",
+      "line": "{\"body\":{\"key\":\"l1\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"out_on\":\"2026-10-05T09:00:00.000000Z\"},\"type\":\"loan\",\"version\":4},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"923dd7db8795c19be91cb0abb01bf7e58e15338920923ff652d9f081f3528bad\",\"id\":\"2e8c5a1f9b3d47c6a0f4d7b1c9e35a82\",\"known_at\":\"2026-10-05T09:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":28,\"prev\":\"50d43498830f1a453aad727c987caa5d1875beff25e24b312453c89da0c1f223\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "923dd7db8795c19be91cb0abb01bf7e58e15338920923ff652d9f081f3528bad"
+    },
+    {
+      "shows": "restated",
+      "about": "A `write_proposed` whose write is a migration of `loan` that declares `out_on` `sensitive` and changes no stored value: its preflight's report holds `restated`, what `to` states otherwise than the declaration in force (§2.4).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p-out-on-masked\",\"why\":\"who borrowed when is not for every reader\",\"write\":{\"migration\":{\"to\":{\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"out_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":true,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"authored\",\"name\":\"back_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"derived\",\"depends_on\":[\"out_on\",\"back_on\"],\"derived\":\"floor((back_on - out_on) / 1d)\",\"name\":\"days\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"name\":\"loan\",\"relations\":[{\"cardinality\":\"many_to_one\",\"name\":\"borrower\",\"target\":\"loan\"}]}},\"report\":{\"fields\":[],\"from_schema_hash\":\"ef357c24258676b46f36e03e65d41c127d312174b77c6e32b9645e5e3032874e\",\"lossless\":true,\"records_scanned\":1,\"report_id\":\"7c0e9d8b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d\",\"restated\":[{\"field\":\"out_on\",\"member\":\"sensitive\",\"to\":true,\"was\":false}],\"to_schema_hash\":\"ef357c24258676b46f36e03e65d41c127d312174b77c6e32b9645e5e3032874e\",\"type\":\"loan\"},\"write\":\"migrate\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"0284f1c8a333bbd686da662a75e6bb1ec2623211106d89991395fb8bc73bae6f\",\"id\":\"4d9a2f7c1e6b4380a5c8f1d3b7e09a26\",\"known_at\":\"2026-10-05T09:00:01.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":29,\"prev\":\"923dd7db8795c19be91cb0abb01bf7e58e15338920923ff652d9f081f3528bad\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "0284f1c8a333bbd686da662a75e6bb1ec2623211106d89991395fb8bc73bae6f"
+    },
+    {
+      "shows": "initial",
+      "about": "A `declared` type `ticket` whose required field `state` declares `initial` `new`, the value the fold fills where a write makes a record and gives the field none (§2.2, §2.3).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"title\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"initial\":\"new\",\"name\":\"state\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"ticket\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"62fb0f34973633be632d9f1d5bbe5aec39f99d86cbc60b49455dc16999e9006e\",\"id\":\"4b7e2c9a1d5f8e3b6c0a2d4f7e1b9c36\",\"known_at\":\"2026-10-05T09:00:02.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":30,\"prev\":\"0284f1c8a333bbd686da662a75e6bb1ec2623211106d89991395fb8bc73bae6f\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "62fb0f34973633be632d9f1d5bbe5aec39f99d86cbc60b49455dc16999e9006e"
+    },
+    {
+      "shows": "with_the_set",
+      "about": "A `declared` function `loan_days` that carries `with_the_set`: another declaration of the same set follows in its append, and the records the set computes again are computed once, at its last declaration (§2.3). The vector holds the line, not the set's last declaration, so these are lines and not a log a fold accepts: a log that ends inside a set is damaged.",
+      "line": "{\"body\":{\"declaration\":{\"backing\":\"expr\",\"declare\":\"function\",\"expr\":\"floor((back - out) / 1d)\",\"inputs\":[{\"authority\":\"authored\",\"name\":\"out\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"authored\",\"name\":\"back\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}}],\"name\":\"loan_days\"},\"kind\":\"declared\",\"version\":1,\"with_the_set\":true},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"a201c9966c4100d32ddb6def6e5f7383bb6a2b4e6f062ae9bd024073fedfccc0\",\"id\":\"0000000000000000000000000000001f\",\"known_at\":\"2026-10-05T09:00:02.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":31,\"prev\":\"62fb0f34973633be632d9f1d5bbe5aec39f99d86cbc60b49455dc16999e9006e\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "a201c9966c4100d32ddb6def6e5f7383bb6a2b4e6f062ae9bd024073fedfccc0"
+    },
+    {
+      "shows": "value_type_migrated",
+      "about": "A `value_type_migrated` that renames `lent` to `out` in the records of `loan` (§2.2).",
+      "line": "{\"body\":{\"declaration\":{\"kind\":\"text\",\"name\":\"loan_state\",\"one_of\":[\"out\",\"back\"]},\"kind\":\"value_type_migrated\",\"renames\":[[\"lent\",\"out\"]],\"report_id\":\"9b0c\",\"types\":[\"loan\"],\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"f4838f387a0342302511b1ee4f3e26cbe10a2d467f171496b5613b9a3804dee6\",\"id\":\"00000000000000000000000000000020\",\"known_at\":\"2026-10-05T09:00:03.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":32,\"prev\":\"a201c9966c4100d32ddb6def6e5f7383bb6a2b4e6f062ae9bd024073fedfccc0\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "f4838f387a0342302511b1ee4f3e26cbe10a2d467f171496b5613b9a3804dee6"
+    },
+    {
+      "shows": "proposed_renames",
+      "about": "A `write_proposed` of a `migrate_value_type` that carries `renames`, with its report's `renamed` counts (Appendix A).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p553\",\"why\":\"lent again\",\"write\":{\"renames\":[[\"out\",\"lent\"]],\"report\":{\"fields\":[{\"field\":\"state\",\"misfits\":0,\"renamed\":[{\"from\":\"out\",\"records\":1,\"to\":\"lent\"}],\"type\":\"loan\",\"values_scanned\":1}],\"fits\":true,\"from_version\":2,\"misfits\":0,\"records_scanned\":1,\"report_id\":\"7e1d\",\"value_type\":\"loan_state\"},\"to\":{\"kind\":\"text\",\"name\":\"loan_state\",\"one_of\":[\"lent\",\"back\"]},\"write\":\"migrate_value_type\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d257d891767d24f44b5055306c4a883fb6bb1700ec246373ed7978c9119b75df\",\"id\":\"00000000000000000000000000000021\",\"known_at\":\"2026-10-05T09:00:04.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":33,\"prev\":\"f4838f387a0342302511b1ee4f3e26cbe10a2d467f171496b5613b9a3804dee6\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "d257d891767d24f44b5055306c4a883fb6bb1700ec246373ed7978c9119b75df"
+    },
+    {
+      "shows": "pinned",
+      "about": "A `write_proposed` of an upsert, `pinned`: its proposer's grant admits only some records of `claim`, so its accept is refused once the record or the type changed after it (§2.4).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"pinned\":true,\"proposal\":\"p-own-claim\",\"why\":\"my own claim, paid\",\"write\":{\"key\":\"c1\",\"opts\":{},\"patch\":{\"note\":\"paid\"},\"type\":\"claim\",\"write\":\"upsert\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"0b1c28b3b4b5727ef376bb007cbd0fbc85ee4c937b91e015bf3e9060ed640373\",\"id\":\"00000000000000000000000000000022\",\"known_at\":\"2026-10-05T09:00:05.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":34,\"prev\":\"d257d891767d24f44b5055306c4a883fb6bb1700ec246373ed7978c9119b75df\",\"v\":28,\"writer\":\"agent:alice\"}",
+      "hash": "0b1c28b3b4b5727ef376bb007cbd0fbc85ee4c937b91e015bf3e9060ed640373"
+    },
+    {
+      "shows": "date_field",
+      "about": "A `declared` type `due` whose field `on` is of the kind `date` (§1.3, §5).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"no\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"name\":\"on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date\"}}],\"name\":\"due\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"f7d2e82c2a6886a3344aa4001246f36c3fa4619934d0f11bf505671e34b469cd\",\"id\":\"00000000000000000000000000000023\",\"known_at\":\"2026-10-05T09:00:06.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":35,\"prev\":\"0b1c28b3b4b5727ef376bb007cbd0fbc85ee4c937b91e015bf3e9060ed640373\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "f7d2e82c2a6886a3344aa4001246f36c3fa4619934d0f11bf505671e34b469cd"
+    },
+    {
+      "shows": "date_value_type",
+      "about": "A `declared` value type `pay_day` over the kind `date`.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"value_type\",\"kind\":\"date\",\"name\":\"pay_day\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"4d785181b46d25d054781036f64306bc06c34d42faf75a52253ce683ade0d36e\",\"id\":\"00000000000000000000000000000024\",\"known_at\":\"2026-10-05T09:00:07.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":36,\"prev\":\"f7d2e82c2a6886a3344aa4001246f36c3fa4619934d0f11bf505671e34b469cd\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "4d785181b46d25d054781036f64306bc06c34d42faf75a52253ce683ade0d36e"
+    },
+    {
+      "shows": "date_value",
+      "about": "A `record_upserted` of `due` holding the date `2026-07-05`: a value is a string.",
+      "line": "{\"body\":{\"key\":\"d1\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"no\":\"1\",\"on\":\"2026-07-05\"},\"type\":\"due\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"e2a7dba0091415c5960a0edb3a8544caea1933958162a357116c7d465112b414\",\"id\":\"00000000000000000000000000000025\",\"known_at\":\"2026-10-05T09:00:08.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":37,\"prev\":\"4d785181b46d25d054781036f64306bc06c34d42faf75a52253ce683ade0d36e\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "e2a7dba0091415c5960a0edb3a8544caea1933958162a357116c7d465112b414"
+    },
+    {
+      "shows": "output_carried",
+      "about": "An `output_recorded` of a function backing that carries its `output` and fills `due` `d1`'s `day` (§2.5). The records and the function are not declared in the vectors: a reader of the format checks members and hashes here, not the fold.",
+      "line": "{\"body\":{\"field\":[\"due\",\"d1\",\"day\"],\"input\":\"bbbfae40a0d202fc24345d252fdc472570c51bda8c8aded3c9ce5ffd4512e14c\",\"kind\":\"output_recorded\",\"output\":\"Sunday\",\"seam\":\"function:http:label\"},\"cause\":37,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"e709eb2dc1df0965fe0bbe355b8df530da450ada1afbdfaddcbda243fd98a745\",\"id\":\"00000000000000000000000000000026\",\"known_at\":\"2026-10-05T09:00:09.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":38,\"prev\":\"e2a7dba0091415c5960a0edb3a8544caea1933958162a357116c7d465112b414\",\"procedure\":{\"name\":\"http\",\"version\":\"1\"},\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "e709eb2dc1df0965fe0bbe355b8df530da450ada1afbdfaddcbda243fd98a745"
+    },
+    {
+      "shows": "output_named",
+      "about": "A fill of the same call (the same `seam` and `input`) for `due` `d2`, which names that output by `output_at` and carries none (§2.5).",
+      "line": "{\"body\":{\"field\":[\"due\",\"d2\",\"day\"],\"input\":\"bbbfae40a0d202fc24345d252fdc472570c51bda8c8aded3c9ce5ffd4512e14c\",\"kind\":\"output_recorded\",\"output_at\":38,\"seam\":\"function:http:label\"},\"cause\":37,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"9477cd563ebd8b737be07a7efcee19e17ca025fa394a6573d301cedeb309d90d\",\"id\":\"00000000000000000000000000000027\",\"known_at\":\"2026-10-05T09:00:10.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":39,\"prev\":\"e709eb2dc1df0965fe0bbe355b8df530da450ada1afbdfaddcbda243fd98a745\",\"procedure\":{\"name\":\"http\",\"version\":\"1\"},\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "9477cd563ebd8b737be07a7efcee19e17ca025fa394a6573d301cedeb309d90d"
+    },
+    {
+      "shows": "retired_date_record",
+      "about": "A `record_retired` of `due`'s `d1`, one version on: the record that holds a date goes, its values kept in the log.",
+      "line": "{\"body\":{\"key\":\"d1\",\"kind\":\"record_retired\",\"type\":\"due\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"4717a4dbbf3d118bbae89593521ab0fb45c14d0fcfec7f5535f1cb298b5fd623\",\"id\":\"00000000000000000000000000000028\",\"known_at\":\"2026-10-05T09:00:11.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":40,\"prev\":\"9477cd563ebd8b737be07a7efcee19e17ca025fa394a6573d301cedeb309d90d\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "4717a4dbbf3d118bbae89593521ab0fb45c14d0fcfec7f5535f1cb298b5fd623"
+    },
+    {
+      "shows": "erasable",
+      "about": "A `declared` type whose `email` is declared `erasable` (058): a source's values of it enter the log sealed under that source's key.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"source\",\"name\":\"id\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"source\",\"erasable\":true,\"name\":\"email\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"derived\",\"depends_on\":[\"email\"],\"function\":\"shout\",\"name\":\"loud\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"key\":[\"id\"],\"name\":\"contact\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"afdcd0c5f38af29d828436451300630e1d40daf223c2ec316dd5e7f400a221fd\",\"id\":\"5c3e8a1f2b7d4e9a0c6f1b3d8e2a7c41\",\"known_at\":\"2026-10-05T09:00:12.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":41,\"prev\":\"4717a4dbbf3d118bbae89593521ab0fb45c14d0fcfec7f5535f1cb298b5fd623\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "afdcd0c5f38af29d828436451300630e1d40daf223c2ec316dd5e7f400a221fd"
+    },
+    {
+      "shows": "sealed_ingest",
+      "about": "A `record_ingested` whose `sealed` names the key `1` of its source and the member `email`, which the patch leaves out and the box holds, AES-256-GCM-SIV over the canonical bytes of `{\"email\":\"ada@example.org\"}` (§1.4); the box is among the parts of its id. The vectors' key is SHA-256 of `lakelands:vectors:key`.",
+      "line": "{\"body\":{\"key\":\"c1\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"id\":\"c1\"},\"type\":\"contact\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"4a6a6eb0b95ef70ba2821bdc17d7f58abe530f910488f3c7abe2b68a4904d68b\",\"id\":\"3b513fc3e1a671dad812f33c7ef33903\",\"known_at\":\"2026-10-05T09:00:13.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":42,\"prev\":\"afdcd0c5f38af29d828436451300630e1d40daf223c2ec316dd5e7f400a221fd\",\"sealed\":{\"box\":\"XIEJeCE+lzLURjPkel4uOi+5CgnfK2YLZbz4Oq6+v/TsUxDUIoZNny/Zpw==\",\"fields\":[\"email\"],\"key\":\"1\"},\"source\":\"crm\",\"v\":28,\"writer\":\"service:crm\"}",
+      "hash": "4a6a6eb0b95ef70ba2821bdc17d7f58abe530f910488f3c7abe2b68a4904d68b"
+    },
+    {
+      "shows": "sealed_output",
+      "about": "A recorded output computed from `crm`'s erasable value: `sealed` names the key and the source, the `output` is sealed, and the `input` is an HMAC under a key derived from the source's (§1.4).",
+      "line": "{\"body\":{\"field\":[\"contact\",\"c1\",\"loud\"],\"input\":\"485a52cd131c3a003a51dbf1bc558f53255ccf11f12da73be680d0545b0888b0\",\"kind\":\"output_recorded\",\"output\":\"VGlIWoOFpr1x7HCPVB174ML9+wiFL3lSTiNWClGfoT8Z\",\"seam\":\"function:http:shout\"},\"cause\":42,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"47faa10b7adb9edd3bc71c5c5dc071d3140cff3d49db34496b18f7108c3be387\",\"id\":\"0000000000000000000000000000002b\",\"known_at\":\"2026-10-05T09:00:14.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":43,\"prev\":\"4a6a6eb0b95ef70ba2821bdc17d7f58abe530f910488f3c7abe2b68a4904d68b\",\"procedure\":{\"name\":\"shout\",\"version\":\"1\"},\"sealed\":{\"key\":\"1\",\"source\":\"crm\"},\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "47faa10b7adb9edd3bc71c5c5dc071d3140cff3d49db34496b18f7108c3be387"
+    },
+    {
+      "shows": "set_across",
+      "about": "A `declared` object set whose `where` reads across an edge: `shelf.capacity`, through the derived relation `shelf` onto the shelf's key (`docs/decisions/055-a-path-steps-through-a-reference.md`).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"object_set\",\"name\":\"big_shelf_slips\",\"of\":\"slip\",\"where\":\"shelf.capacity > 10\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d9eec3a532b0bfcf5e217f41ff760713661af8cdc246c8279c06a71b274e7410\",\"id\":\"a3c5e7f9b1d2046e8a0c2e4f6b8d1a37\",\"known_at\":\"2026-10-05T09:00:15.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":44,\"prev\":\"47faa10b7adb9edd3bc71c5c5dc071d3140cff3d49db34496b18f7108c3be387\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "d9eec3a532b0bfcf5e217f41ff760713661af8cdc246c8279c06a71b274e7410"
+    },
+    {
+      "shows": "trigger_across",
+      "about": "A `declared` trigger whose `when` reads across an edge and asks `exists` of the derived relation: `exists(shelf) and shelf.capacity > 10` (055).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"trigger\",\"name\":\"slip_on_big_shelf\",\"on\":\"slip\",\"when\":\"exists(shelf) and shelf.capacity > 10\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"a251b2962f4c386e12faab0c39d82b504212f95ac16cc864fb251306055afc98\",\"id\":\"b4d6f8a0c2e3157f9b1d3f5a7c9e2b48\",\"known_at\":\"2026-10-05T09:00:16.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":45,\"prev\":\"d9eec3a532b0bfcf5e217f41ff760713661af8cdc246c8279c06a71b274e7410\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "a251b2962f4c386e12faab0c39d82b504212f95ac16cc864fb251306055afc98"
+    },
+    {
+      "shows": "constraints",
+      "about": "A `declared` type `payment` with two constraints (`docs/decisions/059-a-type-declares-its-constraints.md`): `never_overpaid`, which admits at ingest, and `closed_stays`, which reads `previous` and refuses at ingest by default.",
+      "line": "{\"body\":{\"declaration\":{\"constraints\":[{\"at_ingest\":\"admit\",\"holds\":\"paid <= amount\",\"name\":\"never_overpaid\"},{\"description\":\"A closed payment stays closed.\",\"holds\":\"not (previous(status) = 'closed') or status = 'closed'\",\"name\":\"closed_stays\"}],\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"no\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"name\":\"amount\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}},{\"authority\":\"authored\",\"name\":\"paid\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}},{\"authority\":\"authored\",\"name\":\"status\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"key\":[\"no\"],\"name\":\"payment\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"b6ed4a07160a5ec5f939f61637eb69ecdda420332d7ecaeace96f82f4f2b030d\",\"id\":\"c5e7a9b1d3f4268a0c2e4b6d8f1a3c59\",\"known_at\":\"2026-10-05T09:00:17.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":46,\"prev\":\"a251b2962f4c386e12faab0c39d82b504212f95ac16cc864fb251306055afc98\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "b6ed4a07160a5ec5f939f61637eb69ecdda420332d7ecaeace96f82f4f2b030d"
+    },
+    {
+      "shows": "source_forgotten",
+      "about": "A host forgot `crm`, naming the act it belongs to: its key's version `1` is destroyed, and every value it sealed folds as erased, before this position and after (§2.3, 058).",
+      "line": "{\"body\":{\"act\":47,\"keys\":[\"1\"],\"kind\":\"source_forgotten\",\"source\":\"crm\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"e9b22a089747e084e77309efa265fce999c7c23fcbc380a9d67fa9fbd28f2e50\",\"id\":\"0000000000000000000000000000002f\",\"known_at\":\"2026-10-05T09:00:18.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":47,\"prev\":\"b6ed4a07160a5ec5f939f61637eb69ecdda420332d7ecaeace96f82f4f2b030d\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "e9b22a089747e084e77309efa265fce999c7c23fcbc380a9d67fa9fbd28f2e50"
+    },
+    {
+      "shows": "verb_authority",
+      "about": "A `declared` type `parcel` whose `state` only its verbs write (`authority: verb`, lakelands#1130), with an `initial`: `upsert` and `ingest` are refused it, a verb's `set` writes it.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"no\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"verb\",\"initial\":\"packed\",\"name\":\"state\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"parcel\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"a64305814476577d2c4e37b7ef51ef87b54190ae2b7c87090a2a93d7540af1d4\",\"id\":\"00000000000000000000000000000030\",\"known_at\":\"2026-10-05T09:00:19.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":48,\"prev\":\"e9b22a089747e084e77309efa265fce999c7c23fcbc380a9d67fa9fbd28f2e50\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "a64305814476577d2c4e37b7ef51ef87b54190ae2b7c87090a2a93d7540af1d4"
+    },
+    {
+      "shows": "setting_declared",
+      "about": "A `declared` setting `vat_rate` of the host (063, extended, lakelands#996): a `decimal`, with its unit, its meaning and its group `operator`. Every write of `vat_rate` is judged as a write of a decimal field.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"setting\",\"description\":\"The VAT rate on net amounts.\",\"group\":\"operator\",\"key\":\"vat_rate\",\"type\":{\"kind\":\"decimal\"},\"unit\":\"fraction\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"ff15ab7a8b265c5b7f82e46d8f868f7861615fd1f0b0bda914c8de665d3368f8\",\"id\":\"00000000000000000000000000000031\",\"known_at\":\"2026-10-05T09:00:20.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":49,\"prev\":\"a64305814476577d2c4e37b7ef51ef87b54190ae2b7c87090a2a93d7540af1d4\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "ff15ab7a8b265c5b7f82e46d8f868f7861615fd1f0b0bda914c8de665d3368f8"
+    },
+    {
+      "shows": "setting_group",
+      "about": "A `record_upserted` of the `sys.setting` `vat_rate` carrying the `group` the store stamps from its declaration, which a grant's `only` on `sys.setting` names.",
+      "line": "{\"body\":{\"key\":\"vat_rate\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"group\":\"operator\",\"key\":\"vat_rate\",\"value\":\"0.19\"},\"type\":\"sys.setting\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"b93a7af5882a45832268c64174fc960cc95675a26d09a155fa6f2495f6fb2c30\",\"id\":\"00000000000000000000000000000032\",\"known_at\":\"2026-10-05T09:00:21.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":50,\"prev\":\"ff15ab7a8b265c5b7f82e46d8f868f7861615fd1f0b0bda914c8de665d3368f8\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "b93a7af5882a45832268c64174fc960cc95675a26d09a155fa6f2495f6fb2c30"
+    },
+    {
+      "shows": "proposed_plan",
+      "about": "A `write_proposed` whose `declare` carries its plan: per type it would compute again, the records computed again and those it would leave naming no live record (062).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p-plan\",\"why\":\"the tickets computed again\",\"write\":{\"declarations\":[{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"title\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"ticket\"}],\"plan\":{\"at\":50,\"lossless\":true,\"report_id\":\"50-1b675859bff74c8a1e3125b108e7b6b455ca2841c9bf3df0f307e491c5e52e05\",\"types\":[{\"fields\":[],\"from_schema_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"lossless\":true,\"recomputed\":3,\"records_scanned\":3,\"report_id\":\"\",\"to_schema_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"type\":\"ticket\",\"unlive\":[{\"field\":\"owner\",\"records\":1,\"sample_keys\":[\"t2\"]}]}]},\"write\":\"declare\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"baad7b675140fbb0ce7eddbebd64bd35e33d128754f101ad23550248b982f936\",\"id\":\"00000000000000000000000000000033\",\"known_at\":\"2026-10-05T09:00:21.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":51,\"prev\":\"b93a7af5882a45832268c64174fc960cc95675a26d09a155fa6f2495f6fb2c30\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "baad7b675140fbb0ce7eddbebd64bd35e33d128754f101ad23550248b982f936"
+    },
+    {
+      "shows": "delivery",
+      "about": "A `record_ingested` of `erp` in the delivery `batch-7`, the id its caller gave the `ingest` (§1.1): every record of that call carries it, and its id is made without it (§3), so the same record delivered again under another delivery is a duplicate.",
+      "line": "{\"body\":{\"key\":\"INV-2\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"amount\":\"80.00\",\"number\":\"INV-2\"},\"type\":\"invoice\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"batch-7\",\"fence\":1,\"hash\":\"009d317f5f12351d76b8bfb0c79c1d6aa1000dbfacbc498b52a9d051d8b1b893\",\"id\":\"d9f9f007b9f1a374094d9a22e559af9a\",\"known_at\":\"2026-10-05T09:00:22.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":52,\"prev\":\"baad7b675140fbb0ce7eddbebd64bd35e33d128754f101ad23550248b982f936\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "009d317f5f12351d76b8bfb0c79c1d6aa1000dbfacbc498b52a9d051d8b1b893"
+    },
+    {
+      "shows": "function_risk",
+      "about": "A `declared` function of the backing `http` that declares `risk: high`: a call it makes due is proposed, and made when accepted (§2.3, 064).",
+      "line": "{\"body\":{\"declaration\":{\"backing\":\"http\",\"config\":{\"url\":\"https://notify.example/send\"},\"declare\":\"function\",\"inputs\":[{\"authority\":\"authored\",\"name\":\"subject\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"notify\",\"risk\":\"high\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"c405f5118accc8a9bf279f0e89e9968d7f92bb81184c0c0375c3fdbc00d18c4c\",\"id\":\"00000000000000000000000000000035\",\"known_at\":\"2026-10-05T09:00:23.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":53,\"prev\":\"009d317f5f12351d76b8bfb0c79c1d6aa1000dbfacbc498b52a9d051d8b1b893\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "c405f5118accc8a9bf279f0e89e9968d7f92bb81184c0c0375c3fdbc00d18c4c"
+    },
+    {
+      "shows": "computed_by_function",
+      "about": "A `declared` type whose field `notice` is computed by `notify`, the function declared at position 53 (§2.3).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"subject\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"derived\",\"depends_on\":[\"subject\"],\"function\":\"notify\",\"name\":\"notice\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"alert\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"7368089c079e9abcda73fda356eb9a1cfef18d0b3bb36cd28911f9c2eae43823\",\"id\":\"00000000000000000000000000000036\",\"known_at\":\"2026-10-05T09:00:24.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":54,\"prev\":\"c405f5118accc8a9bf279f0e89e9968d7f92bb81184c0c0375c3fdbc00d18c4c\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "7368089c079e9abcda73fda356eb9a1cfef18d0b3bb36cd28911f9c2eae43823"
+    },
+    {
+      "shows": "computed_write",
+      "about": "A `record_upserted` of that type, which makes the call of `notify` due: the write the next line names as its cause (§2.4).",
+      "line": "{\"body\":{\"key\":\"a1\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"subject\":\"disk full\"},\"type\":\"alert\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"056c9ee5294a075915325be7a528f001ee907c6b515ff2f18586e92fc04d59af\",\"id\":\"00000000000000000000000000000037\",\"known_at\":\"2026-10-05T09:00:25.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":55,\"prev\":\"7368089c079e9abcda73fda356eb9a1cfef18d0b3bb36cd28911f9c2eae43823\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "056c9ee5294a075915325be7a528f001ee907c6b515ff2f18586e92fc04d59af"
+    },
+    {
+      "shows": "proposed_compute",
+      "about": "A `write_proposed` the store appended for the call of `notify` that the write at position 55 made due, as its writer: the record, the field its output fills and the call's digest on that record as that write made it (§2.5, 064). It holds no inputs: they are the record's, which a source's forgetting may have erased (058).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"00000000000000000000000000000038\",\"why\":\"`notify` is declared high risk; its call is made when accepted\",\"write\":{\"field\":\"notice\",\"function\":\"notify\",\"input\":\"8ff7e3a8569bdcce801457c2714e79a50f278951d066a1f022928062c260d1d6\",\"key\":\"a1\",\"type\":\"alert\",\"write\":\"compute\"}},\"cause\":55,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"b64437ac54da4ce8da0cfa8e8119ffe0ed5a028899befd8d957146337a04a8f3\",\"id\":\"00000000000000000000000000000038\",\"known_at\":\"2026-10-05T09:00:26.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":56,\"prev\":\"056c9ee5294a075915325be7a528f001ee907c6b515ff2f18586e92fc04d59af\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "b64437ac54da4ce8da0cfa8e8119ffe0ed5a028899befd8d957146337a04a8f3"
+    },
+    {
+      "shows": "withdrawn",
+      "about": "A `declared` withdrawal of the trigger `shelved` (lakelands#1219): from this position on it is not in force, and a read as of before still sees it; its version, 2, follows the declaration it withdraws, and a later declaration of the name takes 3.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"withdraw\",\"kind\":\"trigger\",\"name\":\"shelved\"},\"kind\":\"declared\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"8e535fe226020dacf1a517386874968127b9a815da8cdc6aa6c4e8b9ab3d9cf7\",\"id\":\"20255277d343a5f6df3e3a890166e268\",\"known_at\":\"2026-10-05T09:00:27.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":57,\"prev\":\"b64437ac54da4ce8da0cfa8e8119ffe0ed5a028899befd8d957146337a04a8f3\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "8e535fe226020dacf1a517386874968127b9a815da8cdc6aa6c4e8b9ab3d9cf7"
+    },
+    {
+      "shows": "retired_by_verbs",
+      "about": "A `declared` type `voucher` whose records only its verbs retire (`retired_by: verbs`, lakelands#1148): `retire` is refused it, a verb whose effect is `retire` retires one.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"no\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"name\":\"state\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"voucher\",\"retired_by\":\"verbs\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"b8b32aadfe45cbf1dee762bb36b24fd121d6abf5161b046807df83e3cfda6953\",\"id\":\"00000000000000000000000000000039\",\"known_at\":\"2026-10-05T09:00:28.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":58,\"prev\":\"8e535fe226020dacf1a517386874968127b9a815da8cdc6aa6c4e8b9ab3d9cf7\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "b8b32aadfe45cbf1dee762bb36b24fd121d6abf5161b046807df83e3cfda6953"
+    },
+    {
+      "shows": "retire_effect",
+      "about": "A `declared` verb `redeem` whose effect is `retire` (lakelands#1148): its call retires the record it is called on, under its `requires`.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"verb\",\"effect\":\"retire\",\"name\":\"redeem\",\"on\":\"voucher\",\"requires\":\"state = 'issued'\",\"risk\":\"low\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"70fed80dd00483fe370ed8faf8f7a1b99b66079aadb8d16c8fa2b240356100aa\",\"id\":\"0000000000000000000000000000003a\",\"known_at\":\"2026-10-05T09:00:29.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":59,\"prev\":\"b8b32aadfe45cbf1dee762bb36b24fd121d6abf5161b046807df83e3cfda6953\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "70fed80dd00483fe370ed8faf8f7a1b99b66079aadb8d16c8fa2b240356100aa"
+    },
+    {
+      "shows": "trigger_change_guard",
+      "about": "A `declared` trigger whose guard reads `created()`, strict, firing on authored writes and ingests alone and binding its reactions to depth 1: `when_strict` and `on_changes` (lakelands#1215, lakelands#1217).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"trigger\",\"max_depth\":1,\"name\":\"slip_made\",\"on\":\"slip\",\"on_changes\":[\"upserted\",\"ingested\"],\"when\":\"created()\",\"when_strict\":true},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"ec2f4214a6da70e7fa0cc6d452d61ac47c0a41b9210c0b02c6737514eccd34e4\",\"id\":\"0000000000000000000000000000003b\",\"known_at\":\"2026-10-05T09:00:30.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":60,\"prev\":\"70fed80dd00483fe370ed8faf8f7a1b99b66079aadb8d16c8fa2b240356100aa\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "ec2f4214a6da70e7fa0cc6d452d61ac47c0a41b9210c0b02c6737514eccd34e4"
+    },
+    {
+      "shows": "slip_write",
+      "about": "A write that makes the slip `S-1`, which fires `slip_made` (§2.5), made by `agent:agent` for `human:reader`: the envelope's `on_behalf_of`, beside `writer` (§1.1); and the host's word for why it wrote, `live`, in `context.occasion`, and the door it was asked through, `mcp_stdio`, in `context.asked_through` (§1.1).",
+      "line": "{\"body\":{\"key\":\"S-1\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"number\":\"S-1\",\"shelf_code\":\"A\"},\"type\":\"slip\",\"version\":1},\"context\":{\"asked_through\":\"mcp_stdio\",\"depth\":0,\"occasion\":\"live\",\"origin\":\"direct\"},\"fence\":1,\"hash\":\"c7d801d41feb3584c18d0766227843b234e4bfc91bc16acead8805c635c2604b\",\"id\":\"0000000000000000000000000000003c\",\"known_at\":\"2026-10-05T09:00:31.000000Z\",\"lake\":\"vectors\",\"on_behalf_of\":\"human:reader\",\"origin\":\"authored\",\"position\":61,\"prev\":\"ec2f4214a6da70e7fa0cc6d452d61ac47c0a41b9210c0b02c6737514eccd34e4\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "c7d801d41feb3584c18d0766227843b234e4bfc91bc16acead8805c635c2604b"
+    },
+    {
+      "shows": "fired_change",
+      "about": "A `trigger_fired` of `slip_made`, whose guard `created()` held, saying the write at its cause was an authored write that made the record: `change` and `created` (lakelands#1217).",
+      "line": "{\"body\":{\"change\":\"upserted\",\"created\":true,\"key\":\"S-1\",\"kind\":\"trigger_fired\",\"trigger\":\"slip_made\",\"type\":\"slip\"},\"cause\":61,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"78f6b33368511b7aec0ed2512fa3d82c16b17d2e03592951651c5e69be76ab1a\",\"id\":\"0000000000000000000000000000003d\",\"known_at\":\"2026-10-05T09:00:31.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":62,\"prev\":\"c7d801d41feb3584c18d0766227843b234e4bfc91bc16acead8805c635c2604b\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "78f6b33368511b7aec0ed2512fa3d82c16b17d2e03592951651c5e69be76ab1a"
+    },
+    {
+      "shows": "reaction_write",
+      "about": "A host's reaction to `slip_made`'s firing, one deeper: its context is reactive at depth 1 and its cause the firing. It makes the slip `S-2`.",
+      "line": "{\"body\":{\"key\":\"S-2\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"number\":\"S-2\",\"shelf_code\":\"B\"},\"type\":\"slip\",\"version\":1},\"cause\":62,\"context\":{\"depth\":1,\"origin\":\"reactive\"},\"fence\":1,\"hash\":\"9fb0071f24d926b5b580e32cebf8921649bccb04475ed70e3253db79435d80e2\",\"id\":\"0000000000000000000000000000003e\",\"known_at\":\"2026-10-05T09:00:32.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":63,\"prev\":\"78f6b33368511b7aec0ed2512fa3d82c16b17d2e03592951651c5e69be76ab1a\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "9fb0071f24d926b5b580e32cebf8921649bccb04475ed70e3253db79435d80e2"
+    },
+    {
+      "shows": "trigger_dropped",
+      "about": "A `trigger_dropped` in place of `slip_made`'s firing: the write at its cause is at depth 1, the trigger's `max_depth`, so a reaction to it could write nothing. (lakelands#1216).",
+      "line": "{\"body\":{\"bound\":\"trigger\",\"depth\":1,\"key\":\"S-2\",\"kind\":\"trigger_dropped\",\"max_depth\":1,\"trigger\":\"slip_made\",\"type\":\"slip\"},\"cause\":63,\"context\":{\"depth\":1,\"origin\":\"reactive\"},\"fence\":1,\"hash\":\"c45fd27dc38e570fa6eac49289c4b6b46998a6997bdb8305abd7bc4e2175ff38\",\"id\":\"0000000000000000000000000000003f\",\"known_at\":\"2026-10-05T09:00:32.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":64,\"prev\":\"9fb0071f24d926b5b580e32cebf8921649bccb04475ed70e3253db79435d80e2\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "c45fd27dc38e570fa6eac49289c4b6b46998a6997bdb8305abd7bc4e2175ff38"
+    },
+    {
+      "shows": "untyped_input",
+      "about": "A `declared` function whose input states no `type` (lakelands#933): a type binds it as a field of any kind, and the function reads the value in the kind that type holds it.",
+      "line": "{\"body\":{\"declaration\":{\"backing\":\"http\",\"config\":{\"url\":\"https://notify.example/send\"},\"declare\":\"function\",\"inputs\":[{\"authority\":\"authored\",\"name\":\"amount\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false}],\"name\":\"tally\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"81f7d7c7b7dcca869a594de0a5e14c713cc4e61454ba22a7d2bf14b61467d055\",\"id\":\"00000000000000000000000000000040\",\"known_at\":\"2026-10-05T09:00:33.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":65,\"prev\":\"c45fd27dc38e570fa6eac49289c4b6b46998a6997bdb8305abd7bc4e2175ff38\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "81f7d7c7b7dcca869a594de0a5e14c713cc4e61454ba22a7d2bf14b61467d055"
+    },
+    {
+      "shows": "values_removed",
+      "about": "A host took back `erp`'s delivery `batch-7`: each value its events wrote folds as erased, at every position (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`).",
+      "line": "{\"body\":{\"kind\":\"values_removed\",\"selection\":{\"delivery\":\"batch-7\"},\"source\":\"erp\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"dc2a8994f8809a6c71173e6074d95289e980cca5302e1716fd3eaba8f41e7279\",\"id\":\"00000000000000000000000000000041\",\"known_at\":\"2026-10-05T09:00:34.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":66,\"prev\":\"81f7d7c7b7dcca869a594de0a5e14c713cc4e61454ba22a7d2bf14b61467d055\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "dc2a8994f8809a6c71173e6074d95289e980cca5302e1716fd3eaba8f41e7279"
+    },
+    {
+      "shows": "removal_retires",
+      "about": "The `record_retired` of `INV-2`, which only that delivery wrote, in the same append as the act (065).",
+      "line": "{\"body\":{\"key\":\"INV-2\",\"kind\":\"record_retired\",\"type\":\"invoice\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"06c53b1f2ce633ab988f1160af915db7fb254bf3ffe0dcaccdd0e459ae451c46\",\"id\":\"00000000000000000000000000000042\",\"known_at\":\"2026-10-05T09:00:34.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":67,\"prev\":\"dc2a8994f8809a6c71173e6074d95289e980cca5302e1716fd3eaba8f41e7279\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "06c53b1f2ce633ab988f1160af915db7fb254bf3ffe0dcaccdd0e459ae451c46"
+    },
+    {
+      "shows": "delivery_own",
+      "about": "A `record_ingested` of `erp` whose caller named no delivery: it is in the store's own, `d` and the position of the first event its call appended (§1.1).",
+      "line": "{\"body\":{\"key\":\"INV-3\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"amount\":\"12.00\",\"number\":\"INV-3\"},\"type\":\"invoice\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"d68\",\"fence\":1,\"hash\":\"9dcbba87ccbf11e6e77ab57e2e455902b0136f970a14ccf6eb0661eee787ee3e\",\"id\":\"c03aeadc58b93705f087d53c2a54f646\",\"known_at\":\"2026-10-05T09:00:35.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":68,\"prev\":\"06c53b1f2ce633ab988f1160af915db7fb254bf3ffe0dcaccdd0e459ae451c46\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "9dcbba87ccbf11e6e77ab57e2e455902b0136f970a14ccf6eb0661eee787ee3e"
+    },
+    {
+      "shows": "removed_before",
+      "about": "A host took back what `erp` wrote before a time of the log's own clock: the act names the selection and `before`, the first position the time does not reach, and no `keys`, since `erp` seals nothing (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`). What the delivery taken back at 66 wrote is not taken again.",
+      "line": "{\"body\":{\"before\":69,\"kind\":\"values_removed\",\"selection\":{\"written_before\":\"2026-10-05T09:00:36.000000Z\"},\"source\":\"erp\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"4f5888fdb902ed086b1e16d53ea3ca1a0674d20af312f6b4ab4274004c4a2375\",\"id\":\"00000000000000000000000000000043\",\"known_at\":\"2026-10-05T09:00:36.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":69,\"prev\":\"9dcbba87ccbf11e6e77ab57e2e455902b0136f970a14ccf6eb0661eee787ee3e\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "4f5888fdb902ed086b1e16d53ea3ca1a0674d20af312f6b4ab4274004c4a2375"
+    },
+    {
+      "shows": "removal_by_time_retires",
+      "about": "The `record_retired` of `INV-3`, which only `erp` wrote before that time, in the same append as the act (065).",
+      "line": "{\"body\":{\"key\":\"INV-3\",\"kind\":\"record_retired\",\"type\":\"invoice\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"c6d066eb98126a34b89ac3beddefd2e0b769a03a7eafd36a396a072e37a8f8d9\",\"id\":\"00000000000000000000000000000044\",\"known_at\":\"2026-10-05T09:00:36.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":70,\"prev\":\"4f5888fdb902ed086b1e16d53ea3ca1a0674d20af312f6b4ab4274004c4a2375\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "c6d066eb98126a34b89ac3beddefd2e0b769a03a7eafd36a396a072e37a8f8d9"
+    },
+    {
+      "shows": "proposed_migrate_recomputed",
+      "about": "A `write_proposed` whose write is a migration of `loan` that computes `days` again, its report as every migration's is: it holds `recomputed`, the live records the migration computes again, here `l1`, and would hold `unlive` where the migration moved a reference (`docs/decisions/062-a-change-plans-before-it-acts.md`). The proposals at 12 and 29 hold no `recomputed`, which a writer never leaves out; a reader completes such a report as `recomputed: 0` and makes its `report_id` again.",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p-days-inclusive\",\"why\":\"a loan's days count the day it went out\",\"write\":{\"migration\":{\"to\":{\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"out_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"authored\",\"name\":\"back_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date_time\"}},{\"authority\":\"derived\",\"depends_on\":[\"out_on\",\"back_on\"],\"derived\":\"floor((back_on - out_on) / 1d) + 1\",\"name\":\"days\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"name\":\"loan\"}},\"report\":{\"fields\":[],\"from_schema_hash\":\"511da18676a5fa18d07778c05e74757021b0606ca2023cdabd3cb815c8bd0b89\",\"lossless\":true,\"recomputed\":1,\"records_scanned\":1,\"report_id\":\"70-2c391be9f25859597695b738e5d3997b7321f13dc1430fb513ad58981f35913c\",\"restated\":[{\"field\":\"days\",\"member\":\"derived\",\"to\":\"floor((back_on - out_on) / 1d) + 1\",\"was\":\"floor((back_on - out_on) / 1d)\"}],\"to_schema_hash\":\"511da18676a5fa18d07778c05e74757021b0606ca2023cdabd3cb815c8bd0b89\",\"type\":\"loan\"},\"write\":\"migrate\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"25cef57a91c7325d9afeb04ada4670f0faf8c2002a37c1df8f235aa438b6af75\",\"id\":\"00000000000000000000000000000045\",\"known_at\":\"2026-10-05T09:00:37.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":71,\"prev\":\"c6d066eb98126a34b89ac3beddefd2e0b769a03a7eafd36a396a072e37a8f8d9\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "25cef57a91c7325d9afeb04ada4670f0faf8c2002a37c1df8f235aa438b6af75"
+    },
+    {
+      "shows": "sealed_apart",
+      "about": "An ingest of `hr` in the delivery `late`, which asked `sealed_apart` (065): `sealed` names `hr`'s version `1` and, in `apart`, the delivery's own key `a1`, and `email` is in a box sealed under the key HKDF-SHA-256 derives from the two (§1.4); the box is among the parts of its id.",
+      "line": "{\"body\":{\"key\":\"c5\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"id\":\"c5\"},\"type\":\"contact\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"late\",\"fence\":1,\"hash\":\"cbdf429d0528b336346ca0d9da86dfe9e83c02636e9589b773fd28a9a4286312\",\"id\":\"a9a0dc60c2d315b93f3c033611321320\",\"known_at\":\"2026-10-05T09:00:38.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":72,\"prev\":\"25cef57a91c7325d9afeb04ada4670f0faf8c2002a37c1df8f235aa438b6af75\",\"sealed\":{\"apart\":[\"a1\"],\"box\":\"QX+63qR2ZMZeH/pGK7QISfr33G+izd0q1ILc3mCLLm13ysduRrtx0X0x9A==\",\"fields\":[\"email\"],\"key\":\"1\"},\"source\":\"hr\",\"v\":28,\"writer\":\"service:hr\"}",
+      "hash": "cbdf429d0528b336346ca0d9da86dfe9e83c02636e9589b773fd28a9a4286312"
+    },
+    {
+      "shows": "sealed_apart_output",
+      "about": "The output `shout` recorded over `c5`'s `email`, sealed under `hr`'s version `1` composed with `a1`, and its `input` digested under the same composed key: it dies with either key (065).",
+      "line": "{\"body\":{\"field\":[\"contact\",\"c5\",\"loud\"],\"input\":\"d9146ac51f02da40e0566e6121639d140c2988ad27fb8f72b661b204dae7fe78\",\"kind\":\"output_recorded\",\"output\":\"ZITMbRdCdpQkr7O9LOXNF2CUqQIUOV1D+zdx8hREsNQ4\",\"seam\":\"function:http:shout\"},\"cause\":72,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"c0001b1636e16a0aa07649dd94c2c47f7498967944ccd29dfc963315378ded5f\",\"id\":\"00000000000000000000000000000049\",\"known_at\":\"2026-10-05T09:00:39.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":73,\"prev\":\"cbdf429d0528b336346ca0d9da86dfe9e83c02636e9589b773fd28a9a4286312\",\"procedure\":{\"name\":\"shout\",\"version\":\"1\"},\"sealed\":{\"apart\":[\"a1\"],\"key\":\"1\",\"source\":\"hr\"},\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "c0001b1636e16a0aa07649dd94c2c47f7498967944ccd29dfc963315378ded5f"
+    },
+    {
+      "shows": "removed_apart",
+      "about": "A `values_removed` taking back `hr`'s delivery `late`, naming in `apart` the key `a1` it destroys and no version: the delivery is shredded alone (065).",
+      "line": "{\"body\":{\"apart\":[\"a1\"],\"kind\":\"values_removed\",\"selection\":{\"delivery\":\"late\"},\"source\":\"hr\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"800473357580cc5371e69bec3d8b45fd8cd43edbc322f5dee072fc0afb3c2f26\",\"id\":\"0000000000000000000000000000004a\",\"known_at\":\"2026-10-05T09:00:40.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":74,\"prev\":\"c0001b1636e16a0aa07649dd94c2c47f7498967944ccd29dfc963315378ded5f\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "800473357580cc5371e69bec3d8b45fd8cd43edbc322f5dee072fc0afb3c2f26"
+    },
+    {
+      "shows": "removal_apart_retires",
+      "about": "The `record_retired` of `c5`, which only the delivery taken back wrote, in the act's append.",
+      "line": "{\"body\":{\"key\":\"c5\",\"kind\":\"record_retired\",\"type\":\"contact\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"4e012dc35c826cda5b25a4eb5f79756fb835aeeebe7e523d9ab9578049b4e735\",\"id\":\"0000000000000000000000000000004b\",\"known_at\":\"2026-10-05T09:00:40.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":75,\"prev\":\"800473357580cc5371e69bec3d8b45fd8cd43edbc322f5dee072fc0afb3c2f26\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "4e012dc35c826cda5b25a4eb5f79756fb835aeeebe7e523d9ab9578049b4e735"
+    },
+    {
+      "shows": "admits",
+      "about": "A `declared` type `item` whose authored `title` admits the source `samples` (069): `ingest` writes it under `samples` alone, where no other hand's value stands. `admits` is not hashed, so the type's schema hash is the one it has without it.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"admits\":[\"samples\"],\"authority\":\"authored\",\"name\":\"title\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"authority\":\"authored\",\"name\":\"note\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}}],\"name\":\"item\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"8871a493d233fc2dfdaf17e2f797949e0889eea6114b5ae04e229d12dea9d3c0\",\"id\":\"0000000000000000000000000000004c\",\"known_at\":\"2026-10-05T09:00:41.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":76,\"prev\":\"4e012dc35c826cda5b25a4eb5f79756fb835aeeebe7e523d9ab9578049b4e735\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "8871a493d233fc2dfdaf17e2f797949e0889eea6114b5ae04e229d12dea9d3c0"
+    },
+    {
+      "shows": "removed_seen_before",
+      "about": "A `values_removed` taking back what `erp` says it observed before 08:00 on 2026-09-24, the ingest of `INV-1` at 4 among it, whose `seen_at` is 07:59:30.25 (065, lakelands#1166): the source's word selects events wherever they stand, so it names no `before`, and an earlier act took `INV-1`'s values, so it destroys no key and retires nothing.",
+      "line": "{\"body\":{\"kind\":\"values_removed\",\"selection\":{\"seen_before\":\"2026-09-24T08:00:00.000000Z\"},\"source\":\"erp\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d73285b8047a3e370519f34b85bc128b005efb3b3299e2f99ac7874c88dc754b\",\"id\":\"0000000000000000000000000000004d\",\"known_at\":\"2026-10-05T09:00:42.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":77,\"prev\":\"8871a493d233fc2dfdaf17e2f797949e0889eea6114b5ae04e229d12dea9d3c0\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "d73285b8047a3e370519f34b85bc128b005efb3b3299e2f99ac7874c88dc754b"
+    },
+    {
+      "shows": "verb_granted",
+      "about": "A `declared` verb `void` on `voucher`, `granted` (070): only a caller whose grants on `voucher` name `void` calls it, proposes it or is shown it.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"verb\",\"effect\":\"retire\",\"granted\":true,\"name\":\"void\",\"on\":\"voucher\",\"risk\":\"low\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"7b1192a11255e4c97659564e823eb6b1f781e784a6d4bd6123a9f97ab32f81b7\",\"id\":\"0000000000000000000000000000004e\",\"known_at\":\"2026-10-05T09:00:43.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":78,\"prev\":\"d73285b8047a3e370519f34b85bc128b005efb3b3299e2f99ac7874c88dc754b\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "7b1192a11255e4c97659564e823eb6b1f781e784a6d4bd6123a9f97ab32f81b7"
+    },
+    {
+      "shows": "removed_deliveries",
+      "about": "A `values_removed` taking back `erp`'s deliveries `batch-7` and `d68` in one act (065, lakelands#1290): the set's ids in order, each once, and no `before`. The acts at 66 and 69 took both deliveries' values, so it destroys no key and retires nothing.",
+      "line": "{\"body\":{\"kind\":\"values_removed\",\"selection\":{\"deliveries\":[\"batch-7\",\"d68\"]},\"source\":\"erp\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"ff7f66fc7976d9e9c015fed77e54de7e4bdd0836f1f769cd368105abac41a292\",\"id\":\"0000000000000000000000000000004f\",\"known_at\":\"2026-10-05T09:00:44.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":79,\"prev\":\"7b1192a11255e4c97659564e823eb6b1f781e784a6d4bd6123a9f97ab32f81b7\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "ff7f66fc7976d9e9c015fed77e54de7e4bdd0836f1f769cd368105abac41a292"
+    },
+    {
+      "shows": "verb_preconditions",
+      "about": "A `declared` verb `settle` on `payment` (028, 006): its `requires` reads the call's payload, `payload.amount`, and its precondition `not_overpaid`, judged after it, reads the payload beside the record's own fields; an unmet one is refused said within it.",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"verb\",\"effect\":\"write\",\"name\":\"settle\",\"on\":\"payment\",\"payload\":[{\"authority\":\"authored\",\"name\":\"amount\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"preconditions\":[{\"holds\":\"paid + payload.amount <= amount\",\"name\":\"not_overpaid\"}],\"requires\":\"payload.amount > 0\",\"risk\":\"low\",\"set\":[{\"field\":\"paid\",\"value\":\"paid + payload.amount\"}]},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"83eecdbeef6145eeb95c63e1b22248ba1db01b5e40a430d9c01d39cb92de051e\",\"id\":\"00000000000000000000000000000050\",\"known_at\":\"2026-10-05T09:00:45.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":80,\"prev\":\"ff7f66fc7976d9e9c015fed77e54de7e4bdd0836f1f769cd368105abac41a292\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "83eecdbeef6145eeb95c63e1b22248ba1db01b5e40a430d9c01d39cb92de051e"
+    },
+    {
+      "shows": "proposed_records",
+      "about": "A `write_proposed` whose write is `records`: a change to the `ticket`s whose `title` is `open`, setting it to `closed`, with the plan its proposer was shown: the two records it selects and how many of them each field set changes, and the plan's id, which the store makes over what its reader is shown and every selected key with the version read, here a stand-in (081).",
+      "line": "{\"body\":{\"kind\":\"write_proposed\",\"proposal\":\"p-records\",\"why\":\"every open ticket closed\",\"write\":{\"plan\":{\"at\":80,\"lossless\":true,\"records\":{\"fields\":[{\"field\":\"title\",\"records\":2}],\"sample_keys\":[\"t1\",\"t2\"],\"selected\":2,\"type\":\"ticket\"},\"report_id\":\"ba9f81fb7a624b8ea940b357e56774a0aa1dc3886d8b2a9dc2455f04dcceb455\"},\"to\":{\"set\":{\"title\":\"closed\"}},\"type\":\"ticket\",\"where\":\"title = 'open'\",\"write\":\"records\"}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"143ee40f5df4161b64061a11f5057ba5ff8f91b19292442600f944c9f5974f8c\",\"id\":\"00000000000000000000000000000051\",\"known_at\":\"2026-10-05T09:00:46.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":81,\"prev\":\"83eecdbeef6145eeb95c63e1b22248ba1db01b5e40a430d9c01d39cb92de051e\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "143ee40f5df4161b64061a11f5057ba5ff8f91b19292442600f944c9f5974f8c"
+    },
+    {
+      "shows": "quarantined",
+      "about": "A `record_quarantined` (085): `erp`'s `INV-9` of the delivery `q-1`, refused `invalid` for the field `zz`, which `invoice` does not have, kept as its version 1 under the id `erp`, `q-1`, 0 and the stream gone on. Its cells are the members as sent, `zz` among them; the envelope names the source and the call's delivery, the payload the type, the key as sent, the id, the version, the cells and the refusal. Its id is made under `lakelands:quarantined:v1` over the source, the id's delivery and index, the version before, the cells, the box (none) and the refusal, so the same record sent again in `q-1` and refused the same way has this id and appends nothing.",
+      "line": "{\"body\":{\"cells\":{\"amount\":\"90.00\",\"number\":\"INV-9\",\"zz\":\"x\"},\"id\":{\"delivery\":\"q-1\",\"index\":0,\"source\":\"erp\"},\"key\":\"INV-9\",\"kind\":\"record_quarantined\",\"refusal\":{\"error\":\"refused\",\"field\":\"zz\",\"message\":\"refused on `zz`: `invoice` has no field `zz`\",\"reason\":{\"code\":\"unknown_field\",\"field\":\"zz\",\"message\":\"`invoice` has no field `zz`\",\"refusal\":\"invalid\",\"type\":\"invoice\"}},\"type\":\"invoice\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"q-1\",\"fence\":1,\"hash\":\"91c0e8fe222d2dc382e89b84ffaf3de2b55ea208575a72f5a2889a5606fd6ad4\",\"id\":\"7141e6b1b7fa0c0b1cf9deefb3a50d66\",\"known_at\":\"2026-10-05T09:00:47.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":82,\"prev\":\"143ee40f5df4161b64061a11f5057ba5ff8f91b19292442600f944c9f5974f8c\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "91c0e8fe222d2dc382e89b84ffaf3de2b55ea208575a72f5a2889a5606fd6ad4"
+    },
+    {
+      "shows": "quarantined_again",
+      "about": "The next version of `erp`, `q-1`, 0 (085): `INV-9` resubmitted in the delivery `q-2` with another `amount` and refused again, so version 2; its envelope names `q-2`, the call's, and its id still names `q-1`, the delivery that first quarantined it.",
+      "line": "{\"body\":{\"cells\":{\"amount\":\"9.00\",\"number\":\"INV-9\",\"zz\":\"x\"},\"id\":{\"delivery\":\"q-1\",\"index\":0,\"source\":\"erp\"},\"key\":\"INV-9\",\"kind\":\"record_quarantined\",\"refusal\":{\"error\":\"refused\",\"field\":\"zz\",\"message\":\"refused on `zz`: `invoice` has no field `zz`\",\"reason\":{\"code\":\"unknown_field\",\"field\":\"zz\",\"message\":\"`invoice` has no field `zz`\",\"refusal\":\"invalid\",\"type\":\"invoice\"}},\"type\":\"invoice\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"q-2\",\"fence\":1,\"hash\":\"9c507daece6c1720c812989f33f03e569ac6d9ed3ee766682ba924cd81595049\",\"id\":\"c25bc85f8ec3a8d07d666929d3a6badc\",\"known_at\":\"2026-10-05T09:00:48.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":83,\"prev\":\"91c0e8fe222d2dc382e89b84ffaf3de2b55ea208575a72f5a2889a5606fd6ad4\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "9c507daece6c1720c812989f33f03e569ac6d9ed3ee766682ba924cd81595049"
+    },
+    {
+      "shows": "quarantined_sealed",
+      "about": "A sealed `record_quarantined` of `hr` (085, log-format §1.4): `contact` `c7` refused for `zz`, its cell `email`, of a field `contact` declares `erasable`, sealed in one box under `hr`'s version `1`, the vectors' key, over `{\"email\":\"dan@example.org\"}`, its nonce made from the source, the word `quarantined`, the id's delivery and index and the version before. The cells leave `email` out; `sealed` is in the payload, and the box is among the parts of the id.",
+      "line": "{\"body\":{\"cells\":{\"id\":\"c7\",\"zz\":\"x\"},\"id\":{\"delivery\":\"q-3\",\"index\":0,\"source\":\"hr\"},\"key\":\"c7\",\"kind\":\"record_quarantined\",\"refusal\":{\"error\":\"refused\",\"field\":\"zz\",\"message\":\"refused on `zz`: `contact` has no field `zz`\",\"reason\":{\"code\":\"unknown_field\",\"field\":\"zz\",\"message\":\"`contact` has no field `zz`\",\"refusal\":\"invalid\",\"type\":\"contact\"}},\"sealed\":{\"box\":\"MlGmDYUEx+tY9MNhj+CM03BTSA5ayIVHhX603gRauKgMyDjZhhevFy0rfw==\",\"fields\":[\"email\"],\"key\":\"1\"},\"type\":\"contact\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"q-3\",\"fence\":1,\"hash\":\"9f11846091489fcb65418f0cbad1cb707fac138253a606ebfbf1875bef4e58ef\",\"id\":\"928270fd28c5b80886dbe8f71efa0697\",\"known_at\":\"2026-10-05T09:00:49.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":84,\"prev\":\"9c507daece6c1720c812989f33f03e569ac6d9ed3ee766682ba924cd81595049\",\"source\":\"hr\",\"v\":28,\"writer\":\"service:hr\"}",
+      "hash": "9f11846091489fcb65418f0cbad1cb707fac138253a606ebfbf1875bef4e58ef"
+    },
+    {
+      "shows": "resubmission_lands",
+      "about": "The `record_ingested` of `INV-9` in `q-4` that resubmits `erp`, `q-1`, 0 and lands, made as any ingest is.",
+      "line": "{\"body\":{\"key\":\"INV-9\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"amount\":\"9.00\",\"number\":\"INV-9\"},\"type\":\"invoice\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"q-4\",\"fence\":1,\"hash\":\"5ada063bd7777e2a0dce6f10cbe8c1a6dcf2d7c9e4cd4e12454914ab8f3452ca\",\"id\":\"5c0b6982df5683cc4549fb36b952b7d5\",\"known_at\":\"2026-10-05T09:00:50.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":85,\"prev\":\"9f11846091489fcb65418f0cbad1cb707fac138253a606ebfbf1875bef4e58ef\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "5ada063bd7777e2a0dce6f10cbe8c1a6dcf2d7c9e4cd4e12454914ab8f3452ca"
+    },
+    {
+      "shows": "closed_resubmitted",
+      "about": "A `quarantine_closed` of `erp`, `q-1`, 0 as `resubmitted` (085), in the append of the `record_ingested` at 85 that resubmitted it in `q-4` and landed: the id, its type and key as its last version names them, and why; the envelope is the resubmission's, with no delivery.",
+      "line": "{\"body\":{\"id\":{\"delivery\":\"q-1\",\"index\":0,\"source\":\"erp\"},\"key\":\"INV-9\",\"kind\":\"quarantine_closed\",\"type\":\"invoice\",\"why\":\"resubmitted\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d413a9ff68358a9e5827b17283557e5a4525ea749acec80036ee7aea479cf0e9\",\"id\":\"00000000000000000000000000000056\",\"known_at\":\"2026-10-05T09:00:50.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":86,\"prev\":\"5ada063bd7777e2a0dce6f10cbe8c1a6dcf2d7c9e4cd4e12454914ab8f3452ca\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "d413a9ff68358a9e5827b17283557e5a4525ea749acec80036ee7aea479cf0e9"
+    },
+    {
+      "shows": "closed_dismissed",
+      "about": "A `quarantine_closed` of `hr`, `q-3`, 0 as `dismissed` (085): a person's act, alone in its append, its envelope naming the source; the sealed cell is not erased by it.",
+      "line": "{\"body\":{\"id\":{\"delivery\":\"q-3\",\"index\":0,\"source\":\"hr\"},\"key\":\"c7\",\"kind\":\"quarantine_closed\",\"type\":\"contact\",\"why\":\"dismissed\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"078096883ec4ed9d30da05a488ddced941988c7f025d9d7c8ed5edcb715b7687\",\"id\":\"00000000000000000000000000000057\",\"known_at\":\"2026-10-05T09:00:51.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":87,\"prev\":\"d413a9ff68358a9e5827b17283557e5a4525ea749acec80036ee7aea479cf0e9\",\"source\":\"hr\",\"v\":28,\"writer\":\"human:owner\"}",
+      "hash": "078096883ec4ed9d30da05a488ddced941988c7f025d9d7c8ed5edcb715b7687"
+    },
+    {
+      "shows": "quarantined_constraint",
+      "about": "A `record_quarantined` of `erp`'s `INV-10` in `q-5`, refused `constraint`, `ten` not being a decimal: a refusal of the record, so kept, as `invalid` is.",
+      "line": "{\"body\":{\"cells\":{\"amount\":\"ten\",\"number\":\"INV-10\"},\"id\":{\"delivery\":\"q-5\",\"index\":0,\"source\":\"erp\"},\"key\":\"INV-10\",\"kind\":\"record_quarantined\",\"refusal\":{\"error\":\"refused\",\"field\":\"amount\",\"message\":\"refused on `amount`: not a decimal: \\\"ten\\\"\",\"reason\":{\"code\":\"not_decimal\",\"message\":\"not a decimal: \\\"ten\\\"\",\"refusal\":\"constraint\",\"value\":\"ten\"}},\"type\":\"invoice\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"q-5\",\"fence\":1,\"hash\":\"086053e0504f485641fa162b35404ab368bc71a58fe2458960b417bfb9105d8d\",\"id\":\"17240d414718146782f6eaaae6a73c57\",\"known_at\":\"2026-10-05T09:00:52.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":88,\"prev\":\"078096883ec4ed9d30da05a488ddced941988c7f025d9d7c8ed5edcb715b7687\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "086053e0504f485641fa162b35404ab368bc71a58fe2458960b417bfb9105d8d"
+    },
+    {
+      "shows": "lands",
+      "about": "An ingest of `INV-10` in `q-6`, which lands the key a quarantined record names.",
+      "line": "{\"body\":{\"key\":\"INV-10\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"amount\":\"10.00\",\"number\":\"INV-10\"},\"type\":\"invoice\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"q-6\",\"fence\":1,\"hash\":\"f090d7e4610c1abe7075ff846e1ef82816631cf8ecefd6e5d0383a6e897947b8\",\"id\":\"8186e5c8e3e254636af384ad5e98d6e3\",\"known_at\":\"2026-10-05T09:00:53.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":89,\"prev\":\"086053e0504f485641fa162b35404ab368bc71a58fe2458960b417bfb9105d8d\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "f090d7e4610c1abe7075ff846e1ef82816631cf8ecefd6e5d0383a6e897947b8"
+    },
+    {
+      "shows": "closed_landed",
+      "about": "A `quarantine_closed` of `erp`, `q-5`, 0 as `landed` (085): its key, `invoice` `INV-10`, refused `constraint` at 88, landed by the ingest at 89, which names no resubmission, and the store closes it in that append.",
+      "line": "{\"body\":{\"id\":{\"delivery\":\"q-5\",\"index\":0,\"source\":\"erp\"},\"key\":\"INV-10\",\"kind\":\"quarantine_closed\",\"type\":\"invoice\",\"why\":\"landed\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d805926015863051536849c2e37f8c169e89691b340cb95190afaa63c7df3107\",\"id\":\"0000000000000000000000000000005a\",\"known_at\":\"2026-10-05T09:00:53.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":90,\"prev\":\"f090d7e4610c1abe7075ff846e1ef82816631cf8ecefd6e5d0383a6e897947b8\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "d805926015863051536849c2e37f8c169e89691b340cb95190afaa63c7df3107"
+    },
+    {
+      "shows": "quarantined_removed",
+      "about": "A `record_quarantined` of `erp`'s `INV-11` in `q-7`.",
+      "line": "{\"body\":{\"cells\":{\"amount\":\"eleven\",\"number\":\"INV-11\"},\"id\":{\"delivery\":\"q-7\",\"index\":0,\"source\":\"erp\"},\"key\":\"INV-11\",\"kind\":\"record_quarantined\",\"refusal\":{\"error\":\"refused\",\"field\":\"amount\",\"message\":\"refused on `amount`: not a decimal: \\\"eleven\\\"\",\"reason\":{\"code\":\"not_decimal\",\"message\":\"not a decimal: \\\"eleven\\\"\",\"refusal\":\"constraint\",\"value\":\"eleven\"}},\"type\":\"invoice\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"q-7\",\"fence\":1,\"hash\":\"c2cdb98fd14aa90f3b5a5f4c2f2f3e1afc5194a0f71fdf9818c05349c2d3c0cd\",\"id\":\"dd81914533eaf6499548ba5bdbce00c0\",\"known_at\":\"2026-10-05T09:00:54.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":91,\"prev\":\"d805926015863051536849c2e37f8c169e89691b340cb95190afaa63c7df3107\",\"source\":\"erp\",\"v\":28,\"writer\":\"service:importer\"}",
+      "hash": "c2cdb98fd14aa90f3b5a5f4c2f2f3e1afc5194a0f71fdf9818c05349c2d3c0cd"
+    },
+    {
+      "shows": "removes_quarantined",
+      "about": "A `values_removed` taking back `erp`'s delivery `q-7`, which landed nothing: it retires nothing and destroys no key.",
+      "line": "{\"body\":{\"kind\":\"values_removed\",\"selection\":{\"delivery\":\"q-7\"},\"source\":\"erp\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"9c7ff18250bd329b579f1afe717be77a6e13a96d811cc3d4c9524d18e5554cbe\",\"id\":\"0000000000000000000000000000005c\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":92,\"prev\":\"c2cdb98fd14aa90f3b5a5f4c2f2f3e1afc5194a0f71fdf9818c05349c2d3c0cd\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "9c7ff18250bd329b579f1afe717be77a6e13a96d811cc3d4c9524d18e5554cbe"
+    },
+    {
+      "shows": "closed_removed",
+      "about": "A `quarantine_closed` of `erp`, `q-7`, 0 as `removed` (085, 065): the `values_removed` at 92 takes back `q-7`, whose only event is the version at 91, and closes it in its append.",
+      "line": "{\"body\":{\"id\":{\"delivery\":\"q-7\",\"index\":0,\"source\":\"erp\"},\"key\":\"INV-11\",\"kind\":\"quarantine_closed\",\"type\":\"invoice\",\"why\":\"removed\"},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"92434cf036486c355b4b5c5c0e903cab3af2af194d0ff77c708f22c776fd7632\",\"id\":\"0000000000000000000000000000005d\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":93,\"prev\":\"9c7ff18250bd329b579f1afe717be77a6e13a96d811cc3d4c9524d18e5554cbe\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "92434cf036486c355b4b5c5c0e903cab3af2af194d0ff77c708f22c776fd7632"
+    },
+    {
+      "shows": "setting_dated",
+      "about": "A `record_upserted` of the `sys.setting` `vat_rate` that adds a period (090, lakelands#1549): a write naming `from: 2027-01-01` and a value, which the store resolves against the head into the whole `periods` it holds; `value`, the first period, holding from the start, is left as it was.",
+      "line": "{\"body\":{\"key\":\"vat_rate\",\"kind\":\"record_upserted\",\"patch\":{\"periods\":[{\"from\":\"2027-01-01\",\"value\":\"0.21\"}]},\"type\":\"sys.setting\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"8bfe3a18d5ee4313c782fd696c41fefab13110627d88c0c8f12a80d153157687\",\"id\":\"0000000000000000000000000000005e\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":94,\"prev\":\"92434cf036486c355b4b5c5c0e903cab3af2af194d0ff77c708f22c776fd7632\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "8bfe3a18d5ee4313c782fd696c41fefab13110627d88c0c8f12a80d153157687"
+    },
+    {
+      "shows": "setting_corrected",
+      "about": "The correction of that period: a write naming `period: 2027-01-01` with another value, resolved into `periods` whole again. The log holds the list, never `from` or `period`, so the history of the record tells every list it held.",
+      "line": "{\"body\":{\"key\":\"vat_rate\",\"kind\":\"record_upserted\",\"patch\":{\"periods\":[{\"from\":\"2027-01-01\",\"value\":\"0.2\"}]},\"type\":\"sys.setting\",\"version\":3},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"fc76d64b4a266d5d7b00fdd5ef966fa581e7a5496eb285ad297ee6376e31869d\",\"id\":\"0000000000000000000000000000005f\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":95,\"prev\":\"8bfe3a18d5ee4313c782fd696c41fefab13110627d88c0c8f12a80d153157687\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "fc76d64b4a266d5d7b00fdd5ef966fa581e7a5496eb285ad297ee6376e31869d"
+    },
+    {
+      "shows": "setting_at",
+      "about": "A `declared` type `sale` whose derived field `vat` is `net * setting('vat_rate', sold_on)`: a call of `setting` with two arguments, the key and the date whose UTC day picks the period (Appendix B).",
+      "line": "{\"body\":{\"declaration\":{\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"authority\":\"authored\",\"name\":\"net\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"decimal\"}},{\"authority\":\"authored\",\"name\":\"sold_on\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"date\"}},{\"authority\":\"derived\",\"depends_on\":[\"net\",\"sold_on\"],\"derived\":\"net * setting('vat_rate', sold_on)\",\"name\":\"vat\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"decimal\"}}],\"name\":\"sale\"},\"kind\":\"declared\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"349c66104898d6100e6c75d5ef7f120277cb187b5dc92ddd1f7a975e9d5fcdcb\",\"id\":\"00000000000000000000000000000060\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":96,\"prev\":\"fc76d64b4a266d5d7b00fdd5ef966fa581e7a5496eb285ad297ee6376e31869d\",\"v\":28,\"writer\":\"agent:agent\"}",
+      "hash": "349c66104898d6100e6c75d5ef7f120277cb187b5dc92ddd1f7a975e9d5fcdcb"
+    },
+    {
+      "shows": "erased_record",
+      "about": "A `values_erased` of the record `invoice` `INV-10` (115): every value of every write of it before this position, the ingest at 89, folds as erased at its own position, its key field `number` excepted; the record stays live, its provenance `erased: true`, and no key is destroyed: `erp` seals nothing.",
+      "line": "{\"body\":{\"kind\":\"values_erased\",\"selection\":{\"record\":{\"key\":\"INV-10\",\"type\":\"invoice\"}}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"e12178282de6c9fad3436b8267cd1c57886d8341ef39f83a27dcdb4ce04e3654\",\"id\":\"00000000000000000000000000000061\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":97,\"prev\":\"349c66104898d6100e6c75d5ef7f120277cb187b5dc92ddd1f7a975e9d5fcdcb\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "e12178282de6c9fad3436b8267cd1c57886d8341ef39f83a27dcdb4ce04e3654"
+    },
+    {
+      "shows": "erased_field",
+      "about": "A `values_erased` of one field, `amount` of `invoice` `INV-9` (115): the value the ingest at 85 wrote folds as erased; `number` and the record are untouched.",
+      "line": "{\"body\":{\"kind\":\"values_erased\",\"selection\":{\"record\":{\"field\":\"amount\",\"key\":\"INV-9\",\"type\":\"invoice\"}}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"d7779699628a9f06be7446fe3544e5e1d1260c1b02db0779a0dab6ed230a9957\",\"id\":\"00000000000000000000000000000062\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":98,\"prev\":\"e12178282de6c9fad3436b8267cd1c57886d8341ef39f83a27dcdb4ce04e3654\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "d7779699628a9f06be7446fe3544e5e1d1260c1b02db0779a0dab6ed230a9957"
+    },
+    {
+      "shows": "erased_quarantined",
+      "about": "A `values_erased` of the quarantined id `erp`, `q-1`, 0 (115): every cell of both its versions, at 82 and 83, folds as erased. The id was closed at 86, so the append closes nothing.",
+      "line": "{\"body\":{\"kind\":\"values_erased\",\"selection\":{\"quarantined\":{\"delivery\":\"q-1\",\"index\":0,\"source\":\"erp\"}}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"005eefc0d3119010db945e1ffce23e20931318d4603253088456236ef08ef159\",\"id\":\"00000000000000000000000000000063\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":99,\"prev\":\"d7779699628a9f06be7446fe3544e5e1d1260c1b02db0779a0dab6ed230a9957\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "005eefc0d3119010db945e1ffce23e20931318d4603253088456236ef08ef159"
+    },
+    {
+      "shows": "erased_keys",
+      "about": "A `values_erased` of the record `contact` `c5` that destroys `hr`'s version `1` in `keys` and the delivery's key `a1` in `apart` (115): a value sealed under either, which the key store no longer gives, folds as erased, not as a lost key. The line shows the form; which keys an erase may destroy is the key store's to decide.",
+      "line": "{\"body\":{\"apart\":[\"a1\"],\"keys\":[\"1\"],\"kind\":\"values_erased\",\"selection\":{\"record\":{\"key\":\"c5\",\"type\":\"contact\"}}},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"da3419e9511c938564ee287f016c30235c671273c5a9a6fda5846befd8c3221d\",\"id\":\"00000000000000000000000000000064\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":100,\"prev\":\"005eefc0d3119010db945e1ffce23e20931318d4603253088456236ef08ef159\",\"v\":28,\"writer\":\"system:lakelands\"}",
+      "hash": "da3419e9511c938564ee287f016c30235c671273c5a9a6fda5846befd8c3221d"
+    }
+  ],
+  "misplaced": [
+    {
+      "shows": "upstream_on_another_kind",
+      "about": "A `record_retired` carrying `upstream`: a reader refuses it, since only a `record_ingested` event carries the member (§1.1).",
+      "line": "{\"body\":{\"key\":\"r1\",\"kind\":\"record_retired\",\"type\":\"reading\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"da62b211b889a8f1b99b6dbbcde515739277436af4250f6aaad46a133c577835\",\"id\":\"710183001aa81e61bd20094ab98d5da5\",\"known_at\":\"2026-09-25T08:00:03.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":11,\"prev\":\"af975c42e66f6749618499167e196f6c09461f8479960646a8130dc26e92933c\",\"upstream\":{\"lake\":\"upstream-lake\",\"position\":43},\"v\":28,\"writer\":\"human:owner\"}"
+    },
+    {
+      "shows": "cause_in_context",
+      "about": "Position 13 with `cause` written inside `context`: a reader refuses it, since a host's cause is the envelope's (§1.1).",
+      "line": "{\"body\":{\"declaration\":{\"annotations\":{\"acme.icon\":\"books\",\"acme.package\":{\"name\":\"library\",\"version\":\"2.1.0\"}},\"declare\":\"type\",\"field_meta\":true,\"fields\":[{\"annotations\":{\"acme.format\":\"shelf-code\"},\"authority\":\"authored\",\"name\":\"code\",\"on_input_change\":\"keep\",\"required\":true,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"text\"}},{\"annotations\":{\"acme.unit\":\"books\",\"acme.weight\":1.5},\"authority\":\"authored\",\"name\":\"capacity\",\"on_input_change\":\"keep\",\"required\":false,\"searchable\":false,\"sensitive\":false,\"type\":{\"kind\":\"number\"}}],\"key\":[\"code\"],\"name\":\"shelf\",\"relations\":[{\"annotations\":{\"acme.plural\":\"rooms\"},\"cardinality\":\"many_to_one\",\"name\":\"room\",\"target\":\"room\",\"via\":\"code\"}]},\"kind\":\"declared\",\"schema_hash\":\"55aad88dd83990a5fabb528707e4ae79b3484b583b81af53fc6a60f76591fc15\",\"version\":1},\"context\":{\"cause\":0,\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"9c97d7895c884d9f8bc5a93c79df9c7316f61fc20f5a50cef096818477556dfb\",\"id\":\"5a0e7d1c3b9f4e2a8c6d0b1f7e3a9c54\",\"known_at\":\"2026-09-29T08:00:00.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":13,\"prev\":\"63a0f70c33f20fa10abfa36c1c5cae31d6682b0e3fef117ac6ba321e3c66e4e3\",\"v\":28,\"writer\":\"agent:agent\"}"
+    },
+    {
+      "shows": "output_twice",
+      "about": "Position 39 carrying both `output` and `output_at`: a reader refuses it, since a fill carries its output or names it, never both (§2.5).",
+      "line": "{\"body\":{\"field\":[\"due\",\"d2\",\"day\"],\"input\":\"bbbfae40a0d202fc24345d252fdc472570c51bda8c8aded3c9ce5ffd4512e14c\",\"kind\":\"output_recorded\",\"output\":\"Sunday\",\"output_at\":38,\"seam\":\"function:http:label\"},\"cause\":37,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"fd513116d6e52dabc28544eb3e8dc14de0f50be2f73b626862db5d4c7fed7412\",\"id\":\"00000000000000000000000000000027\",\"known_at\":\"2026-10-05T09:00:10.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":39,\"prev\":\"e709eb2dc1df0965fe0bbe355b8df530da450ada1afbdfaddcbda243fd98a745\",\"procedure\":{\"name\":\"http\",\"version\":\"1\"},\"v\":28,\"writer\":\"system:lakelands\"}"
+    },
+    {
+      "shows": "sealed_on_another_kind",
+      "about": "`sealed` on an event that is neither a `record_ingested` nor an `output_recorded`, which a reader refuses.",
+      "line": "{\"body\":{\"key\":\"r1\",\"kind\":\"record_retired\",\"type\":\"reading\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"da973cffd9050e95066f9892128cf6657bd437f3b2dec79640d0a7638b84d309\",\"id\":\"710183001aa81e61bd20094ab98d5da5\",\"known_at\":\"2026-09-25T08:00:03.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":11,\"prev\":\"af975c42e66f6749618499167e196f6c09461f8479960646a8130dc26e92933c\",\"sealed\":{\"fields\":[\"email\"],\"key\":\"1\"},\"v\":28,\"writer\":\"human:owner\"}"
+    },
+    {
+      "shows": "delivery_on_another_kind",
+      "about": "`delivery` on an event that is not a `record_ingested`, which a reader refuses.",
+      "line": "{\"body\":{\"key\":\"r1\",\"kind\":\"record_retired\",\"type\":\"reading\",\"version\":2},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"delivery\":\"batch-7\",\"fence\":1,\"hash\":\"308af1b87132ccfb194efa0e6f4025391b21f89d235dab6b24206cee87f4e52b\",\"id\":\"710183001aa81e61bd20094ab98d5da5\",\"known_at\":\"2026-09-25T08:00:03.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":11,\"prev\":\"af975c42e66f6749618499167e196f6c09461f8479960646a8130dc26e92933c\",\"v\":28,\"writer\":\"human:owner\"}"
+    },
+    {
+      "shows": "sealed_for_another_source",
+      "about": "`sealed` on a `record_ingested` naming another source than its envelope, which a reader refuses.",
+      "line": "{\"body\":{\"key\":\"c1\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"id\":\"c1\"},\"type\":\"contact\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"c9d5e0ecfdfa6fb8a4596cd2e828b6fa3889c010a0f71093bc8e1ca2cebef3b2\",\"id\":\"2c936f69cf5a059a0662dd7875cf8886\",\"known_at\":\"2026-10-05T09:00:13.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":42,\"prev\":\"afdcd0c5f38af29d828436451300630e1d40daf223c2ec316dd5e7f400a221fd\",\"sealed\":{\"box\":\"XIEJeCE+lzLURjPkel4uOi+5CgnfK2YLZbz4Oq6+v/TsUxDUIoZNny/Zpw==\",\"fields\":[\"email\"],\"key\":\"1\",\"source\":\"web\"},\"source\":\"crm\",\"v\":28,\"writer\":\"service:crm\"}"
+    },
+    {
+      "shows": "on_behalf_of_in_context",
+      "about": "Position 61 with `on_behalf_of` written inside `context`: a reader refuses it, since whom a write is for is the envelope's, beside `writer` (§1.1).",
+      "line": "{\"body\":{\"key\":\"S-1\",\"kind\":\"record_upserted\",\"made\":true,\"patch\":{\"number\":\"S-1\",\"shelf_code\":\"A\"},\"type\":\"slip\",\"version\":1},\"context\":{\"depth\":0,\"on_behalf_of\":\"human:reader\",\"origin\":\"direct\"},\"fence\":1,\"hash\":\"dd600d7f59055b25a6e8455bd51d3897e4e1b20d5be3d933ae858ed1924f8ddc\",\"id\":\"0000000000000000000000000000003c\",\"known_at\":\"2026-10-05T09:00:31.000000Z\",\"lake\":\"vectors\",\"origin\":\"authored\",\"position\":61,\"prev\":\"ec2f4214a6da70e7fa0cc6d452d61ac47c0a41b9210c0b02c6737514eccd34e4\",\"v\":28,\"writer\":\"agent:agent\"}"
+    },
+    {
+      "shows": "sealed_without_box",
+      "about": "Position 42 with `email` sealed and no box, the patch holding only `id`: a reader refuses it for the missing box alone, since a `record_ingested` keeps what it seals in its box (§1.4).",
+      "line": "{\"body\":{\"key\":\"c1\",\"kind\":\"record_ingested\",\"made\":true,\"patch\":{\"id\":\"c1\"},\"type\":\"contact\",\"version\":1},\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"afbcd36446b46c203ef142f3c1821bc7889c089205669a72ae4e549c574fc18a\",\"id\":\"2c936f69cf5a059a0662dd7875cf8886\",\"known_at\":\"2026-10-05T09:00:13.000000Z\",\"lake\":\"vectors\",\"origin\":\"source\",\"position\":42,\"prev\":\"afdcd0c5f38af29d828436451300630e1d40daf223c2ec316dd5e7f400a221fd\",\"sealed\":{\"fields\":[\"email\"],\"key\":\"1\"},\"source\":\"crm\",\"v\":28,\"writer\":\"service:crm\"}"
+    }
+  ]
+}

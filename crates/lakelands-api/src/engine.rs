@@ -139,6 +139,16 @@ pub trait LakeEngine: Send + Sync {
     /// handle that is dropped releases the lease it took and still holds.
     fn release_lease(&self, lease: &Lease) -> Result<()>;
 
+    /// Close the idle read connections not used for longer than
+    /// `older_than`, keeping one on a handle that may still write and none
+    /// on one whose lease was released, and give back the cache of those
+    /// that stay; answers how many it closed. A read after it opens what
+    /// it needs again. An engine without such connections closes none.
+    fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let _ = older_than;
+        Ok(0)
+    }
+
     /// Whether no process holds the lease now, asked of any handle,
     /// read-only too: it takes nothing and changes nothing, and is stale
     /// as soon as it answers, so a caller that finds it free still takes
@@ -437,35 +447,15 @@ pub trait ProjectionStore: Send + Sync {
     /// [`OpenMode::Rebuild`] whatever layout made it is read from here on.
     fn clear(&self) -> Result<()>;
 
-    /// Give the storage the projection no longer uses back, and change
-    /// nothing a view answers: no state, kept history included, no
-    /// applied id, no recorded output. Called outside a transaction, under
-    /// the writer's lock. A compact that fails leaves every answer as it
-    /// was (`docs/decisions/040-maintenance-never-changes-an-answer.md`).
-    /// Deprecated in favour of [`Self::compact_step`], of which this is
-    /// [`Compact::Whole`]; an engine implements one of the two.
-    #[deprecated(
-        since = "0.23.0",
-        note = "`compact_step` takes the step; `Compact::Whole` is this compact"
-    )]
-    fn compact(&self) -> Result<Reclaimed> {
-        self.compact_step(Compact::Whole)
-    }
-
     /// Give the storage the projection no longer uses back, as much as
-    /// `how` asks, under the same terms as [`Self::compact`], and under the
-    /// writer's lock but for [`Compact::Beside`]. An act reclaims in these
-    /// steps, a turn each
-    /// (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`). An
-    /// engine that takes no step keeps its whole compact as an act's
-    /// reclaim: its journal step is the whole, and the others do nothing.
-    fn compact_step(&self, how: Compact) -> Result<Reclaimed> {
-        match how {
-            #[allow(deprecated)]
-            Compact::Whole | Compact::Journal => self.compact(),
-            Compact::Beside | Compact::Pages(_) => Ok(Reclaimed::nothing()),
-        }
-    }
+    /// `how` asks, and change nothing a view answers: no state, kept
+    /// history included, no applied id, no recorded output. Called outside
+    /// a transaction, under the writer's lock but for [`Compact::Beside`];
+    /// a compact that fails leaves every answer as it was
+    /// (`docs/decisions/040-maintenance-never-changes-an-answer.md`). An
+    /// act reclaims in these steps, a turn each
+    /// (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`).
+    fn compact_step(&self, how: Compact) -> Result<Reclaimed>;
 
     /// One step of keeping an order index the lake chose beside the log
     /// (`docs/decisions/041-a-sorted-page-reads-its-page.md`). Called
@@ -547,16 +537,6 @@ pub enum Choose {
     },
     /// The field's rows are whole: reads may use the index for it.
     Keep(FieldName),
-    /// Stop keeping the field: its rows leave every record's in one step,
-    /// no read looks at it meanwhile, and the step answers none.
-    /// Deprecated in favour of [`Choose::DropChunk`], which clears them in
-    /// parts beside the writer
-    /// (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`).
-    #[deprecated(
-        since = "0.23.0",
-        note = "`Choose::DropChunk` clears the field's rows in parts, a chunk a call"
-    )]
-    Drop(FieldName),
     /// Stop keeping the field, and delete its rows after `after`, at most
     /// `limit` of them, in key order: the mark `dropping` holds it, which
     /// no read looks at, and the last step removes the mark. A setting's
@@ -617,7 +597,7 @@ pub struct Chosen {
     /// `Keep`: reads keep using them until then.
     #[serde(default)]
     pub looked_going: Vec<FieldName>,
-    /// The fields a `Drop` is clearing in parts: a setting that took a
+    /// The fields a `DropChunk` is clearing in parts: a setting that took a
     /// field back, or the lake letting one go. No read looks at them, and
     /// the last chunk removes them.
     #[serde(default)]

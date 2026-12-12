@@ -372,6 +372,7 @@ async fn an_entry_proposed_before_its_type_was_shown_is_not_there(store: Store) 
     };
     let accepted = l.cat.accept(&kept, &refers).await;
     let refused = Err(lakelands_api::Error::Refused {
+        ty: None,
         reason: lakelands_api::Refusal::NotGranted,
         field: None,
     });

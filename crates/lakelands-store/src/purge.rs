@@ -57,11 +57,12 @@ use lakelands_api::ontology::TypeDecl;
 use lakelands_api::record::{Origin, StoredRecord, Value};
 use lakelands_api::write::{PurgeMoved, PurgeReference, PurgeReport, RecordRef, TypeRetired};
 use lakelands_api::{
-    Error, FieldMeta, FieldName, Position, RecordKey, RelationName, Result, SourceId, Timestamp,
-    TypeName, WriteContext,
+    Error, FieldMeta, FieldName, Position, Principal, RecordKey, RelationName, Result, SourceId,
+    Timestamp, TypeName, WriteContext,
 };
 
 use lakelands_core::links;
+use lakelands_core::sight::{Door, Sight};
 
 use crate::exec::Turn;
 use crate::lake::{Lake, PAGE, Staged, Writer, every, owing_now};
@@ -154,26 +155,51 @@ pub(crate) fn brought_by(r: &StoredRecord, source: &SourceId) -> bool {
     })
 }
 
+/// Whether the value `meta` tells of is a state move's: its field declares
+/// `state_move` and a type's verb, an author's write naming its
+/// procedure, wrote it last
+/// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
+pub(crate) fn moved(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) -> bool {
+    let by_verb = meta.is_some_and(|m| m.origin == Origin::Authored && m.procedure.is_some());
+    by_verb && decl.fields.iter().any(|d| &d.name == f && d.state_move)
+}
+
+/// Whether `f` is declared a stamp: the one place the stamp rule is read.
+fn is_stamp(decl: &TypeDecl, f: &FieldName) -> bool {
+    decl.fields.iter().any(|d| &d.name == f && d.stamp)
+}
+
+/// Whether a take-back counts `f`'s value as no owner's: its field declares
+/// an `initial` value, whoever wrote it last, as it is there because the
+/// record is (`docs/decisions/050-a-field-declares-its-initial-value.md`);
+/// the value is a state move's ([`moved`]); or its field declares `stamp`,
+/// which says which hand wrote the record and is no value of it, whoever
+/// wrote it (`docs/decisions/121-a-stamp-makes-no-owner.md`).
+pub(crate) fn no_owner(decl: &TypeDecl, f: &FieldName, meta: Option<&FieldMeta>) -> bool {
+    moved(decl, f, meta)
+        || is_stamp(decl, f)
+        || decl
+            .fields
+            .iter()
+            .any(|d| &d.name == f && d.initial.is_some())
+}
+
 /// Whether a field of `r` that holds a value came from another hand than
 /// the sources of `set`: a principal's write, or another source. A field
 /// cleared since holds no value and co-owns nothing, and neither does one
-/// that declares an `initial` value, whoever wrote it last: it is there
-/// because the record is
-/// (`docs/decisions/050-a-field-declares-its-initial-value.md`). Who made
-/// the record is [`made_by`]'s to say.
+/// whose value is [`no_owner`]'s. Who made the record is [`made_by`]'s to
+/// say.
 pub(crate) fn co_owned(decl: &TypeDecl, r: &StoredRecord, set: &[SourceId]) -> bool {
-    let starts = |f: &FieldName| {
-        decl.fields
-            .iter()
-            .any(|d| &d.name == f && d.initial.is_some())
-    };
-    r.fields.keys().filter(|f| !starts(f)).any(|f| {
-        r.meta.get(f).is_some_and(|m| match m.origin {
-            Origin::Authored => true,
-            Origin::Source => !m.source.as_ref().is_some_and(|s| set.contains(s)),
-            _ => false,
+    r.fields
+        .keys()
+        .filter(|f| !no_owner(decl, f, r.meta.get(*f)))
+        .any(|f| {
+            r.meta.get(f).is_some_and(|m| match m.origin {
+                Origin::Authored => true,
+                Origin::Source => !m.source.as_ref().is_some_and(|s| set.contains(s)),
+                _ => false,
+            })
         })
-    })
 }
 
 /// The `made` positions of those of `records` the sources of `set` made:
@@ -498,11 +524,12 @@ fn window_of(id: &str) -> Result<Window> {
 /// The report of a purge that takes `purged`: what it retires per type,
 /// and per relation the live records it does not take that refer into it,
 /// by a `via` field or as a link record with an end inside. Each type
-/// that can refer is read once, a page at a time.
+/// that can refer is read once, a page at a time. Asked by a principal,
+/// it names only what that principal is shown and answered (116).
 pub(crate) fn report<'a>(
     view: &dyn ProjectionView,
     ontology: &'a Ontology,
-    (source, ty): (&SourceId, Option<&TypeName>),
+    (source, ty, sees): (&SourceId, Option<&TypeName>, Option<&Sight>),
     purged: &[StoredRecord],
     unsearched: Vec<TypeName>,
 ) -> Result<PurgeReport> {
@@ -518,13 +545,20 @@ pub(crate) fn report<'a>(
         }
     }
     // What an author wrote in a record the purge takes is a field with an
-    // `initial` value: any other would have refused the purge.
-    let mut moved: BTreeMap<(&TypeName, &FieldName), PurgeMoved> = BTreeMap::new();
+    // `initial` value: any other would have refused the purge. A state
+    // move's value is no author's, and a stamp is no value's: neither is
+    // named.
+    let mut taken_moved: BTreeMap<(&TypeName, &FieldName), PurgeMoved> = BTreeMap::new();
     for r in purged {
-        let authored =
-            |f: &&FieldName| r.meta.get(*f).is_some_and(|m| m.origin == Origin::Authored);
+        let decl = ontology.ty(&r.ty)?;
+        let authored = |f: &&FieldName| {
+            let m = r.meta.get(*f);
+            m.is_some_and(|m| m.origin == Origin::Authored)
+                && !moved(decl, f, m)
+                && !is_stamp(decl, f)
+        };
         for f in r.fields.keys().filter(authored) {
-            let m = moved.entry((&r.ty, f)).or_insert_with(|| PurgeMoved {
+            let m = taken_moved.entry((&r.ty, f)).or_insert_with(|| PurgeMoved {
                 ty: r.ty.clone(),
                 field: f.clone(),
                 records: 0,
@@ -573,11 +607,13 @@ pub(crate) fn report<'a>(
                 names(name.clone(), r.name.clone(), vec![(via, &r.target)]);
             }
         }
-        if found.is_empty() {
+        if found.is_empty() || sees.is_some_and(|s| s.ty(name).is_err()) {
             continue;
         }
         writes::live(view, name, |r| {
-            if taken.contains(&(name, &r.key)) {
+            let hid =
+                |s: &Sight| Ok::<_, Error>(!crate::reads::answered_rows(view, s, decl, &[r])?[0]);
+            if taken.contains(&(name, &r.key)) || sees.map(hid).transpose()? == Some(true) {
                 return Ok(());
             }
             for (at, fields) in &mut found {
@@ -596,7 +632,23 @@ pub(crate) fn report<'a>(
         references.extend(found.into_iter().map(|f| f.0).filter(|f| f.records > 0));
     }
     references.sort_by(|a, b| (&a.ty, &a.relation).cmp(&(&b.ty, &b.relation)));
-    let (_, quarantined) = closes(view, source, ty)?;
+    let (_, mut quarantined) = closes(view, source, ty)?;
+    let mut moved: Vec<PurgeMoved> = taken_moved.into_values().collect();
+    let (mut unsearched, mut references) = (unsearched, references);
+    if let Some(s) = sees {
+        let shown = |s: &Sight, f: &PurgeReference| {
+            let d = s.ty(&f.ty).ok();
+            d.is_some_and(|d| {
+                d.relations
+                    .iter()
+                    .any(|r| r.name == f.relation && s.relation(d, r))
+            })
+        };
+        references.retain(|f| shown(s, f));
+        moved.retain(|m| s.reads(&m.ty, &m.field));
+        unsearched.retain(|t| s.ty(t).is_ok());
+        quarantined.retain(|q| s.ty(&q.ty).is_ok());
+    }
     Ok(PurgeReport {
         source: source.clone(),
         ty: ty.cloned(),
@@ -605,11 +657,12 @@ pub(crate) fn report<'a>(
         unsearched,
         position: view.position().unwrap_or(Position::GENESIS),
         references,
-        moved: moved.into_values().collect(),
+        moved,
         report_id: String::new(),
         set_off: 0,
         max_set_changes: 0,
         quarantined,
+        beyond_sight: false,
     })
 }
 
@@ -628,27 +681,186 @@ fn closes(
     crate::quarantine::act_closes(view, (source, ty), why, &mut |_| Ok(true))
 }
 
+/// The types a purge of `source` naming no type can take a record of, by
+/// the declaration alone: those [`scope_of`] searches with a field the
+/// source may write, a source's or a shared field or an authored one that
+/// admits it (069). What the source holds is not read, so a judgment over
+/// these says nothing of its rows, and a type no field of which admits it
+/// is one the act cannot touch. A value a field took under an earlier
+/// declaration is still judged by the record it is taken from.
+pub(crate) fn may_bring(ontology: &Ontology, source: &SourceId) -> Result<BTreeSet<TypeName>> {
+    let scope = scope_of(ontology, None)?;
+    let brings = |t: &TypeName| {
+        let fields = ontology.types.get(t).map(|e| e.decl.fields.iter());
+        fields.is_some_and(|mut f| f.any(|f| Door::Source.admits(f, Some(source))))
+    };
+    Ok(scope.into_iter().filter(|t| brings(t)).collect())
+}
+
+/// The types [`may_bring`] names for `source` that the principal of `s` is
+/// shown: the one reach both principal-asked preflights judge before their
+/// rows. A type it is not shown is passed over, so no refusal names one
+/// (116).
+pub(crate) fn shown_reach(
+    s: &Sight<'_>,
+    ontology: &Ontology,
+    source: &SourceId,
+) -> Result<Vec<TypeName>> {
+    let reach = may_bring(ontology, source)?;
+    Ok(reach.into_iter().filter(|t| s.ty(t).is_ok()).collect())
+}
+
+/// Whether the act on `source` naming no type may reach a type the
+/// principal of `s` is not shown: one [`may_bring`] names that
+/// [`shown_reach`] passes over. Its rows are left out of the report, which
+/// says only this, so the answer is the same whatever the source brought
+/// into that type; the grant and the declaration alone decide it (116).
+pub(crate) fn beyond_sight(s: &Sight<'_>, ontology: &Ontology, source: &SourceId) -> Result<bool> {
+    let reach = may_bring(ontology, source)?;
+    Ok(reach.iter().any(|t| s.ty(t).is_err()))
+}
+
+/// Refuse, before a row is taken, a preflight asked by the principal of
+/// `s` of a type its grant narrows and answers only as a whole set, or by
+/// key or listing: the report counts what the source brought into the type
+/// whoever holds it, a count over the set it is refused
+/// (`Sight::check_whole_set`). The named type, or every type [`may_bring`]
+/// names that `s` is shown, as a removal's selection names none; the grant
+/// and the declaration alone decide, so the refusal says nothing of the
+/// rows, and a narrowing on a type the act cannot touch refuses nothing.
+/// The one rule both principal-asked preflights judge whole sets by (116).
+pub(crate) fn whole_sets(
+    s: &Sight<'_>,
+    ontology: &Ontology,
+    (source, ty): (&SourceId, Option<&TypeName>),
+) -> Result<()> {
+    let Some(t) = ty else {
+        let shown = shown_reach(s, ontology, source)?;
+        return shown.iter().try_for_each(|t| s.check_whole_set(t));
+    };
+    s.check_whole_set(t)
+}
+
+/// The sight a principal-asked preflight reads by: `who`'s read sight, as
+/// `find`'s. A preflight's report is a read of what its act takes, so it
+/// is narrowed by this sight, and [`readable`] refuses what it reaches
+/// that `who` may not read (092, 116).
+pub(crate) fn read_sight<'o>(who: &Principal, ontology: &'o Ontology) -> Sight<'o> {
+    Sight::reading(who.clone(), &[], None, ontology)
+}
+
+/// Refuse, before a row is counted, a preflight whose act reaches a type
+/// the principal of `r`, its [`read_sight`], may not read, as `find`
+/// refuses it: not found. A type that principal may only write is neither
+/// counted nor named to it. The one rule both principal-asked preflights,
+/// a purge's and a removal's, judge their reach by (092, 116).
+pub(crate) fn readable<'t>(
+    r: &Sight<'_>,
+    ontology: &Ontology,
+    reached: impl IntoIterator<Item = &'t TypeName>,
+) -> Result<()> {
+    for ty in reached.into_iter().collect::<BTreeSet<_>>() {
+        if ontology.ty(ty).is_ok() {
+            r.ty(ty)?;
+        }
+    }
+    Ok(())
+}
+
 /// What [`start`] would do, appending nothing: under the `report_id` a
 /// purge may repeat, with what its retirements would set off across an
 /// edge, past the ceiling too, so a host learns before the act that it
 /// must narrow a set or open the lake with a higher `max_set_changes`.
-pub fn preflight(lake: &Lake, source: &SourceId, ty: Option<&TypeName>) -> Result<PurgeReport> {
+/// Asked by `who`, it is refused where `who` may not retire a record the
+/// purge takes, as its retire would be, and where the purge reaches a type
+/// `who` may not read, as [`readable`] refuses it; it names only what
+/// `who` reads. A record of a type `who` is not shown is passed over, and
+/// a preflight naming no type raises `beyond_sight` where the source may
+/// bring a value into such a type, so the answer is the same whatever the
+/// rows (092, 116).
+pub fn preflight(
+    lake: &Lake,
+    source: &SourceId,
+    ty: Option<&TypeName>,
+    who: Option<&Principal>,
+) -> Result<PurgeReport> {
     let view = lake.engine.view(None)?;
     let w = lake.reading(view.as_ref())?;
+    let sees = who.map(|p| Sight::held(p, &w.ontology));
+    let reads = who.map(|p| read_sight(p, &w.ontology));
+    // The rights come before the rows: a type named and closed to `who` is
+    // refused though the purge would take nothing of it. A purge naming no
+    // type has its read right and whole sets judged before its rows, over
+    // the types the source may bring a value into that `who` is shown, and
+    // its write right by the records it takes (092, 116).
+    if let (Some(s), Some(t)) = (&sees, ty) {
+        let decl = s.ty(t)?;
+        writes::retires(s, Door::Authored, &w.ontology, decl).map_err(|_| Error::not_granted())?;
+    }
+    if let (Some(s), Some(r)) = (&sees, &reads) {
+        match ty {
+            Some(_) => readable(r, &w.ontology, ty)?,
+            None => {
+                let shown = shown_reach(s, &w.ontology, source)?;
+                readable(r, &w.ontology, &shown)?;
+            }
+        }
+        whole_sets(s, &w.ontology, (source, ty))?;
+    }
     let window = Window::Whole;
-    let out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;
+    let mut out = settled(lake, view.as_ref(), &w.ontology, (source, ty), &window)?;
+    // A record of a type `who` is not shown is passed over: neither judged
+    // nor counted, so the answer does not change with whether the source
+    // brought one; the report says only that the act may reach such a type
+    // (116, lakelands#1892). A type named is shown, or refused above.
+    let shown: Vec<&StoredRecord> = (out.taken.iter())
+        .filter(|r| sees.as_ref().is_none_or(|s| s.ty(&r.ty).is_ok()))
+        .collect();
+    for (s, r) in sees.iter().flat_map(|s| shown.iter().map(move |r| (s, *r))) {
+        let decl = s.ty(&r.ty)?;
+        let held = crate::reads::answered_rows(view.as_ref(), s, decl, &[r])?[0];
+        let reach = || held.then(|| r.clone()).ok_or_else(Error::not_granted);
+        let at = (s, Door::Authored, &w.ontology);
+        writes::judge_retire(at, decl, &r.key, reach).map_err(|_| Error::not_granted())?;
+    }
+    if let Some(r) = &reads {
+        readable(r, &w.ontology, shown.iter().map(|t| &t.ty))?;
+    }
+    // So is one of those another hand shares: the act still refuses it.
+    if let Some(s) = &sees {
+        let seen = |n: &RecordName| match n {
+            RecordName::Of { ty, .. } | RecordName::FieldOf { ty, .. } => s.ty(ty).is_ok(),
+            RecordName::Unknown(_) => true,
+        };
+        out.lost.retain(|l| seen(&l.name));
+        out.shared.retain(seen);
+    }
     judged(&out, (source, ty), &window)?;
-    let mut report = report(
-        view.as_ref(),
-        &w.ontology,
-        (source, ty),
-        &out.taken,
-        out.unsearched,
-    )?;
+    let shown_only: Vec<StoredRecord>;
+    let rows = if shown.len() == out.taken.len() {
+        &out.taken[..]
+    } else {
+        shown_only = shown.into_iter().cloned().collect();
+        &shown_only[..]
+    };
+    let asked = (source, ty, reads.as_ref());
+    let mut report = report(view.as_ref(), &w.ontology, asked, rows, out.unsearched)?;
+    if let (Some(s), None) = (&sees, ty) {
+        report.beyond_sight = beyond_sight(s, &w.ontology, source)?;
+    }
     let now = w.last_known_at;
-    let (_, set_off) = retirements(lake, (&w, view.as_ref()), out.taken, now, false)?;
+    // A principal is told what retiring the rows it is shown sets off; the
+    // act counts its own whole (116).
+    let taken = if who.is_some() {
+        rows.to_vec()
+    } else {
+        out.taken
+    };
+    let (_, set_off) = retirements(lake, (&w, view.as_ref()), taken, now, false)?;
     (report.set_off, report.max_set_changes) = (set_off, lake.limits.max_set_changes);
     let through = view.position().unwrap_or(Position::GENESIS);
+    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
+    // included, as the act checks it against what it takes.
     report.report_id = token(source, ty, through, &out.made);
     Ok(report)
 }
@@ -844,7 +1056,7 @@ impl Purge {
         let mut report = report(
             view,
             &ontology,
-            (&self.source, self.ty.as_ref()),
+            (&self.source, self.ty.as_ref(), None),
             &out.taken,
             out.unsearched.clone(),
         )?;
@@ -973,19 +1185,9 @@ impl Purge {
         room: usize,
     ) -> Result<(Vec<Draft>, bool)> {
         let act = self.act.expect("a part follows the act's beginning");
-        crate::parts::part(
-            lake,
-            (w, view),
-            now,
-            room,
-            Vec::new(),
-            crate::parts::Part {
-                closes: &mut self.closes,
-                taken: &mut self.taken,
-                kind: ChangeKind::Purged,
-                act,
-            },
-        )
+        let held = (&mut self.closes, &mut self.taken);
+        let kind = (ChangeKind::Purged, act);
+        crate::parts::part(lake, (w, view), now, room, Vec::new(), held, kind)
     }
 
     /// One turn beside the writer, as [`Job::turn`] describes: the act's

@@ -695,6 +695,20 @@ impl Lake {
                     .entry(at)
                     .or_default()
                     .push((e.position, list));
+                // And the sources that sealed (`crate::sealing::SEALERS`).
+                let at = (
+                    crate::sealing::USED.to_owned(),
+                    crate::sealing::sealers_at(),
+                );
+                let was = match staged.outputs.get(&at).and_then(|l| l.last()) {
+                    Some((_, v)) => Some(v.clone()),
+                    None => view.output(crate::sealing::USED, &at.1)?.map(|(_, v)| v),
+                };
+                if let Some(list) = crate::sealing::sealer(was.as_ref(), source) {
+                    projection.put_output(&at.0, &at.1, &list, e.position)?;
+                    let staged = staged.outputs.entry(at).or_default();
+                    staged.push((e.position, list));
+                }
             }
         }
         // A name of the kept form, and a seam that begins `sys:`, are the
@@ -758,28 +772,25 @@ impl Lake {
                 list.insert(source.clone(), state.to_owned());
                 let (seam, at) = (crate::sealing::FORGOTTEN, crate::sealing::forgotten_at());
                 let list = serde_json::to_value(&list).expect("a list serialises");
-                projection.put_output(seam, &at, &list, e.position)?;
-                staged
-                    .outputs
-                    .entry((seam.to_owned(), at))
-                    .or_default()
-                    .push((e.position, list));
+                put_list(projection, staged, (seam, at), list, e.position)?;
             }
             // The act is owed until a rebuild that knew it before it began
             // has folded the log, and the reclaim ran (065).
-            EventBody::ValuesRemoved { .. } => {
+            // An erase is such an act, whose chain is read here (115).
+            EventBody::ValuesRemoved { .. } | EventBody::ValuesErased { .. } => {
                 self.act_at(e.position, e.known_at);
                 let act = crate::remove::Removal::of(e).expect("the event is an act");
                 let known = w.removals.contains(&act) && !w.ahead.remove(&act.at);
                 // Its versions destroyed, as forgetting's keys must be: a
                 // rebuild before the destroy leaves it owed.
-                let ids = match act.keys.is_empty() {
-                    true => Vec::new(),
-                    false => self.keys.ids(&act.source)?,
+                let ids = match (&act.source, act.keys.is_empty()) {
+                    (Some(source), false) => self.keys.ids(source)?,
+                    _ => Vec::new(),
                 };
                 let mut destroyed = !act.keys.iter().any(|k| ids.contains(k));
-                for k in &act.apart {
-                    destroyed = destroyed && !self.keys.holds(&act.source, k)?;
+                for (k, source) in act.apart.iter().zip(std::iter::repeat(&act.source)) {
+                    let held = source.as_ref().map(|s| self.keys.holds(s, k)).transpose()?;
+                    destroyed = destroyed && held != Some(true);
                 }
                 // One met untold fixes what identifies records here, as a
                 // rebuild would be told it (lakelands#1228).
@@ -790,7 +801,12 @@ impl Lake {
                         None => renames_in(view.output(RENAMES, &key.1)?.map(|(_, l)| l))?,
                     };
                     let fixed = crate::remove::Fixed::of(&w.ontology, &renames, act.at);
-                    w.removals.push(crate::remove::Removal { fixed, ..act });
+                    let chain = crate::remove::chain(self, view, &act)?;
+                    w.removals.push(crate::remove::Removal {
+                        fixed,
+                        chain,
+                        ..act
+                    });
                 }
                 let mut list = crate::remove::removed_list(view, staged)?;
                 let state = if known && w.rebuilding && destroyed {
@@ -801,12 +817,7 @@ impl Lake {
                 list.insert(e.position, state.to_owned());
                 let (seam, at) = (crate::remove::REMOVED, crate::remove::removed_at());
                 let list = crate::remove::list_value(&list);
-                projection.put_output(seam, &at, &list, e.position)?;
-                staged
-                    .outputs
-                    .entry((seam.to_owned(), at))
-                    .or_default()
-                    .push((e.position, list));
+                put_list(projection, staged, (seam, at), list, e.position)?;
             }
             // A purge is one act in parts (099): this event begins it and
             // its `act_whole` ends it. Until then the list says the act is
@@ -821,12 +832,7 @@ impl Lake {
                 list.insert(e.position, act);
                 let (seam, at) = (crate::purge::PURGED, crate::purge::purged_at());
                 let list = crate::purge::purged_value(&list);
-                projection.put_output(seam, &at, &list, e.position)?;
-                staged
-                    .outputs
-                    .entry((seam.to_owned(), at))
-                    .or_default()
-                    .push((e.position, list));
+                put_list(projection, staged, (seam, at), list, e.position)?;
             }
             // The act is whole: a purge's entry says so, and what the
             // writer's open finds not whole it leaves alone.
@@ -839,12 +845,7 @@ impl Lake {
                     entry.whole = true;
                     let (seam, at) = (crate::purge::PURGED, crate::purge::purged_at());
                     let list = crate::purge::purged_value(&list);
-                    projection.put_output(seam, &at, &list, e.position)?;
-                    staged
-                        .outputs
-                        .entry((seam.to_owned(), at))
-                        .or_default()
-                        .push((e.position, list));
+                    put_list(projection, staged, (seam, at), list, e.position)?;
                 }
             }
             EventBody::Declared {
@@ -1785,6 +1786,21 @@ pub(crate) struct Recomputed {
     pub(super) plans: record::Plans,
     /// The lake's keys, for a call that reads a source's erasable values.
     pub(super) keys: Option<Arc<crate::sealing::Keys>>,
+}
+
+/// Put `list` at the output `(seam, at)` as of `p`, as the transaction's
+/// later steps read it.
+fn put_list(
+    projection: &dyn lakelands_api::engine::ProjectionStore,
+    staged: &mut Staged,
+    (seam, at): (&str, Digest),
+    list: serde_json::Value,
+    p: Position,
+) -> Result<()> {
+    projection.put_output(seam, &at, &list, p)?;
+    let lists = staged.outputs.entry((seam.to_owned(), at));
+    lists.or_default().push((p, list));
+    Ok(())
 }
 
 /// The types whose records `declaration`, over `o`, computes again: whose

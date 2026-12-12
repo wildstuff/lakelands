@@ -12,6 +12,19 @@ A host renders a code it knows in its users' language, and one it does
 not know by its message. The rules a code keeps are in
 `docs/decisions/015-errors-are-a-closed-set-writes-answer-an-outcome.md`.
 
+An authored write's idempotency key belongs to its writer: the id of
+such a write is derived from the writer's name and the key, so one key
+from one writer is one write, and a retry under a renamed writer is a
+second write. A host drains the retries it may still send under a
+writer's name before it renames the writer
+(`docs/decisions/118-a-rename-ends-an-idempotency-keys-reach.md`).
+
+A refusal of `not_found` names what is missing by its `kind`. One of them
+is `borrowed` (`type`, `lender`): the lake's own `get`, `find`, `search` or
+`query` of a type it borrows is answered with the type and the lake that
+lends it, and the caller reads that type by the borrowed read, which the
+lender answers. A name no lake declares stays `type`.
+
 ## `Naming`
 
 What a declared name names.
@@ -63,6 +76,7 @@ What kind of failure a JSON parser met, said without the text it quotes, which m
 | `data` | — | not of the expected shape | JSON of another shape than the one read. |
 | `eof` | — | cut short | JSON cut short. |
 | `io` | — | an I/O failure | A failure to read the bytes. |
+| `positional` | `takes` (String) | its members are named, not given by position: write it as an object that takes {takes} | A sequence where the contract takes an object: its members are named, not given by position. |
 
 ## `Form`
 
@@ -289,6 +303,8 @@ Where in a declaration or a request a case is said.
 | `constraint` | — | `constraint` | A value type's or a type's `constraint`. |
 | `initial` | — | `initial` | A field's `initial` value. |
 | `erasable` | — | `erasable` | A field's `erasable`. |
+| `state_move` | — | `state_move` | A field's `state_move`. |
+| `stamp` | — | `stamp` | A field's `stamp`. |
 | `authority` | — | `authority` | A field's `authority`. |
 | `admits` | — | `admits` | A field's `admits`. |
 | `links` | `name` (TypeName) | the links of `{name}` | The link types of a type's relations. |
@@ -409,6 +425,14 @@ What a refusal is about.
 | `initial_not_authored` | — | only a field its authors or its type's verbs alone write takes one, not one a source writes or the fold computes | An `initial` value on a field its authors do not write alone. |
 | `initial_not_of_type` | — | only a field of a type declares one | An `initial` value on a field of no type. |
 | `initial_reference` | — | a field that names a record is checked against that record by the door that writes it | An `initial` value on a field that names a record. |
+| `state_move_not_of_type` | — | only a field of a type's own moves with its state | `state_move` on a field of no type. |
+| `state_move_in_view` | — | a view's records are computed, and none is taken | `state_move` on a view's field. |
+| `state_move_key` | — | a key's field is the record's key, which no state move writes | `state_move` on a key's field. |
+| `state_move_not_authored` | — | only a field whose authority is `authored`, `shared` or `verb`, and that no step derives, declares one | `state_move` on a field no author, no verb and no shared source writes. |
+| `stamp_not_of_type` | — | only a field of a type's own can be a stamp | `stamp` on a field of no type. |
+| `stamp_in_view` | — | no hand wrote a view's computed record, so none is stamped | `stamp` on a view's field. |
+| `stamp_key` | — | a key's field is the record's key, which is no stamp | `stamp` on a key's field. |
+| `stamp_derived` | — | a derived field is computed, and no hand wrote it | `stamp` on a field a step derives. |
 | `inverse_twice` | `inverse` (RelationName), `target` (TypeName) | `{inverse}` is already the inverse of a relation onto `{target}`; an inverse names one relation | An inverse two relations name onto one target. |
 | `json_named_as_type` | — | a json field may not carry the name of a type | A `json` field named as a type. |
 | `key_unkeyable` | `field` (FieldName) | it is keyed by `{field}`, whose kind has no string form for a key; a key field is text, a reference, a decimal, a number, a boolean, a date-time or a date | A type keyed by a field no key may be. |
@@ -457,6 +481,7 @@ What a refusal is about.
 | `type_verb_requires` | `type` (TypeName) | it is declared on the type `{type}`; `requires` reads a record it does not have | A verb on its type with a `requires`. |
 | `type_verb_writes` | `type` (TypeName) | it is declared on the type `{type}`, and an effect on a record needs a record it does not have | A verb on its type with an effect on a record: a write or a retirement. |
 | `undeclared` | `type` (TypeName) | `{type}` is not a declared type | A type named that is not declared. |
+| `undeclared_types` | `names` (Names) | it names the types {names}, which are not declared | A declaration that names two or more types that are not declared. |
 | `valid_time_not_time` | `field` (FieldName), `axis` (String), `kind` (StorageKind) | it names `{field}` as its `{axis}`, a {kind} field; a valid time is a date_time or a date field | A valid time over a field that is neither a date-time nor a date. |
 | `valid_time_stands` | `axis` (String) | its `{axis}` names a field you may not know of, and stands as declared | A field its author may name, sent as a valid time where one over a field it may not know of stands: the bound is taken. |
 | `valid_to_alone` | `field` (FieldName) | it names `{field}` as its `valid_to` and no `valid_from`; a valid time has a start | A `valid_to` declared without a `valid_from`. |
@@ -512,6 +537,7 @@ What a refusal is about.
 | `division_by_zero` | — | division by zero | A division by zero. |
 | `in_empty` | — | an `in` lists one value at least | An `in` with an empty list. |
 | `exists_here` | — | exists() has meaning in a verb's `requires` and set values, over a relation a path may begin at | An `exists` outside a verb's `requires` and set values. |
+| `extract_takes_literal` | — | extract() takes its pattern as a quoted text literal, which the check reads before any record runs | An `extract` whose pattern is no quoted text literal. |
 | `preceding_here` | — | preceding() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the record before it in its series | A `preceding` outside a constraint and a trigger's `when`, or over a view's rows. |
 | `in_force_here` | — | in_force() has meaning in a field computed at the read and in the `when` of a trigger on a type that is no view, over another type's record in force | An `in_force` outside a field computed at the read and a trigger's `when`, or over a view's rows. |
 | `in_set_here` | — | in_set() has meaning in an object set's `where`, a trigger's `when` and a read's `where` | An `in_set` left where no set's filter stands. |
@@ -612,12 +638,14 @@ What a refusal is about.
 | `rerank_without_search` | — | `rerank` is the second stage of a search, and the start has no `search` | A start's `rerank` beside no `search`. |
 | `no_relation_anywhere` | `relation` (RelationName) | no type has a relation `{relation}` to walk | A step over a relation no type declares, where the start names no type. |
 | `no_relation_to_walk` | `type` (TypeName), `relation` (RelationName), `walk` (Walk) | `{type}` has no relation `{relation}` to walk {walk} | A step over a relation that its type does not walk that way. |
+| `no_searchable_field` | `type` (TypeName) | `{type}` has no searchable field this search reads; rank by a vector field, or list its records | A text search, naming no `fields`, of a type with no searchable field its principal reads: said alike whether the type declares none or only ones hidden from it. |
 | `not_searchable` | `field` (FieldName), `type` (TypeName) | `{field}` of `{type}` is not searchable | A field a search, or a `search_weights` setting's `text_fields`, names that is not searchable. |
 | `offset_beside` | `other` (String) | `offset` and `{other}` both say where the answer starts; give one | An `offset` beside another start of the answer. |
 | `only_unappliable` | `type` (TypeName) | the grant's `only` on `{type}` cannot be applied here; the host's grants need fixing | A grant's `only` that cannot be applied to the read. |
 | `writes_only_unappliable` | `type` (TypeName) | the grant's `writes_only` on `{type}` cannot be applied here; the host's grants need fixing | A grant's `writes_only` that cannot be applied to the write. |
 | `hiding_unappliable` | `type` (TypeName) | the grant's `hide_where` on `{type}` cannot be applied here; the host's grants need fixing | A grant's hiding of a field on some records that cannot be applied to the read. |
 | `whole_set_needed` | `type` (TypeName) | this read needs every record of `{type}`; you may read only some of them | A read that computes over a set of records (a view over them, an aggregate, a count) of a type the reader's grant admits only some records of and holds `whole_sets_only` on. |
+| `key_or_listing_only` | `type` (TypeName) | your grant narrows `{type}` to some of its records and admits them only by key or as an unfiltered listing | A read that selects among the records of a type (a filtered `find`, a pattern, a search, its description) or walks to, from or through it, where the reader's grant admits only some of its records and holds `key_or_listing_only` on it. |
 | `order_at_read` | `field` (FieldName), `type` (TypeName) | `order_by` names `{field}` of `{type}`, which is computed at the read; order by a stored field it is computed from | An order by a field computed at the read. |
 | `order_names_no_field` | — | an order by a value, `known_at` or `seen_at` names its field | An order by a value or a time that names no field. |
 | `param_missing` | `type` (TypeName), `name` (ParamName), `kind` (StorageKind), `unbound` (bool) | view `{type}` needs parameter `{name}` ({kind})[{?unbound}, and only a read that names the view binds it] | A view's parameter not given, or met where no read binds it. |
@@ -679,6 +707,7 @@ What a refusal is about.
 | `cause_past_head` | `cause` (Position), `head` (Position, optional) | the cause {cause} is past the lake's head [{head}\|(none)] | A host's cause past the head. |
 | `on_behalf_of_form` | `value` (String) | `on_behalf_of` holds `{value}`, which is not `human:`, `agent:` or `service:` followed by an id that is not empty and holds no NUL character, or which is the writer itself | A host's `on_behalf_of` that is not a principal the store may record a write as made for. |
 | `occasion_form` | `max` (usize) | `occasion` is not empty, is at most {max} bytes and holds no control character | A host's `occasion` that is empty, too long or holds a control character. |
+| `asked_through_form` | `max` (usize) | `asked_through` is not empty, is at most {max} bytes and holds no control character | A host's `asked_through` that is empty, too long or holds a control character. |
 | `changed_since_proposed` | `type` (TypeName) | `{type}` changed since this migration was proposed; propose it again | A type declared again since its migration was proposed. |
 | `declared_since_proposed` | `what` (Naming), `name` (String) | the {what} `{name}` was declared since this bundle was proposed; propose it again | A bundle's declaration under a name declared again since it was proposed. |
 | `field_exists` | `type` (TypeName), `field` (FieldName) | `{type}` already has a field `{field}` | A field added that the type has. |
@@ -710,8 +739,17 @@ What a refusal is about.
 | `purge_shared` | `source` (SourceId), `type` (TypeName, optional), `count` (usize), `first` (list of RecordName) | the purge of `{source}`[ from `{type}`] is refused whole: {count} record(s) it brought in were made or also written by another hand (a principal, or another source), and a purge never half-removes a record; retire them, clear the fields another hand wrote on those the source made, or take the source's values off them with `remove_values`; then purge again. First: {first} | A purge of records another hand made or wrote too. |
 | `remove_not_shredded` | `source` (SourceId), `count` (u64) | {count} value(s) of erasable fields of `{source}` the removal takes would be redacted only, not shredded: in plaintext, or sealed under a version of its key that also seals values outside the selection; nothing is removed | A removal asked to shred that would redact values of erasable fields only. |
 | `remove_report_stale` | — | that report is not of this removal at its position; run the preflight again | A removal's report of another removal, or of a selection the log has moved past. |
+| `remove_erases` | — | a selection of a record, a field of one, or a quarantined entry is an erase, not a removal; erase it with `erase_values` | A removal whose selection is a record's or a quarantined entry's: that is an erase (115). |
+| `erase_selection` | — | an erase selects a record, a field of one, or a quarantined entry; take a source's values back with `remove_values` | An erase whose selection names a source's values, not a record's or a quarantined entry's (115). |
+| `erase_not_shredded` | `count` (u64) | {count} value(s) the erase takes would be redacted only, not shredded: an erase shreds only a quarantined entry's delivery key, where that key seals nothing outside the entry; nothing is erased | An erase asked to shred that would redact values only (115). |
+| `erase_report_stale` | — | that report is not of this erase at its position; run the preflight again | An erase's report of another erase, or of a selection the log has moved past. |
 | `required` | `type` (TypeName), `field` (FieldName) | `{type}` requires a value for `{field}` | A record with no value for a required field. |
 | `constraint_broken` | `constraint` (ConstraintName), `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` would break the constraint `{constraint}` | A write that would leave a record breaking its type's constraint. |
+| `set_rule_broken` | `constraint` (ConstraintName), `type` (TypeName), `parent` (RecordRef) | the `{type}` records of {parent} would break the constraint `{constraint}` | A write that would leave the set of records sharing a parent breaking a set rule; the parent is named, never its values. |
+| `set_rule_needs_whole_call` | `constraint` (ConstraintName) | the constraint `{constraint}` is read over a whole set, so its records are written in one call | A set rule asked of a write that cannot hold the whole set. |
+| `all_or_nothing_over` | `max` (u32) | an ingest that writes all or nothing holds at most {max} records, one window; nothing is written | An all-or-nothing ingest with more records than one window holds. |
+| `all_or_nothing_quarantine` | — | an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest | An all-or-nothing ingest that also quarantines. |
+| `candidate_of_another_type` | `named` (TypeName), `carried` (TypeName) | the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type | A judge's candidate whose own type is not the type the call names; nothing of the call is judged (113). |
 | `constraint_left_broken` | `constraint` (ConstraintName), `type` (TypeName), `records` (u64) | {records} record(s) of `{type}` would be left breaking the constraint `{constraint}`; fix them first | Records a walk of the lake would leave breaking their type's constraint: a declaration's or a migration's computing again, a re-key's rewritten references, a value type's renames. |
 | `requires_unmet` | `verb` (VerbName), `type` (TypeName), `key` (RecordKey), `part` (Printed, optional) | verb `{verb}` requires what `{type}` `{key}` does not hold[: `{part}`] | A verb's `requires` that does not hold, and the part of it the record fails: of a conjunction, its first conjunct that does not hold; else the whole condition (006). Said within the precondition it is of, for one of a verb's preconditions. |
 | `restriction` | `type` (TypeName), `key` (RecordKey), `already` (bool) | `{type}` `{key}` is [{?already}already\|not] restricted | A restriction of what is restricted, or a release of what is not. |
@@ -738,7 +776,7 @@ What a refusal is about.
 | `verb_type_no_version` | `verb` (VerbName), `type` (TypeName) | verb `{verb}` is called on the type `{type}`: there is no record version to compare | A verb on its type called with a version. |
 | `verb_type_takes_no_key` | `verb` (VerbName), `type` (TypeName) | verb `{verb}` is called on the type `{type}`, not on a record: it takes no key | A verb on its type called with a key. |
 | `verb_value_unfit` | `verb` (VerbName), `field` (FieldName) | verb `{verb}` computes a value that does not fit `{field}` | A verb's assignment computing what its field does not take. |
-| `written_once` | `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired | An ingest of a record an insert-only type holds already. |
+| `written_once` | `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired | An ingest of a record an insert-only type holds already, or that differs from it as a whole under `whole_records`. |
 | `write_changed_since_proposed` | `type` (TypeName), `key` (RecordKey, optional) | `{type}`[ `{key}`] changed since this write was proposed; propose it again | A pinned proposal's accept after its record or type changed. |
 | `writer_nul` | — | a principal's id holds no NUL character | A principal whose id holds a NUL. |
 | `aging_authority` | `type` (TypeName), `field` (FieldName) | `{type}`.`{field}` is not `authored`, `shared` or `verb`; aging writes it as `upsert` or a verb does | An aging rule's field that its door does not write. |
@@ -782,6 +820,17 @@ What a refusal is about.
 | `vector_index_at_read` | `field` (FieldName) | `{field}` is computed at the read; a vector index keeps stored values | A vector index of a field computed at the read. |
 | `vector_index_kind` | `field` (FieldName), `kind` (StorageKind) | `{field}` is of kind {kind}; a vector index keeps vector fields | A vector index of a field that is no vector. |
 | `view_not_keepable` | `type` (TypeName) | the view `{type}` cannot be kept | A view that cannot be kept, to one not shown why. |
+| `borrow_name_taken` | `type` (TypeName) | `{type}` is already a name in this lake, as an own type or as a borrowed one | A type declared under a name this lake already uses for a borrowed type, or a borrowed type under the name of an own type. |
+| `borrow_key_empty` | `type` (TypeName) | the borrowed type `{type}` states no key field; its key has at least one | A borrowed type whose key names no field. |
+| `borrow_key_repeats` | `field` (FieldName) | the borrowed key field `{field}` is stated twice | A borrowed type whose key names a field twice. |
+| `borrow_key_kind` | `field` (FieldName), `kind` (StorageKind) | the borrowed key field `{field}` is of kind {kind}, which a key does not take | A borrowed type whose key states a field of a kind a key does not take. |
+| `borrowed_reference` | `field` (FieldName), `type` (TypeName) | `{field}` refers to the borrowed type `{type}`, a record of another lake that this lake cannot step through or read beyond its key | A declaration that steps through, or reads whole, a reference to a borrowed type. |
+| `borrowed_grant` | `type` (TypeName) | `{type}` is a borrowed type; a grant names the types of this lake | A grant that names a borrowed type. |
+| `borrowed_order` | `field` (FieldName) | `{field}` refers to a record of another lake; it can be compared for equality, and for membership, only | A query that orders, ranges or applies text to a field referring to a borrowed type. |
+| `borrowed_key_shape` | `field` (FieldName), `shape` (String) | the key of the reference `{field}` does not fit the shape the borrowed type states: `{shape}` expected | A key whose parts are not of the shape the borrowed declaration states. |
+| `borrowed_not_shown` | `lake` (LakeId) | the lake `{lake}` shows you nothing at this address | An entry of a lender's answer: the caller is not shown the borrowed type there, or holds nothing in that lake. An entry, never the call's error, and the same whatever the key, so it tells neither which record exists nor which address is right. |
+| `borrowed_gone` | `lake` (LakeId), `type` (TypeName), `key` (RecordKey) | the lake `{lake}` holds no record `{key}` of `{type}` you are shown | An entry of a lender's answer: the caller is shown the borrowed type, and the lender holds no record of the key. An entry, never the call's error. |
+| `borrowed_rekeyed` | `lake` (LakeId), `type` (TypeName) | the lake `{lake}` no longer keys `{type}` as this lake borrows it | A lender that no longer keys a borrowed type by the fields this lake's declaration states, to a caller it shows the type to: the whole resolution is refused, `{ty}` being this lake's name for it. |
 | `constraint_needs_migrate` | `type` (TypeName), `constraint` (ConstraintName) | `{type}`'s constraint `{constraint}` is added or changed, which stored records may break; that is a migration, whose preflight lists them | A constraint added to a type in force, or changed, by `declare`. |
 | `computed_holds_renamed` | `type` (TypeName), `field` (FieldName) | `{type}`.`{field}` is computed from an expression that holds a value this migration renames; change the expression first | A value a migration renames that a computed field's expression holds. |
 | `key_field_required` | `field` (FieldName) | the key field `{field}` is a required field of the type | A key field that is not required in a migration that changes the key. |
@@ -877,6 +926,8 @@ What a refusal is about.
 | `import_into_held` | `tip` (Position) | the lake's log holds events up to position {tip} that were not imported; an import goes only into a lake that holds nothing else, and nothing was appended | An import into a lake whose log holds events not imported. |
 | `import_not_empty` | `lake` (LakeId), `head` (Position) | the lake `{lake}` already holds events through position {head}; an import makes a new lake and goes only into one that holds nothing | An import into a lake that holds events. |
 | `import_other_lake` | `position` (Position), `held` (LakeId), `lake` (LakeId) | the export's directory holds at position {position} an event of the lake `{held}`, and the import makes `{lake}`; a lake's name is inside every hash, so an export opens only as the lake it came from; nothing was imported | An export holding another lake's events. |
+| `restore_inside_append` | `position` (Position), `end` (Position) | position {position} is inside an append that ends at position {end}; a restore stops at the end of an append, so name {end} | A restore to a position inside an append. |
+| `restore_past_head` | `position` (Position), `head` (Position) | position {position} is past the head of the directory, position {head}; name a position through {head} | A restore to a position past the directory's head. |
 | `lake_other` | `schema` (String, optional), `held` (String), `lake` (LakeId) | [the schema `{schema}`\|the lake's directory] holds the lake `{held}`, not `{lake}` | A lake's storage that holds another lake: a PostgreSQL schema, or a directory. |
 | `location_url_no_user` | — | the location's URL names no user; name the one that connects, as `postgres://<user>@<host>/<database>` | A PostgreSQL location's URL that names no user. |
 | `location_url_tls` | `key` (String) | the location's URL carries `{key}`; TLS is configured by the location's `tls` alone, so remove it from the URL | A PostgreSQL location's URL that carries a TLS key. |
@@ -899,7 +950,7 @@ What a refusal is about.
 | `find_where_text` | — | over REST, `find` takes `where` in its text form only; give the condition as text | A typed condition sent where REST takes text. |
 | `host_header_from_caller` | `header` (String) | `{header}` is sent only over the link between hosts, with a host's key; a principal's key carries no write context and acts as no other principal | A header of the link between hosts sent with a principal's key. |
 | `no_forwarded_principal` | — | a host's key acts for the principal `Lakelands-Principal` names by its id, and the call names none | A host's key with no principal named. |
-| `forwarded_context_form` | — | `Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of` and `occasion` as JSON | A forwarded write context that is not one. |
+| `forwarded_context_form` | — | `Lakelands-Context` is not a write context: give its `origin`, `depth`, `cause`, `on_behalf_of`, `occasion` and `asked_through` as JSON | A forwarded write context that is not one. |
 | `idempotency_key_header` | — | the idempotency key holds a character a header cannot carry, such as a line break | An idempotency key a header cannot carry. |
 | `if_match_both` | — | `If-Match` and `If-None-Match` cannot both be given | Both compare-and-set headers. |
 | `if_match_no_version` | `value` (String) | `If-Match: {value}` names no version | An `If-Match` that names no version. |
@@ -907,6 +958,7 @@ What a refusal is about.
 | `if_none_match_value` | `value` (String) | `If-None-Match: {value}` is not taken | An `If-None-Match` other than `*`. |
 | `ingest_media_type` | — | ingest takes application/x-ndjson | An ingest body of another media type than NDJSON. |
 | `line_not_record` | `line` (usize), `fault` (JsonFault), `column` (usize) | line {line} is not a record `ingest` takes: {fault}, at column {column} | An ingest line that is not a record. |
+| `line_not_record_form` | `line` (usize), `fault` (JsonFault) | line {line} is not a record `ingest` takes, and no column names it: {fault} | An ingest line refused for its form, which no column names: a line written as a sequence is one serde would have read. |
 | `line_too_long` | `line` (usize), `max` (usize) | line {line} is longer than {max} bytes | An ingest line over the length one may have. |
 | `member_missing` | `member` (String) | the member `{member}` is missing | A member the arguments need and do not give. |
 | `mode_needs_member` | `mode` (String), `member` (String) | the `{mode}` mode needs the member `{member}`, and it is missing | A member the arguments' mode needs and they do not give. |
@@ -977,6 +1029,12 @@ What a constraint reads that can change without a write of its record (lakelands
 | `exists` | — | `exists` | A relation's links. |
 | `computed_outside` | `field` (FieldName) | `{field}`, computed outside the lake | A field computed outside the lake. |
 | `computed_at_read` | `field` (FieldName) | `{field}`, computed at the read | A field computed at the read. |
+| `over_not_reference` | `field` (FieldName) | `over` `{field}`, which is no reference field of the type | A set rule's `over` that names no reference field. |
+| `over_borrowed` | `field` (FieldName) | `over` `{field}`, which names a borrowed type | A set rule's `over` that names a borrowed type. |
+| `member_outside_aggregate` | `field` (FieldName) | `{field}`, a member field read outside an aggregate | A set rule's member field read outside an aggregate. |
+| `beyond_one_step` | — | a path of more than one step from the parent | A set rule's path to the parent that goes past one step. |
+| `one_records_write` | — | `previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write | What reads one record's write or the clock. |
+| `no_set_passes` | — | a rule no set passes, the empty set included | A set rule no set can pass, the empty one included. |
 
 ## `Revision`
 
@@ -1092,6 +1150,9 @@ What is wrong with stored or exported events, a checkpoint, or the files that ho
 | `format_other` | `v` (u64), `reads` (u64) | written in log format {v}, which this release does not read; it writes format {reads} | It is written in a log format this release does not read. |
 | `created_in_another` | `format` (u64), `reads` (u64) | its `lake_created` says log format {format}, another than its own line's or one this release does not read; it writes format {reads} | Its `lake_created` says another log format than its own line, or one the release does not read. |
 | `fence_below` | `fence` (u64), `floor` (u64) | it carries fence {fence}, below the fence {floor} of the event before it: fences never fall | Its fence is below the fence of the event before it. |
+| `format_falls` | `v` (u64), `floor` (u64) | it is written in log format {v}, below the format {floor} of an event before it: a lake's formats never fall | Its log format is below the format of an event before it. |
+| `kind_since` | `kind` (String), `v` (u32), `since` (u32) | it is a `{kind}` event, which only log format {since} has, and it is written in log format {v}: no release wrote it | A body only a later log format has, written in an event of an earlier one. |
+| `member_since` | `member` (String), `v` (u32), `since` (u32) | it carries `{member}`, which only log format {since} has, and it is written in log format {v}: no release wrote it | A `context` member only a later log format has, written in an event of an earlier one. |
 | `cause_in_context` | — | `context` carries `cause`, which the envelope carries | `context` carries `cause`, which the envelope carries. |
 | `on_behalf_of_in_context` | — | `context` carries `on_behalf_of`, which the envelope carries | `context` carries `on_behalf_of`, which the envelope carries. |
 | `initial_origin` | — | the envelope carries the origin `initial`, a field's alone | The envelope carries the origin `initial`, a field's alone. |
@@ -1100,6 +1161,7 @@ What is wrong with stored or exported events, a checkpoint, or the files that ho
 | `delivery_on` | `kind` (String), `v` (u32) | a `{kind}` event of format {v} carries `delivery`, which only a `record_ingested` or a `record_quarantined` carries | An event other than a `record_ingested` or a `record_quarantined` carries `delivery`. |
 | `boxed_on` | `kind` (String), `v` (u32) | a `{kind}` event of format {v} carries `sealed.box`, which only a `record_ingested` carries | An event other than a `record_ingested` carries `sealed.box`. |
 | `box_form` | — | a `record_ingested` carries `sealed` with no `box`, or a `sealed.box` names no member in `sealed.fields`, or one the patch holds too, or is not padded base64 of at least 16 bytes | A `record_ingested`'s `sealed` with no box, or a box that names no member, holds a member the patch holds too, or is not padded base64 of at least the tag's 16 bytes. |
+| `removed_selection` | `selection` (String) | a `values_removed` carries a `{selection}` selection, which only a `values_erased` carries: a removal selects by its source | A `values_removed` whose selection is a record or a quarantined row, which only a `values_erased` carries. |
 | `upstream_on` | `kind` (String) | a `{kind}` event carries `upstream`, which only a `record_ingested` event carries | An event other than `record_ingested` carries `upstream`. |
 | `hash_mismatch` | — | the hash does not match the event | The hash does not match the event. |
 | `disagrees` | — | the engine's record of the event disagrees with its bytes | The engine's record of the event disagrees with its bytes. |
@@ -1172,6 +1234,7 @@ Why the lake cannot answer now. Retrying may help; the sentence says what the op
 | `read_only` | `lake` (String, optional), `leased_elsewhere` (bool) | [lake `{lake}`\|this lake] is open read-only here[{?leased_elsewhere}; another process holds its writer lease\|[{?lake}; open it for writing to take the lease]] | The lake is open read-only here; whether another process holds its writer lease. |
 | `no_lake` | `lake` (String), `schema` (String, optional) | there is no lake `{lake}` [in the schema `{schema}`\|where its location says]; open it with `create` to make it | There is no lake where the location says, in the schema looked in where the engine keeps one per lake. |
 | `not_served` | `lake` (String) | this server serves no lake `{lake}` | This server serves no lake of the name. |
+| `lender_unreachable` | `lake` (String), `type` (TypeName) | the lake `{lake}` that lends `{type}` cannot answer now | The lake that lends a borrowed type could not be opened or did not answer; its own situation goes to the host's log, never into the answer, and `{ty}` is the borrowing lake's name for the type. |
 | `rate_bound` | `per` (Per), `most` (Requests), `retry_after` (u64) | this {per} sent more than its bound of {most} a second; nothing was done: wait {retry_after} s and send it again | A connection or a principal sent more requests in a second than the server's bound on its rate. |
 | `in_flight_bound` | `most` (Requests) | the principal has its bound of {most} being answered at once; nothing was done: send it again once one is answered | A principal has as many requests being answered as the server's bound lets one have at once. |
 | `unmade` | `part` (Part) | this engine did not create what is there: {part} is missing | A part every lake of this engine has is missing: something else made what is there. |
@@ -1183,6 +1246,7 @@ Why the lake cannot answer now. Retrying may help; the sentence says what the op
 | `behind` | `cause` (Error, optional) | the lake's projection is behind its log and could not catch up; nothing was appended[ ({cause})] | The projection is behind the log and could not catch up; nothing was appended. |
 | `key_missing` | `source` (SourceId), `key` (KeyId) | the key store does not give the key `{key}` of the source `{source}`, and no act forgot that source; a lost key is never read as an erasure | A key of a source that the key store does not give, with no act that forgot the source. |
 | `unsealable` | `position` (Position) | a sealed value of the event at position {position} does not open under the key it names: the key store gives another key under that id, or the event was changed | A sealed value that does not open under the key its event names. |
+| `key_other` | `source` (SourceId), `key` (KeyId), `position` (Position) | the key store gives another key under `{key}` of the source `{source}` than the one that sealed the event at position {position}; nothing was opened or sealed under it and nothing appended: give the lake the key store that holds the key it sealed with | A key of a source that the key store gives with other bytes than the ones that sealed the source's values; nothing was read under it and nothing appended. |
 | `decided_behind` | — | this write was decided while the lake's projection was behind its log; nothing was appended | The write was decided while the projection was behind the log; nothing was appended. |
 | `not_folded` | `from` (Position), `cause` (Error) | what was appended is in the log from position {from} and is not folded yet; the next write folds it, and a write is sent again only under its idempotency key ({cause}) | What was appended from a position is in the log and not folded yet. |
 | `act_unfinished` | `at` (Position), `cause` (Error) | the act is in the log through position {at}, and finishing it failed: {cause}; until it is finished its keys may be kept and the projection may hold what it erased, so repeat the act as it was, which appends nothing again, or open the lake for writing: either finishes it | An act of erasure is in the log through a position, and destroying its keys or restating the projection after it failed. |
@@ -1326,6 +1390,8 @@ its own sentence. The other types:
 - **`Value`**: a JSON value the caller gave;
 - **`Printed`**: a part of a declared condition in its text form, a
   string;
+- **`RecordRef`**: a record by its type and key, an object with `type`
+  and `key`, said "`t` `k`";
 - **`Error`**: a nested error, as the error's own JSON;
 - **`bool`**: a flag, said only by the segment it switches.
 

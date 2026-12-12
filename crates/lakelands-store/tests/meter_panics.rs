@@ -7,9 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::{Count, Level, Meter, Metered, Seams, Spread};
 use lakelands_api::write::Declaration;
-use lakelands_api::{
-    Get, Grants, LakeStore, Location, Principal, PrincipalKind, ReadAt, WriteContext,
-};
+use lakelands_api::{Get, LakeStore, Location, ReadAt, WriteContext};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 
@@ -48,12 +46,7 @@ async fn a_panicking_meter_leaves_every_append_folded() {
         lakelands_store::open(Location::memory("metered"), seams, OpenMode::Create)
             .await
             .unwrap();
-    let owner = Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "metered".into(),
-        grants: Grants::owner(),
-    };
+    let owner = lakelands_core::conformance::fixture::owner_of("metered");
     let cat = store.catalog(WriteContext::default());
     let ty = json!({"declare": "type", "name": "item", "fields": [
         {"name": "n", "type": {"kind": "number"}}]});

@@ -35,7 +35,7 @@ use lakelands_api::ontology::{Risk, VerbDecl, VerbEffect};
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::write::{Declaration, WriteOpts};
 use lakelands_api::{LakeStore, WriteContext};
-use lakelands_server::{HttpConfig, serve_http};
+use lakelands_server::{Bounds, HttpConfig, Limit, serve_http};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -93,7 +93,16 @@ async fn serve(store: Arc<dyn LakeStore>) -> (SocketAddr, tokio::task::JoinHandl
 /// [`serve`], a caught-up feed waiting at most `feed_poll_millis`.
 async fn serve_pausing(
     store: Arc<dyn LakeStore>,
+    feed: (u64, u64),
+) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+    serve_bounded(store, feed, Bounds::default()).await
+}
+
+/// [`serve_pausing`] with these bounds.
+async fn serve_bounded(
+    store: Arc<dyn LakeStore>,
     (feed_poll_millis, feed_floor_millis): (u64, u64),
+    bounds: Bounds,
 ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
     let open = Arc::new(
         move |_: &lakelands_api::LakeId| -> lakelands_api::Result<Arc<dyn LakeStore>> {
@@ -109,7 +118,7 @@ async fn serve_pausing(
         workers: None,
         metrics: None,
         hosts: Vec::new(),
-        bounds: Default::default(),
+        bounds,
     };
     let server = serve_http(config, common::resolver(), open).await.unwrap();
     let addr = server.local_addr().unwrap();
@@ -378,8 +387,8 @@ impl Events {
 }
 
 /// The feed sends the log from a position, waits at the head for what is
-/// written next, and resumes after `Last-Event-ID`. Only a principal that
-/// reads everything opens it.
+/// written next, and resumes after `Last-Event-ID`. It is judged as the
+/// principal that opens it.
 #[tokio::test]
 async fn the_feed_streams_the_log_and_resumes() {
     for backend in BACKENDS {
@@ -392,12 +401,32 @@ async fn the_feed_streams_the_log_and_resumes_on(backend: Backend) {
     let head = store.head().await.unwrap().0;
     let (addr, task) = serve(store.clone()).await;
 
-    let (status, _, _) = Events::open(
+    // The clerk's stream sends what the lake's own feed answers it, and
+    // passes over the rest.
+    let clerk = lakelands_door_checks::checks::Cast::of(store.lake()).clerk;
+    let theirs = store
+        .feed()
+        .poll(&clerk, Position(0), &FeedFilter::default(), 1000)
+        .await
+        .unwrap();
+    assert!(
+        (theirs.events.len() as u64) < head + 1,
+        "{backend:?}: the clerk is narrowed"
+    );
+    let (status, _, events) = Events::open(
         addr,
-        &["GET /lakes/finance/feed", "authorization: Bearer k-clerk"],
+        &[
+            "GET /lakes/finance/feed?from=0",
+            "authorization: Bearer k-clerk",
+        ],
     )
     .await;
-    assert_eq!(status, "403", "{backend:?}: the clerk reads masked fields");
+    assert_eq!(status, "200", "{backend:?}");
+    let mut events = events.unwrap();
+    for e in &theirs.events {
+        let (id, _, data, _) = events.next().await;
+        assert_eq!((id, data), (e.position.0, serde_json::to_value(e).unwrap()));
+    }
 
     let (status, reply, events) = Events::open(
         addr,
@@ -418,7 +447,12 @@ async fn the_feed_streams_the_log_and_resumes_on(backend: Backend) {
     // and the event as the lake's own feed holds it, as JSON.
     let log = store
         .feed()
-        .poll(Position(0), &FeedFilter::default(), 1000)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            1000,
+        )
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -482,6 +516,93 @@ async fn the_feed_streams_the_log_and_resumes_on(backend: Backend) {
     task.abort();
 }
 
+/// A narrowed reader's open stream waits at the head as that reader: the
+/// write it may read reaches it at once (the poll pause is a minute, so
+/// only the wait can wake it), the write it may not read is passed over,
+/// and the ids it sends are the positions its own feed reads.
+#[tokio::test]
+async fn a_narrowed_stream_follows_the_head_as_its_reader() {
+    let store = common::lake_on(Backend::Memory).await;
+    let (addr, task) = serve_pausing(store.clone(), (60_000, 0)).await;
+    let head = store.head().await.unwrap();
+    let (status, _, events) = Events::open(
+        addr,
+        &[
+            "GET /lakes/finance/feed?from=0",
+            "authorization: Bearer k-clerk",
+        ],
+    )
+    .await;
+    assert_eq!(status, "200");
+    let mut events = events.unwrap();
+    let c = store.catalog(WriteContext::default());
+    let upsert = |field: &'static str, value: &'static str| {
+        let c = &c;
+        async move {
+            c.upsert(
+                &common::owner(),
+                &"invoice".into(),
+                &"INV-1".into(),
+                lakelands_door_checks::checks::patch(&[(field, json!(value))]),
+                WriteOpts::default(),
+            )
+            .await
+            .unwrap();
+        }
+    };
+    // The history first, to the head; then the head is waited at.
+    let wait = std::time::Duration::from_secs(20);
+    let mut last = 0;
+    while last < head.0 {
+        match tokio::time::timeout(wait, events.next()).await {
+            Ok((id, ..)) => last = id,
+            Err(_) => break,
+        }
+    }
+    upsert("status", "held").await;
+    let (readable, ..) = tokio::time::timeout(wait, events.next())
+        .await
+        .expect("the write it may read wakes the stream");
+    // A verb nobody granted is not the clerk's to see.
+    let verb = VerbDecl {
+        name: "settle".into(),
+        on: "invoice".into(),
+        scope: Default::default(),
+        payload: Vec::new(),
+        risk: Risk::Low,
+        preconditions: Vec::new(),
+        requires: None,
+        effect: VerbEffect::External {
+            executor: "mailer".into(),
+        },
+        description: None,
+        granted: false,
+    };
+    c.declare(&common::owner(), Declaration::Verb(verb))
+        .await
+        .unwrap();
+    let hidden = store.head().await.unwrap().0;
+    upsert("status", "paid").await;
+    let (after, _, data, _) = tokio::time::timeout(wait, events.next())
+        .await
+        .expect("the write after the one passed over is sent");
+    assert!(readable > last.min(head.0), "the first is past the history");
+    assert!(
+        after > hidden,
+        "the write it may not read is passed over: {after} after {hidden}"
+    );
+    assert_eq!(data["body"]["key"], json!("INV-1"));
+    let clerk = lakelands_door_checks::checks::Cast::of(store.lake()).clerk;
+    let theirs = store
+        .feed()
+        .poll(&clerk, Position(readable), &FeedFilter::default(), 1000)
+        .await
+        .unwrap();
+    let ids: Vec<u64> = theirs.events.iter().map(|e| e.position.0).collect();
+    assert_eq!(ids, vec![readable, after], "what its own feed reads for it");
+    task.abort();
+}
+
 /// The frames a solo read of `filter` from `at` would send, and the
 /// `next` it would tell at the head (lakelands#1113).
 async fn solo_frames(
@@ -491,7 +612,15 @@ async fn solo_frames(
 ) -> (Vec<String>, u64) {
     let (feed, mut frames) = (store.feed(), Vec::new());
     loop {
-        let b = feed.poll(at, filter, 256).await.unwrap();
+        let b = feed
+            .poll(
+                &lakelands_api::Principal::store(store.lake()),
+                at,
+                filter,
+                256,
+            )
+            .await
+            .unwrap();
         for e in &b.events {
             let data = serde_json::to_value(e).unwrap();
             frames.push(format!(
@@ -744,6 +873,35 @@ async fn ingest_one_line(addr: SocketAddr, len: usize, chunk: usize) -> Vec<serd
         .collect()
 }
 
+/// An ingest whose body breaks off is refused at the line it broke off
+/// in, the one after the last it read whole.
+#[tokio::test]
+async fn an_ingest_body_that_breaks_off_names_its_line() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let line = "{\"type\":\"invoice\",\"key\":\"INV-C\",\"fields\":{\"amount\":\"1.00\"}}\n";
+    let request = format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         transfer-encoding: chunked\r\n\r\n{:x}\r\n{line}\r\nno chunk size\r\n",
+        line.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        stream.read_to_end(&mut raw),
+    )
+    .await
+    .expect("an answer within thirty seconds")
+    .unwrap();
+    task.abort();
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(raw.contains("body_cut_off"), "{raw}");
+    assert!(raw.contains("line 2"), "{raw}");
+}
+
 /// An ingest line is at most 4 MiB, to the byte, however the body is cut:
 /// a line one byte over, whose line feed arrives in the same read as its
 /// last byte, is refused as a line twice the cap is, and nothing of it
@@ -829,6 +987,192 @@ async fn a_refused_ingest_is_answered_while_the_body_keeps_arriving() {
     assert_eq!(store.head().await.unwrap(), head, "nothing was committed");
 }
 
+/// An ingest that ends before its body does, with more of its answer than
+/// the socket holds still to write, takes the rest of the body beside the
+/// answer: a client that writes everything first is not left writing while
+/// the server writes (lakelands#1897). The answer is made that large by a
+/// commit refused for a type whose 4 MB name the refusal repeats.
+#[tokio::test]
+async fn an_ingest_ended_early_takes_the_body_beside_its_answer() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store).await;
+    let name = "x".repeat(4_000_000);
+    let mut body = format!("{{\"type\":\"{name}\",\"key\":\"K\",\"fields\":{{}}}}\n").into_bytes();
+    body.resize(body.len() + (32 << 20), b' ');
+    let mut sent = format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         content-length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    sent.append(&mut body);
+
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    tokio::time::timeout(WAIT, stream.write_all(&sent))
+        .await
+        .expect("the body is taken while the answer waits to be read")
+        .expect("the body is written");
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("an answer within the wait")
+        .expect("the answer is read");
+    task.abort();
+    assert!(raw.len() > name.len(), "the answer repeats the name");
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(raw.contains("there is no type"), "no refusal");
+}
+
+/// A client that writes its whole ingest body before it reads anything
+/// takes the whole answer, however many windows it has: the ingest goes
+/// on reading the body while the answer waits to be read, where it would
+/// stop once the answer's lines filled the connection and leave both sides
+/// writing (lakelands#1916; measured from some 8300 windows of one record).
+#[tokio::test]
+async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window() {
+    const WINDOWS: usize = 30_000;
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let request = ingest_of(addr, WINDOWS);
+    let mut stream = narrow(addr).await;
+    tokio::time::timeout(WAIT, stream.write_all(&request))
+        .await
+        .expect("the body is taken while the answer waits to be read")
+        .expect("the body is written");
+    let mut raw = Vec::new();
+    tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("an answer within the wait")
+        .expect("the answer is read");
+    task.abort();
+    let lines = answer_lines(&raw);
+    assert_eq!(
+        lines.len(),
+        WINDOWS,
+        "one line a window: {:?}",
+        lines.last()
+    );
+    assert!(
+        lines.iter().all(|l| l["records"] == json!(1)),
+        "{:?}",
+        lines.last()
+    );
+}
+
+/// An ingest of `windows` one-record windows, as bytes.
+fn ingest_of(addr: SocketAddr, windows: usize) -> Vec<u8> {
+    let mut body = String::new();
+    for i in 0..windows {
+        writeln!(
+            body,
+            "{{\"type\":\"invoice\",\"key\":\"INV-W{i}\",\"fields\":{{\"amount\":\"1.00\"}}}}"
+        )
+        .unwrap();
+    }
+    format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         content-length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+/// A connection whose client buffers a few KiB, so an answer outgrows it
+/// on any system, well short of its end.
+async fn narrow(addr: SocketAddr) -> TcpStream {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4 << 10).unwrap();
+    socket.set_send_buffer_size(4 << 10).unwrap();
+    socket.connect(addr).await.unwrap()
+}
+
+/// The lines of an ingest's answer, as far as `raw` holds them whole.
+fn answer_lines(raw: &[u8]) -> Vec<serde_json::Value> {
+    let raw = String::from_utf8_lossy(raw);
+    let Some((status, body)) = raw.split_once("\r\n\r\n") else {
+        return Vec::new();
+    };
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    dechunk(body)
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+/// An answer longer than the body bound needs a client that reads while
+/// it writes. One that reads nothing until it has written everything
+/// stops the ingest once the server holds that much of the answer, and
+/// fifteen seconds after the server last read from it the connection is
+/// closed: its write fails, what it can still read is a part of the
+/// answer, every window it names is committed, and sending the body
+/// again, read as it goes, takes the ingest to its end (lakelands#1916).
+#[tokio::test]
+async fn an_answer_past_the_body_bound_needs_a_client_that_reads() {
+    // A body larger than a socket buffer grows to on any system, so the
+    // client's write cannot end in the kernel.
+    const WINDOWS: usize = 100_000;
+    const STALL: std::time::Duration = std::time::Duration::from_secs(15);
+    let store = rest_lake(Backend::Memory).await;
+    let bounds = Bounds {
+        body_bytes: Limit::At((16 << 10).try_into().unwrap()),
+        ..Bounds::default()
+    };
+    let (addr, task) = serve_bounded(store.clone(), (20, 25), bounds).await;
+    let request = ingest_of(addr, WINDOWS);
+    let before = store.head().await.unwrap().0;
+    let mut stream = narrow(addr).await;
+    let began = std::time::Instant::now();
+    let written = tokio::time::timeout(WAIT, stream.write_all(&request))
+        .await
+        .expect("the connection is closed within the wait");
+    let waited = began.elapsed();
+    assert!(written.is_err(), "the whole body was taken");
+    assert!(waited >= STALL, "closed after {waited:?}");
+    // The close may cut this read too: what came before it is the part.
+    let mut raw = Vec::new();
+    let _ = tokio::time::timeout(WAIT, stream.read_to_end(&mut raw))
+        .await
+        .expect("the connection is closed");
+    let part = answer_lines(&raw);
+    let committed = store.head().await.unwrap().0 - before;
+    assert!(part.len() as u64 <= committed, "{} lines", part.len());
+    assert!(
+        committed < WINDOWS as u64,
+        "the ingest stopped at the close"
+    );
+    assert!(part.iter().all(|l| l["records"] == json!(1)), "{part:?}");
+
+    // The same body again, from a client that reads while it writes. A
+    // hundred thousand windows on a busy runner take longer than `WAIT`;
+    // the bound only keeps a hang from holding the run.
+    let (mut read, mut write) = TcpStream::connect(addr).await.unwrap().into_split();
+    let mut raw = Vec::new();
+    let (written, answered) = tokio::time::timeout(5 * WAIT, async {
+        tokio::join!(write.write_all(&request), read.read_to_end(&mut raw))
+    })
+    .await
+    .expect("the ingest ends within the wait");
+    written.expect("the body is taken");
+    answered.expect("the answer is read");
+    task.abort();
+    let whole = answer_lines(&raw);
+    assert_eq!(
+        whole.len(),
+        WINDOWS,
+        "one line a window: {:?}",
+        whole.last()
+    );
+    // A window committed before the close is a duplicate now, and only the
+    // rest is written.
+    let (done, new) = whole.split_at(committed as usize);
+    assert!(done.iter().all(|l| l["duplicates"] == json!(1)), "{done:?}");
+    assert!(new.iter().all(|l| l["records"] == json!(1)), "{new:?}");
+    assert_eq!(store.head().await.unwrap().0 - before, WINDOWS as u64);
+}
+
 /// A line with a member a source record does not have is refused at that
 /// line, never read without it: a misspelled `source` would file the
 /// record under the path's source (lakelands#1081).
@@ -856,9 +1200,128 @@ async fn an_ingest_line_with_an_unknown_member_is_refused() {
             (&json!("invalid"), &json!("line_not_record")),
             "{body}"
         );
+        // The second read names the member the fault is at: the column is
+        // serde's own, in the line, and the sentence says the one the
+        // payload names.
+        let column = answer["reason"]["column"].as_u64().unwrap();
+        let message = answer["reason"]["message"].as_str().unwrap();
+        assert!(column > 1, "a member fault names its column: {body}");
+        assert!(
+            message.ends_with(&format!(", at column {column}")),
+            "the sentence says the column the payload names: {body}"
+        );
     }
     task.abort();
     assert_eq!(store.head().await.unwrap(), head, "nothing was committed");
+}
+
+/// A line written as a sequence where `ingest` takes a record is refused
+/// with the form's sentence and no column: serde reads a struct from a
+/// sequence, so the line has no member a column would name
+/// (`docs/decisions/110-a-struct-is-read-from-an-object.md`).
+#[tokio::test]
+async fn an_ingest_line_written_as_a_sequence_is_refused_with_no_column() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let head = store.head().await.unwrap();
+    let block = [
+        "POST /lakes/finance/ingest/bank",
+        "authorization: Bearer k-owner",
+        "content-type: application/x-ndjson",
+        "",
+        r#"["invoice","INV-S",{"amount":"1.00"}]"#,
+    ];
+    let (status, _, body) = exchange(addr, &block).await;
+    let answer: serde_json::Value = serde_json::from_str(body.trim()).unwrap();
+    task.abort();
+    assert_eq!(status, "200", "{body}");
+    assert_eq!(
+        (&answer["reason"]["refusal"], &answer["reason"]["code"]),
+        (&json!("invalid"), &json!("line_not_record_form")),
+        "{body}"
+    );
+    assert_eq!(
+        &answer["reason"]["fault"]["code"],
+        &json!("positional"),
+        "{body}"
+    );
+    assert_eq!(&answer["reason"]["line"], &json!(2), "{body}");
+    assert!(
+        answer["reason"].get("column").is_none(),
+        "a sequence names no column: {body}"
+    );
+    let message = answer["reason"]["message"].as_str().unwrap();
+    assert!(
+        message.contains(
+            "its members are named, not given by position: write it as an object that takes"
+        ),
+        "{body}"
+    );
+    assert!(!message.contains("at column"), "{body}");
+    assert_eq!(store.head().await.unwrap(), head, "nothing was committed");
+}
+
+/// `?whole_records` and `?all_or_nothing` are flags of the ingest, and a
+/// line takes `expected_version`; a parameter or a member this server does
+/// not know is refused `no_parameter` or `invalid`, as an older server
+/// refuses these (`docs/decisions/125-*`).
+#[tokio::test]
+async fn ingest_takes_the_set_rule_flags_and_an_older_server_refuses_them_closed() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let line =
+        r#"{"type":"invoice","key":"INV-S1","fields":{"amount":"1.00"},"expected_version":0}"#;
+    let post = |query: &str| {
+        let start = format!("POST /lakes/finance/ingest/bank{query}");
+        let line = line.to_owned();
+        async move {
+            let block = [
+                start.as_str(),
+                "authorization: Bearer k-owner",
+                "content-type: application/x-ndjson",
+                line.as_str(),
+            ];
+            exchange(addr, &block).await
+        }
+    };
+    let (status, _, body) = post("?whole_records&all_or_nothing").await;
+    assert_eq!(status, "200", "{body}");
+    let (status, _, body) = post("?no_such_flag").await;
+    assert_eq!(status, "400", "{body}");
+    assert!(body.contains("no_parameter"), "{body}");
+    task.abort();
+}
+
+/// `?all_or_nothing` is carried to the store: a call whose second record is
+/// refused lands nothing, where without it the first record lands in its own
+/// window.
+#[tokio::test]
+async fn all_or_nothing_over_rest_lands_the_call_whole_or_not_at_all() {
+    for backend in BACKENDS {
+        let store = rest_lake(backend).await;
+        let (addr, task) = serve(store.clone()).await;
+        let post = |query: &'static str, key: &'static str| async move {
+            let start = format!("POST /lakes/finance/ingest/bank{query}");
+            let good =
+                format!(r#"{{"type":"invoice","key":"{key}","fields":{{"amount":"1.00"}}}}"#);
+            let bad =
+                r#"{"type":"invoice","key":"INV-BAD","fields":{"amount":"2.00","status":"x"}}"#;
+            let block = [
+                start.as_str(),
+                "authorization: Bearer k-owner",
+                "content-type: application/x-ndjson",
+                good.as_str(),
+                bad,
+            ];
+            exchange(addr, &block).await
+        };
+        let head = store.head().await.unwrap();
+        let (_, _, body) = post("?all_or_nothing", "INV-AON").await;
+        assert_eq!(store.head().await.unwrap(), head, "{backend:?}: {body}");
+        let (_, _, body) = post("", "INV-PART").await;
+        assert_ne!(store.head().await.unwrap(), head, "{backend:?}: {body}");
+        task.abort();
+    }
 }
 
 /// `?quarantine_refused` carries the option to the store: the refused
@@ -892,7 +1355,15 @@ async fn a_refused_record_is_quarantined_listed_and_dismissed_over_rest() {
     let records: u64 = windows.iter().filter_map(|w| w["records"].as_u64()).sum();
     assert_eq!((quarantined, records), (vec![json!(1)], 2), "{body}");
     let (feed, all) = (store.feed(), FeedFilter::default());
-    let log = feed.poll(Position(0), &all, 1000).await.unwrap();
+    let log = feed
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &all,
+            1000,
+        )
+        .await
+        .unwrap();
     let delivered: Vec<_> = (log.events.into_iter())
         .filter_map(|e| match e.body {
             EventBody::RecordIngested { key, .. } if key.0.starts_with("INV-Q") => {
@@ -1539,4 +2010,40 @@ async fn a_proposed_change_to_records_is_accepted_over_rest_only_against_its_pla
     let got = lakelands_door_checks::checks::get("INV-1");
     let record = c.get(&owner, &"invoice".into(), got).await;
     assert_eq!(record.unwrap().data.fields["status"], json!("late"));
+}
+
+/// Proposals accepted together answer at the position of the last
+/// outcome, the head they left; an empty list, written nothing, at the
+/// head (lakelands#1802).
+#[tokio::test]
+async fn proposals_accepted_together_answer_at_the_head_they_left() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let post = |key: &'static str, path: &'static str, body: serde_json::Value| async move {
+        let (start, auth) = (
+            format!("POST /lakes/finance/{path}"),
+            format!("authorization: Bearer {key}"),
+        );
+        exchange(addr, &[&start, &auth, &body.to_string()]).await
+    };
+    let mut ids = Vec::new();
+    for k in ["INV-7", "INV-8"] {
+        let write = json!({"write": "upsert", "type": "invoice", "key": k,
+                           "patch": {"status": "open"}});
+        let (status, _, body) =
+            post("k-clerk", "proposals", json!({"write": write, "why": k})).await;
+        assert!(status.starts_with('2'), "{status} {body}");
+        let filed: serde_json::Value = serde_json::from_str(&body).unwrap();
+        ids.push(filed["proposal"].clone());
+    }
+    let mut pinned_at = Vec::new();
+    for list in [json!(ids), json!([])] {
+        let body = json!({ "proposals": list });
+        let (status, pinned, body) = post("k-owner", "proposals/accept_many", body).await;
+        assert!(status.starts_with('2'), "{status} {body}");
+        let head = store.head().await.unwrap();
+        pinned_at.push(pinned.contains(&format!("lakelands-position: {}", head.0)));
+    }
+    task.abort();
+    assert_eq!(pinned_at, [true, true]);
 }

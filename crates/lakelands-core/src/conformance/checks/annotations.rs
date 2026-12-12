@@ -396,9 +396,7 @@ async fn an_unnamespaced_reserved_null_or_oversized_annotation_is_refused_naming
         let before = store.head().await.must("reading the head")?;
         let e = match cat.declare(own, Declaration::Type(t)).await {
             Ok(_) => {
-                return Err(Failure::new(format!(
-                    "{what} must be refused; it was declared"
-                )));
+                fail!("{what} must be refused; it was declared");
             }
             Err(e) => e,
         };

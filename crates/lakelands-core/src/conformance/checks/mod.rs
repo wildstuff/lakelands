@@ -22,6 +22,7 @@ mod authors_view;
 mod backings;
 mod batched;
 mod before_declared;
+mod borrowed;
 mod builds;
 mod bundles;
 mod change;
@@ -46,7 +47,9 @@ mod describe;
 mod durations;
 mod embeddings;
 pub(in crate::conformance) mod erasable;
+mod erase;
 mod export;
+mod extract;
 mod feed;
 mod fields;
 mod filters;
@@ -67,17 +70,21 @@ mod host_cause;
 mod host_settings;
 mod in_force;
 mod ingest;
+mod ingest_condition;
 mod initial;
+mod judge;
 mod judged;
 mod kept_builds;
 mod kept_heads;
 mod kept_lake;
 mod kept_sets;
 mod kept_triggers;
+mod key_proven;
 mod key_versions;
 mod keys;
 mod landing;
 mod latest;
+mod lender;
 mod lexical_score;
 mod link_paths;
 mod link_triggers;
@@ -95,6 +102,7 @@ mod paging;
 mod paths;
 mod pattern_tree;
 mod plan;
+mod positional;
 mod positions;
 mod projection_form;
 mod proposal_names;
@@ -108,6 +116,7 @@ mod reached;
 mod reactions;
 mod reactive_depth;
 mod read_clock;
+mod read_gate;
 mod read_your_writes;
 mod readers_view;
 mod reads_kept;
@@ -144,6 +153,8 @@ mod set_declared;
 mod set_migrated;
 mod set_names;
 mod set_rewritten;
+mod set_rules;
+mod set_rules_units;
 mod sets_across;
 mod sets_at_read;
 mod settings;
@@ -160,6 +171,7 @@ mod thin;
 mod thinned;
 mod trigger_firing;
 mod triggers;
+mod undeclared;
 mod upgrade;
 mod upsert_preflight;
 mod valid_cells;
@@ -196,6 +208,9 @@ pub const ALL: &[Check] = &[
     fields::SPARSE_PATCH,
     fields::UNDECLARED_FIELD_REFUSES_WHOLE_PATCH,
     fields::RECORD_CHECKS_IN_ORDER,
+    positional::REQUEST_SEQUENCE,
+    positional::DECLARATION_SEQUENCE,
+    positional::GRANT_SEQUENCE,
     positions::EVERY_REPLY_CARRIES_ITS_POSITION,
     positions::AS_OF_SEES_THE_STATE_THERE,
     positions::AS_OF_BEFORE_A_WRITE,
@@ -331,6 +346,7 @@ pub const ALL: &[Check] = &[
     quarantine_host::QUARANTINED_BY_HOST_CLOSES,
     quarantine_host::QUARANTINED_BY_HOST_PROTECTED,
     quarantine_host::QUARANTINED_BY_HOST_GRANTED,
+    quarantine_host::QUARANTINED_BY_HOST_CAUSE_SHOWN,
     constraints::CONSTRAINT_HELD_AT_EVERY_DOOR,
     constraints::CONSTRAINT_JUDGED_THROUGH_WHAT_MOVES,
     constraints::CONSTRAINT_TOLD_AT_ACCEPT,
@@ -340,6 +356,34 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
+    set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
+    set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
+    set_rules::SET_RULE_OVER_BORROWED,
+    set_rules::SET_RULE_ONE_STEP,
+    set_rules::SET_RULE_NOT_COMPUTED_AT_READ,
+    set_rules::SET_RULE_NOT_ONE_RECORDS_WRITE,
+    set_rules::SET_RULE_NO_SET_PASSES,
+    set_rules::SET_RULE_COUNT_AT_LEAST_TWO,
+    set_rules::SET_RULE_AGGREGATE_STAYS_HERE,
+    set_rules::SET_RULE_NEEDS_MIGRATE,
+    set_rules::SET_RULE_MIGRATION_NAMES_PARENT,
+    set_rules::SET_RULE_MIGRATION_APPLIES,
+    set_rules::SET_RULE_OVER_CHANGED_IS_NEW,
+    set_rules_units::SET_BROKEN_NAMES_RULE_AND_PARENT,
+    set_rules_units::SET_BROKEN_FIRST_IN_KEY_ORDER,
+    set_rules_units::SET_JUDGED_AFTER_THE_UNIT,
+    set_rules_units::SET_ACCEPT_MANY_NAMES_LAST,
+    set_rules_units::SET_PARENT_WRITE_TOUCHES,
+    set_rules_units::SET_RETIRED_PARENT_NOT_JUDGED,
+    set_rules_units::SET_MEMBERS_LEAVE,
+    set_rules_units::SET_ERASED_STAY,
+    set_rules_units::SET_INGEST_NEEDS_WHOLE_CALL,
+    set_rules_units::SET_INGEST_WHOLE,
+    set_rules_units::SET_ADMIT_NOT_AT_INGEST,
+    set_rules_units::SET_MEMBER_NOT_ANSWERED,
+    set_rules_units::SET_PARENT_FIELD_UNREADABLE,
+    set_rules_units::SET_DRY_RUNS,
+    set_rules_units::SET_ACTS_REPORT,
     write_judged::CLOCK_JUDGED_AT_THE_WRITE,
     write_judged::PRECEDING_JUDGED_AT_THE_WRITE,
     write_judged::WALK_JUDGES_NO_WRITE_PART,
@@ -407,9 +451,24 @@ pub const ALL: &[Check] = &[
     guard_in_force::GUARD_IN_FORCE_READS_ONE_PARTITION,
     read_clock::READ_CLOCK,
     read_clock::TODAY_RULES_OUT,
+    judge::JUDGE_WRITES_NOTHING,
+    judge::JUDGE_SAYS_WHAT_THE_WRITE_SAYS,
+    judge::JUDGE_NAMES_WHAT_ONLY_A_WRITE_DECIDES,
+    judge::JUDGE_JUDGES_WHAT_THE_WRITE_JUDGES,
+    judge::JUDGE_READS_AT_THE_READS_CLOCK,
+    judge::JUDGE_NAMES_WHAT_NO_SCOPE_ANSWERS,
+    judge::JUDGE_ANSWERS_NO_FIELD,
+    judge::JUDGE_IS_BOUNDED,
+    judge::JUDGE_JUDGES_ONE_TYPE,
+    judge::JUDGE_IS_NO_TOOL,
+    judge::JUDGE_READS_EARLIER_CANDIDATES,
+    judge::JUDGE_READS_WHAT_THE_WINDOW_ADMITS,
+    judge::JUDGE_READS_THE_HEAD_PAST_AN_EARLIER_CANDIDATE,
+    judge::JUDGE_READS_PAST_A_RULE_NOT_ASKED,
     before_declared::BEFORE_DECLARED,
     authored_reads::AUTHOR_READS,
     renamed_grants::GRANT_FOLLOWS,
+    renamed_grants::EARLIER_UNNAMED,
     authored_reads::HIDDEN_TYPE,
     masking::NONE_HIDES,
     masking::VALID_AT_PROBES,
@@ -438,6 +497,8 @@ pub const ALL: &[Check] = &[
     values::VECTOR_LENGTH,
     values::VALUE_TYPE_RULES,
     values::NULL_CLEARS_ANY_TYPE,
+    values::WRONG_KIND_SAYS_THE_KIND,
+    values::JSON_TAKES_GEO_NAMES,
     schema::SCHEMA_HASH_VECTOR,
     schema::SCHEMA_HASH_IGNORES_MEANING,
     schema::RESHAPING_DECLARE_REFUSED,
@@ -453,6 +514,7 @@ pub const ALL: &[Check] = &[
     migrate::CONVERSIONS_AND_RENAMES,
     made_of::SHOWN_WITH_WHAT_IT_IS_MADE_OF,
     made_of::KEPT_AT_EVERY_DOOR,
+    made_of::SECRET_OR_NAMED,
     made_of::NAMES_NO_TYPE_NOT_SHOWN,
     initial::FILLED_AT_CREATION,
     initial::DECLARED,
@@ -504,6 +566,7 @@ pub const ALL: &[Check] = &[
     proposals::NOT_PROPOSED_IF_IT_COULD_NOT_RUN,
     proposals::ACCEPT_AFTER_REDECLARE,
     proposals::ACCEPT_APPLIES,
+    proposals::ACCEPT_MANY,
     proposals::ACCEPTED_FOR_THE_PROPOSER,
     proposals::REJECT_AND_DECIDED,
     proposals::WHO_DECIDES,
@@ -574,6 +637,9 @@ pub const ALL: &[Check] = &[
     view_kept::TERM_REFUSED,
     keys::KEY_AND_KEY_FIELDS_AGREE,
     keys::KEY_FIELDS_FROM_THE_KEY,
+    keys::AN_OCCURRENCE_KEYS_A_REPEAT_APART,
+    keys::AN_OCCURRENCE_IS_FOUND_BY_ITS_TEXT,
+    keys::A_MIGRATION_KEEPS_AN_OCCURRENCE,
     restriction::HOLD_WITHHOLDS_AND_KEEPS,
     restriction::HOLD_NOT_THERE_TO_A_WRITE,
     restriction::HOLD_REACHES_LINKS_AND_REVIEWS,
@@ -591,6 +657,8 @@ pub const ALL: &[Check] = &[
     only::ONLY_UNAPPLIED_ADMITS_NONE,
     only::ONLY_ANY_READS,
     only::WHOLE_SETS_ONLY,
+    only::KEY_OR_LISTING_ONLY,
+    read_gate::MAY_READ_AS_GET,
     hidden_where::HIDDEN_NOT_ANSWERED,
     hidden_where::HIDDEN_NOT_TOLD,
     hidden_where::HIDDEN_NO_LEXICAL,
@@ -653,6 +721,7 @@ pub const ALL: &[Check] = &[
     link_triggers::VIA_LINK_TYPE_REFUSED,
     bundles::BUNDLE_WHOLE,
     bundles::SET_COMPUTES_ONCE,
+    bundles::YAML_BUNDLE_WHOLE,
     versions::CAS_ACROSS_RETIREMENT,
     references::REFERENCE_MUST_RESOLVE,
     references::REFERENCE_WITHIN_A_WINDOW,
@@ -733,6 +802,22 @@ pub const ALL: &[Check] = &[
     walks::ARRAY_FIELD_REWRITE_MOVES_EDGES,
     walks::ARRAY_FIELD_EVERY_READER,
     walks::ARRAY_FIELD_HIDDEN_WITH_ITS_FIELD,
+    borrowed::DECLARED,
+    borrowed::QUERIED_BY_EQUALITY,
+    borrowed::NOT_STEPPED_THROUGH,
+    borrowed::NOT_WALKED,
+    borrowed::WITHDRAWN,
+    borrowed::NOT_GRANTED,
+    borrowed::LISTED,
+    borrowed::OWN_READ_REFUSED,
+    lender::ANSWERED_IN_ORDER,
+    lender::NOT_SHOWN,
+    lender::UNREACHABLE,
+    lender::REKEYED,
+    lender::COMPOSITE_KEY,
+    lender::DECIMAL_KEY,
+    lender::READ,
+    lender::MALFORMED,
     derived_relations::BOTH_WAYS,
     derived_relations::EDGE_MOVES,
     derived_relations::NULL_NEVER_MATCHES,
@@ -808,6 +893,7 @@ pub const ALL: &[Check] = &[
     erasable::KEY_MISSING,
     erasable::SEALED_OUTPUT,
     erasable::FIRST_SEALED,
+    key_proven::KEY_OTHER,
     key_versions::VERSION_DESTROYED,
     key_versions::KEY_PERIOD,
     key_versions::KEY_PERIOD_TOLD,
@@ -816,10 +902,13 @@ pub const ALL: &[Check] = &[
     forgotten::FORGET_GROUPS_BY_ACT,
     forgotten::FORGET_PLAINTEXT,
     forgotten::FORGET_IMPORT,
+    forgotten::FORGET_THROUGH,
     forgotten::RECLAIM_OWED,
     forgotten::FORGET_EXPECTED_TIME,
     forgotten::FORGET_SET,
     forgotten::FORGET_SET_OWED,
+    forgotten::STATE_MOVE_FORGOTTEN,
+    forgotten::STAMP_FORGOTTEN,
     forgotten::FORGET_LEAVES_NO_WRITE_BEHIND,
     scrubbed::SCRUBBED,
     scrubbed::SCRUB_FALLBACK,
@@ -831,6 +920,31 @@ pub const ALL: &[Check] = &[
     scrubbed::SWEEP_IN_TURNS,
     scrubbed::RECLAIM_IN_TURNS,
     scrubbed::TAIL_JUDGED_BY_ITS_KEYS,
+    erase::ERASE_RECORD,
+    erase::ERASE_FIELD,
+    erase::ERASE_KEEPS,
+    erase::ERASE_EVERY_HAND,
+    erase::ERASE_STAYS_LIVE,
+    erase::ERASE_NOTHING,
+    erase::ERASE_QUARANTINED,
+    erase::ERASE_CLOSED_ENTRY,
+    erase::ERASE_SHREDDED,
+    erase::ERASE_APART,
+    erase::ERASE_NOT_REMOVE,
+    erase::ERASE_ON_DISMISS,
+    erase::ERASE_ON_LANDING,
+    erase::ERASE_CARRIED,
+    erase::ERASE_VERIFIES,
+    erase::ERASE_SOURCES,
+    erase::ERASE_NOT_AS_REMOVED,
+    erase::ERASE_IN_OLDEST_FORMAT,
+    erase::ERASE_FOLLOWS_REKEY,
+    erase::ERASE_TAKEN_KEY,
+    erase::ERASE_NOT_SYS,
+    erase::ERASE_PREFLIGHT,
+    erase::ERASE_ON_RESUBMIT,
+    erase::ERASE_NOT_ON_ACT,
+    erase::ERASE_ON_CLOSE_APART,
     removed::REMOVED_BEFORE,
     removed::REMOVED_DELIVERY,
     removed::REMOVED_SET,
@@ -851,6 +965,8 @@ pub const ALL: &[Check] = &[
     removed::REMOVE_TAKEN_IN_UNDER_A_KEPT_VERSION_IS_NOT_SHREDDED,
     removed::REMOVE_STALE_ON_ANOTHER_SOURCES_WRITE,
     removed::ACTS_OF_ONE_SOURCE_OVERLAP,
+    removed::STATE_MOVE_REMOVED,
+    removed::STAMP_REMOVED,
     acts::ACT_WALKS_OFF_THE_WRITER,
     acts::ACT_BETWEEN_PARTS_VERIFIES,
     acts::ACT_BETWEEN_PARTS_EXPORTS,
@@ -870,6 +986,8 @@ pub const ALL: &[Check] = &[
     sealed_apart::APART_KEPT,
     sealed_apart::APART_PER_DELIVERY,
     sealed_apart::APART_ASKED_ONCE,
+    sealed_apart::APART_MADE_NOT_READ,
+    sealed_apart::APART_KEYS_NOT_HELD,
     seen_before::SEEN_BEFORE,
     seen_before::SEEN_SHREDDED,
     seen_before::SEEN_PREFIX,
@@ -882,6 +1000,7 @@ pub const ALL: &[Check] = &[
     reached::ACT_WHOLE_FOLLOWS_ITS_PARTS_FIRED,
     embeddings::EMBED_WRITE,
     embeddings::VECTOR_COVERAGE,
+    embeddings::VECTOR_COVERAGE_ASKED,
     embeddings::EMBED_ONCE,
     embeddings::EMBED_REBUILD,
     embeddings::EMBED_OTHER_MODEL,
@@ -906,6 +1025,21 @@ pub const ALL: &[Check] = &[
     ingest::REFUSAL_NAMES,
     ingest::OWN_WINDOW,
     ingest::INSERT_ONLY,
+    ingest_condition::ZERO_IS_FREE,
+    ingest_condition::WRONG_VERSION,
+    ingest_condition::RETIRED_COUNTS,
+    ingest_condition::EARLIER_IN_WINDOW,
+    ingest_condition::UNADMITTED_IS_NONE,
+    ingest_condition::HELD_WHATEVER_VERSION,
+    ingest_condition::WHOLE_EQUAL_IS_HELD,
+    ingest_condition::WHOLE_DIFFERS,
+    ingest_condition::ABSENT_EQUALS_NULL,
+    ingest_condition::AUTHORED_ONLY_NAMED,
+    ingest_condition::INSERT_ONLY_ORDER,
+    ingest_condition::ALL_ONE_POSITION,
+    ingest_condition::ALL_NAMES_FIRST,
+    ingest_condition::ALL_OVER_BOUND,
+    ingest_condition::ALL_NO_QUARANTINE,
     ingest::REFERENCE_WITH_NUL,
     aging::MOVES_WHAT_HOLDS_FROM,
     aging::TWICE_IS_ONCE,
@@ -963,6 +1097,7 @@ pub const ALL: &[Check] = &[
     rekey::COLLISION,
     rekey::MISSING,
     rekey::MOVES,
+    rekey::OCCURRENCE,
     rekey::REFERENCES,
     rekey::LINKS,
     rekey::LINK_RESHAPED,
@@ -991,6 +1126,8 @@ pub const ALL: &[Check] = &[
     export::IMPORT_IS_THE_LAKE,
     export::IMPORT_REFUSED,
     export::BACKUP_CUT,
+    export::THROUGH,
+    export::THROUGH_VERIFY,
     export::BACKUP_TORN,
     export::BACKUP_FRAME_CUT,
     export::APPEND_TORN_BETWEEN_BLOCKS,
@@ -1005,11 +1142,14 @@ pub const ALL: &[Check] = &[
     export::IMPORTED_VIEW_CYCLE,
     export::IMPORT_CONTEXT_CAUSE,
     export::ON_BEHALF_OF_PLACE,
+    export::ASKED_THROUGH_IN_FORMAT_25,
+    export::OVER_IN_FORMAT_27,
     export::IMPORT_ID_FORM,
     compact::ANSWERS_AS_BEFORE,
     compact::APPENDS_NOTHING,
     compact::AGAIN_AND_ON,
     compact::WRITES_DURING,
+    compact::IDLE_RELEASED,
     settings::SETTING_AS_OF,
     settings::SETTING_RESTRICTED,
     settings::SETTING_AS_OF_THE_WRITE,
@@ -1034,6 +1174,7 @@ pub const ALL: &[Check] = &[
     feed::BY_KEY,
     feed::BY_OLD_KEY,
     feed::INDEX_UNMASKED,
+    feed::AS_ITS_READER,
     retire::SOURCE_ONLY_HAS_NO_UPSERT,
     search::HIT_IS_THE_RECORD,
     fusion::HIDDEN_MOVES_NO_SCORE,
@@ -1059,6 +1200,9 @@ pub const ALL: &[Check] = &[
     builds::BUILD_REBUILD_SAME_LAKE,
     builds::BUILD_EXPORT_IMPORT_SAME_LAKE,
     kept_builds::KEPT_BUILD_READ_ANSWERS_AS_BEFORE,
+    kept_lake::LAKE_27_READ,
+    kept_lake::LAKE_26_READ,
+    kept_lake::LAKE_24_READ,
     kept_lake::LAKE_23_READ,
     kept_builds::KEPT_BUILD_WRITE_BESIDE,
     kept_builds::KEPT_BUILD_WRITES_GO_ON,
@@ -1138,6 +1282,10 @@ pub const ALL: &[Check] = &[
     vocabulary::HOST_EXTERNAL_VERB,
     vocabulary::HOST_TYPE_GAINS_A_FIELD,
     vocabulary::HOST_TYPE_RESHAPED_REFUSES_OPEN,
+    vocabulary::OWN_TYPE_MARKED,
+    vocabulary::OWN_FIELD_MARKED,
+    vocabulary::OWN_FIELD_UNDECLARED,
+    vocabulary::OWN_MARKS_LAID_AGAIN,
     backings::FAILURE_RETRIED,
     embeddings::EMBED_SEARCH_OTHER_BACKEND,
     embeddings::EMBED_SEARCH_JUDGED_FIRST,
@@ -1191,6 +1339,14 @@ pub const ALL: &[Check] = &[
     purge::CO_OWNED_COUNTED,
     purge::BACKED_NO_OWNER,
     purge::INITIAL_NO_OWNER,
+    purge::STATE_MOVE_DECLARED,
+    purge::STATE_MOVE_PURGED,
+    purge::STATE_MOVE_HAND_EDIT,
+    purge::STATE_MOVE_SHARED,
+    purge::STATE_MOVE_OTHER_VERB_WRITE,
+    purge::STAMP_DECLARED,
+    purge::STAMP_PURGED,
+    purge::STAMP_HAND_EDIT,
     purge::SHARED_SINCE,
     purge::PREFLIGHT,
     purge::ACT_WHOLE_ENDS_THE_ACT,
@@ -1203,6 +1359,13 @@ pub const ALL: &[Check] = &[
     purge::ACT_REBUILD_SAME_LAKE,
     purge::REFERENCES_NAMED,
     purge::REPORT_HEAD,
+    purge::PREFLIGHT_ASKED,
+    purge::PREFLIGHT_RIGHT_FIRST,
+    purge::PREFLIGHT_READS,
+    purge::PREFLIGHT_WRITE_ONLY,
+    purge::PREFLIGHT_WHOLE_SETS,
+    purge::VALUE_PREFLIGHT_WHOLE_SETS,
+    purge::PREFLIGHT_LISTING_BY_DECLARATION,
     purge::ONE_TYPE,
     purge::CO_OWNED_IN_TYPE,
     purge::OWN_REFERENCES,
@@ -1247,6 +1410,8 @@ pub const ALL: &[Check] = &[
     context::ON_BEHALF_OF_FORM,
     context::OCCASION_RECORDED,
     context::OCCASION_FORM,
+    context::ASKED_THROUGH_RECORDED,
+    context::ASKED_THROUGH_FORM,
     triggers::TRANSITION,
     triggers::RETIREMENT,
     triggers::REVIVAL,
@@ -1287,4 +1452,6 @@ pub const ALL: &[Check] = &[
     metered::METERED_LEASE,
     window::WINDOW_AGGREGATE_JUDGES_A_LINKS_ENDS,
     window::WINDOW_PAST_ITS_BOUNDS,
+    extract::EXTRACT,
+    undeclared::UNDECLARED_TARGETS,
 ];

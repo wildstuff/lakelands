@@ -110,7 +110,7 @@ async fn an_append_of_more_than_a_block_holds_restores_every_event(
     let (store, opener, location) = below(store, &given).await?;
     let (before, delivered, _) = big(store.as_ref()).await?;
     let engine = opener.open(&location, OpenMode::Read);
-    let engine = engine.map_err(|e| Failure::new(format!("opening the lake to read: {e}")))?;
+    let engine = engine.doing("opening the lake to read")?;
     let from = before.next();
     let stored = stored_from(engine.as_ref(), from, delivered)?;
     let mut blocks: Vec<(Position, u32, Option<Position>)> = Vec::new();
@@ -137,10 +137,10 @@ async fn an_append_of_more_than_a_block_holds_restores_every_event(
             .map_err(|err| Failure::new(format!("the line of {} is JSON: {err}", e.position)))?;
         let restored = restorer.restore(e);
         let Ok((event, _)) = restored else {
-            return Err(Failure::new(format!(
+            fail!(
                 "the event at {} restores, and it is refused as {restored:?}",
                 e.position
-            )));
+            );
         };
         let decided = crate::log::derived_id(&event).as_ref() == Some(&e.id);
         left_out += usize::from(line.get("id").is_none());
@@ -195,7 +195,7 @@ async fn the_active_segment_is_sized_by_its_restored_bytes(store: Store, given: 
     let (store, opener, location) = below(store, &given).await?;
     let (_, _, head) = big(store.as_ref()).await?;
     let engine = opener.open(&location, OpenMode::Read);
-    let engine = engine.map_err(|e| Failure::new(format!("opening the lake to read: {e}")))?;
+    let engine = engine.doing("opening the lake to read")?;
     let Some(bytes) = engine.active_segment_bytes() else {
         return Ok(());
     };
@@ -240,7 +240,7 @@ async fn below(
         inner
     });
     let store = (given.fault)(store, Seams::default(), wrap).await;
-    let store = store.map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+    let store = store.doing("opening the lake again")?;
     let opener = kept.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let (Some(opener), Some(location)) = (opener, given.location.clone()) else {
         return Err(Failure::new(
@@ -256,7 +256,7 @@ async fn the_append_that_creates_a_lake_is_stored_whole(store: Store, given: Giv
     let made = store.head().await.must("reading the head")?;
     let (_store, opener, location) = below(store, &given).await?;
     let engine = opener.open(&location, OpenMode::Read);
-    let engine = engine.map_err(|e| Failure::new(format!("opening the lake to read: {e}")))?;
+    let engine = engine.doing("opening the lake to read")?;
     let stored = engine.read(Position(0), made.0 as u32 + 1);
     let stored = stored.must("reading the log below the store")?;
     ensure!(
@@ -314,7 +314,7 @@ async fn an_append_of_events_that_share_members_is_framed_and_one_event_is_not(
          they appended from {before} through {delivered}, and then through {head}"
     );
     let engine = opener.open(&location, OpenMode::Read);
-    let engine = engine.map_err(|e| Failure::new(format!("opening the lake to read: {e}")))?;
+    let engine = engine.doing("opening the lake to read")?;
     let from = before.next();
     let stored = engine.read(from, (head.0 - before.0) as u32);
     let stored = stored.must("reading the log below the store")?;

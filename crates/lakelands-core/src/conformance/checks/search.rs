@@ -22,7 +22,7 @@ check!(
 
 check!(
     SEARCH_PROBE_REFUSED = searching_a_type_whose_searchable_field_is_unreadable_is_refused,
-    "024: a search that names a searchable field the principal may not read is refused, naming the field; one that names none searches only the fields it reads, so over a type whose every searchable field it sees masked it answers no hits"
+    "024: a search that names a searchable field the principal may not read is refused, naming the field; one that names none searches only the fields it reads, and over a type with none of them is refused naming the type, alike whether the type declares no searchable field or the principal sees each masked (lakelands#1949)"
 );
 
 async fn articles(store: &dyn LakeStore) -> Result<Lake, Failure> {
@@ -130,13 +130,40 @@ async fn searching_a_type_whose_searchable_field_is_unreadable_is_refused(store:
         .await?;
     let masked = [("text", Access::Masked)];
     let reader = field_access(store.as_ref(), "reader", "article", &masked);
-    let none = cat.search(&reader, lexical("secret")).await;
-    let none = none.must("searching `article`, whose `text` the reader sees only masked")?;
+    let masked_err = (cat.search(&reader, lexical("secret")).await)
+        .must_fail("searching `article`, whose `text` the reader sees only masked")?;
+    l.declare(type_decl("memo", vec![field("text", StorageKind::Text)]))
+        .await?;
+    let memo = Search {
+        ty: "memo".into(),
+        ..lexical("secret")
+    };
+    let memo_err = (cat.search(&owner(store.as_ref()), memo).await)
+        .must_fail("searching `memo`, which declares no searchable field")?;
     ensure!(
-        none.data.hits.is_empty(),
-        "a search naming no field, over the masked `text` alone, must answer no hits; it \
-         found {:?}",
-        keys(&none.data)
+        matches!(invalid_case(&memo_err), Some(Case::NoSearchableField { ty }) if ty == "memo"),
+        "a text search of `memo`, which has no searchable field, must be refused naming \
+         `memo`; it failed with {memo_err:?}"
+    );
+    let refused = |ty: &str| Error::invalid(Case::NoSearchableField { ty: ty.into() });
+    ensure!(
+        masked_err == refused("article") && memo_err == refused("memo"),
+        "a search over the masked `text` alone must be refused as one over a type with no \
+         searchable field, so the refusal never says a hidden field is searchable; it failed \
+         with {masked_err:?}, and over `memo` with {memo_err:?}"
+    );
+    let mut both = type_decl("article", vec![searchable("text"), searchable("title")]);
+    both.language = Some("en".into());
+    l.declare(both).await?;
+    l.upsert("article", "b", json!({"text": "x", "title": "secret"}))
+        .await?;
+    let reads_one = field_access(store.as_ref(), "reader", "article", &masked);
+    let found = (cat.search(&reads_one, lexical("secret")).await)
+        .must("searching `article` reading `title`, though `text` is masked")?;
+    ensure!(
+        keys(&found.data) == ["b"],
+        "a reader who reads `title` searches it as before and finds `b` alone; it found {:?}",
+        keys(&found.data)
     );
     let mut named = lexical("secret");
     if let SearchMode::Lexical { fields, .. } = &mut named.mode {

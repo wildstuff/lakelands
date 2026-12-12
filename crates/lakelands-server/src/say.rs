@@ -96,11 +96,17 @@ fn advice(case: &Case) -> Option<String> {
         Case::PathNames { argument } => return Some(format!("leave `{argument}` out of the body")),
         Case::PreflightReportId | Case::ApplyNeedsReportId => preflight,
         Case::IngestMediaType => "send one record per line as NDJSON",
-        Case::LineTooLong { .. } | Case::LineNotRecord { .. } | Case::BodyCutOff { .. } => line,
+        Case::LineTooLong { .. }
+        | Case::LineNotRecord { .. }
+        | Case::LineNotRecordForm { .. }
+        | Case::BodyCutOff { .. } => line,
         Case::BodyMediaType | Case::BodyNotJson { .. } => "send the body as JSON",
         Case::BodyTooLarge => "send a smaller body; many records go through ingest",
         Case::ExportNotEmpty => "export into an empty or new directory",
         Case::BackupOtherLog { .. } => "back up into a new directory, or this lake's own backup",
+        Case::KeyOrListingOnly { .. } => {
+            "read the records you are admitted by key or list them without a filter, or ask the lake's owner for a grant that admits every record of the type or does not hold `key_or_listing_only`"
+        }
         Case::WholeSetNeeded { .. } => {
             "read the records you are admitted one by one, or ask the lake's owner for a grant that admits every record of the type or does not hold `whole_sets_only`"
         }
@@ -124,6 +130,24 @@ impl From<Error> for Failure {
                 todo,
             };
         }
+        // A refused proposal of an `accept_many`: the list was not written,
+        // and a proposal of a kind the list does not take is accepted alone.
+        if let Error::Accepting { index, error, .. } = &e {
+            let todo = match &**error {
+                Error::Refused {
+                    reason: Refusal::WrongDoor,
+                    ..
+                } => format!("accept proposal {index} alone, then the others together"),
+                inner => format!(
+                    "{}; then send the list again, or the list without proposal {index}",
+                    Failure::from(inner.clone()).todo
+                ),
+            };
+            return Failure {
+                what: e.to_string(),
+                todo,
+            };
+        }
         if let Some(todo) = e.case().and_then(|said| advice(&said.case)) {
             return Failure {
                 what: e.to_string(),
@@ -131,7 +155,7 @@ impl From<Error> for Failure {
             };
         }
         let todo = match &e {
-            Error::Refused { field, reason } => match reason {
+            Error::Refused { field, reason, .. } => match reason {
                 Refusal::NotGranted => {
                     "act as a principal whose grants allow it, or ask the lake's owner for a grant"
                         .to_owned()
@@ -183,6 +207,9 @@ impl From<Error> for Failure {
                     "fix the records the report names, then run the migration again".to_owned()
                 }
                 Refusal::Decided => "list the proposals to see how it was decided".to_owned(),
+                Refusal::Repeated { .. } => {
+                    "drop the repeated proposal from the list and ask again".to_owned()
+                }
                 // A retry answers the same: the reason is the host's.
                 Refusal::Declined(_) => {
                     "the host declined this call and a retry under the same idempotency key answers the same; ask the host's \
@@ -289,7 +316,9 @@ impl From<Error> for Failure {
                 "wait and retry, or check that no other process holds the lake".to_owned()
             }
             Error::Unknown(_) => "do what the message says".to_owned(),
-            Error::Ingested { .. } => unreachable!("a refused record is said above"),
+            Error::Ingested { .. } | Error::Accepting { .. } => {
+                unreachable!("a refused record or proposal of a list is said above")
+            }
         };
         Failure {
             what: e.to_string(),

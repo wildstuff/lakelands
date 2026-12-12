@@ -11,6 +11,10 @@
 //! A link record's key is the rule over its two ends, `from` and `to`,
 //! each end's own key taken as one text component ([`link_key`]); a
 //! retired link's ends are read back with [`key_components`].
+//!
+//! After its key fields' components a record's key may hold one more,
+//! `#<n>`, which keys apart the n-th record with the same key field
+//! values ([`occurrence`]).
 
 use std::collections::BTreeMap;
 
@@ -68,6 +72,40 @@ pub fn record_key(ty: &TypeDecl, fields: &BTreeMap<FieldName, Value>) -> Option<
         .map(|k| fields.get(k).and_then(key_component))
         .collect();
     parts.map(|p| RecordKey::from(p.join(":")))
+}
+
+/// A key of `ty` that ends in an occurrence, as the key before it and the
+/// occurrence component with its `:`. An occurrence is `#<n>`, one
+/// component more than `ty` has key fields, `n` a decimal integer of at
+/// least 2 with no leading zero, of any length. `None` for every other
+/// key, and for every key of a type that declares no key fields or of a
+/// link type, of which one pair has one link.
+pub fn occurrence<'k>(ty: &TypeDecl, key: &'k RecordKey) -> Option<(&'k str, &'k str)> {
+    if ty.key.is_empty() || ty.name.as_str().starts_with(LINK_PREFIX) {
+        return None;
+    }
+    let at = key.as_str().rfind(':')?;
+    let (stem, suffix) = key.as_str().split_at(at);
+    let n = suffix.strip_prefix(":#")?;
+    let counted = n.bytes().all(|b| b.is_ascii_digit()) && !n.starts_with('0');
+    let repeat = counted && !n.is_empty() && n != "1";
+    (repeat && stem.split(':').count() == ty.key.len()).then_some((stem, suffix))
+}
+
+/// Whether `key` agrees with `made`, the key the key fields of `ty` make
+/// ([`record_key`]): it is `made`, or `made` and an [`occurrence`].
+pub fn agrees(ty: &TypeDecl, key: &RecordKey, made: &RecordKey) -> bool {
+    key == made || occurrence(ty, key).is_some_and(|(stem, _)| stem == made.as_str())
+}
+
+/// `made` ending in the occurrence `held`, a key of `ty`, ends in, if it
+/// ends in one: the key a record keeps its place among its repeats under
+/// when its key fields' components are made anew.
+pub fn carried(ty: &TypeDecl, held: &RecordKey, made: RecordKey) -> RecordKey {
+    match occurrence(ty, held) {
+        Some((_, suffix)) => RecordKey::from(format!("{made}{suffix}")),
+        None => made,
+    }
 }
 
 /// A key string's components, decoded: split on `:`, then `%3A` and `%25`

@@ -19,10 +19,13 @@
 //! have answered: what it sends, and the `: next` it tells, are a solo
 //! reader's; only when they arrive may differ.
 //!
-//! **What is shared is the log.** The hub reads the feed with no
-//! principal, as each consumer did before it. An SSE stream is only for a
-//! reader who reads everything (037), and a pump shows each event only as
-//! its own principal may see it, through its own reads.
+//! **What is shared is the log.** The hub reads the feed as the store
+//! itself ([`Principal::store`]), every event unjudged, as each consumer
+//! did before it. An SSE stream takes it only for a
+//! reader who reads everything; any other reader's stream polls and waits
+//! as that reader, alone ([`Follow::alone`]), so nothing it may not read
+//! is ever in its hands (037). A pump shows each event only as its own
+//! principal may see it, through its own reads.
 //!
 //! **Pacing.** The hub waits for the next append past the head, the pause
 //! bounding the wait, and reads once the floor has passed since the last
@@ -41,7 +44,7 @@ use bytes::Bytes;
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::id::{Position, RecordKey, TypeName};
 use lakelands_api::seam::{ChangeFeed, FeedBatch, FeedFilter};
-use lakelands_api::{LakeStore, Result};
+use lakelands_api::{LakeStore, Principal, Result};
 use tokio::sync::broadcast;
 use tokio::time::Instant;
 
@@ -158,6 +161,7 @@ async fn hub(
     tokio::spawn(read(
         Arc::downgrade(&hub),
         store.feed(),
+        Principal::store(store.lake()),
         shared,
         start,
         pace,
@@ -175,6 +179,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 async fn read(
     hub: Weak<Hub>,
     feed: Arc<dyn ChangeFeed>,
+    who: Principal,
     filter: FeedFilter,
     mut at: Position,
     (pause, floor): (Duration, Duration),
@@ -184,7 +189,7 @@ async fn read(
     let (mut woken, mut paced) = (false, None);
     loop {
         let Some(h) = hub.upgrade() else { return };
-        let batch = match feed.poll(at, &filter, READ).await {
+        let batch = match feed.poll(&who, at, &filter, READ).await {
             Ok(b) => b,
             Err(_) => {
                 // Each follower reads alone, and its own read tells it.
@@ -205,7 +210,7 @@ async fn read(
         drop(h);
         if caught_up {
             woken = match at > head {
-                true => (feed.wait(head, pause).await).is_ok_and(|h| h > head),
+                true => (feed.wait(&who, head, pause).await).is_ok_and(|h| h > head),
                 false => {
                     tokio::time::sleep(pause).await;
                     false
@@ -221,15 +226,18 @@ async fn read(
 /// One consumer's reading of the feed through its hub.
 pub struct Follow {
     feed: Arc<dyn ChangeFeed>,
+    /// Who it reads as: the store, as the hub reads it, or the one reader
+    /// of a follower alone.
+    who: Principal,
     filter: FeedFilter,
-    hub: Arc<Hub>,
-    rx: broadcast::Receiver<Arc<Batch>>,
+    /// Its hub and the hub's batches; none for a follower alone.
+    shared: Option<(Arc<Hub>, broadcast::Receiver<Arc<Batch>>)>,
     /// Whether it takes the hub's batches, its own reads having reached
     /// the head.
     joined: bool,
     floor: Duration,
-    /// When its last read alone that reached the head ended.
-    caught: Option<Instant>,
+    /// When its last read alone that reached the head ended, and that head.
+    caught: Option<(Instant, Position)>,
     /// Batches taken from the hub, and reads made alone.
     pub reads: (u64, u64),
 }
@@ -253,16 +261,29 @@ impl Follow {
     ) -> Result<Follow> {
         let hub = hub(store, filter.clone(), pace).await?;
         let rx = hub.tx.subscribe();
-        Ok(Follow {
+        let mut follow = Follow::alone(store, Principal::store(store.lake()), filter, pace);
+        follow.shared = Some((hub, rx));
+        Ok(follow)
+    }
+
+    /// A follower of `store`'s feed as `who`, through no hub: every read
+    /// is its own poll as `who`, and it waits for the next append as `who`.
+    pub fn alone(
+        store: &Arc<dyn LakeStore>,
+        who: Principal,
+        filter: FeedFilter,
+        pace: (Duration, Duration),
+    ) -> Follow {
+        Follow {
             feed: store.feed(),
+            who,
             filter,
-            hub,
-            rx,
+            shared: None,
             joined: false,
             floor: pace.1,
             caught: None,
             reads: (0, 0),
-        })
+        }
     }
 
     /// The next batch from `at`: a read of its own while it is behind the
@@ -272,8 +293,8 @@ impl Follow {
         // are passed over without lengthening it.
         let until = Instant::now() + within;
         loop {
-            if self.joined {
-                match tokio::time::timeout_at(until, self.rx.recv()).await {
+            if let (true, Some((hub, rx))) = (self.joined, &mut self.shared) {
+                match tokio::time::timeout_at(until, rx.recv()).await {
                     Err(_) => return Ok(Next::Quiet),
                     Ok(Ok(b)) if b.failed => self.joined = false,
                     Ok(Ok(b)) if b.batch.next <= at => continue,
@@ -286,21 +307,32 @@ impl Follow {
                     // Behind the hub's batches (it holds the hub, so the
                     // channel never closes): read alone from where it is.
                     Ok(Err(_)) => {
-                        self.rx = self.hub.tx.subscribe();
+                        *rx = hub.tx.subscribe();
                         self.joined = false;
                     }
                 }
                 continue;
             }
-            if let Some(c) = self.caught {
+            if let Some((c, head)) = self.caught {
+                // A follower alone has no hub to wake it.
+                if self.shared.is_none() {
+                    let left = until.saturating_duration_since(Instant::now());
+                    // Always a wait for the next append, as its reader:
+                    // even a read that stood still at or before `head`
+                    // (`next == from`) has nothing more to give until the
+                    // head moves, so it never sleeps out `left`.
+                    if self.feed.wait(&self.who, head, left).await? <= head {
+                        return Ok(Next::Quiet);
+                    }
+                }
                 tokio::time::sleep_until(c + self.floor).await;
                 self.caught = None;
             }
-            let batch = self.feed.poll(at, &self.filter, READ).await?;
+            let batch = self.feed.poll(&self.who, at, &self.filter, READ).await?;
             self.reads.1 += 1;
             if caught_up(&batch, at) {
-                self.joined = true;
-                self.caught = Some(Instant::now());
+                self.joined = self.shared.is_some();
+                self.caught = Some((Instant::now(), batch.head));
             }
             return Ok(Next::Batch(Batch::of(at, batch)));
         }

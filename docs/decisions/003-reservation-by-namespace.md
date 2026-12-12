@@ -89,6 +89,52 @@ judges no change as a door does, so it applies none of them, and none
 in part. Whether a host may declare a migration with its vocabulary is
 not decided here.
 
+### A host marks the store's own types
+
+A host may annotate `sys.setting` and `sys.aging_rule`, which it may
+not declare: its vocabulary names the annotations it lays on each, and
+a writer's open declares the type again with them where the lake holds
+it with others, in the append that takes the lease, judging them as a
+door judges annotations. `describe` hands them back as it does a host
+type's. A mark is data about the type (a host's rule that only some
+callers read its settings, say) and belongs in the lake beside the type
+it marks, not in a file of the host's beside the lake. The fields, key
+and members stay the store's: a vocabulary that marks a type changes
+nothing a record holds, and one that marks it no longer takes the
+annotations off at the next writer's open. A reader's open reads the
+type as the lake holds it.
+
+The host may mark a field of these types as well, a map per field name
+beside the type's own map: a mark that bears on one field (where a
+setting's value may be sent, say) sits on that field, where `describe`
+hands it back only to a principal who reads it. The writer's open lays
+each map on the field it names and refuses, as invalid `unknown_field`,
+a name the type does not declare, before anything is appended: a mark
+on a field the store does not have would describe nothing, and the host
+learns of it at once rather than from a lake that silently lacks it.
+The host may not add a field this way. What a host might want to say per
+setting beyond a mark (its value's type, its unit, its description, its
+group) is already said once, in the lake's settings declaration, and
+who may change a setting is a grant on its group; fields on
+`sys.setting` for these would be a second list beside that one, and a
+record could contradict its own declaration.
+
+A writer that stays open lays these marks again from a fresh
+vocabulary, through `lay_own_marks_again` on its handle, without a reopen:
+a host whose marks change while it holds the lake (one held for the
+life of a daemon, say) would otherwise have to close the lake to say so.
+It is the open's rule, run by the same code: the types whose marks
+differ from those the lake holds are declared again in one append, at a
+position, so a read as of an earlier position still sees the old
+marks; marks the lake already holds append nothing and answer no
+position; a field the type does not declare, or a key that is not one,
+is refused before anything is appended. It lays marks only: it adds
+no type to the lake and takes none from it, which stays the open's, and
+a `declare` of a `sys.` type stays refused `reserved`. The marks it lays
+last until the next writer's open, which lays its own vocabulary's; a
+host that lays them again hands that open the same vocabulary. A reader's
+handle, and a writer that gave its lease up, refuse it as unavailable.
+
 ## Why
 
 A roster of reserved names has to be kept in step with every place that
@@ -143,3 +189,11 @@ says. So the open refuses it whole rather than applying what it can.
   other change to a held type is refused at the open. Before, the open
   declared only the types the lake did not hold, so a field a host's
   release added never reached its earlier lakes (lakelands#1293).
+- A host may annotate the store's own types through its vocabulary;
+  before, `sys.setting` could carry no host mark, since a vocabulary
+  naming it is refused and no door declares it, so a host kept such a
+  mark in a second store beside the lake (lakelands#1854).
+- A host may annotate the fields of the store's own types through its
+  vocabulary, and a mark on a field the type lacks refuses the writer's
+  open; before, a host could mark `sys.setting` only as a whole, so a
+  rule about its values alone had no field to sit on (lakelands#1863).

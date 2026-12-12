@@ -116,6 +116,7 @@ impl Kept {
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         };
         let records = records.into_iter().map(reading).collect();
         let meter = lakelands_api::SourceId::from("meter");

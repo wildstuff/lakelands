@@ -52,8 +52,7 @@ async fn axes(l: &Lake, who: &Principal, search: Value) -> Result<(String, Hits)
     let mut search = search;
     search["type"] = json!("doc");
     let what = format!("the search {search}");
-    let s: Search = serde_json::from_value(search)
-        .map_err(|e| Failure::new(format!("the check's search does not read: {e}")))?;
+    let s: Search = serde_json::from_value(search).doing("the check's search does not read")?;
     let hits = l.cat.search(who, s).await.must(&what)?.data;
     let line = (hits.axes.iter())
         .map(|a| {
@@ -148,7 +147,7 @@ async fn a_fused_axis_is_counted_to_its_window_on_every_page(store: Store, given
         ..limits()
     };
     let store = (given.relimit)(store, Seams::default(), four).await;
-    let store = store.map_err(|e| Failure::new(format!("reopening at max_limit 4: {e}")))?;
+    let store = store.doing("reopening at max_limit 4")?;
     let (l, plain) = (
         Lake::of(store.as_ref()),
         field_writer(store.as_ref(), "plain", "doc", &[]),

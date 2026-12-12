@@ -26,7 +26,7 @@ use crate::conformance::prelude::*;
 
 check!(
     BUILD_READ_ANSWERS_AS_BEFORE = a_setting_that_builds_in_parts_changes_no_answer_either_kind,
-    "099, R7: a `sort_index.<type>` and a `lookup_index.<type>` setting on a type with records build in parts of `limits`, each a turn beside the writer; a page ordered by the field and a `where` on a looked-up text answer during the build, and after it, exactly what they answered before it",
+    "099, R7: a `sort_index.<type>` and a `lookup_index.<type>` setting on a type with records build in parts of `limits`, each a turn beside the writer; a page ordered by the field and a `where` on a looked-up text and on a looked-up number answer during the build, and after it, exactly what they answered before it",
     given
 );
 
@@ -51,7 +51,7 @@ check!(
 
 check!(
     BUILD_RESTART_FINISHES = a_build_stopped_between_turns_is_finished_by_the_next_open,
-    "099, R7: a setting's build whose writer goes between two of its turns is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake answers as before at once, a write sent beside it is answered before a setting whose door waits for the build, and once that setting is whole the field's page is the whole type with every key in its place",
+    "099, R7: a setting's build whose writer goes between two of its turns is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake answers as before at once, a write and a setting of another field sent beside it are both answered in either order, the owed build alone takes the field out of `building`, and then the field's page is the whole type with every key in its place",
     given
 );
 
@@ -144,13 +144,13 @@ async fn keys(l: &Lake, find: Find) -> Result<Vec<String>, Failure> {
 }
 
 /// The answers the checks compare: the first and a deep page ordered by
-/// `n`, and every record whose `s` is `value`.
+/// `n`, every record whose `s` is `value`, and every record whose `n` is `3`.
 pub(super) async fn answers(l: &Lake, size: u64) -> Result<Vec<Vec<String>>, Failure> {
-    let deep = size.saturating_sub(50);
     Ok(vec![
         page(l, "n", 50, 0).await?,
-        page(l, "n", 50, deep).await?,
+        page(l, "n", 50, size.saturating_sub(50)).await?,
         keys(l, find_where("s = 's3'")).await?,
+        keys(l, find_where("n = 3")).await?,
     ])
 }
 
@@ -163,7 +163,7 @@ pub(super) async fn chunked(given: &Given, store: Store) -> Result<Store, Failur
     };
     (given.relimit)(store, Seams::default(), limits)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))
+        .doing("the harness opened no lake")
 }
 
 /// The lake opened again as [`chunked`] opens it, and with the lake's own
@@ -178,7 +178,7 @@ pub(super) async fn chunked_alone(given: &Given, store: Store) -> Result<Store, 
     };
     (given.relimit)(store, Seams::default(), limits)
         .await
-        .map_err(|e| Failure::new(format!("the harness opened no lake: {e}")))
+        .doing("the harness opened no lake")
 }
 
 /// Wait, up to a while, for `describe` to name `field` of `ty` `building`:
@@ -281,7 +281,7 @@ async fn a_setting_that_builds_in_parts_changes_no_answer_either_kind(
     // marked building by the setting's fold, and filled a record a turn.
     for (key, value) in [
         ("sort_index.row", json!(["n"])),
-        ("lookup_index.row", json!(["s"])),
+        ("lookup_index.row", json!(["s", "n"])),
     ] {
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let reader = {
@@ -308,12 +308,8 @@ async fn a_setting_that_builds_in_parts_changes_no_answer_either_kind(
             }
         };
         let out = join_all(vec![Box::pin(setter), Box::pin(reader)]).await;
-        out[0]
-            .as_ref()
-            .map_err(|e| Failure::new(format!("{key}: {e}")))?;
-        out[1]
-            .as_ref()
-            .map_err(|e| Failure::new(format!("{key}: {e}")))?;
+        out[0].as_ref().doing(key)?;
+        out[1].as_ref().doing(key)?;
         let during = seen.lock().expect("the answers").clone();
         for (i, got) in during.iter().enumerate() {
             ensure!(
@@ -421,12 +417,8 @@ async fn a_write_beside_the_build_is_answered_before_the_setting_is(
         }
     };
     let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the write: {e}")))?;
+    out[1].as_ref().doing("the setting")?;
+    out[0].as_ref().doing("the write")?;
     let order = done.lock().expect("the order").clone();
     ensure!(
         order == ["write", "setting"],
@@ -639,15 +631,9 @@ async fn a_setting_taken_back_between_two_parts_of_its_build_ends_clean(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(taker), Box::pin(reader)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the take-back: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("a read: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the take-back")?;
+    out[2].as_ref().doing("a read")?;
     let during = seen.lock().expect("the answers").clone();
     for (i, got) in during.iter().enumerate() {
         ensure!(
@@ -758,15 +744,9 @@ async fn a_setting_set_again_between_two_chunks_of_its_take_back_is_whole(
         }
     };
     let out = join_all(vec![Box::pin(setter), Box::pin(taker), Box::pin(again)]).await;
-    out[0]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting: {e}")))?;
-    out[1]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the take-back: {e}")))?;
-    out[2]
-        .as_ref()
-        .map_err(|e| Failure::new(format!("the setting again: {e}")))?;
+    out[0].as_ref().doing("the setting")?;
+    out[1].as_ref().doing("the take-back")?;
+    out[2].as_ref().doing("the setting again")?;
     let after = answers(&l, size).await?;
     ensure!(
         after == before,
@@ -923,10 +903,8 @@ async fn a_build_stopped_between_turns_is_finished_by_the_next_open(
     // owed in the mark and sends it, and does not wait for it.
     let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
     let continued = (given.continued)(None, lake, none, OpenMode::Write, Seams::default()).await;
-    let continued = continued.map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
-    let store = continued
-        .opened
-        .map_err(|e| Failure::new(format!("opening the lake again: {e}")))?;
+    let continued = continued.doing("opening the lake again")?;
+    let store = continued.opened.doing("opening the lake again")?;
     let l = Lake::of(store.as_ref());
     let during = answers(&l, size).await?;
     ensure!(
@@ -934,44 +912,34 @@ async fn a_build_stopped_between_turns_is_finished_by_the_next_open(
         "a lake reopened with a build owed answers at once as it answered before the \
          setting: {before:?} became {during:?}"
     );
-    let done = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let writer = {
-        let done = done.clone();
-        let l = &l;
-        async move {
-            l.ingest(
-                "late",
-                vec![source_record(
-                    "row",
-                    "late",
-                    json!({"n": size + 5, "s": "late"}),
-                )],
-            )
-            .await
-            .must("ingesting a record beside the restarted build")?;
-            done.lock().expect("the order").push("write");
-            Ok::<_, Failure>(())
-        }
+    // A write and a setting that builds another field go beside the owed
+    // build. The open sends it once it has answered, off the writer, so the
+    // road may hold it in front of either door, behind both, or have
+    // finished it: their order is not promised, so both answer in either.
+    // Neither door builds `n`, so only the build the open sent clears it.
+    let writer = async {
+        let late = source_record("row", "late", json!({"n": size + 5, "s": "late"}));
+        let wrote = l.ingest("late", vec![late]).await;
+        wrote
+            .must("ingesting a record beside the restarted build")
+            .map(drop)
     };
-    let setter = {
-        let done = done.clone();
-        let l = &l;
-        async move {
-            // This door waits for its own build, which waits for the one
-            // the open owes.
-            l.set("lookup_index.row", json!(["s"])).await?;
-            done.lock().expect("the order").push("setting");
-            Ok::<_, Failure>(())
+    let setter = async { l.set("lookup_index.row", json!(["s"])).await.map(drop) };
+    for out in join_all(vec![Box::pin(writer), Box::pin(setter)]).await {
+        out?;
+    }
+    let mut building = Vec::new();
+    for _ in 0..10_000 {
+        building = l.describe_type("row").await?.lifecycle.building;
+        if !building.iter().any(|f| f.as_str() == "n") {
+            break;
         }
-    };
-    let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
-    out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
-    out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
-    let order = done.lock().expect("the order").clone();
+        pause(Duration::from_millis(1)).await;
+    }
     ensure!(
-        order == ["write", "setting"],
-        "a write beside the restarted build is answered before a setting whose door waits \
-         for it; they answered {order:?}"
+        !building.iter().any(|f| f.as_str() == "n"),
+        "the open sends the build it owes, and nothing else here builds `n`; \
+         `describe` still names {building:?} building"
     );
     let after = answers(&l, size).await?;
     ensure!(
@@ -1038,9 +1006,9 @@ async fn a_copy_taken_beside_the_build_imports_whole(store: Store, given: Given)
         ..Seams::default()
     };
     let imported = (given.import)(dir, store.lake().clone(), None, seams).await;
-    let imported = imported.map_err(|e| Failure::new(format!("importing the copy: {e}")))?;
+    let imported = imported.doing("importing the copy")?;
     let opened = (imported.writer)(imported.store, Seams::default()).await;
-    let opened = opened.map_err(|e| Failure::new(format!("opening the copy to write: {e}")))?;
+    let opened = opened.doing("opening the copy to write")?;
     let i = Lake::of(opened.as_ref());
     let after = answers(&i, size).await?;
     ensure!(

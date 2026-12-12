@@ -200,6 +200,7 @@ pub fn run(lake: &Turn<'_>, today: Timestamp) -> Result<AgeReport> {
             depth: 0,
             on_behalf_of: None,
             occasion: None,
+            asked_through: None,
         },
         followed: None,
         shown: None,

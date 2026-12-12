@@ -144,10 +144,7 @@ async fn a_refused_requires_names_the_part_the_record_fails(store: Store) -> Hel
     let mut partial = field_access(s, "partial", "customer", &[("owner", Access::None)]);
     partial.grants.review = true;
     let told = accept(&l, &partial, &p).await;
-    let nope = Err(Error::Refused {
-        field: None,
-        reason: Refusal::NotGranted,
-    });
+    let nope = Err(Error::refused(None, Refusal::NotGranted));
     let (fails, state) = (
         call(&l, &blind, "take", "i2").await,
         call(&l, &blind, "take", "i4").await,

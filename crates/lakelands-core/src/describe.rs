@@ -75,6 +75,10 @@ impl Sight<'_> {
             Declaration::ObjectSet(s) if listed(d) => Some(s.clone()),
             _ => None,
         });
+        let borrows = each(&declared, |d| match &d.declaration {
+            Declaration::Borrow(b) => Some(b.clone()),
+            _ => None,
+        });
         LakeDescription {
             lake: lake.clone(),
             types,
@@ -85,6 +89,7 @@ impl Sight<'_> {
             triggers,
             object_sets,
             settings: Default::default(),
+            borrows,
             may: LakeRights {
                 review: who.grants.review,
                 schema: who.grants.schema,
@@ -359,6 +364,7 @@ impl Sight<'_> {
             Declaration::Function(f) => self.function_visible(f),
             Declaration::ValueType(v) => self.uses_shown(&v.name, declared),
             Declaration::Setting(s) => self.setting_visible(s),
+            Declaration::Borrow(_) => who.grants.schema,
             // A withdrawal tells its kind and name alone. The store hands
             // one only to a reader it judged by what it withdraws, as the
             // lake held that (lakelands#1219).
@@ -909,6 +915,35 @@ pub(crate) fn type_shown<'a>(
         }
     }
     own(t)
+}
+
+/// Whether `t`, kept from a principal, answers as a type not declared
+/// rather than refused by name (120): it is marked `secret`, is a link
+/// type (its name tells its relation), is made of a secret type, as
+/// [`type_shown`] judges it, or is keyed by a reference into one (123: a
+/// key is shown wherever its record is, so it cannot be hidden as a
+/// field is); one not found counts as secret (fails closed). A reference
+/// that is not a key is not followed: a reader not shown its target is
+/// not shown the field.
+pub(crate) fn secret<'a>(t: &'a TypeDecl, f: &dyn Fn(&TypeName) -> Option<&'a TypeDecl>) -> bool {
+    let (mut asked, mut next) = (vec![&t.name], vec![t]);
+    while let Some(t) = next.pop() {
+        if t.secret || crate::links::is_link_type(&t.name) {
+            return true;
+        }
+        let views = t.view.iter();
+        let merges = views.clone().flat_map(|v| &v.merge).map(|m| &m.source);
+        let keys = t.key_fields().into_iter();
+        let keyed = keys.filter_map(|k| t.field(&k)?.ty.target.as_ref());
+        for n in views.map(|v| &v.source).chain(merges).chain(keyed) {
+            let Some(s) = f(n) else { return true };
+            if !asked.contains(&n) {
+                asked.push(n);
+                next.push(s);
+            }
+        }
+    }
+    false
 }
 
 /// The types `t`'s sight and its fields' rest on, `t` first: what

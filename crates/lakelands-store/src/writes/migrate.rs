@@ -766,7 +766,9 @@ impl Call<'_> {
             Vec<RecordKey>,
             bool,
         );
-        let breaking = (m.to.constraints.iter()).filter(|c| !untold.contains(&c.name));
+        // A set rule is judged over each set, below (124).
+        let breaking =
+            (m.to.constraints.iter()).filter(|c| !untold.contains(&c.name) && c.over.is_none());
         let breaking =
             breaking.map(|c| Ok(parse(c)?.walked().map(|e| (c, e, 0, Vec::new(), false))));
         let breaking = breaking.filter_map(Result::transpose);
@@ -828,7 +830,8 @@ impl Call<'_> {
             }
             let fields = convert(&before, m, r)?;
             if !m.to.key.is_empty() {
-                let key = lakelands_core::log::record_key(&m.to, &fields);
+                let made = lakelands_core::log::record_key(&m.to, &fields);
+                let key = made.map(|k| lakelands_api::key::carried(&before, &r.key, k));
                 keyed.push((r.key.clone(), key));
             }
             match now.filter(|_| !sets.is_empty()) {
@@ -885,6 +888,98 @@ impl Call<'_> {
                 sample_keys,
                 field: None,
             });
+        }
+        // Each set rule `to` declares, told to its author: every parent
+        // that has members, its set as the migration leaves it read with
+        // one `equal` read of the head (124). One that refuses and that
+        // the migration reaches, new, changed or reading a field it moves,
+        // is not granted where its author may not read what it reads of
+        // the members or of the parent, as a constraint's is above.
+        let parent_of = |r: &record::SetRule| m.to.field(&r.over).and_then(|f| f.ty.target.clone());
+        let told_set = |r: &record::SetRule| {
+            let decl = |t: &TypeName| after.types.get(t.as_str()).map(|e| &e.decl);
+            let parent = match parent_of(r) {
+                Some(pty) if pty == m.to.name => {
+                    r.parent.iter().all(|f| sees.reads_both(&before, m, f))
+                }
+                Some(pty) => decl(&pty).is_some_and(|d| {
+                    let reads = |x: &FieldDecl| sees.field_access(d, x).reads();
+                    (r.parent.iter()).all(|f| d.field(f).is_some_and(reads))
+                }),
+                None => false,
+            };
+            parent && r.members.iter().all(|f| sees.reads_both(&before, m, f))
+        };
+        for rule in &shape.sets {
+            let same = before.constraints.iter().any(|c| c == &rule.decl);
+            let own = parent_of(rule).is_some_and(|t| t == m.to.name);
+            let parent = rule.parent.iter().filter(|_| own);
+            let mut reads = rule.members.iter().chain(parent);
+            let reached = !same || moved.contains(&rule.over) || reads.any(|f| moved.contains(f));
+            if reached && rule.decl.at_ingest.refuses() {
+                granted(told_set(rule))?;
+            }
+        }
+        for rule in shape.sets.iter().filter(|r| told_set(r)) {
+            let Some(pty) = parent_of(rule) else {
+                continue;
+            };
+            let held_over = was(&rule.over);
+            let mut parents = BTreeSet::new();
+            crate::lake::walk(view, &before.name, true, |r| {
+                let key = r.fields.get(&held_over).and_then(Value::as_str);
+                if let (false, Some(key)) = (r.retired, key) {
+                    parents.insert(RecordKey::from(key));
+                }
+                Ok(())
+            })?;
+            let (mut records, mut sample_keys, mut any) = (0u64, Vec::new(), false);
+            for key in parents {
+                let Some(mut parent) = view.get(&pty, &key)? else {
+                    continue;
+                };
+                if parent.retired {
+                    continue;
+                }
+                if pty == m.to.name {
+                    parent = migrated(
+                        &BTreeMap::new(),
+                        &m.to,
+                        &parent,
+                        convert(&before, m, &parent)?,
+                    )?;
+                }
+                let scan = lakelands_api::engine::Scan {
+                    equal: vec![(held_over.clone(), Value::from(key.as_str()))],
+                    ..crate::lake::every(false)
+                };
+                let set = (view.scan(&before.name, &scan)?.into_iter())
+                    .filter(|r| !r.retired)
+                    .map(|r| migrated(&BTreeMap::new(), &m.to, &r, convert(&before, m, &r)?))
+                    .collect::<Result<Vec<_>>>()?;
+                if super::sets::set_holds(rule, &set, &parent, (&w.settings, judged_at)) {
+                    continue;
+                }
+                any = true;
+                let shown = crate::reads::answered(view, &sees, &pty, &key)?;
+                records += u64::from(shown);
+                if sample_keys.len() < 5 && shown {
+                    sample_keys.push(key);
+                }
+            }
+            // A parent held from its author breaks the set all the same:
+            // counted for none, it leaves the report lossy as above.
+            report.lossless &=
+                !rule.decl.at_ingest.refuses() || !any || (judging.tells() && records == 0);
+            if records > 0 {
+                report.breaches.push(Breach {
+                    ty: m.to.name.clone(),
+                    constraint: rule.decl.name.clone(),
+                    records,
+                    sample_keys,
+                    field: None,
+                });
+            }
         }
         let mut others = Vec::new();
         for decl in decls().filter(|t| t.name != m.to.name) {
@@ -1162,7 +1257,7 @@ impl Call<'_> {
     /// nothing is answered at the head and appends nothing only where it
     /// fills no record (050), after every refusal, a stale report among
     /// them (027, extended).
-    pub fn migrate_apply(&self, m: Migration, report_id: &str) -> Result<Outcome> {
+    pub(crate) fn migrate_apply(&self, m: Migration, report_id: &str) -> Result<Outcome> {
         self.enacting()?;
         let against = Against {
             plan: None,
@@ -1728,7 +1823,7 @@ impl Call<'_> {
     /// Put a value type's migration in force against the report the caller
     /// was shown: without renames, one `declared` at the next version, no
     /// record changed; with them, the drafts of [`Self::value_type_drafts`].
-    pub fn migrate_value_type_apply(
+    pub(crate) fn migrate_value_type_apply(
         &self,
         m: ValueTypeMigration,
         report_id: &str,

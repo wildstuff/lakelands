@@ -109,7 +109,7 @@ async fn upgraded(
         "the harness marks the lake's projection one layout back"
     );
     let store = (given.reopen)(store, seams).await;
-    let store = store.map_err(|e| Failure::new(format!("the upgrade's open: {e}")))?;
+    let store = store.doing("the upgrade's open")?;
     let why = store.rebuilt_at_open().unwrap_or_default();
     let folded = format!(
         "a build ahead had folded it through position {}, and the open folded the {tail} events \
@@ -132,10 +132,7 @@ async fn a_lake_built_ahead_then_written_answers_as_rebuilt(store: Store, given:
         Arc::new(|inner| Arc::new(Older(inner)) as Arc<dyn EngineOpener>);
     let older = |store: Store| {
         let open = (given.fault)(store, seams(), older.clone());
-        async move {
-            open.await
-                .map_err(|e| Failure::new(format!("the older release's open: {e}")))
-        }
+        async move { open.await.doing("the older release's open") }
     };
     let store = older(store).await?;
     let l = Lake::of(store.as_ref());

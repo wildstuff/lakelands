@@ -98,12 +98,12 @@ async fn read_both(
     let got = match got {
         Ok(r) => forms(r.data.fields.get(field)),
         Err(Error::NotFound { .. }) => None,
-        Err(e) => return Err(Failure::new(format!("reading `{key}` as of {at:?}: {e}"))),
+        Err(e) => fail!("reading `{key}` as of {at:?}: {e}"),
     };
     let found = l.cat.find(&l.own, &ty.into(), find_at(at)).await;
     let Found::Records { rows, .. } = found.must(&format!("finding `{ty}` as of {at:?}"))?.data
     else {
-        return Err(Failure::new(format!("`{ty}` answers records")));
+        fail!("`{ty}` answers records");
     };
     let row = rows.iter().find(|r| r.key.0 == key);
     Ok([got, row.and_then(|r| forms(r.fields.get(field)))])

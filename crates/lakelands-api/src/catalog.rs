@@ -48,8 +48,8 @@ pub type CommitStream = Pin<Box<dyn Stream<Item = Result<Committed>> + Send>>;
 /// carrying its position.
 ///
 /// The per-type doors are `find`, `get`, `upsert` and `retire`; each
-/// declared verb is reached through `call`. `describe`, `query` and
-/// `search` are generic. Over MCP, each door becomes tools named by
+/// declared verb is reached through `call`. `describe`, `query`,
+/// `search` and `judge` are generic. Over MCP, each door becomes tools named by
 /// [`crate::tools::tools`] and nothing else.
 #[async_trait]
 pub trait Catalog: Send + Sync {
@@ -184,6 +184,18 @@ pub trait Catalog: Send + Sync {
         plan_id: &str,
     ) -> Result<Outcome>;
 
+    /// `accept` of several proposals at once, all or none, in one append:
+    /// each is checked as `accept` checks it, at the head the ones before
+    /// it in the list leave, so a pinned proposal a sibling wrote over is
+    /// refused as moved. Only a proposal of records or of a verb whose
+    /// effect is the store's is taken; another is refused `wrong_door`, a
+    /// decided one or one listed twice `decided`. A refusal is
+    /// [`Error::Accepting`](crate::error::Error::Accepting), naming the
+    /// proposal and its place, and nothing of the list is written. Answers
+    /// each proposal's outcome, in the list's order
+    /// (`docs/decisions/117-several-proposals-are-accepted-as-one.md`).
+    async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>>;
+
     /// Reject a proposal. Nothing is written but the rejection, and the
     /// answer is `Applied` at the rejection's position, with no version.
     async fn reject(
@@ -257,6 +269,16 @@ pub trait Catalog: Send + Sync {
     /// appended again; a set wholly in force is answered at the head.
     /// Refused `grant_needed` to a caller without `restricted`.
     async fn apply(&self, who: &Principal, declarations: Vec<Declaration>) -> Result<Outcome>;
+
+    /// `apply` without its append: the set is judged as `apply` judges it,
+    /// on its path and as its caller is shown the lake, and refused as
+    /// `apply` would refuse it; admitted, it answers the plan `apply`'s
+    /// outcome would carry, at the head. Nothing is appended.
+    async fn apply_dry_run(
+        &self,
+        who: &Principal,
+        declarations: Vec<Declaration>,
+    ) -> Result<Reply<Plan>>;
 
     /// Compute again what a declaration in force computes: it is appended
     /// again as it stands, at its next version, and the fold does what it
@@ -394,6 +416,86 @@ pub trait Catalog: Send + Sync {
         let op = "thin".to_owned();
         Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
     }
+
+    /// Judge records of `ty` by its rules: stored keys at `judge.at`, or
+    /// candidates as the ingest window would, against the constraints the
+    /// principal is shown or one it proposes; appending nothing
+    /// (`docs/decisions/113-a-judge-answers-what-rules-say-of-records.md`).
+    /// It is no tool. A handle that does not judge, this default, answers
+    /// it unbound.
+    async fn judge(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        judge: crate::judge::Judge,
+    ) -> Result<Reply<crate::judge::JudgeReport>> {
+        let _ = (who, ty, judge);
+        let op = "judge".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
+
+    /// Whether `who` may read records of `ty` by key at `at`: admitted, or
+    /// refused as [`Self::get`] of any key of `ty` would be, by the same rule
+    /// (`docs/decisions/119-a-type-s-read-is-asked-without-a-key.md`). It
+    /// answers of the type, not of a record: admitted does not say any record
+    /// is there or that `who` is shown it, and a record its grant does not
+    /// admit is still not found to [`Self::get`]. A set read can be refused
+    /// where this admits: a filter under `key_or_listing_only`, an aggregate
+    /// under `whole_sets_only`. A view's parameters are not judged. It is no
+    /// tool. A handle that does not judge reads, this default, answers it
+    /// unbound.
+    async fn may_read(&self, who: &Principal, ty: &TypeName, at: ReadAt) -> Result<Reply<()>> {
+        let _ = (who, ty, at);
+        let op = "may_read".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
+
+    /// [`LakeStore::vector_coverage`] as `who` is answered it: the embedding
+    /// fields of `ty` it reads, over the records it is answered
+    /// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
+    /// It is no tool. A handle that does not count, this default, answers
+    /// it unbound.
+    async fn vector_coverage(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+    ) -> Result<Reply<Vec<crate::read::VectorCoverage>>> {
+        let _ = (who, ty);
+        let op = "vector_coverage".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
+
+    /// [`LakeStore::purge_preflight`] asked by `who` through this door's
+    /// context, as a write is judged: answered where `who` may retire every
+    /// record the purge would take, naming only what it is shown, and
+    /// refused `not_granted` otherwise (116). It is no tool. A handle that
+    /// does not purge, this default, answers it unbound.
+    async fn purge_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        ty: Option<&TypeName>,
+    ) -> Result<crate::write::PurgeReport> {
+        let _ = (who, source, ty);
+        let op = "purge_preflight".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
+
+    /// [`LakeStore::remove_values_preflight`] asked by `who` through this
+    /// door's context, as a write is judged: answered where `who` may take
+    /// back every value the removal would take, naming only what it is
+    /// shown, and refused `not_granted` otherwise (116). It is no tool. A
+    /// handle that does not remove, this default, answers it unbound.
+    async fn remove_values_preflight(
+        &self,
+        who: &Principal,
+        source: &SourceId,
+        selection: &crate::write::Selection,
+    ) -> Result<crate::write::RemoveReport> {
+        let _ = (who, source, selection);
+        let op = "remove_values_preflight".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
 }
 
 /// `ingest` for records already in hand: the records as the source
@@ -523,8 +625,9 @@ pub trait LakeStore: Send + Sync {
 
     /// For each of a type's embedding fields, at the head: how many live
     /// records hold a vector, and how many hold none although they have
-    /// text to embed. The host's, with no door; counting what is due walks
-    /// the type's records without a vector, a page at a time.
+    /// text to embed. The host's; a principal asks [`Catalog::vector_coverage`].
+    /// Counting what is due walks the type's records without a vector, a
+    /// page at a time.
     async fn vector_coverage(&self, ty: &TypeName) -> Result<Vec<crate::read::VectorCoverage>>;
 
     /// Delete the projection and rebuild it from the log. Answers the
@@ -545,6 +648,15 @@ pub trait LakeStore: Send + Sync {
     /// older build laid it out, and the open folded the whole log
     /// (`docs/decisions/004-the-change-feed-is-the-log.md`).
     fn rebuilt_at_open(&self) -> Option<String> {
+        None
+    }
+
+    /// The log format the writer's open carried the lake up from, where it
+    /// did: an older release wrote its last event, and the open's
+    /// `lease_taken` is the lake's first event of this release's format.
+    /// The events before it are kept as they were written
+    /// (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
+    fn upgraded_at_open(&self) -> Option<u32> {
         None
     }
 
@@ -596,7 +708,7 @@ pub trait LakeStore: Send + Sync {
 
     /// What [`Self::purge_source`] would do, appending nothing: the same
     /// report, refused as the purge would be, under an id the purge may
-    /// repeat.
+    /// repeat. The host's; a principal asks [`Catalog::purge_preflight`].
     async fn purge_preflight(
         &self,
         source: &SourceId,
@@ -712,12 +824,37 @@ pub trait LakeStore: Send + Sync {
 
     /// What [`Self::remove_values`] would do, appending nothing, with the
     /// time it is expected to hold the writer's lock, under an id the act
-    /// may repeat.
+    /// may repeat. The host's; a principal asks
+    /// [`Catalog::remove_values_preflight`].
     async fn remove_values_preflight(
         &self,
         source: &SourceId,
         selection: &crate::write::Selection,
     ) -> Result<crate::write::RemoveReport>;
+
+    /// Erase the values of one record, one field of it, or one quarantined
+    /// row, of every hand that wrote them, at every position
+    /// (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`):
+    /// append one `values_erased`, and for an open entry its close
+    /// `removed` in the same append, under the writer's lock. A key field,
+    /// a reference field, an `initial` value and a `sys.` type are never
+    /// taken, and the record stays live. An erase that takes nothing
+    /// appends nothing. With `require_shredded`, refused while a value it
+    /// takes would be redacted only; with a preflight's id, refused unless
+    /// that report is of this erase at the head it was read at. On a
+    /// `preflight`, says what the act would take, appending nothing. A
+    /// handle that is no host's, this default, answers it unbound.
+    async fn erase_values(
+        &self,
+        selection: &crate::write::Selection,
+        require_shredded: bool,
+        report_id: Option<&str>,
+        preflight: bool,
+    ) -> Result<crate::write::EraseReport> {
+        let _ = (selection, require_shredded, report_id, preflight);
+        let op = "erase_values".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
 
     /// Thin `ty`: take out of the projection every record whose field
     /// `thin.by` is certainly before `thin.before`, as one act in parts
@@ -771,9 +908,40 @@ pub trait LakeStore: Send + Sync {
         }))
     }
 
+    /// Lay the marks `vocabulary` gives the store's own `sys.` types
+    /// again, on the writer, without a reopen, as the writer's open lays
+    /// them. Each one whose marks changed is declared again, at a
+    /// position, which this answers; a read as of an earlier position
+    /// sees the marks before it. Unchanged marks append nothing and
+    /// answer `None`. Only the store's own types are laid: the caller's
+    /// go through `declare`, which refuses a reserved name. Like
+    /// `bind_embed`, it is the host's alone; a remote handle answers it
+    /// `Unbound` as a host operation
+    /// (`docs/decisions/003-reservation-by-namespace.md`, extended).
+    async fn lay_own_marks_again(
+        &self,
+        vocabulary: Arc<dyn crate::seam::SystemVocabulary>,
+    ) -> Result<Option<crate::Position>> {
+        let _ = vocabulary;
+        Err(crate::Error::unbound(crate::error::Seam::Operation {
+            op: "lay_own_marks_again".to_owned(),
+        }))
+    }
+
     /// Release the lease and flush. The lake is closed when the last
     /// handle is dropped; this makes it explicit.
     async fn close(&self) -> Result<()>;
+
+    /// Give back the memory of the lake's idle read connections: those
+    /// not used for longer than `older_than` are closed, down to one on an
+    /// open lake and none on a closed one, and the cache of those that
+    /// stay is released; answers how many were closed. Reads after it
+    /// answer as before. A host that keeps many lakes open calls it on a
+    /// timer. A store without such connections closes none.
+    async fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let _ = older_than;
+        Ok(0)
+    }
 }
 
 /// Compile-time proof that the doors are `dyn`-compatible.
@@ -781,4 +949,19 @@ pub trait LakeStore: Send + Sync {
 fn doors_are_dyn_compatible(catalog: &dyn Catalog, store: &dyn LakeStore) -> Arc<dyn Catalog> {
     let _ = catalog.lake();
     store.catalog(WriteContext::default())
+}
+
+/// One entry of the answer that resolves keys of a borrowed type in its
+/// lender
+/// (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`):
+/// one per key asked, in the order asked.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolved {
+    /// The record as the lender shows it to the caller, its version
+    /// included.
+    Record(Box<Record>),
+    /// Why the record is not there: `borrowed_not_shown` or
+    /// `borrowed_gone`, a code of the closed catalog.
+    Unresolved(crate::error::Said),
 }

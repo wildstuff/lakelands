@@ -29,7 +29,7 @@ use lakelands_api::error::{Error, Exchange, Remote, Situation};
 use lakelands_api::id::{Position, RecordKey, SourceId, TypeName};
 use lakelands_api::location::{EngineConfig, PgTls, PgTlsMode, PgTuning, WriterDoor};
 use lakelands_api::principal::WriteOrigin;
-use lakelands_api::read::Get;
+use lakelands_api::read::{Get, ReadAt};
 use lakelands_api::seam::{FeedFilter, Seams};
 use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Outcome, WriteOpts};
@@ -148,21 +148,9 @@ impl Held {
             ..
         } = &self.location.engine
         {
-            drop_schema(url, schema);
+            lakelands_test_pg::drop_all_off_thread(vec![(url.clone(), schema.clone())]);
         }
     }
-}
-
-/// Drop a test lake's schema. On a thread of its own: the synchronous
-/// client blocks on a runtime of its own, which an async body cannot.
-fn drop_schema(url: &str, schema: &str) {
-    let (url, schema) = (url.to_owned(), schema.to_owned());
-    let _ = std::thread::spawn(move || {
-        if let Ok(mut client) = postgres::Client::connect(&url, postgres::NoTls) {
-            let _ = client.batch_execute(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"));
-        }
-    })
-    .join();
 }
 
 /// A lake at `location`: its writer served on loopback, and a forwarding
@@ -282,7 +270,7 @@ fn position(o: &Outcome) -> Position {
 
 /// A write through the handle is read back through it at once: the
 /// handle reads its own engine once it has folded what the writer
-/// answered it.
+/// answered it, and `may_read` is asked of that reader too (119).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_through_the_handle_is_read_back_through_it() {
     let (handle, held) = forwarding(sqlite_at()).await;
@@ -308,6 +296,14 @@ async fn a_write_through_the_handle_is_read_back_through_it() {
         r.position >= position(&o),
         "the read is from after the write"
     );
+    let may = (f.catalog)
+        .may_read(&f.cast.clerk, &invoice, ReadAt::default())
+        .await
+        .expect("the handle forwards `may_read` to its reader");
+    assert!(
+        may.position >= position(&o),
+        "`may_read` is asked after the write"
+    );
     assert!(handle.head().await.unwrap() >= position(&o));
     assert!(!handle.is_writer());
     held.release().await;
@@ -325,6 +321,7 @@ async fn the_write_context_crosses_to_the_writer() {
         cause: Some(Position(1)),
         on_behalf_of: Some("human:alice".into()),
         occasion: Some("caught-up".into()),
+        asked_through: None,
     };
     let o = (handle.catalog(context.clone()))
         .upsert(
@@ -338,7 +335,12 @@ async fn the_write_context_crosses_to_the_writer() {
         .unwrap();
     let at = position(&o);
     let batch = (held.writer.feed())
-        .poll(Position(at.0 - 1), &FeedFilter::default(), 10)
+        .poll(
+            &lakelands_api::Principal::store(held.writer.lake()),
+            Position(at.0 - 1),
+            &FeedFilter::default(),
+            10,
+        )
         .await
         .unwrap();
     let event = (batch.events.iter())
@@ -618,7 +620,7 @@ async fn a_writers_own_remote_refusal_is_the_calls_answer() {
     held.release().await;
 }
 
-/// The six host operations that need the lease are `ReadOnly` through
+/// The seven host operations that need the lease are `ReadOnly` through
 /// the handle, whatever they would have done, the purge's record to
 /// retire among them, and nothing is appended.
 #[tokio::test(flavor = "multi_thread")]
@@ -648,6 +650,7 @@ async fn the_host_operations_that_need_the_lease_are_read_only() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let mut acks = (f.catalog)
         .ingest(&f.cast.importer, &"bank".into(), stream::of(vec![banked]))
@@ -677,6 +680,15 @@ async fn the_host_operations_that_need_the_lease_are_read_only() {
             handle.unrestrict(&invoice, &k).await.map(|_| ()),
         ),
         ("age", handle.age(today).await.map(|_| ())),
+        (
+            "lay_own_marks_again",
+            (handle.lay_own_marks_again(lakelands_core::conformance::backing::marking(
+                "sys.setting",
+                [("acme.llm_scope".into(), json!("cloud"))].into(),
+            )))
+            .await
+            .map(|_| ()),
+        ),
     ];
     for (op, answer) in answers {
         assert!(

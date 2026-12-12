@@ -309,7 +309,7 @@ async fn matches_without_text_is_refused_by_its_shape(store: Store) -> Held {
 async fn a_masked_or_hidden_field_is_never_named_in_matches(store: Store, given: Given) -> Held {
     let l = docs(store.as_ref(), true).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
-    let twin = twin.map_err(|e| Failure::new(format!("the harness opened no twin: {e}")))?;
+    let twin = twin.doing("the harness opened no twin")?;
     let t = docs(twin.as_ref(), false).await?;
     let mut wrong = Vec::new();
     let body = FieldName::from("body");

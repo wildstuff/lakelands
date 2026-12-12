@@ -15,19 +15,12 @@ use lakelands_api::ontology::{FieldDecl, FieldType, StorageKind, TypeDecl};
 use lakelands_api::read::{Find, ReadAt};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
-use lakelands_api::{
-    Error, Grants, LakeStore, Location, Principal, PrincipalKind, Refusal, WriteContext,
-};
+use lakelands_api::{Error, LakeStore, Location, Principal, Refusal, WriteContext};
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 
 fn owner() -> Principal {
-    Principal {
-        kind: PrincipalKind::Human,
-        id: "owner".into(),
-        lake: "heads".into(),
-        grants: Grants::owner(),
-    }
+    lakelands_core::conformance::fixture::owner_of("heads")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -60,6 +53,8 @@ async fn a_read_as_of_the_head_is_never_refused_while_a_writer_appends() {
         sensitive: false,
         searchable: false,
         erasable: false,
+        state_move: false,
+        stamp: false,
         description: None,
         label: None,
         embed: None,
@@ -78,6 +73,7 @@ async fn a_read_as_of_the_head_is_never_refused_while_a_writer_appends() {
             valid_to: None,
             field_meta: true,
             insert_only: false,
+            secret: false,
             retired_by: Default::default(),
             language: None,
             description: None,

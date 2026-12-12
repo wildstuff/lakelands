@@ -1,10 +1,11 @@
 use std::sync::{Arc, Mutex};
 
-use lakelands_api::engine::{LakeEngine, OpenMode, Rankings};
+use lakelands_api::engine::{LakeEngine, Lease, OpenMode, Rankings};
 use lakelands_api::id::{Position, RecordKey, TypeName};
 use lakelands_api::location::SqliteTuning;
 use lakelands_api::record::StoredRecord;
 use lakelands_core::conformance::fixture::stored_record;
+use lakelands_core::engines::pool::Pool;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Error, StatementStatus, ffi, params};
 
@@ -334,4 +335,60 @@ fn a_connection_that_deletes_overwrites_what_it_deletes() {
     );
     drop((writer, again, plain));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A lake whose four readers were held at once and given back, its lease
+/// released first when `close`, then idle `idle` seconds on a clock the
+/// test moves; with what `release_idle` closed and the readers left open.
+fn idle_for(name: &str, close: bool, idle: u64) -> (SqliteLake, Lease, usize, usize) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+    let dir = std::env::temp_dir().join(format!("lakelands-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = (dir.clone(), dir);
+    let mut lake =
+        SqliteLake::open(name.into(), dirs, Default::default(), OpenMode::Create).unwrap();
+    let (secs, start) = (Arc::new(AtomicU64::new(0)), Instant::now());
+    let at = secs.clone();
+    let now = move || start + Duration::from_secs(at.load(Ordering::SeqCst));
+    lake.readers = Pool::new(Vec::new(), 4).clocked(now);
+    let lease = lake.take_lease("idle").unwrap();
+    drop((0..4).map(|_| lake.reader().unwrap()).collect::<Vec<_>>());
+    if close {
+        lake.release_lease(&lease).unwrap();
+    }
+    secs.store(idle, Ordering::SeqCst);
+    let closed = lake.release_idle(Duration::from_secs(60)).unwrap();
+    secs.store(idle + 3600, Ordering::SeqCst);
+    let open = lake.readers.trim(Duration::ZERO, 0);
+    (lake, lease, closed, open)
+}
+
+/// An open lake keeps one reader of those idle past the age, and closes
+/// none short of it (lakelands#1919).
+#[test]
+fn an_open_lake_keeps_one_idle_reader() {
+    let (_, _, closed, open) = idle_for("keeps-one", false, 61);
+    assert_eq!((closed, open), (3, 1), "past the age");
+    let (_, _, closed, open) = idle_for("keeps-all", false, 59);
+    assert_eq!((closed, open), (0, 4), "short of it");
+}
+
+/// A closed lake closes its writer and keeps no idle reader; a read opens
+/// one again, a write stays refused, and the next lease connects the
+/// writer again (lakelands#1919).
+#[test]
+fn a_closed_lake_keeps_no_connection_but_reads() {
+    let (lake, lease, closed, open) = idle_for("keeps-none", true, 61);
+    assert_eq!((closed, open), (4, 0), "past the age");
+    assert!(
+        lake.writer.lock().unwrap().is_none(),
+        "the writer is closed"
+    );
+    assert_eq!(lake.tip().unwrap(), None, "a read answers");
+    let refused = lake.append(&lease, &[]).unwrap_err().to_string();
+    assert!(refused.contains("lease"), "a write is refused: {refused}");
+    let again = lake.take_lease("again").unwrap();
+    assert!(lake.writer.lock().unwrap().is_some(), "the writer connects");
+    lake.release_lease(&again).unwrap();
 }

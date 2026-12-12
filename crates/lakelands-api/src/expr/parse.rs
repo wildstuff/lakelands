@@ -90,6 +90,7 @@ pub fn func_name(f: Func) -> &'static str {
         Func::Replace => "replace",
         Func::StartsWith => "starts_with",
         Func::Matches => "matches",
+        Func::Extract => "extract",
         Func::Abs => "abs",
         Func::Round => "round",
         Func::Floor => "floor",
@@ -107,7 +108,7 @@ pub fn func_name(f: Func) -> &'static str {
 /// A function by its text name, which is its serde name (`func_name`
 /// spells the same names out).
 pub fn func_by_name(name: &str) -> Option<Func> {
-    serde_json::from_value(serde_json::Value::from(name)).ok()
+    crate::strict::from_value(serde_json::Value::from(name)).ok()
 }
 
 /// How many arguments a function takes: `(min, max)`, `max` unbounded when
@@ -134,12 +135,13 @@ pub fn arity(f: Func) -> (usize, Option<usize>) {
         | Func::Avg => (1, Some(1)),
         Func::Count => (0, Some(1)),
         Func::Round | Func::Setting => (1, Some(2)),
-        Func::Contains | Func::StartsWith | Func::Matches => (2, Some(2)),
+        Func::Contains | Func::StartsWith | Func::Matches | Func::Extract => (2, Some(2)),
         Func::First | Func::Last => (2, Some(2)),
         Func::DateBucket => (2, Some(3)),
         Func::Substr => (2, Some(3)),
         Func::If | Func::Replace => (3, Some(3)),
-        Func::Preceding | Func::InForce => (3, None),
+        Func::Preceding => (2, None),
+        Func::InForce => (3, None),
         Func::Coalesce | Func::Concat => (1, None),
     }
 }

@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lakelands_api::engine::ProjectionView;
-use lakelands_api::error::Named;
+use lakelands_api::error::{Case, Named};
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::quarantine::{
     ClosedWhy, QuarantineClose, QuarantineFilter, QuarantineId, QuarantineState, Quarantined,
@@ -113,6 +113,7 @@ pub(crate) fn version_row(ontology: &Ontology, e: &Event) -> Option<Quarantined>
         upstream: upstream.clone(),
         refusal: refusal.clone(),
         more: false,
+        cause: None,
         closed: None,
     })
 }
@@ -175,12 +176,15 @@ pub(crate) fn there(sight: &Sight<'_>, live: Option<&StoredRecord>, q: &Quaranti
 
 /// `q` as its reader is shown it: its cells by their fields' sight, those
 /// masked named, and its refusal whole only where every name it holds is
-/// shown, its kind alone otherwise, with `more` (085).
+/// shown, its kind alone otherwise, with `more`; the host's `cause` always (085).
 pub(crate) fn shown(
     sight: &Sight<'_>,
     live: Option<&StoredRecord>,
     mut q: Quarantined,
 ) -> Quarantined {
+    if let Some(Case::RefusedByHost { cause, .. }) = q.refusal.case().map(|s| &s.case) {
+        q.cause = Some(cause.clone());
+    }
     let Ok(decl) = sight.ty(&q.ty) else {
         return q;
     };
@@ -275,7 +279,50 @@ impl Lake {
     /// its last version (085). The store's own record events close
     /// nothing; nor is a record closed twice, by one append or by the
     /// appends of one batch.
-    pub(crate) fn closing(&self, w: &mut Writer, mut drafts: Vec<Draft>) -> Result<Vec<Draft>> {
+    pub(crate) fn closing(&self, w: &mut Writer, drafts: Vec<Draft>) -> Result<Vec<Draft>> {
+        let drafts = self.closing_landed(w, drafts)?;
+        let on = w.settings.get(lakelands_api::seam::ERASE_ON_CLOSE_SETTING);
+        if on != Some(&serde_json::Value::Bool(true)) {
+            return Ok(drafts);
+        }
+        // Each ordinary close is followed by the erase of its entry's cells,
+        // in the same append (115). A close `removed`, `forgotten` or
+        // `purged` is an act's, which already erases through its own event.
+        let ordinary = [
+            ClosedWhy::Landed,
+            ClosedWhy::Resubmitted,
+            ClosedWhy::Dismissed,
+        ];
+        let at = crate::writes::position_after(w, 0);
+        let mut out = Vec::with_capacity(drafts.len());
+        for d in drafts {
+            let erase = match &d.body {
+                EventBody::QuarantineClosed { id, why, .. } if ordinary.contains(why) => {
+                    Some((d.known_at, id.clone()))
+                }
+                _ => None,
+            };
+            out.push(d);
+            if let Some((now, id)) = erase {
+                (self.erased).store(true, std::sync::atomic::Ordering::Release);
+                // The delivery's apart keys go as the act's would; the
+                // restate the erase owes destroys them (row 10).
+                let apart = crate::erase::apart_on_close(self, w, &id, at)?;
+                let selection = lakelands_api::write::Selection::Quarantined(id);
+                let keys = Vec::new();
+                let body = EventBody::ValuesErased {
+                    selection,
+                    keys,
+                    apart,
+                };
+                out.push(Draft::system(now, body));
+            }
+        }
+        Ok(out)
+    }
+
+    /// `drafts` with the closes as landed of [`Self::closing`].
+    fn closing_landed(&self, w: &mut Writer, mut drafts: Vec<Draft>) -> Result<Vec<Draft>> {
         if w.staged.is_none() {
             w.closing.clear();
         }

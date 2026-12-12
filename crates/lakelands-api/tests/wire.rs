@@ -72,10 +72,7 @@ fn a_write_answers_applied_or_proposed_and_both_carry_a_position() {
 
 #[test]
 fn errors_are_a_closed_tagged_set_with_a_sentence_for_people() {
-    let e = Error::Refused {
-        field: Some("amount".into()),
-        reason: Refusal::WrongDoor,
-    };
+    let e = Error::refused(Some("amount".into()), Refusal::WrongDoor);
     assert_eq!(
         serde_json::to_value(&e).unwrap(),
         json!({"error": "refused", "field": "amount", "reason": {"refusal": "wrong_door"},
@@ -84,6 +81,21 @@ fn errors_are_a_closed_tagged_set_with_a_sentence_for_people() {
     assert_eq!(
         e.to_string(),
         "refused on `amount`: another authority does this, through another door"
+    );
+}
+
+#[test]
+fn a_repeated_proposal_names_the_place_it_repeats() {
+    let e = Error::refused(None, Refusal::Repeated { index: 2 });
+    assert_eq!(
+        serde_json::to_value(&e).unwrap(),
+        json!({"error": "refused",
+            "reason": {"index": 2, "refusal": "repeated"},
+            "message": "refused: the proposal is listed twice, repeating the one at place 2"})
+    );
+    assert_eq!(
+        e.to_string(),
+        "refused: the proposal is listed twice, repeating the one at place 2"
     );
 }
 
@@ -559,4 +571,24 @@ fn rights_without_create_read_as_open() {
     let old = json!({"find": true, "get": true, "upsert": true, "retire": false});
     let may: lakelands_api::describe::TypeRights = serde_json::from_value(old).unwrap();
     assert!(may.create && may.create_why.is_none(), "{may:?}");
+}
+
+#[test]
+fn write_context_asked_through_on_the_wire() {
+    use lakelands_api::principal::WriteContext;
+    let none = serde_json::to_value(WriteContext::default()).unwrap();
+    assert!(
+        none.get("asked_through").is_none(),
+        "no key when none: {none}"
+    );
+    let read: WriteContext =
+        serde_json::from_value(json!({"origin": "direct", "depth": 0})).unwrap();
+    assert_eq!(read.asked_through, None);
+    let named = WriteContext {
+        asked_through: Some("mcp_stdio".into()),
+        ..WriteContext::default()
+    };
+    let wire = serde_json::to_value(&named).unwrap();
+    assert_eq!(wire["asked_through"], "mcp_stdio");
+    assert_eq!(serde_json::from_value::<WriteContext>(wire).unwrap(), named);
 }

@@ -18,7 +18,8 @@ fn doc(first: &str, kind: &str) -> TypeDecl {
     )
 }
 
-fn record(ty: &str, key: &str, fields: serde_json::Value, at: u64) -> StoredRecord {
+/// A record of `ty` at `key` at `at`, with `fields`.
+pub(super) fn record(ty: &str, key: &str, fields: serde_json::Value, at: u64) -> StoredRecord {
     let fields = serde_json::from_value(fields).unwrap();
     StoredRecord {
         fields,
@@ -747,6 +748,7 @@ async fn a_removals_restate_is_scoped() {
         delivery: None,
         resubmits: None,
         line: None,
+        expected_version: None,
     };
     let records = (0..20).map(|i| record(&format!("k{i}"))).collect();
     let fed = lakelands_api::ingest_all(cat.as_ref(), &owner, &crm, records);

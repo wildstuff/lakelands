@@ -23,6 +23,7 @@ use lakelands_api::{Catalog, LakeStore, Principal, Timestamp, WriteContext};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::borrowed::Lending;
 use crate::doors::{self, Fault, args, to_json, unknown_argument};
 use crate::say::Failure;
 use crate::watch::Watch;
@@ -73,6 +74,9 @@ pub struct Session {
     notifies: bool,
     /// What the session is told of, shared with its pump.
     watch: Arc<Watch>,
+    /// How the session's `borrowed` reads reach their lenders; none, and
+    /// every lender answers `lender_unreachable`.
+    lending: Option<Lending>,
 }
 
 impl Session {
@@ -88,7 +92,15 @@ impl Session {
             pin: None,
             notifies,
             watch: Watch::new(),
+            lending: None,
         }
+    }
+
+    /// The session, its `borrowed` reads reaching their lenders through
+    /// `lending`.
+    pub fn lending(self, lending: Lending) -> Session {
+        let lending = Some(lending);
+        Session { lending, ..self }
     }
 
     /// The session's watch, for the pump its transport runs
@@ -278,6 +290,14 @@ impl Session {
         if matches!(spec.door, Door::Subscribe | Door::Unsubscribe) {
             return self.subscription(&spec.door, &spec.name, a).await;
         }
+        if spec.door == Door::Borrowed {
+            // The lender's position is its own: no pin applies.
+            let c = self.catalog.as_ref();
+            return match &self.lending {
+                Some(l) => l.read(c, &self.who, &spec.name, a).await,
+                None => crate::borrowed::unlent(c, &self.who, &spec.name, a).await,
+            };
+        }
         if spec.door == Door::Cypher {
             // The tool reads: a statement that writes is refused by its
             // first updating clause before it is translated.
@@ -315,10 +335,10 @@ impl Session {
         self.pin = match (p.clear, p.as_of) {
             (true, _) => None,
             (false, Some(at)) if at > head => {
-                return Err(Fault::Contract(Error::Refused {
-                    field: None,
-                    reason: Refusal::OutOfRange { head },
-                }));
+                return Err(Fault::Contract(Error::refused(
+                    None,
+                    Refusal::OutOfRange { head },
+                )));
             }
             (false, Some(at)) => Some((at, None)),
             (false, None) => Some((head, Some(wall_clock()))),
@@ -356,16 +376,16 @@ impl Session {
         let s: S = args(label, &a)?;
         let from = s.from.unwrap_or(head.next());
         if from > head.next() {
-            return Err(Fault::Contract(Error::Refused {
-                field: Some("from".into()),
-                reason: Refusal::OutOfRange { head },
-            }));
+            return Err(Fault::Contract(Error::refused(
+                Some("from".into()),
+                Refusal::OutOfRange { head },
+            )));
         }
         if s.keys.iter().flatten().any(|k| k.as_str().is_empty()) {
-            return Err(Fault::Contract(Error::Refused {
-                field: Some("keys".into()),
-                reason: Refusal::Invalid(Box::new(Case::FilterKeyEmpty.into())),
-            }));
+            return Err(Fault::Contract(Error::refused(
+                Some("keys".into()),
+                Refusal::Invalid(Box::new(Case::FilterKeyEmpty.into())),
+            )));
         }
         let kinds = crate::watch::kinds(s.kinds).map_err(|bad| {
             let case = Case::NotOneOf {
@@ -432,10 +452,10 @@ mod tests {
     /// answers it, the trigger is named in its sentence and its JSON.
     #[test]
     fn a_too_deep_refusal_names_the_trigger_in_a_tool_answer() {
-        let answer = tool_answer(Err(Fault::Contract(Error::Refused {
-            field: Some("once".into()),
-            reason: Refusal::TooDeep { max: 1 },
-        })));
+        let answer = tool_answer(Err(Fault::Contract(Error::refused(
+            Some("once".into()),
+            Refusal::TooDeep { max: 1 },
+        ))));
         assert_eq!(answer["isError"], true, "{answer}");
         let text = answer["content"][0]["text"].as_str().unwrap_or_default();
         assert!(text.contains("`once`") && text.contains('1'), "{text}");

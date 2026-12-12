@@ -13,13 +13,15 @@
 //! was. Each door is knocked on by itself, the engine's own open as well
 //! as the store's, and what a door changed is put back before the next.
 
+mod common;
+
+use common::seams;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::error::{Case, Flaw, Part, Situation};
-use lakelands_api::seam::Seams;
 use lakelands_api::{Error, LakeStore, Location, Position};
 use lakelands_engine_sqlite::SqliteOpener;
 
@@ -30,19 +32,9 @@ const MODES: [OpenMode; 4] = [
     OpenMode::Rebuild,
 ];
 
-fn seams() -> Seams {
-    Seams {
-        engines: vec![Arc::new(SqliteOpener)],
-        ..Seams::default()
-    }
-}
-
 /// A directory of the test's own, with nothing in it.
 fn fresh(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("lost-index-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+    common::scratch("lost-index", name)
 }
 
 /// What a directory holds: every file under it with its bytes, and

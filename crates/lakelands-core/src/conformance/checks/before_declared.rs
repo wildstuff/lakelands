@@ -58,7 +58,7 @@ async fn walked(
                 said.push(format!("nodes {nodes:?} edges {edges:?}"));
             }
             QueryResult::Rows { rows, .. } => said.push(format!("{} rows", rows.len())),
-            other => return Err(Failure::new(format!("a walk answered {other:?}"))),
+            other => fail!("a walk answered {other:?}"),
         }
     }
     Ok(said.join(", "))

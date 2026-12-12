@@ -17,14 +17,19 @@
 //! `proposals`, `accept`, `reject`, `declare_type`, `add_field`, `recompute`,
 //! `migrate`, `thin`, each only if the principal may use it, and the MCP session's
 //! doors: `pin`, for `as_of` across a turn, and `subscribe` and `unsubscribe`,
-//! for being told of changes. A 20-type lake offers about 80 tools.
+//! for being told of changes. Where the lake borrows a type: `borrowed`,
+//! a read of a borrowed type in the lake that lends it. How many tools a lake offers follows the
+//! types, relations and verbs the principal may use; this module keeps no
+//! count of them.
 //!
-//! Four doors of [`Catalog`](crate::Catalog) have no tool of their own:
-//! `describe_type` is `describe` with a `type`, `migrate_apply` is
-//! `migrate` with a `report_id`, `ingest` is deliberately not a tool — a
-//! source feeds a lake through a stream, not through a model — and neither
-//! is `apply` in `0.1.0`: a bundle is applied by its author's tooling, and
-//! a model declares one declaration at a time.
+//! Not every door of [`Catalog`](crate::Catalog) is a tool: some are
+//! another door's tool with an argument, some answer a source's or a
+//! host's question rather than a model's, and some are served over REST
+//! only. Which doors those are, and which tool asks the same question
+//! where one does, is the roster of
+//! `docs/decisions/014-four-doors-per-type-one-name-generator.md` and
+//! `docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`;
+//! this module enumerates none of them and keeps no count.
 
 use std::collections::BTreeMap;
 
@@ -33,118 +38,159 @@ use serde_json::{Map, Value, json};
 
 use crate::describe::{FieldDescription, LakeDescription, TypeDescription, VerbDescription};
 use crate::error::{catalog, closed};
-use crate::id::{RelationName, TypeName, VerbName};
+use crate::id::{RelationName, SourceId, TypeName, VerbName};
 use crate::key::LINK_PREFIX;
 use crate::ontology::{FieldType, StorageKind};
 
-/// The door a tool leads to.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(tag = "door", rename_all = "snake_case")]
-pub enum Door {
-    /// `find` on one type.
-    Find {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-    },
-    /// `get` on one type.
-    Get {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-    },
-    /// `upsert` on one type.
-    Upsert {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-    },
-    /// `change` on one type: a change to the records a condition selects,
-    /// planned first (`docs/decisions/081-a-change-to-the-records-a-condition-selects-is-planned-before-it-acts.md`).
-    Change {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-    },
-    /// `retire` on one type.
-    Retire {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-    },
-    /// `link` over one relation of one type.
-    Link {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The relation.
-        relation: RelationName,
-    },
-    /// `unlink` over one relation of one type.
-    Unlink {
-        /// The type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// The relation.
-        relation: RelationName,
-    },
-    /// `call` of one verb.
-    Call {
-        /// The verb.
-        verb: VerbName,
-    },
-    /// `describe`.
-    Describe,
-    /// `pin`: a door of the MCP session, not of the catalog. It pins
-    /// `as_of` for the session's later reads until cleared.
-    Pin,
-    /// `subscribe`: a door of the MCP session. The session is sent
-    /// `notifications/lakelands/changed` for every change it may see from a
-    /// position on.
-    Subscribe,
-    /// `unsubscribe`: ends the session's subscription.
-    Unsubscribe,
-    /// `query`.
-    Query,
-    /// `cypher`: a statement of the openCypher subset, translated into one
-    /// pattern and run as `query` runs it; a read tool, listed where
-    /// `query` is.
-    Cypher,
-    /// `search`.
-    Search,
-    /// `propose`.
-    Propose,
-    /// `proposals`.
-    Proposals,
-    /// `accept`.
-    Accept,
-    /// `reject`.
-    Reject,
-    /// `declare` of a type.
-    DeclareType,
-    /// `declare`: any declaration. Served over REST only; the generator
-    /// makes no tool of it, so agents author types with `declare_type`.
-    Declare,
-    /// `apply`: a set of declarations as one. Served over REST only, as
-    /// `declare` is.
-    Apply,
-    /// `add_field`.
-    AddField,
-    /// `recompute`.
-    Recompute,
-    /// `migrate`: the preflight, or with a `report_id` argument the
-    /// `migrate_apply` door.
-    Migrate,
-    /// `thin`: the preflight, or with `act` the thinning act itself
-    /// (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`).
-    Thin,
-    /// `plan`: a change's plan. Served over REST only; the tools that make
-    /// a change take `plan` and `plan_id` instead
-    /// (`docs/decisions/062-a-change-plans-before-it-acts.md`).
-    Plan,
-    /// `enact`: a change made against its plan. Served over REST only, as
-    /// `plan` is.
-    Enact,
+crate::tagged_enum! {
+    tag = "door", names = "snake_case", permit;
+    /// The door a tool leads to.
+    #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+    #[serde(tag = "door", rename_all = "snake_case")]
+    pub enum Door {
+        /// `find` on one type.
+        Find {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+        },
+        /// `get` on one type.
+        Get {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+        },
+        /// `upsert` on one type.
+        Upsert {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+        },
+        /// `change` on one type: a change to the records a condition selects,
+        /// planned first (`docs/decisions/081-a-change-to-the-records-a-condition-selects-is-planned-before-it-acts.md`).
+        Change {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+        },
+        /// `retire` on one type.
+        Retire {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+        },
+        /// `link` over one relation of one type.
+        Link {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The relation.
+            relation: RelationName,
+        },
+        /// `unlink` over one relation of one type.
+        Unlink {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The relation.
+            relation: RelationName,
+        },
+        /// `call` of one verb.
+        Call {
+            /// The verb.
+            verb: VerbName,
+        },
+        /// `describe`.
+        Describe,
+        /// `pin`: a door of the MCP session, not of the catalog. It pins
+        /// `as_of` for the session's later reads until cleared.
+        Pin,
+        /// `subscribe`: a door of the MCP session. The session is sent
+        /// `notifications/lakelands/changed` for every change it may see from a
+        /// position on.
+        Subscribe,
+        /// `unsubscribe`: ends the session's subscription.
+        Unsubscribe,
+        /// `query`.
+        Query,
+        /// `cypher`: a statement of the openCypher subset, translated into one
+        /// pattern and run as `query` runs it; a read tool, listed where
+        /// `query` is.
+        Cypher,
+        /// `search`.
+        Search,
+        /// `borrowed`: a read of a type the lake borrows, asked of the lake
+        /// that lends it; the type and the read are among the arguments
+        /// (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+        /// A door of the transport, which holds the way to the lender; the
+        /// catalog refuses it.
+        Borrowed,
+        /// `propose`.
+        Propose,
+        /// `proposals`.
+        Proposals,
+        /// `accept`.
+        Accept,
+        /// `accept_many`: several proposals accepted as one, all or none.
+        /// Served over REST only, as `declare` is
+        /// (`docs/decisions/117-several-proposals-are-accepted-as-one.md`).
+        AcceptMany,
+        /// `reject`.
+        Reject,
+        /// `declare` of a type.
+        DeclareType,
+        /// `declare`: any declaration. Served over REST only; the generator
+        /// makes no tool of it, so agents author types with `declare_type`.
+        Declare,
+        /// `apply`: a set of declarations as one. Served over REST only, as
+        /// `declare` is.
+        Apply,
+        /// `apply_dry_run`: `apply` judged without its append. Served over
+        /// REST only, as `apply` is.
+        ApplyDryRun,
+        /// `add_field`.
+        AddField,
+        /// `recompute`.
+        Recompute,
+        /// `migrate`: the preflight, or with a `report_id` argument the
+        /// `migrate_apply` door.
+        Migrate,
+        /// `thin`: the preflight, or with `act` the thinning act itself
+        /// (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`).
+        Thin,
+        /// `plan`: a change's plan. Served over REST only; the tools that make
+        /// a change take `plan` and `plan_id` instead
+        /// (`docs/decisions/062-a-change-plans-before-it-acts.md`).
+        Plan,
+        /// `enact`: a change made against its plan. Served over REST only, as
+        /// `plan` is.
+        Enact,
+        /// `vector_coverage`: what a type's embedding fields hold. Served
+        /// over REST only; no tool asks it, as coverage is the host's
+        /// operational question
+        /// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
+        VectorCoverage {
+            /// The type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+        },
+        /// `purge_preflight`: what a purge from one source would take,
+        /// optionally under one type. Served over REST only; no tool asks it,
+        /// as a preflight is a purge's own question
+        /// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
+        PurgePreflight {
+            /// The source.
+            source: SourceId,
+        },
+        /// `remove_values_preflight`: what taking back a selection of one
+        /// source's values would take. Served over REST only, beside
+        /// `purge_preflight` and for its reason
+        /// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
+        RemoveValuesPreflight {
+            /// The source.
+            source: SourceId,
+        },
+    }
 }
 
 /// One tool: its name, what it is for, its schemas, and its door.
@@ -169,6 +215,7 @@ const UNSUBSCRIBE: &str = "unsubscribe";
 const QUERY: &str = "query";
 const CYPHER: &str = "cypher";
 const SEARCH: &str = "search";
+const BORROWED: &str = "borrowed";
 
 /// The second stage a search or a pattern's start asks for.
 fn rerank_schema() -> Value {
@@ -203,7 +250,7 @@ pub const CHANGE_KINDS: [&str; 7] = [
 
 /// The names of the generic tools, which no type or verb may produce.
 /// The generator emits these constants and no other generic name.
-pub const GENERIC_TOOLS: [&str; 16] = [
+pub const GENERIC_TOOLS: [&str; 17] = [
     DESCRIBE,
     PIN,
     SUBSCRIBE,
@@ -211,6 +258,7 @@ pub const GENERIC_TOOLS: [&str; 16] = [
     QUERY,
     CYPHER,
     SEARCH,
+    BORROWED,
     PROPOSE,
     PROPOSALS,
     ACCEPT,
@@ -1150,6 +1198,65 @@ const STEP_OPTIONAL: &str = "Keep the row where the step has no match: its name'
 /// [`STEP_FROM`] for an absent step.
 const STEP_ABSENT: &str = "Keep the row only where the step has no match from its `from`; with `join`, only where no walk reaches the joined record. It binds no name and takes no `as`.";
 
+/// `borrowed`: one read of a type the lake borrows, asked of its lender.
+/// The arguments of each read are those its own door takes; the lender
+/// refuses what does not fit, and owns the type's fields, so none are
+/// listed here.
+fn borrowed_tool(lake: &LakeDescription) -> ToolSpec {
+    let text = |d: &str| json!({"type": "string", "description": d});
+    let mut p = props([
+        (
+            "type",
+            one_of(lake.borrows.iter().map(|b| b.name.to_string())),
+        ),
+        (
+            "read",
+            json!({"enum": ["get", "find", "search", "resolve"],
+                   "description": "get: the record at `key`. find: the records `where` selects, as `<type>_find` takes it. search: as `search` takes it. resolve: the records at `keys`, each answered or said why not."}),
+        ),
+        ("key", text("get: the record's key in the lender.")),
+        (
+            "keys",
+            json!({"type": "array", "items": {"type": "string"},
+                   "description": "resolve: the keys, at most the lender's `limits.max_limit`."}),
+        ),
+        (
+            "where",
+            text("find and search: the condition, over the lender's fields."),
+        ),
+        (
+            "order_by",
+            json!({"type": "array", "items": {"type": "object"}}),
+        ),
+        ("limit", json!({"type": "integer", "minimum": 1})),
+        ("cursor", json!({"type": "string"})),
+        ("offset", json!({"type": "integer", "minimum": 0})),
+        ("total", json!({"type": "boolean"})),
+        ("retired", json!({"type": "boolean"})),
+        ("with_meta", json!({"type": "boolean"})),
+        ("mode", json!({"enum": ["lexical", "vector", "hybrid"]})),
+        ("text", text("search: the words ranked, or embedded.")),
+        (
+            "fields",
+            json!({"type": "array", "items": {"type": "string"}, "minItems": 1}),
+        ),
+        ("field", text("search: the vector field searched.")),
+        ("k", json!({"type": "integer", "minimum": 1})),
+    ]);
+    time_axes(&mut p);
+    p["as_of"]["description"] =
+        json!("The lender's position to read at, never this lake's; its head when left out.");
+    ToolSpec {
+        name: BORROWED.into(),
+        description: "Read a type this lake borrows, in the lake that lends it and under that lake's rules: its records as you may see them there, at its position. resolve answers each key with its record, or `borrowed_not_shown` where the lender does not show you the type, or `borrowed_gone` where it holds no record at the key.".into(),
+        input_schema: obj(p, &["type", "read"]),
+        // resolve answers a list, one entry per key; the other reads their
+        // own door's object.
+        output_schema: reply_schema(json!({"type": ["object", "array"]})),
+        door: Door::Borrowed,
+    }
+}
+
 fn generic_tools(lake: &LakeDescription, out: &mut Vec<ToolSpec>) {
     let names = |pick: fn(&TypeDescription) -> bool| -> Value {
         one_of(
@@ -1439,6 +1546,10 @@ fn generic_tools(lake: &LakeDescription, out: &mut Vec<ToolSpec>) {
                 "axes": {"type": "array"}, "next_cursor": {"type": "string"}}})),
             door: Door::Search,
         });
+    }
+
+    if !lake.borrows.is_empty() {
+        out.push(borrowed_tool(lake));
     }
 
     if lake.types.iter().any(|t| t.may.upsert || t.may.retire) || !lake.verbs.is_empty() {

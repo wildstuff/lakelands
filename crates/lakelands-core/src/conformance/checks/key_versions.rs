@@ -381,9 +381,7 @@ async fn a_source_s_key_period_is_told_where_nothing_is_held(store: Store) -> He
     let id = match l.cat.propose(&open, write, "a month".into()).await {
         Ok(lakelands_api::Outcome::Proposed { proposal, .. }) => proposal,
         other => {
-            return Err(Failure::new(format!(
-                "proposing a month answered {other:?}"
-            )));
+            fail!("proposing a month answered {other:?}");
         }
     };
     l.set("key_period", json!("day")).await?;

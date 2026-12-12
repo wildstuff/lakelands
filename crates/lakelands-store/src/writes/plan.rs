@@ -105,12 +105,23 @@ pub(crate) fn others_shown(
 pub(crate) fn plan_of(
     lake: &Lake,
     w: &Writer,
+    sections: (Vec<MigrationReport>, Vec<ValueTypeReport>),
+) -> Result<Plan> {
+    plan_at(lake, head(w), sections)
+}
+
+/// [`plan_of`] at `at`: an entry of a list plans at the head it leaves,
+/// not at the list's, so each entry's plan names it as the single accept
+/// would (117).
+pub(crate) fn plan_at(
+    lake: &Lake,
+    at: Position,
     (types, value_types): (Vec<MigrationReport>, Vec<ValueTypeReport>),
 ) -> Result<Plan> {
     let lossless = types.iter().all(|t| t.lossless) && value_types.iter().all(|v| v.fits);
     let mut plan = Plan {
         report_id: String::new(),
-        at: (lake.report_head(Some(head(w)))?).unwrap_or(Position::GENESIS),
+        at: (lake.report_head(Some(at))?).unwrap_or(Position::GENESIS),
         types,
         value_types,
         lossless,
@@ -122,7 +133,7 @@ pub(crate) fn plan_of(
 
 impl Call<'_> {
     /// `plan`.
-    pub fn plan(&self, change: Changed) -> Result<lakelands_api::read::Reply<Plan>> {
+    pub(crate) fn plan(&self, change: Changed) -> Result<lakelands_api::read::Reply<Plan>> {
         check_context(self.lake, &self.context, self.who)?;
         let mut w = self.writer()?;
         let planned = self.planned(&mut w, change, When::Plan, Against::default())?;
@@ -133,7 +144,7 @@ impl Call<'_> {
     }
 
     /// `enact`: the change made against the plan its caller was shown.
-    pub fn enact(&self, change: Changed, plan_id: &str) -> Result<Outcome> {
+    pub(crate) fn enact(&self, change: Changed, plan_id: &str) -> Result<Outcome> {
         // A change to records is its caller's own writes (081).
         if !matches!(change, Changed::Records { .. }) {
             self.enacting()?;
@@ -195,7 +206,8 @@ impl Call<'_> {
     fn made(&self, plan: impl FnOnce(&Self, &mut Writer) -> Result<Planned>) -> Result<Outcome> {
         check_context(self.lake, &self.context, self.who)?;
         let mut w = self.writer()?;
-        let planned = plan(self, &mut w)?;
+        let planned = plan(self, &mut w);
+        let planned = planned?;
         let from = head(&w).next();
         let Planned {
             plan,
@@ -252,7 +264,8 @@ impl Call<'_> {
         granted(sees.authors())?;
         match change {
             Changed::Declare { mut declarations } => {
-                self.redeclared(&w.ontology, &mut declarations)?;
+                let e = self.redeclared(&w.ontology, &mut declarations, true);
+                e?;
                 self.check_bundle(&w.ontology, &declarations)?;
                 let sent = declarations.clone();
                 declarations.retain(|d| !w.ontology.in_force(d));
@@ -296,7 +309,8 @@ impl Call<'_> {
         when: When,
         against: Against<'_>,
     ) -> Result<Planned> {
-        self.redeclared(&w.ontology, std::slice::from_mut(&mut declaration))?;
+        let e = self.redeclared(&w.ontology, std::slice::from_mut(&mut declaration), true);
+        e?;
         // One who reads every field was judged against the lake itself.
         if !Sight::held(self.who, &w.ontology).reads_all_fields() {
             declare::check_declaration(&w.ontology, &declaration, false)?;

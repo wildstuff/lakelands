@@ -183,7 +183,9 @@ mod edges;
 mod find;
 mod held;
 mod in_force;
+mod judge;
 pub(crate) use in_force::at_or_below;
+pub(crate) use judge::{Judging, Rule, bounded, rules as judged_rules};
 mod measures;
 mod proposals;
 mod query;
@@ -191,7 +193,7 @@ mod search;
 mod stage;
 mod text_then;
 
-pub(crate) use edges::{Ends, answered, answered_of};
+pub(crate) use edges::{Ends, answered, answered_of, answered_rows};
 use edges::{Reach, Visible, fuse};
 pub(crate) use held::HeldNow;
 use proposals::stands;
@@ -574,6 +576,7 @@ fn of_type(ty: &TypeName, e: Error) -> Error {
         Error::Refused {
             field: Some(f),
             reason,
+            ..
         } => Error::refused(Some(FieldName::from(format!("{ty}.{f}"))), reason),
         e => e,
     }
@@ -592,7 +595,7 @@ fn needs_store(e: &Expr) -> bool {
     matches!(
         e,
         Expr::Call {
-            func: Now | Today | Setting | KnownAt | SeenAt | Matches | InSet,
+            func: Now | Today | Setting | KnownAt | SeenAt | Matches | Extract | InSet,
             ..
         }
     ) || expr::children(e).any(needs_store)
@@ -1319,6 +1322,7 @@ impl<'a> Reader<'a> {
         let e = self.named_sets(&decl.name, c, at)?;
         self.sight.check_probe(decl, &core_derive::reads(&e))?;
         crate::declare::evaluates(&e, decl, at)?;
+        crate::declare::compared_across(&self.shape.ontology, decl, &e)?;
         Ok(Some(e))
     }
 }

@@ -2197,7 +2197,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         &from.run(&["backup", "--to", &dir, "--keys-to", &keys]),
         &format!(
             "backed up finance through position {head} ({} new event(s), new) to <root>/backup\n\
-             copied the lake's keys to <root>/backup-keys/finance.keys.json\n",
+             copied the lake's keys to <root>/backup-keys/finance.keys.db\n",
             head + 1
         ),
     );
@@ -2235,6 +2235,15 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         "{}",
         mixed.err
     );
+    // Nor over the live keyring, and the refusal comes before the backup
+    // grows.
+    let ring = from.root.join("keys").display().to_string();
+    let over = from.run(&["backup", "--to", &dir, "--keys-to", &ring]);
+    assert!(
+        over.code == 1 && over.out.is_empty() && over.err.contains("is the keyring's own"),
+        "{}",
+        over.err
+    );
     // Nor is a backup written into a lake's directory.
     let lake = from.root.join("lakes/finance").display().to_string();
     let live = from.run(&["backup", "--to", &lake]);
@@ -2252,6 +2261,25 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
             .contains(&format!("through {now} (last hash {hash})")),
         "{}",
         check.out
+    );
+    // `--through` stops the check at a position, and a position past the
+    // head is refused naming the head.
+    let upto = from.run(&["restore", &dir, "--check", "--through", &head.to_string()]);
+    assert_eq!(upto.code, 0, "{}", upto.err);
+    assert!(
+        upto.out.contains(&format!("through {head}")),
+        "{}",
+        upto.out
+    );
+    let past = (now + 1).to_string();
+    let beyond = from.run(&["restore", &dir, "--check", "--through", &past]);
+    assert!(
+        beyond.code != 0
+            && beyond
+                .err
+                .contains(&format!("past the head of the directory, position {now}")),
+        "{}",
+        beyond.err
     );
     // A backup whose last event's `id` is upper-case hex, its hash made
     // right, chains; `restore --check` refuses it at that position, as a
@@ -2317,7 +2345,20 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
         &keys,
     ]);
     assert!(
-        refused.code != 0 && !to.root.join("keys/finance.keys.json").exists(),
+        refused.code != 0 && !to.root.join("keys/finance.keys.db").exists(),
+        "{}",
+        refused.err
+    );
+    // A damaged copy is not mended by waiting: take another.
+    let bad = to.root.join("bad-copy");
+    fs::create_dir_all(&bad).unwrap();
+    fs::write(bad.join("finance.keys.db"), [0x5a; 4096]).unwrap();
+    let refused = to.run(&["restore", &dir, "--keys-from", &bad.display().to_string()]);
+    assert!(
+        refused.code != 0
+            && refused.err.contains("is damaged")
+            && refused.err.contains("take another copy")
+            && !to.root.join("keys/finance.keys.db").exists(),
         "{}",
         refused.err
     );
@@ -2355,7 +2396,7 @@ fn backup_grows_its_directory_and_restore_makes_the_lake_with_its_keys() {
     assert!(
         code != 0
             && out.0 == format!("put the keys of lake `finance` back from {keys}\n").as_bytes()
-            && to.root.join("keys/finance.keys.json").exists(),
+            && to.root.join("keys/finance.keys.db").exists(),
         "{}",
         String::from_utf8_lossy(&err)
     );
@@ -2527,7 +2568,7 @@ fn an_archive_of_an_older_log_format_is_refused_as_a_format_by_verify_restore_an
     assert_eq!(from.run(&["export", "--to", &dir]).code, 0);
     as_release_of_format_22(&dir);
     let format = "lake `finance` is written in log format 22, and this release reads log \
-                  formats 23 to 23 and writes 23";
+                  formats 23 to 28 and writes 28";
     let way_back = "a release that reads log format 22; it is not damaged";
 
     // `restore --check` verifies without opening: exit status 1, said as
@@ -2590,6 +2631,52 @@ fn an_archive_of_an_older_log_format_is_refused_as_a_format_by_verify_restore_an
         before,
         "a refused import wrote an event"
     );
+}
+
+/// A lake 0.23.0 wrote, imported as it is kept, is carried up to this
+/// release's format by the first writer's open, which says so on stderr
+/// once; the next writer's open finds it carried up and says nothing of it
+/// (lakelands#1824). Each command is a process of its own, as an operator
+/// runs it, so each opens the lake anew.
+#[test]
+fn the_first_writers_open_of_a_lake_of_format_23_says_it_carried_it_up() {
+    use std::process::Command;
+
+    let lakelands = env!("CARGO_BIN_EXE_lakelands");
+    let sh = Shell::on("carried-up-23", Backend::Store);
+    let run = |args: &[&str]| {
+        let out = Command::new(lakelands)
+            .arg("--root")
+            .arg(&sh.root)
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(out.status.success(), "{args:?}: {err}");
+        err
+    };
+    let kept = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/lakes/23");
+    let root = sh.root.display().to_string();
+    run(&["init", &root]);
+    run(&["lake", "new", "kept23"]);
+    fs::create_dir_all(sh.root.join("keys")).unwrap();
+    fs::copy(
+        kept.join("keys/kept23.keys.json"),
+        sh.root.join("keys/kept23.keys.json"),
+    )
+    .unwrap();
+    sh.file(
+        "lakelands.json",
+        r#"{"lakelands": 1, "owner": "owner", "keys": {"keyring": "keys"}}"#,
+    );
+    let said = "lakelands: the lake was carried up from log format 23 to 28 at this open";
+    let imported = run(&["import", &kept.display().to_string()]);
+    assert!(!imported.contains("carried up"), "{imported}");
+    let first = run(&["compact"]);
+    assert_eq!(first.lines().collect::<Vec<_>>(), [said], "{first}");
+    let second = run(&["compact"]);
+    assert!(!second.contains("carried up"), "{second}");
+    run(&["verify"]);
 }
 
 /// The built binary moves a lake between two roots, each command in a
@@ -2943,6 +3030,124 @@ fn values_remove_takes_back_part_of_a_source_and_prints_what_it_did() {
     }
 }
 
+/// `ingest --sealed-apart` (lakelands#1936): a delivery a line, sealed
+/// apart, then `values remove --delivery … --require-shredded` takes one
+/// delivery and leaves the other readable; a lake whose key store makes
+/// no key apart refuses in the CLI's words, and `--delivery` is the
+/// call's default for a line that names none.
+#[test]
+fn ingest_seals_a_delivery_apart_and_values_remove_takes_it_back_alone() {
+    const TYPES: [(&str, &str); 1] = [(
+        "types/visit.yaml",
+        "name: visit\nfields:\n  place: { type: text, authority: source }\n  email: { type: text, authority: source, erasable: true }\n",
+    )];
+    let rows: String = ["a", "b"]
+        .iter()
+        .map(|d| {
+            format!(
+                "{{\"type\": \"visit\", \"key\": \"{d}\", \"delivery\": \"{d}\", \"fields\": {{\"place\": \"Rome\", \"email\": \"{d}@example.org\"}}}}\n"
+            )
+        })
+        .collect();
+    for backend in BACKENDS {
+        {
+            let sh = Shell::on("ingest-sealed-apart-unbound", backend);
+            sh.lake();
+            let applied = sh.run(&["apply", &sh.bundle("types", &TYPES)]);
+            assert_eq!(applied.code, 0, "{backend:?}: {}", applied.err);
+            let file = sh.file("rows.ndjson", &rows);
+            // No key store bound: refused as `unbound`, in the CLI's words, nothing written.
+            let refused = sh.run(&["ingest", &file, "--source", "tracker", "--sealed-apart"]);
+            assert!(
+                refused.code != 0 && refused.err.contains("nothing is bound for a key store"),
+                "{backend:?}: {} {}",
+                refused.out,
+                refused.err
+            );
+            let none = sh.run(&["feed", "--kind", "record_ingested"]);
+            assert!(
+                none.out.is_empty(),
+                "{backend:?}: the refusal wrote: {}",
+                none.out
+            );
+        }
+        let sh = Shell::on("ingest-sealed-apart", backend);
+        sh.lake();
+        let config = r#"{"lakelands": 1, "owner": "owner", "keys": {"keyring": "keys"}}"#;
+        fs::write(sh.root.join("lakelands.json"), config).unwrap();
+        let applied = sh.run(&["apply", &sh.bundle("types", &TYPES)]);
+        assert_eq!(applied.code, 0, "{backend:?}: {}", applied.err);
+        let file = sh.file("rows.ndjson", &rows);
+        let fed = sh.run(&["ingest", &file, "--source", "tracker", "--sealed-apart"]);
+        assert_eq!(fed.code, 0, "{backend:?}: {}", fed.err);
+        let remove = |more: &[&str]| {
+            let mut args = vec!["values", "remove", "--source", "tracker", "--delivery", "a"];
+            args.extend_from_slice(more);
+            sh.run(&args)
+        };
+        let seen = remove(&["--require-shredded", "--preflight"]);
+        assert_eq!(seen.code, 0, "{backend:?}: {} {}", seen.out, seen.err);
+        let id = seen.out.rsplit("--report ").next().map(str::trim).unwrap();
+        let done = remove(&["--require-shredded", "--report", id]);
+        assert_eq!(done.code, 0, "{backend:?}: {} {}", done.out, done.err);
+        let read = sh.run(&["query", "--cypher", "MATCH (v:visit) RETURN v.key, v.email"]);
+        assert!(
+            read.out.contains("b@example.org") && !read.out.contains("a@example.org"),
+            "{backend:?}: {} {}",
+            read.out,
+            read.err
+        );
+        // `--delivery` is the default of a line that names none, and does
+        // not seal apart: `--require-shredded` refuses its values.
+        let bare = sh.file(
+            "bare.ndjson",
+            "{\"type\": \"visit\", \"key\": \"c\", \"fields\": {\"place\": \"Oslo\", \"email\": \"c@example.org\"}}\n",
+        );
+        let fed = sh.run(&[
+            "ingest",
+            &bare,
+            "--source",
+            "tracker",
+            "--delivery",
+            "vendor-7",
+        ]);
+        assert_eq!(fed.code, 0, "{backend:?}: {}", fed.err);
+        let events = sh.run(&["feed", "--kind", "record_ingested"]).out;
+        let c = events
+            .lines()
+            .find(|l| l.contains("\"c\""))
+            .unwrap_or_default();
+        assert!(
+            c.contains("\"delivery\":\"vendor-7\""),
+            "{backend:?}: {events}"
+        );
+        let rm = |more: &[&str]| {
+            let mut args = vec![
+                "values",
+                "remove",
+                "--source",
+                "tracker",
+                "--delivery",
+                "vendor-7",
+            ];
+            args.extend_from_slice(more);
+            sh.run(&args)
+        };
+        let seen = rm(&["--preflight"]);
+        let id = seen.out.rsplit("--report ").next().map(str::trim).unwrap();
+        let apart = rm(&["--require-shredded", "--report", id]);
+        assert!(
+            apart.code != 0
+                && apart
+                    .err
+                    .contains("value(s) of erasable fields of `tracker`"),
+            "{backend:?}: `--delivery` alone sealed apart: {} {}",
+            apart.out,
+            apart.err
+        );
+    }
+}
+
 /// A keyring inside a lake's directory, or its projection's, would travel
 /// with the lake's files, a destroyed key with it: the root refuses it (058).
 #[test]
@@ -3249,6 +3454,7 @@ search_weights.<type>                   lake      null (default)
 view_kept.<type>                        lake      false (default)
 key_period                              lake      null (default)
 zone                                    lake      \"UTC\" (default)
+erase_on_close                          lake      false (default)
 limits.default_limit                    location  50 (default)
 limits.max_limit                        location  1000 (default)
 limits.max_depth                        location  16 (default)

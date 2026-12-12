@@ -289,7 +289,7 @@ An engine is found by name and opened through `EngineOpener`:
 |---|---|
 | `name` | The name the engine answers to in `EngineConfig`. |
 | `log_ends(location)` | The first and the last event of the lake's log, read without opening the lake: nothing is made or changed, in the log's files or tables or in the projection, nothing of a lake is judged, and a place with no lake stays with nothing (no directory, file or schema). None where there is no lake or its log is empty. An engine may refuse a place that holds something other than a lake, as its `open` does: PostgreSQL refuses a schema with tables that are not a lake's (`schema_not_a_lake`) or whose `meta` or `lease` table is not the one it wrote (`schema_meta_foreign`). Part of a lake without its events is not a place with no lake: SQLite refuses a segment without its index file (`index_missing`), a projection with no segment file (`no_segment_file`) and segments that do not follow each other (`position`, `prev_hash`) as `damaged`, and PostgreSQL answers `storage` for a schema whose `log` table is gone. The store asks this before every `open` and before an import, and opens only a lake written in the format it reads: it judges the first event's `v`, the format its `lake_created` says and the last event's `v`, and refuses another as `log_format` without calling `open`, in every mode; where two ends contradict each other in a way no release writes — a `lake_created` whose format is not its own line's `v`, or a tip older than the first event — it refuses them as `damaged` at the end that carries it, again without calling `open`; an import onto a lake of the format it reads is refused as `import_not_empty` from the tip, without calling `open` either (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`). A tip that moves between the two calls is harmless: its writer passed the same judgement, so it wrote the same format. The disk engines read the log alone: SQLite its files, PostgreSQL its table over a connection of its own. |
-| `open(location, mode)` | Open the lake `Read`, `Write` or `Create` (write, creating it if absent, opening it if present). `Read` or `Write` of a lake that does not exist is `Unavailable`; a location configured for another engine is `Invalid`. Opening never takes the lease; a writer takes it afterwards with `take_lease`. A handle opened `Read` refuses `take_lease`, `append` and `seal_segment` as `Unavailable`, and writes nothing to the projection (`begin`, the puts, `clear` and `compact` are `Unavailable`), so any number of readers can hold the lake while one process writes (`docs/decisions/008-one-writer-per-lake.md`). A read-only open of a lake that does not exist creates nothing. The store folds only on the writer's handle; a reader reads what the writer folded. A disk engine's `Read`, `Write` and `Create` refuse a projection marked with another layout, or none, as `Unavailable` (`projection_layout`) before any of its tables is read or made; `Rebuild` opens an existing lake as `Write` does whatever layout made its projection, and nothing is read from it before `clear` makes it anew at the engine's layout (`docs/decisions/004-the-change-feed-is-the-log.md`). The memory engine opens `Rebuild` as `Write`. |
+| `open(location, mode)` | Open the lake `Read`, `Write` or `Create` (write, creating it if absent, opening it if present). `Read` or `Write` of a lake that does not exist is `Unavailable`; a location configured for another engine is `Invalid`. Opening never takes the lease; a writer takes it afterwards with `take_lease`. A handle opened `Read` refuses `take_lease`, `append` and `seal_segment` as `Unavailable`, and writes nothing to the projection (`begin`, the puts, `clear` and `compact_step` are `Unavailable`), so any number of readers can hold the lake while one process writes (`docs/decisions/008-one-writer-per-lake.md`). A read-only open of a lake that does not exist creates nothing. The store folds only on the writer's handle; a reader reads what the writer folded. A disk engine's `Read`, `Write` and `Create` refuse a projection marked with another layout, or none, as `Unavailable` (`projection_layout`) before any of its tables is read or made; `Rebuild` opens an existing lake as `Write` does whatever layout made its projection, and nothing is read from it before `clear` makes it anew at the engine's layout (`docs/decisions/004-the-change-feed-is-the-log.md`). The memory engine opens `Rebuild` as `Write`. |
 | `open_scratch(location)` | Open the lake to build its projection beside the one it answers from, in a scratch (`docs/decisions/071-a-rebuild-builds-beside-the-projection.md`): the handle reads the log as a `Read` handle does, refuses the lease and appends, and its projection, view, rankings and vector index are the scratch's. The projection the lake answers from is not opened, whatever layout made it: on PostgreSQL only the log's tables of the lake's schema are judged, and tables this build does not know are left to the layout that made them. A scratch marked built for this lake at this build's layout, still folded through its mark, whose mark the log holds, opens as it is, so the fold continues from the mark; any other is removed and made anew. `Unavailable` (`rebuilding`) while another handle has the scratch open. A scratch left by a builder that ended unmarked is removed by the next `Write`, `Create` or `Rebuild` open; one marked by a build of another layout, whose mark the log holds, is left for it. SQLite keeps the scratch in `projection.db.rebuild`, beside a locked `projection.db.rebuild.mark`, which is emptied and never removed; PostgreSQL in a schema `lakelands_rebuild_<hash of the lake's schema>`, reading the log from the lake's. The memory engine refuses as `Unbound`. |
 
 ### `ProjectionStore`: what the fold writes
@@ -382,8 +382,8 @@ state again); it never adds a second one.
 | `put_output(…, at)` | A seam's recorded output, by seam and input digest, valid from `at`, the position of the event that recorded it. A later output for the same seam and input replaces the earlier one from its position on (022, extended: a redeclaration retries a failure). Four seam names are the store's own. Under `sys:purged` the fold keeps the acts a purge began, as one list keyed by each act's position and saying its source, the type if one was named and whether it is whole, put at each `source_purged` and put again at its `act_whole` (099). Under `sys:renames` the fold keeps the lake's list of field renames, as one output, put at the position of each `migrated` event that renames. Under `sys:sealed` it keeps, for each source (its input the SHA-256 of the source id's canonical bytes), the versions of its key the log sealed with, in the order first used, put at the first `record_ingested` sealed under each (`docs/decisions/058-a-source-may-be-forgotten.md`), and put again, the version's entry marked, at the first sealed under it by a delivery sealed apart. The keys apart an event a delivery sealed apart names are not kept: a recorded output reads them from the value's own event in the log, and only at a value whose version `sys:sealed` marks (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`). Under `sys:timed` the store, not the fold, keeps as one output the rate of the last rebuild and the time of the last reclaim a handle ran, put at each reclaim, so that a preflight on another handle reckons the act with them (lakelands#1486); a rebuild keeps the last reclaim's time and puts it back in the projection it makes (lakelands#1508), and a lake that has timed no reclaim, as one upgraded from a release that kept none, says in its preflight that the reclaim is not counted. No seam records under `sys:renames`, `sys:sealed` or `sys:timed` and no event holds their outputs; an engine keeps them as any other (`docs/decisions/006-grants-not-roles.md`, extended). A read of an output takes the latest state of its seam and input at or before the view's position and reads none of their other states, so an output recorded often is read as one recorded once. |
 | `mark_applied(applied)` | Remember an applied event's id at its position, so a redelivery is recognised (the first position marked for an id is kept), and keep the feed's index of it: its kind, what it is about (`lakelands_core::feed::about`), one entry a type it concerns, and the source it is of: a `record_ingested`'s is its envelope's, and any other event's the one its seal names, as a recorded output's does, else its envelope's. `clear` takes the index with the rest; `compact` keeps it. The id it names is the id of the event the log holds at that position, and the store marks no other: its fold marks each event it folds, with its id. PostgreSQL keeps no id here and answers `applied` from the log (`docs/decisions/086-an-engine-keeps-an-events-id-once-and-its-hashes-as-bytes.md`); SQLite and the memory engine keep the ids they are handed. |
 | `clear` | Delete everything, kept history and the vector index included, for a rebuild; `folded_through` is none afterwards, and `applied` answers none for an id until the refold reaches its position. On PostgreSQL a rebuild's `clear` also converts a log a release before 0.21.0 kept, as a writer's take of the lease does (`docs/decisions/086-an-engine-keeps-an-events-id-once-and-its-hashes-as-bytes.md`). |
-| `compact(how)` | Give back the storage the projection no longer uses, outside a transaction (`Invalid` inside one), and answer its size in bytes before and after as the engine measures it, or none, and whether free storage is left for another step. `how` is `Whole` (`compact`: SQLite's `VACUUM`), `Beside` (what runs beside reads and writes, off the writer: PostgreSQL's plain `VACUUM`), `Journal` (SQLite truncates its journal) or `Pages(bytes)` (SQLite gives back at most that many bytes of free pages); a step the engine has not answers nothing (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`). No view answers otherwise afterwards: no state, kept history included, no applied id and no recorded output goes. A compact that fails leaves every answer as it was (`docs/decisions/040-maintenance-never-changes-an-answer.md`). |
-| `choose_order(type, step)` | One step of keeping an order index the lake chose beside the log (`docs/decisions/041-a-sorted-page-reads-its-page.md`), outside a transaction and under the writer's lock; it moves no position and changes no answer. `Start(field)`: the fold keeps the field's rows for every put from now on (a record put during the build has its row), and no read takes the field yet. `Fill { field, after, limit }`: write the field's rows of up to `limit` head records after the key `after`, in key order, and answer the key the chunk ended at, none once the type is filled. `Keep(field)`: the field's rows are whole and a read may take the index for it, while its mark equals the head. `DropChunk { field, after, limit }`: stop keeping the field, delete its rows of up to `limit` head records after the key `after`, in key order, and answer the key the chunk ended at, none once its rows are gone. The field is held in `dropping` from the first chunk, which no read looks at, and the last chunk, whose answer is none, removes the mark; a `Start` of a field a drop holds does nothing until the drop ends, so no build fills what the drop is clearing. `Drop(field)`, deprecated since 0.23.0 and kept for a caller built against it, clears the whole field in one step, answers none and takes the mark away with it. A setting set again between two chunks takes its field out of `dropping`: the drop's next chunk names a field a setting names and does nothing, and the setting's build fills and keeps it. The choice is a meta row of the projection (`chosen.<type>`) and never in the log, so a projection rebuilt from the log starts with none. A disk engine marks the position the lake's chosen fields were kept through (`chosen_through`), which its fold moves only from the position it folds from (PostgreSQL holds it only beside a twin row in `sort_index`, which a rebuild by such a writer drops): once a writer that keeps no chosen field folded past it or rebuilt the projection, no read takes a chosen field and no step is taken, and a writer's open drops the whole choice and its mark. A type whose `sort_index.<type>` setting names a field and the lake share the rows field by field: the setting's own write takes the lake's choice of the fields it names away, and leaves its choice of the others, and its build fills and keeps its fields through the same steps — a `Fill` or a `Keep` naming a field the setting is building does its work, and every other step naming a field the setting names does nothing, while a step naming another field is the lake's. An engine that keeps no order index refuses as unbound. |
+| `compact_step(how)` | Give back the storage the projection no longer uses, outside a transaction (`Invalid` inside one), and answer its size in bytes before and after as the engine measures it, or none, and whether free storage is left for another step. `how` is `Whole` (the whole compaction, what `LakeStore::compact()` asks: SQLite's `VACUUM`), `Beside` (what runs beside reads and writes, off the writer: PostgreSQL's plain `VACUUM`), `Journal` (SQLite truncates its journal) or `Pages(bytes)` (SQLite gives back at most that many bytes of free pages); a step the engine has not answers nothing (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`). No view answers otherwise afterwards: no state, kept history included, no applied id and no recorded output goes. A compact that fails leaves every answer as it was (`docs/decisions/040-maintenance-never-changes-an-answer.md`). |
+| `choose_order(type, step)` | One step of keeping an order index the lake chose beside the log (`docs/decisions/041-a-sorted-page-reads-its-page.md`), outside a transaction and under the writer's lock; it moves no position and changes no answer. `Start(field)`: the fold keeps the field's rows for every put from now on (a record put during the build has its row), and no read takes the field yet. `Fill { field, after, limit }`: write the field's rows of up to `limit` head records after the key `after`, in key order, and answer the key the chunk ended at, none once the type is filled. `Keep(field)`: the field's rows are whole and a read may take the index for it, while its mark equals the head. `DropChunk { field, after, limit }`: stop keeping the field, delete its rows of up to `limit` head records after the key `after`, in key order, and answer the key the chunk ended at, none once its rows are gone. The field is held in `dropping` from the first chunk, which no read looks at, and the last chunk, whose answer is none, removes the mark; a `Start` of a field a drop holds does nothing until the drop ends, so no build fills what the drop is clearing. A setting set again between two chunks takes its field out of `dropping`: the drop's next chunk names a field a setting names and does nothing, and the setting's build fills and keeps it. The choice is a meta row of the projection (`chosen.<type>`) and never in the log, so a projection rebuilt from the log starts with none. A disk engine marks the position the lake's chosen fields were kept through (`chosen_through`), which its fold moves only from the position it folds from (PostgreSQL holds it only beside a twin row in `sort_index`, which a rebuild by such a writer drops): once a writer that keeps no chosen field folded past it or rebuilt the projection, no read takes a chosen field and no step is taken, and a writer's open drops the whole choice and its mark. A type whose `sort_index.<type>` setting names a field and the lake share the rows field by field: the setting's own write takes the lake's choice of the fields it names away, and leaves its choice of the others, and its build fills and keeps its fields through the same steps — a `Fill` or a `Keep` naming a field the setting is building does its work, and every other step naming a field the setting names does nothing, while a step naming another field is the lake's. An engine that keeps no order index refuses as unbound. |
 | `look_index(type, step)` | One step of building the exact-text index a type's `lookup_index.<type>` setting asks for (`docs/decisions/057-an-exact-text-index-is-kept-where-it-is-looked-up.md`), outside a transaction and under the writer's lock, beside the writer: it moves no position and changes no answer. `Fill { fields, after, limit }`: write the fields' exact-text rows of up to `limit` head records after the key `after`, in key order, and answer the key the chunk ended at, none once the type is filled. `Keep { fields }`: the fields' rows are whole and a read may take the index for them, and the rows of a field the setting no longer asks for go. The fields coming and going are the projection's mark (`Chosen`, below), never the log: a field the setting now names is `looked_building` and no lookup takes it until its `Keep`, and one it no longer names is `looked_going` and a lookup still takes it until then. An engine that keeps no exact-text index has nothing to build and answers none at every step, as this default does. |
 
 Rebuilding a projection from the log produces the same state, byte for
@@ -454,7 +454,7 @@ indexes describe the head, and `ranked` reads them (below).
   evaluator. The store hands an engine only filters that need neither
   the clock, the lake's settings, per-field provenance, a pattern
   match nor a set's kept membership (`now`, `today`, `setting`,
-  `known_at`, `seen_at`, `matches`, `in_set`); it evaluates any other
+  `known_at`, `seen_at`, `matches`, `extract`, `in_set`); it evaluates any other
   filter itself. When the filter is, or has as
   one of its `and` terms, `field = 'text'` with a text that reads neither
   as a number nor as an instant
@@ -1490,8 +1490,8 @@ extended).
 
 ## `ChangeFeed`
 
-`poll(from, filter, limit) -> batch`, `ack(consumer, through)` and
-`wait(after, within) -> head`. The feed is the log filtered by kind and
+`poll(who, from, filter, limit) -> batch`, `ack(consumer, through)` and
+`wait(who, after, within) -> head`. The feed is the log filtered by kind and
 type, read from a position
 (`docs/decisions/004-the-change-feed-is-the-log.md`). `poll` answers at
 once, possibly empty, never waiting for new events. `wait` is how a
@@ -1507,7 +1507,7 @@ a read-only handle with many feed streams open costs its engine about a
 hundred small queries a second for each of them while the lake is
 quiet; a host serving many subscribers serves them from the writer, or
 fans one feed out to them. The trait's
-own `wait` answers at once, so a feed written elsewhere keeps working. A filter that names
+own `wait` polls as `who` and answers at once, so a feed written elsewhere keeps working. A filter that names
 something is answered from the projection's index of the log up to the
 view's position (`ProjectionView::matching`): only the events it names
 are read from the log, each opened, verified and checked again by the
@@ -1729,9 +1729,29 @@ writer.
 **The mirror** is the third, in `lakelands-cli`: it copies types of one
 lake of the root into another, the only way water crosses between lakes
 (`docs/decisions/042-water-crosses-only-as-a-mirror.md`). There is no
-query across lakes and no reference into another lake. A
+query across lakes. A
 root that shares a common lake's types with many lakes mirrors those
-types into each of them. `lakelands serve` runs one mirror per
+types into each of them.
+
+A **borrowed type** is the other way one lake uses another's records,
+and it moves no water: the borrowing lake holds addresses, and the
+lender answers each read of them
+(`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`).
+Which one to use:
+
+- **Borrow** when the borrowing lake's readers need to see the lender's
+  record beside their own, and the record should live in one place,
+  under one set of grants, one retention and one erasure. An erasure or
+  a retirement in the lender shows at the next resolution. The cost: a
+  read of the record is a second call, at the lender's position, that
+  answers `lender_unreachable` while the lender cannot be opened; and
+  the borrowing lake can neither filter, sort nor sum by a field of it,
+  nor walk, keep a view or fire a trigger through it.
+- **Mirror** when the target lake's own writes, sets, triggers or kept
+  views must act on the values, or a read must not depend on the source
+  being reachable. The cost: every value is held twice, under the
+  target's grants, retention and erasure, and the copy lags the source by
+  its poll. `lakelands serve --mcp` runs one mirror per
 connection of the `mirror` section whose target lake it holds, and
 refuses to start when it holds that lake but not as its writer.
 
@@ -1792,6 +1812,26 @@ refuses to start when it holds that lake but not as its writer.
   connection's other types go on. A restart asks again from where it
   stopped. A new source field crosses once the target declares it, for
   the records that change after.
+- **The order of a change, source and target.** Each follows from the
+  rule above, that a type runs only while the target's declaration is
+  admitted by the source's:
+  - *a field added:* the source first, then the target. A target that
+    declares the field before the source has it stops the type until the
+    source does. No mirror test proves this order.
+  - *a field removed:* the target first, then the source. A source that
+    drops it while the target still declares it stops the type, and a
+    restart resumes once the target follows; proven by
+    `a_field_gone_in_the_source_stops_its_type_and_a_restart_resumes_once_the_target_follows`.
+  - *a field's type changed:* no order avoids the stop, as the two
+    declarations differ between the first migration and the second. The
+    type stops after the first and a restart resumes after the second.
+    No mirror test proves this order.
+  - *a re-key:* the source re-keys, the type stops, and the target's own
+    migration to the same key rule moves the copies and references
+    together, then a restart resumes; proven by
+    `a_rekey_in_the_source_stops_the_type_until_the_target_is_rekeyed_the_same_way`.
+    A target re-keyed first differs in key rule and stops the same way;
+    no mirror test proves that order.
 - **Where it starts.** A type with no position is copied as the source
   holds it at its head, then followed from there (`start: snapshot`, the
   default), or only followed from the head (`start: head`). History is
@@ -1825,9 +1865,8 @@ refuses to start when it holds that lake but not as its writer.
   once, when there are none, and is renamed `<connection>.json.seeded`;
   it is never read again.
 - **The source is a lake of the same root.** A source served elsewhere
-  is not offered: the feed at a network door opens only to a principal
-  that reads everything (`docs/decisions/037-the-feed-over-a-network-door.md`),
-  and the mirror's reads must be the connection's principal.
+  is not offered: the mirror reads the log whole, and its reads must be
+  the connection's principal.
 - **Checked when the root opens:** every lake a connection names is one
   the root holds, and its principal one the root lists, with the write
   grant on `sys.mirror`; every connection
@@ -1916,10 +1955,32 @@ reserves only the system types its own fold reads: `sys.source`,
 (`docs/decisions/003-reservation-by-namespace.md`). Today the fold reads
 `sys.setting` and `age` reads `sys.aging_rule`; the other two are
 reserved ahead of their readers. The default adds none and allows those
-four everywhere. Lakelands' own first host of the seam is `lakelands
-serve`, whose vocabulary gives the target lakes of its mirror
+four everywhere. Lakelands' own first host of the seam is
+`lakelands serve --mcp`, whose vocabulary gives the target lakes of its mirror
 connections the host type `sys.mirror`, the state of each connection and
 source type (`docs/decisions/042-water-crosses-only-as-a-mirror.md`).
+
+`annotations(type)`, a default method that marks nothing, gives the
+host's annotations on one of the store's own types, `sys.setting` or
+`sys.aging_rule`: a host marks them without declaring them. A writer's
+open lays them on the type's declaration, declares it again where the
+lake holds it with other annotations, and refuses ones a door would
+refuse; `describe_type` hands them back (003, extended).
+
+`field_annotations(type)`, a default method that marks no field, gives
+the host's annotations on the fields of one of those types, keyed by
+field name. A writer's open lays each map on the field it names, under
+the same rules as the type's own marks, and refuses a name the type does
+not declare as `unknown_field` before anything is appended;
+`describe_type` hands each back on its field to a principal who reads
+the field (003, extended).
+
+`lay_own_marks_again(vocabulary)` on the writer's handle lays both again
+from a fresh vocabulary without a reopen, under the open's rule and by
+its code: the types whose marks changed are declared again in one
+append and its last position is answered, so a read as of an earlier
+position sees the old marks; unchanged marks append nothing and answer
+none. A reader's handle and a remote one refuse it (003, extended).
 
 `types()` carries type declarations only. A host whose vocabulary also
 needs value types, verbs, triggers or functions applies them itself,
@@ -2223,7 +2284,7 @@ such a lake; and that writes wait for a rule's run is one of the
 `concurrency` checks. What `lakelands apply` and `lakelands age` print
 is held by the CLI's tests.
 
-**The ticker** is `lakelands serve`'s caller of `age`, configured by
+**The ticker** is `lakelands serve --mcp`'s caller of `age`, configured by
 the `aging` section of the root's `lakelands.json`:
 
 ```json
@@ -2305,8 +2366,10 @@ would be sealed is refused as `Unbound`, and a lake whose log holds one
 is folded only by a writer that holds the key.
 
 `lakelands_backings::FileKeyring::new(dir)` keeps one file per lake,
-`<lake>.keys.json`, in a directory the operator keeps outside every lake
-directory, readable by its owner alone and written whole. Its backups are
+`<lake>.keys.db`, a SQLite file, in a directory the operator keeps outside
+every lake directory, readable by its owner alone; a lake's keys in the
+`<lake>.keys.json` of a release before 0.37.0 are moved into it at their
+first use. Its backups are
 the operator's to keep honest: a key restored from a backup restores what
 it sealed. The CLI and `serve` bind it where the root's `lakelands.json`
 names its directory, `"keys": {"keyring": "<dir>"}`, relative to the
@@ -2362,6 +2425,25 @@ hold, not what hosts implement:
   (`vector_coverage`, under `VectorIndex`), lake maintenance (`verify`, `rebuild`,
   `checkpoint`, `compact`; the export, below, is a function over it), restriction (`restrict`, `unrestrict`), `age` (above,
   under `SystemVocabulary`), and `purge_source` (below).
+
+**An idempotency key belongs to its writer.** The id of an authored
+write is derived from the writer's name and the key, so one key from one
+writer is one write in the whole lake: a retry under the same key
+answers the first write's outcome and appends nothing. The writer's name
+is `<kind>:<id>` (`Principal::writer`), and a host that renames a writer
+— changes its kind or its id — ends that key's reach: the same key under
+the new name derives another id and is a second write, not a recognised
+retry. A host drains the retries it may still send under a writer's name
+before it renames the writer. The lake does not answer for the earlier
+try by itself: the only "is this applied" read is an engine trait's
+(`ProjectionView::applied`), not a host's door, and no function of the
+caller's contract derives the id an earlier writer made. A host that
+kept a position from before the try can see the landing on its own
+change feed (`LakeStore::feed`), whose events carry the writer and the
+idempotency key, and can tell it from the write under the new name;
+that check is the host's to make, and nothing makes the retry under the
+new name a recognised retry
+(`docs/decisions/118-a-rename-ends-an-idempotency-keys-reach.md`).
 
 `describe` and `describe_type` answer the ontology in force at the read
 position, as the principal may see it, each declaration whole (suite:

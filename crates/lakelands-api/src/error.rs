@@ -12,7 +12,7 @@
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::id::{FieldName, Position, ProposalId, RecordKey, TypeName, VerbName, Version};
 use crate::write::MigrationReport;
@@ -41,6 +41,10 @@ pub enum Error {
         /// The field it concerns, if one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         field: Option<FieldName>,
+        /// The type it concerns, where the whole type is kept from the caller
+        /// and the type is not secret (120).
+        #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+        ty: Option<TypeName>,
         /// Why.
         #[serde(with = "closed")]
         reason: Refusal,
@@ -95,6 +99,19 @@ pub enum Error {
         /// for it.
         quarantine_full: Option<crate::quarantine::QuarantineFull>,
     },
+    /// A proposal of an `accept_many` was refused (lakelands#1802): its
+    /// place in the list, counted from 0, its id, and the refusal; nothing
+    /// of the list was accepted. On the wire it is the refusal with
+    /// `index` and `proposal` beside it; [`Error::unwrapped`] answers it.
+    #[serde(skip)]
+    Accepting {
+        /// The proposal's place in the list.
+        index: u64,
+        /// The proposal.
+        proposal: ProposalId,
+        /// The refusal.
+        error: Box<Error>,
+    },
     /// An error of a kind this build does not know: a newer lake's.
     #[serde(skip)]
     Unknown(Unknown),
@@ -116,9 +133,26 @@ impl Serialize for Plain {
 }
 
 /// Its data, and `message`, its sentence; a refused record of an ingest
-/// as its refusal, with where it stood in the stream beside it.
+/// as its refusal, with where it stood in the stream beside it; a refused
+/// proposal of a list likewise.
 impl Serialize for Error {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let custom = <S::Error as serde::ser::Error>::custom::<String>;
+        let inner = |error: &Error| match serde_json::to_value(error) {
+            Ok(Value::Object(map)) => Ok(map),
+            other => Err(custom(format!("{other:?} is no error"))),
+        };
+        if let Error::Accepting {
+            index,
+            proposal,
+            error,
+        } = self
+        {
+            let mut map = inner(error)?;
+            map.insert("index".into(), Value::from(*index));
+            map.insert("proposal".into(), Value::from(proposal.as_str()));
+            return map.serialize(s);
+        }
         let Error::Ingested {
             index,
             from,
@@ -129,11 +163,7 @@ impl Serialize for Error {
         else {
             return closed::serialize(&Plain(self.clone()), s);
         };
-        let custom = <S::Error as serde::ser::Error>::custom::<String>;
-        let mut map = match serde_json::to_value(error).map_err(|e| custom(e.to_string()))? {
-            Value::Object(map) => map,
-            other => return Err(custom(format!("{other} is no error"))),
-        };
+        let mut map = inner(error)?;
         let record = closed::serialize(record, serde_json::value::Serializer);
         let record = record.map_err(|e| custom(e.to_string()))?;
         map.insert("index".into(), Value::from(*index));
@@ -154,7 +184,8 @@ impl Serialize for Error {
 /// said by the error's `message`.
 impl<'de> Deserialize<'de> for Error {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Error, D::Error> {
-        let mut map = Map::<String, Value>::deserialize(d)?;
+        let value = Value::deserialize(d)?;
+        let mut map = crate::strict::object::<D::Error>(value, "error")?;
         // A refused record of an ingest: its refusal, with its place beside.
         if ["index", "from", "record"]
             .iter()
@@ -168,8 +199,13 @@ impl<'de> Deserialize<'de> for Error {
             let (index, from) = (place(map.remove("index"))?, place(map.remove("from"))?);
             let record = closed::deserialize(map.remove("record").unwrap_or_default());
             let record = record.map_err(|e: serde_json::Error| custom(e.to_string()))?;
-            let full = map.remove("quarantine_full").map(serde_json::from_value);
-            let quarantine_full = full.transpose().map_err(|e| custom(e.to_string()))?;
+            let quarantine_full = match map.remove("quarantine_full") {
+                None => None,
+                Some(v) => Some(crate::strict::value::<
+                    crate::quarantine::QuarantineFull,
+                    D::Error,
+                >(v)?),
+            };
             let error = Error::deserialize(Value::Object(map));
             let error = Box::new(error.map_err(|e| custom(e.to_string()))?);
             return Ok(Error::Ingested {
@@ -180,12 +216,29 @@ impl<'de> Deserialize<'de> for Error {
                 quarantine_full,
             });
         }
-        let message = map
-            .get("message")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let read = closed::deserialize(Value::Object(map)).map(|Plain(e)| e);
-        let mut e = read.map_err(serde::de::Error::custom)?;
+        // A refused proposal of a list: its refusal, with its place beside.
+        if map.contains_key("proposal") && map.get("index").is_some_and(Value::is_u64) {
+            let custom = <D::Error as serde::de::Error>::custom::<String>;
+            let index = map
+                .remove("index")
+                .and_then(|v| v.as_u64())
+                .unwrap_or_default();
+            let proposal = crate::strict::value(map.remove("proposal").unwrap_or_default())?;
+            let error = Error::deserialize(Value::Object(map));
+            let error = Box::new(error.map_err(|e| custom(e.to_string()))?);
+            return Ok(Error::Accepting {
+                index,
+                proposal,
+                error,
+            });
+        }
+        let message = match map.get("message") {
+            Some(Value::String(message)) => message.clone(),
+            _ => String::new(),
+        };
+        let mut e = closed::deserialize(Value::Object(map))
+            .map(|Plain(e)| e)
+            .map_err(serde::de::Error::custom)?;
         if let Error::Refused {
             reason: Refusal::Unknown(u),
             ..
@@ -194,7 +247,7 @@ impl<'de> Deserialize<'de> for Error {
             missing: Missing::Unknown(u),
         } = &mut e
         {
-            u.says(message.unwrap_or_default());
+            u.says(message);
         }
         Ok(e)
     }
@@ -247,16 +300,24 @@ impl Error {
         Error::refused(None, Refusal::NotGranted)
     }
 
+    /// A refusal of a whole type kept from the caller, naming it as the
+    /// caller sent it and nothing else (120).
+    pub fn type_not_granted(ty: TypeName) -> Error {
+        let (field, ty, reason) = (None, Some(ty), Refusal::NotGranted);
+        Error::Refused { field, ty, reason }
+    }
+
     /// A refusal for `reason`, at `field` if one is named.
     pub fn refused(field: Option<FieldName>, reason: Refusal) -> Error {
-        Error::Refused { field, reason }
+        let ty = None;
+        Error::Refused { field, ty, reason }
     }
 
     /// The error itself; of a refused record of an ingest, its refusal
     /// (lakelands#1043).
     pub fn unwrapped(&self) -> &Error {
         match self {
-            Error::Ingested { error, .. } => error.unwrapped(),
+            Error::Ingested { error, .. } | Error::Accepting { error, .. } => error.unwrapped(),
             e => e,
         }
     }
@@ -281,7 +342,9 @@ impl Error {
             )),
         };
         // As the wire reads it back: a kind with no parameter as itself.
-        let read = serde_json::to_value(&alone).and_then(serde_json::from_value);
+        let read = serde_json::to_value(&alone)
+            .ok()
+            .and_then(|v| crate::strict::from_value(v).ok());
         read.unwrap_or(alone)
     }
 
@@ -326,10 +389,7 @@ impl Error {
             reason,
         };
         let said = Said::from(case).within(Place::Verb { name: verb.clone() });
-        Error::Refused {
-            field: None,
-            reason: Refusal::Declined(Box::new(said)),
-        }
+        Error::refused(None, Refusal::Declined(Box::new(said)))
     }
 
     /// The lake cannot answer now, for this reason.
@@ -364,8 +424,9 @@ impl Error {
     /// names nothing, and what it does not judge leaves `n` unjudged.
     pub fn names(&self, n: &mut Named) {
         match self {
-            Error::Refused { field, reason } => {
+            Error::Refused { field, ty, reason } => {
                 field.names(n);
+                ty.names(n);
                 match reason.said() {
                     Some(said) => said.names(n),
                     None => {
@@ -401,88 +462,100 @@ impl Error {
     }
 }
 
-/// Why a call was refused.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "refusal", rename_all = "snake_case")]
-pub enum Refusal {
-    /// The principal holds no grant for it.
-    NotGranted,
-    /// The call needs the grant it names, which the principal does not
-    /// hold, whatever the lake holds: a change of the lake's types is made
-    /// by a holder of `restricted` alone (062).
-    GrantNeeded {
-        /// The grant, as `Grants` names it.
-        grant: String,
-    },
-    /// The field is written by another authority, through another door
-    /// (a source field through `upsert`, a derived field by anyone, an
-    /// authored field by a source it does not admit or over another
-    /// hand's write), or `retire` is used where only its type's verbs
-    /// retire the record.
-    WrongDoor,
-    /// Only its type's verbs write the field, or retire the record
-    /// (lakelands#1148): these, which its writer may call; shown none, it
-    /// is `wrong_door` (lakelands#1130).
-    VerbsOnly {
-        /// The verbs that write the field or retire the record, by name.
-        verbs: Vec<crate::id::VerbName>,
-    },
-    /// The name is in a reserved namespace: `sys.` for a type,
-    /// `sys.` and `lakelands.` for an annotation key; or a verb is
-    /// declared on a system type that is not a relation's link type.
-    Reserved,
-    /// The request does not fit the lake's map: an unknown field, a
-    /// relation the type does not declare, an expression that does not
-    /// parse or does not type.
-    Invalid(Box<Said>),
-    /// A value breaks a declared constraint or a required field is
-    /// missing.
-    Constraint(Box<Said>),
-    /// A verb's `requires` or one of its preconditions does not hold for
-    /// the record.
-    Precondition(Box<Said>),
-    /// A chain of reactive writes went deeper than the lake allows.
-    TooDeep {
-        /// The lake's ceiling.
-        max: u32,
-    },
-    /// A whole-graph measure would reach more records than the lake
-    /// allows, a `find` would skip more rows than it allows (the refusal
-    /// then names `offset`), a pattern's rows read whole for an order over
-    /// a record a step reaches or for an aggregate would be more than it
-    /// allows (`order_by`, `project`), or a set's declaration or a migration would
-    /// change more memberships than it allows (the refusal names the set),
-    /// or a change to records would select more records than it allows
-    /// (`where`); nothing partial is answered or appended.
-    TooLarge {
-        /// The lake's `max_graph_nodes`, `max_offset`, `max_set_changes` or
-        /// `max_change_records`.
-        max: u32,
-    },
-    /// A migration would lose information; the report says where.
-    Migration {
-        /// The preflight report.
-        report: Box<MigrationReport>,
-    },
-    /// The proposal is already decided.
-    Decided,
-    /// A retry of a call of a verb that reaches outside the lake, or of
-    /// its acceptance, found no answer of its executor recorded: the call
-    /// is in the log, and a retry runs nothing. The case names its
-    /// position.
-    Unanswered(Box<Said>),
-    /// The host declined the call by its own policy: its verb's executor
-    /// did not run it, and a retry under the same idempotency key answers the same. The host keeps its
-    /// reason in its own trail, under the call's dedup key.
-    Declined(Box<Said>),
-    /// The position asked for is not in the lake's log.
-    OutOfRange {
-        /// The head of the log.
-        head: Position,
-    },
-    /// A refusal this build does not know, said by its error's sentence.
-    #[serde(skip)]
-    Unknown(Unknown),
+crate::tagged_enum! {
+    tag = "refusal", names = "snake_case", permit;
+    /// Why a call was refused.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+    #[serde(tag = "refusal", rename_all = "snake_case")]
+    pub enum Refusal {
+        /// The principal holds no grant for it.
+        NotGranted,
+        /// The call needs the grant it names, which the principal does not
+        /// hold, whatever the lake holds: a change of the lake's types is made
+        /// by a holder of `restricted` alone (062).
+        GrantNeeded {
+            /// The grant, as `Grants` names it.
+            grant: String,
+        },
+        /// The field is written by another authority, through another door
+        /// (a source field through `upsert`, a derived field by anyone, an
+        /// authored field by a source it does not admit or over another
+        /// hand's write), or `retire` is used where only its type's verbs
+        /// retire the record.
+        WrongDoor,
+        /// Only its type's verbs write the field, or retire the record
+        /// (lakelands#1148): these, which its writer may call; shown none, it
+        /// is `wrong_door` (lakelands#1130).
+        VerbsOnly {
+            /// The verbs that write the field or retire the record, by name.
+            verbs: Vec<crate::id::VerbName>,
+        },
+        /// The name is in a reserved namespace: `sys.` for a type,
+        /// `sys.` and `lakelands.` for an annotation key; or a verb is
+        /// declared on a system type that is not a relation's link type.
+        Reserved,
+        /// The request does not fit the lake's map: an unknown field, a
+        /// relation the type does not declare, an expression that does not
+        /// parse or does not type.
+        Invalid(Box<Said>),
+        /// A value breaks a declared constraint or a required field is
+        /// missing.
+        Constraint(Box<Said>),
+        /// A verb's `requires` or one of its preconditions does not hold for
+        /// the record.
+        Precondition(Box<Said>),
+        /// A chain of reactive writes went deeper than the lake allows.
+        TooDeep {
+            /// The lake's ceiling.
+            max: u32,
+        },
+        /// A whole-graph measure would reach more records than the lake
+        /// allows, a `find` would skip more rows than it allows (the refusal
+        /// then names `offset`), a pattern's rows read whole for an order over
+        /// a record a step reaches or for an aggregate would be more than it
+        /// allows (`order_by`, `project`), or a set's declaration or a migration would
+        /// change more memberships than it allows (the refusal names the set),
+        /// or a change to records would select more records than it allows
+        /// (`where`), or a judge would judge more records than it allows
+        /// (`records`); nothing partial is answered or appended.
+        TooLarge {
+            /// The lake's `max_graph_nodes`, `max_offset`, `max_set_changes`,
+            /// `max_change_records` or, for a judge's `records`, `max_limit`.
+            max: u32,
+        },
+        /// A migration would lose information; the report says where.
+        Migration {
+            /// The preflight report.
+            report: Box<MigrationReport>,
+        },
+        /// The proposal is already decided.
+        Decided,
+        /// A proposal of an `accept_many` list repeats an earlier entry of
+        /// the same list (117): the earlier place, counted from 0, which the
+        /// second copy repeats. The second copy was never decided by anyone,
+        /// unlike [`Refusal::Decided`].
+        Repeated {
+            /// The place of the entry's first copy.
+            index: u64,
+        },
+        /// A retry of a call of a verb that reaches outside the lake, or of
+        /// its acceptance, found no answer of its executor recorded: the call
+        /// is in the log, and a retry runs nothing. The case names its
+        /// position.
+        Unanswered(Box<Said>),
+        /// The host declined the call by its own policy: its verb's executor
+        /// did not run it, and a retry under the same idempotency key answers the same. The host keeps its
+        /// reason in its own trail, under the call's dedup key.
+        Declined(Box<Said>),
+        /// The position asked for is not in the lake's log.
+        OutOfRange {
+            /// The head of the log.
+            head: Position,
+        },
+        /// A refusal this build does not know, said by its error's sentence.
+        #[serde(skip)]
+        Unknown(Unknown),
+    }
 }
 
 impl Refusal {
@@ -556,53 +629,76 @@ impl fmt::Display for Refusal {
                 write!(f, "the migration of `{}` would lose information", report.ty)
             }
             Refusal::Decided => write!(f, "the proposal is already decided"),
+            Refusal::Repeated { index } => {
+                write!(
+                    f,
+                    "the proposal is listed twice, repeating the one at place {index}"
+                )
+            }
             Refusal::OutOfRange { head } => write!(f, "the lake's log ends at position {head}"),
             Refusal::Unknown(u) => f.write_str(u.message()),
         }
     }
 }
 
-/// What was not found.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Missing {
-    /// A type.
-    Type {
-        /// Its name.
-        name: TypeName,
-    },
-    /// A record.
-    Record {
-        /// Its type.
-        #[serde(rename = "type")]
-        ty: TypeName,
-        /// Its key.
-        key: RecordKey,
-    },
-    /// A verb.
-    Verb {
-        /// Its name.
-        name: VerbName,
-    },
-    /// A function.
-    Function {
-        /// Its name.
-        name: String,
-    },
-    /// A proposal.
-    Proposal {
-        /// Its identifier.
-        id: ProposalId,
-    },
-    /// A quarantined record (085).
-    Quarantined {
-        /// Its id.
-        id: crate::quarantine::QuarantineId,
-    },
-    /// A thing of a kind this build does not know, said by its error's
-    /// sentence.
-    #[serde(skip)]
-    Unknown(Unknown),
+crate::tagged_enum! {
+    tag = "kind", names = "snake_case", permit;
+    /// What was not found.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    pub enum Missing {
+        /// A type.
+        Type {
+            /// Its name.
+            name: TypeName,
+        },
+        /// A record.
+        Record {
+            /// Its type.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// Its key.
+            key: RecordKey,
+        },
+        /// A verb.
+        Verb {
+            /// Its name.
+            name: VerbName,
+        },
+        /// A function.
+        Function {
+            /// Its name.
+            name: String,
+        },
+        /// A proposal.
+        Proposal {
+            /// Its identifier.
+            id: ProposalId,
+        },
+        /// A quarantined record (085).
+        Quarantined {
+            /// Its id.
+            id: crate::quarantine::QuarantineId,
+        },
+        /// A constraint of the type, among those its caller is shown (113).
+        Constraint {
+            /// Its name, as the caller gave it.
+            name: crate::id::ConstraintName,
+        },
+        /// A type this lake borrows: its records are the lender's, read by
+        /// the borrowed read, never by the lake's own reads.
+        Borrowed {
+            /// The type's name.
+            #[serde(rename = "type")]
+            ty: TypeName,
+            /// The lake that lends it.
+            lender: Box<crate::id::LakeId>,
+        },
+        /// A thing of a kind this build does not know, said by its error's
+        /// sentence.
+        #[serde(skip)]
+        Unknown(Unknown),
+    }
 }
 
 impl Closed for Missing {
@@ -630,6 +726,11 @@ impl fmt::Display for Missing {
             Missing::Function { name } => write!(f, "there is no function `{name}`"),
             Missing::Proposal { id } => write!(f, "there is no proposal `{id}`"),
             Missing::Quarantined { id } => write!(f, "there is no quarantined record `{id}`"),
+            Missing::Constraint { name } => write!(f, "there is no constraint `{name}`"),
+            Missing::Borrowed { ty, lender } => write!(
+                f,
+                "`{ty}` is borrowed from the lake `{lender}`: this lake's own reads do not hold it; use the borrowed read of `{ty}`"
+            ),
             Missing::Unknown(u) => f.write_str(u.message()),
         }
     }
@@ -652,12 +753,25 @@ impl fmt::Display for Error {
                 }
                 write!(f, "; nothing from record {from} on was written")
             }
+            Error::Accepting {
+                index,
+                proposal,
+                error,
+            } => write!(
+                f,
+                "proposal {index} of the list ({proposal}): {error}; none was accepted"
+            ),
             // A refusal of a kind this build does not know is its sentence.
             Error::Refused {
                 reason: reason @ Refusal::Unknown(_),
                 ..
             } => write!(f, "{reason}"),
-            Error::Refused { field, reason } => {
+            Error::Refused {
+                ty: Some(ty),
+                reason,
+                ..
+            } => write!(f, "refused on type `{ty}`: {reason}"),
+            Error::Refused { field, reason, .. } => {
                 write!(f, "refused")?;
                 if let Some(field) = field {
                     write!(f, " on `{field}`")?;
@@ -684,6 +798,12 @@ impl fmt::Display for Error {
                         write!(
                             f,
                             ": the condition selects more than {max} records, the lake's `limits.max_change_records`; a change is never cut, so narrow the condition"
+                        )
+                    }
+                    Refusal::TooLarge { max } if field.as_ref().is_some_and(|f| f == "records") => {
+                        write!(
+                            f,
+                            ": a judge judges {max} records, no more; it is never cut, so judge a page at a time"
                         )
                     }
                     Refusal::TooLarge { max } if field.is_some() => {

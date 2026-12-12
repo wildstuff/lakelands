@@ -12,6 +12,7 @@ impl<'a> Reader<'a> {
     /// (024): one refused calls nothing, and names no model.
     pub fn searched<'s>(&self, s: &'s Search) -> Result<Searched<'s>> {
         let decl = self.named_type(&s.ty)?.clone();
+        self.sight.check_key_or_listing(&decl.name)?;
         // A view's records are computed on read and no index holds them, so
         // a search could only answer nothing (018).
         if decl.view.is_some() {
@@ -24,13 +25,13 @@ impl<'a> Reader<'a> {
         }
         let vectors = s.mode.vectors();
         let vector_fields: Vec<&FieldName> = vectors.iter().map(|v| v.0).collect();
-        let fields = match &s.mode {
-            SearchMode::Lexical { fields, .. } | SearchMode::Hybrid { fields, .. } => {
-                fields.as_deref()
-            }
-            SearchMode::Vector { .. } => None,
+        let (fields, lexical) = match &s.mode {
+            SearchMode::Lexical { fields, .. } => (fields.as_deref(), true),
+            SearchMode::Hybrid { fields, .. } => (fields.as_deref(), false),
+            SearchMode::Vector { .. } => (None, false),
         };
-        self.sight.check_search(&decl, fields, &vector_fields)?;
+        self.sight
+            .check_search(&decl, (fields, lexical), &vector_fields)?;
         if let Some(weights) = own_text_weights(&s.mode) {
             self.sight.check_text_weights(&decl, weights)?;
         }

@@ -39,7 +39,9 @@ this page says only how a request reaches it.
   unknown parameter, a body that is not JSON, no such route, a
   declaration member it does not know, at any depth) is `refused` as
   `invalid`; a missing or unknown key is `refused` as
-  `not_granted`.
+  `not_granted`. A refusal may name the type it concerns, in a `type`
+  member beside `field`, where the whole type is kept from the caller and
+  is not `secret` (120).
 
   ```json
   {"error":"conflict","expected":1,"actual":2,
@@ -64,7 +66,7 @@ this page says only how a request reaches it.
   A request over one is answered `429` with `Retry-After` in seconds,
   as `unavailable` with the situation `rate_bound` or `in_flight_bound`;
   MCP answers the same refusal as a JSON-RPC error's `data`. Nothing of
-  such a request was read or written. An ingest is counted until its
+  such a request was parsed or written. An ingest is counted until its
   last window is committed; `/livez` and `/readyz` are not counted.
 - **Editing a record.** A record's version is one number for the whole
   record, not one per field: a write that changes any field moves it. A
@@ -100,14 +102,17 @@ this page says only how a request reaches it.
   its writer, and a read `with_meta` names it on each field it wrote
   (`docs/decisions/088-an-event-records-the-principal-a-write-was-made-for.md`);
   its `occasion`, the host's word for why it wrote, lands in the
-  `context` of each event the write appends, and the store gives it no
-  meaning.
+  `context` of each event the write appends, and so does its `asked_through`,
+  the host's word for the door the write was asked through
+  (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`);
+  the store gives neither meaning.
   A missing principal, or a context that is not one, is `refused` as
   `invalid` (400); an `on_behalf_of` that is not a principal of its form,
   or is the writer, is `refused` as `invalid` (`on_behalf_of_form`,
   naming `on_behalf_of`) at the write, as is an `occasion` that is empty,
   over 128 bytes or holds a control character (`occasion_form`, naming
-  `occasion`); a principal the host may not
+  `occasion`), and likewise an `asked_through` (`asked_through_form`,
+  naming `asked_through`); a principal the host may not
   act for, or one the lake does not know, is `not_granted` (403). A
   principal's key that sends either header is `refused` as `invalid`
   (400): no caller sets a write context or acts as another. A process
@@ -128,6 +133,7 @@ key may hold any character.
 |---|---|---|
 | `GET …/types/<type>/records` | find | query: `where`, `order_by`, `limit`, `cursor`, `offset`, `total`, `retired`, `after`, `aggregate`, `with_meta`, `params`, `as_of`, `valid_at` |
 | `GET …/types/<type>/records/<key>` | get | query: `with_meta`, `params`, `as_of`, `valid_at` |
+| `GET …/types/<type>/coverage` | vector coverage of one type, as the caller is answered it: the embedding fields it reads and, for each, how many are embedded and due | — |
 | `PUT …/types/<type>/records/<key>` | upsert | body: the fields to change; `If-Match`, `If-None-Match`, `Idempotency-Key` |
 | `DELETE …/types/<type>/records/<key>` | retire | `If-Match`, `Idempotency-Key` |
 | `PUT …/types/<type>/records/<key>/links/<relation>/<to>` | link | body: the link's own fields (none is `{}` or no body); `If-Match`, `If-None-Match`, `Idempotency-Key` |
@@ -137,19 +143,27 @@ key may hold any character.
 | `POST …/query` | the pattern query | body: the query tool's arguments |
 | `POST …/cypher` | an openCypher statement, run as the pattern or the one write door call it translates to | body: `statement`, `params`, `cursor`, `as_of`, `valid_at`, `plan_id` |
 | `POST …/search` | search | body: the search tool's arguments; `text_as_of: true` with `as_of` and `where` ranks the text the records held at `as_of` |
+| `GET …/borrowed/<type>/records` | borrowed (`find` in the lender) | query: as `GET …/types/<type>/records` |
+| `GET …/borrowed/<type>/records/<key>` | borrowed (`get` in the lender); no `ETag` | query: as `GET …/types/<type>/records/<key>` |
+| `POST …/borrowed/<type>/search` | borrowed (`search` in the lender) | body: the search tool's arguments, without `type` |
+| `POST …/borrowed/<type>/resolve` | borrowed (the records some keys address in the lender) | body: `keys`, `as_of` (optional) |
 | `GET …/describe` | describe the lake | query: `as_of`, `valid_at` |
 | `GET …/describe/<type>` | describe one type | query: `as_of`, `valid_at` |
+| `GET …/purge/<source>` | a purge's preflight, asked as a write is judged: what the purge would take and what it would strand, changing nothing | query: `type` (optional) |
+| `POST …/purge/<source>/values` | a value take-back's preflight, asked as a write is judged: what taking back a selection of the source's values would take, changing nothing | body: `selection` |
 | `GET …/quarantined` | quarantined records | query: `source`, `type`, `delivery`, `index`, `state` (`open` or `closed`), `limit`, `after` (an id, as JSON) |
 | `POST …/quarantined/dismiss` | dismiss a quarantined record | body: the id, `source`, `delivery`, `index` |
 | `POST …/quarantined` | quarantine a record the host refused | body: `source`, `opts` (as an ingest's: `delivery`, `sealed_apart`, `run`), `refused` (`record`, `cause`, `reason`) |
 | `GET …/proposals` | proposals | query: `state`, `type`, `kind`, `limit`, `order_by`, `cursor`, `as_of`, `valid_at` |
 | `POST …/proposals` | propose | body: `write` (`upsert`, `retire`, `call`, `declare` with `declarations`, `migrate` with `migration`, or `records` with `type`, `where` and `to`), `why` |
 | `POST …/proposals/<id>/accept` | accept | — |
+| `POST …/proposals/accept_many` | accept several proposals in one commit, each checked after the ones before it; none is accepted where one is refused, answered as its refusal with its `index` (from 0) and `proposal` beside | body: `proposals` |
 | `POST …/proposals/<id>/accept_planned` | accept a proposed change to the ontology, or to records, against the plan of its change at the head; a records proposal is accepted only so | body: `plan_id` |
 | `POST …/proposals/<id>/reject` | reject | body: `reason` (optional) |
 | `POST …/schema/declare_type` | declare a type | body: `type` |
 | `POST …/schema/declare` | declare anything that does not reshape stored records | body: `declaration` |
 | `POST …/schema/apply` | declare a set together | body: `declarations` |
+| `POST …/schema/apply_dry_run` | judge a set as `…/schema/apply` would, changing nothing: its refusal, or its plan | body: `declarations` |
 | `POST …/schema/add_field` | add a field | body: `type`, `field` |
 | `POST …/schema/recompute` | compute again what a declaration in force computes | body: `function` or `type` |
 | `POST …/schema/migrate` | a migration's preflight | body: `to`, `renames` and `relation_renames`, or `value_type` |
@@ -191,6 +205,37 @@ of the link type, so the version `If-Match` names is the link's.
   - unlinking a pair with no link is `not_found` (404).
 - **Reading links:** use `find` on the link type,
   `GET …/types/sys.link.<type>.<relation>/records`.
+
+The four `borrowed` routes read a type the lake borrows
+(`docs/decisions/123-*`) in the lake that lends it, opened read-only,
+as the caller's own credential resolves there: a forwarded caller only
+where the forwarding host holds the lender too. Nothing is written in
+either lake, and no pin of this lake applies. `describe` lists the
+lake's `borrows` to every reader. `as_of` on `…/resolve` is a position
+of the lender, and the answer's body `position` is the lender's at
+which it was read; the `Lakelands-Position` header names this lake's
+head, as on every route, and a borrowed `get` sends no `ETag`, since no
+write here could name the lender's version. MCP offers the same reads
+as one `borrowed` tool, `read` choosing among `get`, `find`, `search`
+and `resolve`, listed where the lake borrows a type. The lender's
+answers pass through unchanged:
+
+- `lender_unreachable` (503): the lender cannot be opened here; the
+  whole call is answered so, and the cause is logged by the server,
+  never told to the caller.
+- `borrowed_rekeyed` (`invalid`, 422): the lender no longer keys the
+  type as the borrow declares; the whole call.
+- `borrowed_not_shown` and `borrowed_gone`, per key in `…/resolve`'s
+  200: an entry `{"unresolved": {…}}` beside `{"record": {…}}`. The
+  first is every key's entry where the caller holds nothing in the
+  lender or is not shown the type there, the same whatever the key; the
+  second is a key's where no live record is under it there.
+- a `…/resolve` of more keys than the lender's `max_limit` is
+  `too_large` (422).
+
+The lake's own routes of a borrowed type (`…/types/<type>/…`) answer
+`not_found` (404) of kind `borrowed`, naming the type and its lender, so
+a caller knows to use the borrowed route above.
 
 `describe` answers a type as the principal may see it. A host's
 `annotations` on a type, a field, a relation and a value type come back
@@ -248,11 +293,11 @@ value, `CALL`, `FOREACH` and a `RETURN` beside a write are
 record is read. The MCP `cypher` tool takes no write: it refuses one
 `cypher_tool_writes`, naming its clause.
 
-`schema/declare` and `schema/apply` are REST's alone: MCP offers
-`declare_type`, since an agent authors types, while a program may
-declare verbs, triggers, object sets and the rest. Each body member is
-the declaration as the contract writes it, and a member the route does
-not take is refused.
+`schema/declare`, `schema/apply` and `schema/apply_dry_run` are REST's
+alone: MCP offers `declare_type`, since an agent authors types, while a
+program may declare verbs, triggers, object sets and the rest. Each
+body member is the declaration as the contract writes it, and a member
+the route does not take is refused.
 
 `schema/plan` and `schema/enact` are REST's too; MCP's tools that change
 the ontology take `plan` and `plan_id` instead. A plan, and an answer
@@ -302,6 +347,10 @@ order by the position of each record's latest change —
 `order_by=-due_date,known_at(status)`, or `order_by=-latest()` for the
 most recently changed first. `kinds` and `types` are words
 separated by commas.
+
+The parameters of `GET …/types/<type>/records` and `…/<key>` apply
+unchanged to `GET …/borrowed/<type>/records` and `…/<key>`, read in the
+lender: `as_of` there is a position of the lender.
 
 `params` is the JSON object of the values a read binds to a view's
 parameters, one member per parameter, every parameter bound:
@@ -394,9 +443,64 @@ before it is committed, none from it on) and `record` (its `type` and
 was refused past `limits.quarantined_max`; send the body again from record `from`, the refused
 one left out or mended. A refused ingest is
 answered even while the body is still arriving: the server reads the
-rest of the body and drops it, for at most fifteen seconds, before it
-closes, so a client that sends on past the refused line still reads
-the answer.
+rest of the body and drops it, for at most fifteen seconds beside the
+answer and as long again before it closes, so a client that sends on
+past the refused line still reads the answer. A client that reads
+nothing until it has sent everything gets the whole answer as long as
+the answer fits the body bound (`server.bounds.body_bytes`, 4 MiB unless
+set): the server holds the answer it has not read, up to that bound, and
+goes on committing the body meanwhile. An answer line is some 60 to 70
+bytes, so at the default that is about 60 000 one-record windows. A
+longer answer needs a client that reads while it writes. Past the bound
+the ingest waits for the client to read and the server reads no more of
+the body; a connection whose client has taken nothing of the answer,
+with nothing the server read from it, for fifteen seconds is closed,
+and the server logs the peer. Such a client sees its write fail and an
+answer cut short, not a refusal. The ingest stops there, every window
+before it committed, so sending the body again resumes it: a window
+already committed is answered as a duplicate and not written twice.
+
+**Versions, whole records, and all or nothing**
+(`docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`).
+These are decided; they bind a lake once the build of lakelands#1977
+lands, and a lake before it refuses each of them (below).
+
+- A line may carry `"expected_version"`, a number, absent where the
+  record names none. The record is written only if the record at its key
+  is at that version, a retired one's included, and `0` means no record
+  at the key. A mismatch is refused `conflict` (`expected`, `actual`),
+  wrapped as every ingest refusal is, with `index`, `from` and `record`.
+  A record already held is answered as held before its version is
+  compared, so a body sent again is safe.
+- `?whole_records` compares each record of an `insert_only` type whole,
+  over its `source` and `shared` fields, absent and `null` alike. Equal
+  is held; any difference, fewer fields included, is refused
+  `written_once` (`type`, `key`). Records of other types are compared as
+  without it.
+- `?all_or_nothing` makes the call one commit window, closed when the
+  body ends and appended once. A refusal of any record refuses the call
+  with `from` 0: nothing of it is written. The window holds at most the
+  call's `?commit_window=`, else `limits.commit_window_max`; one record
+  past it refuses the call `all_or_nothing_over` (`max`) and writes
+  nothing. A call that asks it with `?quarantine_refused` is refused
+  `all_or_nothing_quarantine`, before any record is taken.
+- Each window's line carries `"held"`: the index of each of its records
+  the window found already held, from 0 as `quarantined` counts, absent
+  where empty, as many as `duplicates`. A record of a window was
+  appended, is in `held`, or is in `quarantined`; the refusal that ends
+  a stream names the one refused.
+- A lake that predates it fails closed: an unknown query parameter is
+  refused `no_parameter`, and a line with a member a source record does
+  not have is refused `invalid`.
+
+A set rule of a type
+(`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`)
+is judged over an ingest whose call is whole, at its end, over the sets
+the call touched; a refusal is `set_rule_broken` (`constraint`, `type`,
+`parent`), status and body those of `constraint_broken`, naming the
+rule, the type and the parent and no value. Where the call is not whole,
+a record of a type with a set rule that is `at_ingest: refuse` is
+refused `set_rule_needs_whole_call`.
 
 ### The change feed
 
@@ -428,12 +532,18 @@ stated) is the most often the log is read for it, counted from the end
 of the last such read, so a busy lake's appends reach it in batches
 (lakelands#1061). The streams and MCP sessions that follow one lake with
 the same kinds and types share one read of the log; a stream's `key`s
-are applied to it by the stream (lakelands#1113).
+are applied to it by the stream (lakelands#1113). Only the streams of
+principals that read everything share it.
 
-The feed is the log itself, unmasked, so only a principal that reads
-every field of every record, withheld records included
-(`Grants::reads_everything`), may open it
-(`docs/decisions/037-the-feed-over-a-network-door.md`).
+The stream is read as the principal the request resolves to, a host's
+`Lakelands-Principal` included, and judged as that principal's poll of
+the store's own feed is (`docs/decisions/037-the-feed-over-a-network-door.md`).
+One that reads everything (`Grants::reads_everything`) gets the log as
+it is. Any other is told the events about types it may read and records
+it may get, and none about no type; `: next` moves past what it is not
+told. A filter naming a type it may not read is answered as `may_read`
+refuses it, as an HTTP status before the stream starts. Such a stream
+reads the log by itself and shares no read with another.
 
 ## Health and readiness
 
@@ -451,7 +561,7 @@ not tools, so the catalog does not list them. `HEAD` is answered like
 | `GET /readyz` | `503` | `not_ready` | A lake's handle does not hold its lease, or does not answer its head. A lease another writer took shows from the first write it refuses, on every engine (see below). |
 | `GET /readyz` | `503` | `starting` | The lakes are not all open yet, for instance while the open of an upgrade rebuilds a projection. |
 
-`lakelands serve` binds the door before it opens the lakes, so `/livez`
+`lakelands serve --mcp` binds the door before it opens the lakes, so `/livez`
 answers `200` and `/readyz` `503 starting` throughout an open. A lease
 lost to another writer, taken over the handle or gone with a PostgreSQL
 session, shows only once the engine has refused the handle something for
@@ -468,11 +578,17 @@ contract's `LakeStore`, its catalog and its feed each door's route, so a
 program holds a remote lake as it holds one in its own process. It is
 given the base URL (`http` or `https`, without user-info), the lake, one
 API key per principal id it may act as, and the principal whose key
-reads the feed. It reads no file but the certificate bundle it is
+reads the head, and the feed for a host's own consumer. It reads no file but the certificate bundle it is
 named, and nothing from the environment.
 
 - A call as a principal sends that principal's key; a principal the
   client holds no key for is refused before anything is sent.
+- A poll or a wait sends its reader's key, and is judged as the stream
+  of that principal is. A reader of the same lake that reads everything
+  and has no key of its own reads with the feed's. The limit counts the
+  events the server sends, so a narrowed reader's batches may be cut
+  elsewhere than a store's poll cuts them; followed to the head they
+  hold the same events.
 - The feed is read as server-sent events until the limit, at most
   `FEED_EXAMINED` events as a store's poll answers, or until the
   stream says `: next`. The server reads on, a bounded poll at a time,

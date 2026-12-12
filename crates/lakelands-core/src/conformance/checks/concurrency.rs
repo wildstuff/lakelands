@@ -143,9 +143,7 @@ fn sharer(
                 version: Some(v), ..
             } = o
             else {
-                return Err(Failure::new(format!(
-                    "an upsert answers `applied` with the record's version; it answered {o:?}"
-                )));
+                fail!("an upsert answers `applied` with the record's version; it answered {o:?}");
             };
             out.push(("shared".to_owned(), v.0 as i64, o.position()));
         }
@@ -395,9 +393,7 @@ async fn seen_at(
         Ok(r) => r.data.fields.get("n").cloned(),
         Err(lakelands_api::Error::NotFound { .. }) => None,
         Err(e) => {
-            return Err(Failure::new(format!(
-                "getting `w0-r0` as of {at} failed: {e} ({e:?})"
-            )));
+            fail!("getting `w0-r0` as of {at} failed: {e} ({e:?})");
         }
     };
     Ok((keys, one))
@@ -560,7 +556,12 @@ async fn two_feed_readers_polling_during_writes_see_one_log(store: Store) -> Hel
             loop {
                 let finished = d.load(Ordering::SeqCst);
                 let batch = feed
-                    .poll(next, &FeedFilter::default(), page)
+                    .poll(
+                        &lakelands_api::Principal::store(s.lake()),
+                        next,
+                        &FeedFilter::default(),
+                        page,
+                    )
                     .await
                     .must("polling the feed during the writes")?;
                 seen.extend(batch.events.iter().map(|e| e.position));
@@ -755,11 +756,11 @@ async fn writes_made_while_a_rule_runs_land_before_or_after_its_append(store: St
     );
     for m in &moves {
         let EventBody::RecordUpserted { key, version, .. } = &m.body else {
-            return Err(Failure::new(format!(
+            fail!(
                 "a move is a record_upserted; the event at {} is {}",
                 m.position,
                 m.body.kind()
-            )));
+            );
         };
         let before = cat
             .get(

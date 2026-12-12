@@ -49,7 +49,7 @@ def checks_in(rs, macro):
     """constant -> (name, about) for every check the file declares."""
     text = rs.read_text("utf-8")
     found = {}
-    pattern = macro + r"!\(\s*(?:///[^\n]*\n\s*)*([A-Z0-9_]+)\s*=\s*(?:reopening\s+)?([a-z0-9_]+)\s*,\s*" + RUST_STRING
+    pattern = macro + r"!\s*[({]\s*(?:///[^\n]*\n\s*)*([A-Z0-9_]+)\s*=\s*(?:reopening\s+)?([a-z0-9_]+)\s*,\s*" + RUST_STRING
     for const, name, about in re.findall(pattern, text, re.S):
         found[const] = (name, unescape(about))
     return found

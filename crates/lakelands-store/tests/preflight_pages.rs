@@ -143,7 +143,12 @@ async fn changes(store: &dyn LakeStore, after: Position) -> Vec<(String, String,
     };
     let polled = store
         .feed()
-        .poll(after.next(), &only, 10_000)
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            after.next(),
+            &only,
+            10_000,
+        )
         .await
         .unwrap();
     let change = |e: &lakelands_api::event::Event| match &e.body {
@@ -290,7 +295,7 @@ async fn memberships_are_decided_with_the_moves_and_in_their_order() {
         let applied = l.cat.migrate_apply(&l.own, m, &report.report_id).await;
         match refused {
             Some(set) => assert!(
-                matches!(&applied, Err(Error::Refused { field: Some(f), reason: Refusal::TooLarge { max: m } })
+                matches!(&applied, Err(Error::Refused { field: Some(f), reason: Refusal::TooLarge { max: m }, .. })
                     if f.as_str() == set && *m == max),
                 "past three changes, the migrated type's, the refusal names `{set}`: {applied:?}"
             ),

@@ -5,6 +5,7 @@
 
 use lakelands_api::seam::AGING_RULE_TYPE;
 
+use super::sets_across::{next, rows};
 use crate::conformance::fixture::{ingest, source_record};
 use crate::conformance::prelude::*;
 
@@ -176,18 +177,6 @@ async fn moved(
     }
     out.sort();
     Ok((out, caused))
-}
-
-fn rows(r: &[(&str, &str, bool)]) -> Vec<(String, String, bool)> {
-    let mut r: Vec<_> = (r.iter())
-        .map(|(s, k, j)| ((*s).to_owned(), (*k).to_owned(), *j))
-        .collect();
-    r.sort();
-    r
-}
-
-async fn next(s: &dyn LakeStore) -> Result<Position, Failure> {
-    Ok(s.head().await.must("the head")?.next())
 }
 
 /// One step of a walk: what it moves, caused by its event, and the oracle
@@ -897,7 +886,8 @@ async fn what_a_set_of_a_kept_view_moves_is_held_to_the_ceiling(
             &r,
             Err(lakelands_api::Error::Refused {
                 field: None,
-                reason: Refusal::TooLarge { max: 1 }
+                reason: Refusal::TooLarge { max: 1 },
+                ..
             })
         ),
         "to a writer not shown the sets the same write is refused too_large naming nothing; it answered {r:?}"
@@ -958,7 +948,7 @@ async fn what_a_set_of_a_kept_view_moves_is_held_to_the_ceiling(
     };
     let store = (given.relimit)(store, Seams::default(), two)
         .await
-        .map_err(|e| Failure::new(format!("opening at a ceiling of two: {e}")))?;
+        .doing("opening at a ceiling of two")?;
     holder_leaves_after_a_refusal(store.as_ref()).await
 }
 

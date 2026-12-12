@@ -13,7 +13,8 @@ use lakelands_api::error::Beyond;
 use lakelands_api::ontology::AtIngest;
 use lakelands_api::write::Outcome;
 
-use crate::conformance::fixture::{Answer, ingest, reviewer, source_record};
+use super::guard_in_force::broke as broken;
+use crate::conformance::fixture::{ingest, reviewer, source_record};
 use crate::conformance::prelude::*;
 
 check!(
@@ -80,32 +81,23 @@ fn invoice(name: &str, authority: &str, at_ingest: &str) -> Value {
 }
 
 /// The type a declaration's JSON describes, its `declare` tag dropped.
-fn type_of(mut json: Value) -> Result<TypeDecl, Failure> {
+pub(super) fn type_of(mut json: Value) -> Result<TypeDecl, Failure> {
     json.as_object_mut().map(|o| o.remove("declare"));
-    serde_json::from_value(json)
-        .map_err(|e| Failure::new(format!("the check's type does not read: {e}")))
+    serde_json::from_value(json).doing("the check's type does not read")
 }
 
 /// The declaration `json` describes, its answer as it came if it is an
 /// outcome or a refusal.
-async fn try_declare(l: &Lake, json: Value) -> Result<lakelands_api::Result<Outcome>, Failure> {
-    let d: Declaration = serde_json::from_value(json)
-        .map_err(|e| Failure::new(format!("the check's declaration does not read: {e}")))?;
+pub(super) async fn try_declare(
+    l: &Lake,
+    json: Value,
+) -> Result<lakelands_api::Result<Outcome>, Failure> {
+    let d: Declaration =
+        serde_json::from_value(json).doing("the check's declaration does not read")?;
     let a = l.cat.declare(&l.own, d).await;
     match &a {
         Err(e) if reason(&a).is_none() => Err(Failure::new(format!("declaring failed: {e}"))),
         _ => Ok(a),
-    }
-}
-
-/// The constraint a refusal says is broken, if it says one is.
-fn broken(a: &impl Answer) -> Option<String> {
-    let Some(Refusal::Constraint(said)) = reason(a) else {
-        return None;
-    };
-    match &said.case {
-        Case::ConstraintBroken { constraint, .. } => Some(constraint.to_string()),
-        _ => None,
     }
 }
 
@@ -301,13 +293,16 @@ async fn a_reviewer_who_reads_a_constraint_is_told_it_at_accept(store: Store) ->
 }
 
 /// The case a refusal is, if it is one with a case.
-fn case_of<T>(a: &lakelands_api::Result<T>) -> Option<&Case> {
+pub(super) fn case_of<T>(a: &lakelands_api::Result<T>) -> Option<&Case> {
     a.as_ref().err().and_then(Error::case).map(|s| &s.case)
 }
 
 /// Whether `a` is refused `constraint_left_broken` for `constraint` of `ty`
 /// with `records`.
-fn left_broken<T>(a: &lakelands_api::Result<T>, (constraint, ty, n): (&str, &str, u64)) -> bool {
+pub(super) fn left_broken<T>(
+    a: &lakelands_api::Result<T>,
+    (constraint, ty, n): (&str, &str, u64),
+) -> bool {
     matches!(case_of(a), Some(Case::ConstraintLeftBroken { constraint: c, ty: t, records })
         if c.as_str() == constraint && t.as_str() == ty && *records == n)
 }

@@ -279,6 +279,16 @@
 < lakelands-position: 14
 < {"data":[{"id":"d8e3b34ea3114d4717a34d8043fa6334","position":14,"proposed_at":"{proposed_at}","proposer":"agent:clerk","state":"pending","why":"`pay` is declared high risk; it runs when accepted","write":{"key":"INV-2","opts":{},"payload":{"reference":"TX-7"},"verb":"pay","write":"call"}}],"position":14}
 
+# A list holding one proposal twice: refused as repeated at the place it
+# repeats, and nothing of the list is accepted.
+> POST /lakes/finance/proposals/accept_many
+> authorization: Bearer k-owner
+> {"proposals":["{proposal}","{proposal}"]}
+< 409
+< content-type: application/json
+< lakelands-position: 14
+< {"error":"refused","index":1,"message":"refused: the proposal is listed twice, repeating the one at place 0","proposal":"d8e3b34ea3114d4717a34d8043fa6334","reason":{"index":0,"refusal":"repeated"},"todo":"drop the repeated proposal from the list and ask again; then send the list again, or the list without proposal 1","what":"proposal 1 of the list (d8e3b34ea3114d4717a34d8043fa6334): refused: the proposal is listed twice, repeating the one at place 0; none was accepted"}
+
 > POST /lakes/finance/proposals/{proposal}/accept
 > authorization: Bearer k-owner
 < 200
@@ -489,7 +499,7 @@
 < 200
 < content-type: application/x-ndjson
 < lakelands-position: 28
-< {"duplicates":1,"position":28,"records":0}
+< {"duplicates":1,"held":[0],"position":28,"records":0}
 < {"error":"refused","field":"status","from":1,"index":1,"message":"refused on `status`: another authority does this, through another door","reason":{"refusal":"wrong_door"},"record":{"code":"of","key":"INV-21","message":"`invoice` `INV-21`","type":"invoice"},"todo":"source fields arrive through `lakelands ingest`; authored fields through writes and verbs, or from a source they admit; derived fields and those holding the writer that made the record are filled by the lake alone; then send the stream again from record 1","what":"record 1 of the stream (`invoice` `INV-21`): refused on `status`: another authority does this, through another door; nothing from record 1 on was written"}
 
 > POST /lakes/finance/ingest/bank
@@ -501,18 +511,19 @@
 < 200
 < content-type: application/x-ndjson
 < lakelands-position: 28
-< {"duplicates":1,"position":28,"records":0}
+< {"duplicates":1,"held":[0],"position":28,"records":0}
 < {"delivery":"d29","duplicates":0,"position":29,"records":1}
 < {"error":"refused","message":"refused: line 3 is not a record `ingest` takes: not JSON, at column 2","reason":{"code":"line_not_record","column":2,"fault":"syntax","line":3,"message":"line 3 is not a record `ingest` takes: not JSON, at column 2","refusal":"invalid"},"todo":"correct that line and send the body again; what came before it is committed, and sending it again appends nothing","what":"line 3 is not a record `ingest` takes: not JSON, at column 2"}
 
-# The feed is the unmasked log: the clerk may not open it. A position
-# past the head is out of range.
-> GET /lakes/finance/feed
+# The feed is judged as its reader: the clerk's filter on a type the lake
+# does not hold is refused, as a read of it is. A position past the head is
+# out of range.
+> GET /lakes/finance/feed?types=nowhere
 > authorization: Bearer k-clerk
-< 403
+< 404
 < content-type: application/json
 < lakelands-position: 29
-< {"error":"refused","message":"refused: you hold no grant for this","reason":{"refusal":"not_granted"},"todo":"act as a principal whose grants allow it, or ask the lake's owner for a grant","what":"refused: you hold no grant for this"}
+< {"error":"not_found","message":"there is no type `nowhere`","missing":{"kind":"type","name":"nowhere"},"todo":"check the name, or apply the declaration that introduces it first","what":"there is no type `nowhere`"}
 
 > GET /lakes/finance/feed?from=999
 > authorization: Bearer k-owner

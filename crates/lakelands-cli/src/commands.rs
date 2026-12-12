@@ -25,7 +25,7 @@ use lakelands_api::read::ReadAt;
 use lakelands_api::record::{SourceRecord, Value};
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::write::Declaration;
-use lakelands_api::{Catalog, LakeStore, Principal};
+use lakelands_api::{Catalog, IngestOpts, LakeStore, Principal};
 use lakelands_core::{bundle, canonical, export};
 use serde::Deserialize;
 
@@ -493,7 +493,7 @@ fn flag<T: serde::de::DeserializeOwned>(
     given: Option<String>,
 ) -> Result<Option<T>, Failure> {
     let Some(given) = given else { return Ok(None) };
-    let read = serde_json::from_value(serde_json::Value::String(given.clone()));
+    let read = lakelands_api::strict::from_value(serde_json::Value::String(given.clone()));
     read.map(Some).map_err(|e| {
         let todo = "give an instant as RFC 3339, and a cursor as a page printed it";
         Failure::new(format!("--{name} `{given}`: {e}"), todo)
@@ -662,7 +662,7 @@ fn ndjson(file: &str, text: &str) -> Result<Vec<SourceRecord>, Failure> {
         .enumerate()
         .filter(|(_, l)| !l.trim().is_empty())
         .map(|(n, l)| {
-            serde_json::from_str(l).map_err(|e| {
+            lakelands_api::strict::from_str::<SourceRecord>(l).map_err(|e| {
                 Failure::new(
                     format!("line {} of {file} is not a source record: {e}", n + 1),
                     "each line must be one JSON object with `type`, `key` and `fields`; nothing was ingested",
@@ -716,7 +716,7 @@ async fn csv(
     (file, text): (&str, &str),
     (map_file, map): (&str, &str),
 ) -> Result<Vec<SourceRecord>, Failure> {
-    let map: CsvMap = serde_json::from_str(map).map_err(|e| {
+    let map: CsvMap = lakelands_api::strict::from_str(map).map_err(|e| {
         Failure::new(
             format!("{map_file} is not a column map: {e}"),
             "a map names `type`, the `key` column, and `fields` from column to field",
@@ -817,6 +817,7 @@ async fn csv(
             delivery: None,
             resubmits: None,
             line: None,
+            expected_version: None,
         });
     }
     Ok(out)
@@ -832,7 +833,8 @@ impl Stream for Items {
     }
 }
 
-/// `ingest`: feed the lake from a file, one line per commit window.
+/// `ingest`: feed the lake from a file, one line per commit window; `opts`
+/// are the call's `--delivery` and `--sealed-apart`.
 pub async fn ingest(
     out: Out<'_>,
     catalog: &dyn Catalog,
@@ -840,6 +842,7 @@ pub async fn ingest(
     file: &Path,
     source: &str,
     map: Option<&Path>,
+    opts: IngestOpts,
 ) -> Result<(), Failure> {
     let text = read(file)?;
     let map = match map {
@@ -850,7 +853,7 @@ pub async fn ingest(
         .as_ref()
         .map(|(name, text)| (name.as_str(), text.as_str()));
     let file = (file.display().to_string(), text);
-    ingest_text(out, catalog, who, (&file.0, &file.1), source, map).await?;
+    ingest_text(out, catalog, who, (&file.0, &file.1), source, map, opts).await?;
     Ok(())
 }
 
@@ -863,18 +866,18 @@ pub async fn ingest_text(
     file: (&str, &str),
     source: &str,
     map: Option<(&str, &str)>,
+    opts: IngestOpts,
 ) -> Result<Option<Position>, Failure> {
     let records = match map {
         Some(m) => csv(catalog, who, file, m).await?,
         None => ndjson(file.0, file.1)?,
     };
-    let mut acks = catalog
-        .ingest(
-            who,
-            &SourceId::from(source),
-            Box::pin(Items(records.into_iter())),
-        )
-        .await?;
+    let records = Box::pin(Items(records.into_iter()));
+    let source = SourceId::from(source);
+    // A catalog that cannot carry an option refuses it, and a key store
+    // that makes no key apart refuses `sealed_apart` as `unbound`, which
+    // `Failure` says in the command's words.
+    let mut acks = catalog.ingest_with(who, &source, opts, records).await?;
     let mut through = None;
     while let Some(ack) = std::future::poll_fn(|cx| acks.as_mut().poll_next(cx)).await {
         let c = ack?;
@@ -898,7 +901,7 @@ pub async fn feed(
     from: Position,
     kinds: Vec<String>,
 ) -> Result<(), Failure> {
-    let feed = store.feed();
+    let (feed, who) = (store.feed(), Principal::store(store.lake()));
     let filter = FeedFilter {
         kinds,
         types: Vec::new(),
@@ -906,7 +909,7 @@ pub async fn feed(
     };
     let mut at = from;
     loop {
-        let batch = feed.poll(at, &filter, 256).await?;
+        let batch = feed.poll(&who, at, &filter, 256).await?;
         for e in &batch.events {
             let bytes = canonical::of(e);
             put(out, String::from_utf8_lossy(&bytes))?;
@@ -1379,7 +1382,17 @@ pub fn restore_keys(
             "name the keyring in the keys section of the configuration",
         ));
     };
-    if !keyring.restore(lake, keys)? {
+    let restored = keyring.restore(lake, keys).map_err(|e| {
+        use lakelands_api::error::Situation;
+        match e.situation() {
+            // The copy is damaged, not the lake: its own remedy.
+            Some(Situation::Damaged { .. }) => {
+                Failure::new(e.to_string(), "take another copy of the keys")
+            }
+            _ => e.into(),
+        }
+    })?;
+    if !restored {
         let what = format!("the root's keyring already holds a file for lake `{lake}`");
         let todo = "leave --keys-from out: the keyring's own file knows every key destroyed since";
         return Err(Failure::new(what, todo));
@@ -1408,6 +1421,7 @@ pub async fn import(
     seams: lakelands_api::seam::Seams,
     dir: &Path,
     restoring: bool,
+    through: Option<lakelands_api::Position>,
 ) -> Result<Result<(), Failure>, Failure> {
     if location.engine == lakelands_api::EngineConfig::Memory {
         return Err(Failure::new(
@@ -1418,7 +1432,7 @@ pub async fn import(
             "import into a lake kept on disk: SQLite (`lakelands lake new <id>`), or PostgreSQL",
         ));
     }
-    let imported = lakelands_store::import(location, seams, dir.to_owned())
+    let imported = lakelands_store::import_through(location, seams, dir.to_owned(), through)
         .await
         .map_err(|e| {
             // An archive of another release's log format is the operator's
@@ -1443,6 +1457,18 @@ pub async fn import(
                 return Failure::new(said, todo);
             }
             let todo = match &e {
+                lakelands_api::Error::Refused {
+                    reason: lakelands_api::error::Refusal::Precondition(said),
+                    ..
+                } if matches!(
+                    said.case,
+                    lakelands_api::error::Case::RestoreInsideAppend { .. }
+                        | lakelands_api::error::Case::RestorePastHead { .. }
+                ) =>
+                {
+                    "restore again with --through a position the message names; the backup is \
+                     unchanged and nothing was written"
+                }
                 lakelands_api::Error::Refused { .. } => {
                     "an export opens only as the lake it came from, into a lake that holds \
                      nothing: write that lake's location (`lakelands lake new <id>`, or by hand \

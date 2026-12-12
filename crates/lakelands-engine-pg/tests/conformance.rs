@@ -10,14 +10,15 @@ mod common;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use lakelands_api::engine::EngineOpener;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::Check;
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, Import, ImportedLake, Lower,
-    Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_checks, run_one,
+    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
+    Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_checks, run_one,
 };
 use lakelands_engine_pg::PgOpener;
 use peak_alloc::PeakAlloc;
@@ -37,13 +38,8 @@ impl Harness for Pg {
         let schema = common::fresh_schema();
         let location = common::location(&self.url, &schema, &schema);
         Box::pin(async move {
-            let seams = Seams {
-                engines: vec![Arc::new(PgOpener)],
-                ..host
-            };
-            let store: Arc<dyn LakeStore> =
-                lakelands_store::open(location, seams, OpenMode::Create).await?;
-            Ok(store)
+            let seams = engine(Arc::new(PgOpener), host);
+            lakelands_store::open(location, seams, OpenMode::Create).await
         })
     }
 
@@ -55,14 +51,9 @@ impl Harness for Pg {
                 let schema = store.lake().to_string();
                 store.close().await?;
                 drop(store);
-                let seams = Seams {
-                    engines: vec![Arc::new(PgOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(PgOpener), host);
                 let location = common::location(&url, &schema, &schema);
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(location, seams, OpenMode::Write).await?;
-                Ok(store)
+                lakelands_store::open(location, seams, OpenMode::Write).await
             })
         })
     }
@@ -75,14 +66,9 @@ impl Harness for Pg {
                 let schema = store.lake().to_string();
                 store.close().await?;
                 drop(store);
-                let seams = Seams {
-                    engines: vec![wrap(Arc::new(PgOpener))],
-                    ..host
-                };
+                let seams = engine(wrap(Arc::new(PgOpener)), host);
                 let location = common::location(&url, &schema, &schema);
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(location, seams, OpenMode::Write).await?;
-                Ok(store)
+                lakelands_store::open(location, seams, OpenMode::Write).await
             })
         })
     }
@@ -95,17 +81,12 @@ impl Harness for Pg {
                 let schema = store.lake().to_string();
                 store.close().await?;
                 drop(store);
-                let seams = Seams {
-                    engines: vec![Arc::new(PgOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(PgOpener), host);
                 let location = Location {
                     limits,
                     ..common::location(&url, &schema, &schema)
                 };
-                let store: Arc<dyn LakeStore> =
-                    lakelands_store::open(location, seams, OpenMode::Write).await?;
-                Ok(store)
+                lakelands_store::open(location, seams, OpenMode::Write).await
             })
         })
     }
@@ -119,10 +100,7 @@ impl Harness for Pg {
                     store.close().await?;
                 }
                 let location = common::location(&url, lake.as_str(), lake.as_str());
-                let seams = Seams {
-                    engines: vec![Arc::new(PgOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(PgOpener), host);
                 // The engine is reached off the runtime's threads, as the
                 // store reaches it.
                 let (o, l) = (PgOpener, location.clone());
@@ -159,18 +137,15 @@ impl Harness for Pg {
             // where the engine keeps it.
             let location = common::location(&url, lake.as_str(), &common::fresh_schema());
             Box::pin(async move {
-                let seams = Seams {
-                    engines: vec![Arc::new(PgOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(PgOpener), host);
                 lakelands_store::open(location, seams, OpenMode::Create).await
             })
         })
     }
 
-    fn importer(&self) -> Import {
+    fn importer_through(&self) -> ImportThrough {
         let url = self.url.clone();
-        Arc::new(move |from, lake, into, host| {
+        Arc::new(move |from, lake, into, host, through| {
             let url = url.clone();
             Box::pin(async move {
                 // Into a lake handed out already, in its schema; a
@@ -183,11 +158,9 @@ impl Harness for Pg {
                     None => common::fresh_schema(),
                 };
                 let location = common::location(&url, lake.as_str(), &schema);
-                let seams = Seams {
-                    engines: vec![Arc::new(PgOpener)],
-                    ..host
-                };
-                lakelands_store::import(location.clone(), seams.clone(), from).await?;
+                let seams = engine(Arc::new(PgOpener), host);
+                lakelands_store::import_through(location.clone(), seams.clone(), from, through)
+                    .await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
                 let at = location.clone();
                 let writer: Reopen = Arc::new(move |store, host| {
@@ -195,10 +168,7 @@ impl Harness for Pg {
                     Box::pin(async move {
                         store.close().await?;
                         drop(store);
-                        let seams = Seams {
-                            engines: vec![Arc::new(PgOpener)],
-                            ..host
-                        };
+                        let seams = engine(Arc::new(PgOpener), host);
                         lakelands_store::open(location, seams, OpenMode::Write).await
                     })
                 });
@@ -220,10 +190,7 @@ impl Harness for Pg {
         Arc::new(move |lake, host, every, wrap| {
             let location = common::location(&url, lake.as_str(), lake.as_str());
             Box::pin(async move {
-                let seams = Seams {
-                    engines: vec![wrap(Arc::new(PgOpener))],
-                    ..host
-                };
+                let seams = engine(wrap(Arc::new(PgOpener)), host);
                 let (store, standing) = lakelands_store::standby(location, seams, every).await?;
                 Ok((store as Arc<dyn LakeStore>, standing))
             })
@@ -233,10 +200,7 @@ impl Harness for Pg {
     fn aheader(&self) -> Ahead {
         Arc::new(|location, host| {
             Box::pin(async move {
-                let seams = Seams {
-                    engines: vec![Arc::new(PgOpener)],
-                    ..host
-                };
+                let seams = engine(Arc::new(PgOpener), host);
                 let built = lakelands_store::build_ahead(location, seams).await?;
                 Ok(BuiltAhead {
                     ahead: built.ahead,
@@ -390,4 +354,10 @@ async fn a_large_lake_streams_on_the_pg_engine_at_a_hundred_thousand_records() {
         .expect("the check is registered");
     common::drop_schemas(&url);
     assert!(outcome.is_ok(), "{}", outcome.unwrap_err());
+}
+
+/// The host's seams, served by `engine`.
+fn engine(engine: Arc<dyn EngineOpener>, host: Seams) -> Seams {
+    let engines = vec![engine];
+    Seams { engines, ..host }
 }
