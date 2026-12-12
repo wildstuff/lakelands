@@ -1,6 +1,6 @@
 # 059 — A type declares its constraints
 
-> Amended by 128 (lakelands#2033), proposed, not built: a constraint may read, one step through a reference of its record, a field of the key or a source field of an `insert_only` type, and a declaration of that type that would move it is refused while the constraint stands (`docs/decisions/128-a-constraint-may-read-a-source-field-of-the-insert-only-record-its-reference-names.md`).
+> Amended by 128 (lakelands#2033), proposed, not built: a constraint may read, one step through a reference of its record, a field of the key or a stored source, authored or shared field of an `insert_only` type; a write that moves such a field is refused while a live referring record would break, and a declaration of that type that would move it out of reach is refused while the constraint stands (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
 
 ## What is decided
 
@@ -39,9 +39,11 @@ A constraint reads:
   of its type (lakelands#1552), or with no match in the type's one
   series (lakelands#1954);
 - once record 128 is built, `r.f`: one step through a reference field
-  `r` of the record onto a field of the key, or of `authority: source`,
-  of an `insert_only` type of this lake, which no write of any door
-  moves (128 says what retire, erase and migration of that type mean).
+  `r` of the record onto a field of the key, or a stored field of
+  `authority: source`, `authored` or `shared`, of an `insert_only` type
+  of this lake; a write that moves that field is judged against the
+  live records referring to it (128 says what that write, its rights,
+  retire, erase and migration of that type mean).
 
 The declaration refuses `constraint_reads_beyond`, naming the
 constraint and what it reads, when the condition reads something that
@@ -327,5 +329,6 @@ back, a constraint that reads the time, or a field's `known_at` or
 ## How it came to be
 
 - Proposed on lakelands#2033 (record 128, not built): a constraint may
-  read one step through a reference onto a field the source of an
-  `insert_only` type writes once.
+  read one step through a reference onto a stored field of an
+  `insert_only` type, its source's or one a host keeps by `upsert`
+  (second draft, after the operator's decision of 2026-12-12).
