@@ -2998,10 +2998,7 @@ pub fn value_type_change(current: &ValueTypeDecl, new: &ValueTypeDecl) -> ValueT
     if current.kind != new.kind || current.scale != new.scale {
         return ValueTypeChange::Reshaping;
     }
-    if current.one_of == new.one_of
-        && current.constraint == new.constraint
-        && current.format == new.format
-    {
+    if current.accepts_the_same_as(new) {
         return ValueTypeChange::Same;
     }
     let one_of = new.one_of.is_empty()

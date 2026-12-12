@@ -149,6 +149,20 @@ pub struct ValueTypeDecl {
     pub annotations: Annotations,
 }
 
+impl ValueTypeDecl {
+    /// Whether the two accept exactly the same values: the same kind and
+    /// scale, the same `one_of`, `constraint` and `format`. The name, the
+    /// `description` and the `annotations` say nothing about what is
+    /// accepted and are not compared.
+    pub fn accepts_the_same_as(&self, other: &ValueTypeDecl) -> bool {
+        self.kind == other.kind
+            && self.scale == other.scale
+            && self.one_of == other.one_of
+            && self.constraint == other.constraint
+            && self.format == other.format
+    }
+}
+
 /// A field's type: a storage kind, optionally refined by a value type
 /// declared over that kind. A `reference` must name its `target`, a
 /// `vector` its `dimensions` (greater than zero); neither member may be

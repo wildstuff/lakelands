@@ -1092,6 +1092,16 @@ const DECLARATION_KINDS: &[&str] = &[
     "withdraw",
 ];
 
+/// The refusal of a declaration whose `declare` is missing or not a kind:
+/// what is wrong, then the kinds it takes in declaration order.
+fn kinds_named(what: &str) -> String {
+    let kinds: Vec<String> = DECLARATION_KINDS.iter().map(|k| format!("`{k}`")).collect();
+    format!(
+        "{what}: a declaration names its kind in `declare`, one of: {}",
+        kinds.join(", ")
+    )
+}
+
 // Read by hand, not derived: a derived internally tagged enum buffers the
 // declaration before it reads it, and a member refused inside the buffer
 // cannot say where it sits.
@@ -1102,8 +1112,8 @@ impl<'de> Deserialize<'de> for Declaration {
         let mut members = crate::strict::object::<D::Error>(value, "declare")?;
         let kind = match members.remove("declare") {
             Some(serde_json::Value::String(kind)) => kind,
-            Some(_) => return Err(D::Error::custom("`declare` is not a string")),
-            None => return Err(D::Error::missing_field("declare")),
+            Some(_) => return Err(D::Error::custom(kinds_named("`declare` is not a string"))),
+            None => return Err(D::Error::custom(kinds_named("`declare` is missing"))),
         };
         // A setting is named by its key.
         let named = if kind == "setting" { "key" } else { "name" };
@@ -1122,7 +1132,11 @@ impl<'de> Deserialize<'de> for Declaration {
             "setting" => crate::strict::read(members).map(Declaration::Setting),
             "borrow" => crate::strict::read(members).map(Declaration::Borrow),
             "withdraw" => crate::strict::read(members).map(Declaration::Withdraw),
-            other => return Err(D::Error::unknown_variant(other, DECLARATION_KINDS)),
+            other => {
+                return Err(D::Error::custom(kinds_named(&format!(
+                    "`declare` names `{other}`, which is not a kind"
+                ))));
+            }
         };
         read.map_err(|e| D::Error::custom(refusal(&kind, name.as_deref(), &e)))
     }
