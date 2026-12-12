@@ -930,6 +930,12 @@ belongs in the suite, not beside one engine:
 
 - `may_read_answers_as_a_get_of_any_key_would` — 119 and 120 (lakelands#1870, lakelands#1902): `may_read` of a type at a position answers admitted where a `get` of any of its keys is answered or not found, and otherwise the refusal each such `get` answers: a type-wide read, no read of a type, which is refused by name, and no read of one declared `secret` (120), which is not there, a grant of `only` to the owner, of `only_any` to a set of owners, either with `key_or_listing_only` or `whole_sets_only` (admitted, though a filtered `find` or a count is refused, as `KEY_OR_LISTING_ONLY` and `WHOLE_SETS_ONLY` pin), the view a `whole_sets_only` holder may not read whole, an `only` that cannot be applied, a type the lake does not hold and one asked of before it was declared; where admitted, each `get` answers the records the grant admits and not found for the others
 
+**head hash**
+
+- `the_hash_of_the_head_is_the_one_a_verify_of_it_finds` — lakelands#1953: `head_hash` answers the head and the hash of the event at it, as `verify` of that one position answers its `through` and `hash`
+- `the_hash_at_an_earlier_position_is_the_one_a_verify_of_it_finds` — lakelands#1953: `hash_at` of an earlier position answers the hash `verify` of that position finds
+- `the_hash_past_the_head_is_refused_as_out_of_range` — lakelands#1953: `hash_at` of a position past the head is refused as `verify` refuses it: out of range, naming the head
+
 **hidden where**
 
 - `a_field_hidden_where_a_condition_holds_is_not_answered_on_those_records` — 006: a field a grant's `hide_where` lowers to `none` is not answered on a record whose condition field holds one of its values, nor is a derived field built from it; one lowered to `masked` is named masked there; on any other record the type's access stands

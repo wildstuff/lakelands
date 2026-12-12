@@ -64,6 +64,7 @@ mod graph_rank;
 mod graph_steps;
 mod grid;
 mod guard_in_force;
+mod head_hash;
 mod hidden_readers;
 mod hidden_where;
 mod host_cause;
@@ -659,6 +660,9 @@ pub const ALL: &[Check] = &[
     only::WHOLE_SETS_ONLY,
     only::KEY_OR_LISTING_ONLY,
     read_gate::MAY_READ_AS_GET,
+    head_hash::HEAD_HASH_AS_VERIFIED,
+    head_hash::HASH_AT_AS_VERIFIED,
+    head_hash::HASH_PAST_THE_HEAD,
     hidden_where::HIDDEN_NOT_ANSWERED,
     hidden_where::HIDDEN_NOT_TOLD,
     hidden_where::HIDDEN_NO_LEXICAL,
