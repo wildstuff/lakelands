@@ -2,16 +2,19 @@
 
 ## What is decided
 
-**Proposed** on lakelands#2033; not accepted, not built. This is the
-second draft: the first opened only the key and the source fields of the
-referred type, and the operator sent it back to open the fields a host
-keeps by `upsert` as well ("How it came to be"). It amends
-`docs/decisions/059-a-type-declares-its-constraints.md`, which refuses
-every path through a reference in a constraint. 059 carries a note that
-names this record, and its rule is rewritten in place. Nothing of it is
-built in this release. The record decides the rules and sizes the
-build. The last sections say what it costs and what the operator is
-asked.
+**Accepted** on lakelands#2033 (2026-12-12, by the operator), in the
+epic lakelands#2028, to be built in that round. It is the second draft:
+the first opened only the key and the source fields of the referred
+type, and the operator sent it back to open the fields a host keeps by
+`upsert` as well ("How it came to be"). Its open questions are answered
+as recommended, the refusal of a move of a read field included. It
+amends `docs/decisions/059-a-type-declares-its-constraints.md`, which
+refuses every path through a reference in a constraint. 059 carries a
+note that names this record, and its rule is rewritten in place. The
+operator raised the round's ceilings for the builds of records 127 and
+128 (+2 000 product, +3 500 specification together); the rows ride with
+the first pull request that builds either record. The last sections say
+what the build costs.
 
 A leg of a book entry is booked in its account's unit. The leg holds
 `account`, a reference, and `unit`. The account holds `unit` and is
@@ -468,7 +471,7 @@ The files the build owns, each on `origin/develop` at `6cd4d3a2`:
 
 ## Open questions
 
-These are the operator's. Each has a recommendation.
+Answered at the acceptance, each as recommended:
 
 1. **A move of a read field is refused while a referring record would
    break.** *Recommended:* refuse, as above. The alternatives are to
@@ -550,3 +553,6 @@ migration that puts it back judges every record.
   of change, with the build later. This second draft opens authored and
   shared fields, refuses a move of one while a referring record would
   break, and decides the rights of the writer that moves it.
+- On 2026-12-12 the operator accepted the second draft, with every open
+  question answered as recommended, and granted its build room in the
+  same round.
