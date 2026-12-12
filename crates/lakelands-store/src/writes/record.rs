@@ -613,9 +613,9 @@ impl Decide<'_> {
     /// answered, or whose `f` or a matched field a hiding lowers, passed
     /// over as [`Self::latest`] does. `read` is `f` then the matched
     /// fields; none where a matched field of `after` is null. A record
-    /// with no `f` is none's greatest; the index `sort_index.<type>` is
-    /// read from its top or its bottom, and a type without one reads the
-    /// whole series.
+    /// with no `f` is passed over. A type whose `sort_index.<type>` names
+    /// `f` is read from the top or the bottom of that index, any other
+    /// from its whole series.
     fn extreme(
         &self,
         decl: &TypeDecl,

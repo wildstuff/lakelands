@@ -1039,13 +1039,13 @@ impl TypeDecl {
         }
     }
 
-    /// Whether every `preceding`, `highest` and `lowest` in `e`, a constraint or a trigger's
-    /// `when` over this type, reads its series as `declare` takes it: a
-    /// series matched on fields an exact-text index keeps, text or a
-    /// reference, so a write reads one series and never the type unless
-    /// it matches on none (lakelands#1954), and ordered by a field of a
-    /// kind with an order; never over a view's
-    /// rows, which a write stages apart from its records.
+    /// Whether every `preceding`, `highest` and `lowest` in `e`, a
+    /// constraint or a trigger's `when` over this type, reads its series as
+    /// `declare` takes it: a series matched on fields an exact-text index
+    /// keeps, text or a reference, so a write reads one series and never
+    /// the type unless it matches on none (lakelands#1954), and ordered by
+    /// a field of a kind with an order; never over a view's rows, which a
+    /// write stages apart from its records.
     pub fn series_read(&self, e: &crate::expr::Expr) -> Result<(), Case> {
         let kind = |n: &FieldName| self.field(n).map(|f| f.ty.kind);
         for series in e.series().into_keys() {

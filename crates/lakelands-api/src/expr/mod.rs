@@ -136,6 +136,9 @@ pub use kept::keepable;
 pub use parse::{ParseError, arity, func_by_name, func_name, parse, print};
 pub use rewrite::{expand, expand_kept, rewrite};
 
+// INTERIM: lakelands#1995 — the function rides the series key as a head no
+// field is named, so a `preceding` never reads its series; a typed series
+// key replaces it across the api, the core, the store and the engines.
 /// What heads the series of a `highest` and of a `lowest`, which no field
 /// is named, so no `preceding` reads the same series.
 const HIGHEST: &str = "highest()";
