@@ -633,14 +633,13 @@ impl Lake {
                                 crate::sealing::USED.to_owned(),
                                 crate::sealing::used_by(source),
                             );
-                            let list = match staged.outputs.get(&place).and_then(|l| l.last()) {
-                                Some((_, v)) => {
-                                    Some(std::sync::Arc::new(crate::sealing::List::of(v.clone())))
-                                }
-                                None => self.keys.listed(view, source)?,
-                            };
-                            self.keys
-                                .prove_failed(source, sealed, e.position, list.as_deref())?;
+                            let used = staged.outputs.get(&place).and_then(|l| l.last());
+                            self.keys.prove_failed(
+                                source,
+                                sealed,
+                                e.position,
+                                (view, used.map(|(_, v)| v)),
+                            )?;
                         }
                         opened?
                     }

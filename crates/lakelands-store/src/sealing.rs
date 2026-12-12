@@ -392,7 +392,8 @@ impl Keys {
     /// Prove version `id` of `source` where the fold failed to open the
     /// value sealed with it at `position`, before the list [`USED`] names
     /// the version: the same proof ([`Self::prove`]), from the first use
-    /// the list gives, else from that value. A version is proven once
+    /// the list gives (the fold's own `staged` one before the view's),
+    /// else from that value. A version is proven once
     /// per open. `key_other` where the key store gives other bytes;
     /// `Ok` where it does not, and the failure stands.
     pub fn prove_failed(
@@ -400,7 +401,7 @@ impl Keys {
         source: &SourceId,
         sealed: &Sealed,
         position: Position,
-        list: Option<&List>,
+        (view, staged): (&dyn ProjectionView, Option<&Value>),
     ) -> Result<()> {
         let id = &sealed.key;
         if lock(&self.held)
@@ -412,6 +413,11 @@ impl Keys {
         let Some(key_of) = self.store()?.key(&self.lake, source, id)? else {
             return Ok(());
         };
+        let list = match staged {
+            Some(v) => Some(Arc::new(List::of(v.clone()))),
+            None => self.listed(view, source)?,
+        };
+        let list = list.as_deref();
         let at = list.and_then(|l| Some((l, l.firsts.iter().position(|f| &f.0 == id)?)));
         let (first, until) = match at {
             Some((l, i)) => (l.firsts[i].1, l.firsts.get(i + 1).map(|(_, p)| *p)),

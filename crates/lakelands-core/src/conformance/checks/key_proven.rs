@@ -152,7 +152,7 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
 
 check!(
     KEY_OTHER_FOLD = a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value,
-    "058 (lakelands#1884): other bytes under a key's version are refused `key_other`, naming the source, the key and the position of the value, where the fold meets them, not as `unsealable`: in a rebuild of the projection from the log, and in the catch-up of a writer's open over events appended after its last fold; a sealed value damaged under the right key is still refused `unsealable`",
+    "058 (lakelands#1884): other bytes under a key's version are refused `key_other`, naming the source, the key and the position of the value, where the fold meets them, not as `unsealable`: in a rebuild of the projection from the log, and in the catch-up of a writer's open over events appended after its last fold; a sealed value damaged under the right key is still refused `unsealable` where the version has an earlier value to prove it by; the version's first value is the other check",
     given
 );
 
@@ -223,24 +223,11 @@ async fn a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value(
         .into_iter()
         .find(|e| e.position == at)
         .ok_or_else(|| Failure::new("`p1`'s event is in the log"))?;
-    let copy = |p1: lakelands_api::event::Event, damaged: bool| -> Lines {
-        Box::new(move |(tip, prev), fence| {
-            let mut e = p1;
-            if damaged && let Some(b) = e.sealed.as_mut().and_then(|s| s.boxed.as_mut()) {
-                let first = if b.starts_with('A') { "B" } else { "A" };
-                b.replace_range(..1, first);
-            }
-            let position = tip.next();
-            e.id = lakelands_api::event::EventId(format!("{:032x}", position.0));
-            (e.position, e.prev, e.fence) = (position, prev, fence);
-            (vec![canonical_line(e)], 0)
-        })
-    };
     keys.give((&lake, &crm), &k, Some(wrong));
     let c = (given.continued)(
         Some(store),
         lake.clone(),
-        copy(p1.clone(), false),
+        copy_of(p1.clone(), false, None),
         OpenMode::Write,
         with(&keys),
     );
@@ -256,7 +243,7 @@ async fn a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value(
     let c = (given.continued)(
         None,
         lake.clone(),
-        copy(p1, true),
+        copy_of(p1, true, None),
         OpenMode::Write,
         with(&keys),
     );
@@ -265,6 +252,78 @@ async fn a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value(
         matches!(c.opened.as_ref().err(), Some(Error::Unavailable { situation })
             if matches!(&**situation, Situation::Unsealable { .. })),
         "a writer's open whose catch-up meets a value of `crm` damaged under the right key must answer unavailable as `unsealable`; it answered {:?}",
+        c.opened.as_ref().err()
+    );
+
+    Ok(())
+}
+
+/// A line below the store: `p1`'s event again, at the next position,
+/// under `key` if given, its box damaged if `damaged`.
+fn copy_of(p1: lakelands_api::event::Event, damaged: bool, key: Option<KeyId>) -> Lines {
+    Box::new(move |(tip, prev), fence| {
+        let mut e = p1;
+        if let (Some(key), Some(s)) = (key, e.sealed.as_mut()) {
+            s.key = key;
+        }
+        if damaged && let Some(b) = e.sealed.as_mut().and_then(|s| s.boxed.as_mut()) {
+            let first = if b.starts_with('A') { "B" } else { "A" };
+            b.replace_range(..1, first);
+        }
+        let position = tip.next();
+        e.id = lakelands_api::event::EventId(format!("{:032x}", position.0));
+        (e.position, e.prev, e.fence) = (position, prev, fence);
+        (vec![canonical_line(e)], 0)
+    })
+}
+
+check!(
+    KEY_OTHER_FIRST = a_rebuild_over_a_versions_damaged_first_value_cannot_tell_it_from_other_bytes,
+    "058 (lakelands#1884): a rebuild that meets a version's first sealed value damaged, under the right key, refuses it `key_other`, naming the source, the key and the value's position: nothing earlier proves the version, and the damage is not told from other bytes",
+    given
+);
+
+async fn a_rebuild_over_a_versions_damaged_first_value_cannot_tell_it_from_other_bytes(
+    store: Store,
+    given: Given,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
+    let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let mark = store.head().await.must("reading the head")?;
+    let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    l.ingest("crm", vec![ada]).await.must("ingesting p1")?;
+    let at = position_of(store.as_ref(), mark, "p1").await?;
+    let k = first(&keys, store.as_ref(), "crm")?;
+    let p1 = log_events(store.as_ref())
+        .await?
+        .into_iter()
+        .find(|e| e.position == at)
+        .ok_or_else(|| Failure::new("`p1`'s event is in the log"))?;
+    let right = keys
+        .key(&lake, &crm, &k)
+        .ok()
+        .flatten()
+        .map(|k| k.0)
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?;
+    let k2 = lakelands_api::seam::KeyStore::create(keys.as_ref(), &lake, &crm)
+        .must("making a version")?;
+    keys.give((&lake, &crm), &k2, Some(right));
+    let c = (given.continued)(
+        Some(store),
+        lake.clone(),
+        copy_of(p1, true, Some(k2.clone())),
+        OpenMode::Rebuild,
+        with(&keys),
+    );
+    let c = c.await.doing("rebuilding over a damaged first value")?;
+    ensure!(
+        matches!(c.opened.as_ref().err(), Some(Error::Unavailable { situation })
+            if matches!(&**situation, Situation::KeyOther { source, key, .. }
+                if source == &crm && key == &k2)),
+        "a rebuild whose first value of a version of `crm`'s key is damaged must answer unavailable as `key_other` naming `crm` and the version; it answered {:?}",
         c.opened.as_ref().err()
     );
     Ok(())
