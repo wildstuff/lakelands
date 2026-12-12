@@ -651,7 +651,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_purge() {
         // A part of `part_events`: the act's turns after its first, timed
         // from `source_purged` to its answer.
         let (of, room) = (2_000usize, 500u32);
-        let (_place, lake, doors) = brought(on, "purge-part-time", of, room).await;
+        let (_place, lake, _doors) = brought(on, "purge-part-time", of, room).await;
         let start = head(&lake);
         let (tx, ended) = oneshot::channel();
         crate::purge::start(&lake, "crm".into(), None, None, Some(tx));
@@ -720,7 +720,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_remove() {
         // A part of `part_events`: the act's turns after its first, timed
         // from `values_removed` to its answer.
         let (of, room) = (2_000usize, 500u32);
-        let (_place, lake, doors) = brought(on, "remove-part-time", of, room).await;
+        let (_place, lake, _doors) = brought(on, "remove-part-time", of, room).await;
         let (tx, ended) = oneshot::channel();
         crate::remove::start(&lake, "crm".into(), all(), false, None, Some(tx));
         let began = Instant::now();
@@ -782,7 +782,7 @@ async fn a_write_waits_for_at_most_a_part_of_a_forget() {
         // A part of `part_events`: the act's turns after its first, timed
         // from `source_forgotten` to its answer.
         let (of, room) = (2_000usize, 500u32);
-        let (_place, lake, doors) = brought(on, "forget-part-time", of, room).await;
+        let (_place, lake, _doors) = brought(on, "forget-part-time", of, room).await;
         let start = head(&lake);
         let (tx, ended) = oneshot::channel();
         crate::forget::start(&lake, vec!["crm".into()], None, false, Some(tx));
