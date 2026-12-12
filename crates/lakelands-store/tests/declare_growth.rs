@@ -19,7 +19,7 @@
 //! are slower than the rows above it; the one before it, there, took
 //! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
 //! between the first two builds, clear of each; that of the apply again,
-//! 4 s, between the last two.
+//! 2 s, between the last two.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,7 +36,7 @@ use lakelands_engine_mem::MemoryOpener;
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
 /// The ceiling of the K = 400 set applied again, wholly in force.
-const AGAIN: Duration = Duration::from_secs(4);
+const AGAIN: Duration = Duration::from_secs(2);
 
 /// Four value types, then `k` types of 20 fields, five of each value
 /// type, then a verb on each type.

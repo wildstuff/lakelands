@@ -203,12 +203,13 @@ impl<'a> Reader<'a> {
                 };
                 if let Some(was) = &was {
                     let then = Sight::reading(asked.clone(), &self.shape.renames, Some(at), was);
+                    let listed = then.declared();
                     for held in declarations
                         .iter()
                         .filter(withdraws)
                         .filter_map(|d| was.held(d))
                     {
-                        if !then.lists(&held) {
+                        if !then.lists_among(&held, &listed) {
                             return Ok(None);
                         }
                     }

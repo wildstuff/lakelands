@@ -231,7 +231,7 @@ impl Call<'_> {
             !matches!(d, Declaration::Type(_) | Declaration::Withdraw(_))
                 && f.is_none_or(|f| computes(f, false))
                 && (f.is_some_and(|f| computes(f, true))
-                    || held.any(|x| x.what() == d.what() && !sees.lists(x)))
+                    || held.any(|x| x.what() == d.what() && !sees.lists_among(x, &declared)))
         };
         granted(!sent.iter().any(taken))?;
         tools_as_shown(self.who, o, &seen, sent)?;
