@@ -440,6 +440,9 @@ belongs in the suite, not beside one engine:
 - `a_null_each_is_a_group_of_its_own` — 127: members whose `each` is null are one group, apart from every other: the refusal names it with `group` null
 - `parents_go_in_key_order_and_groups_in_canonical_order` — 127: a unit breaking several groups is refused at the first parent in key order and, in it, the first group in the canonical order of its bytes
 - `every_group_of_a_touched_parent_is_judged` — 127: every group of a touched parent is judged, a group the unit did not write too: a write into one group is refused for another that an erase left broken, and the erase report names the groups under `breaches`
+- `the_dry_runs_judge_each_group` — 127: `upsert_preflight` answers what `upsert` does for a write breaking a group, naming it, `judge` judges a candidate by group, and `apply_dry_run` refuses a set rule with `each` added to a type that holds records as `apply` does
+- `a_take_back_reports_the_groups_it_leaves_broken` — 127: taking a delivery back is not refused for a group it leaves broken; its report names the rule, the parent and the group under `breaches`
+- `an_erased_each_moves_its_member_to_the_null_group` — 127: a member whose `each` is erased is counted in the null group, which its erase report names and a later write is refused for
 - `an_unreadable_each_is_not_granted` — 127: a writer kept from the field `each` names is refused `not_granted` before the set is judged
 - `a_rule_without_each_names_no_group` — 127: the refusal of a set rule without `each` carries no `each` and no `group`
 
