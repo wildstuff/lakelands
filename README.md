@@ -234,7 +234,7 @@ d=../examples/liquidity/data
 lakelands ingest $d/partners.csv --source crm --map $d/partners.map.json
 lakelands ingest $d/invoices-august.csv --source erp --map $d/invoices.map.json
 lakelands ingest $d/invoices-september.csv --source erp --map $d/invoices.map.json
-lakelands serve --mcp                        # stdio for an MCP client; HTTP too when server.bind is set
+lakelands serve --mcp                        # stdio for an MCP client; HTTP too when server.bind is set; ends when stdin closes
 lakelands verify                             # every event's hash and every checkpoint, beside the serve
 ```
 

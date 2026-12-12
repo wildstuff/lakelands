@@ -1701,15 +1701,15 @@ async fn a_closed_standby_gives_back_the_readers_it_took_over_with() {
         .expect("a note");
     drop((lake, doors));
     let every = Duration::from_millis(10);
-    let (store, standing) =
-        crate::doors::standby(place.location.clone(), place.seams.clone(), every)
-            .await
-            .expect("the standby opens");
-    standing.await.expect("the standby takes the lease");
-    Doors::of(store.as_ref())
-        .read("note", "a")
+    // No kinds are owed: the look at what the lake owes runs off the writer,
+    // unawaited, and would hold the taken-over handle's reader while it is
+    // counted (lakelands#2008).
+    let (lake, standing) = standing_by(place.location.clone(), place.seams.clone(), every, &[])
         .await
-        .expect("a read");
+        .expect("the standby opens");
+    let store = Store::new(lake);
+    standing.await.expect("the standby takes the lease");
+    Doors::of(&store).read("note", "a").await.expect("a read");
     store.close().await.expect("the lake closes");
     let closed = store
         .release_idle(Duration::ZERO)
