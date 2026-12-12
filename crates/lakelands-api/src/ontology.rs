@@ -1043,7 +1043,7 @@ impl TypeDecl {
             }
         }
         self.reads_declared(&e)?;
-        if e.set_never_passes(c.each.is_some()) {
+        if e.set_never_passes_in(c.each.is_some()) {
             return Err(beyond(Beyond::NoSetPasses));
         }
         Ok(e)
