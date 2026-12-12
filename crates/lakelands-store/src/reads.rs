@@ -184,7 +184,7 @@ mod find;
 mod held;
 mod in_force;
 mod judge;
-pub(crate) use in_force::at_or_below;
+pub(crate) use in_force::{at_or_below, first_fit};
 pub(crate) use judge::{Judging, Rule, bounded, rules as judged_rules};
 mod measures;
 mod proposals;

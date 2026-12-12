@@ -241,7 +241,7 @@ async fn a_constraint_reads_the_record_before_it_in_its_series(store: Store) -> 
     let q = find_where("preceding(stand, datum, meter) > 0");
     let found = cat.find(&l.own, &"reading".into(), q).await;
     ensure!(
-        unordered && matches!(invalid_case(&found), Some(Case::PrecedingHere)),
+        unordered && matches!(invalid_case(&found), Some(Case::PrecedingHere { .. })),
         "a series ordered by JSON is refused `preceding_unordered`, and a `preceding` in a \
          `find` `preceding_here`: {a:?}, {found:?}"
     );
@@ -591,7 +591,7 @@ async fn a_guard_reads_the_record_before_it_in_its_series(store: Store) -> Held 
     declare(&l, view).await?;
     l.set("view_kept.hours", json!(true)).await?;
     let on_view = try_declare(&l, trigger("v", "hours", "preceding(n, n, meter) is null")).await?;
-    let here = matches!(invalid_case(&on_view), Some(Case::PrecedingHere));
+    let here = matches!(invalid_case(&on_view), Some(Case::PrecedingHere { .. }));
     let number = typed(
         "reading",
         &["no"],
