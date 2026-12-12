@@ -1936,7 +1936,10 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   the lease's situation and appends nothing, and the handle reads on.
 - **Health and readiness of `lakelands serve --mcp`.** `serve` refuses to
   run without `--mcp`; it serves HTTP as well when the root's `server`
-  section sets `bind` (`docs/settings.md`), else stdio only. With that
+  section sets `bind` (`docs/settings.md`), else stdio only. The command
+  ends when its standard input closes, the HTTP door included; `serve`
+  has no mode for HTTP alone, so a host that wants the door keeps stdin
+  open. With that
   section configured, the HTTP door answers `GET /livez` (`200`, the
   process is up) and `GET /readyz` (`200` when every lake it serves is
   open, holding its writer lease as its handle knows it, and answering
