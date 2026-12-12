@@ -1868,7 +1868,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     quarantined: 1,
                 }],
                 beyond_sight: true,
-                breaches: vec![],
+                breaches: vec![breach()],
             }),
         ),
         ("purge_reference", members(&purge_reference())),
