@@ -176,6 +176,22 @@ impl Call<'_> {
         let mut others = Vec::new();
         // A bundle wholly in force, answered as `apply` answers it.
         let mut in_force = None;
+        // A move a step reads, by an upsert or a verb, is granted as at a
+        // write, from the grants alone; the accept judges the records (128).
+        let sees = Sight::held(self.who, &w.ontology);
+        let steps_granted = |ty: &TypeName, key: &RecordKey, patch: &Patch| -> Result<()> {
+            let asked = ProposedWrite::Upsert {
+                ty: ty.clone(),
+                key: key.clone(),
+                patch: patch.clone(),
+                opts: WriteOpts::default(),
+            };
+            let stepped = steps_moved(&w.ontology, view.as_ref(), &asked)?;
+            match stepped.iter().all(|(on, e)| sees.steps_back(on, e)) {
+                true => Ok(()),
+                false => Err(Error::not_granted()),
+            }
+        };
         match &mut write {
             ProposedWrite::Upsert {
                 ty,
@@ -184,19 +200,7 @@ impl Call<'_> {
                 opts,
             } => {
                 pinned = pin(&d, ty)?;
-                // A move a step reads is granted as at a write, from the
-                // grants alone; the accept judges the records (128).
-                let sees = Sight::held(self.who, &w.ontology);
-                let asked = ProposedWrite::Upsert {
-                    ty: ty.clone(),
-                    key: key.clone(),
-                    patch: patch.clone(),
-                    opts: WriteOpts::default(),
-                };
-                let stepped = steps_moved(&w.ontology, view.as_ref(), &asked)?;
-                if !stepped.iter().all(|(on, e)| sees.steps_back(on, e)) {
-                    return Err(Error::not_granted());
-                }
+                steps_granted(ty, key, patch)?;
                 let mut plan = d.plan(Op::Upsert(ty, key, patch), opts.expected_version)?;
                 let EventBody::RecordUpserted {
                     patch: mut checked, ..
@@ -236,7 +240,12 @@ impl Call<'_> {
                 let (key, expected) = (key.as_ref(), opts.expected_version);
                 let (decl, checked, may) = self.callable(&w, verb, true, key, payload, expected)?;
                 // A call that could not run when accepted is not proposed (013).
-                d.plan(Op::Call(&decl, key, &checked), expected)?;
+                let planned = d.plan(Op::Call(&decl, key, &checked), expected)?;
+                for draft in &planned.drafts {
+                    if let EventBody::RecordUpserted { ty, key, patch, .. } = &draft.body {
+                        steps_granted(ty, key, patch)?;
+                    }
+                }
                 (*payload, pinned) = (checked, may);
             }
             // A change of the ontology is checked now as its door would

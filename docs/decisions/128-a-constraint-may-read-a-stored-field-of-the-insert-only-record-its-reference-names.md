@@ -4,7 +4,10 @@
 
 **Accepted** on lakelands#2033 (2026-12-12, by the operator), in the
 epic lakelands#2028, and **built** on lakelands#2033 in that round, in
-format 29. It is the second draft:
+format 29, but for one sentence: the referred type's description does
+not yet tell `f` as read by another type's constraint ("What the
+constraint reads, its writer must read, on both sides"). It is the
+second draft:
 the first opened only the key and the source fields of the referred
 type, and the operator sent it back to open the fields a host keeps by
 `upsert` as well ("How it came to be"). Its open questions are answered
@@ -228,7 +231,8 @@ side, and a refusal names nothing the writer is not shown.
 `describe_type` tells the constraint, on the referring type, only to one
 who reads every field it reads, `r.f` included. On the referred type,
 `describe_type` tells `f` as read by a constraint of another type only
-to one so told. Another reader learns that `f` is guarded only by a
+to one so told; that is not built yet, and until it is the referred
+type's description tells it to no one. Another reader learns that `f` is guarded only by a
 `not_granted` it can read from its own grants.
 
 ### The referred type's declarations and migrations while the constraint stands

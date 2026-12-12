@@ -476,8 +476,8 @@ pub(crate) fn steps_left(
 ) -> Result<Vec<lakelands_api::write::Breach>> {
     let o = &w.ontology;
     let mut broken: BTreeMap<(TypeName, usize), BTreeSet<RecordKey>> = BTreeMap::new();
-    // A record a purge took reads as not there; its error, as not taken.
-    let gone = |x: &StoredRecord| crate::purge::purged_away(view, x).unwrap_or(false);
+    // A record a purge took reads as not there; a failed read fails the act.
+    let gone = |x: &StoredRecord| crate::purge::purged_away(view, x);
     for ((ty, key), now) in left {
         if !o.types.get(ty.as_str()).is_some_and(|e| e.decl.insert_only) {
             continue;
@@ -539,7 +539,10 @@ pub(crate) fn steps_left(
                         let found = match (t, k) {
                             (Some(t), Some(k)) => match left.get(&(t.clone(), k.clone())) {
                                 Some(x) => x.clone(),
-                                None => view.get(&t, &k)?.filter(|x| !x.retired || !gone(x)),
+                                None => match view.get(&t, &k)? {
+                                    Some(x) if x.retired && gone(&x)? => None,
+                                    x => x,
+                                },
                             },
                             _ => None,
                         };

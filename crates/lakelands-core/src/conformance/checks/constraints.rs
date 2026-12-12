@@ -911,9 +911,9 @@ check! { STEP_OVER_STORED = a_step_reads_a_source_an_authored_an_admitted_and_a_
 check! { STEP_REFUSED_AT_DECLARATION = a_step_beyond_a_stored_field_is_refused_at_its_declaration, "128: a constraint reading past one step, through a reference to a type not insert-only, to a borrowed type, onto a field a verb moves or the store fills, or through a reference inside one write's reading, is refused `constraint_reads_beyond` naming the part; a field the referred type does not declare is `unknown_field`, and an author not reading it is `not_granted`" }
 check! { STEP_REFERRED_DECLARATIONS = a_change_of_the_referred_type_keeps_what_a_step_reads, "128: a change of the referred type that keeps what a step reads is taken; one that turns it off insert-only, fills the field a step reads, retypes it or drops it is refused `constraint_reads_beyond` with `step_moved`, and `not_granted` to an author not told the constraint" }
 check! { STEP_REFERRING_WRITE = the_referring_write_reads_the_record_at_head_with_its_unit_laid_over, "128: a write of the referring record reads the referred one at the head with its own unit laid over: a moved reference is judged, a null reference compares false and a missing one is refused by its reference first, a retired account is read as stored, a leg's accept reads the account at the head, and `upsert_preflight` answers what `upsert` does and appends nothing" }
-check! { STEP_REFERRED_WRITE = a_write_of_the_referred_record_steps_back_to_its_legs, "128: a write moving a field a step reads judges every live record that refers to it, by upsert, a verb, a proposal and its accept: the first leg it breaks is named, a retired leg is not judged, a field no step reads moves freely, and the legs judged count against `max_set_changes`, past it refused `too_large` on the constraint", given }
-check! { STEP_RIGHTS = a_step_is_granted_on_both_sides, "128: a writer of the leg not reading the account's field is `not_granted`; a writer of the account is granted the step back only holding `restricted`, with no `only` on the leg's type, and reading every field the constraint reads, else `not_granted`, naming nothing; a proposal of that write is granted so at its propose" }
-check! { STEP_ACTS = acts_leave_the_leg_standing_and_report_it, "128, 065, 115 and 039: erasing, taking back and purging the field a leg reads are not refused; the leg stands, the act's report lists it under `breaches`, and the next write judged against it is refused" }
+check! { STEP_REFERRED_WRITE = a_write_of_the_referred_record_steps_back_to_its_legs, "128: a write moving a field a step reads judges every live record that refers to it, by upsert, a verb, a proposal and its accept: the first leg it breaks is named, the account and its legs moved in one append are taken, a move every leg holds is taken, a retired leg is not judged, a field no step reads moves freely, and the legs judged count against `max_set_changes`, past it refused `too_large` on the constraint and at it judged", given }
+check! { STEP_RIGHTS = a_step_is_granted_on_both_sides, "128: a writer of the leg not reading the reference or the account's field, withheld the account or kept from its field where hidden is `not_granted`, whatever the value, and one outside the account's `only` cannot name it, `not_live`; a writer of the account is granted the step back only holding `restricted`, with no `only` on the leg's type, and reading every field the constraint reads, else `not_granted`, naming nothing; a proposal of that write, by an upsert or a verb, is granted so at its propose" }
+check! { STEP_ACTS = acts_leave_the_leg_standing_and_report_it, "128, 065, 115 and 039: erasing, taking back and purging the field a leg reads, an authored one among them, are not refused; the leg stands, the act's report lists it under `breaches`, and the next write judged against it, or a move of another record it reads, is refused" }
 
 /// The insert-only `book_account` (or `name`), `unit` of `authority`,
 /// admitting `wire` where `admits`.
@@ -1353,6 +1353,16 @@ async fn a_write_of_the_referred_record_steps_back_to_its_legs(store: Store, giv
         a.is_ok(),
         "a field no step reads moves freely; it answered {a:?}"
     );
+    let proposal = |ty: &str, key: &str, unit: &str| ProposedWrite::Upsert {
+        ty: ty.into(),
+        key: key.into(),
+        patch: patch(json!({"unit": unit})),
+        opts: WriteOpts::default(),
+    };
+    let propose = async |w| match l.cat.propose(&l.own, w, "review".into()).await {
+        Ok(Outcome::Proposed { proposal, .. }) => Ok(proposal),
+        other => Err(Failure::new(format!("a proposal is due: {other:?}"))),
+    };
     l.declare_as(
         write_verb("to_gbp", "book_account", "unit", "'GBP'"),
         "a verb moving the unit",
@@ -1371,16 +1381,6 @@ async fn a_write_of_the_referred_record_steps_back_to_its_legs(store: Store, giv
         leg_broke(&called, "L-1"),
         "a verb's move is stepped back; it answered {called:?}"
     );
-    let proposal = |ty: &str, key: &str, unit: &str| ProposedWrite::Upsert {
-        ty: ty.into(),
-        key: key.into(),
-        patch: patch(json!({"unit": unit})),
-        opts: WriteOpts::default(),
-    };
-    let propose = async |w| match l.cat.propose(&l.own, w, "review".into()).await {
-        Ok(Outcome::Proposed { proposal, .. }) => Ok(proposal),
-        other => Err(Failure::new(format!("a proposal is due: {other:?}"))),
-    };
     // A proposal is granted the step back at its propose and filed; its
     // accept judges the legs.
     let filed = propose(proposal("book_account", "A-1", "CHF")).await?;
@@ -1405,12 +1405,56 @@ async fn a_write_of_the_referred_record_steps_back_to_its_legs(store: Store, giv
     l.retire("leg", "L-3").await?;
     let a = unit_of(&l, &l.own, "A-2", "JPY").await;
     ensure!(a.is_ok(), "a retired leg is not judged; it answered {a:?}");
+    // A move every leg holds walks them all, reading the moved value.
+    l.declare_json(account_type("wide_account", "authored", false))
+        .await?;
+    let holds = "unit = account.unit or account.unit = 'ANY'";
+    l.declare_json(leg_type("wide_leg", "wide_account", holds))
+        .await?;
+    l.upsert("wide_account", "W-1", json!({"unit": "EUR"}))
+        .await?;
+    for k in ["W-L1", "W-L2"] {
+        let fields = json!({"account": "W-1", "unit": "EUR", "amount": 5});
+        l.upsert("wide_leg", k, fields).await?;
+    }
+    let a = try_upsert(
+        l.cat.as_ref(),
+        &l.own,
+        "wide_account",
+        "W-1",
+        json!({"unit": "ANY"}),
+    )
+    .await;
+    ensure!(
+        a.is_ok(),
+        "a move every leg holds is taken; it answered {a:?}"
+    );
+    // The account and every leg on it moved in one append hold: each leg
+    // holds at its propose, and the append is judged as it leaves them.
+    let mut together = Vec::new();
+    for (ty, key) in [
+        ("wide_account", "W-1"),
+        ("wide_leg", "W-L1"),
+        ("wide_leg", "W-L2"),
+    ] {
+        together.push(propose(proposal(ty, key, "USD")).await?);
+    }
+    let a = l.cat.accept_many(&l.own, &together).await;
+    ensure!(
+        a.is_ok(),
+        "the account and its legs moved in one append are taken; it answered {a:?}"
+    );
     let store = at_one_set_change(&given, store, "a lake of one set change").await?;
     let l = Lake::of(store.as_ref());
     let a = unit_of(&l, &l.own, "A-1", "SEK").await;
     ensure!(
         matches!(refused_on(&a), Some((f, Refusal::TooLarge { max: 1 })) if f == "same_unit"),
         "two legs to judge past one set change is `too_large` on `same_unit`; it answered {a:?}"
+    );
+    let a = unit_of(&l, &l.own, "A-3", "SEK").await;
+    ensure!(
+        leg_broke(&a, "L-9"),
+        "one leg to judge at one set change is judged; it answered {a:?}"
     );
     Ok(())
 }
@@ -1431,6 +1475,54 @@ async fn a_step_is_granted_on_both_sides(store: Store) -> Held {
         matches!(reason(&a), Some(Refusal::NotGranted)),
         "a writer of a leg kept from the account's unit is not granted; it answered {a:?}"
     );
+    // A write of the leg that would hold is refused all the same.
+    l.upsert("book_account", "A-1", json!({"note": "secret"}))
+        .await?;
+    let leg_side = [
+        (
+            "not reading the leg's reference",
+            json!({"types": {"leg": {"fields": {"account": "none"}}}}),
+        ),
+        (
+            "withheld the account",
+            json!({"types": {"book_account": {"default": "none"}}}),
+        ),
+        (
+            "outside `only` on the account",
+            json!({"types": {"book_account": {"only": {"note": "mine"}}}}),
+        ),
+        (
+            "kept from the account's unit where it is hidden",
+            json!({"types": {"book_account": {"hide_where": [
+            {"field": "note", "values": ["secret"], "fields": {"unit": "none"}}]}}}),
+        ),
+    ];
+    for (i, (what, mut g)) in leg_side.into_iter().enumerate() {
+        g["default"] = json!("write");
+        let who = holder(store.as_ref(), &format!("clerk{i}"), g);
+        // A new leg names its account where its writer sees the reference.
+        let fields = if i < 2 {
+            json!({"unit": "EUR"})
+        } else {
+            json!({"account": "A-1", "unit": "EUR"})
+        };
+        let a = try_upsert(l.cat.as_ref(), &who, "leg", &format!("L-1{i}"), fields).await;
+        // Outside `only`, the account is not there for the writer to name.
+        let refused = if i == 2 {
+            matches!(case_of(&a), Some(Case::NotLive { key, .. }) if key.as_str() == "A-1")
+        } else {
+            matches!(reason(&a), Some(Refusal::NotGranted))
+        };
+        ensure!(
+            refused,
+            "a writer of a leg {what} is refused; it answered {a:?}"
+        );
+    }
+    l.declare_as(
+        write_verb("to_gbp", "book_account", "unit", "'GBP'"),
+        "a verb moving the unit",
+    )
+    .await?;
     let grants = [
         ("without `restricted`", json!({"default": "write"}), false),
         (
@@ -1463,18 +1555,28 @@ async fn a_step_is_granted_on_both_sides(store: Store) -> Held {
             opts: WriteOpts::default(),
         };
         let p = l.cat.propose(&who, w, "review".into()).await;
+        // And a proposal of a verb's move of it.
+        let call = ProposedWrite::Call {
+            verb: "to_gbp".into(),
+            key: Some("A-1".into()),
+            payload: patch(json!({})),
+            opts: WriteOpts::default(),
+        };
+        let v = l.cat.propose(&who, call, "review".into()).await;
         let right = match granted {
-            true => a.is_ok() && leg_broke(&broke, "L-1") && p.is_ok(),
+            true => a.is_ok() && leg_broke(&broke, "L-1") && p.is_ok() && v.is_ok(),
             false => {
                 [&a, &broke]
                     .iter()
                     .all(|a| matches!(reason(a), Some(Refusal::NotGranted)))
-                    && matches!(reason(&p), Some(Refusal::NotGranted))
+                    && [&p, &v]
+                        .iter()
+                        .all(|p| matches!(reason(p), Some(Refusal::NotGranted)))
             }
         };
         ensure!(
             right,
-            "a writer of the account {what} is {}: {a:?}, {broke:?}, {p:?}",
+            "a writer of the account {what} is {}: {a:?}, {broke:?}, {p:?}, {v:?}",
             if granted {
                 "granted the step back"
             } else {
@@ -1497,13 +1599,15 @@ async fn acts_leave_the_leg_standing_and_report_it(store: Store) -> Held {
             .doing("feeding an account")?;
         put_leg(&l, leg, json!(a), "EUR").await.must("a leg")?;
     }
-    let listed = |breaches: &[lakelands_api::write::Breach], leg: &str| {
+    let listed_on = |breaches: &[lakelands_api::write::Breach], ty: &str, leg: &str| {
         breaches.iter().any(|b| {
             b.constraint.as_str() == "same_unit"
-                && b.ty.as_str() == "leg"
+                && b.ty.as_str() == ty
                 && b.sample_keys.contains(&RecordKey::from(leg))
         })
     };
+    let listed =
+        |breaches: &[lakelands_api::write::Breach], leg: &str| listed_on(breaches, "leg", leg);
     let erased = store
         .erase_values(
             &Selection::Record {
@@ -1569,6 +1673,81 @@ async fn acts_leave_the_leg_standing_and_report_it(store: Store) -> Held {
     ensure!(
         leg_broke(&next, "L-4"),
         "the next write of L-4 is judged and refused; it answered {next:?}"
+    );
+    // An authored field is erased as a source's is.
+    l.declare_json(account_type("own_account", "authored", false))
+        .await?;
+    l.declare_json(leg_type("own_leg", "own_account", "unit = account.unit"))
+        .await?;
+    l.upsert("own_account", "O-1", json!({"unit": "EUR"}))
+        .await?;
+    let fields = json!({"account": "O-1", "unit": "EUR", "amount": 5});
+    l.upsert("own_leg", "OL-1", fields.clone()).await?;
+    let erased = store
+        .erase_values(
+            &Selection::Record {
+                ty: "own_account".into(),
+                key: "O-1".into(),
+                field: Some("unit".into()),
+            },
+            false,
+            None,
+            false,
+        )
+        .await
+        .must("erasing an authored unit a leg reads, which is not refused")?;
+    ensure!(
+        listed_on(&erased.breaches, "own_leg", "OL-1"),
+        "the erase of an authored unit lists OL-1; it listed {:?}",
+        erased.breaches
+    );
+    let next = try_upsert(l.cat.as_ref(), &l.own, "own_leg", "OL-2", fields).await;
+    ensure!(
+        step_broke(next.as_ref().err(), "own_leg", "OL-2"),
+        "the next leg on the erased authored unit is refused; it answered {next:?}"
+    );
+    // A move of the account steps back to a leg whose other step a purge
+    // took, and reads that one as not there.
+    l.declare_json(account_type("contra", "source", false))
+        .await?;
+    l.declare_json(
+        json!({"declare": "type", "name": "pair_leg", "key": ["id"], "fields": [
+        {"name": "id", "type": {"kind": "text"}},
+        {"name": "account", "type": {"kind": "reference", "target": "own_account"}},
+        {"name": "contra", "type": {"kind": "reference", "target": "contra"}}],
+        "constraints": [{"name": "same_unit", "holds": "account.unit != contra.unit"}]}),
+    )
+    .await?;
+    l.upsert("own_account", "O-2", json!({"unit": "USD"}))
+        .await?;
+    fed_whole(&l, vec![account_record("contra", "C-1", "EUR")])
+        .await
+        .doing("feeding a contra account")?;
+    l.upsert(
+        "pair_leg",
+        "P-1",
+        json!({"account": "O-2", "contra": "C-1"}),
+    )
+    .await?;
+    store
+        .purge_source(
+            &SourceId::from("wire"),
+            Some(&TypeName::from("contra")),
+            None,
+        )
+        .await
+        .must("purging the contra accounts, which is not refused")?;
+    let moved = try_upsert(
+        l.cat.as_ref(),
+        &l.own,
+        "own_account",
+        "O-2",
+        json!({"unit": "GBP"}),
+    )
+    .await;
+    ensure!(
+        step_broke(moved.as_ref().err(), "pair_leg", "P-1"),
+        "a move stepping back to a leg whose contra was purged is refused; it answered {moved:?}"
     );
     Ok(())
 }
