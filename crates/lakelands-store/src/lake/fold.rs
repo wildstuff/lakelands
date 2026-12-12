@@ -753,7 +753,11 @@ impl Lake {
             };
             if was.as_ref().and_then(|v| v.get(0)) != row.get(0) {
                 projection.put_output(&at.0, &at.1, &row, e.position)?;
-                staged.outputs.entry(at).or_default().push((e.position, row));
+                staged
+                    .outputs
+                    .entry(at)
+                    .or_default()
+                    .push((e.position, row));
             }
         }
         // A name of the kept form, and a seam that begins `sys:`, are the
