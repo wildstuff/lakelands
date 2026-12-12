@@ -2,8 +2,13 @@
 
 ## What is decided
 
-**Proposed** on lakelands#1847, in the epic lakelands#2028. The operator
-accepts it or sends it back. Nothing here is built until then.
+**Accepted** on lakelands#1847 (2026-12-12, by the operator), in the
+epic lakelands#2028, to be built in that round. Its open questions are
+answered as recommended: the CLI carries the act, the per-lake form
+stays, and a rebuild reads a left-behind value again once the store
+gives its key. The operator raised the round's ceilings for its build
+by about +500 product and +1 200 specification lines; the rows ride
+with the pull request that builds this record.
 
 A lake can move without its key store: it is copied to a new host, or
 restored from an export, and the old keys stay where they were, by
@@ -291,7 +296,7 @@ suffice, the operator names the part that waits.
 
 ## Open questions
 
-The operator's, each with a recommendation:
+Answered at the acceptance, each as recommended:
 
 1. **The CLI.** Should `lakelands` carry the act, as a command of its
    own and as an option of import? Recommendation: yes. A host that
