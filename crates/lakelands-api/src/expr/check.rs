@@ -103,14 +103,18 @@ pub fn check(e: &Expr, place: Place) -> Result<(), Case> {
                 {
                     return Err(Case::CallTakesField { name });
                 }
-                Func::Preceding
+                Func::Preceding | Func::Highest | Func::Lowest
                     if !args
                         .iter()
                         .all(|a| matches!(a, Expr::Path { path } if path.len() == 1)) =>
                 {
                     return Err(Case::CallTakesField { name });
                 }
-                Func::Preceding if !guard => return Err(Case::PrecedingHere),
+                Func::Preceding | Func::Highest | Func::Lowest if !guard => {
+                    return Err(Case::PrecedingHere {
+                        function: Some(name),
+                    });
+                }
                 Func::InForce if !matches!(place, Place::AtRead | Place::Guard) => {
                     return Err(Case::InForceHere);
                 }
