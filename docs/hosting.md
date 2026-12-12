@@ -1196,7 +1196,7 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
    few sources and a delivery per person under them. A delivery per
    person has its own cost, in the keyring: a key per delivery, kept
    until its source is destroyed. A later call of a delivery, or a call
-   sent again, seals under the key the delivery's first write made and
+   sent again, seals under the key of the delivery's newest write and
    makes none, until an act takes that key back; the next write then
    takes a new one
    (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).

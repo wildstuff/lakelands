@@ -344,7 +344,8 @@ version, which the key store answers by.
   `sealed.key`. The key outlives the call: the fold keeps, under the
   store's own name `sys:apart` with the digest of the source and the
   delivery id as its input, the key the newest `record_ingested` or
-  `record_quarantined` of the pair names and its position, and a later
+  `record_quarantined` of the pair names and the position of the first
+  write under it, one entry per key, and a later
   call of the pair seals under that key while the key store gives it and
   no act has taken it, and asks for a new one after
   (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`). Its members are sealed under one key composed of the two:

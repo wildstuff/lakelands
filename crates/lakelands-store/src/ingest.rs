@@ -1046,8 +1046,9 @@ type Lw<'a> = (&'a Lake, &'a Writer, &'a dyn ProjectionView);
 /// The key the pair seals under where the call makes none: the key the
 /// newest write of the pair sealed under, which the row
 /// [`crate::sealing::APART`] names, where the key store still gives it,
-/// else the one the call keeps; the row wins, and a key the call holds
-/// already is not read again (126). One an act of removal named since,
+/// and none where it does not; where there is no row, the one the call
+/// keeps. The row wins, and a key the call holds already is not read
+/// again (126). One an act of removal named since,
 /// which a writer knows from the act it met or made, is not sealed under
 /// again: what the call writes after the act is not the act's, so it
 /// takes a key of its own (065).
@@ -1066,13 +1067,10 @@ fn kept(
     let held = lakelands_core::lock(apart).get(pair).cloned();
     let key = match row.filter(|id| !taken(id)) {
         Some(id) if held.as_ref().is_some_and(|(h, _)| *h == id) => held,
-        Some(id) => match lake.keys.opened(source, &id)? {
-            Some(k) => {
-                lakelands_core::lock(apart).insert(pair.clone(), (id.clone(), k.clone()));
-                Some((id, k))
-            }
-            None => held,
-        },
+        Some(id) => lake.keys.opened(source, &id)?.map(|k| {
+            lakelands_core::lock(apart).insert(pair.clone(), (id.clone(), k.clone()));
+            (id, k)
+        }),
         None => held,
     };
     Ok(key.filter(|(id, _)| !taken(id)))
@@ -1103,7 +1101,9 @@ fn ask_apart(
                 && crate::writes::check_source(&pair.0).is_ok()
                 && (r.delivery.as_ref()).is_none_or(|d| crate::writes::check_delivery(d).is_ok())
                 && !forgotten.contains_key(&pair.0);
-        if seals && !pairs.contains(&pair) && !matches!(kept(lw, apart, &pair), Ok(Some(_))) {
+        // A read that fails asks for nothing: the record asks alone as it
+        // is judged, and fails there, so no key is made it cannot seal.
+        if seals && !pairs.contains(&pair) && matches!(kept(lw, apart, &pair), Ok(None)) {
             pairs.insert(pair);
         }
     }

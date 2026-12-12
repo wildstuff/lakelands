@@ -28,7 +28,7 @@ check! { APART_OFF = an_ingest_not_sealed_apart_seals_as_before, "065 (lakelands
 check! { APART_KEPT = a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import, "065, 099 (lakelands#1214): an act taking back the delivery `late`, sealed apart, whose key store fails to destroy its key appends its event and answers the failure, the key held; the road beside the writer's next open finishes it, destroying the key, `p2` reads its name erased before the act and at the head, and a repeat appends nothing; an export made after it imports with the key store as it is, `p2` erased and `p1` read; imported beside a key store that makes no key apart, the import opens, nothing asked of it to destroy; imported with a backup of the key store from before the act, the import's finish destroys the backup's key; and imported with no key store it is refused as unbound, `p1`'s version still needed", given }
 check! { APART_PER_DELIVERY = a_delivery_a_record_names_is_sealed_under_a_key_of_its_own, "065, extended (lakelands#1528): one call of `crm` in `page`, sealed apart at a `commit_window` of 2, writes `a` and `b` in `item-1`, `c` in `item-2` and `d` in the call's, and quarantines `q` in `item-2`: three keys apart, `item-1`'s shared by `a` and `b` across two windows, and `q`'s cell sealed under `item-2`'s, as `c` is; a later call in `page` writes `e` in `item-1` under `a`'s key and `f` in the call's under `d`'s, making none (126, lakelands#1938); taking `item-1` back with `require_shredded` destroys its key alone, `a`, `b` and `e` retired while `c`, `d` and `f` read their names, after a writer opened again and a rebuild too", reopens }
 check! { APART_ASKED_ONCE = a_window_asks_for_its_keys_apart_in_one_request, "065, extended (lakelands#1528): under a key store that counts its requests, six one-record deliveries over two sources sealed apart at a `commit_window` of 6 make one request of six keys and no other, at 2 three requests of two; a window whose keys the call keeps already makes none, nor does a later call whose pairs' rows name a live key (126, lakelands#1938); where the request answers five keys for six, the sixth record's is asked alone and the six are sealed under six keys apart; where the request fails and `create_apart` refuses `unbound` at the record at index 3, that record is refused with `from` 2 and nothing of its window is appended", reopens }
-check! { APART_MADE_NOT_READ = a_key_apart_a_call_made_is_not_read_back, "065, extended (lakelands#1937): under a key store that answers the keys it made and counts the reads of them, six one-record deliveries sealed apart at a `commit_window` of 6, and six more at 2, read no key apart, while the twelve records are sealed under twelve; a writer opened again reads every name, asking the key store for the keys", reopens }
+check! { APART_MADE_NOT_READ = a_key_apart_a_call_made_is_not_read_back, "065, extended (lakelands#1937): under a key store that answers the keys it made and counts the reads of them, six one-record deliveries sealed apart at a `commit_window` of 6, and six more at 2, read no key apart, nor does a call of three records in the one delivery `c` at 1, whose later windows find the key the call holds in the row (126, lakelands#1938), while the fifteen records are sealed under thirteen; a writer opened again reads every name, asking the key store for the keys", reopens }
 
 async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) -> Held {
     let counted = Arc::new(FailingApart::default());
@@ -60,6 +60,19 @@ async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) 
         let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
         said.await.must("ingesting six deliveries sealed apart")?;
     }
+    let one = |i| {
+        let k = format!("c{i}");
+        source_record("person", &k, json!({"id": k, "name": k}))
+    };
+    let opts = IngestOpts {
+        delivery: Some("c".into()),
+        sealed_apart: true,
+        commit_window: Some(1),
+        ..IngestOpts::default()
+    };
+    let records = (0..3).map(one).collect();
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
+    said.await.must("ingesting three records in `c`")?;
     let reads = counted.reads.load(Ordering::SeqCst);
     ensure!(
         reads == 0,
@@ -68,13 +81,13 @@ async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) 
     let sealed = seals(store.as_ref(), before).await?;
     let apart: BTreeSet<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
     ensure!(
-        apart.len() == 12,
-        "twelve deliveries are sealed under twelve keys apart: {sealed:?}"
+        sealed.len() == 15 && apart.len() == 13,
+        "thirteen deliveries are sealed under thirteen keys apart: {sealed:?}"
     );
     let store = again(&reopen, store, seams(), "after the calls").await?;
     let l = Lake::of(store.as_ref());
-    for at_ in ["a", "b"] {
-        for i in 0..6 {
+    for (at_, n) in [("a", 6), ("b", 6), ("c", 3)] {
+        for i in 0..n {
             let k = format!("{at_}{i}");
             let r = at(&l, "person", &k, None).await?;
             ensure!(
@@ -325,7 +338,7 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
     Ok(())
 }
 
-check! { APART_LATER = a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote, "126 (lakelands#1938): `crm` writes `p1` in the delivery `late`, sealed apart, and a later call `p2` in `late`: both events name one key apart, the key store holding it alone; after a writer opened again a third call writes `p3` under it too, and after a rebuild a fourth `p4`; taking `late` back with `require_shredded` destroys it, and a call after the act writes `p5` in `late` under a new key, the key store holding that one alone, and `p5` reads its name", reopens }
+check! { APART_LATER = a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote, "126 (lakelands#1938): `crm` writes `p1` in the delivery `late`, sealed apart, and a later call `p2` in `late`: both events name one key apart, the key store holding it alone; after a writer opened again a third call writes `p3` under it too, and after a rebuild a fourth `p4`; taking `late` back with `require_shredded` destroys it, and a call after the act writes `p5` in `late` under a new key, the key store holding that one alone, and `p5` reads its name; where the key store loses that key behind the lake's back, a call writes `p6` in `late` under a new key again, and `p6` reads its name", reopens }
 
 async fn a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote(
     store: Store,
@@ -375,10 +388,25 @@ async fn a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote(
             .is_some_and(|r| r.fields.get("name") == Some(&json!("p5"))),
         "`p5` reads its name: {r:?}"
     );
+    (keys.destroy_apart(store.lake(), &crm, &fresh[0])).must("losing `p5`'s key")?;
+    let lost = store.head().await.must("reading the head")?;
+    apart(&l, "late", vec![p("p6")]).await?;
+    let sealed = seals(store.as_ref(), lost).await?;
+    let again_: Vec<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
+    ensure!(
+        again_.len() == 1 && *again_[0] != fresh[0],
+        "a row whose key is gone takes a new key apart: {sealed:?}"
+    );
+    let r = at(&l, "person", "p6", None).await?;
+    ensure!(
+        r.as_ref()
+            .is_some_and(|r| r.fields.get("name") == Some(&json!("p6"))),
+        "`p6` reads its name: {r:?}"
+    );
     Ok(())
 }
 
-check! { APART_DUPLICATES = a_call_of_duplicates_asks_for_no_key_apart, "126 (lakelands#1938): under a key store that counts its requests, `crm` writes `p1` and `p2` in the delivery `late`, sealed apart, asking for one key; the same records sent again in `late` append nothing and ask the key store for no key, and so after a writer opened again", reopens }
+check! { APART_DUPLICATES = a_call_of_duplicates_asks_for_no_key_apart, "126 (lakelands#1938): under a key store that counts its requests, `crm` writes `p1` and `p2` in the delivery `late`, sealed apart, asking for one key; the same records sent again in `late` append nothing and ask the key store for no key, and so after a writer opened again; and where the key store fails to read `late`'s key, a call writing `p3` in `late` appends nothing and asks for no key it could not seal under", reopens }
 
 async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen) -> Held {
     let counted = Arc::new(FailingApart::default());
@@ -413,6 +441,19 @@ async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen
     dup(&store, "the same handle").await?;
     let store = again(&reopen, store, seams(), "before the duplicates").await?;
     dup(&store, "a writer opened again").await?;
+    crate::lock(&counted.asked).clear();
+    counted.unread.store(true, Ordering::SeqCst);
+    let head = store.head().await.must("reading the head")?;
+    let p3 = source_record("person", "p3", json!({"id": "p3", "name": "p3"}));
+    let said = apart(&Lake::of(store.as_ref()), "late", vec![p3]).await;
+    counted.unread.store(false, Ordering::SeqCst);
+    let asked = crate::lock(&counted.asked).clone();
+    let now = store.head().await;
+    ensure!(
+        asked.is_empty() && now.as_ref().ok() == Some(&head),
+        "a key that fails to read asks for no other: asked {asked:?}, said {said:?}, \
+         the head {now:?} after {head:?}"
+    );
     Ok(())
 }
 
@@ -462,12 +503,13 @@ async fn two_calls_of_one_delivery_keep_one_key_apart(store: Store, reopen: Reop
 /// `asked`, the size of each `create_apart_many` and `None` for each
 /// `create_apart`, which refuses as unbound once `alone` is spent. Every
 /// key apart it made is in `apart`, and `reads` counts the `key` calls
-/// that ask for one of them.
+/// that ask for one of them, which fail while `unread` is set.
 #[derive(Default)]
 struct FailingApart {
     keys: Arc<Keys>,
     fails: AtomicBool,
     short: AtomicBool,
+    unread: AtomicBool,
     asked: std::sync::Mutex<Vec<Option<usize>>>,
     alone: std::sync::Mutex<Option<usize>>,
     apart: std::sync::Mutex<BTreeSet<KeyId>>,
@@ -496,6 +538,10 @@ impl KeyStore for FailingApart {
     ) -> lakelands_api::Result<Option<DataKey>> {
         if crate::lock(&self.apart).contains(id) {
             self.reads.fetch_add(1, Ordering::SeqCst);
+            if self.unread.load(Ordering::SeqCst) {
+                let lake = "the key store".to_owned();
+                return Err(Error::unavailable(Situation::Busy { lake }));
+            }
         }
         self.keys.key(lake, source, id)
     }
