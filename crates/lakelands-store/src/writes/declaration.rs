@@ -469,60 +469,10 @@ impl Call<'_> {
         declarations: &[Declaration],
         bound: bool,
     ) -> Result<()> {
-        if declarations.is_empty() {
-            return Err(Error::invalid(Case::SetEmpty));
-        }
-        let identities: Vec<String> = declarations
-            .iter()
-            .map(lakelands_core::engines::declaration_key)
-            .collect();
-        let own = types_withdrawn(declarations);
-        let mut problems: Vec<(Place, Error)> = Vec::new();
-        for (i, id) in identities.iter().enumerate() {
-            if identities[..i].contains(id) {
-                let twice = Error::invalid(Case::SetDeclaresTwice);
-                problems.push((declarations[i].place(), twice));
-            }
-        }
-        for (i, d) in declarations.iter().enumerate() {
-            let mut probe = std::borrow::Cow::Borrowed(ontology);
-            for (j, other) in declarations.iter().enumerate() {
-                if identities[j] != identities[i] {
-                    // A link type the lake holds is brought as the set's
-                    // author is shown it: not at all where it is not shown
-                    // the type, and without a field it is not shown.
-                    let shown = |mut t: TypeDecl| {
-                        let Some(h) = held.types.get(&t.name) else {
-                            return Some(t);
-                        };
-                        let seen = &ontology.types.get(&t.name)?.decl;
-                        let has = |d: &TypeDecl, f: &FieldDecl| d.has_field(&f.name);
-                        t.fields.retain(|f| has(seen, f) || !has(&h.decl, f));
-                        Some(t)
-                    };
-                    put_leaving(probe.to_mut(), other, shown, &own);
-                }
-            }
-            let checked = declare::check_declaration(&probe, d, false);
-            let checked = checked.and_then(|()| match bound {
-                true => self.check_bound(d, Some(ontology), None),
-                false => Ok(()),
-            });
-            if let Err(e) = checked {
-                problems.push((d.place(), e));
-            }
-        }
-        match problems.len() {
-            0 => Ok(()),
-            1 => {
-                let (at, e) = problems.remove(0);
-                Err(e.within(at))
-            }
-            count => {
-                let problems = problems.into_iter().map(|(at, e)| e.within(at)).collect();
-                Err(Error::invalid(Case::SetRefused { count, problems }))
-            }
-        }
+        judged_set((ontology, held), declarations, |d| match bound {
+            true => self.check_bound(d, Some(ontology), None),
+            false => Ok(()),
+        })
     }
 
     /// The drafts that declare a checked set: each declaration at its next
@@ -1567,6 +1517,125 @@ fn put_leaving(
     (with.chain([d.clone()]).chain(gone)).for_each(|d| o.put(d, 0, None));
 }
 
+/// [`Call::check_set`]'s judgement of `declarations`, each then checked
+/// by `bound`.
+fn judged_set(
+    (ontology, held): (&Ontology, &Ontology),
+    declarations: &[Declaration],
+    bound: impl Fn(&Declaration) -> Result<()>,
+) -> Result<()> {
+    if declarations.is_empty() {
+        return Err(Error::invalid(Case::SetEmpty));
+    }
+    let identities: Vec<String> = declarations
+        .iter()
+        .map(lakelands_core::engines::declaration_key)
+        .collect();
+    let own = types_withdrawn(declarations);
+    let mut problems: Vec<(Place, Error)> = Vec::new();
+    for (i, id) in identities.iter().enumerate() {
+        if identities[..i].contains(id) {
+            let twice = Error::invalid(Case::SetDeclaresTwice);
+            problems.push((declarations[i].place(), twice));
+        }
+    }
+    // A link type the lake holds is brought as the set's author is
+    // shown it: not at all where it is not shown the type, and without
+    // a field it is not shown.
+    let shown = |mut t: TypeDecl| {
+        let Some(h) = held.types.get(&t.name) else {
+            return Some(t);
+        };
+        let seen = &ontology.types.get(&t.name)?.decl;
+        let has = |d: &TypeDecl, f: &FieldDecl| d.has_field(&f.name);
+        t.fields.retain(|f| has(seen, f) || !has(&h.decl, f));
+        Some(t)
+    };
+    // Each is judged against the lake with every other declaration of the
+    // set put: the lake with the whole set ([`judged_in`]) where none
+    // touches what another does and none withdraws or completes a type;
+    // else a lake of its own (lakelands#2040).
+    let mut shared = ontology.clone();
+    (declarations.iter()).for_each(|d| put_leaving(&mut shared, d, shown, &own));
+    let slots: Vec<_> = declarations.iter().map(slots).collect();
+    let key = lakelands_core::engines::declaration_key;
+    let mut times = BTreeMap::<String, usize>::new();
+    (slots.iter().flatten()).for_each(|s| *times.entry(key(s)).or_default() += 1);
+    let completes = |d: &_| matches!(d, Declaration::Withdraw(_) | Declaration::Function(_));
+    let plain = !declarations.iter().any(completes);
+    for (i, d) in declarations.iter().enumerate() {
+        let judge = |o: &Ontology| declare::check_declaration(o, d, false);
+        let alone = plain && slots[i].iter().all(|s| times[&key(s)] == 1);
+        let put = |o: &mut Ontology| put_leaving(o, d, shown, &own);
+        let checked = alone.then(|| judged_in(&mut shared, ontology, &slots[i], put, judge));
+        let checked = checked.flatten().unwrap_or_else(|| {
+            let mut probe = std::borrow::Cow::Borrowed(ontology);
+            for (j, other) in declarations.iter().enumerate() {
+                if identities[j] != identities[i] {
+                    put_leaving(probe.to_mut(), other, shown, &own);
+                }
+            }
+            judge(&probe)
+        });
+        let checked = checked.and_then(|()| bound(d));
+        if let Err(e) = checked {
+            problems.push((d.place(), e));
+        }
+    }
+    match problems.len() {
+        0 => Ok(()),
+        1 => {
+            let (at, e) = problems.remove(0);
+            Err(e.within(at))
+        }
+        count => {
+            let problems = problems.into_iter().map(|(at, e)| e.within(at)).collect();
+            Err(Error::invalid(Case::SetRefused { count, problems }))
+        }
+    }
+}
+
+/// What `d` puts in a probe where the set's one lake may judge it: a
+/// type's link types, then `d`; nothing for any other kind.
+fn slots(d: &Declaration) -> Vec<Declaration> {
+    let links = match d {
+        Declaration::Type(t) => links::link_types_of(t),
+        Declaration::ValueType(_) | Declaration::Verb(_) => Vec::new(),
+        _ => return Vec::new(),
+    };
+    (links.into_iter().map(Declaration::Type))
+        .chain([d.clone()])
+        .collect()
+}
+
+/// `judge` of the last of `slots` against `shared`, the lake `o` with the
+/// whole set put, where no other declaration touches them, if that is the
+/// lake with every other one put: in force, `shared` holds them as `o`
+/// does; new, they are taken out for the judgement and `put` back after.
+fn judged_in(
+    shared: &mut Ontology,
+    o: &Ontology,
+    slots: &[Declaration],
+    put: impl FnOnce(&mut Ontology),
+    judge: impl FnOnce(&Ontology) -> Result<()>,
+) -> Option<Result<()>> {
+    let d = slots.last()?;
+    if o.in_force(d) {
+        let alike = slots.iter().all(|s| shared.held(s) == o.held(s));
+        return alike.then(|| judge(shared));
+    }
+    (slots.iter().all(|s| o.next_version(s) == 1)).then_some(())?;
+    for s in slots {
+        match s.named() {
+            (DeclarationKind::ValueType, name) => drop(shared.value_types.remove(name)),
+            (kind, name) => shared.take_out(kind, name),
+        }
+    }
+    let judged = judge(shared);
+    put(shared);
+    Some(judged)
+}
+
 /// The names of the types `declarations` withdraws.
 fn types_withdrawn(declarations: &[Declaration]) -> BTreeSet<String> {
     let names = declarations.iter().filter_map(|d| match d {
@@ -1637,3 +1706,6 @@ pub(super) fn no_link_relation(ty: &TypeName, relation: &RelationName) -> Error 
     let (ty, relation) = (ty.clone(), relation.clone());
     Error::invalid(Case::NoLinkRelation { ty, relation })
 }
+
+#[cfg(test)]
+mod tests;
