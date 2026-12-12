@@ -39,6 +39,7 @@
 #![forbid(unsafe_code)]
 
 mod handle;
+mod hold;
 mod lease;
 mod log;
 mod projection;
@@ -52,6 +53,7 @@ use lakelands_api::error::{Case, Detail, Doing, Error, Part, Result, Situation};
 use lakelands_api::location::{EngineConfig, Location, SqliteTuning};
 
 use handle::SqliteLake;
+pub use hold::{ReaderHeld, SqliteHolding};
 #[doc(hidden)]
 pub use projection::order_statements;
 #[doc(hidden)]

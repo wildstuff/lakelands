@@ -1,14 +1,16 @@
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use lakelands_api::engine::{LakeEngine, Lease, OpenMode, Rankings};
-use lakelands_api::id::{Position, RecordKey, TypeName};
-use lakelands_api::location::SqliteTuning;
+use lakelands_api::engine::{EngineOpener, LakeEngine, Lease, OpenMode, Rankings};
+use lakelands_api::id::{LakeId, Position, RecordKey, TypeName};
+use lakelands_api::location::{Location, SqliteTuning};
 use lakelands_api::record::StoredRecord;
 use lakelands_core::conformance::fixture::stored_record;
 use lakelands_core::engines::pool::Pool;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Error, StatementStatus, ffi, params};
 
+use crate::SqliteHolding;
 use crate::handle::SqliteLake;
 
 /// Neither a driver error nor a failure SQLite reports quotes a statement
@@ -351,7 +353,7 @@ fn idle_for(name: &str, close: bool, idle: u64) -> (SqliteLake, Lease, usize, us
     let (secs, start) = (Arc::new(AtomicU64::new(0)), Instant::now());
     let at = secs.clone();
     let now = move || start + Duration::from_secs(at.load(Ordering::SeqCst));
-    lake.readers = Pool::new(Vec::new(), 4).clocked(now);
+    lake.readers = Arc::new(Pool::new(Vec::new(), 4).clocked(now));
     let lease = lake.take_lease("idle").unwrap();
     drop((0..4).map(|_| lake.reader().unwrap()).collect::<Vec<_>>());
     if close {
@@ -391,4 +393,62 @@ fn a_closed_lake_keeps_no_connection_but_reads() {
     let again = lake.take_lease("again").unwrap();
     assert!(lake.writer.lock().unwrap().is_some(), "the writer connects");
     lake.release_lease(&again).unwrap();
+}
+
+/// A lake opened through `SqliteHolding` for the test, in a directory of
+/// its own.
+fn holding_open(name: &str) -> (SqliteHolding, Location, Box<dyn LakeEngine>) {
+    let dir = std::env::temp_dir().join(format!("lakelands-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (holding, location) = (SqliteHolding::default(), Location::sqlite(name, dir));
+    let lake = holding.open(&location, OpenMode::Create).unwrap();
+    (holding, location, lake)
+}
+
+/// A test holds two readers, counts them, and `release_idle` closes one
+/// of an open lake and the last of a closed one (lakelands#1964).
+#[test]
+fn a_test_holds_two_readers_and_counts_them() {
+    let (holding, _, lake) = holding_open("holds-two");
+    let id = LakeId::from("holds-two");
+    let lease = lake.take_lease("holder").unwrap();
+    let (a, b) = (holding.hold(&id).unwrap(), holding.hold(&id).unwrap());
+    drop((a, b));
+    assert_eq!(holding.readers(&id), 2);
+    assert_eq!(lake.release_idle(Duration::ZERO).unwrap(), 1);
+    assert_eq!(holding.readers(&id), 1, "an open lake keeps one");
+    lake.release_lease(&lease).unwrap();
+    assert_eq!(lake.release_idle(Duration::ZERO).unwrap(), 1);
+    assert_eq!(holding.readers(&id), 0, "a closed lake keeps none");
+}
+
+/// With no lake open there is nothing to hold, and the refusal does not
+/// wait.
+#[test]
+fn a_hold_with_no_lake_open_is_refused() {
+    let (holding, _, lake) = holding_open("holds-none");
+    let id = LakeId::from("holds-none");
+    drop(lake);
+    assert_eq!(holding.readers(&id), 0);
+    assert!(
+        holding
+            .hold(&id)
+            .unwrap_err()
+            .to_string()
+            .contains("no lake")
+    );
+    assert!(holding.hold(&LakeId::from("never-opened")).is_err());
+}
+
+/// A hold lands on the newest handle still open: after a close and a
+/// reopen through the same opener, the new one.
+#[test]
+fn a_hold_follows_a_reopen() {
+    let (holding, location, lake) = holding_open("holds-reopen");
+    let id = LakeId::from("holds-reopen");
+    drop(lake);
+    let _lake = holding.open(&location, OpenMode::Write).unwrap();
+    let held = holding.hold(&id).unwrap();
+    assert_eq!(holding.readers(&id), 1, "the new handle's one reader");
+    drop(held);
 }
