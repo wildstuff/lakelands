@@ -24,8 +24,11 @@ async fn a_host_holds_two_readers_and_release_idle_closes_one() {
         .expect("the lake opens");
     let (a, b) = (holding.hold(&lake).unwrap(), holding.hold(&lake).unwrap());
     drop((a, b));
-    assert_eq!(holding.readers(&lake), 2);
-    assert_eq!(store.release_idle(Duration::ZERO).await.unwrap(), 1);
+    // The seam guarantees the two held readers; the store's own read at
+    // open may have opened one more, so the count is a floor.
+    let open = holding.readers(&lake);
+    assert!(open >= 2, "both held readers were open, got {open}");
+    assert_eq!(store.release_idle(Duration::ZERO).await.unwrap(), open - 1);
     assert_eq!(holding.readers(&lake), 1, "an open lake keeps one");
     store.close().await.unwrap();
     assert_eq!(store.release_idle(Duration::ZERO).await.unwrap(), 1);

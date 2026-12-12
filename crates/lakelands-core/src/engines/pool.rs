@@ -113,7 +113,9 @@ impl<C> Pool<C> {
     }
 
     /// As [`Self::take`], the connection owned: it keeps the pool alive.
-    /// A shut pool is not waited on; it answers `Unavailable`.
+    /// A pool seen shut is not waited on; it answers `Unavailable`. The
+    /// check and the take are two steps, and `take` itself handles a pool
+    /// shut in between.
     pub fn hold(self: &Arc<Self>, open: impl FnOnce() -> Result<C>) -> Result<Held<C>> {
         if lock(&self.slots).shut {
             return Err(Error::unavailable(Situation::Stopped {
