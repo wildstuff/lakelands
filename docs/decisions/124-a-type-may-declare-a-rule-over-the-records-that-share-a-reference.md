@@ -64,7 +64,9 @@ more:
   `avg`, `first` and `last` stand in it. Their arguments read the
   fields of each member, and they answer an empty set by their own
   rules: a `count` or `sum` of none is 0, and a `min`, `max` or `avg`
-  of none is null.
+  of none is null. Inside an aggregate, a path one step through `over`
+  reads the parent's stored field, as it does outside one:
+  `sum(if(provider = entry.provider, 0, 1)) = 0` (lakelands#2032).
 - **Outside an aggregate**, `holds` reads only literals and the parent's
   stored fields, through the `over` field, one step:
   `sum(amount) = entry.total`.
