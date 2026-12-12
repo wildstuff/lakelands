@@ -369,6 +369,8 @@ pub const ALL: &[Check] = &[
     set_rules::SET_RULE_MIGRATION_NAMES_PARENT,
     set_rules::SET_RULE_MIGRATION_APPLIES,
     set_rules::SET_RULE_OVER_CHANGED_IS_NEW,
+    set_rules::SET_RULE_PARENT_IN_AGGREGATE,
+    set_rules::SET_RULE_PARENT_IN_AGGREGATE_RIGHTS,
     set_rules_units::SET_BROKEN_NAMES_RULE_AND_PARENT,
     set_rules_units::SET_BROKEN_FIRST_IN_KEY_ORDER,
     set_rules_units::SET_JUDGED_AFTER_THE_UNIT,

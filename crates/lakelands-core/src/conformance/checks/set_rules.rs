@@ -29,6 +29,8 @@ check! { SET_RULE_NEEDS_MIGRATE = a_set_rule_needs_migrate, "124: a set rule add
 check! { SET_RULE_MIGRATION_NAMES_PARENT = a_migration_leaving_a_set_broken_names_its_parent, "124: the preflight of a migration adding a set rule lists it under `breaches` with the keys of the parents whose sets break it, not the members' and not a value, and is not lossless; its apply is refused as a migration, appending nothing" }
 check! { SET_RULE_MIGRATION_APPLIES = a_migration_whose_sets_hold_applies, "124: a migration adding a set rule judges every parent that has members and no other: one whose sets hold is lossless and applies, a parent with no member is not judged, and the rule judges the writes after it" }
 check! { SET_RULE_OVER_CHANGED_IS_NEW = changing_over_declares_a_new_rule, "124: a rule of the same name over another field is a new rule: refused `constraint_needs_migrate` by `declare` on a type that holds records, and walked by the migration over the new sets" }
+check! { SET_RULE_PARENT_IN_AGGREGATE = a_set_rule_reads_the_parent_inside_an_aggregate, "124: inside an aggregate of a set rule a path one step through `over` reads the parent's stored field, as outside one: a rule comparing each member with it accepts the set that keeps it and refuses the one that breaks it (lakelands#2032)" }
+check! { SET_RULE_PARENT_IN_AGGREGATE_RIGHTS = a_parent_field_read_inside_an_aggregate_needs_the_right_to_read_it, "124: a writer kept from a parent's field that a set rule reads inside an aggregate is not granted a unit it judges, whether the set holds or not (lakelands#2032)" }
 
 /// `entry`: a `total`, a field computed at the read and a reference to
 /// another `entry`.
@@ -320,6 +322,98 @@ async fn changing_over_declares_a_new_rule(store: Store) -> Held {
     ensure!(
         needs_migrate(&moved),
         "the same name over another field is a new rule, refused `constraint_needs_migrate`; it answered {moved:?}"
+    );
+    Ok(())
+}
+
+/// A `party` of a `provider` and a `counter`, and a `leg` of a party under
+/// `holds`, a `provider` and an `amount`; `n` suffixes both type names, so
+/// one store takes several rules.
+async fn parties(store: &Store, holds: &str, n: usize) -> Result<Lake, Failure> {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(
+        json!({"declare": "type", "name": format!("party{n}"), "fields": [
+        {"name": "provider", "type": {"kind": "text"}},
+        {"name": "counter", "type": {"kind": "text"}}]}),
+    )
+    .await?;
+    l.declare_json(
+        json!({"declare": "type", "name": format!("leg{n}"), "fields": [
+        {"name": "party", "type": {"kind": "reference", "target": format!("party{n}")}},
+        {"name": "provider", "type": {"kind": "text"}},
+        {"name": "amount", "type": {"kind": "number"}}],
+        "constraints": [{"name": "within", "over": "party", "holds": holds}]}),
+    )
+    .await?;
+    l.upsert(
+        &format!("party{n}"),
+        "P-1",
+        json!({"provider": "a", "counter": "b"}),
+    )
+    .await?;
+    Ok(l)
+}
+
+async fn leg(l: &Lake, n: usize, key: &str, provider: &str) -> lakelands_api::Result<Outcome> {
+    let fields = json!({"party": "P-1", "provider": provider, "amount": 1});
+    try_upsert(l.cat.as_ref(), &l.own, &format!("leg{n}"), key, fields).await
+}
+
+const PARENT_IN_AGGREGATE: [&str; 2] = [
+    "sum(if(provider = party.provider or provider = party.counter, 0, 1)) = 0",
+    "count(party.provider) = count()",
+];
+
+async fn a_set_rule_reads_the_parent_inside_an_aggregate(store: Store) -> Held {
+    for (n, holds) in PARENT_IN_AGGREGATE.into_iter().enumerate() {
+        let l = parties(&store, holds, n).await?;
+        let kept = leg(&l, n, "G-1", "a").await;
+        ensure!(
+            kept.is_ok(),
+            "`{holds}`: a leg on the parent's provider keeps the rule; it answered {kept:?}"
+        );
+        let kept = leg(&l, n, "G-2", "b").await;
+        ensure!(
+            kept.is_ok(),
+            "`{holds}`: a leg on the parent's counter keeps the rule; it answered {kept:?}"
+        );
+        // What breaks it: a third provider, or a parent with no provider.
+        l.upsert(&format!("party{n}"), "P-2", json!({"counter": "b"}))
+            .await?;
+        let (party, provider) = if holds.starts_with("sum") {
+            ("P-1", "c")
+        } else {
+            ("P-2", "a")
+        };
+        let fields = json!({"party": party, "provider": provider, "amount": 1});
+        let broken = try_upsert(l.cat.as_ref(), &l.own, &format!("leg{n}"), "G-3", fields).await;
+        ensure!(
+            matches!(case_of(&broken), Some(Case::SetRuleBroken { .. })),
+            "`{holds}`: a leg of `{party}` on `{provider}` breaks the rule; it answered {broken:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn a_parent_field_read_inside_an_aggregate_needs_the_right_to_read_it(store: Store) -> Held {
+    let l = parties(&store, PARENT_IN_AGGREGATE[0], 0).await?;
+    let who = super::only::holder(
+        store.as_ref(),
+        "clerk",
+        json!({"default": "write", "types": {"party0": {"fields": {"provider": "none"}}}}),
+    );
+    for (key, provider) in [("G-1", "a"), ("G-2", "c")] {
+        let fields = json!({"party": "P-1", "provider": provider, "amount": 1});
+        let a = try_upsert(l.cat.as_ref(), &who, "leg0", key, fields).await;
+        ensure!(
+            matches!(reason(&a), Some(Refusal::NotGranted)),
+            "a clerk kept from `party.provider` is not granted a leg on `{provider}`, which the rule reads it for; it answered {a:?}"
+        );
+    }
+    let a = leg(&l, 0, "G-3", "a").await;
+    ensure!(
+        a.is_ok(),
+        "the owner reads it, so the set is judged; it answered {a:?}"
     );
     Ok(())
 }

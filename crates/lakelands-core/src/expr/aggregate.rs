@@ -91,7 +91,7 @@ struct Fold {
 }
 
 impl Fold {
-    fn add(&mut self, func: Func, args: &[Expr], scope: &RecordScope<'_>) {
+    fn add(&mut self, func: Func, args: &[Expr], scope: &dyn Scope) {
         let Some(arg) = args.first() else {
             self.count += 1;
             return;
@@ -138,7 +138,7 @@ impl Fold {
 
     /// One member of a `first` (`least`) or a `last`: it holds where its
     /// `by` comes strictly before the holder's.
-    fn order(&mut self, least: bool, arg: &Expr, by: &Expr, scope: &RecordScope<'_>) {
+    fn order(&mut self, least: bool, arg: &Expr, by: &Expr, scope: &dyn Scope) {
         let (b, v) = match eval(by, scope).map(|b| (b, eval(arg, scope))) {
             Ok((Val::Null, _)) => return,
             Ok((b, Ok(v))) => (b, v),
@@ -268,6 +268,41 @@ impl Scales {
     }
 }
 
+/// An outer row an argument may read under a field name: the parent of
+/// a set, under the `over` that references it.
+pub type Outer<'a> = (&'a FieldName, &'a Row);
+
+/// A member's scope inside a fold: its own fields and provenance, and,
+/// where an outer row is given, a path of two steps that begins at the
+/// outer name reads that row's field (null stays null).
+struct Under<'a> {
+    record: RecordScope<'a>,
+    outer: Option<Outer<'a>>,
+}
+
+impl Scope for Under<'_> {
+    fn value(&self, path: &[FieldName]) -> Option<Value> {
+        match (path, self.outer) {
+            ([name, field], Some((over, row))) if name == over => {
+                row.get(field).filter(|v| !v.is_null()).cloned()
+            }
+            _ => self.record.value(path),
+        }
+    }
+
+    fn meta(&self, field: &FieldName) -> Option<lakelands_api::FieldMeta> {
+        self.record.meta(field)
+    }
+
+    fn setting(&self, key: &str) -> Option<Value> {
+        self.record.setting(key)
+    }
+
+    fn now(&self) -> Timestamp {
+        self.record.now
+    }
+}
+
 /// The aggregate calls a group's measures make, each once, folded over
 /// its records as they come: what the group keeps instead of them. A call
 /// no record was folded into answers as over no records.
@@ -291,13 +326,20 @@ impl Folds {
         out
     }
 
-    fn add(&mut self, (row, meta): Member<'_>, settings: Settings<'_>, now: Timestamp) {
-        let scope = RecordScope {
+    fn add(
+        &mut self,
+        (row, meta): Member<'_>,
+        settings: Settings<'_>,
+        now: Timestamp,
+        outer: Option<Outer<'_>>,
+    ) {
+        let record = RecordScope {
             fields: row,
             meta,
             settings,
             now,
         };
+        let scope = Under { record, outer };
         for (func, args, fold) in &mut self.0 {
             fold.add(*func, args, &scope);
         }
@@ -338,14 +380,25 @@ impl Grouping {
     /// Fold in one record, into its group: a key is a field's value, or
     /// an expression's. A value the expression cannot compute for the
     /// record is null, the missing group.
-    pub fn add(&mut self, (row, meta): Member<'_>, settings: Settings<'_>) {
+    pub fn add(&mut self, member: Member<'_>, settings: Settings<'_>) {
+        self.add_under(member, settings, None);
+    }
+
+    /// [`add`](Self::add) with an outer row the member's arguments may
+    /// read under its name: a set rule's parent under its `over`.
+    pub fn add_under(
+        &mut self,
+        (row, meta): Member<'_>,
+        settings: Settings<'_>,
+        outer: Option<Outer<'_>>,
+    ) {
         let value = |k: &(FieldName, Option<Expr>)| {
             (k.0.clone(), key_value(k, (row, meta), settings, self.now))
         };
         let key: Row = self.keys.iter().map(value).collect();
         let group = (self.groups.entry(crate::canonical::of(&key)))
             .or_insert_with(|| (key, self.folds.clone()));
-        group.1.add((row, meta), settings, self.now);
+        group.1.add((row, meta), settings, self.now, outer);
     }
 
     /// The groups, in canonical key order.

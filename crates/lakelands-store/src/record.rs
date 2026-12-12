@@ -127,8 +127,16 @@ impl SetRule {
         let place = lakelands_core::expr::Place::Group;
         let holds = crate::declare::typed(&c.holds, place).ok()?;
         let mut paths = Vec::new();
-        lakelands_api::expr::outside_aggregates(&holds, &mut paths);
-        let parent = paths.iter().filter_map(|p| p.get(1)).cloned().collect();
+        lakelands_api::expr::paths(&holds, &mut paths);
+        // A parent's field read inside an aggregate is read as well as
+        // one outside (lakelands#2032).
+        let parent = (paths.iter())
+            .filter_map(|p| match p {
+                [first, field] if *first == over => Some(field),
+                _ => None,
+            })
+            .cloned()
+            .collect();
         Some(SetRule {
             decl: c.clone(),
             over,
