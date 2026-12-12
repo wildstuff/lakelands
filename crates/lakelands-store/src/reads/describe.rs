@@ -12,6 +12,7 @@ impl<'a> Reader<'a> {
         let mut answered = Answered::default();
         for t in &mut lake.types {
             self.name_sorted(t, &mut answered)?;
+            self.unset_if_narrowed(t, &mut answered);
         }
         self.renamed_since(asked, &mut lake.types)?;
         // Whether the host binds a verb's executor is the binding now, at
@@ -71,13 +72,35 @@ impl<'a> Reader<'a> {
             self.sight.ty(ty)?;
             return Err(Error::NotFound { missing });
         };
-        // Its description tells what its records hold as a set (109).
-        self.sight.check_key_or_listing(&t.name)?;
         let mut answered = Answered::default();
         self.name_sorted(&mut t, &mut answered)?;
+        self.unset_if_narrowed(&mut t, &mut answered);
         self.renamed_since(asked, std::slice::from_mut(&mut t))?;
         answered.tell(self.lake, &mut t, self.now);
         Ok((t, answered))
+    }
+
+    /// What a description reads from the records, not from the declaration,
+    /// tells their set: to a holder a grant narrows to some of a type's
+    /// records that holds `key_or_listing_only` there it is answered as
+    /// empty, as what is hidden answers as what is not declared (109). The
+    /// declaration's members stand.
+    fn unset_if_narrowed(&self, t: &mut TypeDescription, answered: &mut Answered) {
+        if self.sight.check_key_or_listing(&t.name).is_ok() {
+            return;
+        }
+        t.thinned.clear();
+        t.stranded = 0;
+        t.cut.clear();
+        // The pairs' state and the lake's own indexes, and the pages sorted
+        // whole, say how its rows are kept and read.
+        t.series.clear();
+        t.lifecycle.chosen.clear();
+        t.lifecycle.building.clear();
+        t.lifecycle.sorted_whole.clear();
+        if let Some(whole) = answered.whole.last_mut() {
+            whole.clear();
+        }
     }
 
     /// Tell each type described as of a position the names it bore from
