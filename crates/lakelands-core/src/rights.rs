@@ -813,7 +813,7 @@ impl Sight<'_> {
     }
 
     /// Refuse a read of `ty` that selects among its records, a filtered
-    /// `find`, a pattern over it, a search or its description, or walks
+    /// `find`, a pattern over it, or a search, or walks
     /// to, from or through it, where its principal's grant admits only some
     /// of them and holds `key_or_listing_only` there: such a holder reads
     /// its records by key or as an unfiltered listing, and a set computed

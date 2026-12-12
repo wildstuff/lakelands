@@ -2226,11 +2226,16 @@ async fn a_grant_holding_whole_sets_only_refuses_a_part_as_the_whole(store: Stor
 check!(
     KEY_OR_LISTING_ONLY =
         a_grant_holding_key_or_listing_only_admits_a_narrowed_type_by_key_or_listing,
-    "109 (lakelands#1843): a grant that admits only some records of a type, by `only` or `only_any`, and holds `key_or_listing_only` there answers a `get` of an admitted record and an unfiltered `find` of the admitted records, and refuses a filtered `find`, a pattern that starts at the type, a search of it, its `describe_type`, and a walk that starts at, ends at or passes through it, as well as a count, saying the grant narrows the type and admits its records only by key or as a listing; without it the same reads answer the admitted part, and on a type it does not narrow it changes nothing"
+    "109 (lakelands#1843): a grant that admits only some records of a type, by `only` or `only_any`, and holds `key_or_listing_only` there answers a `get` of an admitted record and an unfiltered `find` of the admitted records, and refuses a filtered `find`, a pattern that starts at the type, a search of it, and a walk that starts at, ends at or passes through it, as well as a count, saying the grant narrows the type and admits its records only by key or as a listing; its `describe_type` is answered, its fields, keys and annotations told and what the records hold as a set told as empty (lakelands#1861); without it the same reads answer the admitted part, and on a type it does not narrow it changes nothing"
 );
 
-/// The reads of `claim` and over `on_trip` whose answers
-/// `key_or_listing_only` decides, each a pattern or a door's name.
+check!(
+    KEY_OR_LISTING_DESCRIBED = a_narrowed_holders_description_tells_the_declaration_and_no_set,
+    "109 (lakelands#1861): a grant that admits only some records of a type and holds `key_or_listing_only` there is answered `describe_type` of the type and of a kept view over it, with the declaration's members the owner is told (name, description, label, annotations, fields, key) and what the records hold as a set empty: no thinning act, no stranded group; the owner's own description of the same type and view tells the act and the stranded groups, and `describe` lists the type to the holder as `describe_type` tells it"
+);
+
+/// The reads of `claim` and over `on_trip` that select among its records,
+/// whose answers `key_or_listing_only` decides, each a pattern or a door's name.
 async fn selecting(l: &Lake, who: &Principal) -> Vec<String> {
     let walk = |start: Value, walk: &str, ty: Option<&str>| {
         let mut step = json!({"relation": "on_trip", "walk": walk});
@@ -2255,10 +2260,6 @@ async fn selecting(l: &Lake, who: &Principal) -> Vec<String> {
     }
     let lexical = de(json!({"type": "claim", "mode": "lexical", "text": "taxi"}));
     answers.push(said(l.cat.search(who, lexical).await));
-    let ty = "claim".into();
-    answers.push(said(
-        l.cat.describe_type(who, &ty, Default::default()).await,
-    ));
     answers
 }
 
@@ -2315,4 +2316,79 @@ async fn a_grant_holding_key_or_listing_only_admits_a_narrowed_type_by_key_or_li
         Position::GENESIS,
     )
     .await
+}
+
+async fn a_narrowed_holders_description_tells_the_declaration_and_no_set(store: Store) -> Held {
+    use super::stranded::{HORIZON, daily, tick, tick_at};
+    use lakelands_api::write::Thin;
+    let l = Lake::of(store.as_ref());
+    let mut series = tick(&[]);
+    series.description = Some("what ticked".into());
+    series.label = Some("Tick".into());
+    series.annotations = de(json!({"acme.host": "marked"}));
+    l.declare(series).await?;
+    l.declare(daily(None, "sum(n)")).await?;
+    l.set("view_kept.daily", json!(true)).await?;
+    for (key, m, day) in [("t1", "alice", 1), ("t2", "alice", 2), ("t3", "bob", 3)] {
+        tick_at(&l, key, m, 1, day).await?;
+    }
+    let thin = Thin {
+        by: "at".into(),
+        before: Timestamp::parse(HORIZON).expect("an instant"),
+    };
+    let done = store.thin_values(&"tick".into(), &thin, false).await;
+    done.must("thinning `tick`")?;
+    let (own, owned) = (
+        l.describe_type("tick").await?,
+        l.describe_type("daily").await?,
+    );
+    ensure!(
+        !own.thinned.is_empty() && owned.stranded > 0,
+        "the owner is told the act ({:?}) and the stranded groups ({})",
+        own.thinned,
+        owned.stranded
+    );
+    let grants = json!({"default": "read", "types": {"tick": {"only": {"m": "alice"},
+        "key_or_listing_only": true}}});
+    let alice = holder(store.as_ref(), "alice", grants);
+    let told = |t: &lakelands_api::describe::TypeDescription| {
+        (
+            t.fields
+                .iter()
+                .map(|f| (f.name.clone(), f.ty.clone()))
+                .collect::<Vec<_>>(),
+            t.access.key.clone(),
+        )
+    };
+    for (ty, owner) in [("tick", &own), ("daily", &owned)] {
+        let got = describe_type(l.cat.as_ref(), &alice, ty).await?;
+        ensure!(
+            got.name == owner.name
+                && got.description == owner.description
+                && got.label == owner.label
+                && got.annotations == owner.annotations
+                && told(&got) == told(owner),
+            "alice's description of `{ty}` is {got:?}, the owner's {owner:?}"
+        );
+        ensure!(
+            got.thinned.is_empty()
+                && got.stranded == 0
+                && got.cut.is_empty()
+                && got.series.is_empty()
+                && got.lifecycle.sorted_whole.is_empty(),
+            "alice's description of `{ty}` tells a set: {got:?}"
+        );
+        let listed = l.cat.describe(&alice, Default::default()).await;
+        let listed = listed.must("alice's `describe`")?;
+        let listed = listed.data.types.into_iter().find(|t| t.name == got.name);
+        ensure!(
+            listed.is_some_and(|t| t.thinned.is_empty() && t.stranded == 0),
+            "`describe` lists `{ty}` to alice with a set"
+        );
+    }
+    ensure!(
+        !l.describe_type("tick").await?.thinned.is_empty(),
+        "the owner is still told the act"
+    );
+    Ok(())
 }

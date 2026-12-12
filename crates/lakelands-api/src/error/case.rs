@@ -1612,7 +1612,7 @@ catalog! {
             ty: TypeName,
         } => "this read needs every record of `{ty}`; you may read only some of them",
         /// A read that selects among the records of a type (a filtered
-        /// `find`, a pattern, a search, its description) or walks to, from
+        /// `find`, a pattern, a search) or walks to, from
         /// or through it, where the reader's grant admits only some of its
         /// records and holds `key_or_listing_only` on it.
         KeyOrListingOnly {
