@@ -1243,6 +1243,7 @@ belongs in the suite, not beside one engine:
 **key proven**
 
 - `a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window` — 058 (lakelands#1881): a key the key store gives is proven against the first value its version sealed before the lake opens or seals anything under it: with `crm`'s key deleted from the key store between two ingest windows of one writer, the next ingest is refused unavailable as `key_missing` naming the source and the version and appends nothing, and with the key given back it seals again; with other bytes given under that version the next ingest is refused unavailable as `key_other`, naming the source, the version and the position of `p1`'s ingest, and appends nothing, and the writer's open is refused the same; where that first value was sealed apart and its key apart destroyed, the version is proven by the next value whose key apart stands, so other bytes name that value's position; and where every key apart of a version's values is destroyed, the lake opens
+- `a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value` — 058 (lakelands#1884): other bytes under a key's version are refused `key_other`, naming the source, the key and the position of the value, where the fold meets them, not as `unsealable`: in a rebuild of the projection from the log, and in the catch-up of a writer's open over events appended after its last fold; a sealed value damaged under the right key is still refused `unsealable`
 
 **key versions**
 

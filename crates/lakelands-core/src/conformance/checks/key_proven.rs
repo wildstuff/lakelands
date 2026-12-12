@@ -10,10 +10,12 @@
 //! taken again.
 
 use lakelands_api::IngestOpts;
+use lakelands_api::engine::OpenMode;
 use lakelands_api::id::KeyId;
 
-use super::erasable::{first, person, read, with};
-use crate::conformance::fixture::source_record;
+use super::erasable::{Keys, again, first, person, read, with};
+use crate::conformance::Lines;
+use crate::conformance::fixture::{canonical_line, source_record};
 use crate::conformance::prelude::*;
 
 check!(
@@ -144,6 +146,126 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
     ensure!(
         v == json!("Ada"),
         "reopened, `p1` reads `name` Ada; it reads {v}"
+    );
+    Ok(())
+}
+
+check!(
+    KEY_OTHER_FOLD = a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value,
+    "058 (lakelands#1884): other bytes under a key's version are refused `key_other`, naming the source, the key and the position of the value, where the fold meets them, not as `unsealable`: in a rebuild of the projection from the log, and in the catch-up of a writer's open over events appended after its last fold; a sealed value damaged under the right key is still refused `unsealable`",
+    given
+);
+
+async fn a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value(
+    store: Store,
+    given: Given,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
+    let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let mark = store.head().await.must("reading the head")?;
+    let ada = |k: &str| source_record("person", k, json!({"id": k, "name": "Ada"}));
+    l.ingest("crm", vec![ada("p1")])
+        .await
+        .must("ingesting p1")?;
+    let at = position_of(store.as_ref(), mark, "p1").await?;
+    let k = first(&keys, store.as_ref(), "crm")?;
+    let right = keys
+        .key(&lake, &crm, &k)
+        .ok()
+        .flatten()
+        .map(|k| k.0)
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?;
+    let mut wrong = right;
+    wrong[0] ^= 0xff;
+    let named = |r: Option<&Error>| {
+        matches!(r, Some(Error::Unavailable { situation })
+            if matches!(&**situation, Situation::KeyOther { source, key, position }
+                if source == &crm && key == &k && *position == at))
+    };
+
+    // A rebuild from the log, the other bytes given.
+    keys.give((&lake, &crm), &k, Some(wrong));
+    let none: Lines = Box::new(|_, _| (Vec::new(), 0));
+    let c = (given.continued)(
+        Some(store.clone()),
+        lake.clone(),
+        none,
+        OpenMode::Rebuild,
+        with(&keys),
+    );
+    let c = c.await.doing("rebuilding the lake")?;
+    ensure!(
+        named(c.opened.as_ref().err()),
+        "a rebuild whose key store gives other bytes under `crm`'s `{k}` must answer unavailable as `key_other` naming the source, the key and position {at}; it answered {:?}",
+        c.opened.as_ref().err()
+    );
+    keys.give((&lake, &crm), &k, Some(right));
+    let c = (given.continued)(
+        Some(store.clone()),
+        lake.clone(),
+        Box::new(|_, _| (Vec::new(), 0)),
+        OpenMode::Rebuild,
+        with(&keys),
+    );
+    let store = c
+        .await
+        .doing("rebuilding the lake")?
+        .opened
+        .doing("rebuilding with the right key")?;
+
+    // A catch-up over a value appended below the store after its last
+    // fold: a copy of `p1`'s event, whole, then one damaged.
+    let p1 = log_events(store.as_ref())
+        .await?
+        .into_iter()
+        .find(|e| e.position == at)
+        .ok_or_else(|| Failure::new("`p1`'s event is in the log"))?;
+    let copy = |p1: lakelands_api::event::Event, damaged: bool| -> Lines {
+        Box::new(move |(tip, prev), fence| {
+            let mut e = p1;
+            if damaged && let Some(b) = e.sealed.as_mut().and_then(|s| s.boxed.as_mut()) {
+                let first = if b.starts_with('A') { "B" } else { "A" };
+                b.replace_range(..1, first);
+            }
+            let position = tip.next();
+            e.id = lakelands_api::event::EventId(format!("{:032x}", position.0));
+            (e.position, e.prev, e.fence) = (position, prev, fence);
+            (vec![canonical_line(e)], 0)
+        })
+    };
+    keys.give((&lake, &crm), &k, Some(wrong));
+    let c = (given.continued)(
+        Some(store),
+        lake.clone(),
+        copy(p1.clone(), false),
+        OpenMode::Write,
+        with(&keys),
+    );
+    let c = c.await.doing("appending below the store")?;
+    ensure!(
+        named(c.opened.as_ref().err()),
+        "a writer's open whose catch-up meets a value of `crm`'s `{k}` while the key store gives other bytes must answer unavailable as `key_other` naming the source, the key and position {at}; it answered {:?}",
+        c.opened.as_ref().err()
+    );
+
+    // Damaged under the right key: unsealable, as before.
+    keys.give((&lake, &crm), &k, Some(right));
+    let c = (given.continued)(
+        None,
+        lake.clone(),
+        copy(p1, true),
+        OpenMode::Write,
+        with(&keys),
+    );
+    let c = c.await.doing("appending a damaged value below the store")?;
+    ensure!(
+        matches!(c.opened.as_ref().err(), Some(Error::Unavailable { situation })
+            if matches!(&**situation, Situation::Unsealable { .. })),
+        "a writer's open whose catch-up meets a value of `crm` damaged under the right key must answer unavailable as `unsealable`; it answered {:?}",
+        c.opened.as_ref().err()
     );
     Ok(())
 }

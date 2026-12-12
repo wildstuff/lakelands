@@ -74,6 +74,9 @@ struct Held {
     /// The keys apart the running window seals under ([`Keys::lend`]),
     /// for its judgement, stamp and fold: none outlasts it.
     lent: BTreeMap<(SourceId, KeyId), DataKey>,
+    /// The versions proven where the fold failed to open a value
+    /// ([`Keys::prove_failed`]).
+    proven: BTreeSet<(SourceId, KeyId)>,
 }
 
 /// A running ingest window: dropped, what it lent is held no more.
@@ -381,13 +384,56 @@ impl Keys {
             // so it is taken unproven here and fails only at its value.
             return Ok(false);
         };
-        let (mut at, until) = (list.firsts[i].1, list.firsts.get(i + 1).map(|(_, p)| *p));
-        // Without a value sealed apart the first value proves: one read.
-        let page = if list.apart.contains(id) {
-            PROOF_PAGE
-        } else {
-            1
+        let apart = list.apart.contains(id);
+        let (at, until) = (list.firsts[i].1, list.firsts.get(i + 1).map(|(_, p)| *p));
+        self.prove_from(source, (id, key_of), (at, until, apart))
+    }
+
+    /// Prove version `id` of `source` where the fold failed to open the
+    /// value sealed with it at `position`, before the list [`USED`] names
+    /// the version: the same proof ([`Self::prove`]), from the first use
+    /// the list gives, else from that value. A version is proven once
+    /// per open. `key_other` where the key store gives other bytes;
+    /// `Ok` where it does not, and the failure stands.
+    pub fn prove_failed(
+        &self,
+        source: &SourceId,
+        sealed: &Sealed,
+        position: Position,
+        list: Option<&List>,
+    ) -> Result<()> {
+        let id = &sealed.key;
+        if lock(&self.held)
+            .proven
+            .contains(&(source.clone(), id.clone()))
+        {
+            return Ok(());
+        }
+        let Some(key_of) = self.store()?.key(&self.lake, source, id)? else {
+            return Ok(());
         };
+        let at = list.and_then(|l| Some((l, l.firsts.iter().position(|f| &f.0 == id)?)));
+        let (first, until) = match at {
+            Some((l, i)) => (l.firsts[i].1, l.firsts.get(i + 1).map(|(_, p)| *p)),
+            None => (position, None),
+        };
+        let apart = !sealed.apart.is_empty() || list.is_some_and(|l| l.apart.contains(id));
+        self.prove_from(source, (id, &key_of), (first, until, apart))?;
+        lock(&self.held).proven.insert((source.clone(), id.clone()));
+        Ok(())
+    }
+
+    fn prove_from(
+        &self,
+        source: &SourceId,
+        (id, key_of): (&KeyId, &DataKey),
+        (mut at, until, apart): (Position, Option<Position>, bool),
+    ) -> Result<bool> {
+        let Some(log) = &self.log else {
+            return Ok(false);
+        };
+        // Without a value sealed apart the first value proves: one read.
+        let page = if apart { PROOF_PAGE } else { 1 };
         loop {
             let read = log.read(at, page)?;
             let Some(last) = read.last() else {
@@ -492,6 +538,7 @@ impl Keys {
     pub fn unlist(&self) {
         let mut held = lock(&self.held);
         held.lists.clear();
+        held.proven.clear();
         held.generation += 1;
     }
 
