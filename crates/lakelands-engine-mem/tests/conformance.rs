@@ -17,11 +17,15 @@ use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
-    LARGE_LAKE, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_all, run_one,
+    Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
+    ImportedLake, LARGE_LAKE, Meter, Relimit, Reopen, Standby, Twin, below, continue_below,
+    run_all, run_one,
 };
 use lakelands_engine_mem::MemoryOpener;
 use peak_alloc::PeakAlloc;
+
+/// The openers brand-new imported lakes live under, by lake name.
+static IMPORTED: std::sync::Mutex<Vec<(String, MemoryOpener)>> = std::sync::Mutex::new(Vec::new());
 
 struct Memory {
     opener: MemoryOpener,
@@ -149,7 +153,14 @@ impl Harness for Memory {
                         store.close().await?;
                         opener
                     }
-                    None => MemoryOpener::new(),
+                    None => {
+                        let own = MemoryOpener::new();
+                        IMPORTED
+                            .lock()
+                            .expect("the registry")
+                            .push((lake.to_string(), own.clone()));
+                        own
+                    }
                 };
                 let location = Location::memory(lake.to_string());
                 let seams = engine(Arc::new(target.clone()), host);
@@ -188,6 +199,18 @@ impl Harness for Memory {
                 let (store, standing) = lakelands_store::standby(location, seams, every).await?;
                 Ok((store as Arc<dyn LakeStore>, standing))
             })
+        })
+    }
+
+    fn formatter(&self) -> Formatted {
+        let opener = self.opener.clone();
+        Arc::new(move |lake, host| {
+            let held = IMPORTED.lock().expect("the registry");
+            let own = held.iter().rev().find(|(n, _)| n == lake.as_str());
+            let opener = own.map_or_else(|| opener.clone(), |(_, o)| o.clone());
+            drop(held);
+            let seams = engine(Arc::new(opener), host);
+            lakelands_store::lake_format(&Location::memory(lake.as_str()), &seams)
         })
     }
 

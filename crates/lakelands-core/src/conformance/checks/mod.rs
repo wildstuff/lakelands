@@ -82,6 +82,7 @@ mod kept_triggers;
 mod key_proven;
 mod key_versions;
 mod keys;
+mod lake_format;
 mod landing;
 mod latest;
 mod lender;
@@ -1204,6 +1205,7 @@ pub const ALL: &[Check] = &[
     kept_lake::LAKE_26_READ,
     kept_lake::LAKE_24_READ,
     kept_lake::LAKE_23_READ,
+    lake_format::LAKE_FORMAT_READ,
     kept_builds::KEPT_BUILD_WRITE_BESIDE,
     kept_builds::KEPT_BUILD_WRITES_GO_ON,
     kept_builds::KEPT_BUILD_RESTART_FINISHES,

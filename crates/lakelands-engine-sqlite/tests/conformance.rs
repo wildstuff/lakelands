@@ -15,9 +15,9 @@ use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
-    LARGE_LAKE, Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_all,
-    run_one,
+    Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
+    ImportedLake, LARGE_LAKE, Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below,
+    run_all, run_one,
 };
 use lakelands_engine_sqlite::SqliteOpener;
 use peak_alloc::PeakAlloc;
@@ -188,6 +188,15 @@ impl Harness for Sqlite {
             lake.as_str(),
             self.root.join(lake.as_str()),
         ))
+    }
+
+    fn formatter(&self) -> Formatted {
+        let root = self.root.clone();
+        Arc::new(move |lake, host| {
+            let seams = engine(Arc::new(SqliteOpener), host);
+            let location = Location::sqlite(lake.as_str(), root.join(lake.as_str()));
+            lakelands_store::lake_format(&location, &seams)
+        })
     }
 
     fn aheader(&self) -> Ahead {
