@@ -561,6 +561,35 @@ pub struct Verification {
     pub hash: Digest,
 }
 
+/// The hash of the event at `at`, as the log holds it: read through the
+/// change feed as an owner reads it (all kinds, one event), so it works on
+/// any handle, in process or over the client, and adds nothing to
+/// [`LakeStore`]. It verifies nothing. A position past the head, or one the
+/// feed does not answer as the event at it, is refused as [`LakeStore::verify`]
+/// refuses a position past the head: `OutOfRange`, naming the head.
+pub async fn hash_at(store: &dyn LakeStore, at: Position) -> Result<Digest> {
+    let who = Principal::store(store.lake());
+    let batch = store
+        .feed()
+        .poll(&who, at, &crate::seam::FeedFilter::default(), 1)
+        .await?;
+    match batch.events.into_iter().next() {
+        Some(e) if e.position == at => Ok(e.hash),
+        _ => {
+            let head = batch.head;
+            let reason = crate::error::Refusal::OutOfRange { head };
+            Err(crate::Error::refused(None, reason))
+        }
+    }
+}
+
+/// The head and the hash of the event at it: what a host names the head of
+/// its lake by to a witness outside it.
+pub async fn head_hash(store: &dyn LakeStore) -> Result<(Position, Digest)> {
+    let head = store.head().await?;
+    Ok((head, hash_at(store, head).await?))
+}
+
 /// The store facade: one open lake, as its host holds it.
 ///
 /// The host opens a lake at a [`Location`](crate::location::Location)

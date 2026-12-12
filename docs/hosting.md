@@ -623,7 +623,9 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   the position where the log lets it), 2 for a command line it does not
   understand or a range outside the log, and 3 when it could not check
   (no lake yet, no projection, a memory lake, the database
-  unreachable). `index/` is part of the
+  unreachable). `head()` answers the position alone; `lakelands_api::head_hash(store)`
+  answers it with the hash of the event at it, and `hash_at(store, at)` the hash at any
+  position, read through the change feed with no verify. `index/` is part of the
   log, not derived data: a file copy of a SQLite lake's directory takes
   it with `log/` (`lakelands backup` takes neither, and the import
   makes the index again). A
