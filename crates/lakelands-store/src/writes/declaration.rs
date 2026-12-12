@@ -164,10 +164,11 @@ impl Call<'_> {
                         .any(|x| x.function.as_deref() == Some(f))
                 })
             };
+            let listed = sees.declared();
             let unlisted = |d: &Declaration| match d {
                 Declaration::Type(_) | Declaration::Withdraw(_) => false,
                 Declaration::Function(f) if !computes(&f.name) => false,
-                d => o.held(d).is_some_and(|x| !sees.lists(&x)),
+                d => o.held(d).is_some_and(|x| !sees.lists_among(&x, &listed)),
             };
             granted(!sent.iter().any(unlisted))?;
             tools_as_shown(self.who, o, o, sent)?;
@@ -192,7 +193,8 @@ impl Call<'_> {
         // (lakelands#917).
         let unseen_reader = |d: &Declaration| match d {
             Declaration::Withdraw(w) => {
-                o.held(d).is_some_and(|held| sees.lists(&held))
+                o.held(d)
+                    .is_some_and(|held| sees.lists_among(&held, &declared))
                     && declare::reader(o, w).is_some()
                     && declare::reader(&seen, w).is_none()
             }
@@ -229,7 +231,7 @@ impl Call<'_> {
             !matches!(d, Declaration::Type(_) | Declaration::Withdraw(_))
                 && f.is_none_or(|f| computes(f, false))
                 && (f.is_some_and(|f| computes(f, true))
-                    || held.any(|x| x.what() == d.what() && !sees.lists(x)))
+                    || held.any(|x| x.what() == d.what() && !sees.lists_among(x, &declared)))
         };
         granted(!sent.iter().any(taken))?;
         tools_as_shown(self.who, o, &seen, sent)?;
