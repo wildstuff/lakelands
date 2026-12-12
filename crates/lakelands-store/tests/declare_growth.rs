@@ -13,8 +13,13 @@
 //! |---------------------------|-----------|-----------|-----------|---------|
 //! | one probe per declaration |    1.13 s |   18.50 s |   29.89 s |    16.3 |
 //! | one probe per set         |    187 ms |    1.24 s |    1.07 s |     6.6 |
+//! | declared list per judgement |  280 ms |    2.0 s  |    0.55 s |     7.3 |
 //!
-//! The ceilings, 6 s, sit between the two builds, clear of each.
+//! (The last row was measured on a loaded machine, so its first applies
+//! are slower than the rows above it; the one before it, there, took
+//! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
+//! between the first two builds, clear of each; that of the apply again,
+//! 4 s, between the last two.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,7 +36,7 @@ use lakelands_engine_mem::MemoryOpener;
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
 /// The ceiling of the K = 400 set applied again, wholly in force.
-const AGAIN: Duration = Duration::from_secs(6);
+const AGAIN: Duration = Duration::from_secs(4);
 
 /// Four value types, then `k` types of 20 fields, five of each value
 /// type, then a verb on each type.

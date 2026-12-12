@@ -62,7 +62,7 @@ impl Sight<'_> {
             .iter()
             .filter_map(|v| Some((v.name.clone(), version_of(&declared, &v.name)?)))
             .collect();
-        let listed = |d: &Declared| self.listed(&d.declaration, &declared);
+        let listed = |d: &Declared| self.lists_among(&d.declaration, &declared);
         let functions = each(&declared, |d| match &d.declaration {
             Declaration::Function(f) if listed(d) => Some(f.clone()),
             _ => None,
@@ -270,7 +270,7 @@ impl Sight<'_> {
                 named.any(|x| match x {
                     _ if x.what() != d.what() => false,
                     Declaration::Verb(v) => self.verb_description(v).is_some(),
-                    x => self.listed(x, &declared),
+                    x => self.lists_among(x, &declared),
                 })
             }
         }
@@ -301,12 +301,17 @@ impl Sight<'_> {
     /// the fields it names and not by who may call it, since a reviewer
     /// need not be one who may.
     pub fn lists(&self, d: &Declaration) -> bool {
-        self.listed(d, &self.force.declared())
+        self.lists_among(d, &self.force.declared())
     }
 
-    /// [`Self::lists`], `declared` being the sight's declarations, listed
-    /// once for many.
-    fn listed(&self, d: &Declaration, declared: &[Declared]) -> bool {
+    /// The sight's declarations, listed once for [`Self::lists_among`].
+    pub fn declared(&self) -> std::borrow::Cow<'_, [Declared]> {
+        self.force.declared()
+    }
+
+    /// [`Self::lists`], `declared` being [`Self::declared`], taken once
+    /// for many.
+    pub fn lists_among(&self, d: &Declaration, declared: &[Declared]) -> bool {
         let who = self.who();
         let described = |ty: &TypeName| self.ty(ty).is_ok();
         let holds = |c: Option<&Condition>, ty| self.condition_visible(c, ty, declared);

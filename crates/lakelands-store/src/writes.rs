@@ -1768,8 +1768,10 @@ fn unseen_binding(o: &Ontology, seen: &Ontology, d: &Declaration) -> bool {
 /// `seen` without the object sets and triggers `sees` is not shown: what a
 /// withdrawal is judged against is what its author or reviewer is shown.
 fn retain_listed(seen: &mut Ontology, sees: &Sight) {
-    (seen.object_sets).retain(|_, e| sees.lists(&Declaration::ObjectSet(e.decl.clone())));
-    (seen.triggers).retain(|_, e| sees.lists(&Declaration::Trigger(e.decl.clone())));
+    let declared = sees.declared();
+    let lists = |d| sees.lists_among(&d, &declared);
+    (seen.object_sets).retain(|_, e| lists(Declaration::ObjectSet(e.decl.clone())));
+    (seen.triggers).retain(|_, e| lists(Declaration::Trigger(e.decl.clone())));
 }
 
 /// `o` with the types `who` is shown, each as it knows it.
@@ -1830,7 +1832,8 @@ pub(crate) fn tools_as_shown(
         return Ok(());
     }
     let mut seen = seen.clone();
-    (seen.verbs).retain(|_, v| sees.lists(&Declaration::Verb(v.decl.clone())));
+    let declared = sees.declared();
+    (seen.verbs).retain(|_, v| sees.lists_among(&Declaration::Verb(v.decl.clone()), &declared));
     granted(all == problems(seen, set))
 }
 
@@ -2173,11 +2176,14 @@ fn unlisted_withdrawn<'o>(
     sent: &[Declaration],
 ) -> std::borrow::Cow<'o, Ontology> {
     let mut out = std::borrow::Cow::Borrowed(o);
+    let declared = sees.declared();
     for d in sent {
         let Declaration::Withdraw(w) = d else {
             continue;
         };
-        if o.held(d).is_none_or(|held| sees.lists(&held)) {
+        if o.held(d)
+            .is_none_or(|held| sees.lists_among(&held, &declared))
+        {
             continue;
         }
         out.to_mut().take_out(w.kind, &w.name);

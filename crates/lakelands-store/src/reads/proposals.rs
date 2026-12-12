@@ -185,7 +185,9 @@ impl<'a> Reader<'a> {
                 // shown would be replaced, and the accept's refusal would
                 // name it (lakelands#915).
                 let mut held = declarations.iter().filter_map(|d| in_force_under(o, d));
-                if !tools_shown(declarations) || held.any(|d| !self.sight.lists(&d)) {
+                let listed = self.sight.declared();
+                if !tools_shown(declarations) || held.any(|d| !self.sight.lists_among(&d, &listed))
+                {
                     return Ok(None);
                 }
                 // A withdrawal is judged by what it withdrew, as held when
@@ -703,7 +705,8 @@ impl<'a> Reader<'a> {
                 let Some((sight, after)) = left else {
                     return Ok(false);
                 };
-                declarations.retain(|d| sight.lists(d));
+                let listed = sight.declared();
+                declarations.retain(|d| sight.lists_among(d, &listed));
                 for d in declarations.iter_mut() {
                     if let Declaration::Type(t) = d {
                         sight.described_fields(t, &|n| after.ty(n).ok());
