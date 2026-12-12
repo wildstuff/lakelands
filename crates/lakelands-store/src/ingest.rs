@@ -1045,10 +1045,10 @@ type Lw<'a> = (&'a Lake, &'a Writer, &'a dyn ProjectionView);
 
 /// The key the pair seals under where the call makes none: the key the
 /// newest write of the pair sealed under, which the row
-/// [`crate::sealing::APART`] names, where the key store still gives it,
-/// and none where it does not; where there is no row, the one the call
-/// keeps. The row wins, and a key the call holds already is not read
-/// again (126). One an act of removal named since,
+/// [`crate::sealing::APART`] names, where the key store still gives it;
+/// where there is no row, or its key is gone, the one the call keeps, so
+/// a gone key costs the call one new key, not one per record. The row
+/// wins, and a key the call holds already is not read again (126). One an act of removal named since,
 /// which a writer knows from the act it met or made, is not sealed under
 /// again: what the call writes after the act is not the act's, so it
 /// takes a key of its own (065).
@@ -1067,10 +1067,14 @@ fn kept(
     let held = lakelands_core::lock(apart).get(pair).cloned();
     let key = match row.filter(|id| !taken(id)) {
         Some(id) if held.as_ref().is_some_and(|(h, _)| *h == id) => held,
-        Some(id) => lake.keys.opened(source, &id)?.map(|k| {
-            lakelands_core::lock(apart).insert(pair.clone(), (id.clone(), k.clone()));
-            (id, k)
-        }),
+        // Where the row's key is gone, the key the call took for the pair
+        // stands, so the call's records seal under one key (087).
+        Some(id) => (lake.keys.opened(source, &id)?)
+            .map(|k| {
+                lakelands_core::lock(apart).insert(pair.clone(), (id.clone(), k.clone()));
+                (id, k)
+            })
+            .or(held),
         None => held,
     };
     Ok(key.filter(|(id, _)| !taken(id)))

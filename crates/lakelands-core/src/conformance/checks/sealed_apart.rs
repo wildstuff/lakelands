@@ -338,7 +338,7 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
     Ok(())
 }
 
-check! { APART_LATER = a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote, "126 (lakelands#1938): `crm` writes `p1` in the delivery `late`, sealed apart, and a later call `p2` in `late`: both events name one key apart, the key store holding it alone; after a writer opened again a third call writes `p3` under it too, and after a rebuild a fourth `p4`; taking `late` back with `require_shredded` destroys it, and a call after the act writes `p5` in `late` under a new key, the key store holding that one alone, and `p5` reads its name; where the key store loses that key behind the lake's back, a call writes `p6` in `late` under a new key again, and `p6` reads its name", reopens }
+check! { APART_LATER = a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote, "126 (lakelands#1938): `crm` writes `p1` in the delivery `late`, sealed apart, and a later call `p2` in `late`: both events name one key apart, the key store holding it alone; after a writer opened again a third call writes `p3` under it too, and after a rebuild a fourth `p4`; taking `late` back with `require_shredded` destroys it, and a call after the act writes `p5` in `late` under a new key, the key store holding that one alone, and `p5` reads its name; where the key store loses that key behind the lake's back, a call writes `p6`, `p7` and `p8` in `late` under one new key again, the key store holding that one alone, and `p6` reads its name", reopens }
 
 async fn a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote(
     store: Store,
@@ -390,12 +390,14 @@ async fn a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote(
     );
     (keys.destroy_apart(store.lake(), &crm, &fresh[0])).must("losing `p5`'s key")?;
     let lost = store.head().await.must("reading the head")?;
-    apart(&l, "late", vec![p("p6")]).await?;
+    apart(&l, "late", vec![p("p6"), p("p7"), p("p8")]).await?;
     let sealed = seals(store.as_ref(), lost).await?;
-    let again_: Vec<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
+    let again_: BTreeSet<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
+    let made = keys.apart(store.lake(), &crm);
     ensure!(
-        again_.len() == 1 && *again_[0] != fresh[0],
-        "a row whose key is gone takes a new key apart: {sealed:?}"
+        sealed.len() == 3 && again_.len() == 1 && !again_.contains(&fresh[0]) && made.len() == 1,
+        "a row whose key is gone takes one new key apart for the call: {sealed:?}, \
+         the key store holding {made:?}"
     );
     let r = at(&l, "person", "p6", None).await?;
     ensure!(
@@ -406,7 +408,7 @@ async fn a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote(
     Ok(())
 }
 
-check! { APART_DUPLICATES = a_call_of_duplicates_asks_for_no_key_apart, "126 (lakelands#1938): under a key store that counts its requests, `crm` writes `p1` and `p2` in the delivery `late`, sealed apart, asking for one key; the same records sent again in `late` append nothing and ask the key store for no key, and so after a writer opened again; and where the key store fails to read `late`'s key, a call writing `p3` in `late` appends nothing and asks for no key it could not seal under", reopens }
+check! { APART_DUPLICATES = a_call_of_duplicates_asks_for_no_key_apart, "126 (lakelands#1938): under a key store that counts its requests, `crm` writes `p1` and `p2` in the delivery `late`, sealed apart, asking for one key; the same records sent again in `late` append nothing and ask the key store for no key, and so after a writer opened again; and where the key store fails to read `late`'s key, a call writing `p3` in `late` fails, appends nothing and asks for no key it could not seal under", reopens }
 
 async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen) -> Held {
     let counted = Arc::new(FailingApart::default());
@@ -450,8 +452,8 @@ async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen
     let asked = crate::lock(&counted.asked).clone();
     let now = store.head().await;
     ensure!(
-        asked.is_empty() && now.as_ref().ok() == Some(&head),
-        "a key that fails to read asks for no other: asked {asked:?}, said {said:?}, \
+        said.is_err() && asked.is_empty() && now.as_ref().ok() == Some(&head),
+        "a key that fails to read fails the call and asks for no other: asked {asked:?}, said {said:?}, \
          the head {now:?} after {head:?}"
     );
     Ok(())
