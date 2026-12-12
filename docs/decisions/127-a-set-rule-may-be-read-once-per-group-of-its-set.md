@@ -2,7 +2,8 @@
 
 ## What is decided
 
-**Proposed** on lakelands#2031. It extends
+**Accepted** on lakelands#2031 (2026-12-12, by the operator), with the
+names `each` and `group` as written. It extends
 `docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`:
 a set rule may name a field of its own type to group its set by, and
 `holds` is then read once per parent and per value of that field. What
@@ -226,6 +227,11 @@ The specification fits. The product fits only at the low end of the
 sum and not with the overrun. Cutting comes first, as `docs/budgets.md`
 says: the build looks for its lines in the files it touches before it
 asks for a raise, and a raise, if one is asked, carries its row.
+
+The operator accepted it with room for its build: the round's reserve
+for the builds of records 127 and 128 (lakelands#2028) raises the
+product and specification ceilings, and its rows ride with the first
+pull request that builds this record.
 
 ### Files the build owns
 
