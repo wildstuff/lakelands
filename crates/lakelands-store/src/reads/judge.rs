@@ -13,8 +13,10 @@ use lakelands_core::expr::Scope;
 use super::*;
 
 /// What over a stored record only the write that wrote it decided.
-const THE_WRITE_ALONE: [Func; 5] = [
+const THE_WRITE_ALONE: [Func; 7] = [
     Func::Preceding,
+    Func::Highest,
+    Func::Lowest,
     Func::Previous,
     Func::Changed,
     Func::Retired,
@@ -73,6 +75,7 @@ pub(crate) fn rules(sight: &Sight, decl: &TypeDecl, rules: &Rules) -> Result<Vec
                 description: None,
                 at_ingest: Default::default(),
                 over: None,
+                each: None,
             };
             Ok(vec![Rule { decl, holds }])
         }

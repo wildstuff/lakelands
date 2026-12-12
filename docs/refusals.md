@@ -362,8 +362,8 @@ What a refusal is about.
 | `computed_reads_itself` | `field` (FieldName) | the computed field `{field}` reads itself | A computed field that reads itself. |
 | `constraint_named_twice` | `constraint` (ConstraintName) | two constraints are named `{constraint}` | A type naming two constraints alike. |
 | `clock_not_compared` | `constraint` (ConstraintName) | constraint `{constraint}` reads the clock other than as `now()` or `today()`, with or without a duration added or taken away, on one side of a comparison whose other side is a field, with or without a duration added or taken away; the rule is fixed and only the write's instant moves | A constraint whose `now()` or `today()` is no clock term on one side of a comparison with a field. |
-| `preceding_unlooked` | `field` (FieldName) | a `preceding` matches its series on `{field}`, which is not text or a reference | A `preceding` whose matched field the exact-text index cannot keep. |
-| `preceding_unordered` | `field` (FieldName) | a `preceding` orders its series by `{field}`, whose kind has no order | A `preceding` ordered by a field whose kind has no order. |
+| `preceding_unlooked` | `field` (FieldName) | a `preceding`, `highest` or `lowest` matches its series on `{field}`, which is not text or a reference | A `preceding`, `highest` or `lowest` whose matched field the exact-text index cannot keep. |
+| `preceding_unordered` | `field` (FieldName) | a `preceding`, `highest` or `lowest` orders its series by `{field}`, whose kind has no order | A `preceding` ordered by, or a `highest` or `lowest` of, a field whose kind has no order. |
 | `in_force_form` | `field` (FieldName) | the field `{field}` pairs by `in_force(T.f, T.by <= by, T.m = m, …)`: a field of another stored type `T` first, its order bound second, then one match or more, each over `T` and a stored field of this record | A field's `in_force` not of the form it pairs by. |
 | `in_force_pair` | `field` (FieldName), `left` (FieldName), `right` (FieldName) | the field `{field}` pairs `{left}` with `{right}`: two fields of one kind, a match of text or a reference, an order bound of a kind with an order | A field's `in_force` pair whose two fields cannot pair. |
 | `guard_in_force_form` | — | its `when` pairs by `in_force(T.f, T.by <= by, T.m = m, …)`: a field of another stored type `T` first, its order bound second, then one match or more, each over `T` and a stored field of the trigger's type | A trigger's `in_force` not of the form it pairs by. |
@@ -538,7 +538,7 @@ What a refusal is about.
 | `in_empty` | — | an `in` lists one value at least | An `in` with an empty list. |
 | `exists_here` | — | exists() has meaning in a verb's `requires` and set values, over a relation a path may begin at | An `exists` outside a verb's `requires` and set values. |
 | `extract_takes_literal` | — | extract() takes its pattern as a quoted text literal, which the check reads before any record runs | An `extract` whose pattern is no quoted text literal. |
-| `preceding_here` | — | preceding() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the record before it in its series | A `preceding` outside a constraint and a trigger's `when`, or over a view's rows. |
+| `preceding_here` | `function` (String, optional) | [{function}\|preceding]() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the records of its series | A `preceding`, `highest` or `lowest` outside a constraint and a trigger's `when`, or over a view's rows; `function` is the one called, absent from a server that does not say it. |
 | `in_force_here` | — | in_force() has meaning in a field computed at the read and in the `when` of a trigger on a type that is no view, over another type's record in force | An `in_force` outside a field computed at the read and a trigger's `when`, or over a view's rows. |
 | `in_set_here` | — | in_set() has meaning in an object set's `where`, a trigger's `when` and a read's `where` | An `in_set` left where no set's filter stands. |
 | `kind_negates` | `expr` (String), `kind` (Kind) | `{expr}` has no meaning: it negates {kind} | A negation of what has no negative. |
@@ -645,7 +645,7 @@ What a refusal is about.
 | `writes_only_unappliable` | `type` (TypeName) | the grant's `writes_only` on `{type}` cannot be applied here; the host's grants need fixing | A grant's `writes_only` that cannot be applied to the write. |
 | `hiding_unappliable` | `type` (TypeName) | the grant's `hide_where` on `{type}` cannot be applied here; the host's grants need fixing | A grant's hiding of a field on some records that cannot be applied to the read. |
 | `whole_set_needed` | `type` (TypeName) | this read needs every record of `{type}`; you may read only some of them | A read that computes over a set of records (a view over them, an aggregate, a count) of a type the reader's grant admits only some records of and holds `whole_sets_only` on. |
-| `key_or_listing_only` | `type` (TypeName) | your grant narrows `{type}` to some of its records and admits them only by key or as an unfiltered listing | A read that selects among the records of a type (a filtered `find`, a pattern, a search, its description) or walks to, from or through it, where the reader's grant admits only some of its records and holds `key_or_listing_only` on it. |
+| `key_or_listing_only` | `type` (TypeName) | your grant narrows `{type}` to some of its records and admits them only by key or as an unfiltered listing | A read that selects among the records of a type (a filtered `find`, a pattern, a search) or walks to, from or through it, where the reader's grant admits only some of its records and holds `key_or_listing_only` on it. |
 | `order_at_read` | `field` (FieldName), `type` (TypeName) | `order_by` names `{field}` of `{type}`, which is computed at the read; order by a stored field it is computed from | An order by a field computed at the read. |
 | `order_names_no_field` | — | an order by a value, `known_at` or `seen_at` names its field | An order by a value or a time that names no field. |
 | `param_missing` | `type` (TypeName), `name` (ParamName), `kind` (StorageKind), `unbound` (bool) | view `{type}` needs parameter `{name}` ({kind})[{?unbound}, and only a read that names the view binds it] | A view's parameter not given, or met where no read binds it. |
@@ -745,7 +745,7 @@ What a refusal is about.
 | `erase_report_stale` | — | that report is not of this erase at its position; run the preflight again | An erase's report of another erase, or of a selection the log has moved past. |
 | `required` | `type` (TypeName), `field` (FieldName) | `{type}` requires a value for `{field}` | A record with no value for a required field. |
 | `constraint_broken` | `constraint` (ConstraintName), `type` (TypeName), `key` (RecordKey) | `{type}` `{key}` would break the constraint `{constraint}` | A write that would leave a record breaking its type's constraint. |
-| `set_rule_broken` | `constraint` (ConstraintName), `type` (TypeName), `parent` (RecordRef) | the `{type}` records of {parent} would break the constraint `{constraint}` | A write that would leave the set of records sharing a parent breaking a set rule; the parent is named, never its values. |
+| `set_rule_broken` | `constraint` (ConstraintName), `type` (TypeName), `parent` (RecordRef), `each` (FieldName, optional), `group` (Group, optional) | the `{type}` records of {parent}[ with `{each}` `{group}`] would break the constraint `{constraint}` | A write that would leave the set of records sharing a parent breaking a set rule; the parent is named, and under `each` the group of the set that breaks it, `each` and the value as read (null for the null group), absent without `each` (127). |
 | `set_rule_needs_whole_call` | `constraint` (ConstraintName) | the constraint `{constraint}` is read over a whole set, so its records are written in one call | A set rule asked of a write that cannot hold the whole set. |
 | `all_or_nothing_over` | `max` (u32) | an ingest that writes all or nothing holds at most {max} records, one window; nothing is written | An all-or-nothing ingest with more records than one window holds. |
 | `all_or_nothing_quarantine` | — | an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest | An all-or-nothing ingest that also quarantines. |
@@ -1034,7 +1034,11 @@ What a constraint reads that can change without a write of its record (lakelands
 | `member_outside_aggregate` | `field` (FieldName) | `{field}`, a member field read outside an aggregate | A set rule's member field read outside an aggregate. |
 | `beyond_one_step` | — | a path of more than one step from the parent | A set rule's path to the parent that goes past one step. |
 | `one_records_write` | — | `previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write | What reads one record's write or the clock. |
-| `no_set_passes` | — | a rule no set passes, the empty set included | A set rule no set can pass, the empty one included. |
+| `each_without_over` | — | `each`, which is read only beside `over` | A set rule's `each` without an `over`. |
+| `each_not_field` | `field` (FieldName) | `each` `{field}`, which is no field of the type | A set rule's `each` that names no field of the type. |
+| `each_no_string_form` | `field` (FieldName) | `each` `{field}`, whose kind has no string form | A set rule's `each` of a kind with no string form. |
+| `each_is_over` | `field` (FieldName) | `each` `{field}`, which is `over` | A set rule's `each` that is its `over`. |
+| `no_set_passes` | — | a rule no set passes, the empty set included | A set rule no set can pass, the empty one included, or no group. |
 
 ## `Revision`
 

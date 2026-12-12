@@ -57,3 +57,4 @@ pub use doors::{
 pub use import::{Imported, check_events};
 #[doc(hidden)]
 pub use lakelands_core::export;
+pub use log::lake_format;

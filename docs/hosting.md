@@ -1033,6 +1033,14 @@ are made anew, and `lakelands upgrade` is gone.
   23 is refused by a release before it, by the format on its first line,
   and a lake of an older format stays what it was, for the release that
   wrote it.
+- **A host reads a lake's format before it opens it** (lakelands#2029).
+  `lakelands_store::lake_format(&location, &seams)` answers the format of
+  the lake's last event: `Some(n)` (`LOG_FORMAT_VERSION` for a lake this
+  release wrote, an older number from `OLDEST_LOG_FORMAT` up for a kept
+  lake not yet carried up), `None` where there is no lake, and the
+  `log_format` refusal naming the number for a lake this release does not
+  read. It opens nothing: no lease, no write, and nothing made at an
+  absent location.
 - **Take a backup into a new directory before a new release, and stop
   every older process first.** `lakelands backup --to <new dir>`, kept
   apart from the backup that grows
@@ -1390,6 +1398,19 @@ that matches `Credential` without a wildcard adds an arm for
 forwards as the principal of that id, which `StaticResolver` resolves to
 its entry of that id and a resolver that serves no forwarded calls
 refuses.
+
+### Holding a reader in a test (SQLite)
+
+A test that asserts what `release_idle` closes needs readers it can hold
+checked out. `lakelands_engine_sqlite::SqliteHolding` opens lakes as
+`SqliteOpener` does, and `hold(&lake)` checks one reader out of the
+newest open handle of the lake until the `ReaderHeld` drops; `readers`
+counts the handle's readers, idle and held. Put it in `Seams.engines`
+and open through `lakelands_store::open`; no feature and no downcast is
+needed. Holding takes no snapshot and blocks no checkpoint, though a
+`close` waits for a held reader as it waits for a read. There is no such
+opener for the other engines: the memory engine has no reader pool, and
+PostgreSQL's readers are one pool per server, shared across lakes.
 
 ## How a host switches onto Lakelands
 

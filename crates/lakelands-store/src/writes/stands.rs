@@ -161,7 +161,7 @@ fn stands(asof: &mut AsOf<'_>, e: &Event, cause: Position) -> Result<bool> {
             // What `preceding` and `in_force` decided, their write decided
             // alone, unless the record then holds an erased value they read
             // on it, as [`member`]: a bound taken back later moves no firing.
-            let write = [Func::Preceding, Func::InForce];
+            let write = [Func::Preceding, Func::Highest, Func::Lowest, Func::InForce];
             if when.calls(&write) {
                 let (theirs, rest): (Vec<_>, Vec<_>) =
                     (when.conjuncts().into_iter()).partition(|c| c.calls(&write));
@@ -221,7 +221,7 @@ fn stands(asof: &mut AsOf<'_>, e: &Event, cause: Position) -> Result<bool> {
 fn own_reads(e: &Expr, out: &mut BTreeSet<FieldName>) {
     match e {
         Expr::Call {
-            func: Func::Preceding,
+            func: Func::Preceding | Func::Highest | Func::Lowest,
             args,
         } => args.iter().skip(1).for_each(|a| own_reads(a, out)),
         Expr::Path { path } => out.extend(path.first().cloned()),

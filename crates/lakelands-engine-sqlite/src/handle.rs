@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use fs4::{FileExt, TryLockError};
@@ -71,7 +71,7 @@ pub struct SqliteLake {
     /// The writer's connection, none on a handle opened read-only and
     /// none once its lease is released, until it takes one again.
     pub(crate) writer: Mutex<Option<Connection>>,
-    pub(crate) readers: Pool<Connection>,
+    pub(crate) readers: Arc<Pool<Connection>>,
     transaction: Mutex<Option<Transaction>>,
     /// The head's declarations as the last commit left them, and the
     /// position it folded through, for the next one's relook.
@@ -251,7 +251,7 @@ impl SqliteLake {
             log: Mutex::new(log),
             held: Mutex::new(None),
             writer: Mutex::new(writer),
-            readers: Pool::new(vec![reader], pool::per_core()),
+            readers: Arc::new(Pool::new(vec![reader], pool::per_core())),
             transaction: Mutex::new(None),
             heads: Mutex::new(None),
             dir: projection,
@@ -292,7 +292,7 @@ impl SqliteLake {
             log: Mutex::new(log),
             held: Mutex::new(None),
             writer: Mutex::new(Some(conn)),
-            readers: Pool::new(vec![reader], pool::per_core()),
+            readers: Arc::new(Pool::new(vec![reader], pool::per_core())),
             transaction: Mutex::new(None),
             heads: Mutex::new(None),
             dir: projection,

@@ -70,3 +70,79 @@ fn ingest_options_and_an_acknowledgement_carry_the_new_members_only_when_set() {
     assert!(c.held.is_empty());
     assert_eq!(serde_json::to_value(&c).unwrap(), none);
 }
+
+/// A variant's place among the kinds and its `declare` value, by an
+/// exhaustive match: a variant added without an arm here does not compile,
+/// and its place must follow the last.
+fn declare_of(d: &Declaration) -> (usize, &'static str) {
+    match d {
+        Declaration::Type(_) => (0, "type"),
+        Declaration::ValueType(_) => (1, "value_type"),
+        Declaration::Verb(_) => (2, "verb"),
+        Declaration::Trigger(_) => (3, "trigger"),
+        Declaration::ObjectSet(_) => (4, "object_set"),
+        Declaration::Function(_) => (5, "function"),
+        Declaration::Setting(_) => (6, "setting"),
+        Declaration::Borrow(_) => (7, "borrow"),
+        Declaration::Withdraw(_) => (8, "withdraw"),
+    }
+}
+
+#[test]
+fn a_declaration_without_a_kind_names_declare_and_the_kinds() {
+    let list = "`type`, `value_type`, `verb`, `trigger`, `object_set`, `function`, \
+                `setting`, `borrow`, `withdraw`";
+    let say = |v: serde_json::Value| {
+        serde_json::from_value::<Declaration>(v)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        say(json!({"name": "x"})),
+        format!("`declare` is missing: a declaration names its kind in `declare`, one of: {list}")
+    );
+    assert_eq!(
+        say(json!({"declare": "typo", "name": "x"})),
+        format!(
+            "`declare` names `typo`, which is not a kind: a declaration names its kind in \
+             `declare`, one of: {list}"
+        )
+    );
+}
+
+#[test]
+fn the_kinds_a_declaration_names_hold_every_variant() {
+    // One minimal declaration of each variant; each is read through the
+    // parse and must come back as the variant its `declare` names.
+    let samples = [
+        json!({"declare": "type", "name": "t"}),
+        json!({"declare": "value_type", "name": "v", "kind": "text"}),
+        json!({"declare": "verb", "name": "pay", "on": "t", "risk": "low", "effect": "write",
+               "set": []}),
+        json!({"declare": "trigger", "name": "late", "on": "t"}),
+        json!({"declare": "object_set", "name": "open", "of": "t", "where": "true"}),
+        json!({"declare": "function", "name": "f", "backing": "http"}),
+        json!({"declare": "setting", "key": "batch.size", "type": {"kind": "number"}}),
+        json!({"declare": "borrow", "name": "t", "lender": "lend",
+               "key": [{"name": "k", "kind": "text"}]}),
+        json!({"declare": "withdraw", "kind": "type", "name": "t"}),
+    ];
+    assert_eq!(
+        samples.len(),
+        DECLARATION_KINDS.len(),
+        "one sample per kind"
+    );
+    let mut places = Vec::new();
+    for sample in samples {
+        let said = sample["declare"].as_str().unwrap().to_owned();
+        let d: Declaration =
+            serde_json::from_value(sample).unwrap_or_else(|e| panic!("{said}: {e}"));
+        let (place, name) = declare_of(&d);
+        assert_eq!(name, said);
+        assert_eq!(DECLARATION_KINDS[place], said);
+        places.push(place);
+    }
+    // Every place of the list is reached once.
+    places.sort_unstable();
+    assert_eq!(places, (0..DECLARATION_KINDS.len()).collect::<Vec<_>>());
+}

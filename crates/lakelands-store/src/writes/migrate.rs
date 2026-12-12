@@ -415,14 +415,14 @@ impl Call<'_> {
         // pairs by them on its own type and on the type it pairs with:
         // `declare` must still take the trigger (004, extended; 100). It is
         // named only to an author `describe` shows it to.
-        use lakelands_api::expr::Func::{InForce, Preceding};
+        use lakelands_api::expr::Func::{Highest, InForce, Lowest, Preceding};
         for t in w.ontology.triggers.values().map(|e| &e.decl) {
             let Some(e) = t.when.as_ref().and_then(|c| c.typed().ok()) else {
                 continue;
             };
             let paired = e.pairings().unwrap_or_default();
             let pairs = paired.iter().any(|p| p.ty.as_str() == m.to.name.as_str());
-            let on = t.on == m.to.name && e.calls(&[Preceding, InForce]);
+            let on = t.on == m.to.name && e.calls(&[Preceding, Highest, Lowest, InForce]);
             if !on && !pairs {
                 continue;
             }
@@ -886,6 +886,7 @@ impl Call<'_> {
                 constraint,
                 records,
                 sample_keys,
+                groups: Vec::new(),
                 field: None,
             });
         }
@@ -933,7 +934,8 @@ impl Call<'_> {
                 }
                 Ok(())
             })?;
-            let (mut records, mut sample_keys, mut any) = (0u64, Vec::new(), false);
+            let (mut records, mut sample_keys, mut groups) = (0u64, Vec::new(), Vec::new());
+            let mut any = false;
             for key in parents {
                 let Some(mut parent) = view.get(&pty, &key)? else {
                     continue;
@@ -957,14 +959,16 @@ impl Call<'_> {
                     .filter(|r| !r.retired)
                     .map(|r| migrated(&BTreeMap::new(), &m.to, &r, convert(&before, m, &r)?))
                     .collect::<Result<Vec<_>>>()?;
-                if super::sets::set_holds(rule, &set, &parent, (&w.settings, judged_at)) {
+                let at = (&w.settings, judged_at);
+                let Some(group) = super::sets::set_broken(rule, &set, &parent, at) else {
                     continue;
-                }
+                };
                 any = true;
                 let shown = crate::reads::answered(view, &sees, &pty, &key)?;
                 records += u64::from(shown);
                 if sample_keys.len() < 5 && shown {
                     sample_keys.push(key);
+                    groups.extend(group);
                 }
             }
             // A parent held from its author breaks the set all the same:
@@ -977,6 +981,7 @@ impl Call<'_> {
                     constraint: rule.decl.name.clone(),
                     records,
                     sample_keys,
+                    groups,
                     field: None,
                 });
             }

@@ -821,6 +821,7 @@ fn report_of(
                 constraint: "required".into(),
                 records,
                 sample_keys: emptied,
+                groups: Vec::new(),
                 field: Some(f.name.clone()),
             });
         }

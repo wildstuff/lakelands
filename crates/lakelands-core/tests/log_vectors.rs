@@ -185,6 +185,34 @@ fn the_independent_verifier_reads_the_formats_this_release_reads() {
     );
 }
 
+/// A `python3` command, once the interpreter is known to be 3.10 or
+/// later: the verifiers use syntax older ones do not read. A missing
+/// `python3` is left to the `expect` of the run that needs it.
+fn python3() -> std::process::Command {
+    static CHECKED: std::sync::Once = std::sync::Once::new();
+    CHECKED.call_once(|| {
+        let Ok(run) = std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+        else {
+            return;
+        };
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let found = said.trim().trim_start_matches("Python ").to_string();
+        let mut parts = found.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+        let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+        assert!(
+            (major, minor) >= (3, 10),
+            "the log-format verifiers need Python >= 3.10, found {found}"
+        );
+    });
+    std::process::Command::new("python3")
+}
+
 /// The independent reader's own run over the vectors, as their README
 /// says to run it: `python3 verify.py` in their directory. It prints one
 /// line a check and exits with success, and it made every check it
@@ -193,7 +221,7 @@ fn the_independent_verifier_reads_the_formats_this_release_reads() {
 /// the tests that run it over a lake directory do.
 #[test]
 fn the_independent_verifier_passes_every_check_of_the_vectors() {
-    let run = std::process::Command::new("python3")
+    let run = python3()
         .arg("verify.py")
         .current_dir(vectors())
         .output()
@@ -227,7 +255,7 @@ fn the_independent_verifier_refuses_an_integer_too_large_at_its_position() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("log")).unwrap();
     fs::write(dir.join(name), large).unwrap();
-    let run = std::process::Command::new("python3")
+    let run = python3()
         .arg(vectors().join("verify.py"))
         .arg(&dir)
         .output()
@@ -1451,7 +1479,7 @@ fn the_negative_vector_torn_between_blocks_is_refused_at_its_second_block() {
         ),
         other => panic!("an append torn between its blocks is refused, and it answered {other:?}"),
     }
-    let run = std::process::Command::new("python3")
+    let run = python3()
         .arg(vectors().join("verify.py"))
         .arg(&dir)
         .output()
@@ -1548,7 +1576,7 @@ fn the_negative_vector_in_another_format_is_refused_at_its_position() {
             panic!("an event in another format is refused at position 6, and it answered {other:?}")
         }
     }
-    let run = std::process::Command::new("python3")
+    let run = python3()
         .arg(vectors().join("verify.py"))
         .arg(&dir)
         .output()
@@ -1591,7 +1619,7 @@ fn the_independent_verifier_reads_a_lake_carried_up_from_the_oldest_format() {
         .unwrap_or_else(|e| panic!("the release reads a carried-up lake, and it answered {e:?}"));
     assert_eq!(checked.from.0, 0);
     assert_eq!(checked.through.0, 8);
-    let run = std::process::Command::new("python3")
+    let run = python3()
         .arg(vectors().join("verify.py"))
         .arg(&dir)
         .output()
@@ -1642,7 +1670,7 @@ fn the_negative_vector_in_a_newer_format_is_refused() {
             )
         }
     }
-    let run = std::process::Command::new("python3")
+    let run = python3()
         .arg(vectors().join("verify.py"))
         .arg(&dir)
         .output()
@@ -1672,7 +1700,7 @@ fn the_vectors_of_every_format_a_release_reads_are_kept_and_verify() {
     assert_eq!(formats, want, "the vector directories by format");
     for n in formats {
         let dir = every_format().join(n.to_string());
-        let run = std::process::Command::new("python3")
+        let run = python3()
             .arg("verify.py")
             .current_dir(&dir)
             .output()

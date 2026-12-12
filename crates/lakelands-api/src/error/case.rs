@@ -439,6 +439,32 @@ fn segment(t: &mut Chars<'_>, params: &[(&str, Option<String>)]) -> (String, boo
     (out, there)
 }
 
+/// The value of a set rule's `each` that a group of a set is of: the
+/// value as read, a reference as the reference, null as null.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Group(pub Box<Value>);
+
+impl Group {
+    /// Reads a member that is there, a null one included, as `Some`.
+    pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Group>, D::Error> {
+        Group::deserialize(d).map(Some)
+    }
+}
+
+impl Param for Group {
+    fn said(&self) -> Option<String> {
+        Some(match &*self.0 {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        })
+    }
+
+    fn names(&self, n: &mut Named) {
+        n.values.push((*self.0).clone());
+    }
+}
+
 /// Names, said as a list: "`a`, `b`, `c`".
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -999,11 +1025,12 @@ catalog! {
         /// A constraint whose `now()` or `today()` is no clock term on one
         /// side of a comparison with a field.
         ClockNotCompared { constraint: ConstraintName } => "constraint `{constraint}` reads the clock other than as `now()` or `today()`, with or without a duration added or taken away, on one side of a comparison whose other side is a field, with or without a duration added or taken away; the rule is fixed and only the write's instant moves",
-        /// A `preceding` whose matched field the exact-text index cannot
-        /// keep.
-        PrecedingUnlooked { field: FieldName } => "a `preceding` matches its series on `{field}`, which is not text or a reference",
-        /// A `preceding` ordered by a field whose kind has no order.
-        PrecedingUnordered { field: FieldName } => "a `preceding` orders its series by `{field}`, whose kind has no order",
+        /// A `preceding`, `highest` or `lowest` whose matched field the
+        /// exact-text index cannot keep.
+        PrecedingUnlooked { field: FieldName } => "a `preceding`, `highest` or `lowest` matches its series on `{field}`, which is not text or a reference",
+        /// A `preceding` ordered by, or a `highest` or `lowest` of, a field
+        /// whose kind has no order.
+        PrecedingUnordered { field: FieldName } => "a `preceding`, `highest` or `lowest` orders its series by `{field}`, whose kind has no order",
         /// A field's `in_force` not of the form it pairs by.
         InForceForm { field: FieldName } => "the field `{field}` pairs by `in_force(T.f, T.by <= by, T.m = m, …)`: a field of another stored type `T` first, its order bound second, then one match or more, each over `T` and a stored field of this record",
         /// A field's `in_force` pair whose two fields cannot pair.
@@ -1367,9 +1394,10 @@ catalog! {
         ExistsHere => "exists() has meaning in a verb's `requires` and set values, over a relation a path may begin at",
         /// An `extract` whose pattern is no quoted text literal.
         ExtractTakesLiteral => "extract() takes its pattern as a quoted text literal, which the check reads before any record runs",
-        /// A `preceding` outside a constraint and a trigger's `when`, or
-        /// over a view's rows.
-        PrecedingHere => "preceding() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the record before it in its series",
+        /// A `preceding`, `highest` or `lowest` outside a constraint and a
+        /// trigger's `when`, or over a view's rows; `function` is the one
+        /// called, absent from a server that does not say it.
+        PrecedingHere { function: Option<String> } => "[{function}|preceding]() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the records of its series",
         /// An `in_force` outside a field computed at the read and a
         /// trigger's `when`, or over a view's rows.
         InForceHere => "in_force() has meaning in a field computed at the read and in the `when` of a trigger on a type that is no view, over another type's record in force",
@@ -1612,7 +1640,7 @@ catalog! {
             ty: TypeName,
         } => "this read needs every record of `{ty}`; you may read only some of them",
         /// A read that selects among the records of a type (a filtered
-        /// `find`, a pattern, a search, its description) or walks to, from
+        /// `find`, a pattern, a search) or walks to, from
         /// or through it, where the reader's grant admits only some of its
         /// records and holds `key_or_listing_only` on it.
         KeyOrListingOnly {
@@ -1896,8 +1924,10 @@ catalog! {
         /// constraint.
         ConstraintBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "`{ty}` `{key}` would break the constraint `{constraint}`",
         /// A write that would leave the set of records sharing a parent
-        /// breaking a set rule; the parent is named, never its values.
-        SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef> } => "the `{ty}` records of {parent} would break the constraint `{constraint}`",
+        /// breaking a set rule; the parent is named, and under `each` the
+        /// group of the set that breaks it, `each` and the value as read
+        /// (null for the null group), absent without `each` (127).
+        SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef>, #[serde(default, skip_serializing_if = "Option::is_none")] each: Option<Box<FieldName>>, #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "Group::present")] group: Option<Group> } => "the `{ty}` records of {parent}[ with `{each}` `{group}`] would break the constraint `{constraint}`",
         /// A set rule asked of a write that cannot hold the whole set.
         SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
         /// An all-or-nothing ingest with more records than one window holds.
@@ -2510,7 +2540,15 @@ catalog! {
         BeyondOneStep => "a path of more than one step from the parent",
         /// What reads one record's write or the clock.
         OneRecordsWrite => "`previous`, `changed`, the clock, `preceding`, `highest` or `lowest`, which read one record's write",
-        /// A set rule no set can pass, the empty one included.
+        /// A set rule's `each` without an `over`.
+        EachWithoutOver => "`each`, which is read only beside `over`",
+        /// A set rule's `each` that names no field of the type.
+        EachNotField { field: FieldName } => "`each` `{field}`, which is no field of the type",
+        /// A set rule's `each` of a kind with no string form.
+        EachNoStringForm { field: FieldName } => "`each` `{field}`, whose kind has no string form",
+        /// A set rule's `each` that is its `over`.
+        EachIsOver { field: FieldName } => "`each` `{field}`, which is `over`",
+        /// A set rule no set can pass, the empty one included, or no group.
         NoSetPasses => "a rule no set passes, the empty set included",
     }
 }

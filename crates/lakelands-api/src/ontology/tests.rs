@@ -137,6 +137,7 @@ fn a_constraint_reads_its_record_alone_as_declare_judges_it() {
             description: None,
             at_ingest: AtIngest::Refuse,
             over: None,
+            each: None,
         };
         t.constraint_reach(&c, function).map(|_| ())
     };
@@ -297,6 +298,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
             description: None,
             at_ingest: AtIngest::Refuse,
             over: Some(over.into()),
+            each: None,
         };
         line.set_rule_reach(&c, &over.into(), parent, |n| (n == "fx").then_some(&fx))
             .map(|_| ())
@@ -381,6 +383,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
         description: None,
         at_ingest: AtIngest::Refuse,
         over: None,
+        each: None,
     };
     assert!(matches!(
         line.constraint_reach(&plain, |_| None),
@@ -398,4 +401,39 @@ fn a_constraint_over_round_trips_and_is_absent_without_it() {
     let c: ConstraintDecl = serde_json::from_value(without.clone()).unwrap();
     assert_eq!(c.over, None);
     assert_eq!(serde_json::to_value(&c).unwrap(), without);
+}
+
+fn value_type(v: serde_json::Value) -> ValueTypeDecl {
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn a_value_type_differing_only_in_words_and_marks_accepts_the_same() {
+    let base = value_type(json!({"name": "code", "kind": "text", "one_of": ["a", "b"],
+        "format": "email"}));
+    let worded = value_type(json!({"name": "code", "kind": "text", "one_of": ["a", "b"],
+        "format": "email", "description": "a code", "annotations": {"acme.unit": "EUR"}}));
+    assert!(base.accepts_the_same_as(&worded));
+    assert!(worded.accepts_the_same_as(&base));
+}
+
+#[test]
+fn a_value_type_differing_in_what_it_accepts_is_not_the_same() {
+    let base = value_type(json!({"name": "code", "kind": "decimal", "scale": 2,
+        "one_of": ["a"], "format": "email", "constraint": {"op": "path", "path": ["value"]}}));
+    let differs = [
+        json!({"kind": "text"}),
+        json!({"scale": 3}),
+        json!({"one_of": ["a", "b"]}),
+        json!({"constraint": {"op": "path", "path": ["other"]}}),
+        json!({"format": "iban"}),
+    ];
+    for change in differs {
+        let mut v = serde_json::to_value(&base).unwrap();
+        v.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let other = value_type(v);
+        assert!(!base.accepts_the_same_as(&other), "{change}");
+    }
 }

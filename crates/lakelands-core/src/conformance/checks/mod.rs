@@ -35,6 +35,7 @@ mod concurrency;
 mod conditional_edges;
 mod conditional_verbs;
 mod constraints;
+mod constraints_extremes;
 mod context;
 mod cursors;
 mod date_bucket;
@@ -83,6 +84,7 @@ mod kept_triggers;
 mod key_proven;
 mod key_versions;
 mod keys;
+mod lake_format;
 mod landing;
 mod latest;
 mod lender;
@@ -357,6 +359,7 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
+    constraints_extremes::HIGHEST_AND_LOWEST_READ_THE_SERIES,
     set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
     set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
     set_rules::SET_RULE_OVER_BORROWED,
@@ -372,6 +375,8 @@ pub const ALL: &[Check] = &[
     set_rules::SET_RULE_OVER_CHANGED_IS_NEW,
     set_rules::SET_RULE_PARENT_IN_AGGREGATE,
     set_rules::SET_RULE_PARENT_IN_AGGREGATE_RIGHTS,
+    set_rules::SET_RULE_EACH_REFUSED,
+    set_rules::SET_RULE_EACH_MIGRATION,
     set_rules_units::SET_BROKEN_NAMES_RULE_AND_PARENT,
     set_rules_units::SET_BROKEN_FIRST_IN_KEY_ORDER,
     set_rules_units::SET_JUDGED_AFTER_THE_UNIT,
@@ -387,6 +392,15 @@ pub const ALL: &[Check] = &[
     set_rules_units::SET_PARENT_FIELD_UNREADABLE,
     set_rules_units::SET_DRY_RUNS,
     set_rules_units::SET_ACTS_REPORT,
+    set_rules_units::EACH_PER_GROUP,
+    set_rules_units::EACH_NULL_GROUP,
+    set_rules_units::EACH_ORDER,
+    set_rules_units::EACH_EVERY_GROUP,
+    set_rules_units::EACH_DRY_RUNS,
+    set_rules_units::EACH_TAKE_BACK,
+    set_rules_units::EACH_ERASED_NULL,
+    set_rules_units::EACH_NOT_GRANTED,
+    set_rules_units::EACH_ABSENT_WITHOUT,
     write_judged::CLOCK_JUDGED_AT_THE_WRITE,
     write_judged::PRECEDING_JUDGED_AT_THE_WRITE,
     write_judged::WALK_JUDGES_NO_WRITE_PART,
@@ -661,6 +675,8 @@ pub const ALL: &[Check] = &[
     only::ONLY_ANY_READS,
     only::WHOLE_SETS_ONLY,
     only::KEY_OR_LISTING_ONLY,
+    only::KEY_OR_LISTING_DESCRIBED,
+    only::KEY_OR_LISTING_DESCRIBED_BUILDS,
     read_gate::MAY_READ_AS_GET,
     head_hash::HEAD_HASH_AS_VERIFIED,
     head_hash::HASH_AT_AS_VERIFIED,
@@ -1211,10 +1227,12 @@ pub const ALL: &[Check] = &[
     builds::BUILD_REBUILD_SAME_LAKE,
     builds::BUILD_EXPORT_IMPORT_SAME_LAKE,
     kept_builds::KEPT_BUILD_READ_ANSWERS_AS_BEFORE,
+    kept_lake::LAKE_28_READ,
     kept_lake::LAKE_27_READ,
     kept_lake::LAKE_26_READ,
     kept_lake::LAKE_24_READ,
     kept_lake::LAKE_23_READ,
+    lake_format::LAKE_FORMAT_READ,
     kept_builds::KEPT_BUILD_WRITE_BESIDE,
     kept_builds::KEPT_BUILD_WRITES_GO_ON,
     kept_builds::KEPT_BUILD_RESTART_FINISHES,

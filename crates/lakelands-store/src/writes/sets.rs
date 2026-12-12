@@ -61,15 +61,19 @@ impl Scope for SetScope<'_> {
     }
 }
 
-/// Whether `rule` holds over `members`, the set of `parent`.
-pub(crate) fn set_holds<'r>(
+/// The first group of the set of `parent` that breaks `rule`, the group's
+/// value (null for the null group) where the rule is `each`; `Some(None)`
+/// where a rule over the whole set breaks, `None` where it holds. A set
+/// with no member has no group to judge under `each` (127).
+pub(crate) fn set_broken<'r>(
     rule: &SetRule,
     members: impl IntoIterator<Item = &'r StoredRecord>,
     parent: &StoredRecord,
     (settings, now): (&BTreeMap<String, Value>, Timestamp),
-) -> bool {
+) -> Option<Option<Value>> {
     let measures = [(FieldName::from("holds"), rule.holds.clone())];
-    let mut grouping = Grouping::new(Vec::new(), &measures, now);
+    let keys = rule.each.iter().map(|e| (e.clone(), None)).collect();
+    let mut grouping = Grouping::new(keys, &measures, now);
     for m in members {
         grouping.add_under(
             (&m.fields, Some(&m.meta)),
@@ -77,20 +81,35 @@ pub(crate) fn set_holds<'r>(
             Some((&rule.over, &parent.fields)),
         );
     }
-    let folds: Folds = grouping.groups().pop().map(|(_, f)| f).unwrap_or_default();
+    let mut groups = grouping.groups();
+    if rule.each.is_none() {
+        groups.truncate(1);
+        if groups.is_empty() {
+            groups.push((Row::new(), Folds::default()));
+        }
+    }
     let none = Row::new();
-    let scope = SetScope {
-        group: GroupScope {
-            folds: &folds,
-            by: &none,
-            earlier: &none,
-            settings: Some(settings),
-            now,
-        },
-        over: &rule.over,
-        parent: &parent.fields,
-    };
-    expr::holds(&rule.holds, &scope).unwrap_or(false)
+    for (by, folds) in groups {
+        let scope = SetScope {
+            group: GroupScope {
+                folds: &folds,
+                by: &by,
+                earlier: &none,
+                settings: Some(settings),
+                now,
+            },
+            over: &rule.over,
+            parent: &parent.fields,
+        };
+        if !expr::holds(&rule.holds, &scope).unwrap_or(false) {
+            return Some(
+                rule.each
+                    .as_ref()
+                    .map(|e| by.get(e).cloned().unwrap_or(Value::Null)),
+            );
+        }
+    }
+    None
 }
 
 /// The key a member's `over` names, where it names one.
@@ -199,11 +218,13 @@ impl Decide<'_> {
             let members = self.set_of(&e.decl, rule, &pkey)?;
             self.set_granted(&e.decl, rule, &parent, &members)?;
             let at = (self.at.settings, self.at.now);
-            if !set_holds(rule, &members, &parent, at) {
+            if let Some(group) = set_broken(rule, &members, &parent, at) {
                 let case = Case::SetRuleBroken {
                     constraint: rule.decl.name.clone(),
                     ty: mty,
                     parent: Box::new(RecordRef { ty: pty, key: pkey }),
+                    each: rule.each.clone().map(Box::new),
+                    group: group.map(|g| lakelands_api::error::Group(Box::new(g))),
                 };
                 return Ok(Some((step, Error::constraint(None, case))));
             }
@@ -384,7 +405,7 @@ pub(crate) fn left_breaking(
         let Some(parents) = touched.remove(&(ty.clone(), *i)) else {
             continue;
         };
-        let (mut records, mut sample_keys) = (0u64, Vec::new());
+        let (mut records, mut sample_keys, mut groups) = (0u64, Vec::new(), Vec::new());
         for key in parents {
             let parent = match left.get(&(pty.clone(), key.clone())) {
                 Some(now) => now.clone(),
@@ -411,12 +432,14 @@ pub(crate) fn left_breaking(
                     .cloned(),
             );
             set.retain(|r| !r.retired);
-            if set_holds(rule, &set, &parent, (&w.settings, w.last_known_at)) {
+            let at = (&w.settings, w.last_known_at);
+            let Some(group) = set_broken(rule, &set, &parent, at) else {
                 continue;
-            }
+            };
             records += 1;
             if sample_keys.len() < 5 {
                 sample_keys.push(key);
+                groups.extend(group);
             }
         }
         if records > 0 {
@@ -425,6 +448,7 @@ pub(crate) fn left_breaking(
                 constraint: rule.decl.name.clone(),
                 records,
                 sample_keys,
+                groups,
                 field: None,
             });
         }

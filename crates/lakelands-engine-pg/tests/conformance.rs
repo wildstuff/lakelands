@@ -17,8 +17,9 @@ use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::Check;
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
-    Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_checks, run_one,
+    Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
+    ImportedLake, Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_checks,
+    run_one,
 };
 use lakelands_engine_pg::PgOpener;
 use peak_alloc::PeakAlloc;
@@ -194,6 +195,16 @@ impl Harness for Pg {
                 let (store, standing) = lakelands_store::standby(location, seams, every).await?;
                 Ok((store as Arc<dyn LakeStore>, standing))
             })
+        })
+    }
+
+    fn formatter(&self) -> Formatted {
+        let url = self.url.clone();
+        Arc::new(move |lake, at, host| {
+            let seams = engine(Arc::new(PgOpener), host);
+            let location =
+                at.unwrap_or_else(|| common::location(&url, lake.as_str(), lake.as_str()));
+            lakelands_store::lake_format(&location, &seams)
         })
     }
 

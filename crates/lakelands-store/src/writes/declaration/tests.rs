@@ -1,0 +1,338 @@
+//! The set check against one probe judges as the probe of its own each
+//! declaration had before (lakelands#2040): the same `Result`, its case,
+//! places and the order of its problems.
+
+use lakelands_api::ontology::{
+    Cardinality, FieldDecl, FunctionInput, RelationDecl, StorageKind, TypeDecl,
+};
+use lakelands_api::write::{Declaration, DeclarationKind, FunctionDecl, Withdrawal};
+use lakelands_core::conformance::fixture::{computed_by, value_type, write_verb};
+use lakelands_core::links::link_types_of;
+
+use super::*;
+
+/// The set check as it was: each declaration judged against `ontology`
+/// with every other declaration of the set put, a probe of its own.
+fn one_probe_each(
+    (ontology, held): (&Ontology, &Ontology),
+    declarations: &[Declaration],
+    bound: impl Fn(&Declaration) -> Result<()>,
+) -> Result<()> {
+    if declarations.is_empty() {
+        return Err(Error::invalid(Case::SetEmpty));
+    }
+    let identities: Vec<String> = declarations
+        .iter()
+        .map(lakelands_core::engines::declaration_key)
+        .collect();
+    let own = types_withdrawn(declarations);
+    let mut problems: Vec<(Place, Error)> = Vec::new();
+    for (i, id) in identities.iter().enumerate() {
+        if identities[..i].contains(id) {
+            problems.push((
+                declarations[i].place(),
+                Error::invalid(Case::SetDeclaresTwice),
+            ));
+        }
+    }
+    for (i, d) in declarations.iter().enumerate() {
+        let mut probe = ontology.clone();
+        for (j, other) in declarations.iter().enumerate() {
+            if identities[j] != identities[i] {
+                let shown = |mut t: TypeDecl| {
+                    let Some(h) = held.types.get(&t.name) else {
+                        return Some(t);
+                    };
+                    let seen = &ontology.types.get(&t.name)?.decl;
+                    let has = |d: &TypeDecl, f: &FieldDecl| d.has_field(&f.name);
+                    t.fields.retain(|f| has(seen, f) || !has(&h.decl, f));
+                    Some(t)
+                };
+                put_leaving(&mut probe, other, shown, &own);
+            }
+        }
+        let checked = declare::check_declaration(&probe, d, false).and_then(|()| bound(d));
+        if let Err(e) = checked {
+            problems.push((d.place(), e));
+        }
+    }
+    match problems.len() {
+        0 => Ok(()),
+        1 => {
+            let (at, e) = problems.remove(0);
+            Err(e.within(at))
+        }
+        count => {
+            let problems = problems.into_iter().map(|(at, e)| e.within(at)).collect();
+            Err(Error::invalid(Case::SetRefused { count, problems }))
+        }
+    }
+}
+
+/// The two judge `set` alike, against `(ontology, held)`, each
+/// declaration then checked by `bound`; the judgement, for the case to
+/// say what it expects of it.
+fn alike_with(
+    (ontology, held): (&Ontology, &Ontology),
+    set: &[Declaration],
+    bound: impl Fn(&Declaration) -> Result<()> + Copy,
+) -> Result<()> {
+    let one = judged_set((ontology, held), set, bound);
+    let each = one_probe_each((ontology, held), set, bound);
+    assert_eq!(format!("{one:?}"), format!("{each:?}"), "set {set:?}");
+    one
+}
+
+fn alike(o: &Ontology, set: &[Declaration]) -> Result<()> {
+    alike_with((o, o), set, |_| Ok(()))
+}
+
+fn ty(name: &str, fields: &[(&str, StorageKind)]) -> TypeDecl {
+    let fields = fields.iter().map(|(f, k)| FieldDecl::of(*f, *k));
+    TypeDecl {
+        fields: fields.collect(),
+        ..TypeDecl::named(name)
+    }
+}
+
+fn text(name: &str, fields: &[&str]) -> Declaration {
+    let fields: Vec<_> = fields.iter().map(|f| (*f, StorageKind::Text)).collect();
+    Declaration::Type(ty(name, &fields))
+}
+
+/// `order`, whose `lines` to `item` carry a `qty` and `note` on each link.
+fn order() -> TypeDecl {
+    let lines = RelationDecl {
+        cardinality: Cardinality::ManyToMany,
+        fields: vec![
+            FieldDecl::of("qty", StorageKind::Number),
+            FieldDecl::of("note", StorageKind::Text),
+        ],
+        ..RelationDecl::to("lines", "item")
+    };
+    TypeDecl {
+        relations: vec![lines],
+        ..ty("order", &[("code", StorageKind::Text)])
+    }
+}
+
+fn withdraw(kind: DeclarationKind, name: &str) -> Declaration {
+    Declaration::Withdraw(Withdrawal {
+        kind,
+        name: name.into(),
+    })
+}
+
+fn double() -> FunctionDecl {
+    FunctionDecl {
+        name: "double".into(),
+        backing: "expr".into(),
+        inputs: vec![FunctionInput::typed(FieldDecl::of(
+            "n",
+            StorageKind::Number,
+        ))],
+        expr: Some("n * 2".into()),
+        config: serde_json::Value::Null,
+        description: None,
+        risk: Default::default(),
+    }
+}
+
+/// A lake that holds `set`, each at version 1.
+fn holding(set: &[Declaration]) -> Ontology {
+    let mut o = Ontology::default().named();
+    for d in set {
+        if let Declaration::Type(t) = d {
+            let links = link_types_of(t).into_iter().map(Declaration::Type);
+            links.for_each(|l| o.put(l, 1, None));
+        }
+        o.put(d.clone(), 1, None);
+    }
+    o
+}
+
+fn fresh_set() -> Vec<Declaration> {
+    vec![
+        text("person", &["name", "email"]),
+        Declaration::ValueType(value_type("money", StorageKind::Number)),
+        Declaration::Type(ty(
+            "invoice",
+            &[("total", StorageKind::Number), ("state", StorageKind::Text)],
+        )),
+        write_verb("settle", "invoice", "state", "'paid'"),
+        text("note", &["body"]),
+    ]
+}
+
+#[test]
+fn a_fresh_lake_and_the_same_set_in_force_are_judged_alike() {
+    let set = fresh_set();
+    assert!(alike(&Ontology::default().named(), &set).is_ok());
+    assert!(
+        alike(&holding(&set), &set).is_ok(),
+        "the set again, in force"
+    );
+    // A new field may not begin with an underscore, one the type holds may.
+    let mut grown = set.clone();
+    grown.push(text("fresh", &["_kept"]));
+    assert!(alike(&holding(&set), &grown).is_err(), "a new type is new");
+    grown[0] = text("person", &["name", "email", "_more"]);
+    assert!(alike(&holding(&set), &grown).is_err());
+}
+
+#[test]
+fn a_changed_declaration_that_needs_a_migration_is_judged_alike() {
+    let o = holding(&fresh_set());
+    let changed = text("invoice", &["total", "state"]);
+    let set = [
+        text("person", &["name", "email"]),
+        changed,
+        text("extra", &["x"]),
+    ];
+    assert!(
+        alike(&o, &set).is_err(),
+        "a field changing kind needs a migration"
+    );
+    let dropped = [text("person", &["name"]), text("extra", &["x"])];
+    let _ = alike(&o, &dropped);
+}
+
+#[test]
+fn an_identity_declared_twice_is_judged_alike() {
+    let set = [text("a", &["x"]), text("b", &["y"]), text("a", &["z"])];
+    let e = alike(&Ontology::default().named(), &set).unwrap_err();
+    assert!(format!("{e:?}").contains("SetDeclaresTwice"), "{e:?}");
+}
+
+#[test]
+fn link_types_brought_and_declared_are_judged_alike() {
+    let (order, item) = (order(), text("item", &["sku"]));
+    let links: Vec<_> = link_types_of(&order)
+        .into_iter()
+        .map(Declaration::Type)
+        .collect();
+    assert!(!links.is_empty(), "the relation is carried by links");
+    let brought = [Declaration::Type(order.clone()), item.clone()];
+    let declared: Vec<_> = brought.iter().cloned().chain(links.clone()).collect();
+    let fresh = Ontology::default().named();
+    for set in [&brought[..], &declared[..]] {
+        let _ = alike(&fresh, set);
+        let _ = alike(&holding(&brought), set);
+    }
+    let held = holding(&brought);
+    let _ = alike(
+        &held,
+        &[Declaration::Type(order.clone()), text("other", &["o"])],
+    );
+    let _ = alike(&held, &[item, links[0].clone()]);
+    // A verb on the link type sees it as the set's last word on it.
+    let mut wider = link_types_of(&order).remove(0);
+    wider.fields.push(FieldDecl::of("extra", StorageKind::Text));
+    let on = wider.name.as_str().to_owned();
+    let verb = write_verb("mark", &on, "extra", "'x'");
+    for d in [&fresh, &held] {
+        let set = [
+            Declaration::Type(order.clone()),
+            verb.clone(),
+            Declaration::Type(wider.clone()),
+        ];
+        let _ = alike(d, &set);
+        let set = [
+            Declaration::Type(wider.clone()),
+            Declaration::Type(order.clone()),
+            verb.clone(),
+        ];
+        let _ = alike(d, &set);
+    }
+}
+
+#[test]
+fn the_withdrawal_of_a_type_with_link_types_is_judged_alike() {
+    let (order, item) = (order(), text("item", &["sku"]));
+    let o = holding(&[Declaration::Type(order.clone()), item.clone()]);
+    let link = link_types_of(&order).remove(0);
+    let gone = withdraw(DeclarationKind::Type, "order");
+    let _ = alike(&o, std::slice::from_ref(&gone));
+    let _ = alike(&o, &[gone.clone(), item, text("other", &["o"])]);
+    let _ = alike(&o, &[gone.clone(), Declaration::Type(link.clone())]);
+    let _ = alike(
+        &o,
+        &[gone, withdraw(DeclarationKind::Type, link.name.as_str())],
+    );
+}
+
+#[test]
+fn a_function_and_the_types_computed_from_it_are_judged_alike() {
+    let total = computed_by("total", StorageKind::Number, "double", &["n"]);
+    let sheet = Declaration::Type(TypeDecl {
+        fields: vec![FieldDecl::of("n", StorageKind::Number), total],
+        ..TypeDecl::named("sheet")
+    });
+    let set = [
+        sheet.clone(),
+        Declaration::Function(double()),
+        text("other", &["o"]),
+    ];
+    assert!(alike(&Ontology::default().named(), &set).is_ok());
+    let o = holding(&[Declaration::Function(double())]);
+    assert!(alike(&o, &[sheet.clone(), text("other", &["o"])]).is_ok());
+    let _ = alike(&holding(&set), &set);
+    let gone = withdraw(DeclarationKind::Function, "double");
+    let _ = alike(&holding(&set), &[gone.clone(), text("third", &["t"])]);
+    // A type re-put at the end of the shared probe outlives its function.
+    let verb = write_verb("bump", "sheet", "total", "1");
+    for o in [holding(&set), holding(&[Declaration::Function(double())])] {
+        let _ = alike(&o, &[sheet.clone(), verb.clone(), gone.clone()]);
+        let _ = alike(&o, &[gone.clone(), sheet.clone(), verb.clone()]);
+        let _ = alike(&o, &[sheet.clone(), gone.clone(), verb.clone()]);
+    }
+}
+
+#[test]
+fn a_set_with_several_problems_is_refused_alike() {
+    let set = [
+        text("a", &["_hidden"]),
+        text("b", &["y"]),
+        text("a", &["x"]),
+        write_verb("settle", "missing", "state", "'paid'"),
+        text("c", &["z"]),
+        text("solo", &["_new"]),
+    ];
+    let e = alike(&Ontology::default().named(), &set).unwrap_err();
+    assert!(format!("{e:?}").contains("SetRefused"), "{e:?}");
+    let no_c = |d: &Declaration| match d {
+        Declaration::Type(t) if t.name.as_str() == "c" => Err(Error::invalid(Case::SetEmpty)),
+        _ => Ok(()),
+    };
+    let o = Ontology::default().named();
+    assert!(
+        alike_with((&o, &o), &set, no_c).is_err(),
+        "the bound check counts too"
+    );
+}
+
+#[test]
+fn an_author_shown_some_fields_of_a_held_link_type_is_judged_alike() {
+    let (order, item) = (order(), text("item", &["sku"]));
+    let held = holding(&[Declaration::Type(order.clone()), item.clone()]);
+    let mut link = link_types_of(&order).remove(0);
+    let before = link.fields.len();
+    link.fields.retain(|f| f.name.as_str() != "note");
+    assert!(link.fields.len() < before, "the author is not shown `note`");
+    let mut author = held.clone();
+    author.put(Declaration::Type(link), 1, None);
+    let none = |_: &Declaration| Ok(());
+    for set in [
+        vec![Declaration::Type(order.clone()), item.clone()],
+        vec![Declaration::Type(order.clone()), text("other", &["o"])],
+        vec![item, withdraw(DeclarationKind::Type, "order")],
+    ] {
+        let _ = alike_with((&author, &held), &set, none);
+    }
+}
+
+#[test]
+fn an_empty_set_is_refused_alike() {
+    let o = Ontology::default().named();
+    assert!(alike(&o, &[]).is_err());
+}

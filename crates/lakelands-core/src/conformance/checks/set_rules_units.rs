@@ -8,7 +8,7 @@ use lakelands_api::write::{Declaration, ProposedWrite, RemoveReport};
 
 use super::constraints::case_of;
 use super::only::holder;
-use super::set_rules::{entry, line, needs_migrate};
+use super::set_rules::{entry, line, needs_migrate, posting};
 use lakelands_api::principal::WriteContext;
 
 use crate::conformance::fixture::{head_unmoved, source_record};
@@ -29,6 +29,15 @@ check! { SET_MEMBER_NOT_ANSWERED = a_member_not_answered_under_only_is_not_grant
 check! { SET_PARENT_FIELD_UNREADABLE = an_unreadable_parent_field_is_not_granted, "124: a writer kept from a parent field the rule reads is refused `not_granted`" }
 check! { SET_DRY_RUNS = dry_runs_judge_the_set_rule, "124: `upsert_preflight` answers what `upsert` answers for a write judged by a set rule and appends nothing, `judge` judges a candidate as the write would, and `apply_dry_run` refuses a set rule added to a type that holds records as `apply` does" }
 check! { SET_ACTS_REPORT = take_back_and_erase_report_set_rules_left_breaking, "124, 065 and 115: taking values back and erasing them are not refused for leaving a set broken; their reports list the rule under `breaches` with the keys of the parents" }
+check! { EACH_PER_GROUP = a_set_rule_with_each_is_read_once_per_group, "127: a set rule with `each` reads `holds` once per group of the parent's set: `+5` and `-5` in one unit hold, in two units they are refused `set_rule_broken` naming the parent, `each` and the group; a write moving a member's `each` is a write of it, and `upsert_preflight` answers what `upsert` does" }
+check! { EACH_NULL_GROUP = a_null_each_is_a_group_of_its_own, "127: members whose `each` is null are one group, apart from every other: the refusal names it with `group` null" }
+check! { EACH_ORDER = parents_go_in_key_order_and_groups_in_canonical_order, "127: a unit breaking several groups is refused at the first parent in key order and, in it, the first group in the canonical order of its bytes" }
+check! { EACH_EVERY_GROUP = every_group_of_a_touched_parent_is_judged, "127: every group of a touched parent is judged, a group the unit did not write too: a write into one group is refused for another that an erase left broken, and the erase report names the groups under `breaches`" }
+check! { EACH_DRY_RUNS = the_dry_runs_judge_each_group, "127: `upsert_preflight` answers what `upsert` does for a write breaking a group, naming it, `judge` judges a candidate by group, and `apply_dry_run` refuses a set rule with `each` added to a type that holds records as `apply` does" }
+check! { EACH_TAKE_BACK = a_take_back_reports_the_groups_it_leaves_broken, "127: taking a delivery back is not refused for a group it leaves broken; its report names the rule, the parent and the group under `breaches`" }
+check! { EACH_ERASED_NULL = an_erased_each_moves_its_member_to_the_null_group, "127: a member whose `each` is erased is counted in the null group, which its erase report names and a later write is refused for" }
+check! { EACH_NOT_GRANTED = an_unreadable_each_is_not_granted, "127: a writer kept from the field `each` names is refused `not_granted` before the set is judged" }
+check! { EACH_ABSENT_WITHOUT = a_rule_without_each_names_no_group, "127: the refusal of a set rule without `each` carries no `each` and no `group`" }
 
 /// Whether `e` is `set_rule_broken` for `rule` of `ty` at `parent` (an
 /// `entry`); `accept_many`'s wrapper is looked through.
@@ -38,7 +47,7 @@ fn broken(e: Option<&Error>, rule: &str, ty: &str, parent: &str) -> bool {
         e => e,
     };
     matches!(e.and_then(Error::case).map(|s| &s.case),
-        Some(Case::SetRuleBroken { constraint, ty: t, parent: p })
+        Some(Case::SetRuleBroken { constraint, ty: t, parent: p, .. })
             if constraint.as_str() == rule && t.as_str() == ty
                 && p.ty.as_str() == "entry" && p.key.as_str() == parent)
 }
@@ -514,6 +523,338 @@ async fn take_back_and_erase_report_set_rules_left_breaking(store: Store) -> Hel
         listed(&taken.breaches, "E-2"),
         "the take-back report lists `floor` at E-2; it listed {:?}",
         taken.breaches
+    );
+    Ok(())
+}
+
+/// `entry` and `posting` under `legs`: each unit's amounts hold `holds`.
+async fn per_unit_lake(store: &Store, holds: &str) -> Result<Lake, Failure> {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(entry()).await?;
+    let rule = json!([{"name": "legs", "over": "entry", "each": "unit", "holds": holds}]);
+    l.declare_json(posting(rule)).await?;
+    for e in ["E-1", "E-2"] {
+        l.upsert("entry", e, json!({"total": 0})).await?;
+    }
+    Ok(l)
+}
+
+fn legs(unit: Value, amount: i32) -> Value {
+    json!({"entry": "E-1", "unit": unit, "amount": amount})
+}
+
+async fn post(l: &Lake, key: &str, fields: Value) -> lakelands_api::Result<Outcome> {
+    set(l, "posting", key, fields).await
+}
+
+async fn proposed_posting(l: &Lake, key: &str, fields: Value) -> Result<ProposalId, Failure> {
+    let write = ProposedWrite::Upsert {
+        ty: "posting".into(),
+        key: key.into(),
+        patch: patch(fields),
+        opts: WriteOpts::default(),
+    };
+    match l.cat.propose(&l.own, write, "review".into()).await {
+        Ok(Outcome::Proposed { proposal, .. }) => Ok(proposal),
+        other => Err(Failure::new(format!("a proposal is due: {other:?}"))),
+    }
+}
+
+/// Whether `e` is `set_rule_broken` of `legs` at `E-1`, for group `group`
+/// (`Some(Null)` the null group).
+fn broken_group(e: Option<&Error>, parent: &str, group: Option<Value>) -> bool {
+    let e = match e {
+        Some(Error::Accepting { error, .. }) => Some(&**error),
+        e => e,
+    };
+    matches!(e.and_then(Error::case).map(|s| &s.case),
+        Some(Case::SetRuleBroken { constraint, parent: p, each, group: g, .. })
+            if constraint.as_str() == "legs" && p.key.as_str() == parent
+                && each.as_ref().is_some_and(|f| f.as_str() == "unit")
+                && g.as_ref().map(|g| &*g.0) == group.as_ref())
+}
+
+async fn pair(
+    l: &Lake,
+    a: Value,
+    b: Value,
+) -> Result<lakelands_api::Result<Vec<Outcome>>, Failure> {
+    let ids = [
+        proposed_posting(l, "P-1", a).await?,
+        proposed_posting(l, "P-2", b).await?,
+    ];
+    Ok(l.cat.accept_many(&l.own, &ids).await)
+}
+
+async fn a_set_rule_with_each_is_read_once_per_group(store: Store) -> Held {
+    let l = per_unit_lake(&store, "sum(amount) = 0").await?;
+    let a = pair(&l, legs(json!("u1"), 5), legs(json!("u1"), -5)).await?;
+    ensure!(a.is_ok(), "+5 and -5 of one unit hold; it answered {a:?}");
+    let (a, b) = (legs(json!("u1"), 5), legs(json!("u2"), -5));
+    let (mut a, mut b) = (a, b);
+    a["entry"] = json!("E-2");
+    b["entry"] = json!("E-2");
+    let r = pair(&l, a, b).await?;
+    ensure!(
+        broken_group(r.as_ref().err(), "E-2", Some(json!("u1"))),
+        "+5 of u1 and -5 of u2 break each group; the first, u1 of E-2, is named; it answered {r:?}"
+    );
+    let said = serde_json::to_value(case_of(&r))
+        .unwrap_or_default()
+        .to_string();
+    ensure!(!said.contains('5'), "the refusal names no value: {said}");
+    // A member moved to another unit is a written member: its old group is
+    // left with -5 alone, which is refused at once.
+    let moved = post(&l, "P-2", json!({"unit": "u9"})).await;
+    ensure!(
+        broken_group(moved.as_ref().err(), "E-1", Some(json!("u1"))),
+        "moving P-2 of u1 to u9 leaves u1 at +5 and u9 at -5; it answered {moved:?}"
+    );
+    Ok(())
+}
+
+async fn a_null_each_is_a_group_of_its_own(store: Store) -> Held {
+    let l = per_unit_lake(&store, "sum(amount) >= 0").await?;
+    post(&l, "P-1", legs(json!("u1"), 5))
+        .await
+        .must("a group that holds")?;
+    let a = post(&l, "P-2", json!({"entry": "E-1", "amount": -1})).await;
+    ensure!(
+        broken_group(a.as_ref().err(), "E-1", Some(Value::Null)),
+        "a null unit is a group of its own, at -1 here, and is named with a null group; it answered {a:?}"
+    );
+    let said = serde_json::to_value(case_of(&a)).unwrap_or_default();
+    ensure!(
+        said.get("group") == Some(&Value::Null),
+        "the group is spelled null, not left out: {said}"
+    );
+    post(&l, "P-3", json!({"entry": "E-1", "amount": 3}))
+        .await
+        .must("a null group at +3")?;
+    Ok(())
+}
+
+async fn parents_go_in_key_order_and_groups_in_canonical_order(store: Store) -> Held {
+    let l = per_unit_lake(&store, "sum(amount) >= 0").await?;
+    let at = |e: &str, u: &str, n: i32| json!({"entry": e, "unit": u, "amount": n});
+    let ids = [
+        proposed_posting(&l, "P-1", at("E-2", "a", -1)).await?,
+        proposed_posting(&l, "P-2", at("E-1", "b", -1)).await?,
+        proposed_posting(&l, "P-3", at("E-1", "a", -1)).await?,
+    ];
+    let r = l.cat.accept_many(&l.own, &ids).await;
+    ensure!(
+        broken_group(r.as_ref().err(), "E-1", Some(json!("a"))),
+        "E-1 comes before E-2 and `a` before `b`; it answered {r:?}"
+    );
+    Ok(())
+}
+
+async fn every_group_of_a_touched_parent_is_judged(store: Store) -> Held {
+    let l = per_unit_lake(&store, "sum(amount) >= 5").await?;
+    post(&l, "P-1", legs(json!("u1"), 5)).await.must("u1")?;
+    post(&l, "P-2", legs(json!("u2"), 5)).await.must("u2")?;
+    let erased = store
+        .erase_values(
+            &record("posting", "P-2", Some("amount")),
+            false,
+            None,
+            false,
+        )
+        .await
+        .must("erasing an amount, which is not refused for the group it leaves broken")?;
+    let named: Vec<_> = erased
+        .breaches
+        .iter()
+        .filter(|b| b.constraint.as_str() == "legs")
+        .flat_map(|b| b.groups.clone())
+        .collect();
+    ensure!(
+        named == vec![json!("u2")],
+        "the erase report lists `legs` with the group u2; it listed {:?}",
+        erased.breaches
+    );
+    let a = post(&l, "P-3", legs(json!("u1"), 1)).await;
+    ensure!(
+        broken_group(a.as_ref().err(), "E-1", Some(json!("u2"))),
+        "a write into u1 touches E-1, whose group u2 stays broken: it is named; it answered {a:?}"
+    );
+    Ok(())
+}
+
+async fn an_unreadable_each_is_not_granted(store: Store) -> Held {
+    let l = per_unit_lake(&store, "sum(amount) >= 0").await?;
+    let clerk = holder(
+        store.as_ref(),
+        "clerk",
+        json!({"default": "write", "types": {"posting": {"fields": {"unit": "none"}}}}),
+    );
+    let a = try_upsert(
+        l.cat.as_ref(),
+        &clerk,
+        "posting",
+        "P-1",
+        json!({"entry": "E-1", "amount": 1}),
+    )
+    .await;
+    ensure!(
+        matches!(reason(&a), Some(Refusal::NotGranted)),
+        "a writer that cannot read `unit` is refused `not_granted`; it answered {a:?}"
+    );
+    Ok(())
+}
+
+async fn a_rule_without_each_names_no_group(store: Store) -> Held {
+    let l = ledger(&store, "sum(amount) <= entry.total").await?;
+    let a = put(&l, "L-1", "E-2", 50).await;
+    ensure!(
+        is_broken(&a, "within", "E-2"),
+        "50 over a total of 10 is refused; it answered {a:?}"
+    );
+    let said = serde_json::to_value(case_of(&a)).unwrap_or_default();
+    ensure!(
+        said.get("group").is_none() && said.get("each").is_none(),
+        "a rule without `each` names no group: {said}"
+    );
+    Ok(())
+}
+
+async fn the_dry_runs_judge_each_group(store: Store) -> Held {
+    let l = per_unit_lake(&store, "sum(amount) >= 0").await?;
+    post(&l, "P-1", legs(json!("u1"), 5))
+        .await
+        .must("a group that holds")?;
+    for (unit, amount, group) in [("u1", -9, "u1"), ("u2", -1, "u2"), ("u1", 1, "")] {
+        let (t, k) = (TypeName::from("posting"), RecordKey::from("P-2"));
+        let sent = patch(legs(json!(unit), amount));
+        let head = store.head().await.must("reading the head")?;
+        let judged = store
+            .upsert_preflight(&l.own, WriteContext::default(), &t, &k, sent.clone(), None)
+            .await;
+        ensure!(
+            store.head().await.must("reading the head")? == head,
+            "a preflight appends nothing"
+        );
+        let written = l
+            .cat
+            .upsert(&l.own, &t, &k, sent, WriteOpts::default())
+            .await
+            .map(drop);
+        ensure!(
+            judged == written,
+            "{amount} of {unit} is judged {judged:?} and written {written:?}"
+        );
+        ensure!(
+            group.is_empty() == judged.is_ok()
+                && (group.is_empty()
+                    || broken_group(judged.as_ref().err(), "E-1", Some(json!(group)))),
+            "the preflight names the broken group `{group}`; it answered {judged:?}"
+        );
+    }
+    // The judge reads a candidate by group: -1 of u2 breaks u2, +9 of u1 holds.
+    l.declare_json(fedu()).await?;
+    for (unit, amount, breaks) in [("u2", -1, true), ("u1", 9, false)] {
+        let head = store.head().await.must("reading the head")?;
+        let fields = json!({"id": "F-9", "entry": "E-1", "unit": unit, "amount": amount});
+        let judge = Judge {
+            subject: Subject::Candidates(vec![source_record("fedu", "F-9", fields)]),
+            rules: Rules::Declared { names: None },
+            at: Default::default(),
+        };
+        let said = format!("{:?}", l.cat.judge(&l.own, &"fedu".into(), judge).await);
+        ensure!(
+            said.contains("SetRuleBroken") == breaks,
+            "{amount} of {unit} is judged broken: {breaks}; it answered {said}"
+        );
+        ensure!(
+            !breaks || said.contains(unit),
+            "the judge names the group {unit}: {said}"
+        );
+        head_unmoved(store.as_ref(), head, "a judge").await?;
+    }
+    // A set rule with `each` added to a type that holds records.
+    let rules = json!([
+        {"name": "legs", "over": "entry", "each": "unit", "holds": "sum(amount) >= 0"},
+        {"name": "cap", "over": "entry", "each": "unit", "holds": "count() <= 9"}]);
+    let d: Declaration = serde_json::from_value(posting(rules)).doing("reading the declaration")?;
+    let dry = l.cat.apply_dry_run(&l.own, vec![d.clone()]).await;
+    let real = l.cat.apply(&l.own, vec![d]).await;
+    ensure!(
+        needs_migrate(&dry) && needs_migrate(&real),
+        "the dry run and the apply both refuse `constraint_needs_migrate`; they answered {dry:?} and {real:?}"
+    );
+    Ok(())
+}
+
+fn fedu() -> Value {
+    json!({"declare": "type", "name": "fedu", "key": ["id"], "fields": [
+        {"name": "id", "type": {"kind": "text"}, "authority": "source"},
+        {"name": "entry", "type": {"kind": "reference", "target": "entry"}, "authority": "source"},
+        {"name": "unit", "type": {"kind": "text"}, "authority": "source"},
+        {"name": "amount", "type": {"kind": "number"}, "authority": "source"}],
+        "constraints": [{"name": "legs", "over": "entry", "each": "unit",
+            "holds": "sum(amount) >= 5", "at_ingest": "refuse"}]})
+}
+
+async fn a_take_back_reports_the_groups_it_leaves_broken(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(entry()).await?;
+    l.declare_json(fedu()).await?;
+    l.upsert("entry", "E-1", json!({"total": 0})).await?;
+    let line = |key: &str, unit: &str, amount: i32| {
+        let fields = json!({"id": key, "entry": "E-1", "unit": unit, "amount": amount});
+        let mut r = source_record("fedu", key, fields);
+        r.delivery = Some(key.into());
+        r
+    };
+    // Together the two lines of u2 reach 5; the one of u1 holds alone.
+    feed_all(&l, vec![line("F-1", "u1", 5)])
+        .await
+        .doing("feeding u1")?;
+    feed_all(&l, vec![line("F-2", "u2", 3), line("F-3", "u2", 2)])
+        .await
+        .doing("feeding u2")?;
+    let what = "taking a delivery back, which is not refused for the group it leaves broken";
+    let taken = take_back(&store, "F-3", what).await?;
+    let named: Vec<_> = taken
+        .breaches
+        .iter()
+        .filter(|b| {
+            b.constraint.as_str() == "legs" && b.sample_keys == vec![RecordKey::from("E-1")]
+        })
+        .flat_map(|b| b.groups.clone())
+        .collect();
+    ensure!(
+        named == vec![json!("u2")],
+        "the take-back report lists `legs` at E-1 with the group u2; it listed {:?}",
+        taken.breaches
+    );
+    Ok(())
+}
+
+async fn an_erased_each_moves_its_member_to_the_null_group(store: Store) -> Held {
+    let l = per_unit_lake(&store, "sum(amount) >= 0").await?;
+    post(&l, "P-1", legs(json!("u1"), 5)).await.must("+5")?;
+    post(&l, "P-2", legs(json!("u1"), -3)).await.must("-3")?;
+    let erased = store
+        .erase_values(&record("posting", "P-2", Some("unit")), false, None, false)
+        .await
+        .must("erasing a unit, which is not refused for the group it leaves broken")?;
+    let named: Vec<_> = erased
+        .breaches
+        .iter()
+        .filter(|b| b.constraint.as_str() == "legs")
+        .flat_map(|b| b.groups.clone())
+        .collect();
+    ensure!(
+        named == vec![Value::Null],
+        "P-2 is in the null group at -3, which the erase report names; it listed {:?}",
+        erased.breaches
+    );
+    let a = post(&l, "P-3", legs(json!("u1"), 1)).await;
+    ensure!(
+        broken_group(a.as_ref().err(), "E-1", Some(Value::Null)),
+        "a later write into E-1 is refused for the null group; it answered {a:?}"
     );
     Ok(())
 }
