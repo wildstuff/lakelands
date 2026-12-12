@@ -1,5 +1,7 @@
 # 059 — A type declares its constraints
 
+> Amended by 128 (lakelands#2033), proposed, not built: a constraint may read, one step through a reference of its record, a field of the key or a source field of an `insert_only` type, and a declaration of that type that would move it is refused while the constraint stands (`docs/decisions/128-a-constraint-may-read-a-source-field-of-the-insert-only-record-its-reference-names.md`).
+
 ## What is decided
 
 Decided on lakelands#1119; built in 0.15.0. A type names what every
@@ -35,12 +37,16 @@ A constraint reads:
   (lakelands#1556);
 - `preceding(f, by, match…)`, the record before this one in a series
   of its type (lakelands#1552), or with no match in the type's one
-  series (lakelands#1954).
+  series (lakelands#1954);
+- once record 128 is built, `r.f`: one step through a reference field
+  `r` of the record onto a field of the key, or of `authority: source`,
+  of an `insert_only` type of this lake, which no write of any door
+  moves (128 says what retire, erase and migration of that type mean).
 
 The declaration refuses `constraint_reads_beyond`, naming the
 constraint and what it reads, when the condition reads something that
 can change without a write of the record:
-- a path through a reference;
+- a path through a reference, but the one step above;
 - an object set (`in_set`) or `exists`;
 - a setting;
 - a field computed at the read;
@@ -317,3 +323,9 @@ Its clock is the wall clock when it reads, where the write's never runs
 behind the last `known_at` the log holds: on a host whose clock has gone
 back, a constraint that reads the time, or a field's `known_at` or
 `seen_at`, may be judged at an earlier instant than the write judges it.
+
+## How it came to be
+
+- Proposed on lakelands#2033 (record 128, not built): a constraint may
+  read one step through a reference onto a field the source of an
+  `insert_only` type writes once.
