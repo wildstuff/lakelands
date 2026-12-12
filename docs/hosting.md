@@ -1939,8 +1939,7 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   section sets `bind` (`docs/settings.md`), else stdio only. The command
   ends when its standard input closes, the HTTP door included; `serve`
   has no mode for HTTP alone, so a host that wants the door keeps stdin
-  open. With that
-  section configured, the HTTP door answers `GET /livez` (`200`, the
+  open. With that section configured, the HTTP door answers `GET /livez` (`200`, the
   process is up) and `GET /readyz` (`200` when every lake it serves is
   open, holding its writer lease as its handle knows it, and answering
   its head; `503` with `not_ready` when a lake's handle does not hold its
