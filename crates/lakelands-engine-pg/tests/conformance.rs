@@ -200,9 +200,10 @@ impl Harness for Pg {
 
     fn formatter(&self) -> Formatted {
         let url = self.url.clone();
-        Arc::new(move |lake, host| {
+        Arc::new(move |lake, at, host| {
             let seams = engine(Arc::new(PgOpener), host);
-            let location = common::location(&url, lake.as_str(), lake.as_str());
+            let location =
+                at.unwrap_or_else(|| common::location(&url, lake.as_str(), lake.as_str()));
             lakelands_store::lake_format(&location, &seams)
         })
     }

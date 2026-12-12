@@ -204,7 +204,7 @@ impl Harness for Memory {
 
     fn formatter(&self) -> Formatted {
         let opener = self.opener.clone();
-        Arc::new(move |lake, host| {
+        Arc::new(move |lake, _, host| {
             let held = IMPORTED.lock().expect("the registry");
             let own = held.iter().rev().find(|(n, _)| n == lake.as_str());
             let opener = own.map_or_else(|| opener.clone(), |(_, o)| o.clone());

@@ -29,7 +29,7 @@ async fn a_lakes_log_format_is_read_before_an_open_and_nothing_is_made(
     Lake::of(store.as_ref())
         .declare(crate::conformance::fixture::type_of("note", &[]))
         .await?;
-    let found = (given.format)(lake.clone(), seams());
+    let found = (given.format)(lake.clone(), None, seams());
     ensure!(
         found.as_ref().ok() == Some(&Some(writes)),
         "a lake this release wrote answers format {writes}; it answered {found:?}"
@@ -37,7 +37,7 @@ async fn a_lakes_log_format_is_read_before_an_open_and_nothing_is_made(
 
     let absent = LakeId::from("no-such-lake");
     for _ in 0..2 {
-        let found = (given.format)(absent.clone(), seams());
+        let found = (given.format)(absent.clone(), None, seams());
         ensure!(
             found.as_ref().ok() == Some(&None),
             "a lake that is not there answers none; it answered {found:?}"
@@ -53,15 +53,17 @@ async fn a_lakes_log_format_is_read_before_an_open_and_nothing_is_made(
     let with = super::erasable::with(&std::sync::Arc::new(keys));
     let imported = (given.import)(dir, name.clone(), None, with.clone()).await;
     let ImportedLake {
-        store: old, writer, ..
+        store: old,
+        writer,
+        location,
     } = imported.map_err(no)?;
-    let found = (given.format)(name.clone(), with.clone());
+    let found = (given.format)(name.clone(), Some(location.clone()), with.clone());
     ensure!(
         found.as_ref().ok() == Some(&Some(kept)),
         "the kept lake of format {kept} answers {kept}; it answered {found:?}"
     );
     let carried = writer(old, with.clone()).await.map_err(no)?;
-    let found = (given.format)(name, with);
+    let found = (given.format)(name, Some(location), with);
     ensure!(
         found.as_ref().ok() == Some(&Some(writes)),
         "the kept lake a writer's open carried up answers {writes}; it answered {found:?}"
@@ -96,7 +98,7 @@ async fn a_lakes_log_format_is_read_before_an_open_and_nothing_is_made(
     });
     let c = (given.continued)(Some(store), lake.clone(), line, OpenMode::Read, seams());
     c.await.doing("continuing the lake below the store")?;
-    let found = (given.format)(lake.clone(), seams());
+    let found = (given.format)(lake.clone(), None, seams());
     let want = Situation::LogFormat {
         lake: lake.as_str().to_owned(),
         found: other.into(),

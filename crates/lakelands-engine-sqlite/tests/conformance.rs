@@ -192,9 +192,10 @@ impl Harness for Sqlite {
 
     fn formatter(&self) -> Formatted {
         let root = self.root.clone();
-        Arc::new(move |lake, host| {
+        Arc::new(move |lake, at, host| {
             let seams = engine(Arc::new(SqliteOpener), host);
-            let location = Location::sqlite(lake.as_str(), root.join(lake.as_str()));
+            let location =
+                at.unwrap_or_else(|| Location::sqlite(lake.as_str(), root.join(lake.as_str())));
             lakelands_store::lake_format(&location, &seams)
         })
     }

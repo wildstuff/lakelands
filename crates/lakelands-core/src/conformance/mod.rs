@@ -284,7 +284,7 @@ pub trait Harness: Send + Sync {
     /// [`Formatted`] a check of the format is given. A harness without one
     /// answers `unbound`.
     fn formatter(&self) -> Formatted {
-        Arc::new(|_, _| {
+        Arc::new(|_, _, _| {
             let op = "lake_format".to_owned();
             Err(lakelands_api::Error::unbound(
                 lakelands_api::error::Seam::Operation { op },
@@ -380,9 +380,17 @@ pub struct Given {
 }
 
 /// Reads the log format of the lake named, in the harness's engine, before
-/// an open, as `lakelands_store::lake_format` does.
-pub type Formatted =
-    Arc<dyn Fn(lakelands_api::LakeId, Seams) -> lakelands_api::Result<Option<u64>> + Send + Sync>;
+/// an open, as `lakelands_store::lake_format` does: at the location given
+/// where the lake was imported to one, else where the harness keeps it.
+pub type Formatted = Arc<
+    dyn Fn(
+            lakelands_api::LakeId,
+            Option<lakelands_api::Location>,
+            Seams,
+        ) -> lakelands_api::Result<Option<u64>>
+        + Send
+        + Sync,
+>;
 
 /// Opens a standby beside the lake named, with `seams` and the engine
 /// [`Wrap`] makes of the harness's own, as `lakelands_store::standby`
