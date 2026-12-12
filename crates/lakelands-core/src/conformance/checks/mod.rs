@@ -658,6 +658,8 @@ pub const ALL: &[Check] = &[
     only::ONLY_ANY_READS,
     only::WHOLE_SETS_ONLY,
     only::KEY_OR_LISTING_ONLY,
+    only::KEY_OR_LISTING_DESCRIBED,
+    only::KEY_OR_LISTING_DESCRIBED_BUILDS,
     read_gate::MAY_READ_AS_GET,
     hidden_where::HIDDEN_NOT_ANSWERED,
     hidden_where::HIDDEN_NOT_TOLD,
