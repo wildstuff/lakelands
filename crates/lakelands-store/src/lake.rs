@@ -1439,7 +1439,15 @@ impl Lake {
         {
             if let Some(source) = &act.source {
                 self.keys.doom(source, &act.keys);
-                self.keys.doom(source, &act.apart);
+            }
+            // An erase's keys carry the sources the log reads them from,
+            // once per act still owed: a done act's keys are gone (126).
+            if act.source.is_none() && acts.get(&act.at).is_some_and(|s| s == "done") {
+                continue;
+            }
+            let view = self.engine.view(None)?;
+            for (source, k) in crate::remove::owned(self, view.as_ref(), act)?.apart_keys() {
+                self.keys.doom(&source, &[k]);
             }
         }
         for (source, state) in &forgotten {

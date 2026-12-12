@@ -86,6 +86,10 @@ pub(crate) struct Removal {
     /// For an erase of a record, the names it bore before the act, the
     /// latest first, each from the position it holds from ([`told`]).
     pub chain: Option<Vec<Link>>,
+    /// For an erase of a record, each apart key it destroyed with its
+    /// source, that of a selected write naming it ([`told`]): the ids of
+    /// two sources' keys may be the same (126).
+    pub owners: Vec<(SourceId, KeyId)>,
 }
 
 /// A record's type and key from a position on, up to the next link.
@@ -154,6 +158,7 @@ impl Removal {
             apart: apart.clone(),
             fixed: Fixed::default(),
             chain: None,
+            owners: Vec::new(),
         })
     }
 
@@ -176,8 +181,18 @@ impl Removal {
     /// delivery's sealed apart: a value sealed under it, missing from the
     /// key store, is erased, not lost.
     pub(crate) fn destroyed(&self, source: &SourceId, key: &KeyId) -> bool {
-        self.source.as_ref() == Some(source)
-            && (self.keys.contains(key) || self.apart.contains(key))
+        match &self.source {
+            Some(s) => s == source && (self.keys.contains(key) || self.apart.contains(key)),
+            None => self.owners.iter().any(|(s, k)| s == source && k == key),
+        }
+    }
+
+    /// The apart keys it destroyed, each with its source (126).
+    pub(crate) fn apart_keys(&self) -> Vec<(SourceId, KeyId)> {
+        match &self.source {
+            Some(s) => self.apart.iter().map(|k| (s.clone(), k.clone())).collect(),
+            None => self.owners.clone(),
+        }
     }
 
     /// Whether it selects `e`: a `record_ingested` of its source before
@@ -300,11 +315,38 @@ pub(crate) fn acts(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal
     let at: Vec<Position> = removed_list(view, &Staged::default())?
         .into_keys()
         .collect();
-    Ok(lake
-        .read_these(&at)?
-        .iter()
-        .filter_map(Removal::of)
-        .collect())
+    let acts = lake.read_these(&at)?;
+    (acts.iter().filter_map(Removal::of))
+        .map(|act| owned(lake, view, act))
+        .collect()
+}
+
+/// `act` with the source of each apart key it names, where it names no
+/// source: that of a selected write before it whose `sealed.apart` names
+/// the key, read once per act (126).
+pub(crate) fn owned(lake: &Lake, view: &dyn ProjectionView, mut act: Removal) -> Result<Removal> {
+    if act.source.is_some() || act.apart.is_empty() {
+        return Ok(act);
+    }
+    if act.chain.is_none() {
+        act.chain = chain(lake, view, &act)?;
+    }
+    let mut owners = BTreeSet::new();
+    'walk: for page in lake.pages(Position::GENESIS) {
+        for e in page? {
+            if e.position >= act.at {
+                break 'walk;
+            }
+            if let (Some(source), Some(sealed)) = (&e.source, &e.sealed)
+                && act.selects(&e)
+            {
+                let named = sealed.apart.iter().filter(|k| act.apart.contains(k));
+                owners.extend(named.map(|k| (source.clone(), k.clone())));
+            }
+        }
+    }
+    act.owners = owners.into_iter().collect();
+    Ok(act)
 }
 
 /// [`acts`], each with what identifies records at it, as the fold is told
@@ -1720,6 +1762,7 @@ impl Remove {
             apart: self.apart.clone(),
             fixed: Fixed::default(),
             chain: None,
+            owners: Vec::new(),
         }
     }
 

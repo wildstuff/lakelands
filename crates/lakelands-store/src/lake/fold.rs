@@ -829,6 +829,10 @@ impl Lake {
             EventBody::ValuesRemoved { .. } | EventBody::ValuesErased { .. } => {
                 self.act_at(e.position, e.known_at);
                 let act = crate::remove::Removal::of(e).expect("the event is an act");
+                let act = match w.removals.iter().find(|r| **r == act) {
+                    Some(met) => met.clone(),
+                    None => crate::remove::owned(self, view, act)?,
+                };
                 let known = w.removals.contains(&act) && !w.ahead.remove(&act.at);
                 // Its versions destroyed, as forgetting's keys must be: a
                 // rebuild before the destroy leaves it owed.
@@ -837,9 +841,8 @@ impl Lake {
                     _ => Vec::new(),
                 };
                 let mut destroyed = !act.keys.iter().any(|k| ids.contains(k));
-                for (k, source) in act.apart.iter().zip(std::iter::repeat(&act.source)) {
-                    let held = source.as_ref().map(|s| self.keys.holds(s, k)).transpose()?;
-                    destroyed = destroyed && held != Some(true);
+                for (source, k) in act.apart_keys() {
+                    destroyed = destroyed && !self.keys.holds(&source, &k)?;
                 }
                 // One met untold fixes what identifies records here, as a
                 // rebuild would be told it (lakelands#1228).
@@ -1353,8 +1356,8 @@ impl Lake {
         }
         for page in self.pages(from) {
             for e in page? {
-                let act = crate::remove::Removal::of(&e);
-                if let Some(act) = act.filter(|a| a.destroyed(source, key)) {
+                let act = crate::remove::Removal::of(&e).map(|a| crate::remove::owned(self, view, a));
+                if let Some(act) = act.transpose()?.filter(|a| a.destroyed(source, key)) {
                     w.ahead.insert(act.at);
                     w.removals.push(act);
                     return Ok(true);

@@ -490,7 +490,9 @@ async fn a_key_a_window_made_and_its_append_does_not_name_is_destroyed(
          after {head:?}, the key store holding {held:?}"
     );
     let p1 = || vec![p("p1", "plain", json!({"id": "p1", "name": "p1"}))];
-    l.ingest("crm", p1()).await.must("ingesting `p1` in `plain`")?;
+    l.ingest("crm", p1())
+        .await
+        .must("ingesting `p1` in `plain`")?;
     let head = store.head().await.must("reading the head")?;
     apart(&l, "plain", p1()).await?;
     let (now, held) = (store.head().await, keys.apart(store.lake(), &crm));
@@ -499,7 +501,12 @@ async fn a_key_a_window_made_and_its_append_does_not_name_is_destroyed(
         "a duplicate with no row appends nothing and leaves no key apart: the head {now:?} \
          after {head:?}, the key store holding {held:?}"
     );
-    apart(&l, "ok", vec![p("p2", "ok", json!({"id": "p2", "name": "p2"}))]).await?;
+    apart(
+        &l,
+        "ok",
+        vec![p("p2", "ok", json!({"id": "p2", "name": "p2"}))],
+    )
+    .await?;
     let sealed = seals(store.as_ref(), head).await?;
     let named: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
     let held = keys.apart(store.lake(), &crm);
@@ -510,7 +517,8 @@ async fn a_key_a_window_made_and_its_append_does_not_name_is_destroyed(
     let store = again(&reopen, store, with(&keys), "after the calls").await?;
     let r = at(&Lake::of(store.as_ref()), "person", "p2", None).await?;
     ensure!(
-        r.as_ref().is_some_and(|r| r.fields.get("name") == Some(&json!("p2"))),
+        r.as_ref()
+            .is_some_and(|r| r.fields.get("name") == Some(&json!("p2"))),
         "a writer opened again reads `p2`'s name: {r:?}"
     );
     Ok(())
@@ -1660,4 +1668,265 @@ async fn a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import(
         "imported with no key store, `p1`'s version is still needed: {keyless:?}"
     );
     Ok(())
+}
+
+check! { APART_NEXT = an_act_and_an_erase_each_make_the_next_call_take_a_new_key, "126 (lakelands#1935): `p1` is written in `first` and `p2` in `second` by `crm`, sealed apart; an act takes `first` back and an erase takes the record `p2`: each destroys its delivery's key, and the next call in `first` and in `second` seals under a new key, its value read plain", reopens }
+
+async fn an_act_and_an_erase_each_make_the_next_call_take_a_new_key(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    let mark = store.head().await.must("reading the head")?;
+    apart(&l, "first", vec![p("p1", "Ada")]).await?;
+    apart(&l, "second", vec![p("p2", "Bea")]).await?;
+    let first = keys.apart(store.lake(), &crm);
+    ensure!(
+        first.len() == 2,
+        "two deliveries make two keys apart: {first:?}"
+    );
+    let first_d = Selection::Delivery("first".into());
+    store
+        .remove_values(&crm, &first_d, false, None)
+        .await
+        .must("taking `first` back")?;
+    let erased_p2 = store
+        .erase_values(&rec("p2", None), true, None, false)
+        .await;
+    let erased_p2 = erased_p2.must("erasing `p2`, its values shredded")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        held.is_empty() && erased_p2.apart.len() == 1,
+        "the act and the erase each destroy their delivery's key: the key store holds {held:?}, \
+         the erase names {:?}",
+        erased_p2.apart
+    );
+    let after = store.head().await.must("reading the head")?;
+    apart(&l, "first", vec![p("p3", "Cy")]).await?;
+    apart(&l, "second", vec![p("p4", "Di")]).await?;
+    let sealed = seals(store.as_ref(), after).await?;
+    let named: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    let held = keys.apart(store.lake(), &crm);
+    let old: Vec<_> = (seals(store.as_ref(), mark).await?.into_iter())
+        .flat_map(|(_, s)| s.apart)
+        .filter(|k| first.contains(k))
+        .collect();
+    ensure!(
+        named.len() == 2
+            && held.len() == 2
+            && named.iter().all(|k| held.contains(k) && !old.contains(k)),
+        "the next call in each delivery seals under a new key: {sealed:?}, the key store \
+         holding {held:?}, the keys taken {first:?}"
+    );
+    for (k, name) in [("p3", "Cy"), ("p4", "Di")] {
+        let r = at(&l, "person", k, None).await?;
+        ensure!(
+            r.as_ref()
+                .is_some_and(|r| r.fields.get("name") == Some(&json!(name))),
+            "`{k}`, written after, reads {name}: {r:?}"
+        );
+    }
+    Ok(())
+}
+
+check! { APART_ERASED = an_erase_destroys_the_keys_whose_values_it_all_takes, "126 (lakelands#1935): `p1` in `own`, sealed apart, alone: its erase names and destroys `own`'s key and passes `require_shredded`; `p2` and `p3` together in `both`: `p2`'s erase destroys no key, names none, redacts `p2`'s name and leaves `p3`'s, and is refused under `require_shredded`; `q1` of `pair` in `box`, its two erasable members in one box: the erase of `a` leaves the key and `b` read plain, the later erase of `b` destroys it", reopens }
+
+async fn an_erase_destroys_the_keys_whose_values_it_all_takes(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let erasable = |n: &str| FieldDecl {
+        erasable: true,
+        ..sourced(n, StorageKind::Text)
+    };
+    let pair = lakelands_api::ontology::TypeDecl {
+        key: vec!["id".into()],
+        ..type_decl(
+            "pair",
+            vec![
+                sourced("id", StorageKind::Text),
+                erasable("a"),
+                erasable("b"),
+            ],
+        )
+    };
+    l.declare(pair).await?;
+    let crm = SourceId::from("crm");
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    apart(&l, "own", vec![p("p1", "Ada")]).await?;
+    let own = keys.apart(store.lake(), &crm);
+    let report = store
+        .erase_values(&rec("p1", None), true, None, false)
+        .await;
+    let report = report.must("erasing `p1`, its values shredded")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        report.apart == own && held.is_empty() && report.unshredded == 0,
+        "a record alone under its delivery's key is shredded: the erase answered {report:?}, \
+         the key store holding {held:?} after {own:?}"
+    );
+    apart(&l, "both", vec![p("p2", "Bea"), p("p3", "Cy")]).await?;
+    let both = keys.apart(store.lake(), &crm);
+    let refused = store
+        .erase_values(&rec("p2", None), true, None, false)
+        .await;
+    ensure!(
+        refused.as_ref().is_err_and(|e| e
+            .case()
+            .is_some_and(|s| matches!(s.case, Case::EraseNotShredded { count: 1 }))),
+        "`p2`'s value under a key `p3` shares is not shredded: {refused:?}"
+    );
+    let report = store
+        .erase_values(&rec("p2", None), false, None, false)
+        .await;
+    let report = report.must("erasing `p2`")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        report.apart.is_empty() && held == both && report.unshredded == 1,
+        "values written together destroy no key: the erase answered {report:?}, the key store \
+         holding {held:?} after {both:?}"
+    );
+    let (p2, p3) = (
+        at(&l, "person", "p2", None).await?,
+        at(&l, "person", "p3", None).await?,
+    );
+    ensure!(
+        p2.as_ref().is_some_and(|r| erased(r, "name", "crm"))
+            && p3
+                .as_ref()
+                .is_some_and(|r| r.fields.get("name") == Some(&json!("Cy"))),
+        "`p2` reads its name erased and `p3` reads Cy: {p2:?}, {p3:?}"
+    );
+    let q = SourceRecord {
+        delivery: Some("box".into()),
+        ..source_record("pair", "q1", json!({"id": "q1", "a": "x", "b": "y"}))
+    };
+    apart(&l, "box", vec![q]).await?;
+    let boxed: Vec<_> = (keys.apart(store.lake(), &crm).into_iter())
+        .filter(|k| !both.contains(k))
+        .collect();
+    let field = |f: &str| Selection::Record {
+        ty: "pair".into(),
+        key: "q1".into(),
+        field: Some(f.into()),
+    };
+    let report = store.erase_values(&field("a"), false, None, false).await;
+    let report = report.must("erasing `q1`'s `a`")?;
+    let held = keys.apart(store.lake(), &crm);
+    let q1 = at(&l, "pair", "q1", None).await?;
+    ensure!(
+        report.apart.is_empty()
+            && boxed.iter().all(|k| held.contains(k))
+            && q1
+                .as_ref()
+                .is_some_and(|r| erased(r, "a", "crm") && r.fields.get("b") == Some(&json!("y"))),
+        "a box holding a member the erase leaves keeps its key: the erase answered {report:?}, \
+         the key store holding {held:?}, `q1` reading {q1:?}"
+    );
+    let report = store.erase_values(&field("b"), true, None, false).await;
+    let report = report.must("erasing `q1`'s `b`, its values shredded")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        boxed.len() == 1 && report.apart == boxed && held == both,
+        "the erase that takes the box's last member destroys its key: the erase answered \
+         {report:?}, the key store holding {held:?}"
+    );
+    let store = again(&reopen, store, with(&keys), "after the erases").await?;
+    let q1 = at(&Lake::of(store.as_ref()), "pair", "q1", None).await?;
+    ensure!(
+        q1.as_ref()
+            .is_some_and(|r| erased(r, "a", "crm") && erased(r, "b", "crm")),
+        "a writer opened again reads `q1`'s members erased: {q1:?}"
+    );
+    Ok(())
+}
+
+check! { APART_ERASE_OWED = an_owed_erase_does_not_lend_its_key_to_the_next_call, "126 (lakelands#1935): `p1` is written in `d` by `crm`, sealed apart; its erase appends with the key store failing to destroy `d`'s key, the act owed; a writer opened again writes `p2` in `d`, under a new key; once the owed finish runs, `p2` reads its name and `p1` reads its name erased, and the key store holds the new key alone", reopens }
+
+async fn an_owed_erase_does_not_lend_its_key_to_the_next_call(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let failing = Arc::new(FailingApart {
+        keys: keys.clone(),
+        ..FailingApart::default()
+    });
+    let seams = || Seams {
+        keys: Some(failing.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm: SourceId = "crm".into();
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    apart(&l, "d", vec![p("p1", "Ada")]).await?;
+    let made = keys.apart(store.lake(), &crm);
+    let [a] = made.as_slice() else {
+        fail!("`d` makes one key apart; the key store holds {made:?}");
+    };
+    failing.fails.store(true, Ordering::SeqCst);
+    let stopped = store
+        .erase_values(&rec("p1", None), false, None, false)
+        .await;
+    failing.fails.store(false, Ordering::SeqCst);
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        stopped.is_err() && held == made,
+        "the erase whose destroy fails answers {stopped:?}, and the key stays: {held:?}"
+    );
+    let store = again(&reopen, store, seams(), "after the stopped erase").await?;
+    let l = Lake::of(store.as_ref());
+    let mark = store.head().await.must("reading the head")?;
+    apart(&l, "d", vec![p("p2", "Bea")]).await?;
+    let sealed = seals(store.as_ref(), mark).await?;
+    let fresh: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    ensure!(
+        fresh.len() == 1 && !fresh.contains(a),
+        "`p2`, written in `d` past the owed erase, is sealed under a new key, not {a}: {sealed:?}"
+    );
+    let read = async |l: &Lake, by: &str| {
+        let p1 = at(l, "person", "p1", None).await?;
+        let p2 = at(l, "person", "p2", None).await?;
+        ensure!(
+            p1.as_ref().is_some_and(|r| erased(r, "name", "crm"))
+                && p2
+                    .as_ref()
+                    .is_some_and(|r| r.fields.get("name") == Some(&json!("Bea"))),
+            "{by}, `p1` reads its name erased and `p2` reads Bea: {p1:?}, {p2:?}"
+        );
+        Ok::<_, Failure>(())
+    };
+    settles(6_000, Duration::from_millis(10), || async {
+        let left = keys.apart(store.lake(), &crm);
+        ensure!(
+            left == fresh,
+            "the owed finish destroys {a} alone: {left:?}"
+        );
+        read(&Lake::of(store.as_ref()), "after the owed finish").await
+    })
+    .await?;
+    let store = again(&reopen, store, seams(), "after the finish").await?;
+    read(&Lake::of(store.as_ref()), "a writer opened again").await?;
+    store.rebuild().await.must("rebuilding")?;
+    read(&Lake::of(store.as_ref()), "after a rebuild").await?;
+    Ok(())
+}
+
+/// The record selection of the person `key`, or of its `field`.
+fn rec(key: &str, field: Option<&str>) -> Selection {
+    Selection::Record {
+        ty: "person".into(),
+        key: key.into(),
+        field: field.map(Into::into),
+    }
 }
