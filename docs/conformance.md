@@ -1317,7 +1317,7 @@ belongs in the suite, not beside one engine:
 - `an_erase_by_quarantine_id_closes_it_removed` — 115: an erase by quarantine id appends one `values_erased` and closes the open entry `removed` in the same append
 - `erasing_a_closed_entry_appends_no_close` — 115: erasing a dismissed entry appends `values_erased` alone and the entry keeps its first close
 - `require_shredded_refuses_a_plaintext_value` — 115: `require_shredded` refuses an erase while a value is plaintext, as `erase_not_shredded` naming the count the report lists in `unshredded`, and appends nothing
-- `an_apart_key_is_destroyed` — 115, 126 (lakelands#1935): erasing a quarantined row its delivery sealed apart destroys that delivery's apart key, the report naming it; erasing the record `r`, sealed apart in a delivery of its own, does so too; and the export still imports
+- `an_apart_key_is_destroyed` — 115, 126 (lakelands#1935): erasing a quarantined row its delivery sealed apart destroys that delivery's apart key, the report naming it and counting the sealed `name` shredded and the plain `id` redacted only; erasing the record `r`, sealed apart in a delivery of its own, does so too; and the export still imports
 - `remove_values_refuses_the_new_selections` — 115: `remove_values` refuses a record and a quarantined selection as `remove_erases`, naming `erase_values`, and appends nothing
 - `a_dismiss_erases_with_the_setting_on` — 115: with `erase_on_close` set, a dismiss appends `quarantine_closed` and then `values_erased` of the id
 - `a_landing_erases_only_with_the_setting_on` — 115: with `erase_on_close` set, a close by landing erases the quarantined copy in the same append; with it unset, the close erases nothing
