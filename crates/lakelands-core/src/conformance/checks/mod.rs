@@ -894,6 +894,7 @@ pub const ALL: &[Check] = &[
     erasable::SEALED_OUTPUT,
     erasable::FIRST_SEALED,
     key_proven::KEY_OTHER,
+    key_proven::KEY_OTHER_FOLD,
     key_versions::VERSION_DESTROYED,
     key_versions::KEY_PERIOD,
     key_versions::KEY_PERIOD_TOLD,
