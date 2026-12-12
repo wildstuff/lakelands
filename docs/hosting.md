@@ -1386,6 +1386,19 @@ forwards as the principal of that id, which `StaticResolver` resolves to
 its entry of that id and a resolver that serves no forwarded calls
 refuses.
 
+### Holding a reader in a test (SQLite)
+
+A test that asserts what `release_idle` closes needs readers it can hold
+checked out. `lakelands_engine_sqlite::SqliteHolding` opens lakes as
+`SqliteOpener` does, and `hold(&lake)` checks one reader out of the
+newest open handle of the lake until the `ReaderHeld` drops; `readers`
+counts the handle's readers, idle and held. Put it in `Seams.engines`
+and open through `lakelands_store::open`; no feature and no downcast is
+needed. Holding takes no snapshot and blocks no checkpoint, though a
+`close` waits for a held reader as it waits for a read. There is no such
+opener for the other engines: the memory engine has no reader pool, and
+PostgreSQL's readers are one pool per server, shared across lakes.
+
 ## How a host switches onto Lakelands
 
 A host that already has a store of its own moves in four steps.

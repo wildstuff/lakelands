@@ -12,10 +12,10 @@
 //! back the memory of the ones it no longer reads.
 
 use std::ops::{Deref, DerefMut};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use lakelands_api::error::Result;
+use lakelands_api::error::{Detail, Error, Result, Situation};
 
 use crate::lock;
 
@@ -46,6 +46,13 @@ struct Slots<C> {
 /// A connection taken from a pool, given back when dropped.
 pub struct Taken<'p, C> {
     pool: &'p Pool<C>,
+    conn: Option<C>,
+}
+
+/// A connection checked out of a pool by [`Pool::hold`], given back when
+/// dropped; unlike [`Taken`] it borrows nothing.
+pub struct Held<C> {
+    pool: Arc<Pool<C>>,
     conn: Option<C>,
 }
 
@@ -105,6 +112,27 @@ impl<C> Pool<C> {
         Ok(taken)
     }
 
+    /// As [`Self::take`], the connection owned: it keeps the pool alive.
+    /// A shut pool is not waited on; it answers `Unavailable`.
+    pub fn hold(self: &Arc<Self>, open: impl FnOnce() -> Result<C>) -> Result<Held<C>> {
+        if lock(&self.slots).shut {
+            return Err(Error::unavailable(Situation::Stopped {
+                detail: Detail::scrubbed("the pool is shut"),
+            }));
+        }
+        let mut taken = self.take(open)?;
+        let (pool, conn) = (self.clone(), taken.conn.take());
+        // The place stays taken, now by the `Held`.
+        std::mem::forget(taken);
+        Ok(Held { pool, conn })
+    }
+
+    /// The connections open, idle and taken together.
+    pub fn count(&self) -> usize {
+        let slots = lock(&self.slots);
+        slots.idle.len() + slots.taken
+    }
+
     /// Run `f` on each idle connection, under the pool's lock.
     pub fn each_idle(&self, mut f: impl FnMut(&C)) {
         lock(&self.slots).idle.iter().for_each(|(c, _)| f(c));
@@ -125,21 +153,41 @@ impl<C> Pool<C> {
     }
 }
 
-impl<C> Drop for Taken<'_, C> {
+impl<C> Pool<C> {
     /// A connection given back while its read panics is closed: it may be
     /// inside that read's transaction.
-    fn drop(&mut self) {
-        let mut slots = lock(&self.pool.slots);
+    fn give_back(&self, conn: &mut Option<C>) {
+        let mut slots = lock(&self.slots);
         slots.taken -= 1;
         if slots.shut {
             // Closed before `shut` returns.
-            drop(self.conn.take());
-            return self.pool.given.notify_all();
+            drop(conn.take());
+            return self.given.notify_all();
         } else if !std::thread::panicking() {
-            let since = (self.pool.clock)();
-            slots.idle.extend(self.conn.take().map(|c| (c, since)));
+            let since = (self.clock)();
+            slots.idle.extend(conn.take().map(|c| (c, since)));
         }
-        self.pool.given.notify_one();
+        self.given.notify_one();
+    }
+}
+
+impl<C> Drop for Taken<'_, C> {
+    fn drop(&mut self) {
+        self.pool.give_back(&mut self.conn);
+    }
+}
+
+impl<C> Drop for Held<C> {
+    fn drop(&mut self) {
+        self.pool.give_back(&mut self.conn);
+    }
+}
+
+impl<C> Deref for Held<C> {
+    type Target = C;
+
+    fn deref(&self) -> &C {
+        self.conn.as_ref().expect("a connection until given back")
     }
 }
 
