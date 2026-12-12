@@ -70,6 +70,8 @@ pub fn func_name(f: Func) -> &'static str {
         Func::SeenAt => "seen_at",
         Func::Previous => "previous",
         Func::Preceding => "preceding",
+        Func::Highest => "highest",
+        Func::Lowest => "lowest",
         Func::InForce => "in_force",
         Func::Setting => "setting",
         Func::Param => "param",
@@ -141,6 +143,7 @@ pub fn arity(f: Func) -> (usize, Option<usize>) {
         Func::Substr => (2, Some(3)),
         Func::If | Func::Replace => (3, Some(3)),
         Func::Preceding => (2, None),
+        Func::Highest | Func::Lowest => (1, None),
         Func::InForce => (3, None),
         Func::Coalesce | Func::Concat => (1, None),
     }
@@ -151,7 +154,13 @@ pub fn arity(f: Func) -> (usize, Option<usize>) {
 fn takes_field(f: Func) -> bool {
     matches!(
         f,
-        Func::KnownAt | Func::SeenAt | Func::Previous | Func::Preceding | Func::Changed
+        Func::KnownAt
+            | Func::SeenAt
+            | Func::Previous
+            | Func::Preceding
+            | Func::Highest
+            | Func::Lowest
+            | Func::Changed
     )
 }
 
@@ -495,9 +504,9 @@ impl Parser {
                     },
                 }));
             }
-            // `preceding` names a field in every argument, the others in
-            // their first.
-            let named = if func == Func::Preceding {
+            // `preceding` and the extremes name a field in every argument,
+            // the others in their first.
+            let named = if matches!(func, Func::Preceding | Func::Highest | Func::Lowest) {
                 args.len()
             } else {
                 1

@@ -159,6 +159,8 @@ const OUTSIDE: &[Func] = &[
     Func::Now,
     Func::Today,
     Func::Preceding,
+    Func::Highest,
+    Func::Lowest,
     Func::InForce,
     Func::KnownAt,
     Func::SeenAt,

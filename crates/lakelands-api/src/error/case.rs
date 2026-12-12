@@ -999,11 +999,12 @@ catalog! {
         /// A constraint whose `now()` or `today()` is no clock term on one
         /// side of a comparison with a field.
         ClockNotCompared { constraint: ConstraintName } => "constraint `{constraint}` reads the clock other than as `now()` or `today()`, with or without a duration added or taken away, on one side of a comparison whose other side is a field, with or without a duration added or taken away; the rule is fixed and only the write's instant moves",
-        /// A `preceding` whose matched field the exact-text index cannot
-        /// keep.
-        PrecedingUnlooked { field: FieldName } => "a `preceding` matches its series on `{field}`, which is not text or a reference",
-        /// A `preceding` ordered by a field whose kind has no order.
-        PrecedingUnordered { field: FieldName } => "a `preceding` orders its series by `{field}`, whose kind has no order",
+        /// A `preceding`, `highest` or `lowest` whose matched field the
+        /// exact-text index cannot keep.
+        PrecedingUnlooked { field: FieldName } => "a `preceding`, `highest` or `lowest` matches its series on `{field}`, which is not text or a reference",
+        /// A `preceding` ordered by, or a `highest` or `lowest` of, a field
+        /// whose kind has no order.
+        PrecedingUnordered { field: FieldName } => "a `preceding`, `highest` or `lowest` orders its series by `{field}`, whose kind has no order",
         /// A field's `in_force` not of the form it pairs by.
         InForceForm { field: FieldName } => "the field `{field}` pairs by `in_force(T.f, T.by <= by, T.m = m, …)`: a field of another stored type `T` first, its order bound second, then one match or more, each over `T` and a stored field of this record",
         /// A field's `in_force` pair whose two fields cannot pair.
@@ -1367,9 +1368,10 @@ catalog! {
         ExistsHere => "exists() has meaning in a verb's `requires` and set values, over a relation a path may begin at",
         /// An `extract` whose pattern is no quoted text literal.
         ExtractTakesLiteral => "extract() takes its pattern as a quoted text literal, which the check reads before any record runs",
-        /// A `preceding` outside a constraint and a trigger's `when`, or
-        /// over a view's rows.
-        PrecedingHere => "preceding() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the record before it in its series",
+        /// A `preceding`, `highest` or `lowest` outside a constraint and a
+        /// trigger's `when`, or over a view's rows; `function` is the one
+        /// called, absent from a server that does not say it.
+        PrecedingHere { function: Option<String> } => "[{function}|preceding]() has meaning in a type's constraint and in the `when` of a trigger on a type that is no view, over the records of its series",
         /// An `in_force` outside a field computed at the read and a
         /// trigger's `when`, or over a view's rows.
         InForceHere => "in_force() has meaning in a field computed at the read and in the `when` of a trigger on a type that is no view, over another type's record in force",

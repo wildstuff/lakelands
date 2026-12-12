@@ -863,7 +863,8 @@
    "code": "extract_takes_literal"
   },
   {
-   "code": "preceding_here"
+   "code": "preceding_here",
+   "function": "s"
   },
   {
    "code": "in_force_here"
