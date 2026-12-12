@@ -178,14 +178,17 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.38.0`.** Lakelands `0.38.0` is the `lakelands` CLI, its
+> **Status: `0.38.1`.** Lakelands `0.38.1` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
 > conformance suite (1253 checks through the doors and 108 through the
 > engine seam), with 126 decision records and the event log at format
 > version 28, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.37.0` held (the numbers are issues), a type may declare a
+> `0.38.1` mends `0.38.0`: declaring a bundle of types is several times
+> cheaper (a 212-declaration host bundle: first apply 205.6 to 20.3 ms, bundle
+> already in force 253.7 to 14.4 ms; lakelands#2040); one quadratic spot
+> remains, lakelands#2060. Beside what `0.37.0` held (the numbers are issues), a type may declare a
 > rule over the records that share a reference (a set rule, record 124), an
 > ingest may name the version each record expects, compare whole records and
 > write all or nothing (record 125); record 126, which keeps one key across
@@ -322,7 +325,8 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.38.0` built what the status block above lists. `0.37.0` built
+milestones. `0.38.1` made declaring a bundle several times cheaper
+(lakelands#2040; one quadratic spot remains, lakelands#2060). `0.38.0` built what the status block above lists. `0.37.0` built
 a lake borrowing a type of another lake and the file keyring in SQLite
 (lakelands#1932, lakelands#1940). `0.36.0` built
 a write's context naming its door and a lake's idle readers given back
