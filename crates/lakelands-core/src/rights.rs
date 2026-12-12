@@ -1971,9 +1971,8 @@ impl Sight<'_> {
                 let to = t
                     .and_then(|t| t.field(r))
                     .and_then(|d| d.ty.target.as_ref());
-                (to.and_then(|n| sees(n))
-                    .and_then(|n| Some((n, n.field(f)?))))
-                .is_some_and(|(n, x)| field_access(who, n, x).reads())
+                (to.and_then(&sees).and_then(|n| Some((n, n.field(f)?))))
+                    .is_some_and(|(n, x)| field_access(who, n, x).reads())
             };
             e.is_some_and(|e| e.fields_read().into_iter().all(reads) && e.steps().iter().all(far))
         };

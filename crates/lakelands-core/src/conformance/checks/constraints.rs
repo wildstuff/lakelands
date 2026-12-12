@@ -1068,7 +1068,7 @@ async fn a_step_reads_a_source_an_authored_an_admitted_and_a_shared_field(store:
             l.upsert(&acct, "A-1", json!({"unit": "EUR"})).await?;
         } else {
             let fed = fed_whole(&l, vec![account_record(&acct, "A-1", "EUR")]).await;
-            fed.doing(&format!("feeding the {tag} account"))?;
+            fed.doing(format!("feeding the {tag} account"))?;
         }
         let fields = |unit: &str| json!({"account": "A-1", "unit": unit});
         let held = try_upsert(l.cat.as_ref(), &l.own, &leg, "L-1", fields("EUR")).await;
@@ -1181,9 +1181,9 @@ async fn a_change_of_the_referred_type_keeps_what_a_step_reads(store: Store) -> 
     l.declare_json(leg_type("leg", "book_account", "unit = account.unit"))
         .await?;
     let mut wider = account_type("book_account", "authored", false);
-    wider["fields"]
-        .as_array_mut()
-        .map(|f| f.push(json!({"name": "branch", "type": {"kind": "text"}})));
+    if let Some(f) = wider["fields"].as_array_mut() {
+        f.push(json!({"name": "branch", "type": {"kind": "text"}}));
+    }
     let a = try_declare(&l, wider.clone()).await?;
     ensure!(
         a.is_ok(),
