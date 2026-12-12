@@ -373,6 +373,13 @@ tag.
      `git switch -c release/main-takes-X.Y.0 vX.Y.0`, then
      `git merge -s ours --signoff origin/main`. `git diff vX.Y.0 HEAD`
      must be empty, and `main` is then an ancestor of the head.
+     What CI shows on this pull request: `host-surface` is green (a head
+     whose tree is a minor tag's answers to that tag's own baseline,
+     `scripts/release/surface-baseline.sh`), and the DCO app is red once
+     the pull request holds more than 250 commits, because it cannot
+     list them. The repository's own `gate (dco)` reads the range from
+     the base and is the check that holds the rule. The app's red is
+     merged past by an admin, on the operator's yes.
 2. **The patch branch starts at the tag:**
    `git switch -c release/X.Y.1 vX.Y.0`.
 3. **The fix is fitted to the release's tree.** The tree of `vX.Y.0` is
