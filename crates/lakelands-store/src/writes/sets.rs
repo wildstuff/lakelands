@@ -71,7 +71,11 @@ pub(crate) fn set_holds<'r>(
     let measures = [(FieldName::from("holds"), rule.holds.clone())];
     let mut grouping = Grouping::new(Vec::new(), &measures, now);
     for m in members {
-        grouping.add((&m.fields, Some(&m.meta)), Some(settings));
+        grouping.add_under(
+            (&m.fields, Some(&m.meta)),
+            Some(settings),
+            Some((&rule.over, &parent.fields)),
+        );
     }
     let folds: Folds = grouping.groups().pop().map(|(_, f)| f).unwrap_or_default();
     let none = Row::new();

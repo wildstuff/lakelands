@@ -414,6 +414,8 @@ belongs in the suite, not beside one engine:
 - `a_migration_leaving_a_set_broken_names_its_parent` — 124: the preflight of a migration adding a set rule lists it under `breaches` with the keys of the parents whose sets break it, not the members' and not a value, and is not lossless; its apply is refused as a migration, appending nothing
 - `a_migration_whose_sets_hold_applies` — 124: a migration adding a set rule judges every parent that has members and no other: one whose sets hold is lossless and applies, a parent with no member is not judged, and the rule judges the writes after it
 - `changing_over_declares_a_new_rule` — 124: a rule of the same name over another field is a new rule: refused `constraint_needs_migrate` by `declare` on a type that holds records, and walked by the migration over the new sets
+- `a_set_rule_reads_the_parent_inside_an_aggregate` — 124: inside an aggregate of a set rule a path one step through `over` reads the parent's stored field, as outside one: a rule comparing each member with it accepts the set that keeps it and refuses the one that breaks it (lakelands#2032)
+- `a_parent_field_read_inside_an_aggregate_needs_the_right_to_read_it` — 124: a writer kept from a parent's field that a set rule reads inside an aggregate is not granted a unit it judges, whether the set holds or not (lakelands#2032)
 
 **set rules units**
 
