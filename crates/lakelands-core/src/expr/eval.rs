@@ -782,7 +782,7 @@ fn call(func: Func, args: &[Expr], scope: &dyn Scope) -> Result<Val> {
             };
             return Ok(Val::Bool(!same));
         }
-        Func::Preceding => {
+        Func::Preceding | Func::Highest | Func::Lowest => {
             let named = |a: &Expr| match a {
                 Expr::Path { path } if path.len() == 1 => Some(path[0].clone()),
                 _ => None,
@@ -791,7 +791,16 @@ fn call(func: Func, args: &[Expr], scope: &dyn Scope) -> Result<Val> {
             let Some((field, series)) = named.as_deref().and_then(<[_]>::split_first) else {
                 return err(Case::CallTakesField { name: name.into() });
             };
-            let found = scope.preceding(series, field);
+            let found = match func {
+                Func::Preceding => scope.preceding(series, field),
+                f => {
+                    let key = lakelands_api::expr::extreme_key(
+                        f == Func::Highest,
+                        named.as_deref().unwrap_or_default(),
+                    );
+                    scope.preceding(&key, field)
+                }
+            };
             return Ok(found.map_or(Val::Null, |v| from_json(&v)));
         }
         Func::InForce => {
@@ -960,6 +969,8 @@ fn call(func: Func, args: &[Expr], scope: &dyn Scope) -> Result<Val> {
         | Func::SeenAt
         | Func::Previous
         | Func::Preceding
+        | Func::Highest
+        | Func::Lowest
         | Func::InForce
         | Func::Changed
         | Func::Retired

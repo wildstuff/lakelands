@@ -318,10 +318,16 @@ A grant that narrows a type may hold `key_or_listing_only` there,
 which says more: the holder reads its admitted records by key, with
 `get`, or as an unfiltered `find` listing, and selects among them no
 other way. A filtered `find`, a pattern that starts at the type, a
-search of it, its `describe_type`, and a walk that starts at, ends at or
-passes through it refuse, naming the type and the narrowing, as does
-every read `whole_sets_only` refuses, which the setting implies. On a
-type the grant does not narrow it changes nothing (lakelands#1843).
+search of it, and a walk that starts at, ends at or passes through it
+refuse, naming the type and the narrowing, as does every read
+`whole_sets_only` refuses, which the setting implies. `describe_type`
+and `describe` answer the type: its declaration is told as to any
+reader, and what is read from its records as a set (the acts that thinned
+it, its stranded groups and the copies that cut them, its series pairs'
+state, the indexes the lake chose and the pages it sorted whole) is told
+as empty, as what is hidden answers as what is not declared
+(lakelands#1861). On a type the grant does not narrow the setting changes
+nothing (lakelands#1843).
 
 **Why a host asks for it.** A filter, a ranked search and a walk each
 answer by comparing the admitted records with one another or with the

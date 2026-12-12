@@ -250,9 +250,11 @@ pub struct TypeGrants {
     /// Where `only` or `only_any` narrows this type, its admitted records
     /// are read by key (`get`) or as an unfiltered `find` listing, and
     /// nothing else: a filtered `find`, a pattern over the type, a search,
-    /// its `describe_type`, and a walk that starts at, ends at or passes
-    /// through it are refused, naming the narrowing, as is every read
-    /// `whole_sets_only` refuses. Nothing where the type is not narrowed.
+    /// and a walk that starts at, ends at or passes through it are
+    /// refused, naming the narrowing, as is every read `whole_sets_only`
+    /// refuses. Its `describe_type` is answered: the declaration is told,
+    /// and what the records hold as a set is told as empty. Nothing where
+    /// the type is not narrowed.
     /// Held through a type's renames where the grant under any name holds
     /// it (`109 § A grant may admit a set of values, and refuse a part read
     /// as the whole`).

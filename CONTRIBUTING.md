@@ -48,6 +48,8 @@ its tests on macOS as well. You need:
   named by `LAKELANDS_TEST_PG_URL` (see `docs/conformance.md`); without
   it the pg tests stand down and `scripts/conformance.sh pg` refuses to
   run;
+- Python 3.10 or later, for the log-format verifiers that
+  `crates/lakelands-core/tests/log_vectors.rs` runs;
 - bash: `scripts/conformance.sh` runs under bash 3.2 and later, so the
   system shell of macOS will do. The gates in `scripts/gates/` need
   bash 4 or later and `perl`; on macOS, `brew install bash`.

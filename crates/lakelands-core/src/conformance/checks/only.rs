@@ -2226,11 +2226,73 @@ async fn a_grant_holding_whole_sets_only_refuses_a_part_as_the_whole(store: Stor
 check!(
     KEY_OR_LISTING_ONLY =
         a_grant_holding_key_or_listing_only_admits_a_narrowed_type_by_key_or_listing,
-    "109 (lakelands#1843): a grant that admits only some records of a type, by `only` or `only_any`, and holds `key_or_listing_only` there answers a `get` of an admitted record and an unfiltered `find` of the admitted records, and refuses a filtered `find`, a pattern that starts at the type, a search of it, its `describe_type`, and a walk that starts at, ends at or passes through it, as well as a count, saying the grant narrows the type and admits its records only by key or as a listing; without it the same reads answer the admitted part, and on a type it does not narrow it changes nothing"
+    "109 (lakelands#1843): a grant that admits only some records of a type, by `only` or `only_any`, and holds `key_or_listing_only` there answers a `get` of an admitted record and an unfiltered `find` of the admitted records, and refuses a filtered `find`, a pattern that starts at the type, a search of it, and a walk that starts at, ends at or passes through it, as well as a count, saying the grant narrows the type and admits its records only by key or as a listing; its `describe_type` is answered, its fields, keys and annotations told and what the records hold as a set told as empty (lakelands#1861); without it the same reads answer the admitted part, and on a type it does not narrow it changes nothing"
 );
 
-/// The reads of `claim` and over `on_trip` whose answers
-/// `key_or_listing_only` decides, each a pattern or a door's name.
+check!(
+    KEY_OR_LISTING_DESCRIBED = a_narrowed_holders_description_tells_the_declaration_and_no_set,
+    "109 (lakelands#1861): a grant that admits only some records of a type and holds `key_or_listing_only` there is answered `describe_type` of the type and of a kept view over it, with the whole of the owner's description of them, the declaration's members and the lake's settings, and what the records hold as a set empty: no thinning act, no stranded group, no series pair, no page counted as sorted whole; the owner's own description of the same type and view tells each, and `describe` lists the type to the holder as `describe_type` tells it"
+);
+
+check!(
+    KEY_OR_LISTING_DESCRIBED_BUILDS =
+        a_narrowed_holders_description_tells_no_index_the_lake_builds_or_chose,
+    "109 (lakelands#1861): a holder of `schema` whose grant admits only some records of a type and holds `key_or_listing_only` there is told by `describe_type` no field the lake is building an order index for and none it chose one for, while the owner is told each, and the rest of its description is the owner's",
+    given
+);
+
+async fn a_narrowed_holders_description_tells_no_index_the_lake_builds_or_chose(
+    store: Store,
+    given: Given,
+) -> Held {
+    let size = u64::from(given.large_lake.max(2_000));
+    super::chosen::rows(store.as_ref(), size).await?;
+    // One record a chunk: the build of the index the lake chooses is long
+    // enough to be looked at on a fast engine; the wait below is long enough
+    // for a slow one to end it.
+    let mut chunked = limits();
+    chunked.order_chunk = 1;
+    let store = (given.relimit)(store, Seams::default(), chunked)
+        .await
+        .doing("the harness opened no lake")?;
+    let l = Lake::of(store.as_ref());
+    super::chosen::weigh(&l).await?;
+    let grants = json!({"default": "read", "schema": true,
+        "types": {"row": {"only": {"s": "s1"}, "key_or_listing_only": true}}});
+    let alice = holder(store.as_ref(), "alice", grants);
+    let (mut building, mut chosen) = (None, None);
+    for _ in 0..2400 {
+        let own = l.describe_type("row").await?;
+        if building.is_none() && !own.lifecycle.building.is_empty() {
+            let got = describe_type(l.cat.as_ref(), &alice, "row").await?;
+            building = Some((own.clone(), got));
+        }
+        if !own.lifecycle.chosen.is_empty() {
+            let got = describe_type(l.cat.as_ref(), &alice, "row").await?;
+            chosen = Some((own, got));
+            break;
+        }
+        pause(Duration::from_millis(25)).await;
+    }
+    let (own, got) = building.ok_or_else(|| Failure::new("the owner was never told a build"))?;
+    ensure!(
+        got.lifecycle.building.is_empty() && got.lifecycle.chosen.is_empty(),
+        "alice is told a build of `row` the owner is told ({:?}): {:?}",
+        own.lifecycle.building,
+        got.lifecycle
+    );
+    let (own, got) = chosen.ok_or_else(|| Failure::new("the owner was never told a choice"))?;
+    ensure!(
+        got.lifecycle.chosen.is_empty() && got.lifecycle.building.is_empty(),
+        "alice is told the index chosen for `row`, which the owner is told ({:?}): {:?}",
+        own.lifecycle.chosen,
+        got.lifecycle
+    );
+    Ok(())
+}
+
+/// The reads of `claim` and over `on_trip` that select among its records,
+/// whose answers `key_or_listing_only` decides, each a pattern or a door's name.
 async fn selecting(l: &Lake, who: &Principal) -> Vec<String> {
     let walk = |start: Value, walk: &str, ty: Option<&str>| {
         let mut step = json!({"relation": "on_trip", "walk": walk});
@@ -2255,10 +2317,6 @@ async fn selecting(l: &Lake, who: &Principal) -> Vec<String> {
     }
     let lexical = de(json!({"type": "claim", "mode": "lexical", "text": "taxi"}));
     answers.push(said(l.cat.search(who, lexical).await));
-    let ty = "claim".into();
-    answers.push(said(
-        l.cat.describe_type(who, &ty, Default::default()).await,
-    ));
     answers
 }
 
@@ -2315,4 +2373,111 @@ async fn a_grant_holding_key_or_listing_only_admits_a_narrowed_type_by_key_or_li
         Position::GENESIS,
     )
     .await
+}
+
+async fn a_narrowed_holders_description_tells_the_declaration_and_no_set(store: Store) -> Held {
+    use super::stranded::{HORIZON, daily, tick, tick_at};
+    use lakelands_api::describe::{TypeDescription, TypeLifecycle};
+    use lakelands_api::read::{Direction, Find, Order, OrderBy};
+    use lakelands_api::write::Thin;
+    let l = Lake::of(store.as_ref());
+    let mut series = tick(&[]);
+    series.description = Some("what ticked".into());
+    series.label = Some("Tick".into());
+    series.annotations = de(json!({"acme.host": "marked"}));
+    l.declare(series).await?;
+    l.declare(daily(None, "sum(n)")).await?;
+    l.set("view_kept.daily", json!(true)).await?;
+    l.set("series_index.tick", json!([["m", "n"]])).await?;
+    for (key, m, day) in [("t1", "alice", 1), ("t2", "alice", 2), ("t3", "bob", 3)] {
+        tick_at(&l, key, m, 1, day).await?;
+    }
+    let thin = Thin {
+        by: "at".into(),
+        before: Timestamp::parse(HORIZON).expect("an instant"),
+    };
+    // A page ordered by a field no order index names sorts the type whole,
+    // and the lake counts it.
+    let by_at = Find {
+        order_by: vec![Order {
+            field: "at".into(),
+            by: OrderBy::Value,
+            dir: Direction::Asc,
+        }],
+        ..Find::default()
+    };
+    l.cat
+        .find(&l.own, &"tick".into(), by_at)
+        .await
+        .must("a page ordered by `at`")?;
+    let done = store.thin_values(&"tick".into(), &thin, false).await;
+    done.must("thinning `tick`")?;
+    let (own, owned) = (
+        l.describe_type("tick").await?,
+        l.describe_type("daily").await?,
+    );
+    ensure!(
+        !own.thinned.is_empty() && owned.stranded > 0,
+        "the owner is told the act ({:?}) and the stranded groups ({})",
+        own.thinned,
+        owned.stranded
+    );
+    ensure!(
+        !own.series.is_empty() && !own.lifecycle.sorted_whole.is_empty(),
+        "the owner is told the series pair ({:?}) and the page sorted whole ({:?})",
+        own.series,
+        own.lifecycle.sorted_whole
+    );
+    let grants = json!({"default": "read", "types": {"tick": {"only": {"m": "alice"},
+        "key_or_listing_only": true}}, "schema": true});
+    let alice = holder(store.as_ref(), "alice", grants);
+    // The owner's description with what the records hold as a set told as
+    // empty, and what the holder may do as the holder's own: the whole of
+    // it, so a member added later is judged too.
+    let blank = |t: &TypeDescription, by: &TypeDescription| TypeDescription {
+        may: by.may.clone(),
+        fields: t
+            .fields
+            .iter()
+            .zip(&by.fields)
+            .map(|(f, b)| lakelands_api::describe::FieldDescription {
+                access: b.access,
+                ..f.clone()
+            })
+            .collect(),
+        thinned: vec![],
+        stranded: 0,
+        cut: vec![],
+        series: vec![],
+        lifecycle: TypeLifecycle {
+            chosen: vec![],
+            building: vec![],
+            sorted_whole: vec![],
+            // A view over a narrowed type is computed for its reader, as
+            // for any reader `only` narrows, kept or not.
+            kept: by.lifecycle.kept.clone(),
+            ..t.lifecycle.clone()
+        },
+        ..t.clone()
+    };
+    for (ty, owner) in [("tick", &own), ("daily", &owned)] {
+        let got = describe_type(l.cat.as_ref(), &alice, ty).await?;
+        ensure!(
+            got == blank(owner, &got),
+            "alice's description of `{ty}` is {got:?}, the owner's with no set {:?}",
+            blank(owner, &got)
+        );
+        let listed = l.cat.describe(&alice, Default::default()).await;
+        let listed = listed.must("alice's `describe`")?;
+        let listed = listed.data.types.into_iter().find(|t| t.name == got.name);
+        ensure!(
+            listed.is_some_and(|t| t.thinned.is_empty() && t.stranded == 0),
+            "`describe` lists `{ty}` to alice with a set"
+        );
+    }
+    ensure!(
+        !l.describe_type("tick").await?.thinned.is_empty(),
+        "the owner is still told the act"
+    );
+    Ok(())
 }

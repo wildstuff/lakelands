@@ -35,6 +35,7 @@ mod concurrency;
 mod conditional_edges;
 mod conditional_verbs;
 mod constraints;
+mod constraints_extremes;
 mod context;
 mod cursors;
 mod date_bucket;
@@ -83,6 +84,7 @@ mod kept_triggers;
 mod key_proven;
 mod key_versions;
 mod keys;
+mod lake_format;
 mod landing;
 mod latest;
 mod lender;
@@ -357,6 +359,7 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
+    constraints_extremes::HIGHEST_AND_LOWEST_READ_THE_SERIES,
     set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
     set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
     set_rules::SET_RULE_OVER_BORROWED,
@@ -669,6 +672,8 @@ pub const ALL: &[Check] = &[
     only::ONLY_ANY_READS,
     only::WHOLE_SETS_ONLY,
     only::KEY_OR_LISTING_ONLY,
+    only::KEY_OR_LISTING_DESCRIBED,
+    only::KEY_OR_LISTING_DESCRIBED_BUILDS,
     read_gate::MAY_READ_AS_GET,
     head_hash::HEAD_HASH_AS_VERIFIED,
     head_hash::HASH_AT_AS_VERIFIED,
@@ -1221,6 +1226,7 @@ pub const ALL: &[Check] = &[
     kept_lake::LAKE_26_READ,
     kept_lake::LAKE_24_READ,
     kept_lake::LAKE_23_READ,
+    lake_format::LAKE_FORMAT_READ,
     kept_builds::KEPT_BUILD_WRITE_BESIDE,
     kept_builds::KEPT_BUILD_WRITES_GO_ON,
     kept_builds::KEPT_BUILD_RESTART_FINISHES,

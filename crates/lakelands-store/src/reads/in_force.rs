@@ -50,13 +50,29 @@ pub(crate) fn at_or_below(
         values: vec![here.clone()],
         key: RecordKey::from(""),
     });
+    first_fit(view, ty, by, scan, fits)
+}
+
+/// The first record of `ty` that `fits` in the order `scan` holds, read
+/// as [`at_or_below`] does, and read no further than the first with no
+/// `by`, which every order puts last.
+pub(crate) fn first_fit(
+    view: &dyn ProjectionView,
+    ty: &TypeName,
+    by: &FieldName,
+    mut scan: Scan,
+    fits: impl Fn(&StoredRecord) -> bool,
+) -> Result<Option<StoredRecord>> {
     loop {
         let page = view.scan(ty, &scan)?;
         if let Some(r) = page.iter().find(|r| fits(r)) {
             return Ok(Some(r.clone()));
         }
         match page.last() {
-            Some(last) if page.len() as u64 >= u64::from(scan.limit) => {
+            Some(last)
+                if page.len() as u64 >= u64::from(scan.limit)
+                    && last.fields.get(by).is_some_and(|v| !v.is_null()) =>
+            {
                 let values = vec![last.fields.get(by).cloned().unwrap_or(Value::Null)];
                 let key = last.key.clone();
                 scan.after = Some(After { values, key });

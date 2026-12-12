@@ -1,0 +1,122 @@
+//! What one `apply` of a large declaration set costs as the set grows
+//! (lakelands#2040): the set check judges every declaration against one
+//! probe of the lake as the set would leave it, so the time grows with
+//! the set, not with its square. A set of K independent types of 20
+//! fields each, with a few value types and one verb per type, is applied
+//! to a fresh memory lake at K = 100 and K = 400, then the K = 400 set
+//! again, wholly in force. Each time is the least of three runs.
+//!
+//! Measured in a debug build on an Apple M4 (`cargo nextest run -p
+//! lakelands-store --test declare_growth`):
+//!
+//! | build                     | 100 first | 400 first | 400 again | 400/100 |
+//! |---------------------------|-----------|-----------|-----------|---------|
+//! | one probe per declaration |    1.13 s |   18.50 s |   29.89 s |    16.3 |
+//! | one probe per set         |    187 ms |    1.24 s |    1.07 s |     6.6 |
+//!
+//! The ceilings, 6 s, sit between the two builds, clear of each.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use lakelands_api::LakeStore;
+use lakelands_api::Location;
+use lakelands_api::engine::OpenMode;
+use lakelands_api::ontology::{FieldDecl, StorageKind};
+use lakelands_api::seam::Seams;
+use lakelands_api::write::Declaration;
+use lakelands_core::conformance::fixture::{Lake, type_decl, value_type, write_verb};
+use lakelands_engine_mem::MemoryOpener;
+
+/// The ceiling of the first apply of the K = 400 set.
+const FIRST: Duration = Duration::from_secs(6);
+/// The ceiling of the K = 400 set applied again, wholly in force.
+const AGAIN: Duration = Duration::from_secs(6);
+
+/// Four value types, then `k` types of 20 fields, five of each value
+/// type, then a verb on each type.
+fn set(k: usize) -> Vec<Declaration> {
+    let kinds = [
+        StorageKind::Text,
+        StorageKind::Number,
+        StorageKind::Decimal,
+        StorageKind::Boolean,
+    ];
+    let named = |i: usize| format!("vt{i}");
+    let mut set: Vec<Declaration> = (0..kinds.len())
+        .map(|i| Declaration::ValueType(value_type(&named(i), kinds[i])))
+        .collect();
+    for t in 0..k {
+        let fields = (0..20).map(|f| {
+            let mut fd = FieldDecl::of(format!("f{f}").as_str(), kinds[f % kinds.len()]);
+            fd.ty.value_type = Some(named(f % kinds.len()).into());
+            fd
+        });
+        set.push(Declaration::Type(type_decl(
+            &format!("t{t}"),
+            fields.collect(),
+        )));
+    }
+    set.extend((0..k).map(|t| write_verb(&format!("mark{t}"), &format!("t{t}"), "f0", "'x'")));
+    set
+}
+
+/// A fresh memory lake.
+async fn fresh(name: &str) -> (Arc<dyn LakeStore>, Lake) {
+    let seams = Seams {
+        engines: vec![Arc::new(MemoryOpener::new())],
+        ..Seams::default()
+    };
+    let store = lakelands_store::open(Location::memory(name), seams, OpenMode::Create)
+        .await
+        .expect("a fresh memory lake");
+    let lake = Lake::of(store.as_ref());
+    (store, lake)
+}
+
+/// The time `set` takes to apply to `l`, which must take it.
+async fn timed(l: &Lake, set: &[Declaration]) -> Duration {
+    let at = Instant::now();
+    l.cat
+        .apply(&l.own, set.to_vec())
+        .await
+        .expect("the set is applied");
+    at.elapsed()
+}
+
+/// The least of three first applies of `set(k)`, each on a fresh lake,
+/// and of three applies of it again on the last lake.
+async fn least(k: usize) -> (Duration, Duration) {
+    let set = set(k);
+    let (mut first, mut again) = (Duration::MAX, Duration::MAX);
+    for run in 0..3 {
+        let (_store, l) = fresh(&format!("growth-{k}-{run}")).await;
+        first = first.min(timed(&l, &set).await);
+        if run == 2 {
+            for _ in 0..3 {
+                again = again.min(timed(&l, &set).await);
+            }
+        }
+    }
+    (first, again)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_set_four_times_larger_costs_less_than_eight_times_as_much() {
+    let (small, _) = least(100).await;
+    let (large, again) = least(400).await;
+    eprintln!("100 first {small:?}, 400 first {large:?}, 400 again {again:?}");
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 8.0,
+        "400 types took {ratio:.1} times 100: {large:?} against {small:?}"
+    );
+    assert!(
+        large < FIRST,
+        "the first apply of 400 types took {large:?}, over {FIRST:?}"
+    );
+    assert!(
+        again < AGAIN,
+        "400 types in force took {again:?}, over {AGAIN:?}"
+    );
+}

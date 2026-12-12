@@ -44,7 +44,7 @@ check!(
 );
 
 /// The records of `row`: `n` a number, `s` text; `size` of them.
-async fn rows(store: &dyn LakeStore, size: u64) -> Result<Lake, Failure> {
+pub(super) async fn rows(store: &dyn LakeStore, size: u64) -> Result<Lake, Failure> {
     let l = Lake::of(store);
     rows_of(&l, "row", size).await?;
     Ok(l)
@@ -101,7 +101,7 @@ async fn page_of(
 
 /// Three pages ordered by `n` (the lake weighs the third), with their
 /// answers: the first page and a deep one.
-async fn weigh(l: &Lake) -> Result<[Vec<String>; 2], Failure> {
+pub(super) async fn weigh(l: &Lake) -> Result<[Vec<String>; 2], Failure> {
     let first = page(l, &l.own, 0).await?;
     page(l, &l.own, 0).await?;
     page(l, &l.own, 0).await?;
@@ -133,7 +133,7 @@ async fn told_of(
 }
 
 /// Wait for `want` to hold of the owner's `chosen`, up to a while.
-async fn until_chosen(l: &Lake, want: bool) -> Result<bool, Failure> {
+pub(super) async fn until_chosen(l: &Lake, want: bool) -> Result<bool, Failure> {
     for _ in 0..600 {
         if told(l, &l.own).await?.1.is_empty() != want {
             return Ok(true);
