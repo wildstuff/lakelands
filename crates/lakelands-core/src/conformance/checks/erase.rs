@@ -306,7 +306,10 @@ async fn an_apart_key_is_destroyed(store: Store, given: Given) -> Held {
     .await?;
     // Only a sealed cell goes with the key; a plain one is redacted only.
     let shredded = |f: &str| (report.fields.iter()).find(|t| t.field.as_str() == f);
-    let shredded = (shredded("name").map(|t| t.shredded), shredded("id").map(|t| t.shredded));
+    let shredded = (
+        shredded("name").map(|t| t.shredded),
+        shredded("id").map(|t| t.shredded),
+    );
     ensure!(
         report.apart == apart && shredded == (Some(1), Some(0)),
         "the report names {apart:?} in `apart` and counts `name` shredded, `id` not; it \

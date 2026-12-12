@@ -203,7 +203,10 @@ fn walk(
                     // A value it leaves standing keeps the key that seals it:
                     // a box's other member, or a field the erase does not take.
                     let sealed = sealed.map_or(&[][..], |s| &s.fields);
-                    if sealed.iter().any(|f| !gone(f) || !(by(&act, f) || earlier(f))) {
+                    if sealed
+                        .iter()
+                        .any(|f| !gone(f) || !(by(&act, f) || earlier(f)))
+                    {
                         t.outside.extend(apart.iter().cloned());
                     }
                     let taken = |f: &&FieldName| gone(f) && by(&act, f) && !earlier(f);

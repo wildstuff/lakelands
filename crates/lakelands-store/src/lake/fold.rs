@@ -1356,7 +1356,8 @@ impl Lake {
         }
         for page in self.pages(from) {
             for e in page? {
-                let act = crate::remove::Removal::of(&e).map(|a| crate::remove::owned(self, view, a));
+                let act =
+                    crate::remove::Removal::of(&e).map(|a| crate::remove::owned(self, view, a));
                 if let Some(act) = act.transpose()?.filter(|a| a.destroyed(source, key)) {
                     w.ahead.insert(act.at);
                     w.removals.push(act);

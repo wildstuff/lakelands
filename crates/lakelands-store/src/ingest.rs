@@ -1105,7 +1105,9 @@ fn kept(
     let live = |id: &KeyId| {
         !lake.keys.doomed(source, id) && !w.removals.iter().any(|r| r.destroyed(source, id))
     };
-    let held = lakelands_core::lock(apart).get(pair).map(|(id, k, _)| (id.clone(), k.clone()));
+    let held = lakelands_core::lock(apart)
+        .get(pair)
+        .map(|(id, k, _)| (id.clone(), k.clone()));
     if let Some(held) = held.filter(|(id, _)| live(id)) {
         return Ok(Some(held));
     }
