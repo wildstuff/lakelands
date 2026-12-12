@@ -131,3 +131,80 @@ pub fn config(addr: SocketAddr, lake: &LakeId, keys: BTreeMap<String, ApiKey>) -
 pub fn remote(addr: SocketAddr, lake: &LakeId, keys: BTreeMap<String, ApiKey>) -> RemoteLake {
     RemoteLake::connect(config(addr, lake, keys)).expect("the client is configured")
 }
+
+/// A fresh SQLite lake under the test target directory.
+pub async fn sqlite_lake(lake: &str) -> Arc<dyn LakeStore> {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("door-checks-client")
+        .join(lake);
+    let _ = std::fs::remove_dir_all(&dir);
+    let seams = Seams {
+        engines: vec![Arc::new(lakelands_engine_sqlite::SqliteOpener)],
+        ..Seams::default()
+    };
+    lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Create)
+        .await
+        .expect("the lake opens")
+}
+
+/// A wrapper on loopback in front of the server at `upstream` that plays
+/// a server older than the set-rule flags: an ingest carrying the flag
+/// is answered `no_parameter` and never reaches the server; every other
+/// request is passed on with its bytes unchanged, but for
+/// `connection: close`, which makes each connection one request, so each
+/// request's line is read here.
+pub async fn older_in_front(
+    upstream: SocketAddr,
+) -> (SocketAddr, Arc<lakelands_door_checks::walks::Heard>) {
+    use lakelands_door_checks::walks::{Heard, is_ingest, older_refusal, older_refuses};
+    use std::sync::atomic::Ordering;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let heard = Arc::new(Heard::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen = heard.clone();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let heard = seen.clone();
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if client.read(&mut b).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(b[0]);
+                }
+                let text = String::from_utf8_lossy(&head).into_owned();
+                let line = text.lines().next().unwrap_or_default();
+                if is_ingest(line) {
+                    heard.ingests.fetch_add(1, Ordering::SeqCst);
+                }
+                if older_refuses(line) {
+                    heard.flagged.fetch_add(1, Ordering::SeqCst);
+                    let (_, body) = older_refusal();
+                    let reply = format!(
+                        "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = client.write_all(reply.as_bytes()).await;
+                    let _ = client.shutdown().await;
+                    // Let the caller finish sending its body.
+                    let _ = tokio::io::copy(&mut client, &mut tokio::io::sink()).await;
+                    return;
+                }
+                let Ok(mut server) = tokio::net::TcpStream::connect(upstream).await else {
+                    return;
+                };
+                head.truncate(head.len() - 2);
+                head.extend_from_slice(b"connection: close\r\n\r\n");
+                if server.write_all(&head).await.is_err() {
+                    return;
+                }
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+            });
+        }
+    });
+    (addr, heard)
+}

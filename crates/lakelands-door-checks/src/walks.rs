@@ -6,8 +6,9 @@
 //! lists them in `door_checks!`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use lakelands_api::error::{Case, Error, Refusal};
+use lakelands_api::error::{Case, Error, Refusal, Said};
 use lakelands_api::expr::Condition;
 use lakelands_api::id::{SourceId, Version};
 use lakelands_api::ontology::{
@@ -279,4 +280,117 @@ pub async fn an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it(
         held("PART-0").await,
         "without the flag the first window lands"
     );
+}
+
+/// The set-rule flag an older server does not know.
+pub const SET_RULE_FLAG: &str = "all_or_nothing";
+
+/// What a wrapper in front of a real server has seen of the ingest route.
+#[derive(Debug, Default)]
+pub struct Heard {
+    /// Requests to the ingest route that reached the wrapper.
+    pub ingests: AtomicUsize,
+    /// Of those, the ones carrying [`SET_RULE_FLAG`], which it refused.
+    pub flagged: AtomicUsize,
+}
+
+/// A lake reached through a wrapper that plays a server older than the
+/// set-rule flags: the wrapper refuses [`SET_RULE_FLAG`] with
+/// [`older_refusal`] and passes every other request to the real server
+/// unchanged. A door's tests build one over each lake kind they run.
+pub struct OlderServer {
+    /// The lake as the door sees it, through the wrapper.
+    pub lake: Arc<dyn LakeStore>,
+    /// What the wrapper has seen.
+    pub heard: Arc<Heard>,
+}
+
+/// Whether a request line is one an older server refuses: an ingest
+/// carrying the set-rule flag.
+pub fn older_refuses(request_line: &str) -> bool {
+    let target = request_line.split_whitespace().nth(1).unwrap_or_default();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    path.contains("/ingest/")
+        && query
+            .split('&')
+            .any(|p| p.split('=').next() == Some(SET_RULE_FLAG))
+}
+
+/// Whether a request line is a call of the ingest route.
+pub fn is_ingest(request_line: &str) -> bool {
+    let target = request_line.split_whitespace().nth(1).unwrap_or_default();
+    target
+        .split('?')
+        .next()
+        .is_some_and(|p| p.contains("/ingest/"))
+}
+
+/// The refusal an older server gives the flag: `no_parameter`, as the
+/// error and as the body it answers with (status 400).
+pub fn older_refusal() -> (Error, String) {
+    let case = Case::NoParameter {
+        route: "ingest".into(),
+        parameter: SET_RULE_FLAG.into(),
+        takes: None,
+    };
+    let refused = Error::invalid(Said::from(case));
+    let mut body = serde_json::to_value(&refused).expect("an error is JSON");
+    body["what"] = json!("a sentence");
+    body["todo"] = json!("another");
+    (refused, body.to_string())
+}
+
+/// A client whose server is older than the set-rule flags gives its
+/// caller the server's `no_parameter` and sends the call once: it does
+/// not ask again without the flag, which would write the call as the
+/// caller did not ask. Everything the wrapper does not refuse reaches
+/// the real server unchanged: the same call without the flag lands.
+pub async fn an_older_server_refusing_a_set_rule_flag_is_not_asked_again_without_it(
+    older: OlderServer,
+) {
+    let f = setup(older.lake).await;
+    let importer = &f.cast.importer;
+    let bank = SourceId::from("bank");
+    let line = || source_record("invoice", "INV-OLD", &[("amount", json!("1.00"))]);
+    let (refused, _) = older_refusal();
+    let head = f.store.head().await.unwrap();
+
+    let whole = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    let got =
+        lakelands_api::ingest_all_with(f.catalog.as_ref(), importer, &bank, whole, vec![line()])
+            .await;
+    assert_eq!(got.unwrap_err(), refused);
+    // The call has returned, so a second request would be counted.
+    assert_eq!(
+        older.heard.flagged.load(Ordering::SeqCst),
+        1,
+        "the flag did not reach the wire once"
+    );
+    assert_eq!(
+        older.heard.ingests.load(Ordering::SeqCst),
+        1,
+        "the call was sent again"
+    );
+    assert_eq!(f.store.head().await.unwrap(), head, "nothing was written");
+
+    lakelands_api::ingest_all_with(
+        f.catalog.as_ref(),
+        importer,
+        &bank,
+        IngestOpts::default(),
+        vec![line()],
+    )
+    .await
+    .expect("a call without the flag passes through");
+    assert!(
+        f.catalog
+            .get(&f.cast.owner, &ty("invoice"), get("INV-OLD"))
+            .await
+            .is_ok(),
+        "the passed call landed"
+    );
+    assert_eq!(older.heard.flagged.load(Ordering::SeqCst), 1);
 }
