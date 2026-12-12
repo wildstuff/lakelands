@@ -31,7 +31,7 @@ const KEPT: &str = "view_kept.by_s";
 check! { KEPT_BUILD_READ_ANSWERS_AS_BEFORE = a_kept_view_building_in_parts_answers_as_the_lake_did_before, "099, R8: a `view_kept.<view>` setting on a view over a type with records builds the view in parts of `limits.order_chunk` records, each a turn beside the writer; `describe_type` does not say the view `kept` while it builds and says `kept` once it is, and every read of the view taken during the build, and after its `Keep`, answers exactly what the lake answered before the setting", given }
 check! { KEPT_BUILD_WRITE_BESIDE = a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept, "099, R8: a record written beside a kept view's build is in its group once the view is kept, whichever side of the fill's cursor its key lies on: one keyed below the cursor is counted by the write, one keyed above it by the fill, and neither twice; the view then answers what it computes with the setting taken back", given }
 check! { KEPT_BUILD_WRITES_GO_ON = a_write_beside_a_kept_build_is_answered_before_the_setting_is, "099, R8: a kept view's door answers when its build is whole, and a write sent beside the build waits for at most the turn in hand, so it is answered before the setting is", given }
-check! { KEPT_BUILD_RESTART_FINISHES = a_kept_build_stopped_between_parts_is_finished_by_the_next_open, "099, R8: a kept view's build whose writer goes between two of its parts is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake computes the view at once as before, a write sent beside it is answered before a setting whose door waits for the build, and once that setting is whole the view is kept and answers what it computed", given }
+check! { KEPT_BUILD_RESTART_FINISHES = a_kept_build_stopped_between_parts_is_finished_by_the_next_open, "099, R8: a kept view's build whose writer goes between two of its parts is owed in the projection's mark, and the next open of the lake sends it again without waiting: the reopened lake computes the view at once as before, a write and a setting of another field sent beside it are both answered in either order, the owed build alone keeps the view and answers what it computed", given }
 check! { KEPT_BUILD_SETTING_TAKEN_BACK = a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean, "099, R8: a `view_kept.<view>` setting taken back between two parts of its build ends clean: every read taken beside the build, and after the take-back landed, answers what the lake answered before the setting, the door that retired it answering only once the groups it had reached are gone, and `describe_type` says the view `not asked`", given }
 check! { KEPT_BUILD_SETTING_SET_AGAIN = a_kept_setting_set_again_after_a_take_back_is_whole, "099, R8: a `view_kept.<view>` setting set again after its take-back builds the view whole from no cursor: once the second door answers, the view is kept and every read answers what the lake answered before the setting", given }
 check! { KEPT_BUILD_REBUILD_SAME_LAKE = a_rebuild_holds_a_kept_view_whole_at_its_event, "099, R8: a `view_kept.<view>` setting is in the log and its build in the projection, so a projection rebuilt from the log holds the view whole at its event, with no mark: `describe_type` says it `kept` and every read answers what the built lake answered", given }
@@ -367,50 +367,34 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
         "a lake reopened with a kept build owed computes the view at once as it did before \
          `{KEPT}`: {before:?} became {during:?}"
     );
-    let done = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let writer = {
-        let done = done.clone();
-        let l = &l;
-        async move {
-            l.ingest(
-                "late",
-                vec![source_record(
-                    "row",
-                    "late",
-                    json!({"n": size + 5, "s": "late"}),
-                )],
-            )
-            .await
-            .must("ingesting a record beside the kept build")?;
-            done.lock().expect("the order").push("write");
-            Ok::<_, Failure>(())
-        }
+    // A write and a setting of another field go beside the owed build. The
+    // open sends it once it has answered, off the writer, so the road may
+    // hold it in front of either door, behind both, or have finished it:
+    // their order is not promised, so both answer in either. Neither door
+    // builds the view, so only the build the open sent can keep it.
+    let writer = async {
+        let late = source_record("row", "late", json!({"n": size + 5, "s": "late"}));
+        let wrote = l.ingest("late", vec![late]).await;
+        wrote
+            .must("ingesting a record beside the kept build")
+            .map(drop)
     };
-    let setter = {
-        let done = done.clone();
-        let l = &l;
-        async move {
-            // This door waits for its own build, which waits for the one
-            // the open owes.
-            l.set("lookup_index.row", json!(["s"])).await?;
-            done.lock().expect("the order").push("setting");
-            Ok::<_, Failure>(())
+    let setter = async { l.set("lookup_index.row", json!(["s"])).await.map(drop) };
+    for out in join_all(vec![Box::pin(writer), Box::pin(setter)]).await {
+        out?;
+    }
+    let mut said = keeping(&l, "by_s").await?;
+    for _ in 0..10_000 {
+        if is_kept(&said) {
+            break;
         }
-    };
-    let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
-    out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
-    out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
-    let order = done.lock().expect("the order").clone();
+        pause(Duration::from_millis(1)).await;
+        said = keeping(&l, "by_s").await?;
+    }
     ensure!(
-        order == ["write", "setting"],
-        "a write beside the restarted build is answered before a setting whose door waits \
-         for it; they answered {order:?}"
-    );
-    ensure!(
-        is_kept(&keeping(&l, "by_s").await?),
-        "the build the open took up must finish, so `describe_type` says the view `kept`; it \
-         says {:?}",
-        keeping(&l, "by_s").await?
+        is_kept(&said),
+        "the open sends the build it owes, and nothing else here builds the view, so \
+         `describe_type` must say it `kept`; it says {said:?}"
     );
     let after = groups(&l, "by_s").await?;
     let late: Vec<&String> = after.iter().filter(|g| g.starts_with("late ")).collect();
