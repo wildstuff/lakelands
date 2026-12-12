@@ -162,6 +162,7 @@ fn rule(name: &str, holds_text: &str) -> judge::Rule {
             description: None,
             at_ingest: Default::default(),
             over: None,
+            each: None,
         },
         holds,
     }

@@ -236,9 +236,17 @@ pub(crate) const BORROW_SINCE: u32 = 27;
 /// (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
 pub(crate) const SET_RULE_SINCE: u32 = 28;
 
+/// The log format that brought a constraint's `each`: a set rule read
+/// once per group of its set
+/// (`docs/decisions/127-a-set-rule-may-be-read-once-per-group-of-its-set.md`).
+pub(crate) const EACH_SINCE: u32 = 29;
+
 /// Whether `body` declares a type, or migrates one to a shape, with a
-/// constraint that names `over`.
-fn set_rule_in(body: &EventBody) -> bool {
+/// constraint `named` holds of.
+fn set_rule_in(
+    body: &EventBody,
+    named: fn(&lakelands_api::ontology::ConstraintDecl) -> bool,
+) -> bool {
     use lakelands_api::write::Declaration;
     let types: Vec<&lakelands_api::ontology::TypeDecl> = match body {
         EventBody::Declared {
@@ -250,7 +258,7 @@ fn set_rule_in(body: &EventBody) -> bool {
             .collect(),
         _ => Vec::new(),
     };
-    (types.iter()).any(|t| t.constraints.iter().any(|c| c.over.is_some()))
+    (types.iter()).any(|t| t.constraints.iter().any(named))
 }
 
 /// Whether this release reads an event written in log format `v`: from
@@ -369,11 +377,18 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             since: BORROW_SINCE,
         });
     }
-    if event.v < SET_RULE_SINCE && set_rule_in(&event.body) {
+    if event.v < SET_RULE_SINCE && set_rule_in(&event.body, |c| c.over.is_some()) {
         return Some(Flaw::MemberSince {
             member: "over".to_owned(),
             v: event.v,
             since: SET_RULE_SINCE,
+        });
+    }
+    if event.v < EACH_SINCE && set_rule_in(&event.body, |c| c.each.is_some()) {
+        return Some(Flaw::MemberSince {
+            member: "each".to_owned(),
+            v: event.v,
+            since: EACH_SINCE,
         });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {

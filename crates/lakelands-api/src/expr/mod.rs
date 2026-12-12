@@ -539,10 +539,12 @@ impl Expr {
     /// Whether no set of members passes it as a set rule, the empty one
     /// included: found of a `count()` compared with a whole number that no
     /// count can meet, in a conjunct, or in every branch of a disjunction.
-    pub fn set_never_passes(&self) -> bool {
+    /// Under `each` a group holds a member, so the least count is 1.
+    pub fn set_never_passes(&self, grouped: bool) -> bool {
+        let least = if grouped { 1.0 } else { 0.0 };
         match self {
-            Expr::And { args } => args.iter().any(Expr::set_never_passes),
-            Expr::Or { args } => args.iter().all(Expr::set_never_passes),
+            Expr::And { args } => args.iter().any(|a| a.set_never_passes(grouped)),
+            Expr::Or { args } => args.iter().all(|a| a.set_never_passes(grouped)),
             Expr::Cmp { cmp, lhs, rhs } => {
                 let count = |e: &Expr| {
                     matches!(
@@ -567,11 +569,11 @@ impl Expr {
                     (_, true) => (cmp.flipped(), num(lhs)),
                     _ => return false,
                 };
-                // Some count 0, 1, 2, ... meets `count op k`.
+                // Some count `least`, `least + 1`, ... meets `count op k`.
                 k.is_some_and(|k| match op {
-                    CmpOp::Lt => k <= 0.0,
-                    CmpOp::Le => k < 0.0,
-                    CmpOp::Eq => k < 0.0 || k.fract() != 0.0,
+                    CmpOp::Lt => k <= least,
+                    CmpOp::Le => k < least,
+                    CmpOp::Eq => k < least || k.fract() != 0.0,
                     CmpOp::Gt | CmpOp::Ge | CmpOp::Ne => false,
                 })
             }

@@ -1836,6 +1836,8 @@
   {
    "code": "set_rule_broken",
    "constraint": "c",
+   "each": "f",
+   "group": "g",
    "parent": {
     "key": "k",
     "type": "t"

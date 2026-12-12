@@ -94,6 +94,7 @@ pub struct Plan {
 pub(crate) struct SetRule {
     pub(crate) decl: ConstraintDecl,
     pub(crate) over: FieldName,
+    pub(crate) each: Option<FieldName>,
     pub(crate) holds: Expr,
     pub(crate) members: BTreeSet<FieldName>,
     pub(crate) parent: BTreeSet<FieldName>,
@@ -137,10 +138,13 @@ impl SetRule {
             })
             .cloned()
             .collect();
+        let mut members = derive::reads(&holds);
+        members.extend(c.each.clone());
         Some(SetRule {
             decl: c.clone(),
             over,
-            members: derive::reads(&holds),
+            each: c.each.clone(),
+            members,
             parent,
             holds,
         })

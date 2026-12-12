@@ -1732,6 +1732,11 @@ pub struct Breach {
     pub records: u64,
     /// Up to five of their keys, the smallest its reader is answered.
     pub sample_keys: Vec<RecordKey>,
+    /// Where the constraint is a set rule read `each` group, the group
+    /// that breaks it beside each of `sample_keys`, in the same order;
+    /// empty otherwise (record 127).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<serde_json::Value>,
     /// A field declared `required` that an act taking back part of a
     /// source leaves empty; `constraint` is then `required`
     /// (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`).

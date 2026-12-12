@@ -34,7 +34,7 @@
 
 use std::collections::BTreeSet;
 
-use lakelands_api::error::{Case, Names, Naming, Place, Said};
+use lakelands_api::error::{Beyond, Case, Names, Naming, Place, Said};
 use lakelands_api::expr::kind::{self, Kind};
 use lakelands_api::expr::{Condition, Expr, Func};
 use lakelands_api::ontology::{
@@ -2173,6 +2173,12 @@ fn constraints(o: &Ontology, t: &TypeDecl) -> Result<()> {
                 .map_err(|s| Error::invalid(at(&on, s)))?;
             continue;
         }
+        if c.each.is_some() {
+            return wrong(Case::ConstraintReadsBeyond {
+                constraint,
+                reads: Box::new(Beyond::EachWithoutOver),
+            });
+        }
         let e = t
             .constraint_reach(c, function)
             .map_err(|s| Error::invalid(at(&on, s)))?;
@@ -2314,6 +2320,7 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             let loosens = |c: &ConstraintDecl, h: &ConstraintDecl| {
                 h.name == c.name
                     && h.over == c.over
+                    && h.each == c.each
                     && parsed(h) == parsed(c)
                     // A set rule's condition reads the set, not a record.
                     && (c.over.is_none() || h.holds == c.holds)

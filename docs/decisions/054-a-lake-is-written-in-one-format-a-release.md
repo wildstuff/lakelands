@@ -425,3 +425,7 @@ them.
   makes it a set rule, which a reader refuses as damage on an event of
   27 or earlier. Lakes of 23 to 27 are read and carried up to it by a
   writer's open.
+- Amended by 127 (lakelands#2031): format 29; a constraint's `each`
+  makes a set rule read once per group, which a reader refuses as damage
+  on an event of 28 or earlier. Lakes of 23 to 28 are read and carried
+  up to it by a writer's open.

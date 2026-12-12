@@ -497,7 +497,7 @@ A set rule of a type
 (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`)
 is judged over an ingest whose call is whole, at its end, over the sets
 the call touched; a refusal is `set_rule_broken` (`constraint`, `type`,
-`parent`), status and body those of `constraint_broken`, naming the
+`parent`, and with `each` the field `each` and its `group`), status and body those of `constraint_broken`, naming the
 rule, the type and the parent and no value. Where the call is not whole,
 a record of a type with a set rule that is `at_ingest: refuse` is
 refused `set_rule_needs_whole_call`.

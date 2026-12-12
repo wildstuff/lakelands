@@ -317,6 +317,7 @@ fn constraint_decl() -> ConstraintDecl {
         description: Some("d".into()),
         at_ingest: AtIngest::Admit,
         over: None,
+        each: None,
     }
 }
 
@@ -344,6 +345,7 @@ fn breach() -> Breach {
         constraint: "never_overpaid".into(),
         records: 2,
         sample_keys: vec!["k".into()],
+        groups: Vec::new(),
         field: Some("paid".into()),
     }
 }
