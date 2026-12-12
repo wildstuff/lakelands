@@ -71,19 +71,20 @@ fn ingest_options_and_an_acknowledgement_carry_the_new_members_only_when_set() {
     assert_eq!(serde_json::to_value(&c).unwrap(), none);
 }
 
-/// Every variant's `declare` value, by an exhaustive match: a variant
-/// added without an arm here does not compile.
-fn declare_of(d: &Declaration) -> &'static str {
+/// A variant's place among the kinds and its `declare` value, by an
+/// exhaustive match: a variant added without an arm here does not compile,
+/// and its place must follow the last.
+fn declare_of(d: &Declaration) -> (usize, &'static str) {
     match d {
-        Declaration::Type(_) => "type",
-        Declaration::ValueType(_) => "value_type",
-        Declaration::Verb(_) => "verb",
-        Declaration::Trigger(_) => "trigger",
-        Declaration::ObjectSet(_) => "object_set",
-        Declaration::Function(_) => "function",
-        Declaration::Setting(_) => "setting",
-        Declaration::Borrow(_) => "borrow",
-        Declaration::Withdraw(_) => "withdraw",
+        Declaration::Type(_) => (0, "type"),
+        Declaration::ValueType(_) => (1, "value_type"),
+        Declaration::Verb(_) => (2, "verb"),
+        Declaration::Trigger(_) => (3, "trigger"),
+        Declaration::ObjectSet(_) => (4, "object_set"),
+        Declaration::Function(_) => (5, "function"),
+        Declaration::Setting(_) => (6, "setting"),
+        Declaration::Borrow(_) => (7, "borrow"),
+        Declaration::Withdraw(_) => (8, "withdraw"),
     }
 }
 
@@ -111,27 +112,36 @@ fn a_declaration_without_a_kind_names_declare_and_the_kinds() {
 
 #[test]
 fn the_kinds_a_declaration_names_hold_every_variant() {
+    // One minimal declaration of each variant; each is read through the
+    // parse and must come back as the variant its `declare` names.
     let samples = [
-        Declaration::ValueType(Default::default()),
-        Declaration::Withdraw(Withdrawal {
-            kind: DeclarationKind::Type,
-            name: "t".into(),
-        }),
+        json!({"declare": "type", "name": "t"}),
+        json!({"declare": "value_type", "name": "v", "kind": "text"}),
+        json!({"declare": "verb", "name": "pay", "on": "t", "risk": "low", "effect": "write"}),
+        json!({"declare": "trigger", "name": "late", "on": "t", "then": "notify"}),
+        json!({"declare": "object_set", "name": "open", "of": "t", "where": "true"}),
+        json!({"declare": "function", "name": "f", "backing": "http"}),
+        json!({"declare": "setting"}),
+        json!({"declare": "borrow"}),
+        json!({"declare": "withdraw", "kind": "type", "name": "t"}),
     ];
-    for d in &samples {
-        assert_eq!(serde_json::to_value(d).unwrap()["declare"], declare_of(d));
+    let mut read = Vec::new();
+    for sample in samples {
+        let said = sample["declare"].as_str().unwrap().to_owned();
+        match serde_json::from_value::<Declaration>(sample) {
+            Ok(d) => {
+                let (place, name) = declare_of(&d);
+                assert_eq!(name, said);
+                assert_eq!(DECLARATION_KINDS[place], said);
+            }
+            // A member of its own missing is a refusal of that declaration,
+            // never of its kind.
+            Err(e) => assert!(!e.to_string().contains("`declare`"), "{said}: {e}"),
+        }
+        read.push(said);
     }
-    let listed: Vec<&str> = DECLARATION_KINDS.to_vec();
-    let matched = [
-        "type",
-        "value_type",
-        "verb",
-        "trigger",
-        "object_set",
-        "function",
-        "setting",
-        "borrow",
-        "withdraw",
-    ];
-    assert_eq!(listed, matched);
+    assert_eq!(
+        read, DECLARATION_KINDS,
+        "one sample per listed kind, in order"
+    );
 }
