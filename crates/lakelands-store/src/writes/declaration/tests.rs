@@ -336,3 +336,96 @@ fn an_empty_set_is_refused_alike() {
     let o = Ontology::default().named();
     assert!(alike(&o, &[]).is_err());
 }
+
+/// A principal who reads the lake but the type `memo` and the field `note.y`.
+fn shown_most() -> lakelands_api::principal::Principal {
+    use lakelands_api::principal::{Access, Principal, TypeGrants};
+    let mut who = Principal::store(&"lake".into());
+    who.grants.default = Access::Read;
+    who.grants.types.insert(
+        "memo".into(),
+        TypeGrants {
+            default: Some(Access::None),
+            ..Default::default()
+        },
+    );
+    who.grants.types.insert(
+        "note".into(),
+        TypeGrants {
+            fields: [("y".into(), Access::None)].into(),
+            ..Default::default()
+        },
+    );
+    who
+}
+
+// The carry of a verdict (lakelands#2069) is granted only when the second
+// step leaves the set as the first pass judged it; each of these is a
+// change it must see, and a set it leaves be.
+
+#[test]
+fn an_initial_in_another_form_is_a_change_the_verdict_is_not_carried_over() {
+    let mut vt = value_type("money", StorageKind::Decimal);
+    vt.scale = Some(2);
+    let mut o = Ontology::default().named();
+    o.put(Declaration::ValueType(vt), 0, None);
+    let field = |initial: &str| {
+        let mut f = FieldDecl::of("fee", StorageKind::Decimal);
+        f.ty.value_type = Some("money".into());
+        f.initial = Some(serde_json::json!(initial));
+        f
+    };
+    let mut t = TypeDecl {
+        fields: vec![field("1.5")],
+        ..TypeDecl::named("order")
+    };
+    assert!(initials(&o, &mut t), "1.5 is kept as 1.50");
+    assert!(!initials(&o, &mut t), "1.50 is kept as it is");
+    let mut none = ty("order", &[("fee", StorageKind::Text)]);
+    assert!(!initials(&o, &mut none), "no initial, no change");
+}
+
+#[test]
+fn a_view_that_puts_back_what_its_author_is_not_shown_changes_the_set() {
+    use lakelands_api::principal::Principal;
+    let held = ty(
+        "note",
+        &[("x", StorageKind::Text), ("y", StorageKind::Text)],
+    );
+    let mut o = Ontology::default().named();
+    o.put(Declaration::Type(held.clone()), 0, None);
+    let who = shown_most();
+    let sees = Sight::held(&who, &o);
+    let mut sent = ty("note", &[("x", StorageKind::Text)]);
+    assert_eq!(as_author(&sees, &held, &mut sent, &[]).ok(), Some(true));
+    assert_eq!(
+        sent.fields.len(),
+        2,
+        "the field it is not shown is put back"
+    );
+    // One shown the whole type is left as it sent it.
+    let all = Principal::store(&"lake".into());
+    let sees = Sight::held(&all, &o);
+    let mut sent = held.clone();
+    assert_eq!(as_author(&sees, &held, &mut sent, &[]).ok(), Some(false));
+    assert_eq!(sent, held);
+}
+
+#[test]
+fn a_withdrawal_its_author_is_not_listed_for_is_a_lake_that_is_not_the_one_held() {
+    let mut o = Ontology::default().named();
+    o.put(text("note", &["x"]), 0, None);
+    o.put(text("memo", &["x"]), 0, None);
+    let who = shown_most();
+    let sees = Sight::held(&who, &o);
+    let unlisted = [withdraw(DeclarationKind::Type, "memo")];
+    assert!(matches!(
+        unlisted_withdrawn(&o, &sees, &unlisted),
+        std::borrow::Cow::Owned(_)
+    ));
+    let listed = [withdraw(DeclarationKind::Type, "note")];
+    assert!(matches!(
+        unlisted_withdrawn(&o, &sees, &listed),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}

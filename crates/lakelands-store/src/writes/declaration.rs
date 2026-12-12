@@ -452,24 +452,22 @@ impl Call<'_> {
         } else {
             Judged::Not
         };
-        let judged_as = (judged == Judged::Whole).then(|| declarations.to_vec());
         // An `initial` is read against the value types the set declares.
         let mut after = std::borrow::Cow::Borrowed(o);
         let types = declarations
             .iter()
             .filter(|d| matches!(d, Declaration::ValueType(_)));
         types.for_each(|d| after.to_mut().put(d.clone(), 0, None));
+        // Whether the first pass judged the set as it now stands.
+        let mut changed = false;
         for d in declarations.iter_mut() {
             let Declaration::Type(t) = d else { continue };
-            initials(&after, t);
+            changed |= initials(&after, t);
             if let Some(before) = o.types.get(&t.name) {
-                as_author(&sees, &before.decl, t, &[])?;
+                changed |= as_author(&sees, &before.decl, t, &[])?;
             }
         }
-        Ok(match judged_as {
-            Some(s) if s == *declarations => Judged::Whole,
-            _ => Judged::Not,
-        })
+        Ok(if changed { Judged::Not } else { judged })
     }
 
     /// Check a set of declarations as `apply` checks it, against
@@ -1189,7 +1187,8 @@ impl Call<'_> {
 /// Each `initial` of `t` in the one form a write of its field stores, so
 /// that two spellings of one value are one declaration (050). A value the
 /// check refuses is left as sent, for the check to refuse.
-fn initials(o: &Ontology, t: &mut TypeDecl) {
+fn initials(o: &Ontology, t: &mut TypeDecl) -> bool {
+    let mut changed = false;
     for f in &mut t.fields {
         let vt =
             f.ty.value_type
@@ -1198,9 +1197,11 @@ fn initials(o: &Ontology, t: &mut TypeDecl) {
         if let Some(v) = &mut f.initial
             && let Ok(one) = value::check(v, &f.ty, vt.map(|e| &e.decl))
         {
+            changed |= *v != one;
             *v = one;
         }
     }
+    changed
 }
 
 /// Reads `to`, a migration's or a redeclaration's shape of the type
@@ -1217,16 +1218,21 @@ fn as_author(
     before: &TypeDecl,
     to: &mut TypeDecl,
     relations: &[(RelationName, RelationName)],
-) -> Result<()> {
-    fn put_back<T: Clone>(declared: &[T], hidden: impl Fn(&T) -> bool, into: &mut Vec<T>) {
+) -> Result<bool> {
+    // Whether it put anything back, so a caller can tell `to` changed.
+    fn put_back<T: Clone>(declared: &[T], hidden: impl Fn(&T) -> bool, into: &mut Vec<T>) -> bool {
+        let mut put = false;
         for (i, x) in declared.iter().enumerate().filter(|(_, x)| hidden(x)) {
             into.insert(i.min(into.len()), x.clone());
+            put = true;
         }
+        put
     }
+    let mut changed = false;
     let hidden = |t: &TypeDecl, f: &FieldDecl| sees.field_access(t, f) == Access::None;
     let unshown = |r: &RelationDecl| !sees.relation(before, r);
     let unknown: Vec<&FieldDecl> = (before.fields.iter().filter(|f| hidden(before, f))).collect();
-    put_back(&before.fields, |f| hidden(before, f), &mut to.fields);
+    changed |= put_back(&before.fields, |f| hidden(before, f), &mut to.fields);
     // A constraint over a field it does not read is not told to it, as
     // `describe_type` tells none, so left out it stands as declared
     // (lakelands#1119).
@@ -1235,7 +1241,7 @@ fn as_author(
         e.map_or_else(Vec::new, |e| e.fields_read().into_iter().cloned().collect())
     };
     let untold = |c: &ConstraintDecl| !read(c).iter().all(|n| sees.reads_from(&before.name, n));
-    put_back(&before.constraints, untold, &mut to.constraints);
+    changed |= put_back(&before.constraints, untold, &mut to.constraints);
     // A valid time over a field it may not know of is not named to it, so
     // left out it stands as declared (024 and 027, extended).
     let unseen = |v: &Option<FieldName>| {
@@ -1262,6 +1268,7 @@ fn as_author(
     ] {
         if sent.is_none() && unseen(held) {
             sent.clone_from(held);
+            changed = true;
         } else if *sent != *held && unseen(held) && !unseen(sent) {
             // A field its author may name, sent where a bound over a field
             // it may not know of stands: the bound is taken, as a name a
@@ -1287,11 +1294,11 @@ fn as_author(
             // shown: to give it a field is not granted, naming nothing, as
             // to declare it is (lakelands#965).
             granted(r.fields.is_empty() || sees.ty(&link.name).is_ok())?;
-            put_back(&old.fields, |f| hidden(&link, f), &mut r.fields);
+            changed |= put_back(&old.fields, |f| hidden(&link, f), &mut r.fields);
         }
     }
-    put_back(&before.relations, unshown, &mut to.relations);
-    Ok(())
+    changed |= put_back(&before.relations, unshown, &mut to.relations);
+    Ok(changed)
 }
 
 /// A field a part its author may not know of reads stands, to that
