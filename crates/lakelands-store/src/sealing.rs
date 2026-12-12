@@ -827,6 +827,19 @@ pub fn used_by(source: &SourceId) -> Digest {
     crate::backed::digest(&Value::from(source.as_str()))
 }
 
+/// The store's own seam under which the fold keeps, for each source and
+/// delivery a write sealed apart, the key apart its newest write sealed
+/// under and that write's position, keyed by the digest of the two
+/// ([`apart_of`]), so no delivery id is held in the clear: a later call of
+/// the delivery seals under that key while it stands, and makes none
+/// (126).
+pub const APART: &str = "sys:apart";
+
+/// The input [`APART`] keeps `source`'s `delivery` under.
+pub fn apart_of(source: &SourceId, delivery: &lakelands_api::id::DeliveryId) -> Digest {
+    crate::backed::digest(&serde_json::json!([source.as_str(), delivery.as_str()]))
+}
+
 /// The events one read of [`Keys::prove`] takes past a first use.
 const PROOF_PAGE: u32 = 256;
 

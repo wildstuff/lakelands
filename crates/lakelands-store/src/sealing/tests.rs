@@ -690,18 +690,22 @@ impl KeyStore for Apiece {
     }
 }
 
-/// An ingest sealed apart keeps no `sys:apart` output: an output a later
-/// event computes over its value reads its key apart from its event in
-/// the log. Over a row a projection built by 0.19 left under that name,
-/// naming another key, the output of `p1`'s city written after its name
-/// is sealed under the version and the delivery's key, reads the name,
-/// and dies when the delivery is taken back, which destroys its key
-/// alone (065).
+/// An ingest sealed apart keeps its key in a `sys:apart` row keyed by its
+/// source and delivery id (126), never by its position, so a row a
+/// projection built by 0.19 left under that name, keyed by source and
+/// position and naming another key, is not the one it reads: an output a
+/// later event computes over its value reads its key apart from its event
+/// in the log, and the output of `p1`'s city written after its name is
+/// sealed under the version and the delivery's key, reads the name, a
+/// later call of the delivery seals under that key and makes none, and
+/// the output dies when the delivery is taken back, which destroys its
+/// key alone (065).
 #[tokio::test]
 async fn an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row() {
     use lakelands_api::write::{IngestOpts, Selection};
     use lakelands_core::conformance::backing;
-    let (lake, cat, owner) = person_lake("apart", std::sync::Arc::new(Apiece::default())).await;
+    let keys = std::sync::Arc::new(Apiece::default());
+    let (lake, cat, owner) = person_lake("apart", keys.clone()).await;
     let text = json!({"kind": "text"});
     let pair = json!({"declare": "function", "name": "pair", "backing": backing::KIND,
         "inputs": [{"name": "name", "type": text}, {"name": "city", "type": text}],
@@ -737,18 +741,26 @@ async fn an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row() {
     let p0 = json!({"id": "p0", "name": "Bo"});
     ingest("p0", p0, IngestOpts::default()).await;
     let at = lakelands_api::Position(lake.head().0 + 1);
-    let late = IngestOpts {
+    let late = || IngestOpts {
         delivery: Some("late".into()),
         sealed_apart: true,
         ..IngestOpts::default()
     };
-    ingest("p1", json!({"id": "p1", "name": "Ada"}), late).await;
+    ingest("p1", json!({"id": "p1", "name": "Ada"}), late()).await;
     let row = crate::backed::digest(&json!([crm, at]));
-    let held = || {
+    let output = |at: &lakelands_api::event::Digest| {
         let view = lake.engine.view(None).unwrap();
-        view.output("sys:apart", &row).unwrap()
+        view.output(super::APART, at).unwrap().map(|(_, v)| v)
     };
-    assert!(held().is_none(), "no output names the key apart");
+    let held = || output(&row);
+    let pair = super::apart_of(&crm, &"late".into());
+    let kept = json!(["a1", at.0]);
+    assert!(held().is_none(), "no row is keyed by `p1`'s position");
+    assert_eq!(
+        output(&pair),
+        Some(kept.clone()),
+        "the row of `crm` and `late`"
+    );
     let a1 = vec![KeyId::from("a1")];
     let named = lake.keys.apart_named(&Apart::default(), &crm, at).unwrap();
     assert_eq!(named, a1, "the ingest of `p1` is at {at:?}");
@@ -759,6 +771,7 @@ async fn an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row() {
     .and_then(|()| p.commit(head))
     .unwrap();
     assert!(held().is_some());
+    assert_eq!(output(&pair), Some(kept), "the leftover is another row");
     let city = lakelands_api::Position(lake.head().0 + 1);
     ingest(
         "p1",
@@ -786,6 +799,8 @@ async fn an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row() {
         p1.fields.get("loud").cloned()
     };
     assert_eq!(loud(), Some(json!("Ada")));
+    ingest("p2", json!({"id": "p2", "name": "Bea"}), late()).await;
+    assert_eq!(keys.1.lock().unwrap().0, 1, "`late` again makes no key");
     let doors = crate::doors::Store {
         lake: lake.clone(),
         owns: false,

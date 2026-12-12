@@ -341,7 +341,13 @@ version, which the key store answers by.
   (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`): an ingest
   that asks for it is given a key per source and delivery, outside the
   source's versions, which `sealed.apart` names beside the version in
-  `sealed.key`. Its members are sealed under one key composed of the two:
+  `sealed.key`. The key outlives the call: the fold keeps, under the
+  store's own name `sys:apart` with the digest of the source and the
+  delivery id as its input, the key the newest `record_ingested` or
+  `record_quarantined` of the pair names and its position, and a later
+  call of the pair seals under that key while the key store gives it and
+  no act has taken it, and asks for a new one after
+  (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`). Its members are sealed under one key composed of the two:
   HKDF-SHA-256 with an empty salt over the version's 32 bytes followed by
   each apart key's, in the order `apart` lists them, info
   `lakelands:apart:v1`, 32 bytes out; a box is sealed under it as a
@@ -814,8 +820,10 @@ the same `seam` and `input` are the same call, and a replay reads the
 recorded output for it.
 
 A seam that begins `sys:` is the store's own: the store keeps a kept
-view's state and the lake's renames under such names in its projection,
-never in the log. No `output_recorded` names one, and a log that holds
+view's state, the lake's renames and the key apart of each source and
+delivery sealed apart (`sys:apart`, folded from `record_ingested` and
+`record_quarantined`, 126) under such names in its projection, never in
+the log. No `output_recorded` names one, and a log that holds
 one is not folded past it.
 
 A function's `inputs` hold every input the function declares, by name,

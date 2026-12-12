@@ -405,8 +405,9 @@ is the default for a line that names none; the window's line still
 names the call's
 (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`).
 `?sealed_apart` seals the call's values of erasable fields under a key
-of their own too, one per source and delivery, so that taking back a
-delivery shreds it alone
+of their own too, one per source and delivery, which a later call of
+that delivery seals under again, so that taking back a delivery shreds
+it alone
 (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`).
 `?quarantine_refused` keeps a record refused by a rule of the record as
 a quarantined record and goes on; each window's line then lists the

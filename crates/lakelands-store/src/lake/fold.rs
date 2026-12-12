@@ -602,6 +602,20 @@ impl Lake {
         // tells the version it sealed with, whose first use it may be: the
         // list of versions stays the one the write kept (065).
         let mut kept_seal = e.sealed.clone();
+        // The key apart of the event's source and delivery, which the row
+        // [`crate::sealing::APART`] keeps for the newest write of the pair.
+        let record = matches!(
+            e.body,
+            EventBody::RecordIngested { .. } | EventBody::RecordQuarantined { .. }
+        );
+        let apart = (e.sealed.as_ref().filter(|_| record))
+            .and_then(|s| Some((source?, e.delivery.as_ref()?, s.apart.first()?)));
+        let apart = apart.map(|(s, d, k)| {
+            (
+                crate::sealing::apart_of(s, d),
+                serde_json::json!([k.as_str(), e.position.0]),
+            )
+        });
         let e = match (&e.sealed, source) {
             (Some(sealed), Some(source)) => {
                 let mut plain = e.clone();
@@ -727,6 +741,9 @@ impl Lake {
                     staged.push((e.position, list));
                 }
             }
+        }
+        if let Some((at, row)) = apart {
+            projection.put_output(crate::sealing::APART, &at, &row, e.position)?;
         }
         // A name of the kept form, and a seam that begins `sys:`, are the
         // store's own, and a view's records are computed: no door declares,
