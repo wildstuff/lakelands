@@ -602,6 +602,20 @@ impl Lake {
         // tells the version it sealed with, whose first use it may be: the
         // list of versions stays the one the write kept (065).
         let mut kept_seal = e.sealed.clone();
+        // The key apart of the event's source and delivery, which the row
+        // [`crate::sealing::APART`] keeps for the newest write of the pair.
+        let record = matches!(
+            e.body,
+            EventBody::RecordIngested { .. } | EventBody::RecordQuarantined { .. }
+        );
+        let apart = (e.sealed.as_ref().filter(|_| record))
+            .and_then(|s| Some((source?, e.delivery.as_ref()?, s.apart.first()?)));
+        let apart = apart.map(|(s, d, k)| {
+            (
+                crate::sealing::apart_of(s, d),
+                serde_json::json!([k.as_str(), e.position.0]),
+            )
+        });
         let e = match (&e.sealed, source) {
             (Some(sealed), Some(source)) => {
                 let mut plain = e.clone();
@@ -726,6 +740,24 @@ impl Lake {
                     let staged = staged.outputs.entry(at).or_default();
                     staged.push((e.position, list));
                 }
+            }
+        }
+        // The key apart of the event's source and delivery, put where it
+        // is not the key the row names already, so the row grows by one
+        // entry per key, not per write ([`crate::sealing::APART`]).
+        if let Some((at, row)) = apart {
+            let at = (crate::sealing::APART.to_owned(), at);
+            let was = match staged.outputs.get(&at).and_then(|l| l.last()) {
+                Some((_, v)) => Some(v.clone()),
+                None => view.output(&at.0, &at.1)?.map(|(_, v)| v),
+            };
+            if was.as_ref().and_then(|v| v.get(0)) != row.get(0) {
+                projection.put_output(&at.0, &at.1, &row, e.position)?;
+                staged
+                    .outputs
+                    .entry(at)
+                    .or_default()
+                    .push((e.position, row));
             }
         }
         // A name of the kept form, and a seam that begins `sys:`, are the
