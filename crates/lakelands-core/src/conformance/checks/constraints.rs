@@ -11,9 +11,11 @@
 use lakelands_api::describe::TypeDescription;
 use lakelands_api::error::Beyond;
 use lakelands_api::ontology::AtIngest;
-use lakelands_api::write::Outcome;
+use lakelands_api::principal::WriteContext;
+use lakelands_api::write::{Declaration, Outcome, ProposedWrite};
 
 use super::guard_in_force::broke as broken;
+use super::only::holder;
 use crate::conformance::fixture::{ingest, reviewer, source_record};
 use crate::conformance::prelude::*;
 
@@ -900,6 +902,673 @@ async fn a_migration_lists_the_records_its_constraints_would_find_broken(store: 
         "filling `paid` under `fits` is refused `field_read_elsewhere` on `paid` to one kept \
          from `amount`, `h` at 100 or at 50, and to the owner lossless at 100, lossy at 50: \
          {answers:?}"
+    );
+    Ok(())
+}
+
+check! { STEP_WALK = a_leg_reads_the_unit_of_its_insert_only_account, "128: a constraint may read a stored field of the insert-only record its reference names: a leg in its account's unit is taken, one in another unit is refused `constraint_broken` naming the constraint, the leg's type and key and no value, and appends nothing; moving the account's unit while a leg stands in it is refused, and with no leg it is taken" }
+check! { STEP_OVER_STORED = a_step_reads_a_source_an_authored_an_admitted_and_a_shared_field, "128: the field a step reads may be the referred type's source field, an authored one, one admitting a source, or a shared one, each judged as written" }
+check! { STEP_REFUSED_AT_DECLARATION = a_step_beyond_a_stored_field_is_refused_at_its_declaration, "128: a constraint reading past one step, through a reference to a type not insert-only, to a borrowed type, onto a field a verb moves or the store fills, or through a reference inside one write's reading, is refused `constraint_reads_beyond` naming the part; a field the referred type does not declare is `unknown_field`, and an author not reading it is `not_granted`" }
+check! { STEP_REFERRED_DECLARATIONS = a_change_of_the_referred_type_keeps_what_a_step_reads, "128: a change of the referred type that keeps what a step reads is taken; one that turns it off insert-only, fills the field a step reads, retypes it or drops it is refused `constraint_reads_beyond` with `step_moved`, and `not_granted` to an author not told the constraint" }
+check! { STEP_REFERRING_WRITE = the_referring_write_reads_the_record_at_head_with_its_unit_laid_over, "128: a write of the referring record reads the referred one at the head with its own unit laid over: a moved reference is judged, a null reference compares false and a missing one is refused by its reference first, a retired account is read as stored, a leg's accept reads the account at the head, and `upsert_preflight` answers what `upsert` does and appends nothing" }
+check! { STEP_REFERRED_WRITE = a_write_of_the_referred_record_steps_back_to_its_legs, "128: a write moving a field a step reads judges every live record that refers to it, by upsert, a verb, a proposal and its accept: the first leg it breaks is named, a retired leg is not judged, a field no step reads moves freely, and the legs judged count against `max_set_changes`, past it refused `too_large` on the constraint", given }
+check! { STEP_RIGHTS = a_step_is_granted_on_both_sides, "128: a writer of the leg not reading the account's field is `not_granted`; a writer of the account is granted the step back only holding `restricted`, with no `only` on the leg's type, and reading every field the constraint reads, else `not_granted`, naming nothing; a proposal of that write is granted so at its propose" }
+check! { STEP_ACTS = acts_leave_the_leg_standing_and_report_it, "128, 065, 115 and 039: erasing, taking back and purging the field a leg reads are not refused; the leg stands, the act's report lists it under `breaches`, and the next write judged against it is refused" }
+
+/// The insert-only `book_account` (or `name`), `unit` of `authority`,
+/// admitting `wire` where `admits`.
+fn account_type(name: &str, authority: &str, admits: bool) -> Value {
+    let id = if authority == "source" {
+        "source"
+    } else {
+        "shared"
+    };
+    let mut unit = json!({"name": "unit", "type": {"kind": "text"}, "authority": authority});
+    if admits {
+        unit["admits"] = json!(["wire"]);
+    }
+    json!({"declare": "type", "name": name, "key": ["id"], "insert_only": true, "fields": [
+        {"name": "id", "type": {"kind": "text"}, "authority": id},
+        unit,
+        {"name": "note", "type": {"kind": "text"}}]})
+}
+
+/// `leg` (or `name`) referring to `target` under `same_unit`, `holds`.
+fn leg_type(name: &str, target: &str, holds: &str) -> Value {
+    json!({"declare": "type", "name": name, "key": ["id"], "fields": [
+        {"name": "id", "type": {"kind": "text"}},
+        {"name": "account", "type": {"kind": "reference", "target": target}},
+        {"name": "unit", "type": {"kind": "text"}},
+        {"name": "amount", "type": {"kind": "number"}},
+        {"name": "memo", "type": {"kind": "text"}}],
+        "constraints": [{"name": "same_unit", "holds": holds}]})
+}
+
+/// `book_account` of authored `unit`, `A-1` in EUR and `A-2` in USD, and
+/// `leg` under `unit = account.unit`.
+async fn books(store: &Store) -> Result<Lake, Failure> {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(account_type("book_account", "authored", false))
+        .await?;
+    l.declare_json(leg_type("leg", "book_account", "unit = account.unit"))
+        .await?;
+    for (a, unit) in [("A-1", "EUR"), ("A-2", "USD")] {
+        l.upsert("book_account", a, json!({"unit": unit})).await?;
+    }
+    Ok(l)
+}
+
+async fn put_leg(
+    l: &Lake,
+    key: &str,
+    account: Value,
+    unit: &str,
+) -> lakelands_api::Result<Outcome> {
+    let fields = json!({"account": account, "unit": unit, "amount": 5});
+    try_upsert(l.cat.as_ref(), &l.own, "leg", key, fields).await
+}
+
+async fn unit_of(
+    l: &Lake,
+    who: &Principal,
+    account: &str,
+    unit: &str,
+) -> lakelands_api::Result<Outcome> {
+    try_upsert(
+        l.cat.as_ref(),
+        who,
+        "book_account",
+        account,
+        json!({"unit": unit}),
+    )
+    .await
+}
+
+/// Whether `e` is `constraint_broken` of `same_unit` at `leg` `key`;
+/// `accept_many`'s wrapper is looked through.
+fn step_broke(e: Option<&Error>, ty: &str, key: &str) -> bool {
+    let e = match e {
+        Some(Error::Accepting { error, .. }) => Some(&**error),
+        e => e,
+    };
+    matches!(e.and_then(Error::case).map(|s| &s.case),
+        Some(Case::ConstraintBroken { constraint, ty: t, key: k })
+            if constraint.as_str() == "same_unit" && t.as_str() == ty && k.as_str() == key)
+}
+
+fn leg_broke<T>(a: &lakelands_api::Result<T>, key: &str) -> bool {
+    step_broke(a.as_ref().err(), "leg", key)
+}
+
+/// Feeds `records` from `wire`, all or nothing.
+async fn fed_whole(l: &Lake, records: Vec<SourceRecord>) -> lakelands_api::Result<()> {
+    let opts = lakelands_api::IngestOpts {
+        all_or_nothing: true,
+        ..lakelands_api::IngestOpts::default()
+    };
+    let source = SourceId::from("wire");
+    let fed = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &source, opts, records);
+    fed.await.map(drop).map_err(|e| e.unwrapped().clone())
+}
+
+/// An account `key` of `ty` in `unit`, fed as delivery `key`.
+fn account_record(ty: &str, key: &str, unit: &str) -> SourceRecord {
+    let mut r = source_record(ty, key, json!({"id": key, "unit": unit}));
+    r.delivery = Some(key.into());
+    r
+}
+
+async fn a_leg_reads_the_unit_of_its_insert_only_account(store: Store) -> Held {
+    let l = books(&store).await?;
+    put_leg(&l, "L-1", json!("A-1"), "EUR")
+        .await
+        .must("a leg in its account's unit")?;
+    let head = store.head().await.must("reading the head")?;
+    let a = put_leg(&l, "L-2", json!("A-1"), "USD").await;
+    ensure!(
+        leg_broke(&a, "L-2"),
+        "a USD leg of the EUR account must be refused `constraint_broken` at L-2; it answered {a:?}"
+    );
+    let said = serde_json::to_value(case_of(&a))
+        .unwrap_or_default()
+        .to_string();
+    ensure!(
+        !["EUR", "USD", "A-1"].iter().any(|v| said.contains(v)),
+        "the refusal names no value: {said}"
+    );
+    head_unmoved(store.as_ref(), head, "a refused leg").await?;
+    let a = unit_of(&l, &l.own, "A-1", "USD").await;
+    ensure!(
+        leg_broke(&a, "L-1"),
+        "moving A-1 to USD while L-1 stands in EUR must be refused naming L-1; it answered {a:?}"
+    );
+    head_unmoved(store.as_ref(), head, "a refused move of the account").await?;
+    let a = unit_of(&l, &l.own, "A-2", "GBP").await;
+    ensure!(
+        a.is_ok(),
+        "A-2 has no leg, so its unit moves; it answered {a:?}"
+    );
+    Ok(())
+}
+
+async fn a_step_reads_a_source_an_authored_an_admitted_and_a_shared_field(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    for (tag, authority, admits) in [
+        ("source", "source", false),
+        ("authored", "authored", false),
+        ("admitted", "authored", true),
+        ("shared", "shared", false),
+    ] {
+        let (acct, leg) = (format!("acct_{tag}"), format!("leg_{tag}"));
+        l.declare_json(account_type(&acct, authority, admits))
+            .await?;
+        l.declare_json(leg_type(&leg, &acct, "unit = account.unit"))
+            .await?;
+        if authority == "authored" && !admits {
+            l.upsert(&acct, "A-1", json!({"unit": "EUR"})).await?;
+        } else {
+            let fed = fed_whole(&l, vec![account_record(&acct, "A-1", "EUR")]).await;
+            fed.doing(&format!("feeding the {tag} account"))?;
+        }
+        let fields = |unit: &str| json!({"account": "A-1", "unit": unit});
+        let held = try_upsert(l.cat.as_ref(), &l.own, &leg, "L-1", fields("EUR")).await;
+        let broke = try_upsert(l.cat.as_ref(), &l.own, &leg, "L-2", fields("USD")).await;
+        ensure!(
+            held.is_ok() && step_broke(broke.as_ref().err(), &leg, "L-2"),
+            "over a {tag} unit, a leg in EUR is taken and one in USD refused: {held:?}, {broke:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn a_step_beyond_a_stored_field_is_refused_at_its_declaration(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(
+        json!({"declare": "type", "name": "wide", "key": ["id"], "insert_only": true,
+        "fields": [
+            {"name": "id", "type": {"kind": "text"}},
+            {"name": "unit", "type": {"kind": "text"}},
+            {"name": "state", "type": {"kind": "text"}, "authority": "verb", "initial": "open"},
+            {"name": "label", "type": {"kind": "text"}, "authority": "derived",
+             "derived": "unit", "depends_on": ["unit"]},
+            {"name": "parent", "type": {"kind": "reference", "target": "wide"}}]}),
+    )
+    .await?;
+    l.declare_json(
+        json!({"declare": "type", "name": "plain", "key": ["id"], "fields": [
+        {"name": "id", "type": {"kind": "text"}}, {"name": "unit", "type": {"kind": "text"}}]}),
+    )
+    .await?;
+    let borrow = json!({"declare": "borrow", "name": "partner", "lender": "north",
+        "key": [{"name": "id", "kind": "text"}]});
+    l.declare_json(borrow).await?;
+    let referring = |holds: &str| {
+        json!({"declare": "type", "name": "leg", "key": ["id"], "fields": [
+            {"name": "id", "type": {"kind": "text"}},
+            {"name": "unit", "type": {"kind": "text"}},
+            {"name": "account", "type": {"kind": "reference", "target": "wide"}},
+            {"name": "plain", "type": {"kind": "reference", "target": "plain"}},
+            {"name": "partner", "type": {"kind": "reference", "target": "partner"}}],
+            "constraints": [{"name": "same_unit", "holds": holds}]})
+    };
+    let f = |n: &str| FieldName::from(n);
+    let cases = [
+        ("unit = account.parent.unit", Beyond::PastOneStep),
+        (
+            "unit = plain.unit",
+            Beyond::StepNotInsertOnly { field: f("plain") },
+        ),
+        (
+            "unit = partner.id",
+            Beyond::StepBorrowed {
+                field: f("partner"),
+            },
+        ),
+        (
+            "unit = account.state",
+            Beyond::StepOntoVerb { field: f("state") },
+        ),
+        (
+            "unit = account.label",
+            Beyond::StepOntoFilled { field: f("label") },
+        ),
+        ("not changed(account.unit)", Beyond::StepInOneWrite),
+    ];
+    let mut wrong = Vec::new();
+    for (holds, want) in cases {
+        let a = try_declare(&l, referring(holds)).await?;
+        let right = matches!(invalid_case(&a),
+            Some(Case::ConstraintReadsBeyond { constraint, reads })
+                if constraint.as_str() == "same_unit" && **reads == want);
+        if !right {
+            wrong.push(format!("`{holds}` is due {want:?}; it answered {a:?}"));
+        }
+    }
+    let a = try_declare(&l, referring("unit = account.nothing")).await?;
+    if !matches!(invalid_case(&a), Some(Case::UnknownField { .. })) {
+        wrong.push(format!(
+            "`account.nothing` is due `unknown_field`; it answered {a:?}"
+        ));
+    }
+    let mut author = holder(
+        store.as_ref(),
+        "author",
+        json!({"default": "write", "types": {"wide": {"fields": {"unit": "none"}}}}),
+    );
+    (author.grants.schema, author.grants.restricted) = (true, true);
+    let d: Declaration = serde_json::from_value(referring("unit = account.unit"))
+        .doing("the check's declaration does not read")?;
+    let a = l.cat.declare(&author, d).await;
+    if !matches!(reason(&a), Some(Refusal::NotGranted)) {
+        wrong.push(format!(
+            "an author kept from `wide.unit` is due `not_granted`; it answered {a:?}"
+        ));
+    }
+    let a = try_declare(&l, referring("unit = account.unit or unit = account.id")).await?;
+    if a.is_err() {
+        wrong.push(format!(
+            "a step onto a stored and a key field is taken; it answered {a:?}"
+        ));
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+async fn a_change_of_the_referred_type_keeps_what_a_step_reads(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(account_type("book_account", "authored", false))
+        .await?;
+    l.declare_json(leg_type("leg", "book_account", "unit = account.unit"))
+        .await?;
+    let mut wider = account_type("book_account", "authored", false);
+    wider["fields"]
+        .as_array_mut()
+        .map(|f| f.push(json!({"name": "branch", "type": {"kind": "text"}})));
+    let a = try_declare(&l, wider.clone()).await?;
+    ensure!(
+        a.is_ok(),
+        "adding a field the step does not read is taken; it answered {a:?}"
+    );
+    let mut off = wider.clone();
+    off["insert_only"] = json!(false);
+    let mut filled = wider.clone();
+    filled["fields"][1] = json!({"name": "unit", "type": {"kind": "text"},
+        "authority": "derived", "derived": "note", "depends_on": ["note"]});
+    let mut retyped = wider.clone();
+    retyped["fields"][1] = json!({"name": "unit", "type": {"kind": "number"}});
+    let want = Beyond::StepMoved {
+        ty: "book_account".into(),
+        field: "unit".into(),
+    };
+    let mut wrong = Vec::new();
+    for (what, d) in [("off insert-only", &off), ("filled", &filled)] {
+        let a = try_declare(&l, d.clone()).await?;
+        let right = matches!(invalid_case(&a),
+            Some(Case::ConstraintReadsBeyond { reads, .. }) if **reads == want);
+        if !right {
+            wrong.push(format!("`unit` {what} is due {want:?}; it answered {a:?}"));
+        }
+    }
+    l.upsert("book_account", "A-1", json!({"unit": "EUR"}))
+        .await?;
+    // A declaration that retypes a field is refused `reshapes` whatever
+    // reads it; a migration retypes it, and one that drops it as well.
+    let mut dropped = wider.clone();
+    dropped["fields"].as_array_mut().map(|f| f.remove(1));
+    for (what, to) in [("retyping", retyped), ("dropping", dropped)] {
+        let a = l.cat.migrate(&l.own, Migration::to(type_of(to)?)).await;
+        let right = matches!(case_of(&a),
+            Some(Case::ConstraintReadsBeyond { reads, .. }) if **reads == want);
+        if !right {
+            wrong.push(format!(
+                "a migration {what} `unit` is due {want:?}; it answered {a:?}"
+            ));
+        }
+    }
+    let mut untold = holder(
+        store.as_ref(),
+        "author",
+        json!({"default": "write", "types": {"leg": {"default": "none"}}}),
+    );
+    (untold.grants.schema, untold.grants.restricted) = (true, true);
+    let d: Declaration =
+        serde_json::from_value(off).doing("the check's declaration does not read")?;
+    let a = l.cat.declare(&untold, d).await;
+    if !matches!(reason(&a), Some(Refusal::NotGranted)) {
+        wrong.push(format!(
+            "an author not told `same_unit` is due `not_granted`; it answered {a:?}"
+        ));
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+async fn the_referring_write_reads_the_record_at_head_with_its_unit_laid_over(
+    store: Store,
+) -> Held {
+    let l = books(&store).await?;
+    put_leg(&l, "L-1", json!("A-1"), "EUR")
+        .await
+        .must("a leg in EUR")?;
+    let moved = try_upsert(
+        l.cat.as_ref(),
+        &l.own,
+        "leg",
+        "L-1",
+        json!({"account": "A-2"}),
+    )
+    .await;
+    ensure!(
+        leg_broke(&moved, "L-1"),
+        "moving L-1 onto the USD account is judged and refused; it answered {moved:?}"
+    );
+    let none = put_leg(&l, "L-2", Value::Null, "EUR").await;
+    let missing = put_leg(&l, "L-3", json!("A-9"), "EUR").await;
+    ensure!(
+        leg_broke(&none, "L-2"),
+        "a null account compares false: {none:?}"
+    );
+    // A key no record holds is refused by the reference itself, before
+    // the constraint reads anything through it.
+    ensure!(
+        missing.is_err() && !leg_broke(&missing, "L-3"),
+        "a missing account is refused by its reference, not by `same_unit`: {missing:?}"
+    );
+    put_leg(&l, "L-4", json!("A-2"), "USD")
+        .await
+        .must("a leg in USD")?;
+    l.retire("book_account", "A-2").await?;
+    // The reference is neither sent nor moved, so it is not judged again
+    // (032), and the retired account's stored `unit` is read.
+    let kept = try_upsert(l.cat.as_ref(), &l.own, "leg", "L-4", json!({"amount": 6})).await;
+    let moved = try_upsert(l.cat.as_ref(), &l.own, "leg", "L-4", json!({"unit": "EUR"})).await;
+    ensure!(
+        kept.is_ok() && leg_broke(&moved, "L-4"),
+        "a retired account is read as stored: {kept:?}, {moved:?}"
+    );
+    let proposal = |ty: &str, key: &str, fields: Value| ProposedWrite::Upsert {
+        ty: ty.into(),
+        key: key.into(),
+        patch: patch(fields),
+        opts: WriteOpts::default(),
+    };
+    // A leg proposed holding is judged again at its accept, against the
+    // account as it stands then (128).
+    l.upsert("book_account", "A-5", json!({"unit": "EUR"}))
+        .await?;
+    let w = proposal("leg", "L-5", json!({"account": "A-5", "unit": "EUR"}));
+    let id = match l.cat.propose(&l.own, w, "review".into()).await {
+        Ok(Outcome::Proposed { proposal, .. }) => proposal,
+        other => return Err(Failure::new(format!("a proposal is due: {other:?}"))),
+    };
+    unit_of(&l, &l.own, "A-5", "GBP")
+        .await
+        .must("an account with no leg moves")?;
+    let a = l.cat.accept(&l.own, &id).await;
+    ensure!(
+        leg_broke(&a, "L-5"),
+        "a leg's accept reads the account at the head; it answered {a:?}"
+    );
+    for unit in ["USD", "EUR"] {
+        let (t, k) = (TypeName::from("leg"), RecordKey::from("L-6"));
+        let sent = patch(json!({"account": "A-1", "unit": unit}));
+        let head = store.head().await.must("reading the head")?;
+        let judged = store
+            .upsert_preflight(&l.own, WriteContext::default(), &t, &k, sent, None)
+            .await;
+        head_unmoved(store.as_ref(), head, "a preflight").await?;
+        let written = put_leg(&l, "L-6", json!("A-1"), unit).await;
+        ensure!(
+            judged.is_err() == written.is_err()
+                && leg_broke(&judged, "L-6") == leg_broke(&written, "L-6"),
+            "the preflight of an {unit} leg answers what the write does: {judged:?}, {written:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn a_write_of_the_referred_record_steps_back_to_its_legs(store: Store, given: Given) -> Held {
+    let l = books(&store).await?;
+    for (leg, unit, account) in [
+        ("L-1", "EUR", "A-1"),
+        ("L-2", "EUR", "A-1"),
+        ("L-3", "USD", "A-2"),
+    ] {
+        put_leg(&l, leg, json!(account), unit).await.must("a leg")?;
+    }
+    let a = unit_of(&l, &l.own, "A-1", "USD").await;
+    ensure!(
+        leg_broke(&a, "L-1"),
+        "the first leg in key order is named; it answered {a:?}"
+    );
+    let a = try_upsert(
+        l.cat.as_ref(),
+        &l.own,
+        "book_account",
+        "A-1",
+        json!({"note": "n"}),
+    )
+    .await;
+    ensure!(
+        a.is_ok(),
+        "a field no step reads moves freely; it answered {a:?}"
+    );
+    l.declare_as(
+        write_verb("to_gbp", "book_account", "unit", "'GBP'"),
+        "a verb moving the unit",
+    )
+    .await?;
+    let called = (l.cat)
+        .call(
+            &l.own,
+            &"to_gbp".into(),
+            Some(&"A-1".into()),
+            patch(json!({})),
+            Default::default(),
+        )
+        .await;
+    ensure!(
+        leg_broke(&called, "L-1"),
+        "a verb's move is stepped back; it answered {called:?}"
+    );
+    let proposal = |ty: &str, key: &str, unit: &str| ProposedWrite::Upsert {
+        ty: ty.into(),
+        key: key.into(),
+        patch: patch(json!({"unit": unit})),
+        opts: WriteOpts::default(),
+    };
+    let propose = async |w| match l.cat.propose(&l.own, w, "review".into()).await {
+        Ok(Outcome::Proposed { proposal, .. }) => Ok(proposal),
+        other => Err(Failure::new(format!("a proposal is due: {other:?}"))),
+    };
+    // A proposal is granted the step back at its propose and filed; its
+    // accept judges the legs.
+    let filed = propose(proposal("book_account", "A-1", "CHF")).await?;
+    let a = l.cat.accept(&l.own, &filed).await;
+    ensure!(
+        leg_broke(&a, "L-1"),
+        "an accept moving `unit` is stepped back; it answered {a:?}"
+    );
+    // One proposed while no leg referred is stepped back at its accept: its
+    // propose granted the step back, so its proposer held `restricted`.
+    l.upsert("book_account", "A-3", json!({"unit": "EUR"}))
+        .await?;
+    let lone = propose(proposal("book_account", "A-3", "CHF")).await?;
+    put_leg(&l, "L-9", json!("A-3"), "EUR")
+        .await
+        .must("a leg")?;
+    let a = l.cat.accept(&l.own, &lone).await;
+    ensure!(
+        leg_broke(&a, "L-9"),
+        "an accept moving `unit` is stepped back; it answered {a:?}"
+    );
+    l.retire("leg", "L-3").await?;
+    let a = unit_of(&l, &l.own, "A-2", "JPY").await;
+    ensure!(a.is_ok(), "a retired leg is not judged; it answered {a:?}");
+    let store = at_one_set_change(&given, store, "a lake of one set change").await?;
+    let l = Lake::of(store.as_ref());
+    let a = unit_of(&l, &l.own, "A-1", "SEK").await;
+    ensure!(
+        matches!(refused_on(&a), Some((f, Refusal::TooLarge { max: 1 })) if f == "same_unit"),
+        "two legs to judge past one set change is `too_large` on `same_unit`; it answered {a:?}"
+    );
+    Ok(())
+}
+
+async fn a_step_is_granted_on_both_sides(store: Store) -> Held {
+    let l = books(&store).await?;
+    put_leg(&l, "L-1", json!("A-1"), "EUR")
+        .await
+        .must("a leg")?;
+    let clerk = holder(
+        store.as_ref(),
+        "clerk",
+        json!({"default": "write", "types": {"book_account": {"fields": {"unit": "none"}}}}),
+    );
+    let fields = json!({"account": "A-1", "unit": "EUR"});
+    let a = try_upsert(l.cat.as_ref(), &clerk, "leg", "L-2", fields).await;
+    ensure!(
+        matches!(reason(&a), Some(Refusal::NotGranted)),
+        "a writer of a leg kept from the account's unit is not granted; it answered {a:?}"
+    );
+    let grants = [
+        ("without `restricted`", json!({"default": "write"}), false),
+        (
+            "with `restricted`",
+            json!({"default": "write", "restricted": true}),
+            true,
+        ),
+        (
+            "under `only` on the leg",
+            json!({"default": "write", "restricted": true,
+            "types": {"leg": {"only": {"memo": "mine"}}}}),
+            false,
+        ),
+        (
+            "kept from the leg's unit",
+            json!({"default": "write", "restricted": true,
+            "types": {"leg": {"fields": {"unit": "none"}}}}),
+            false,
+        ),
+    ];
+    for (i, (what, g, granted)) in grants.into_iter().enumerate() {
+        let who = holder(store.as_ref(), &format!("keeper{i}"), g);
+        let a = unit_of(&l, &who, "A-2", &format!("U{i}")).await;
+        let broke = unit_of(&l, &who, "A-1", "USD").await;
+        // A proposal is granted at its propose as the write would be.
+        let w = ProposedWrite::Upsert {
+            ty: "book_account".into(),
+            key: "A-1".into(),
+            patch: patch(json!({"unit": "USD"})),
+            opts: WriteOpts::default(),
+        };
+        let p = l.cat.propose(&who, w, "review".into()).await;
+        let right = match granted {
+            true => a.is_ok() && leg_broke(&broke, "L-1") && p.is_ok(),
+            false => {
+                [&a, &broke]
+                    .iter()
+                    .all(|a| matches!(reason(a), Some(Refusal::NotGranted)))
+                    && matches!(reason(&p), Some(Refusal::NotGranted))
+            }
+        };
+        ensure!(
+            right,
+            "a writer of the account {what} is {}: {a:?}, {broke:?}, {p:?}",
+            if granted {
+                "granted the step back"
+            } else {
+                "not granted, naming nothing"
+            }
+        );
+    }
+    Ok(())
+}
+
+async fn acts_leave_the_leg_standing_and_report_it(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(account_type("book_account", "source", false))
+        .await?;
+    l.declare_json(leg_type("leg", "book_account", "unit = account.unit"))
+        .await?;
+    for (a, leg) in [("A-1", "L-1"), ("A-2", "L-2")] {
+        fed_whole(&l, vec![account_record("book_account", a, "EUR")])
+            .await
+            .doing("feeding an account")?;
+        put_leg(&l, leg, json!(a), "EUR").await.must("a leg")?;
+    }
+    let listed = |breaches: &[lakelands_api::write::Breach], leg: &str| {
+        breaches.iter().any(|b| {
+            b.constraint.as_str() == "same_unit"
+                && b.ty.as_str() == "leg"
+                && b.sample_keys.contains(&RecordKey::from(leg))
+        })
+    };
+    let erased = store
+        .erase_values(
+            &Selection::Record {
+                ty: "book_account".into(),
+                key: "A-1".into(),
+                field: Some("unit".into()),
+            },
+            false,
+            None,
+            false,
+        )
+        .await
+        .must("erasing the unit a leg reads, which is not refused")?;
+    ensure!(
+        listed(&erased.breaches, "L-1"),
+        "the erase report lists L-1 under `same_unit`; it listed {:?}",
+        erased.breaches
+    );
+    let next = put_leg(&l, "L-3", json!("A-1"), "EUR").await;
+    ensure!(
+        leg_broke(&next, "L-3"),
+        "the next leg on the erased unit is refused; it answered {next:?}"
+    );
+    let taken = store
+        .remove_values(
+            &SourceId::from("wire"),
+            &Selection::Delivery("A-2".into()),
+            false,
+            None,
+        )
+        .await
+        .must("taking the account back, which is not refused")?;
+    ensure!(
+        listed(&taken.breaches, "L-2"),
+        "the take-back report lists L-2 under `same_unit`; it listed {:?}",
+        taken.breaches
+    );
+    let stands = l.read("leg", "L-2").await?;
+    ensure!(
+        stands.key.as_str() == "L-2",
+        "the leg stands after the take-back"
+    );
+    fed_whole(&l, vec![account_record("book_account", "A-3", "EUR")])
+        .await
+        .doing("feeding a third account")?;
+    put_leg(&l, "L-4", json!("A-3"), "EUR")
+        .await
+        .must("a leg")?;
+    let purged = store
+        .purge_source(
+            &SourceId::from("wire"),
+            Some(&TypeName::from("book_account")),
+            None,
+        )
+        .await
+        .must("purging the accounts, which is not refused")?;
+    ensure!(
+        listed(&purged.breaches, "L-4"),
+        "the purge report lists L-4 under `same_unit`; it listed {:?}",
+        purged.breaches
+    );
+    let next = try_upsert(l.cat.as_ref(), &l.own, "leg", "L-4", json!({"unit": "USD"})).await;
+    ensure!(
+        leg_broke(&next, "L-4"),
+        "the next write of L-4 is judged and refused; it answered {next:?}"
     );
     Ok(())
 }

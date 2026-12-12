@@ -1185,7 +1185,11 @@ fn narrowed(report: &mut RemoveReport, s: &Sight<'_>) {
     report.quarantined.retain(|q| shown(&q.ty));
     report.fields.retain(|f| read(&f.ty, &f.field));
     report.recomputed.retain(|f| read(&f.ty, &f.field));
-    let breach = |b: &Breach| shown(&b.ty) && b.field.as_ref().is_none_or(|f| s.reads(&b.ty, f));
+    let breach = |b: &Breach| {
+        shown(&b.ty)
+            && b.field.as_ref().is_none_or(|f| s.reads(&b.ty, f))
+            && writes::breach_told(s, b)
+    };
     report.breaches.retain(breach);
 }
 

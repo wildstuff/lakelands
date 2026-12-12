@@ -16,6 +16,7 @@ impl Call<'_> {
             _ => None,
         }))
         .collect();
+        self.steps_kept(held, set, &changed)?;
         // No verb on or into a changed type, in force or in the set, and no
         // set or trigger reading into it across an edge: nothing is judged,
         // and the lake is not copied.
@@ -39,6 +40,45 @@ impl Call<'_> {
         for (was, t, at) in changed {
             let judged = verbs_judged_again((held, &after), was, t, &|d| sees.shows(d));
             judged.map_err(|said| Error::invalid(said).within(at))?;
+        }
+        Ok(())
+    }
+
+    /// Refuse a change of an insert-only type that a constraint of another
+    /// type reads through a reference: a read field moved where no step
+    /// may read it, retyped or dropped, or `insert_only` taken off (128).
+    /// An author who reads every field the constraint reads is told which;
+    /// any other is refused as not granted, the constraint unnamed.
+    pub(super) fn steps_kept(
+        &self,
+        held: &Ontology,
+        set: &[Declaration],
+        changed: &[(&TypeDecl, &TypeDecl, Place)],
+    ) -> Result<()> {
+        let sent = |n: &TypeName| {
+            set.iter().find_map(|d| match d {
+                Declaration::Type(t) if &t.name == n => Some(t),
+                _ => None,
+            })
+        };
+        let function = |n: &str| held.functions.get(n).map(|e| &e.decl);
+        let sees = Sight::held(self.who, held);
+        for (was, now, at) in changed.iter().filter(|(was, ..)| was.insert_only) {
+            for e in held.types.values().filter(|e| e.decl.name != was.name) {
+                // A referring type declared again in the set is judged as
+                // sent, by its own declaration.
+                let on = sent(&e.decl.name).unwrap_or(&e.decl);
+                for c in (on.constraints.iter()).filter(|c| c.over.is_none()) {
+                    let Err(said) = on.step_kept(c, was, Some(now), &function) else {
+                        continue;
+                    };
+                    let told = (c.holds.parsed().ok()).is_some_and(|x| sees.reads_stepping(on, &x));
+                    if !told {
+                        return Err(Error::not_granted());
+                    }
+                    return Err(Error::invalid(said).within(at.clone()));
+                }
+            }
         }
         Ok(())
     }
@@ -264,6 +304,22 @@ impl Call<'_> {
         // so that the kind of refusal does not say whether the field exists
         // (lakelands#1835). So the probes are read before the set, which
         // would answer an erased field as one the type does not declare.
+        // A step's far field the author is not shown is not granted, naming
+        // nothing, as a field of the record (128); one the type lacks is
+        // answered by the set.
+        for x in sent.iter().filter_map(|d| match d {
+            Declaration::Type(x) => Some(x),
+            _ => None,
+        }) {
+            let held = |(r, f): &(FieldName, FieldName)| {
+                let to = x.field(r).and_then(|d| d.ty.target.clone());
+                to.filter(|to| o.ty(to).is_ok_and(|d| d.has_field(f)))
+                    .is_some_and(|to| !sees.reads(&to, f))
+            };
+            let parsed = (x.constraints.iter()).filter(|c| c.over.is_none());
+            let mut parsed = parsed.filter_map(|c| c.holds.parsed().ok());
+            granted(!parsed.any(|e| e.steps().iter().any(held)))?;
+        }
         let mut probes: Vec<(&TypeDecl, Vec<FieldName>)> = Vec::new();
         {
             let mut after = o.clone();

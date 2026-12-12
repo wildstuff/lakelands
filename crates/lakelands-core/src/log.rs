@@ -241,6 +241,11 @@ pub(crate) const SET_RULE_SINCE: u32 = 28;
 /// (`docs/decisions/127-a-set-rule-may-be-read-once-per-group-of-its-set.md`).
 pub(crate) const EACH_SINCE: u32 = 29;
 
+/// The log format that brought a constraint whose `holds` steps through a
+/// reference to a stored field of the insert-only record it names
+/// (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
+pub(crate) const STEP_SINCE: u32 = 29;
+
 /// Whether `body` declares a type, or migrates one to a shape, with a
 /// constraint `named` holds of.
 fn set_rule_in(
@@ -259,6 +264,11 @@ fn set_rule_in(
         _ => Vec::new(),
     };
     (types.iter()).any(|t| t.constraints.iter().any(named))
+}
+
+/// Whether a constraint's `holds` steps through a reference (128).
+fn steps(c: &lakelands_api::ontology::ConstraintDecl) -> bool {
+    c.holds.parsed().is_ok_and(|e| !e.steps().is_empty())
 }
 
 /// Whether this release reads an event written in log format `v`: from
@@ -389,6 +399,13 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             member: "each".to_owned(),
             v: event.v,
             since: EACH_SINCE,
+        });
+    }
+    if event.v < STEP_SINCE && set_rule_in(&event.body, steps) {
+        return Some(Flaw::MemberSince {
+            member: "holds".to_owned(),
+            v: event.v,
+            since: STEP_SINCE,
         });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {

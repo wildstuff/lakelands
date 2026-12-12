@@ -14,6 +14,8 @@ use lakelands_api::event::{ChangeKind, DepthBound};
 use lakelands_api::expr::Expr;
 use lakelands_api::ontology::MatchPair;
 
+use crate::record::Constraint;
+
 /// The link the record of a type at a key holds under a relation.
 pub(super) type Links<'a> =
     &'a dyn Fn(&TypeName, &RelationName, &RecordKey) -> Result<Option<RecordKey>>;
@@ -874,5 +876,258 @@ impl<S: Scope> Scope for VerbScope<'_, S> {
 
     fn exists(&self, relation: &FieldName) -> Option<bool> {
         Some(self.across.exists(self.fields, relation))
+    }
+}
+
+/// What a constraint reads one step through a reference
+/// (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`):
+/// by the reference and the field, the field of the record it names, read
+/// at the head with the append laid over, a retired one as it is stored;
+/// none where the reference is null, names no record, or the record does
+/// not hold the field.
+pub(crate) type Steps = BTreeMap<(FieldName, FieldName), Option<Value>>;
+
+/// `inner`, with what a constraint reads one step through a reference read
+/// from `steps`.
+pub(crate) struct Stepped<'s, S> {
+    pub inner: S,
+    pub steps: &'s Steps,
+}
+
+impl<S: Scope> Scope for Stepped<'_, S> {
+    fn value(&self, path: &[FieldName]) -> Option<Value> {
+        if let [r, f] = path
+            && let Some(v) = self.steps.get(&(r.clone(), f.clone()))
+        {
+            return v.clone();
+        }
+        self.inner.value(path)
+    }
+
+    fn previous(&self, field: &FieldName) -> Option<Value> {
+        self.inner.previous(field)
+    }
+
+    fn preceding(&self, series: &[FieldName], field: &FieldName) -> Option<Value> {
+        self.inner.preceding(series, field)
+    }
+
+    fn paired(&self, series: &[FieldName], field: &FieldName) -> Option<Value> {
+        self.inner.paired(series, field)
+    }
+
+    fn in_write(&self) -> bool {
+        self.inner.in_write()
+    }
+
+    fn retiring(&self) -> bool {
+        self.inner.retiring()
+    }
+
+    fn eager(&self) -> bool {
+        self.inner.eager()
+    }
+
+    fn creating(&self) -> bool {
+        self.inner.creating()
+    }
+
+    fn meta(&self, field: &FieldName) -> Option<lakelands_api::FieldMeta> {
+        self.inner.meta(field)
+    }
+
+    fn setting(&self, key: &str) -> Option<Value> {
+        self.inner.setting(key)
+    }
+
+    fn now(&self) -> Timestamp {
+        self.inner.now()
+    }
+
+    fn today(&self) -> Timestamp {
+        self.inner.today()
+    }
+}
+
+impl Decide<'_> {
+    /// What the constraints `judged` of `decl` read one step through a
+    /// reference on `after` (128). Every sight of the write reads each
+    /// such field, from the declaration and the grants, and is answered
+    /// the record named, its field not lowered: otherwise the write is
+    /// not granted, whatever the field holds.
+    pub(crate) fn stepped(
+        &self,
+        decl: &TypeDecl,
+        judged: &[&Constraint],
+        after: &StoredRecord,
+    ) -> Result<Steps> {
+        let mut steps = Steps::new();
+        for (r, f) in judged.iter().flat_map(|c| c.holds.steps()) {
+            let Some(t) = decl.field(&r).and_then(|d| d.ty.target.clone()) else {
+                continue;
+            };
+            if steps.contains_key(&(r.clone(), f.clone())) {
+                continue;
+            }
+            granted(self.at.sights().all(|s| s.reads(&t, &f)))?;
+            let key = after.fields.get(&r).and_then(Value::as_str);
+            let found = match key.map(RecordKey::from) {
+                Some(k) => self.pending.record(self.at.view(), &t, &k)?,
+                None => None,
+            };
+            let found = match found {
+                Some(rec) if crate::purge::purged_away(self.at.view(), &rec)? => None,
+                found => found,
+            };
+            if let Some(rec) = &found {
+                let told =
+                    |s: &Sight| s.answers(&t, rec) && !s.lowered(&t, &rec.fields).contains_key(&f);
+                granted(self.at.sights().all(told))?;
+            }
+            let v = found.and_then(|rec| rec.fields.get(&f).cloned());
+            steps.insert((r, f), v.filter(|v| !v.is_null()));
+        }
+        Ok(steps)
+    }
+
+    /// Of the records `changed` by the unit, the first whose move of a
+    /// field a constraint of another type reads through a reference would
+    /// leave a live record referring to it breaking that constraint (128),
+    /// with the step of its write. The writer is granted the move only
+    /// where nothing of the referring type is held from it and it reads
+    /// every field the constraint reads, decided before any referring
+    /// record is read; the records judged count against
+    /// `max_set_changes`. A record created, retired, or left by a forget
+    /// or a purge steps back over nothing.
+    pub(crate) fn steps_broken(
+        &self,
+        changed: &BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)>,
+    ) -> Result<Option<(usize, Error)>> {
+        if !matches!(self.retiring_as, ChangeKind::Retired) {
+            return Ok(None);
+        }
+        let view = self.at.view();
+        let max = self.call.lake.limits.max_set_changes as usize;
+        let mut judged = 0usize;
+        for ((ty, key), (prior, step)) in changed {
+            let referring = self.referring(ty);
+            if referring.is_empty() {
+                continue;
+            }
+            let before = match prior {
+                Some(p) => Some(p.clone()),
+                None => self.pending.head(view, ty, key)?,
+            };
+            let (Some(before), Some(now)) = (before, self.pending.record(view, ty, key)?) else {
+                continue;
+            };
+            if before.retired || now.retired {
+                continue;
+            }
+            for (on, i, r) in referring {
+                let plan = self.plans.get(self.ontology, on);
+                let c = &plan.constraints[i];
+                let moved = |(sr, f): &(FieldName, FieldName)| {
+                    sr == r && before.fields.get(f) != now.fields.get(f)
+                };
+                if !c.holds.steps().iter().any(moved) {
+                    continue;
+                }
+                granted(self.at.sights().all(|s| s.steps_back(on, &c.holds)))?;
+                let found = back(
+                    (view, &self.pending),
+                    &[Back::Ref(&on.name, r)],
+                    now.clone(),
+                )?;
+                judged += found.len();
+                if self.bound && self.pending.across + judged > max {
+                    let field = Some(c.decl.name.as_str().into());
+                    let reason = Refusal::TooLarge { max: max as u32 };
+                    return Ok(Some((*step, Error::refused(field, reason))));
+                }
+                for rec in found {
+                    if !self.holds_stepped(on, c, &rec)? {
+                        let case = Case::ConstraintBroken {
+                            constraint: c.decl.name.clone(),
+                            ty: on.name.clone(),
+                            key: rec.key.clone(),
+                        };
+                        return Ok(Some((*step, Error::constraint(None, case))));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The constraints of other types that read a field of `ty` through a
+    /// reference, each with its type, its place in the type's plan and the
+    /// reference; at a source's window, those that admit at ingest left
+    /// out. None where `ty` is not insert-only.
+    fn referring(&self, ty: &TypeName) -> Vec<(&TypeDecl, usize, &FieldName)> {
+        let mut out = Vec::new();
+        let insert_only =
+            (self.ontology.types.get(ty.as_str())).is_some_and(|e| e.decl.insert_only);
+        if !insert_only {
+            return out;
+        }
+        let admits =
+            |c: &Constraint| matches!(self.door, Door::Source) && !c.decl.at_ingest.refuses();
+        for e in self.ontology.types.values() {
+            let on = &e.decl;
+            let plan = self.plans.get(self.ontology, on);
+            for (i, c) in plan
+                .constraints
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| !admits(c))
+            {
+                let mut rs: Vec<&FieldName> = Vec::new();
+                for (r, _) in c.holds.steps() {
+                    let Some(d) = on.field(&r) else { continue };
+                    if d.ty.target.as_ref() == Some(ty) && !rs.contains(&&d.name) {
+                        rs.push(&d.name);
+                    }
+                }
+                out.extend(rs.into_iter().map(|r| (on, i, r)));
+            }
+        }
+        out
+    }
+
+    /// Whether `c`, a constraint of `on`, holds over `rec` as the append
+    /// leaves it, what it reads through a reference read at the head with
+    /// the append laid over.
+    fn holds_stepped(&self, on: &TypeDecl, c: &Constraint, rec: &StoredRecord) -> Result<bool> {
+        let mut preceding = expr::Preceding::new();
+        for (series, _) in c.holds.series() {
+            let found = self.preceding(on, rec, &series)?;
+            preceding.insert(series, found.map(|r| r.fields).unwrap_or_default());
+        }
+        let mut steps = Steps::new();
+        for (r, f) in c.holds.steps() {
+            let key = rec
+                .fields
+                .get(&r)
+                .and_then(Value::as_str)
+                .map(RecordKey::from);
+            let t = on.field(&r).and_then(|d| d.ty.target.as_ref());
+            let found = match (t, key) {
+                (Some(t), Some(k)) => self.pending.record(self.at.view(), t, &k)?,
+                _ => None,
+            };
+            let found = match found {
+                Some(x) if crate::purge::purged_away(self.at.view(), &x)? => None,
+                found => found,
+            };
+            let v = found.and_then(|x| x.fields.get(&f).cloned());
+            steps.insert((r, f), v.filter(|v| !v.is_null()));
+        }
+        let inner = self.scope(None, rec, &preceding);
+        let scope = Stepped {
+            inner,
+            steps: &steps,
+        };
+        Ok(expr::holds(&c.holds, &scope).unwrap_or(false))
     }
 }

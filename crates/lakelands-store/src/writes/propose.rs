@@ -184,6 +184,19 @@ impl Call<'_> {
                 opts,
             } => {
                 pinned = pin(&d, ty)?;
+                // A move a step reads is granted as at a write, from the
+                // grants alone; the accept judges the records (128).
+                let sees = Sight::held(self.who, &w.ontology);
+                let asked = ProposedWrite::Upsert {
+                    ty: ty.clone(),
+                    key: key.clone(),
+                    patch: patch.clone(),
+                    opts: WriteOpts::default(),
+                };
+                let stepped = steps_moved(&w.ontology, view.as_ref(), &asked)?;
+                if !stepped.iter().all(|(on, e)| sees.steps_back(on, e)) {
+                    return Err(Error::not_granted());
+                }
                 let mut plan = d.plan(Op::Upsert(ty, key, patch), opts.expected_version)?;
                 let EventBody::RecordUpserted {
                     patch: mut checked, ..
@@ -810,8 +823,9 @@ impl Call<'_> {
         // The write was checked under the proposer's grants when it was
         // proposed; it is applied as the proposer, with what was checked.
         // Its `restricted` grant is not logged: it held it where the write
-        // reached a record restricted then, and else a record restricted
-        // since is not there to the accept (006).
+        // reached a record restricted then, or moved a field a step read
+        // then, which its propose granted only to a holder (128); else a
+        // record restricted since is not there to the accept (006).
         let mut proposer = self.lake.system(p.proposer.clone());
         proposer.grants.restricted = held_then(self.lake, &p, write)?;
         let accepted = Draft {

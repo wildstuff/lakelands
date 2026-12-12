@@ -1279,10 +1279,14 @@ up to 28 by a writer's open.
 beside `over`: the field whose distinct values divide a set rule's set into
 groups, each judged by `holds` on its own
 (`docs/decisions/127-a-set-rule-may-be-read-once-per-group-of-its-set.md`).
-Nothing else changes, so an event of format 23 to 28 reads as format 29
-reads it, and none may carry an `each`: a reader refuses it on an event of
-an earlier format as damage (`member_since`). Lakes of formats 23 to 28
-are read, and carried up to 29 by a writer's open.
+It also lets a constraint's `holds` step once through a reference onto a
+stored field of the `insert_only` type it names
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`,
+Appendix B). Nothing else changes, so an event of format 23 to 28 reads
+as format 29 reads it, and none may carry an `each` or a `holds` that
+steps: a reader refuses either on an event of an earlier format as
+damage (`member_since`, naming `each` or `holds`). Lakes of formats 23
+to 28 are read, and carried up to 29 by a writer's open.
 
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
@@ -1547,6 +1551,14 @@ constraint that names `over`: each argument of one reads a field of
 each member of the set, and a path outside any reads the parent through
 `over`, one step (and, with `each` from format 29, over the members of one group of the set); a `count` or `sum` of no member is 0, and the others
 are null (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
+From format 29 a constraint's `holds` that names no `over` may hold a
+path of two identifiers `r.f`: `r` a reference field of the type, `f` a
+key field, or a stored field of `authority` `source`, `authored` or
+`shared`, of the `insert_only` type `r` names in this lake, not borrowed;
+no longer path, and none inside `previous`, `changed`, `preceding`,
+`highest` or `lowest`. It is read on the record `r` holds at the write,
+null where `r` is null or names no record
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
 `preceding`, with two or more arguments, each a path
 of one identifier naming a field of the record's type, `preceding(f, by, match…)`: in a
 constraint and in the `when` of a trigger on a type that is no view

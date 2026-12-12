@@ -3,7 +3,8 @@
 ## What is decided
 
 **Accepted** on lakelands#2033 (2026-12-12, by the operator), in the
-epic lakelands#2028, to be built in that round. It is the second draft:
+epic lakelands#2028, and **built** on lakelands#2033 in that round, in
+format 29. It is the second draft:
 the first opened only the key and the source fields of the referred
 type, and the operator sent it back to open the fields a host keeps by
 `upsert` as well ("How it came to be"). Its open questions are answered

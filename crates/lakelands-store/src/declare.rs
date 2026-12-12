@@ -2179,10 +2179,20 @@ fn constraints(o: &Ontology, t: &TypeDecl) -> Result<()> {
                 reads: Box::new(Beyond::EachWithoutOver),
             });
         }
+        // A step reads a type of this lake, the type declared here where
+        // it names itself (128); a borrowed one is none.
+        let ty = |n: &TypeName| match n == &t.name {
+            true => Some(t),
+            false => o.types.get(n.as_str()).map(|e| &e.decl),
+        };
         let e = t
-            .constraint_reach(c, function)
+            .constraint_reach(c, ty, function)
             .map_err(|s| Error::invalid(at(&on, s)))?;
-        initial_holds(o, t, c, &e)?;
+        // A create sends the reference a step reads through, so a
+        // constraint with one is never one no create can pass (128).
+        if e.steps().is_empty() {
+            initial_holds(o, t, c, &e)?;
+        }
     }
     Ok(())
 }

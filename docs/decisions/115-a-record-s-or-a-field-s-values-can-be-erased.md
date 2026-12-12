@@ -223,6 +223,12 @@ it selected), `keys`, `apart`, `kept`, `references`, `unshredded`,
 `preflight` answers the same counts and appends nothing, under the
 report's id where one is given.
 
+`breaches` lists, beside the erased record's own, the records of other
+types whose constraint reads an erased field through a reference
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`): an erased value reads as not there, so each such record is left
+breaking, by type and constraint with the first keys. The erase is not
+refused for them; the next write judged against one is.
+
 ### The contract it changes
 
 - **Additive under 056.** A new enum member read by a new act, a new

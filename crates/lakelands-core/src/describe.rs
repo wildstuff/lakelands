@@ -1092,7 +1092,9 @@ impl Sight<'_> {
         };
         let told = |(c, _): &&(&ConstraintDecl, BTreeSet<FieldName>)| {
             let e = c.holds.typed().ok();
-            e.is_some_and(|e| self.reads_all(e.fields_read(), &t.name))
+            e.is_some_and(|e| {
+                self.reads_all(e.fields_read(), &t.name) && self.reads_stepping(t, &e)
+            })
         };
         // Told of the fields that feed a broken constraint through the
         // derived ones, those a create may send, and one only verbs write
@@ -1224,7 +1226,9 @@ impl Sight<'_> {
             constraints: (t.constraints.iter())
                 .filter(|c| {
                     let e = c.holds.typed().ok();
-                    e.is_some_and(|e| self.reads_all(e.fields_read(), &t.name))
+                    e.is_some_and(|e| {
+                        self.reads_all(e.fields_read(), &t.name) && self.reads_stepping(t, &e)
+                    })
                 })
                 .cloned()
                 .collect(),

@@ -641,6 +641,40 @@ impl Expr {
             || children(self).any(|c| c.calls(funcs))
     }
 
+    /// The steps it takes through a reference, each path of two segments
+    /// `r.f` as `(r, f)`, once each, left to right
+    /// (`docs/decisions/128-*`).
+    pub fn steps(&self) -> Vec<(FieldName, FieldName)> {
+        let mut all = Vec::new();
+        paths(self, &mut all);
+        let mut out: Vec<(FieldName, FieldName)> = Vec::new();
+        for p in all {
+            if let [r, f] = p {
+                let step = (r.clone(), f.clone());
+                if !out.contains(&step) {
+                    out.push(step);
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a call that reads one record's write, `previous`, `changed`,
+    /// `preceding`, `highest` or `lowest`, takes a path through a
+    /// reference anywhere in it (`docs/decisions/128-*`).
+    pub fn steps_in_one_write(&self) -> bool {
+        let one = [
+            Func::Previous,
+            Func::Changed,
+            Func::Preceding,
+            Func::Highest,
+            Func::Lowest,
+        ];
+        let stepped = |a: &Expr| matches!(a, Expr::Path { path } if path.len() > 1);
+        matches!(self, Expr::Call { func, args } if one.contains(func) && args.iter().any(stepped))
+            || children(self).any(Expr::steps_in_one_write)
+    }
+
     /// Whether it cuts a `date_bucket` in a zone's local calendar, anywhere
     /// in it: what the copy of the time-zone database decides ([`zone`]).
     pub fn zoned(&self) -> bool {

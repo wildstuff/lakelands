@@ -139,7 +139,8 @@ fn a_constraint_reads_its_record_alone_as_declare_judges_it() {
             over: None,
             each: None,
         };
-        t.constraint_reach(&c, function).map(|_| ())
+        t.constraint_reach(&c, |n| (n == &t.name).then_some(&t), function)
+            .map(|_| ())
     };
     let beyond = |holds: &str| match reach(holds) {
         Err(Case::ConstraintReadsBeyond { reads, .. }) => Some(*reads),
@@ -386,7 +387,7 @@ fn a_set_rule_is_declared_over_a_reference_and_reads_only_what_a_set_can_judge()
         each: None,
     };
     assert!(matches!(
-        line.constraint_reach(&plain, |_| None),
+        line.constraint_reach(&plain, |_| None, |_| None),
         Err(Case::AggregateHere { .. })
     ));
 }
