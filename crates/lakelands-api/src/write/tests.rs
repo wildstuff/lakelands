@@ -70,3 +70,68 @@ fn ingest_options_and_an_acknowledgement_carry_the_new_members_only_when_set() {
     assert!(c.held.is_empty());
     assert_eq!(serde_json::to_value(&c).unwrap(), none);
 }
+
+/// Every variant's `declare` value, by an exhaustive match: a variant
+/// added without an arm here does not compile.
+fn declare_of(d: &Declaration) -> &'static str {
+    match d {
+        Declaration::Type(_) => "type",
+        Declaration::ValueType(_) => "value_type",
+        Declaration::Verb(_) => "verb",
+        Declaration::Trigger(_) => "trigger",
+        Declaration::ObjectSet(_) => "object_set",
+        Declaration::Function(_) => "function",
+        Declaration::Setting(_) => "setting",
+        Declaration::Borrow(_) => "borrow",
+        Declaration::Withdraw(_) => "withdraw",
+    }
+}
+
+#[test]
+fn a_declaration_without_a_kind_names_declare_and_the_kinds() {
+    let list = "`type`, `value_type`, `verb`, `trigger`, `object_set`, `function`, \
+                `setting`, `borrow`, `withdraw`";
+    let say = |v: serde_json::Value| {
+        serde_json::from_value::<Declaration>(v)
+            .unwrap_err()
+            .to_string()
+    };
+    assert_eq!(
+        say(json!({"name": "x"})),
+        format!("`declare` is missing: a declaration names its kind in `declare`, one of: {list}")
+    );
+    assert_eq!(
+        say(json!({"declare": "typo", "name": "x"})),
+        format!(
+            "`declare` names `typo`, which is not a kind: a declaration names its kind in \
+             `declare`, one of: {list}"
+        )
+    );
+}
+
+#[test]
+fn the_kinds_a_declaration_names_hold_every_variant() {
+    let samples = [
+        Declaration::ValueType(Default::default()),
+        Declaration::Withdraw(Withdrawal {
+            kind: DeclarationKind::Type,
+            name: "t".into(),
+        }),
+    ];
+    for d in &samples {
+        assert_eq!(serde_json::to_value(d).unwrap()["declare"], declare_of(d));
+    }
+    let listed: Vec<&str> = DECLARATION_KINDS.to_vec();
+    let matched = [
+        "type",
+        "value_type",
+        "verb",
+        "trigger",
+        "object_set",
+        "function",
+        "setting",
+        "borrow",
+        "withdraw",
+    ];
+    assert_eq!(listed, matched);
+}
