@@ -231,6 +231,27 @@ pub(crate) fn one_format(
     Ok(tip.and_then(|t| t.get("v").and_then(serde_json::Value::as_u64)))
 }
 
+/// The log format of the lake at `location`, read before an open and
+/// without one: `Some` of the format its last event is written in, `None`
+/// where there is no lake. `seams` is what [`open`](crate::open) takes to
+/// reach the engine. It takes no lease and makes nothing, not even for an
+/// absent lake.
+///
+/// A lake this release does not read is refused as `open` refuses it:
+/// `log_format` naming the number found, or damage where its two ends
+/// contradict each other. This release reads formats
+/// [`OLDEST_LOG_FORMAT`](lakelands_api::event::OLDEST_LOG_FORMAT) through
+/// [`LOG_FORMAT_VERSION`]; a writer's open of one below the newest carries
+/// it up. A host can print `lake <N|none> writes <W> reads <O>..<W>` from
+/// the answer and those two numbers.
+pub fn lake_format(
+    location: &lakelands_api::Location,
+    seams: &lakelands_api::seam::Seams,
+) -> Result<Option<u64>> {
+    let opener = crate::lake::opener(location, seams)?;
+    one_format(&location.lake, opener.log_ends(location)?.as_ref())
+}
+
 fn corrupt(position: Position, flaw: Flaw) -> Error {
     lakelands_core::damaged(Part::Log, Some(position), flaw)
 }

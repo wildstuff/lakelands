@@ -510,6 +510,7 @@ fn given_of(reopen: Reopen, relimit: Relimit) -> Given {
         ahead: h.aheader(),
         lower: h.lowerer(),
         standby: h.standbyer(),
+        format: h.formatter(),
     }
 }
 
