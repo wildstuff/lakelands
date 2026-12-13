@@ -2548,9 +2548,13 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             // field retyped, would reshape the links it holds as history.
             // A type that brings none copies nothing.
             let lts = links::link_types_of(t);
+            // Its link types' names are read of the lake whole, below: the
+            // probe keeps none. One the lake holds as put is the lake.
             let mut probe = std::borrow::Cow::Borrowed(o);
-            if !lts.is_empty() {
-                probe.to_mut().put(d.clone(), 0, None);
+            if !lts.is_empty() && !o.holds_as_put(t) {
+                let mut with = o.unnamed();
+                with.put(d.clone(), 0, None);
+                probe = std::borrow::Cow::Owned(with);
             }
             for lt in lts {
                 let name = t.name.clone();

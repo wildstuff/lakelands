@@ -361,11 +361,33 @@ pub fn all_names(
     links: &[(TypeName, RelationName)],
 ) -> BTreeMap<String, Vec<NameSource>> {
     let mut names: BTreeMap<String, Vec<NameSource>> = BTreeMap::new();
-    let mut add = |name: String, from: NameSource| names.entry(name).or_default().push(from);
     for g in GENERIC_TOOLS {
         let tool = g.to_owned();
-        add(g.to_owned(), NameSource::Generic { tool });
+        names.insert(g.to_owned(), vec![NameSource::Generic { tool }]);
     }
+    made_into(&mut names, types, verbs, links);
+    names
+}
+
+/// [`all_names`] without the generic tools: the names the declarations
+/// alone make, which a lake's kept names change with each one put.
+pub fn made_names(
+    types: &[TypeName],
+    verbs: &[VerbName],
+    links: &[(TypeName, RelationName)],
+) -> BTreeMap<String, Vec<NameSource>> {
+    let mut names = BTreeMap::new();
+    made_into(&mut names, types, verbs, links);
+    names
+}
+
+fn made_into(
+    names: &mut BTreeMap<String, Vec<NameSource>>,
+    types: &[TypeName],
+    verbs: &[VerbName],
+    links: &[(TypeName, RelationName)],
+) {
+    let mut add = |name: String, from: NameSource| names.entry(name).or_default().push(from);
     for ty in types {
         let base = tool_base(ty.as_str());
         let ty = ty.clone();
@@ -391,7 +413,6 @@ pub fn all_names(
             );
         }
     }
-    names
 }
 
 /// The problems a set of type, verb and link-relation names would cause,

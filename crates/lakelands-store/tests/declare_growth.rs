@@ -18,12 +18,13 @@
 //! | judged on the shared lake   |  383 ms |   2.84 s |   391 ms |     7.4 |
 //! | head lookup borrows         |    135 ms |    600 ms |    305 ms |     4.4 |
 //! | held as put, judged in place |   266 ms |    1.17 s |    334 ms |     4.4 |
+//! | names once, each value framed |     87 ms |    353 ms |    109 ms |     4.0 |
 //!
 //! (The declared-list row was measured on a loaded machine, so its first applies
 //! are slower than the rows above it; the one before it, there, took
 //! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
 //! between the first two builds, clear of each; that of the apply again,
-//! 600 ms, clear of every row from the declared list on.
+//! now 500 ms, clear of every row from "verdict carried" on.
 //!
 //! The row "verdict carried" was measured on this machine, a debug build,
 //! under load: the set is judged once when the first pass judged it whole,
@@ -49,6 +50,16 @@
 //! judged against the lake itself, with no copy of it made, and a field
 //! that names a value type finds that one, not a copy of every one. The
 //! ceiling of the apply again came down from 750 ms to 600 ms.
+//!
+//! The row "names once, each value framed" (lakelands#2075,
+//! lakelands#2082) was measured on a fleet machine under a load of
+//! about 11, where the build before it took 93 ms, 377 ms and 111 ms:
+//! a lake's kept tool names are cleared with the names a declaration
+//! makes, not every generic one rebuilt, and an event's value built to
+//! seal it is framed without its bytes read again. The apply again came
+//! to 109–144 ms over two runs, and up to 217 ms with two runs of the
+//! core crates' tests at once; its ceiling came down from 600 ms to
+//! 500 ms, half as much again as the 334 ms measured under heavier load.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -65,7 +76,7 @@ use lakelands_engine_mem::MemoryOpener;
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
 /// The ceiling of the K = 400 set applied again, wholly in force.
-const AGAIN: Duration = Duration::from_millis(600);
+const AGAIN: Duration = Duration::from_millis(500);
 /// The ceiling of the 400/100 ratio of the first applies.
 const GROWTH: f64 = 6.5;
 
