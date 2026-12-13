@@ -1574,7 +1574,9 @@ impl Restate {
             {
                 if let Some(source) = &act.source {
                     lake.keys.destroy_versions(source, &act.keys)?;
-                    lake.keys.destroy_apart(source, &act.apart)?;
+                }
+                for (source, k) in act.apart_keys() {
+                    lake.keys.destroy_apart(&source, &[k])?;
                 }
             }
         }

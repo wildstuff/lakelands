@@ -1050,8 +1050,11 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// where the engine has one, the projection was asked for; and how many
 /// of the next views of the projection cannot be had now, and how many
 /// are refused as naming a field `planted` the type does not have, after
-/// how many of the next views are had as asked (123).
-pub type Fails = Arc<[AtomicU32; 17]>;
+/// how many of the next views are had as asked (123); and how many of
+/// the next appends land and then answer that the lease was lost, the
+/// commit in doubt, and how many are refused so, appending nothing; either
+/// gives the lease up first (126).
+pub type Fails = Arc<[AtomicU32; 19]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1209,7 +1212,22 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         if fails(&self.fails, 8) {
             self.taken_over(lease)?;
         }
-        self.inner.append(lease, events)
+        let lost = |undone| {
+            self.inner.release_lease(lease)?;
+            let fence = Some(lease.fence);
+            Err(Error::unavailable(Situation::LeaseNotHeld {
+                fence,
+                undone,
+            }))
+        };
+        if fails(&self.fails, 18) {
+            return lost(Some(lakelands_api::error::Act::Appended));
+        }
+        self.inner.append(lease, events)?;
+        if fails(&self.fails, 17) {
+            return lost(None);
+        }
+        Ok(())
     }
     fn import(&self, lease: &Lease, events: &[CanonicalEvent]) -> lakelands_api::Result<()> {
         self.inner.import(lease, events)

@@ -1915,7 +1915,7 @@ catalog! {
         /// An erase whose selection names a source's values, not a record's or a quarantined entry's (115).
         EraseSelection => "an erase selects a record, a field of one, or a quarantined entry; take a source's values back with `remove_values`",
         /// An erase asked to shred that would redact values only (115).
-        EraseNotShredded { count: u64 } => "{count} value(s) the erase takes would be redacted only, not shredded: an erase shreds only a quarantined entry's delivery key, where that key seals nothing outside the entry; nothing is erased",
+        EraseNotShredded { count: u64 } => "{count} value(s) the erase takes would be redacted only, not shredded: an erase shreds only a delivery's apart key whose sealed values it all takes; nothing is erased",
         /// An erase's report of another erase, or of a selection the log has moved past.
         EraseReportStale => "that report is not of this erase at its position; run the preflight again",
         /// A record with no value for a required field.
