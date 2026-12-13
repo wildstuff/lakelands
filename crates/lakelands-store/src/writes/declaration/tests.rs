@@ -334,6 +334,30 @@ fn an_author_shown_some_fields_of_a_held_link_type_is_judged_alike() {
 }
 
 #[test]
+fn a_type_in_force_whose_held_link_type_is_wider_is_judged_alike() {
+    // The lake holds `order`'s link type declared wider than `order`
+    // brings it. `order` declared again as held is in force, yet the set's
+    // lake puts its link type back as brought, so that lake does not hold
+    // it as the lake does: judged there, the narrowing would go untold.
+    let (order, item) = (order(), text("item", &["sku"]));
+    let mut held = holding(&[Declaration::Type(order.clone()), item.clone()]);
+    let mut wider = link_types_of(&order).remove(0);
+    wider.fields.push(FieldDecl::of("extra", StorageKind::Text));
+    held.put(Declaration::Type(wider.clone()), 2, None);
+    let set = [Declaration::Type(order.clone()), text("other", &["o"])];
+    let e = alike(&held, &set).unwrap_err();
+    assert!(format!("{e:?}").contains("ReshapesLinks"), "{e:?}");
+    // And as an author not shown `note` of it reads it, `shown` brings the
+    // link type with fewer fields than either lake holds.
+    let mut seen = wider;
+    seen.fields.retain(|f| f.name.as_str() != "note");
+    let mut author = held.clone();
+    author.put(Declaration::Type(seen), 2, None);
+    let none = |_: &Declaration| Ok(());
+    assert!(alike_with((&author, &held), &set, none).is_err());
+}
+
+#[test]
 fn object_sets_and_triggers_are_judged_alike() {
     let invoice = Declaration::Type(ty(
         "invoice",
