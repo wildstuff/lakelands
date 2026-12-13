@@ -12,7 +12,7 @@ use lakelands_api::id::KeyId;
 use lakelands_api::location::Location;
 use lakelands_api::principal::PrincipalKind;
 use lakelands_api::seam::Seams;
-use lakelands_api::{Error, Principal, Result, SourceId};
+use lakelands_api::{Error, Position, Principal, Result, SourceId, Timestamp};
 
 use crate::lake::Lake;
 use crate::log::Draft;
@@ -32,6 +32,60 @@ pub struct LeftBehind {
     pub apart: Vec<KeyId>,
 }
 
+impl LeftBehind {
+    /// What is listed of `source`, in the order the act's event says it:
+    /// its versions by their first use, at the positions beside them, and
+    /// its keys apart in id order, each once. None where nothing is
+    /// missing. The act and the import both list through it.
+    pub(crate) fn ordered(
+        source: SourceId,
+        mut versions: Vec<(Position, KeyId)>,
+        mut apart: Vec<KeyId>,
+    ) -> Option<LeftBehind> {
+        versions.sort();
+        versions.dedup();
+        apart.sort();
+        apart.dedup();
+        let keys: Vec<_> = versions.into_iter().map(|(_, k)| k).collect();
+        (!keys.is_empty() || !apart.is_empty()).then_some(LeftBehind {
+            source,
+            keys,
+            apart,
+        })
+    }
+}
+
+/// Who says a listing's keys were left behind, judged by the one rule
+/// the act and the import share: a human or a service, never an agent,
+/// which may not decide a source's keys are gone, and never the store
+/// itself, which cannot know why they are.
+pub(crate) struct Saying(String);
+
+impl Saying {
+    /// `by`, or its refusal as invalid.
+    pub(crate) fn judged(by: &Principal) -> Result<Saying> {
+        if !matches!(by.kind, PrincipalKind::Human | PrincipalKind::Service) {
+            return Err(Error::invalid(Case::LeftBehindBy { by: by.writer() }));
+        }
+        Ok(Saying(by.writer()))
+    }
+
+    /// One `keys_left_behind` a listed source, in the listing's order,
+    /// each known at `now`.
+    pub(crate) fn drafts(&self, now: Timestamp, listed: &[LeftBehind]) -> Vec<Draft> {
+        let draft = |l: &LeftBehind| {
+            let body = EventBody::KeysLeftBehind {
+                source: l.source.clone(),
+                keys: l.keys.clone(),
+                apart: l.apart.clone(),
+                by: self.0.clone(),
+            };
+            Draft::system(now, body)
+        };
+        listed.iter().map(draft).collect()
+    }
+}
+
 impl Lake {
     /// Say of `source`, or of every source that sealed where none is
     /// named, that the keys the log names and the key store does not
@@ -49,9 +103,7 @@ impl Lake {
         by: &Principal,
         preflight: bool,
     ) -> Result<Vec<LeftBehind>> {
-        if !matches!(by.kind, PrincipalKind::Human | PrincipalKind::Service) {
-            return Err(Error::invalid(Case::LeftBehindBy { by: by.writer() }));
-        }
+        let saying = Saying::judged(by)?;
         if seams.keys.is_none() {
             return Err(Error::unbound(Seam::KeyStore));
         }
@@ -76,17 +128,7 @@ impl Lake {
             }
             let mut w = turn.for_write()?;
             let now = turn.clock(&mut w);
-            let by = by.writer();
-            let drafts = listed.iter().map(|l| {
-                let body = EventBody::KeysLeftBehind {
-                    source: l.source.clone(),
-                    keys: l.keys.clone(),
-                    apart: l.apart.clone(),
-                    by: by.clone(),
-                };
-                Draft::system(now, body)
-            });
-            turn.append(&mut w, drafts.collect())?;
+            turn.append(&mut w, saying.drafts(now, &listed))?;
             // The projection kept the plaintext folded while the keys were
             // there: cleared, the next open folds the act in from the log.
             turn.engine.projection().clear()?;
@@ -140,26 +182,24 @@ impl Lake {
         };
         let mut out = Vec::new();
         for source in sources {
-            let left = self.left_of(&*view, &source)?;
-            if !left.keys.is_empty() || !left.apart.is_empty() {
-                out.push(left);
-            }
+            out.extend(self.left_of(&*view, &source)?);
         }
         Ok(out)
     }
 
     /// The versions and keys apart of `source` the log names that the key
-    /// store does not give, none an earlier act destroyed or said left.
-    fn left_of(&self, view: &dyn ProjectionView, source: &SourceId) -> Result<LeftBehind> {
+    /// store does not give, none an earlier act destroyed or said left;
+    /// None where there are none.
+    fn left_of(&self, view: &dyn ProjectionView, source: &SourceId) -> Result<Option<LeftBehind>> {
         let keys = &self.keys;
         let Some(list) = keys.listed(view, source)? else {
             let source = source.clone();
             return Err(Error::invalid(Case::SealedNothing { source }));
         };
         let mut versions = Vec::new();
-        for (id, _) in &list.firsts {
+        for (id, at) in &list.firsts {
             if missing(keys, source, id)? {
-                versions.push(id.clone());
+                versions.push((*at, id.clone()));
             }
         }
         // Keys apart are named only by the ingests that sealed under them,
@@ -194,20 +234,13 @@ impl Lake {
                 }
             }
         }
-        apart.sort();
-        apart.dedup();
         let mut gone = Vec::new();
         for id in apart {
             if missing(keys, source, &id)? {
                 gone.push(id);
             }
         }
-        let (source, keys) = (source.clone(), versions);
-        Ok(LeftBehind {
-            source,
-            keys,
-            apart: gone,
-        })
+        Ok(LeftBehind::ordered(source.clone(), versions, gone))
     }
 }
 

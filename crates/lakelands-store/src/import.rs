@@ -97,7 +97,6 @@ use lakelands_api::error::{Case, Detail, Doing, Flaw, Part, Said, Situation};
 use lakelands_api::event::{Digest, EventBody};
 use lakelands_api::id::KeyId;
 use lakelands_api::location::Location;
-use lakelands_api::principal::PrincipalKind;
 use lakelands_api::seam::Seams;
 use lakelands_api::{Error, LakeId, Position, Principal, Result, SourceId};
 use lakelands_core::log::Fault;
@@ -106,6 +105,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::LeftBehind;
 use crate::lake::Lake;
+use crate::left::Saying;
 use crate::log::Draft;
 
 /// How many bytes of events an import hands the engine at a time, each
@@ -366,9 +366,9 @@ fn events(
 /// one of a delivery sealed apart, though their other keys are gone too
 /// (065).
 /// Answers each file's digest, over the events it restores, and, where
-/// `listing`, the keys the store does not give instead of their refusal:
-/// a source's versions in the order the export first used them, its keys
-/// apart in id order, the sources in id order (129).
+/// `listing`, the keys the store does not give instead of their refusal,
+/// each source's in the act's order (`LeftBehind::ordered`), the sources
+/// in id order (129).
 fn check(
     files: &[PathBuf],
     lake: &LakeId,
@@ -398,15 +398,9 @@ fn check(
             None => apart.push(key),
         }
     }
-    let left = missing.into_iter().map(|(source, (mut versions, apart))| {
-        versions.sort();
-        let keys = versions.into_iter().map(|(_, k)| k).collect();
-        LeftBehind {
-            source,
-            keys,
-            apart,
-        }
-    });
+    let left = missing.into_iter();
+    let left =
+        left.filter_map(|(source, (versions, apart))| LeftBehind::ordered(source, versions, apart));
     Ok((digests, left.collect()))
 }
 
@@ -539,15 +533,15 @@ pub fn import(
     options: &ImportOptions,
 ) -> Result<Imported> {
     let through = options.through;
-    // Refused before anything is read, as the act refuses it.
-    if let Some(by) = &options.left_behind_by
-        && !matches!(by.kind, PrincipalKind::Human | PrincipalKind::Service)
-    {
-        return Err(Error::invalid(Case::LeftBehindBy { by: by.writer() }));
-    }
+    // Refused before anything is read, by the act's own rule.
+    let saying = options
+        .left_behind_by
+        .as_ref()
+        .map(Saying::judged)
+        .transpose()?;
     let verified = lakelands_core::export::verify_through(dir, through)?;
     let files = lakelands_core::export::prefix_files(dir, through)?;
-    let listing = options.left_behind_by.is_some();
+    let listing = saying.is_some();
     let keys = seams.keys.as_deref();
     let (digests, left) = check(&files, &location.lake, keys, through, listing)?;
     let opener = crate::lake::opener(location, &seams)?;
@@ -571,14 +565,14 @@ pub fn import(
             return Err(precondition(Case::ImportNotEmpty { lake, head }));
         }
         carry(engine.as_ref(), &lease, &files, &digests, location, through)?;
-        if let Some(by) = options.left_behind_by.as_ref().filter(|_| !left.is_empty()) {
+        if let Some(saying) = saying.as_ref().filter(|_| !left.is_empty()) {
             head = block(
                 engine.as_ref(),
                 &mut lease,
                 &location.lake,
                 &head,
                 &left,
-                by,
+                saying,
             )?;
         }
         let mut lake = Lake::assemble(location, seams.clone(), engine.clone(), Some(lease.clone()));
@@ -618,7 +612,7 @@ fn block(
     lake: &LakeId,
     head: &(Position, Digest),
     left: &[LeftBehind],
-    by: &Principal,
+    saying: &Saying,
 ) -> Result<(Position, Digest)> {
     // No later than the export's last event, so the log's time runs on.
     let last = engine.read(head.0, 1)?;
@@ -628,16 +622,7 @@ fn block(
     engine.release_lease(lease)?;
     *lease = engine.take_lease(&lease.holder.clone())?;
     let (fence, holder) = (lease.fence, lease.holder.clone());
-    let by = by.writer();
-    let acts = left.iter().map(|l| {
-        let body = EventBody::KeysLeftBehind {
-            source: l.source.clone(),
-            keys: l.keys.clone(),
-            apart: l.apart.clone(),
-            by: by.clone(),
-        };
-        Draft::system(now, body)
-    });
+    let acts = saying.drafts(now, left);
     let taken = Draft::system(now, EventBody::LeaseTaken { fence, holder });
     let (mut position, mut prev) = (head.0, head.1.clone());
     let mut stored = Vec::with_capacity(left.len() + 1);
