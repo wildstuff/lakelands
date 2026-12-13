@@ -329,6 +329,117 @@ async fn a_rebuild_over_a_versions_damaged_first_value_cannot_tell_it_from_other
     Ok(())
 }
 
+check!(
+    KEY_OTHER_APART = a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_value,
+    "058, 065 (lakelands#1883): a delivery's key apart is proven against the first value it sealed where the fold fails to open a value it sealed: with other bytes given under it, a rebuild of the projection from the log, and the catch-up of a writer's open over a later value of that delivery appended after its last fold, are refused unavailable as `key_other`, naming the source, the key apart and the position of its first value, not as `unsealable`; a later value of the delivery damaged under the right keys is still refused `unsealable`",
+    given
+);
+
+async fn a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_value(
+    store: Store,
+    given: Given,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
+    let (lake, erp) = (store.lake().clone(), SourceId::from("erp"));
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let ada = |k: &str| source_record("person", k, json!({"id": k, "name": "Ada"}));
+    // The version's first value is not sealed apart: it proves the version.
+    l.ingest("erp", vec![ada("p1")])
+        .await
+        .must("ingesting p1")?;
+    let mark = store.head().await.must("reading the head")?;
+    apart(&l, "one", vec![ada("p2")]).await?;
+    apart(&l, "one", vec![ada("p3")]).await?;
+    let (two, three) = (
+        position_of(store.as_ref(), mark, "p2").await?,
+        position_of(store.as_ref(), mark, "p3").await?,
+    );
+    let [a] = <[KeyId; 1]>::try_from(keys.apart(&lake, &erp))
+        .map_err(|held| Failure::new(format!("`one`'s one key apart; held {held:?}")))?;
+    let p3 = log_events(store.as_ref())
+        .await?
+        .into_iter()
+        .find(|e| e.position == three)
+        .ok_or_else(|| Failure::new("`p3`'s event is in the log"))?;
+    let right = keys
+        .key(&lake, &erp, &a)
+        .ok()
+        .flatten()
+        .map(|k| k.0)
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `one`'s key apart"))?;
+    let mut wrong = right;
+    wrong[0] ^= 0xff;
+    let named = |r: Option<&Error>| {
+        matches!(r, Some(Error::Unavailable { situation })
+            if matches!(&**situation, Situation::KeyOther { source, key, position }
+                if source == &erp && key == &a && *position == two))
+    };
+
+    // A rebuild from the log, other bytes given under the key apart.
+    keys.give((&lake, &erp), &a, Some(wrong));
+    let c = (given.continued)(
+        Some(store.clone()),
+        lake.clone(),
+        Box::new(|_, _| (Vec::new(), 0)),
+        OpenMode::Rebuild,
+        with(&keys),
+    );
+    let c = c.await.doing("rebuilding the lake")?;
+    ensure!(
+        named(c.opened.as_ref().err()),
+        "a rebuild whose key store gives other bytes under `erp`'s key apart `{a}` must answer unavailable as `key_other` naming the source, the key apart and position {two}; it answered {:?}",
+        c.opened.as_ref().err()
+    );
+    keys.give((&lake, &erp), &a, Some(right));
+    let c = (given.continued)(
+        Some(store.clone()),
+        lake.clone(),
+        Box::new(|_, _| (Vec::new(), 0)),
+        OpenMode::Rebuild,
+        with(&keys),
+    );
+    let store = c
+        .await
+        .doing("rebuilding the lake")?
+        .opened
+        .doing("rebuilding with the right key apart")?;
+
+    // A catch-up over a later value of the delivery: a copy of `p3`'s
+    // event, whole under other bytes, then damaged under the right ones.
+    keys.give((&lake, &erp), &a, Some(wrong));
+    let c = (given.continued)(
+        Some(store),
+        lake.clone(),
+        copy_of(p3.clone(), false, None),
+        OpenMode::Write,
+        with(&keys),
+    );
+    let c = c.await.doing("appending below the store")?;
+    ensure!(
+        named(c.opened.as_ref().err()),
+        "a writer's open whose catch-up meets a later value of `one` while the key store gives other bytes under its key apart `{a}` must answer unavailable as `key_other` naming the source, the key apart and position {two}; it answered {:?}",
+        c.opened.as_ref().err()
+    );
+    keys.give((&lake, &erp), &a, Some(right));
+    let c = (given.continued)(
+        None,
+        lake.clone(),
+        copy_of(p3, true, None),
+        OpenMode::Write,
+        with(&keys),
+    );
+    let c = c.await.doing("appending a damaged value below the store")?;
+    ensure!(
+        matches!(c.opened.as_ref().err(), Some(Error::Unavailable { situation })
+            if matches!(&**situation, Situation::Unsealable { .. })),
+        "a writer's open whose catch-up meets a later value of `one` damaged under the right keys must answer unavailable as `unsealable`; it answered {:?}",
+        c.opened.as_ref().err()
+    );
+    Ok(())
+}
+
 /// Ingest `records` from `erp` in the delivery `delivery`, sealed apart.
 async fn apart(l: &Lake, delivery: &str, records: Vec<SourceRecord>) -> Held {
     let opts = IngestOpts {
