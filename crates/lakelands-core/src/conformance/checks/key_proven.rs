@@ -503,7 +503,7 @@ async fn a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_
 
 check!(
     KEY_BACKED = a_key_deleted_or_swapped_between_two_backed_writes_is_refused,
-    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, a `recompute` records nothing but its declaration, the two of them calling again once between them, the answer held, the output never sealed under the bytes held from before; with the key given back the held answer is recorded and `p1` reads `loud` Ada",
+    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, a `recompute` is refused unavailable as `key_other` and then as `key_missing`, naming `crm` and the version, as an ingest is, and records nothing but its declaration, the two of them calling again once between them, the answer held, the output never sealed under the bytes held from before; with the key given back the held answer is recorded and `p1` reads `loud` Ada",
     reopens
 );
 
@@ -542,10 +542,29 @@ async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
     wrong[0] ^= 0xff;
     let recompute = || l.cat.recompute(&l.own, Recompute::Function("shout".into()));
     let calls = made(token);
-    for (given, what) in [(Some(wrong), "given with other bytes"), (None, "deleted")] {
+    let refusals = [
+        (Some(wrong), "given with other bytes", "key_other"),
+        (None, "deleted", "key_missing"),
+    ];
+    for (given, what, answer) in refusals {
         keys.give((&lake, &crm), &k, given);
         let before = store.head().await.must("reading the head")?;
-        recompute().await.must("recomputing `shout`")?;
+        let said = recompute().await;
+        let named = match said.as_ref().err().and_then(Error::situation) {
+            Some(Situation::KeyOther { source, key, .. }) => {
+                answer == "key_other" && (source, key) == (&crm, &k)
+            }
+            Some(Situation::KeyMissing { source, key }) => {
+                answer == "key_missing" && (source, key) == (&crm, &k)
+            }
+            _ => false,
+        };
+        ensure!(
+            named,
+            "with `crm`'s key `{k}` {what} after its call was made, `recompute` is refused \
+             unavailable as `{answer}` naming `crm` and the version, as an ingest is; it \
+             answered {said:?}"
+        );
         let recorded = events_after(store.as_ref(), before).await?;
         let recorded = recorded
             .iter()

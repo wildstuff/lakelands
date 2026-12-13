@@ -1302,12 +1302,14 @@ pub fn run(
             let mut answer = exec::write(&lake, run).await;
             // The calls the window made due are made before it answers, so
             // its position is one the filled fields are visible from.
-            if let Ok(((c, _), own)) = &mut answer
-                && let Some(last) = crate::backed::settle_after(&lake, own).await
-            {
-                c.position = c.position.max(last);
+            let drained = match &answer {
+                Ok((_, own)) => crate::backed::settle_after(&lake, own).await,
+                Err(_) => Ok(None),
+            };
+            if let (Ok(((c, _), _)), Ok(Some(last))) = (&mut answer, &drained) {
+                c.position = c.position.max(*last);
             }
-            let answer = answer.map(|((c, _), _)| c);
+            let answer = drained.and(answer).map(|((c, _), _)| c);
             if let Ok(c) = &answer {
                 delivery.clone_from(&c.delivery);
             }
@@ -1369,7 +1371,7 @@ pub async fn host(
         crate::lake::owing(|| window(t, &who, how, &source, (0, vec![record], vec![0])))
     };
     let ((c, ids), own) = exec::write(&lake, work).await?;
-    let last = crate::backed::settle_after(&lake, &own).await;
+    let last = crate::backed::settle_after(&lake, &own).await?;
     Ok(Quarantining {
         id: ids
             .into_iter()

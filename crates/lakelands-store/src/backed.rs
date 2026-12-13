@@ -1479,8 +1479,30 @@ impl Drop for Waits<'_> {
 /// waiting. The failure is not lost: where a recording's fold failed the
 /// writer is behind, and the next write catches up first or is answered
 /// `unavailable`; what was not recorded stays owed, its answer held.
-pub(crate) async fn settle_after(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Option<Position> {
-    settle(lake, own).await.unwrap_or(None)
+///
+/// A key refusal is the one failure answered: an output sealed under a
+/// source's key asks the key store again before it is recorded, and a key
+/// it no longer gives, or gives as other bytes, records nothing, and no
+/// other answer says why the write's computed fields stop arriving. So
+/// the write whose calls it stopped is answered `key_missing` or
+/// `key_other`, as an ingest under that key is. Its own events stand; the
+/// output stays owed, its answer held until the key is given back.
+pub(crate) async fn settle_after(
+    lake: &Arc<Lake>,
+    own: &BTreeSet<Position>,
+) -> Result<Option<Position>> {
+    match settle(lake, own).await {
+        Err(e) if refused_key(&e) => Err(e),
+        last => Ok(last.unwrap_or(None)),
+    }
+}
+
+/// Whether `e` is the key store's refusal of a source's key: one it no
+/// longer gives, or gives as other bytes.
+fn refused_key(e: &Error) -> bool {
+    let key =
+        |s: &Situation| matches!(s, Situation::KeyMissing { .. } | Situation::KeyOther { .. });
+    e.situation().is_some_and(key)
 }
 
 /// Read the next batch: the entries `ours` holds first, then the others,
