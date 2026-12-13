@@ -1688,11 +1688,15 @@ fn judged_set(
 }
 
 /// What `d` puts in a probe where the set's one lake may judge it: a
-/// type's link types, then `d`; nothing for any other kind.
+/// type's link types, then `d`; a value type, verb, object set or trigger
+/// alone; nothing for any other kind.
 fn slots(d: &Declaration) -> Vec<Declaration> {
     let links = match d {
         Declaration::Type(t) => links::link_types_of(t),
-        Declaration::ValueType(_) | Declaration::Verb(_) => Vec::new(),
+        Declaration::ValueType(_)
+        | Declaration::Verb(_)
+        | Declaration::ObjectSet(_)
+        | Declaration::Trigger(_) => Vec::new(),
         _ => return Vec::new(),
     };
     (links.into_iter().map(Declaration::Type))
@@ -1713,7 +1717,7 @@ fn judged_in(
 ) -> Option<Result<()>> {
     let d = slots.last()?;
     if o.in_force(d) {
-        let alike = slots.iter().all(|s| shared.held(s) == o.held(s));
+        let alike = slots.iter().all(|s| held_alike(shared, o, s));
         return alike.then(|| judge(shared));
     }
     (slots.iter().all(|s| o.next_version(s) == 1)).then_some(())?;
@@ -1726,6 +1730,34 @@ fn judged_in(
     let judged = judge(shared);
     put(shared);
     Some(judged)
+}
+
+/// Whether `a` and `b` hold the same declaration of `d`'s kind and name,
+/// as [`Ontology::held`] of each would answer, read in place.
+fn held_alike(a: &Ontology, b: &Ontology, d: &Declaration) -> bool {
+    fn same<T: PartialEq, E: std::borrow::Borrow<crate::ontology::Entry<T>>>(
+        x: Option<&E>,
+        y: Option<&E>,
+    ) -> bool {
+        match (x, y) {
+            (Some(x), Some(y)) => x.borrow().decl == y.borrow().decl,
+            (x, y) => x.is_none() && y.is_none(),
+        }
+    }
+    match d {
+        Declaration::Type(t) => same(a.types.get(&t.name), b.types.get(&t.name)),
+        Declaration::ValueType(v) => {
+            let name = v.name.as_str();
+            same(a.value_types.get(name), b.value_types.get(name))
+        }
+        Declaration::Verb(v) => same(a.verbs.get(&v.name), b.verbs.get(&v.name)),
+        Declaration::Trigger(t) => same(
+            a.triggers.get(t.name.as_str()),
+            b.triggers.get(t.name.as_str()),
+        ),
+        Declaration::ObjectSet(s) => same(a.object_sets.get(&s.name), b.object_sets.get(&s.name)),
+        d => a.held(d) == b.held(d),
+    }
 }
 
 /// The names of the types `declarations` withdraws.

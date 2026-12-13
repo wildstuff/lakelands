@@ -170,3 +170,50 @@ fn a_declarations_tool_names_are_judged_against_the_lakes_alone_as_the_whole_jud
         "the names kept are the lake's once a verb is withdrawn"
     );
 }
+
+/// The integer fault told without writing a declaration out is the one
+/// its written form tells, wherever the number stands and in whatever
+/// form: a typed expression's literal, a function's config, an
+/// annotation, a negative one, a float; or none.
+#[test]
+fn an_integer_fault_is_told_as_the_written_declaration_tells_it() {
+    use serde_json::json;
+    let duration =
+        |micros: i64| json!({"op": "lit", "value": {"type": "duration", "value": micros}});
+    let set = |filter: serde_json::Value| json!({"declare": "object_set", "name": "s", "of": "t", "where": filter});
+    let function = |config: serde_json::Value| json!({"declare": "function", "name": "f", "backing": "http", "config": config});
+    let annotated = |n: serde_json::Value| {
+        json!({"declare": "type", "name": "t", "fields": [
+            {"name": "a", "type": {"kind": "text"}, "annotations": {"acme.n": n}}]})
+    };
+    let beyond = [
+        set(duration(9_007_199_254_740_992)),
+        set(duration(-9_007_199_254_740_992)),
+        function(json!({"a": [{"b": 9_007_199_254_740_993_u64}]})),
+        function(json!(1e16)),
+        function(json!(-1e16)),
+        annotated(json!(9_007_199_254_740_992_u64)),
+        annotated(json!(-9_007_199_254_740_993_i64)),
+        set(json!("now() > 104250d")),
+    ];
+    let within = [
+        set(duration(9_007_199_254_740_991)),
+        set(duration(-9_007_199_254_740_991)),
+        function(json!({"a": 9_007_199_254_740_991_u64, "b": 1e21})),
+        function(json!(null)),
+        annotated(json!(-9_007_199_254_740_991_i64)),
+        set(json!("now() > 104249d")),
+        json!({"declare": "type", "name": "t", "fields": [{"name": "a", "type": {"kind": "text"}}]}),
+    ];
+    for (d, told) in (beyond.iter().map(|d| (d, true))).chain(within.iter().map(|d| (d, false))) {
+        let d: Declaration =
+            serde_json::from_value(d.clone()).unwrap_or_else(|e| panic!("{d}: {e}"));
+        let written = d.integer_fault();
+        assert_eq!(written.is_some(), told, "{d:?}");
+        assert_eq!(
+            format!("{:?}", integer_fault(&d)),
+            format!("{written:?}"),
+            "{d:?}"
+        );
+    }
+}

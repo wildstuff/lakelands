@@ -6,7 +6,9 @@ use lakelands_api::ontology::{
     Cardinality, FieldDecl, FunctionInput, RelationDecl, StorageKind, TypeDecl,
 };
 use lakelands_api::write::{Declaration, DeclarationKind, FunctionDecl, Withdrawal};
-use lakelands_core::conformance::fixture::{computed_by, value_type, write_verb};
+use lakelands_core::conformance::fixture::{
+    computed_by, object_set_on, trigger_on, value_type, write_verb,
+};
 use lakelands_core::links::link_types_of;
 
 use super::*;
@@ -329,6 +331,60 @@ fn an_author_shown_some_fields_of_a_held_link_type_is_judged_alike() {
     ] {
         let _ = alike_with((&author, &held), &set, none);
     }
+}
+
+#[test]
+fn object_sets_and_triggers_are_judged_alike() {
+    let invoice = Declaration::Type(ty(
+        "invoice",
+        &[("total", StorageKind::Number), ("state", StorageKind::Text)],
+    ));
+    let open = object_set_on("open", "invoice", "total > 1");
+    let paid = trigger_on("paid", "invoice", Some("state = 'paid'"));
+    let set = vec![
+        invoice.clone(),
+        open.clone(),
+        paid.clone(),
+        text("n", &["b"]),
+    ];
+    let fresh = Ontology::default().named();
+    let r = alike(&fresh, &set);
+    assert!(r.is_ok(), "a fresh lake: {r:?}");
+    assert!(
+        alike(&holding(&set), &set).is_ok(),
+        "the set again, in force"
+    );
+    // Changed against the lake that holds them, or on a type the set
+    // changes, takes out or never declares.
+    let held = holding(&set);
+    let narrower = Declaration::Type(ty("invoice", &[("state", StorageKind::Text)]));
+    let gone = withdraw(DeclarationKind::Type, "invoice");
+    for (i, d) in [
+        object_set_on("open", "invoice", "missing > 1"),
+        object_set_on("open", "nowhere", "total > 1"),
+        trigger_on("paid", "invoice", Some("missing = 1")),
+        trigger_on("paid", "nowhere", None),
+        narrower.clone(),
+        gone,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut changed = set.clone();
+        match i {
+            0 | 1 => changed[1] = d,
+            2 | 3 => changed[2] = d,
+            _ => changed[0] = d,
+        }
+        for o in [&fresh, &held] {
+            let _ = alike(o, &changed);
+        }
+    }
+    // Declared twice, or alone against a lake without their type.
+    let twice = [open.clone(), paid.clone(), open.clone()];
+    let e = alike(&held, &twice).unwrap_err();
+    assert!(format!("{e:?}").contains("SetDeclaresTwice"), "{e:?}");
+    let _ = alike(&fresh, &[open, paid]);
 }
 
 #[test]

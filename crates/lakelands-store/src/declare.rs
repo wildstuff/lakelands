@@ -2268,13 +2268,243 @@ fn kept_names(o: &Ontology, t: &TypeDecl) -> Result<()> {
     }
 }
 
+/// [`Declaration::integer_fault`], the same answer: a declaration that
+/// writes no number beyond ±(2^53 − 1) and holds no expression in text
+/// form has none, which is told without writing it out as a value; any
+/// other is judged whole.
+fn integer_fault(d: &Declaration) -> Option<Said> {
+    let texts = d.conditions().into_iter();
+    let mut texts = texts.filter(|(_, c)| matches!(c, Condition::Text(_)));
+    match texts.next().is_none() && serde::Serialize::serialize(d, Within).is_ok() {
+        true => None,
+        false => d.integer_fault(),
+    }
+}
+
+/// Writes nothing: it fails on a number beyond ±(2^53 − 1), the bound a
+/// written integer keeps, and on anything it cannot tell as a number or
+/// not, so that its failure only sends a declaration to be judged whole.
+#[derive(Clone, Copy)]
+struct Within;
+
+/// What [`Within`] fails with.
+#[derive(Debug)]
+struct Outside;
+
+impl std::fmt::Display for Outside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("beyond")
+    }
+}
+
+impl std::error::Error for Outside {}
+
+impl serde::ser::Error for Outside {
+    fn custom<T: std::fmt::Display>(_: T) -> Self {
+        Outside
+    }
+}
+
+/// The largest integer a written number holds exactly.
+const WITHIN: u64 = (1 << 53) - 1;
+
+impl Within {
+    fn number(self, within: bool) -> std::result::Result<(), Outside> {
+        within.then_some(()).ok_or(Outside)
+    }
+
+    /// A struct the serialization of a raw number names is not told.
+    fn named(self, name: &str) -> std::result::Result<Self, Outside> {
+        (!name.starts_with("$serde_json"))
+            .then_some(self)
+            .ok_or(Outside)
+    }
+}
+
+/// Every member of a compound is told as the compound is.
+macro_rules! within_compound {
+    ($($tr:ident { $($f:ident($($a:ident: $t:ty),*);)* })*) => {$(
+        impl serde::ser::$tr for Within {
+            type Ok = ();
+            type Error = Outside;
+            $(fn $f<V: serde::Serialize + ?Sized>(
+                &mut self, $($a: $t,)* value: &V,
+            ) -> std::result::Result<(), Outside> {
+                $(let _ = $a;)*
+                value.serialize(*self)
+            })*
+            fn end(self) -> std::result::Result<(), Outside> {
+                Ok(())
+            }
+        }
+    )*};
+}
+
+within_compound! {
+    SerializeSeq { serialize_element(); }
+    SerializeTuple { serialize_element(); }
+    SerializeTupleStruct { serialize_field(); }
+    SerializeTupleVariant { serialize_field(); }
+    SerializeMap { serialize_key(); serialize_value(); }
+    SerializeStruct { serialize_field(key: &'static str); }
+    SerializeStructVariant { serialize_field(key: &'static str); }
+}
+
+/// A leaf that is no number is within.
+macro_rules! within_leaf {
+    ($($f:ident($t:ty);)*) => {$(
+        fn $f(self, _: $t) -> std::result::Result<(), Outside> {
+            Ok(())
+        }
+    )*};
+}
+
+impl serde::Serializer for Within {
+    type Ok = ();
+    type Error = Outside;
+    type SerializeSeq = Self;
+    type SerializeTuple = Self;
+    type SerializeTupleStruct = Self;
+    type SerializeTupleVariant = Self;
+    type SerializeMap = Self;
+    type SerializeStruct = Self;
+    type SerializeStructVariant = Self;
+
+    within_leaf! {
+        serialize_bool(bool);
+        serialize_i8(i8);
+        serialize_i16(i16);
+        serialize_i32(i32);
+        serialize_u8(u8);
+        serialize_u16(u16);
+        serialize_u32(u32);
+        serialize_char(char);
+        serialize_str(&str);
+        serialize_bytes(&[u8]);
+        serialize_unit_struct(&'static str);
+    }
+
+    fn serialize_i64(self, v: i64) -> std::result::Result<(), Outside> {
+        self.number(v.unsigned_abs() <= WITHIN)
+    }
+
+    fn serialize_u64(self, v: u64) -> std::result::Result<(), Outside> {
+        self.number(v <= WITHIN)
+    }
+
+    fn serialize_i128(self, v: i128) -> std::result::Result<(), Outside> {
+        self.number(v.unsigned_abs() <= u128::from(WITHIN))
+    }
+
+    fn serialize_u128(self, v: u128) -> std::result::Result<(), Outside> {
+        self.number(v <= u128::from(WITHIN))
+    }
+
+    fn serialize_f32(self, v: f32) -> std::result::Result<(), Outside> {
+        self.serialize_f64(f64::from(v))
+    }
+
+    // Exactly where a written number is judged: not a non-finite one, which
+    // is written as no number.
+    #[allow(clippy::cast_precision_loss)]
+    fn serialize_f64(self, v: f64) -> std::result::Result<(), Outside> {
+        self.number(!v.is_finite() || v.abs() <= WITHIN as f64)
+    }
+
+    fn serialize_none(self) -> std::result::Result<(), Outside> {
+        Ok(())
+    }
+
+    fn serialize_some<V: serde::Serialize + ?Sized>(
+        self,
+        v: &V,
+    ) -> std::result::Result<(), Outside> {
+        v.serialize(self)
+    }
+
+    fn serialize_unit(self) -> std::result::Result<(), Outside> {
+        Ok(())
+    }
+
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+    ) -> std::result::Result<(), Outside> {
+        Ok(())
+    }
+
+    fn serialize_newtype_struct<V: serde::Serialize + ?Sized>(
+        self,
+        name: &'static str,
+        v: &V,
+    ) -> std::result::Result<(), Outside> {
+        v.serialize(self.named(name)?)
+    }
+
+    fn serialize_newtype_variant<V: serde::Serialize + ?Sized>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        v: &V,
+    ) -> std::result::Result<(), Outside> {
+        v.serialize(self)
+    }
+
+    fn serialize_seq(self, _: Option<usize>) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_tuple(self, _: usize) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_tuple_struct(
+        self,
+        name: &'static str,
+        _: usize,
+    ) -> std::result::Result<Self, Outside> {
+        self.named(name)
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_map(self, _: Option<usize>) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_struct(self, name: &'static str, _: usize) -> std::result::Result<Self, Outside> {
+        self.named(name)
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+}
+
 /// Check one declaration against the ontology it would join. `who_is_system`
 /// is true only for the store's own declarations.
 pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> Result<()> {
     if let Some(fault) = d.annotation_fault() {
         return Err(fault.into());
     }
-    if let Some(said) = d.integer_fault() {
+    if let Some(said) = integer_fault(d) {
         return Err(Error::invalid(said));
     }
     names_no_set_at_read(o, d)?;

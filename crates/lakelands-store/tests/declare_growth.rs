@@ -15,14 +15,20 @@
 //! | one probe per set         |    187 ms |    1.24 s |    1.07 s |     6.6 |
 //! | declared list per judgement |  280 ms |    2.0 s  |    0.55 s |     7.3 |
 //! | verdict carried             |  146 ms |   1.03 s |   167 ms |     7.0 |
+//! | judged on the shared lake   |  383 ms |   2.84 s |   391 ms |     7.4 |
 //!
-//! (The last row was measured on a loaded machine, so its first applies
+//! (The fourth row was measured on a loaded machine, so its first applies
 //! are slower than the rows above it; the one before it, there, took
 //! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
 //! between the first two builds, clear of each; that of the apply again,
-//! 1 s, clear of the last row. (The last row, "verdict carried", was measured
+//! 750 ms, clear of the last row. (The row "verdict carried" was measured
 //! on this machine, a debug build, under load: the set is judged once when
-//! the first pass judged it whole, lakelands#2069.)
+//! the first pass judged it whole, lakelands#2069. The last row, "judged on
+//! the shared lake", was measured on another, a debug build under heavier
+//! load, where "verdict carried" took 440 ms to apply again: an object set
+//! or trigger is judged on the lake with the whole set put, a declaration
+//! held alike is compared in place, and a declaration with no number
+//! beyond 2^53 is not written out to find one, lakelands#2075.)
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,7 +45,7 @@ use lakelands_engine_mem::MemoryOpener;
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
 /// The ceiling of the K = 400 set applied again, wholly in force.
-const AGAIN: Duration = Duration::from_secs(1);
+const AGAIN: Duration = Duration::from_millis(750);
 
 /// Four value types, then `k` types of 20 fields, five of each value
 /// type, then a verb on each type.
