@@ -463,8 +463,11 @@ impl Keys {
     /// Prove `key_of`, given as `source`'s `id`, a version or a key apart:
     /// the first value from `at`, before `until`, sealed with it and
     /// whose other keys the key store gives must open under them; else
-    /// it is `key_other` at that value's position. Read a page at a time
-    /// where a value may be sealed apart (`apart`), else one event.
+    /// it is `key_other` at that value's position. A value that fails
+    /// under keys apart as well cannot say which of its keys is other, so
+    /// the walk goes on to the next value: `key_other` at the first that
+    /// failed where none opens. Read a page at a time where a value may
+    /// be sealed apart (`apart`), else one event.
     fn prove_from(
         &self,
         source: &SourceId,
@@ -474,17 +477,26 @@ impl Keys {
         let Some(log) = &self.log else {
             return Ok(false);
         };
+        let other = |position| {
+            let (source, key) = (source.clone(), id.clone());
+            Error::unavailable(Situation::KeyOther {
+                source,
+                key,
+                position,
+            })
+        };
         // Without a value sealed apart the first value proves: one read.
         let page = if apart { PROOF_PAGE } else { 1 };
-        loop {
+        let mut failed = None;
+        'walk: loop {
             let read = log.read(at, page)?;
             let Some(last) = read.last() else {
-                return Ok(true);
+                break;
             };
             at = last.position.next();
             for stored in &read {
                 if until.is_some_and(|u| stored.position >= u) {
-                    return Ok(true);
+                    break 'walk;
                 }
                 let e = crate::log::open(stored)?;
                 let mut e = lifted(&e).unwrap_or(e);
@@ -505,22 +517,21 @@ impl Keys {
                 if keys.len() < 1 + sealed.apart.len() {
                     continue;
                 }
-                let (version, apart) = keys.split_first().expect("a seal names its version");
-                let (source, key, position) = (source.clone(), id.clone(), e.position);
-                if open(&mut e, &cipher(&compose(version, apart))).is_err() {
-                    let other = Situation::KeyOther {
-                        source,
-                        key,
-                        position,
-                    };
-                    return Err(Error::unavailable(other));
+                let (version, others) = keys.split_first().expect("a seal names its version");
+                let position = e.position;
+                if open(&mut e, &cipher(&compose(version, others))).is_ok() {
+                    return Ok(true);
                 }
-                return Ok(true);
+                if others.is_empty() {
+                    return Err(other(position));
+                }
+                failed.get_or_insert(position);
             }
-            if until.is_some_and(|u| at >= u) || page == 1 {
-                return Ok(true);
+            if page == 1 {
+                break;
             }
         }
+        failed.map_or(Ok(true), |p| Err(other(p)))
     }
 
     /// Prove every version the key store gives of every source that
