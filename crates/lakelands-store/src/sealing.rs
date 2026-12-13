@@ -865,8 +865,9 @@ pub fn used_by(source: &SourceId) -> Digest {
 }
 
 /// The store's own seam under which the fold keeps, for each source and
-/// delivery a write sealed apart, the key apart its newest write sealed
-/// under and that write's position, keyed by the digest of the two
+/// delivery a write sealed apart, the key apart its writes seal under and
+/// the position of the first write under that key (the fold rewrites the
+/// row only when the key changes), keyed by the digest of the two
 /// ([`apart_of`]), so no delivery id is held in the clear: a later call of
 /// the delivery seals under that key while it stands, and makes none
 /// (126).

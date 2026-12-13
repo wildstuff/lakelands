@@ -437,6 +437,25 @@ async fn a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_
         "a writer's open whose catch-up meets a later value of `one` damaged under the right keys must answer unavailable as `unsealable`; it answered {:?}",
         c.opened.as_ref().err()
     );
+
+    // A rebuild over the log that now holds the damaged value: the row
+    // the fold has just staged, not yet in the view, names the first
+    // write under the key apart, so the key is proven and the damage is
+    // `unsealable`.
+    let c = (given.continued)(
+        None,
+        lake.clone(),
+        Box::new(|_, _| (Vec::new(), 0)),
+        OpenMode::Rebuild,
+        with(&keys),
+    );
+    let c = c.await.doing("rebuilding over the damaged value")?;
+    ensure!(
+        matches!(c.opened.as_ref().err(), Some(Error::Unavailable { situation })
+            if matches!(&**situation, Situation::Unsealable { .. })),
+        "a rebuild over a later value of `one` damaged under the right keys must answer unavailable as `unsealable`; it answered {:?}",
+        c.opened.as_ref().err()
+    );
     Ok(())
 }
 
