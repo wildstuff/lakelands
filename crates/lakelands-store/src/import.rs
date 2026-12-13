@@ -619,7 +619,7 @@ fn block(
     let since = last.first().map(crate::log::open).transpose()?;
     let clock = crate::lake::wall_clock();
     let now = since.map_or(clock, |e| clock.max(e.known_at));
-    // INTERIM: lakelands#1847 — the engine cannot raise a held lease's
+    // INTERIM: lakelands#2117 — the engine cannot raise a held lease's
     // fence above the fences a carry appended, so the lease is given up
     // and taken again. Record 129 holds it for the import only: in the gap
     // another opener may take it, and the import then fails after the
