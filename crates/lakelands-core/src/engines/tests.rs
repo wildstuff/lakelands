@@ -1143,3 +1143,44 @@ fn the_series_sides_choose_as_the_whole_counts_do() {
         }
     }
 }
+
+/// Deciding the exact-text index again for every type of a set costs the
+/// set's size, not its square (lakelands#2081): the least of five runs of
+/// `relooked` over K = 400 types, against K = 100, stays under 8 (linear:
+/// 4, quadratic: 16), beside `declare_growth`'s guard of the apply.
+#[test]
+fn relooking_a_set_four_times_larger_costs_less_than_eight_times_as_much() {
+    let least = |k: usize| {
+        let heads: Heads = (0..k)
+            .map(|t| {
+                Declaration::Type(type_decl(
+                    &format!("t{t}"),
+                    vec![field("f", StorageKind::Text)],
+                ))
+            })
+            .chain((0..k).map(|t| {
+                crate::conformance::fixture::write_verb(
+                    &format!("mark{t}"),
+                    &format!("t{t}"),
+                    "f",
+                    "'x'",
+                )
+            }))
+            .map(|d| (declaration_key(&d), d))
+            .collect();
+        (0..5)
+            .map(|_| {
+                let at = std::time::Instant::now();
+                relooked(&heads, None, &BTreeSet::new(), |_| Ok(None)).unwrap();
+                at.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let (small, large) = (least(100), least(400));
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 8.0,
+        "400 types took {ratio:.1} times 100: {large:?} against {small:?}"
+    );
+}

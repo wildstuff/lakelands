@@ -1101,6 +1101,30 @@ impl Relook {
     }
 }
 
+/// The declarations [`looked_up`] reads for each type, in order: built
+/// once from the declarations in force ([`looked_up_by`] names the types
+/// each is read for), so deciding K types over D declarations reads each
+/// declaration once per type it concerns, not K×D times.
+pub struct DeclaredFor<'a>(BTreeMap<TypeName, Vec<&'a Declaration>>);
+
+impl<'a> DeclaredFor<'a> {
+    /// The index of `decls`.
+    pub fn of(decls: impl IntoIterator<Item = &'a Declaration>) -> Self {
+        let mut by: BTreeMap<TypeName, Vec<&'a Declaration>> = BTreeMap::new();
+        for d in decls {
+            for ty in looked_up_by(d) {
+                by.entry(ty).or_default().push(d);
+            }
+        }
+        Self(by)
+    }
+
+    /// The declarations [`looked_up`] needs to decide `ty`.
+    pub fn read(&self, ty: &TypeName) -> impl Iterator<Item = &'a Declaration> + '_ {
+        self.0.get(ty).into_iter().flatten().copied()
+    }
+}
+
 /// The declarations at the head, by [`declaration_key`], as a writing
 /// handle keeps them from one commit to the next: the next decides the
 /// exact-text index again without reading them (057).
@@ -1119,7 +1143,8 @@ pub fn relooked(
     mut setting: impl FnMut(&str) -> Result<Option<StoredRecord>>,
 ) -> Result<Vec<(String, String, bool)>> {
     let (mut now, decls) = (BTreeSet::new(), heads.values());
-    for d in decls.clone() {
+    let index = DeclaredFor::of(decls.clone());
+    for d in decls {
         let Declaration::Type(t) = d else { continue };
         if moved.is_some_and(|m| !m.contains(&t.name)) {
             continue;
@@ -1129,7 +1154,11 @@ pub fn relooked(
             lakelands_api::seam::LOOKUP_INDEX_SETTING,
             t.name
         ))?;
-        let fields = looked_up(&t.name, decls.clone(), s.as_ref().and_then(setting_value));
+        let fields = looked_up(
+            &t.name,
+            index.read(&t.name),
+            s.as_ref().and_then(setting_value),
+        );
         now.extend(
             fields
                 .into_iter()
