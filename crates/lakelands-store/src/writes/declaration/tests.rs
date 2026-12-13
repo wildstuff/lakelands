@@ -429,3 +429,41 @@ fn a_withdrawal_its_author_is_not_listed_for_is_a_lake_that_is_not_the_one_held(
         std::borrow::Cow::Borrowed(_)
     ));
 }
+
+/// The skip at its call site: `check_bundle` judges the set again unless
+/// the first pass judged it whole, and the set it refuses is refused only
+/// the first way (an empty set is one `check_set` alone refuses).
+#[test]
+fn the_bundle_is_judged_again_unless_the_first_pass_judged_it_whole() {
+    use lakelands_api::engine::OpenMode;
+    use lakelands_api::seam::Seams;
+    use lakelands_api::{Location, principal::Principal, principal::WriteContext};
+    use lakelands_engine_mem::MemoryOpener;
+
+    let seams = Seams {
+        engines: vec![std::sync::Arc::new(MemoryOpener::new())],
+        ..Seams::default()
+    };
+    let mut lake = crate::lake::Lake::open(&Location::memory("bundle"), seams, OpenMode::Create)
+        .expect("the lake opens");
+    let turn = lake.turn();
+    let who = Principal::store(&"lake".into());
+    let call = Call {
+        lake: &turn,
+        who: &who,
+        context: WriteContext::default(),
+        followed: None,
+        shown: None,
+    };
+    let o = Ontology::default().named();
+    let refused = call.check_bundle(&o, &[], Judged::Not);
+    assert!(
+        matches!(&refused, Err(e) if e.to_string().contains(&Error::invalid(Case::SetEmpty).to_string())),
+        "a set not judged whole is judged by `check_set`: {refused:?}"
+    );
+    let carried = call.check_bundle(&o, &[], Judged::Whole);
+    assert!(
+        carried.is_ok(),
+        "a set judged whole is not judged by `check_set` again: {carried:?}"
+    );
+}
