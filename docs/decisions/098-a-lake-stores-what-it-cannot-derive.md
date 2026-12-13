@@ -5,7 +5,7 @@ choices are on lakelands#1578.
 
 ## What is decided
 
-**Proposed** on lakelands#1652, for 0.23.0, one design with lakelands#1649 and
+**Decided** on lakelands#1652, for 0.23.0, one design with lakelands#1649 and
 lakelands#1651, lines 11, 12 and 13 of epic lakelands#1578. It answers parts 1
 and 2 of the brief; the road of parts is
 `docs/decisions/099-work-beside-the-writer-runs-in-parts.md`. It amends 020, 030,
