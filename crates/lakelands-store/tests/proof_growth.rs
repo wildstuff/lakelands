@@ -4,25 +4,27 @@
 //! use to the log's end. The walk opens its events through one restorer,
 //! each block inflated once, and asks the key store once a key apart; if
 //! it opened each event afresh, every event would inflate its whole block
-//! again, and if it asked the key store at every value, the asks would
-//! grow with the values.
+//! again, if it asked the key store at every value, the asks would grow
+//! with the values, and if it held one answer a walk, the second key
+//! apart would go unasked.
 //!
-//! The guard counts, never times: N records of one delivery sealed apart,
-//! each name a kilobyte, are ingested in one commit window, one block,
-//! the delivery taken back, its key apart destroyed, and the lake opened
-//! again as a writer, whose open proves the version over every value. At
-//! N = 100 and N = 400 it counts the key store's asks of the key apart,
-//! which must be one a walk, and the bytes the open allocates a value,
-//! which must not grow by half. The kilobyte makes the block's inflate
+//! The guard counts, never times: N records in two deliveries sealed
+//! apart, each name a kilobyte, are ingested a commit window, one block,
+//! a delivery, both deliveries taken back, their two keys apart
+//! destroyed, and the lake opened again as a writer, whose open proves
+//! the version over every value. At N = 100 and N = 400 it counts the
+//! key store's asks of each key apart, which must be one a key, and the
+//! bytes the open allocates a value, which must not grow by half. The kilobyte makes the block's inflate
 //! the larger part of a value's cost where each event inflates it again.
 //!
 //! Measured on mem, a debug build (bytes allocated by the open, a value):
 //!
-//! | build                         | asks  | N = 100 | N = 400 | ratio |
-//! |-------------------------------|-------|---------|---------|-------|
-//! | one restorer, asks held       | 1, 1  |  61.8 K |  57.2 K |  0.93 |
-//! | a restorer an event           | 1, 1  | 317.3 K | 785.0 K |  2.47 |
-//! | the key store asked a value   | 100, 400 | 61.8 K | 57.2 K | 0.93 |
+//! | build                         | asks of a1, a2   | N = 100 | N = 400 | ratio |
+//! |-------------------------------|------------------|---------|---------|-------|
+//! | one restorer, asks held a key | 1, 1; 1, 1       |  65.0 K |  57.7 K |  0.89 |
+//! | a restorer an event           | 1, 1; 1, 1       | 241.9 K | 470.8 K |  1.95 |
+//! | the key store asked a value   | 50, 50; 200, 200 |  65.0 K |  57.7 K |  0.89 |
+//! | one answer held a walk        | 1, 0; 1, 0       |  65.0 K |  57.7 K |  0.89 |
 
 use std::alloc::System;
 use std::collections::BTreeMap;
@@ -96,10 +98,10 @@ fn person() -> TypeDecl {
     }
 }
 
-/// The asks of the key apart `a1` and the bytes allocated by a writer's
-/// open of a lake whose `n` values of `crm`, one block of one delivery
-/// sealed apart, are shredded.
-async fn walked(n: usize) -> (usize, usize) {
+/// The asks of the keys apart `a1` and `a2` and the bytes allocated by a
+/// writer's open of a lake whose `n` values of `crm`, a block for each of
+/// two deliveries sealed apart, are shredded.
+async fn walked(n: usize) -> ([usize; 2], usize) {
     let keys = Arc::new(Keys::default());
     let opener = Arc::new(MemoryOpener::new());
     let seams = || Seams {
@@ -114,38 +116,43 @@ async fn walked(n: usize) -> (usize, usize) {
     let declared = l.cat.declare(&l.own, Declaration::Type(person())).await;
     declared.expect("`person` is declared");
     let crm = SourceId::from("crm");
-    let records = (0..n).map(|i| {
-        let key = format!("p{i}");
-        source_record(
-            "person",
-            &key,
-            json!({"id": key, "name": format!("{i:'>1000}")}),
-        )
-    });
-    let opts = IngestOpts {
-        delivery: Some("late".into()),
-        sealed_apart: true,
-        commit_window: Some(u32::try_from(n).unwrap()),
-        ..IngestOpts::default()
-    };
-    let fed = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records.collect());
-    assert_eq!(
-        fed.await.expect("the delivery is ingested").len(),
-        1,
-        "one window"
-    );
-    let late = Selection::Delivery("late".into());
-    let done = store.remove_values(&crm, &late, true, None).await;
-    let apart = vec![KeyId::from("a1")];
-    assert_eq!(done.expect("the delivery is taken back").apart, apart);
+    let deliveries = ["late", "later"];
+    for (d, delivery) in deliveries.iter().enumerate() {
+        let records = (d * n / 2..(d + 1) * n / 2).map(|i| {
+            let key = format!("p{i}");
+            source_record(
+                "person",
+                &key,
+                json!({"id": key, "name": format!("{i:'>1000}")}),
+            )
+        });
+        let opts = IngestOpts {
+            delivery: Some((*delivery).into()),
+            sealed_apart: true,
+            commit_window: Some(u32::try_from(n / 2).unwrap()),
+            ..IngestOpts::default()
+        };
+        let fed =
+            lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records.collect());
+        let windows = fed.await.expect("the delivery is ingested").len();
+        assert_eq!(windows, 1, "one window a delivery");
+    }
+    let apart = [KeyId::from("a1"), KeyId::from("a2")];
+    for (delivery, key) in deliveries.iter().zip(&apart) {
+        let taken = Selection::Delivery((*delivery).into());
+        let done = store.remove_values(&crm, &taken, true, None).await;
+        let done = done.expect("the delivery is taken back").apart;
+        assert_eq!(done, vec![key.clone()]);
+    }
     drop((l, store));
     keys.asked.lock().unwrap().clear();
     let region = Region::new(HEAP);
     let opened = lakelands_store::open(location, seams(), OpenMode::Write).await;
     let bytes = region.change().bytes_allocated;
     drop(opened.expect("a writer's open over the shredded values"));
-    let asked = keys.asked.lock().unwrap().get(&apart[0]).copied();
-    (asked.unwrap_or(0), bytes)
+    let asked = keys.asked.lock().unwrap();
+    let asked = apart.map(|k| asked.get(&k).copied().unwrap_or(0));
+    (asked, bytes)
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -154,12 +161,12 @@ async fn a_walk_over_shredded_values_asks_once_a_key_apart_and_grows_with_them()
     let (asked_large, large) = walked(400).await;
     let (per_small, per_large) = (small / 100, large / 400);
     eprintln!(
-        "100: {asked} asks, {per_small} B a value; 400: {asked_large} asks, {per_large} B a value"
+        "100: {asked:?} asks, {per_small} B a value; 400: {asked_large:?} asks, {per_large} B a value"
     );
     assert!(
-        asked == 1 && asked_large == 1,
-        "the key store was asked for the destroyed key apart {asked} times over 100 values \
-         and {asked_large} over 400, not once a walk"
+        asked == [1, 1] && asked_large == [1, 1],
+        "the key store was asked for the destroyed keys apart a1, a2 {asked:?} times over \
+         100 values and {asked_large:?} over 400, not once a key"
     );
     assert!(
         2 * per_large < 3 * per_small,
