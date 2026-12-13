@@ -2133,7 +2133,10 @@ async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
             store.lake().clone(),
             None,
             with(&keys),
-            Some(at),
+            crate::conformance::Importing {
+                through: Some(at),
+                by: None,
+            },
         )
     };
     let refused = restore(sealed).await;

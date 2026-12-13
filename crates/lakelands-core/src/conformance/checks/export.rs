@@ -2974,7 +2974,10 @@ async fn a_restore_through_a_position_holds_the_lake_at_the_end_of_an_append(
             store.lake().clone(),
             None,
             import_seams(),
-            Some(at),
+            crate::conformance::Importing {
+                through: Some(at),
+                by: None,
+            },
         )
     };
     let Some((&inside, &end)) = ends.iter().rev().find(|(p, e)| p < e) else {

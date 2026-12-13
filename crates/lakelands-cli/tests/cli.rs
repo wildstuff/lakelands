@@ -2460,6 +2460,84 @@ fn import_without_the_keys_names_the_keyring_and_not_restore_keys_from() {
     );
 }
 
+/// Keys lost with the move (129): `import --keys-left-behind` says them
+/// left behind instead of being refused, and `keys-left-behind` says a
+/// lake's own lost keys, after a preflight that appends nothing.
+#[test]
+fn keys_lost_are_said_left_behind_at_the_import_and_as_an_act() {
+    let keyring = r#"{"lakelands": 1, "owner": "owner", "keys": {"keyring": "keys"}}"#;
+    let from = Shell::on("left-from", Backend::Store);
+    from.lake();
+    fs::write(from.root.join("lakelands.json"), keyring).unwrap();
+    from.run(&["apply", &from.fixture()]);
+    let contact =
+        "name: contact\nfields:\n  email: { type: text, authority: source, erasable: true }\n";
+    let applied = from.run(&[
+        "apply",
+        &from.bundle("contact", &[("types/contact.yaml", contact)]),
+    ]);
+    assert_eq!(applied.code, 0, "{}", applied.err);
+    let row =
+        "{\"type\": \"contact\", \"key\": \"c1\", \"fields\": {\"email\": \"ada@example.org\"}}\n";
+    let fed = from.run(&["ingest", &from.file("crm.ndjson", row), "--source", "crm"]);
+    assert_eq!(fed.code, 0, "{}", fed.err);
+    let dir = from.root.join("export").display().to_string();
+    let exported = from.run(&["export", "--to", &dir]);
+    assert_eq!(exported.code, 0, "{}", exported.err);
+
+    let to = Shell::on("left-to", Backend::Store);
+    to.lake();
+    fs::write(to.root.join("lakelands.json"), keyring).unwrap();
+    let refused = to.run(&["import", &dir]);
+    assert_eq!(refused.code, 1, "{}", refused.err);
+    assert!(
+        refused.err.contains("--keys-left-behind"),
+        "{}",
+        refused.err
+    );
+    let left = to.run(&["import", &dir, "--keys-left-behind"]);
+    assert_eq!((left.code, left.err.as_str()), (0, ""), "{}", left.out);
+    assert!(
+        left.out.contains("crm: left behind its key versions ")
+            && left.out.contains("imported lake "),
+        "{}",
+        left.out
+    );
+    let again = to.run(&["ingest", &to.file("crm.ndjson", row), "--source", "crm"]);
+    assert_eq!(again.code, 0, "the source seals on: {}", again.err);
+
+    // The lake's own keys lost: the preflight says them and appends
+    // nothing, the act says them, and a second act finds nothing left.
+    // A process of its own, as the binary runs one per command: the act
+    // takes the writer's lease, which the shell's open lake holds.
+    let (root, backend) = (from.root.clone(), from.backend);
+    drop(from);
+    let from = Shell {
+        root,
+        backend,
+        lakes: Arc::default(),
+        fails: Arc::default(),
+    };
+    fs::remove_dir_all(from.root.join("keys")).unwrap();
+    let pre = from.run(&["keys-left-behind", "--preflight"]);
+    assert_eq!((pre.code, pre.err.as_str()), (0, ""), "{}", pre.out);
+    assert!(
+        pre.out
+            .starts_with("crm: would leave behind its key versions "),
+        "{}",
+        pre.out
+    );
+    let act = from.run(&["keys-left-behind", "--source", "crm"]);
+    assert_eq!((act.code, act.err.as_str()), (0, ""), "{}", act.out);
+    assert!(
+        act.out.starts_with("crm: left behind its key versions "),
+        "{}",
+        act.out
+    );
+    let twice = from.run(&["keys-left-behind"]);
+    assert_eq!(twice.code, 1, "nothing is left behind twice: {}", twice.out);
+}
+
 #[test]
 fn import_refuses_a_lake_that_holds_events_another_lake_memory_and_a_damaged_export() {
     let from = Shell::on("import-refusals-from", Backend::Store);

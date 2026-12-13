@@ -202,7 +202,13 @@ async fn a_sources_keys_left_behind_read_as_no_value_and_it_seals_on(
     let dir = given.scratch.join("left");
     let _ = std::fs::remove_dir_all(&dir);
     (crate::export::write(store.as_ref(), &dir).await).must("exporting after the act")?;
-    let imported = (given.import_through)(dir, store.lake().clone(), None, with(&other), None);
+    let imported = (given.import_through)(
+        dir,
+        store.lake().clone(),
+        None,
+        with(&other),
+        Default::default(),
+    );
     let imported = imported
         .await
         .doing("importing after the act, the key not given")?;
@@ -354,5 +360,175 @@ async fn an_act_on_one_source_is_refused_while_anothers_keys_are_missing_too(
         ada == json!("Ada") && bob == json!("Bob"),
         "rebuilt with the key store that gives the keys back, `p1` reads Ada and `p2` Bob again; they read {ada} and {bob}"
     );
+    Ok(())
+}
+
+check!(
+    KEYS_LEFT_BEHIND_IMPORT = an_import_that_says_the_keys_were_left_behind_appends_one_block,
+    "129: an export of a lake where `crm` sealed `p1` under a version and `r` apart, and `erp` sealed `p2`, imported with a key store that gives none of their keys: without the option it is refused unavailable naming a missing key, and with the option said by an agent refused as invalid; said by a human it succeeds and appends, after the export's head, one `lease_taken` whose fence is above every fence in the export, held by the import, then one `keys_left_behind` for `crm` naming its version and key apart and one for `erp`, each naming the human, so the head is the export's plus three; `p1`, `r` and `p2` hold no `name`, its provenance left behind; opened for writing, `crm` seals on and reads back; restored through `crm`'s last ingest, the block follows that position and names `crm` alone; and with the option and every key given, it appends nothing",
+    given
+);
+
+async fn an_import_that_says_the_keys_were_left_behind_appends_one_block(
+    store: Store,
+    given: Given,
+) -> Held {
+    let reopen = &given.reopen;
+    let (keys, store) = reopen_with_keys(reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    l.ingest("crm", vec![ada]).await.must("ingesting p1")?;
+    let rae = source_record("person", "r", json!({"id": "r", "name": "Rae"}));
+    let own = IngestOpts {
+        delivery: Some("own".into()),
+        sealed_apart: true,
+        ..IngestOpts::default()
+    };
+    (fed(&l, &l.own, "crm", own, vec![rae]).await).must("ingesting r apart")?;
+    let crm_last = store.head().await.must("reading the head")?;
+    let bob = source_record("person", "p2", json!({"id": "p2", "name": "Bob"}));
+    l.ingest("erp", vec![bob]).await.must("ingesting p2")?;
+    let (k, e) = (
+        first(&keys, store.as_ref(), "crm")?,
+        first(&keys, store.as_ref(), "erp")?,
+    );
+    let a = keys.apart(store.lake(), &"crm".into());
+    let human = principal(
+        store.as_ref(),
+        PrincipalKind::Human,
+        "ops",
+        Grants::default(),
+    );
+    let agent = principal(
+        store.as_ref(),
+        PrincipalKind::Agent,
+        "a1",
+        Grants::default(),
+    );
+    let head = store.head().await.must("reading the head")?;
+    let fence = (events_after(store.as_ref(), Position(0)).await?.iter())
+        .map(|e| e.fence)
+        .max()
+        .unwrap_or(0);
+    let dir = given.scratch.join("left-import");
+    let _ = std::fs::remove_dir_all(&dir);
+    (crate::export::write(store.as_ref(), &dir).await).must("exporting")?;
+    drop(l);
+    let lake = store.lake().clone();
+    let other = Arc::new(Keys::default());
+    let import = |seams: Seams, through: Option<Position>, by: Option<&Principal>| {
+        let options = crate::conformance::Importing {
+            through,
+            by: by.cloned(),
+        };
+        (given.import_through)(dir.clone(), lake.clone(), None, seams, options)
+    };
+    let refused = import(with(&other), None, None).await.map(|_| ());
+    let missing = |s: &Situation| matches!(s, Situation::KeyMissing { source, .. } if source == "crm" || source == "erp");
+    match &refused {
+        Err(Error::Unbound { .. }) => return Ok(()),
+        Err(Error::Unavailable { situation }) if missing(situation) => {}
+        _ => {
+            return Err(Failure::new(format!(
+                "the import without the option, the keys not given, must be refused unavailable naming a missing key; it answered {refused:?}"
+            )));
+        }
+    }
+    let by_agent = import(with(&other), None, Some(&agent)).await.map(|_| ());
+    ensure!(
+        matches!(invalid_case(&by_agent), Some(Case::LeftBehindBy { .. })),
+        "the import with the option said by an agent must be refused as invalid; it answered {by_agent:?}"
+    );
+    let imported = (import(with(&other), None, Some(&human)).await)
+        .doing("importing with the option, the keys not given")?;
+    let events = events_after(imported.store.as_ref(), head).await?;
+    let block = |events: &[Event]| -> Vec<(
+        SourceId,
+        Vec<lakelands_api::id::KeyId>,
+        Vec<lakelands_api::id::KeyId>,
+    )> {
+        (events.iter().skip(1))
+            .filter_map(|e| match &e.body {
+                EventBody::KeysLeftBehind {
+                    source,
+                    keys,
+                    apart,
+                    by,
+                } if by == &human.writer() && e.fence == events[0].fence => {
+                    Some((source.clone(), keys.clone(), apart.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let leased = |events: &[Event]| {
+        matches!(events.first(), Some(Event { body: EventBody::LeaseTaken { fence: f, holder }, fence: g, .. })
+            if *f > fence && g == f && !holder.is_empty())
+    };
+    let want = vec![
+        (SourceId::from("crm"), vec![k.clone()], a.clone()),
+        (SourceId::from("erp"), vec![e.clone()], vec![]),
+    ];
+    let to = imported
+        .store
+        .head()
+        .await
+        .must("reading the import's head")?;
+    ensure!(
+        leased(&events) && block(&events) == want && events.len() == 3 && to.0 == head.0 + 3,
+        "the import with the option appends after {head:?}, the export's head, one `lease_taken` above fence {fence} and one `keys_left_behind` each naming {want:?} and {}; its head is {to:?} and it appended {events:?}",
+        human.writer()
+    );
+    let i = Lake::of(imported.store.as_ref());
+    let gone = |r: &Record| {
+        let meta = r.meta.get("name");
+        !r.fields.contains_key("name") && meta.is_some_and(|m| m.left_behind && !m.erased)
+    };
+    let (p1, r, p2) = (
+        i.read("person", "p1").await?,
+        i.read("person", "r").await?,
+        i.read("person", "p2").await?,
+    );
+    ensure!(
+        gone(&p1) && gone(&r) && gone(&p2),
+        "imported with the option, `p1`, `r` and `p2` hold no `name`, its provenance left behind; they read {p1:?}, {r:?} and {p2:?}"
+    );
+    drop(i);
+    let writer = (imported.writer)(imported.store, with(&other)).await;
+    let writer = writer.doing("opening the imported lake for writing")?;
+    let w = Lake::of(writer.as_ref());
+    let cy = source_record("person", "p3", json!({"id": "p3", "name": "Cy"}));
+    w.ingest("crm", vec![cy])
+        .await
+        .must("ingesting p3 after the import")?;
+    let name = read(&w, "p3", "name").await?;
+    ensure!(
+        name == json!("Cy"),
+        "after the import `crm` seals on under a new version; `p3` reads {name}"
+    );
+    drop(w);
+    writer.close().await.must("closing the imported lake")?;
+    let restored = (import(with(&other), Some(crm_last), Some(&human)).await)
+        .doing("restoring through `crm`'s last ingest with the option")?;
+    let events = events_after(restored.store.as_ref(), crm_last).await?;
+    let crm = want[..1].to_vec();
+    ensure!(
+        leased(&events) && block(&events) == crm && events.len() == 2,
+        "restored through {crm_last:?} with the option, the block follows it and names {crm:?} alone; it appended {events:?}"
+    );
+    restored
+        .store
+        .close()
+        .await
+        .must("closing the restored lake")?;
+    let all = (import(with(&keys), None, Some(&human)).await)
+        .doing("importing with the option, every key given")?;
+    let to = all.store.head().await.must("reading the import's head")?;
+    ensure!(
+        to == head,
+        "with the option and every key given, the import appends nothing: its head is {to:?}, the export's {head:?}"
+    );
+    all.store.close().await.must("closing the imported lake")?;
     Ok(())
 }

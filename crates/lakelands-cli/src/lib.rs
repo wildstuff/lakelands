@@ -535,7 +535,25 @@ fn command() -> Command {
                         .required(true)
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
                         .help("A directory `lakelands export` wrote"),
+                )
+                .arg(
+                    Arg::new("keys-left-behind")
+                        .long("keys-left-behind")
+                        .action(ArgAction::SetTrue)
+                        .help("Where the key store does not give a key the kept values need, say it was left behind instead of refusing: the import appends one block saying so, by the acting principal, and the values it sealed read as left behind"),
                 ),
+        )
+        .subcommand(
+            Command::new("keys-left-behind")
+                .about("Say the keys the key store does not give were left behind, by the acting principal, as one act: the values they sealed read as left behind, and each source seals on under a new version")
+                .arg(
+                    Arg::new("source")
+                        .long("source")
+                        .value_name("ID")
+                        .value_parser(clap::builder::NonEmptyStringValueParser::new())
+                        .help("Only this source's keys; by default every source's the key store does not give"),
+                )
+                .arg(Arg::new("preflight").long("preflight").action(ArgAction::SetTrue).help("Say which keys the act would say left behind, appending nothing")),
         )
         .subcommand(
             Command::new("backup")
@@ -597,6 +615,12 @@ fn command() -> Command {
                         .value_name("POSITION")
                         .value_parser(clap::value_parser!(u64))
                         .help("Stop at this position: the lake as it stood then, the backup untouched; it must end an append and not pass the backup's head"),
+                )
+                .arg(
+                    Arg::new("keys-left-behind")
+                        .long("keys-left-behind")
+                        .action(ArgAction::SetTrue)
+                        .help("Where the key store does not give a key the kept values need, say it was left behind instead of refusing: the import appends one block saying so, by the acting principal, and the values it sealed read as left behind"),
                 ),
         )
         .subcommand(
@@ -757,6 +781,22 @@ async fn dispatch(
                 ),
             );
         }
+        "keys-left-behind" => {
+            // An act on a lake's log that the store opens itself, as an
+            // import does: the key check runs before the writer opens.
+            let root = root::Root::open(&root_dir)?;
+            let location = root.location(text(sub, "lake").as_deref())?;
+            let by = root
+                .principal(&location.lake, text(sub, "as").as_deref())
+                .await?;
+            let seams = Seams {
+                engines: engines(),
+                ..root.seams()
+            };
+            let source = text(sub, "source").map(|s| lakelands_api::SourceId::from(s.as_str()));
+            let preflight = sub.get_flag("preflight");
+            return commands::keys_left_behind(out, location, seams, source, by, preflight).await;
+        }
         "import" | "restore" => {
             let root = root::Root::open(&root_dir)?;
             let dir = PathBuf::from(text(sub, "dir").unwrap_or_default());
@@ -779,19 +819,22 @@ async fn dispatch(
                 None => None,
             };
             let lake = location.lake.clone();
+            // Keys said left behind are said by the acting principal, a
+            // human or a service the store judges (129).
+            let left_behind_by = match sub.get_flag("keys-left-behind") {
+                true => Some(root.principal(&lake, text(sub, "as").as_deref()).await?),
+                false => None,
+            };
             let seams = Seams {
                 engines: engines(),
                 ..root.seams()
             };
-            let imported = commands::import(
-                out,
-                location,
-                seams,
-                &dir,
-                name == "restore",
-                through_of(sub),
-            )
-            .await;
+            let options = lakelands_store::ImportOptions {
+                through: through_of(sub),
+                left_behind_by,
+            };
+            let imported =
+                commands::import(out, location, seams, &dir, name == "restore", options).await;
             if let (Err(_), Some(keyring)) = (&imported, put_back) {
                 keyring.unrestore(&lake)?;
             }
