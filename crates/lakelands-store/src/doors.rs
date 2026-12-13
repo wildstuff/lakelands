@@ -206,6 +206,19 @@ pub async fn discard_ahead(location: Location, seams: Seams) -> Result<bool> {
     exec::run(move || Lake::discard_ahead(&location, seams)).await
 }
 
+/// Say the keys the log names of `source`, or of every source that
+/// sealed, that the key store does not give were left behind, by `by`
+/// ([`Lake::keys_left_behind`]): the host's act, which no door reaches.
+pub async fn keys_left_behind(
+    location: Location,
+    seams: Seams,
+    source: Option<SourceId>,
+    by: Principal,
+    preflight: bool,
+) -> Result<Vec<crate::LeftBehind>> {
+    exec::run(move || Lake::keys_left_behind(&location, seams, source, &by, preflight)).await
+}
+
 /// Import the export in `dir` as a new lake at `location`, on any engine
 /// (`crate::import`): the lake holds the exported log, event for event,
 /// with its projection folded, and is closed again; the host opens it as

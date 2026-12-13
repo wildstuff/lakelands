@@ -1109,7 +1109,7 @@ type Lw<'a> = (&'a Lake, &'a Writer, &'a dyn ProjectionView);
 /// again (126). One an act of removal named since, which a writer knows
 /// from the act it met or made, is not sealed under again: what the call
 /// writes after the act is not the act's, so it takes a key of its own
-/// (065).
+/// (065). Nor is one the host said was left behind (129).
 fn kept(
     (lake, w, view): Lw<'_>,
     (apart, call): Within<'_>,
@@ -1117,7 +1117,9 @@ fn kept(
 ) -> Result<Option<(KeyId, DataKey)>> {
     let source = &pair.0;
     let live = |id: &KeyId| {
-        !lake.keys.doomed(source, id) && !w.removals.iter().any(|r| r.destroyed(source, id))
+        !lake.keys.doomed(source, id)
+            && !lake.keys.left(source, id)
+            && !w.removals.iter().any(|r| r.destroyed(source, id))
     };
     let held = lakelands_core::lock(apart)
         .get(pair)

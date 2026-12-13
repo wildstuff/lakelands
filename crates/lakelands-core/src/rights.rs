@@ -296,13 +296,12 @@ impl Sight<'_> {
                 // A computed field whose function failed holds no value; its
                 // metadata says why, to whoever may read the field. An
                 // embedding with nothing to embed keeps metadata without an
-                // error, which says so, and an erased value says it was
-                // written (058).
+                // error, which says so, and an erased value, or one whose
+                // key was left behind, says it was written (058, 129).
                 if with_meta
-                    && let Some(m) = stored
-                        .meta
-                        .get(&f.name)
-                        .filter(|m| m.error.is_some() || m.erased || f.embed.is_some())
+                    && let Some(m) = stored.meta.get(&f.name).filter(|m| {
+                        m.error.is_some() || m.erased || m.left_behind || f.embed.is_some()
+                    })
                     && access(f).reads()
                 {
                     meta.insert(f.name.clone(), m.clone());

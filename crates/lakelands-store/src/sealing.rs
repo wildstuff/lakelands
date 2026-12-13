@@ -27,12 +27,13 @@ use base64::engine::general_purpose::STANDARD;
 use hkdf::HkdfExtract;
 use hmac::{Hmac, Mac};
 use lakelands_api::engine::{LakeEngine, ProjectionView};
-use lakelands_api::error::{Seam, Situation};
+use lakelands_api::error::{Flaw, Part, Seam, Situation};
 use lakelands_api::event::{Digest, Event, EventBody, Sealed};
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::{DataKey, KeyStore};
 use lakelands_api::{Error, FieldName, LakeId, Position, Result, SourceId, Value};
 use lakelands_core::canonical;
+use lakelands_core::damaged;
 use lakelands_core::lock;
 use lakelands_core::log::{PROOF_PAGE, Restorer};
 use sha2::{Digest as _, Sha256};
@@ -69,6 +70,10 @@ struct Held {
     /// names them: none seals again, though the key store has not yet
     /// destroyed it.
     doomed: BTreeSet<(SourceId, KeyId)>,
+    /// The versions and keys apart the host said were left behind (129):
+    /// none seals again, and a value one sealed that the key store does
+    /// not give folds as no value rather than failing closed.
+    left: BTreeSet<(SourceId, KeyId)>,
     /// The versions a writer sealed under that were asked of the key
     /// store again since its last window began ([`Keys::window`]).
     asked: BTreeSet<(SourceId, KeyId)>,
@@ -103,6 +108,10 @@ pub struct List {
     /// marks: only a value of one of these is read for its apart keys
     /// ([`Keys::apart_named`]).
     pub apart: Vec<KeyId>,
+    /// The versions the host said were left behind, which the list marks
+    /// with a fifth member, `true` (129): a writer that opens over a kept
+    /// projection knows them without reading the act again.
+    pub left: Vec<KeyId>,
 }
 
 impl List {
@@ -116,11 +125,16 @@ impl List {
         let marked = entries.filter(|l| l.get(3) == Some(&Value::Bool(true)));
         let apart = marked.filter_map(|l| Some(KeyId::from(l.get(0)?.as_str()?)));
         let apart = apart.collect();
+        let entries = value.as_array().into_iter().flatten();
+        let marked = entries.filter(|l| l.get(4) == Some(&Value::Bool(true)));
+        let left = marked.filter_map(|l| Some(KeyId::from(l.get(0)?.as_str()?)));
+        let left = left.collect();
         List {
             value,
             firsts,
             newest,
             apart,
+            left,
         }
     }
 }
@@ -213,18 +227,26 @@ impl Keys {
                 let held_by_store = newest.is_some_and(|u| ids.contains(u));
                 {
                     let held = lock(&self.held);
-                    ids.retain(|k| !held.doomed.contains(&(source.clone(), k.clone())));
+                    let gone = |k: &KeyId| {
+                        let k = (source.clone(), k.clone());
+                        held.doomed.contains(&k) || held.left.contains(&k)
+                    };
+                    ids.retain(|k| !gone(k));
                 }
+                // A newest version the host said was left behind is taken,
+                // not lost, whether the key store gives it or not (129).
+                let left = newest.is_some_and(|u| self.left(source, u));
                 if let Some(last) = newest.filter(|u| !ids.contains(u)) {
                     // A version the act destroyed is not lost: from its
                     // first turn it seals nothing, and the source seals
                     // under a new one (099). One the key store still
                     // holds was not destroyed, a crash inside that turn:
                     // it is 065's case, a lost key.
-                    let taken = !held_by_store
-                        && lock(&self.held)
-                            .doomed
-                            .contains(&(source.clone(), last.clone()));
+                    let taken = left
+                        || !held_by_store
+                            && lock(&self.held)
+                                .doomed
+                                .contains(&(source.clone(), last.clone()));
                     if !taken {
                         let (source, key) = (source.clone(), last.clone());
                         return Err(Error::unavailable(Situation::KeyMissing { source, key }));
@@ -232,9 +254,25 @@ impl Keys {
                 }
                 // A version made and not yet used is a new period's
                 // already.
+                // After versions left behind, a new one is made, whatever
+                // older one the key store still gives, so versions only
+                // rise; one the log named already would name two keys.
                 let id = match ids.last() {
-                    Some(id) if !(rotate && newest == Some(id)) => id.clone(),
-                    _ => store.create(&self.lake, source)?,
+                    Some(id) if !left && !(rotate && newest == Some(id)) => id.clone(),
+                    _ => {
+                        let id = store.create(&self.lake, source)?;
+                        if self.left(source, &id) {
+                            return Err(damaged(
+                                Part::KeyStore,
+                                None,
+                                Flaw::KeyNamedAgain {
+                                    source: source.clone(),
+                                    key: id,
+                                },
+                            ));
+                        }
+                        id
+                    }
                 };
                 let chosen = (id.clone(), last.cloned());
                 lock(&self.held).sealing.insert(source.clone(), chosen);
@@ -601,6 +639,9 @@ impl Keys {
         };
         let list = Arc::new(List::of(value));
         let mut held = lock(&self.held);
+        // The versions it marks left behind are known from here on (129).
+        let left = list.left.iter().map(|k| (source.clone(), k.clone()));
+        held.left.extend(left);
         if let Some(at) = at.filter(|_| held.generation == generation) {
             held.lists.insert(source.clone(), (at, list.clone()));
         }
@@ -731,6 +772,21 @@ impl Keys {
         }
         let doomed = keys.iter().map(|k| (source.clone(), k.clone()));
         lock(&self.held).doomed.extend(doomed);
+    }
+
+    /// Keep that the host said `source`'s keys `keys`, versions and keys
+    /// apart alike, were left behind (129): none seals again, and a value
+    /// one sealed that the key store does not give folds as no value.
+    pub fn leave(&self, source: &SourceId, keys: &[KeyId]) {
+        let left = keys.iter().map(|k| (source.clone(), k.clone()));
+        lock(&self.held).left.extend(left);
+    }
+
+    /// Whether the host said `source`'s key `id` was left behind.
+    pub fn left(&self, source: &SourceId, id: &KeyId) -> bool {
+        lock(&self.held)
+            .left
+            .contains(&(source.clone(), id.clone()))
     }
 
     /// Whether an act of removal named `source`'s key `id`: from then on
@@ -1061,13 +1117,37 @@ fn first_use(
         (used.iter_mut().rev()).find(|l| l.get(0).and_then(Value::as_str) == Some(key.as_str()));
     match entry.and_then(Value::as_array_mut) {
         Some(entry) => {
-            entry.resize(3, Value::Null);
-            entry.push(Value::Bool(true));
+            // A fifth member, the mark of a version left behind, stays.
+            if entry.len() < 4 {
+                entry.resize(4, Value::Null);
+            }
+            entry[3] = Value::Bool(true);
         }
         None if apart => used.push(serde_json::json!([key, at, known.0, true])),
         None => used.push(serde_json::json!([key, at, known.0])),
     }
     Ok(Some((place, Value::Array(used))))
+}
+
+/// The list [`USED`] `list` keeps for a source, with each of `keys` it
+/// names marked left behind by a fifth member, `true` (129); none where
+/// it marks every one already. The versions keep their places.
+pub fn left_behind(list: Option<&Value>, keys: &[KeyId]) -> Option<Value> {
+    let mut used = list.and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut marked = false;
+    for entry in used.iter_mut().filter_map(Value::as_array_mut) {
+        let named = entry.first().and_then(Value::as_str);
+        if !named.is_some_and(|k| keys.iter().any(|l| l.as_str() == k))
+            || entry.get(4) == Some(&Value::Bool(true))
+        {
+            continue;
+        }
+        entry.resize(entry.len().max(4), Value::Null);
+        entry.truncate(4);
+        entry.push(Value::Bool(true));
+        marked = true;
+    }
+    marked.then_some(Value::Array(used))
 }
 
 /// The version that sealed a value written at `at`, by `firsts`.

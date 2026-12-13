@@ -551,6 +551,7 @@ fn field_meta() -> FieldMeta {
         error: Some("the backing failed".into()),
         erased: true,
         on_behalf_of: Some("human:b".into()),
+        left_behind: true,
     }
 }
 

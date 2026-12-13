@@ -267,6 +267,19 @@ pub trait Harness: Send + Sync {
         None
     }
 
+    /// How this harness says a lake's keys were left behind: the [`Leave`]
+    /// a check of the act is given. A harness without one answers
+    /// `unbound`.
+    fn leaver(&self) -> Leave {
+        Arc::new(|_, _, _| {
+            Box::pin(async {
+                let op = "keys_left_behind".to_owned();
+                let seam = lakelands_api::error::Seam::Operation { op };
+                Err(lakelands_api::Error::unbound(seam))
+            })
+        })
+    }
+
     /// How this harness builds a lake's projection ahead: the [`Ahead`] a
     /// check of an upgrade is given. A harness without one answers
     /// `unbound`.
@@ -371,6 +384,8 @@ pub struct Given {
     pub location: Option<lakelands_api::Location>,
     /// How the harness builds a lake's projection ahead.
     pub ahead: Ahead,
+    /// How the harness says a lake's keys were left behind.
+    pub leave: Leave,
     /// How the harness marks a lake's projection one layout back.
     pub lower: Lower,
     /// How the harness opens a standby beside the check's lake.
@@ -408,6 +423,39 @@ pub type StandbyFuture =
 /// What a standby's tries come to: `Ok` once it holds the lease, or the
 /// error of the try that failed, after which it tries no more.
 pub type Standing = Pin<Box<dyn Future<Output = lakelands_api::Result<()>> + Send>>;
+
+/// Says the keys of a lake at a location of the harness's engine that its
+/// key store does not give were left behind, as the host does
+/// (`lakelands_store::keys_left_behind`, 129).
+pub type Leave = Arc<dyn Fn(lakelands_api::Location, Seams, Leaving) -> LeaveFuture + Send + Sync>;
+
+/// The future a [`Leave`] answers: each source's listed versions and
+/// keys apart.
+pub type LeaveFuture = Pin<
+    Box<
+        dyn Future<
+                Output = lakelands_api::Result<
+                    Vec<(
+                        lakelands_api::SourceId,
+                        Vec<lakelands_api::id::KeyId>,
+                        Vec<lakelands_api::id::KeyId>,
+                    )>,
+                >,
+            > + Send
+            + 'static,
+    >,
+>;
+
+/// What a [`Leave`] is asked.
+#[derive(Clone, Debug)]
+pub struct Leaving {
+    /// The source, or every source that sealed.
+    pub source: Option<lakelands_api::SourceId>,
+    /// Who says it.
+    pub by: lakelands_api::Principal,
+    /// Whether it only names what it would list.
+    pub preflight: bool,
+}
 
 /// Builds the projection of the lake at a location of the harness's
 /// engine ahead, beside the writer that holds it, as `lakelands
@@ -847,6 +895,7 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         fault: harness.faulter(),
         location: harness.location(store.lake()),
         ahead: harness.aheader(),
+        leave: harness.leaver(),
         lower: harness.lowerer(),
         standby: harness.standbyer(),
         format: harness.formatter(),

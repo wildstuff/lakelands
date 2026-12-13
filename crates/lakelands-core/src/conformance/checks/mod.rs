@@ -84,6 +84,7 @@ mod kept_triggers;
 mod key_proven;
 mod key_versions;
 mod keys;
+mod keys_left_behind;
 mod lake_format;
 mod landing;
 mod latest;
@@ -931,6 +932,7 @@ pub const ALL: &[Check] = &[
     key_versions::VERSION_DESTROYED,
     key_versions::KEY_PERIOD,
     key_versions::KEY_PERIOD_TOLD,
+    keys_left_behind::KEYS_LEFT_BEHIND,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
     forgotten::FORGET_GROUPS_BY_ACT,

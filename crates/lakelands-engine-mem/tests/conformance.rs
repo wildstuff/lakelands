@@ -18,8 +18,8 @@ use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
     Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
-    ImportedLake, LARGE_LAKE, Meter, Relimit, Reopen, Standby, Twin, below, continue_below,
-    run_all, run_one,
+    ImportedLake, LARGE_LAKE, Leave, Leaving, Meter, Relimit, Reopen, Standby, Twin, below,
+    continue_below, run_all, run_one,
 };
 use lakelands_engine_mem::MemoryOpener;
 use peak_alloc::PeakAlloc;
@@ -211,6 +211,23 @@ impl Harness for Memory {
             drop(held);
             let seams = engine(Arc::new(opener), host);
             lakelands_store::lake_format(&Location::memory(lake.as_str()), &seams)
+        })
+    }
+
+    fn leaver(&self) -> Leave {
+        let opener = self.opener.clone();
+        Arc::new(move |location, host, ask: Leaving| {
+            let opener = opener.clone();
+            Box::pin(async move {
+                let seams = engine(Arc::new(opener), host);
+                let (source, by, pre) = (ask.source, ask.by, ask.preflight);
+                let left =
+                    lakelands_store::keys_left_behind(location, seams, source, by, pre).await?;
+                Ok(left
+                    .into_iter()
+                    .map(|l| (l.source, l.keys, l.apart))
+                    .collect())
+            })
         })
     }
 
