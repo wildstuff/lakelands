@@ -1454,7 +1454,7 @@ pub(crate) fn judge_candidates(
             };
             Ok(())
         };
-        // INTERIM: lakelands#1670 — a candidate is judged for its own
+        // INTERIM: lakelands#2088 — a candidate is judged for its own
         // source; one that names none is judged for no source, so neither
         // a forgotten source nor what its source is admitted to refuses it.
         let had: Had<'_> = (lake, &w, view.as_ref(), &forgotten);

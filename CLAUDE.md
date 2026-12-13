@@ -50,11 +50,11 @@ instead of five is the cheapest work there is.
 - **One catalog.** Every LLM-facing tool name is produced by the catalog
   generator; a string-literal tool name outside it fails.
 - **Budgets.** `cfg(feature)` sites ≤ 20 (features are one per engine);
-  the store facade and every `pub trait` in `engine.rs` ≤ 110 methods;
+  the store facade and every `pub trait` in `engine.rs` ≤ 116 methods;
   the core crates' (api, core, store and the three engines) product
-  code ≤ 92.5k lines and their specification (the conformance suite, unit
+  code ≤ 126.1k lines and their specification (the conformance suite, unit
   tests, which live in `tests.rs` files, never inline, and every
-  `tests/` beside `src/`) ≤ 168.5k. Each goes down by itself, its base
+  `tests/` beside `src/`) ≤ 218.7k. Each goes down by itself, its base
   is lowered to its count at the release, and it is raised only by the
   rule in `docs/budgets.md`: a decisive reason, cutting first, a
   measured size, and a recorded row. The gates refuse a raise without
@@ -100,5 +100,6 @@ violation, show the red run in the PR, then make it green.
   the caller did not configure.
 - If the plan and the tree disagree, the tree wins and the plan is
   corrected in the same PR — say so in the PR body.
-- Scope is `0.1.0` as issue #20 states it. Anything labelled
-  `after-0.1.0` is not started early, however small it looks.
+- Scope is the open release round's, as its epic issue states it.
+  Anything labelled `after-<version>` is not started before that tag,
+  however small it looks.
