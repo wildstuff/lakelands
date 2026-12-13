@@ -14,12 +14,21 @@
 //! | one probe per declaration |    1.13 s |   18.50 s |   29.89 s |    16.3 |
 //! | one probe per set         |    187 ms |    1.24 s |    1.07 s |     6.6 |
 //! | declared list per judgement |  280 ms |    2.0 s  |    0.55 s |     7.3 |
+//! | head lookup borrows         |    135 ms |    600 ms |    305 ms |     4.4 |
 //!
-//! (The last row was measured on a loaded machine, so its first applies
+//! (The declared-list row was measured on a loaded machine, so its first applies
 //! are slower than the rows above it; the one before it, there, took
 //! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
 //! between the first two builds, clear of each; that of the apply again,
-//! 2 s, between the last two.
+//! 2 s, between the two rows before the last.
+//!
+//! The last row (lakelands#2070): the memory engine's commit decided
+//! each re-indexed type's looked-up fields over a copy of every
+//! declaration in force, a copy per type, so the commit of a set grew
+//! with its square; it reads them in place now. In a release build the
+//! ratio fell from 8.3 to about 4, and the ratio's ceiling, 6.5, sits
+//! between the two (it was 8.0, a fraction under the quadratic
+//! commit's 8.3).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -37,6 +46,8 @@ use lakelands_engine_mem::MemoryOpener;
 const FIRST: Duration = Duration::from_secs(6);
 /// The ceiling of the K = 400 set applied again, wholly in force.
 const AGAIN: Duration = Duration::from_secs(2);
+/// The ceiling of the 400/100 ratio of the first applies.
+const GROWTH: f64 = 6.5;
 
 /// Four value types, then `k` types of 20 fields, five of each value
 /// type, then a verb on each type.
@@ -107,14 +118,14 @@ async fn least(k: usize) -> (Duration, Duration) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_set_four_times_larger_costs_less_than_eight_times_as_much() {
+async fn a_set_four_times_larger_costs_less_than_six_and_a_half_times_as_much() {
     let (small, _) = least(100).await;
     let (large, again) = least(400).await;
     eprintln!("100 first {small:?}, 400 first {large:?}, 400 again {again:?}");
     let ratio = large.as_secs_f64() / small.as_secs_f64();
     assert!(
-        ratio < 8.0,
-        "400 types took {ratio:.1} times 100: {large:?} against {small:?}"
+        ratio < GROWTH,
+        "400 types took {ratio:.1} times 100, over {GROWTH}: {large:?} against {small:?}"
     );
     assert!(
         large < FIRST,
