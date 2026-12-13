@@ -246,6 +246,10 @@ pub(crate) const EACH_SINCE: u32 = 29;
 /// (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
 pub(crate) const STEP_SINCE: u32 = 29;
 
+/// The log format that brought `keys_left_behind`
+/// (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
+pub(crate) const LEFT_BEHIND_SINCE: u32 = 29;
+
 /// Whether `body` declares a type, or migrates one to a shape, with a
 /// constraint `named` holds of.
 fn set_rule_in(
@@ -336,7 +340,8 @@ fn padded(b: &str) -> bool {
 /// brought them, 24 ([`OLDEST_LOG_FORMAT`]'s doc, `docs/log-format.md` §6);
 /// and a `context.asked_through` in an event written in a log format earlier
 /// than 26 (122); and a `borrow` declaration in one earlier than 27; and a
-/// constraint's `over`, a set rule (124), in one earlier than 28.
+/// constraint's `over`, a set rule (124), in one earlier than 28; and a
+/// `keys_left_behind` (129) in one earlier than 29.
 /// No door puts any there; a reader holds the
 /// rule for a log written by something else.
 #[doc(hidden)]
@@ -374,6 +379,13 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
                 since: ERASURE_SINCE,
             });
         }
+    }
+    if event.v < LEFT_BEHIND_SINCE && matches!(event.body, EventBody::KeysLeftBehind { .. }) {
+        return Some(Flaw::KindSince {
+            kind: "keys_left_behind".to_owned(),
+            v: event.v,
+            since: LEFT_BEHIND_SINCE,
+        });
     }
     if event.v < BORROW_SINCE
         && let EventBody::Declared {
