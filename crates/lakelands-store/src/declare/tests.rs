@@ -223,3 +223,18 @@ fn an_integer_fault_is_told_as_the_written_declaration_tells_it() {
         );
     }
 }
+
+/// The store's judgement of a number stands on canonical's bound: both
+/// keep 2^53 − 1 and both refuse the integer after it, so what a
+/// declaration may carry is the same in either.
+#[test]
+fn within_agrees_with_canonicals_bound_at_its_edge() {
+    use lakelands_api::canonical::{integer_too_large, MAX_EXACT_INTEGER as MAX};
+    use serde::Serialize;
+    for (n, held) in [(MAX, true), (MAX + 1, false)] {
+        assert_eq!(serde_json::json!([n]).serialize(Within).is_ok(), held);
+        assert_eq!(integer_too_large(&serde_json::json!([n])).is_none(), held);
+        let neg = -(n as i64);
+        assert_eq!(neg.serialize(Within).is_ok(), held);
+    }
+}

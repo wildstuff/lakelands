@@ -2323,8 +2323,8 @@ impl serde::ser::Error for Outside {
     }
 }
 
-/// The largest integer a written number holds exactly.
-const WITHIN: u64 = (1 << 53) - 1;
+/// The largest integer a written number holds exactly, as canonical keeps it.
+const WITHIN: u64 = lakelands_api::canonical::MAX_EXACT_INTEGER;
 
 impl Within {
     fn number(self, within: bool) -> std::result::Result<(), Outside> {
