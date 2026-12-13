@@ -296,7 +296,45 @@ fn a_kept_statement_run_again_with_other_values_is_not_compiled_again() {
     );
 }
 
-/// Every connection that may delete overwrites what it deletes, and a new
+/// A connection the engine makes keeps as many compiled statements as
+/// `KEPT_STATEMENTS` says, a writer's and a reader's alike: the first of
+/// that many texts is still the statement that ran, and one text more
+/// puts it out. The driver's own cache holds 16, fewer than one fold's
+/// texts, which cost a fifth of a fold's work in compiling them again
+/// (lakelands#2080). Read in SQLite's own count of a statement's runs,
+/// which a statement compiled anew starts at nought.
+#[test]
+fn a_connection_keeps_its_statements_compiled() {
+    let dir = std::env::temp_dir().join(format!("lakelands-kept-count-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("projection.db");
+    let tuning = SqliteTuning::default();
+    let text = |n: usize| format!("SELECT {n}");
+    let runs_of_the_first = |conn: &rusqlite::Connection, texts: usize| {
+        conn.flush_prepared_statement_cache();
+        for n in 0..texts {
+            let mut s = conn.prepare_cached(&text(n)).unwrap();
+            s.query_row([], |_| Ok(())).unwrap();
+        }
+        let first = conn.prepare_cached(&text(0)).unwrap();
+        first.get_status(StatementStatus::Run)
+    };
+    let kept = crate::handle::KEPT_STATEMENTS;
+    let writer = crate::handle::connect(&path, &tuning, true).unwrap();
+    let reader = crate::handle::connect(&path, &tuning, false).unwrap();
+    let seen =
+        [&writer, &reader].map(|c| (runs_of_the_first(c, kept), runs_of_the_first(c, kept + 1)));
+    drop((writer, reader));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(kept >= 64, "one fold of one type runs more than 16 texts");
+    assert_eq!(
+        seen,
+        [(1, 0), (1, 0)],
+        "the runs of the first of {kept} texts and of {kept} and one, on a writer and a reader"
+    );
+}
+
 /// file holds pages of 4 KiB and incremental vacuum
 /// (`ERASED_VALUE_LEAVES_THE_FILE`): a writer's connection, which the
 /// writer, a scratch's fold and the writer after a swap each make, reads
