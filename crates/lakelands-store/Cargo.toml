@@ -32,6 +32,7 @@ lakelands-engine-mem = { path = "../lakelands-engine-mem" }
 lakelands-engine-pg = { path = "../lakelands-engine-pg" }
 lakelands-engine-sqlite = { path = "../lakelands-engine-sqlite" }
 lakelands-test-pg.workspace = true
+stats_alloc.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 
