@@ -14,7 +14,7 @@ use lakelands_api::IngestOpts;
 
 check!(
     KEYS_LEFT_BEHIND = a_sources_keys_left_behind_read_as_no_value_and_it_seals_on,
-    "129: a lake whose key store does not give the version `crm` sealed under refuses `crm`'s next ingest as unavailable naming it; the act, made by an agent, is refused as invalid; made where every key is given, or naming a source that sealed nothing, it is refused as invalid; none of these, nor a preflight, which lists the version, takes the lease or appends anything, and after the preflight `crm`'s ingest is still refused; the act lists it and appends, after its open's `lease_taken`, one `keys_left_behind` naming the source, the version, the key apart of `r`'s delivery and the human who made it; opened again, `p1` and `r` hold no `name`, its provenance saying left behind and not erased, while its other fields read; `crm`'s next ingest seals under a new version the key store made and reads back, and a later window of `r`'s delivery under a new key apart; a rebuild answers the same, and so does an import of its export with that key store; and the act made again lists nothing and is refused",
+    "129: a lake whose key store does not give the version `crm` sealed under refuses `crm`'s next ingest as unavailable naming it; the act, made by an agent or by the store itself, is refused as invalid; made where every key is given, or naming a source that sealed nothing, it is refused as invalid; none of these, nor a preflight, which lists the version, takes the lease or appends anything, and after the preflight `crm`'s ingest is still refused; the act lists it and appends, after its open's `lease_taken`, one `keys_left_behind` naming the source, the version, the key apart of `r`'s delivery and the human who made it; opened again, `p1` and `r` hold no `name`, its provenance saying left behind and not erased, while its other fields read; `crm`'s next ingest seals under a new version the key store made and reads back, and a later window of `r`'s delivery under a new key apart; a rebuild answers the same, and so does an import of its export with that key store; and the act made again lists nothing and is refused",
     given
 );
 
@@ -58,6 +58,12 @@ async fn a_sources_keys_left_behind_read_as_no_value_and_it_seals_on(
         store.as_ref(),
         PrincipalKind::Agent,
         "a1",
+        Grants::default(),
+    );
+    let system = principal(
+        store.as_ref(),
+        PrincipalKind::System,
+        "lakelands",
         Grants::default(),
     );
     let leave = |seams: Seams, source: Option<&str>, by: &Principal, preflight: bool| {
@@ -105,6 +111,11 @@ async fn a_sources_keys_left_behind_read_as_no_value_and_it_seals_on(
     ensure!(
         matches!(invalid_case(&by_agent), Some(Case::LeftBehindBy { .. })),
         "the act made by an agent must be refused as invalid; it answered {by_agent:?}"
+    );
+    let by_system = leave(with(&other), Some("crm"), &system, false).await;
+    ensure!(
+        matches!(invalid_case(&by_system), Some(Case::LeftBehindBy { .. })),
+        "the act made by the store itself must be refused as invalid; it answered {by_system:?}"
     );
     let erp = leave(with(&other), Some("erp"), &human, false).await;
     ensure!(
@@ -365,7 +376,7 @@ async fn an_act_on_one_source_is_refused_while_anothers_keys_are_missing_too(
 
 check!(
     KEYS_LEFT_BEHIND_IMPORT = an_import_that_says_the_keys_were_left_behind_appends_one_block,
-    "129: an export of a lake where `crm` sealed `p1` under a version and `r` apart, and `erp` sealed `p2`, imported with a key store that gives none of their keys: without the option it is refused unavailable naming a missing key, and with the option said by an agent refused as invalid; said by a human it succeeds and appends, after the export's head, one `lease_taken` whose fence is above every fence in the export, held by the import, then one `keys_left_behind` for `crm` naming its version and key apart and one for `erp`, each naming the human, so the head is the export's plus three; `p1`, `r` and `p2` hold no `name`, its provenance left behind; opened for writing, `crm` seals on and reads back; restored through `crm`'s last ingest, the block follows that position and names `crm` alone; and with the option and every key given, it appends nothing",
+    "129: an export of a lake where `crm` sealed `p1` under a version and `r` apart, and `erp` sealed `p2`, imported with a key store that gives none of their keys: without the option it is refused unavailable naming a missing key, and with the option said by an agent or by the store itself refused as invalid; said by a human it succeeds and appends, after the export's head, one `lease_taken` whose fence is above every fence in the export, held by the import, then one `keys_left_behind` for `crm` naming its version and key apart and one for `erp`, each naming the human, so the head is the export's plus three; `p1`, `r` and `p2` hold no `name`, its provenance left behind; opened for writing, `crm` seals on and reads back; restored through `crm`'s last ingest, the block follows that position and names `crm` alone; and with the option and every key given, it appends nothing",
     given
 );
 
@@ -406,6 +417,12 @@ async fn an_import_that_says_the_keys_were_left_behind_appends_one_block(
         "a1",
         Grants::default(),
     );
+    let system = principal(
+        store.as_ref(),
+        PrincipalKind::System,
+        "lakelands",
+        Grants::default(),
+    );
     let head = store.head().await.must("reading the head")?;
     let fence = (events_after(store.as_ref(), Position(0)).await?.iter())
         .map(|e| e.fence)
@@ -439,6 +456,11 @@ async fn an_import_that_says_the_keys_were_left_behind_appends_one_block(
     ensure!(
         matches!(invalid_case(&by_agent), Some(Case::LeftBehindBy { .. })),
         "the import with the option said by an agent must be refused as invalid; it answered {by_agent:?}"
+    );
+    let by_system = import(with(&other), None, Some(&system)).await.map(|_| ());
+    ensure!(
+        matches!(invalid_case(&by_system), Some(Case::LeftBehindBy { .. })),
+        "the import with the option said by the store itself must be refused as invalid; it answered {by_system:?}"
     );
     let imported = (import(with(&other), None, Some(&human)).await)
         .doing("importing with the option, the keys not given")?;

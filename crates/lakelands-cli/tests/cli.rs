@@ -2535,7 +2535,12 @@ fn keys_lost_are_said_left_behind_at_the_import_and_as_an_act() {
         act.out
     );
     let twice = from.run(&["keys-left-behind"]);
-    assert_eq!(twice.code, 1, "nothing is left behind twice: {}", twice.out);
+    assert_eq!((twice.code, twice.out.as_str()), (1, ""), "{}", twice.err);
+    assert!(
+        twice.err.contains("nothing is left behind"),
+        "the second act must be refused as nothing left behind: {}",
+        twice.err
+    );
 }
 
 #[test]
