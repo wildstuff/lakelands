@@ -37,6 +37,9 @@ pub struct Entry<T> {
 /// fields are computed from (a type, a function, a value type) is held
 /// behind a pointer: a recomputation kept as a step shares the entries it
 /// reads ([`Ontology::computing`]), and one replaced here stays its own.
+/// Verbs and the lists as declared are behind one too: a declaration
+/// checked against the lake with it put copies the lake, and the copy
+/// shares what it does not change (lakelands#2082).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ontology {
     /// Types.
@@ -44,7 +47,7 @@ pub struct Ontology {
     /// Value types.
     pub value_types: BTreeMap<String, Arc<Entry<ValueTypeDecl>>>,
     /// Verbs.
-    pub verbs: BTreeMap<VerbName, Entry<VerbDecl>>,
+    pub verbs: BTreeMap<VerbName, Arc<Entry<VerbDecl>>>,
     /// Triggers, by name.
     pub triggers: BTreeMap<String, Entry<TriggerDecl>>,
     /// Object sets, by name.
@@ -61,10 +64,32 @@ pub struct Ontology {
     withdrawn: BTreeMap<String, Declared>,
     /// Each type's `depends_on` lists as they were declared, field by
     /// field: the completed lists are made again from them.
-    listed: BTreeMap<TypeName, Vec<Vec<FieldName>>>,
+    listed: BTreeMap<TypeName, Arc<[Vec<FieldName>]>>,
     /// The writer's tool names, as these declarations make them; none in
     /// a reader's ontology.
     names: Option<Arc<ToolNames>>,
+}
+
+/// A declaration [`Ontology::set_aside`] took out of force, by kind,
+/// with what it was held as.
+#[derive(Debug)]
+pub(crate) enum Aside {
+    /// A type, with its lists as declared.
+    Type(
+        TypeName,
+        Option<Arc<Entry<TypeDecl>>>,
+        Option<Arc<[Vec<FieldName>]>>,
+    ),
+    /// A value type.
+    ValueType(String, Option<Arc<Entry<ValueTypeDecl>>>),
+    /// A verb.
+    Verb(VerbName, Option<Arc<Entry<VerbDecl>>>),
+    /// A trigger.
+    Trigger(String, Option<Entry<TriggerDecl>>),
+    /// An object set.
+    ObjectSet(String, Option<Entry<ObjectSetDecl>>),
+    /// Nothing: a kind set aside by no check.
+    Nothing,
 }
 
 /// The tool names a lake's declarations make, each with what makes it,
@@ -333,7 +358,7 @@ impl Ontology {
                         Ok(own) => (own, None),
                         Err(held) => (Entry::clone(&held), Some(held)),
                     };
-                    let listed = self.listed.get(&name).into_iter().flatten();
+                    let listed = self.listed.get(&name).into_iter().flat_map(|l| l.iter());
                     computed(&mut e.decl)
                         .zip(listed)
                         .for_each(|(f, l)| f.depends_on.clone_from(l));
@@ -430,7 +455,7 @@ impl Ontology {
     /// `depends_on` its declaration listed, not the completed one.
     pub fn as_declared(&self, name: &TypeName) -> Result<TypeDecl, Error> {
         let mut t = self.ty(name)?.clone();
-        let listed = self.listed.get(name).into_iter().flatten();
+        let listed = self.listed.get(name).into_iter().flat_map(|l| l.iter());
         computed(&mut t)
             .zip(listed)
             .for_each(|(f, l)| f.depends_on.clone_from(l));
@@ -508,6 +533,55 @@ impl Ontology {
         }
     }
 
+    /// The type, value type, verb, trigger or object set `name` out of
+    /// force, kept to be put back as it was by [`Ontology::put_back`]. The
+    /// tool names it made stay: a check reads a name's sources only as far
+    /// as the lake holds them ([`ToolNames::clear`]), and one that finds a
+    /// problem among them works them out of the lake itself.
+    pub(crate) fn set_aside(&mut self, kind: DeclarationKind, name: &str) -> Aside {
+        match kind {
+            DeclarationKind::Type => {
+                let ty = TypeName::from(name);
+                let listed = self.listed.remove(&ty);
+                let entry = self.types.remove(&ty);
+                Aside::Type(ty, entry, listed)
+            }
+            DeclarationKind::ValueType => {
+                Aside::ValueType(name.to_owned(), self.value_types.remove(name))
+            }
+            DeclarationKind::Verb => {
+                let verb = VerbName::from(name);
+                let entry = self.verbs.remove(&verb);
+                Aside::Verb(verb, entry)
+            }
+            DeclarationKind::Trigger => Aside::Trigger(name.to_owned(), self.triggers.remove(name)),
+            DeclarationKind::ObjectSet => {
+                Aside::ObjectSet(name.to_owned(), self.object_sets.remove(name))
+            }
+            _ => Aside::Nothing,
+        }
+    }
+
+    /// What [`Ontology::set_aside`] took out, in force again as it was.
+    pub(crate) fn put_back(&mut self, aside: Aside) {
+        fn back<K: Ord, E>(m: &mut BTreeMap<K, E>, k: K, e: Option<E>) {
+            if let Some(e) = e {
+                m.insert(k, e);
+            }
+        }
+        match aside {
+            Aside::Type(ty, entry, listed) => {
+                back(&mut self.listed, ty.clone(), listed);
+                back(&mut self.types, ty, entry);
+            }
+            Aside::ValueType(name, e) => back(&mut self.value_types, name, e),
+            Aside::Verb(verb, e) => back(&mut self.verbs, verb, e),
+            Aside::Trigger(name, e) => back(&mut self.triggers, name, e),
+            Aside::ObjectSet(name, e) => back(&mut self.object_sets, name, e),
+            Aside::Nothing => {}
+        }
+    }
+
     /// The declaration in force of `kind` and `name`, if any.
     pub fn held_named(&self, kind: DeclarationKind, name: &str) -> Option<Declaration> {
         fn of<T: Clone>(e: Option<&impl Borrow<Entry<T>>>) -> Option<T> {
@@ -565,15 +639,17 @@ impl Ontology {
             held.is_some_and(|e| &e.borrow().decl == d)
         }
         match declaration {
-            Declaration::Type(t) => {
+            // A type not held is not completed to be compared with nothing
+            // (lakelands#2082).
+            Declaration::Type(t) => self.types.get(&t.name).is_some_and(|e| {
                 let mut t = t.clone();
                 self.complete(&mut t);
                 let keyed = |mut t: TypeDecl| {
                     t.key = t.key_fields().to_vec();
                     t
                 };
-                (self.types.get(&t.name)).is_some_and(|e| keyed(e.decl.clone()) == keyed(t))
-            }
+                keyed(e.decl.clone()) == keyed(t)
+            }),
             Declaration::ValueType(v) => is(self.value_types.get(v.name.as_str()), v),
             Declaration::Verb(v) => is(self.verbs.get(&v.name), v),
             Declaration::Trigger(t) => is(self.triggers.get(t.name.as_str()), t),

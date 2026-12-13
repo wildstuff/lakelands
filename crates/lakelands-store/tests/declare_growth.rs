@@ -19,6 +19,7 @@
 //! | head lookup borrows         |    135 ms |    600 ms |    305 ms |     4.4 |
 //! | held as put, judged in place |   266 ms |    1.17 s |    334 ms |     4.4 |
 //! | names once, each value framed |     87 ms |    353 ms |    109 ms |     4.0 |
+//! | fields kept, not walked     |     66 ms |    266 ms |     64 ms |     4.0 |
 //!
 //! (The declared-list row was measured on a loaded machine, so its first applies
 //! are slower than the rows above it; the one before it, there, took
@@ -60,6 +61,14 @@
 //! to 109–144 ms over two runs, and up to 217 ms with two runs of the
 //! core crates' tests at once; its ceiling came down from 600 ms to
 //! 500 ms, half as much again as the 334 ms measured under heavier load.
+//!
+//! The row "fields kept, not walked" (lakelands#2082) was measured on an
+//! idle fleet machine, where the build before it took 88 ms, 361 ms and
+//! 114 ms: a type declared again with its fields' names and kinds as
+//! they stand changes none another type pairs by, so the lake's other
+//! types are not walked to find them, and their relations are walked
+//! only for a relation the type does not hold. A CI run without it, under
+//! load, took 556 ms to apply again, over the ceiling; the ceiling stays.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

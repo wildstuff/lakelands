@@ -998,24 +998,35 @@ fn form(
         let Value::Object(members) = event else {
             return canonical::to_vec(event);
         };
-        let mut line = members.clone();
-        for name in leave(i, event) {
-            line.remove(name);
-        }
-        for (name, value) in &shared {
-            match (value, line.get_mut(name)) {
-                (Value::Object(framed), Some(Value::Object(held)))
+        // Each member written from the event as it is, no copy of it made:
+        // what the line leaves out is skipped, and a member the frame holds
+        // part of is written without that part, or left out with nothing
+        // else in it (lakelands#2082).
+        let left = leave(i, event);
+        let mut line = Vec::with_capacity(members.len());
+        for (name, value) in members {
+            if left.contains(&name.as_str()) {
+                continue;
+            }
+            let bytes = match (shared.get(name), value) {
+                (None, _) => canonical::to_vec(value),
+                (Some(Value::Object(framed)), Value::Object(held))
                     if NESTED.contains(&name.as_str()) =>
                 {
-                    framed.keys().for_each(|k| drop(held.remove(k)));
-                    if held.is_empty() {
-                        line.remove(name);
+                    let rest: Vec<_> = (held.iter())
+                        .filter(|(k, _)| !framed.contains_key(*k))
+                        .map(|(k, v)| (k.as_str(), canonical::to_vec(v)))
+                        .collect();
+                    if rest.is_empty() {
+                        continue;
                     }
+                    canonical::object_of(rest)
                 }
-                _ => drop(line.remove(name)),
-            }
+                (Some(_), _) => continue,
+            };
+            line.push((name.as_str(), bytes));
         }
-        canonical::to_vec(&Value::Object(line))
+        canonical::object_of(line)
     });
     let lines = lines.collect();
     let frame = framed.then(|| {

@@ -1669,11 +1669,11 @@ fn judged_set(
     for (i, d) in declarations.iter().enumerate() {
         let judge = |o: &Ontology| declare::check_declaration(o, d, false);
         let alone = plain && slots[i].iter().all(|s| times[&key(s)] == 1);
-        let put = |o: &mut Ontology| put_leaving(o, d, shown, &own);
         let checked = match held_as_put {
             true => Some(judge(ontology)),
-            false => (alone.then(|| judged_in(shared.to_mut(), ontology, &slots[i], put, judge)))
-                .flatten(),
+            false => {
+                (alone.then(|| judged_in(shared.to_mut(), ontology, &slots[i], judge))).flatten()
+            }
         };
         let checked = checked.unwrap_or_else(|| {
             let mut probe = std::borrow::Cow::Borrowed(ontology);
@@ -1722,12 +1722,13 @@ fn slots(d: &Declaration) -> Vec<Declaration> {
 /// `judge` of the last of `slots` against `shared`, the lake `o` with the
 /// whole set put, where no other declaration touches them, if that is the
 /// lake with every other one put: in force, `shared` holds them as `o`
-/// does; new, they are taken out for the judgement and `put` back after.
+/// does; new, they are set aside for the judgement and put back after as
+/// they were, which is as putting them again would leave them
+/// (lakelands#2082).
 fn judged_in(
     shared: &mut Ontology,
     o: &Ontology,
     slots: &[Declaration],
-    put: impl FnOnce(&mut Ontology),
     judge: impl FnOnce(&Ontology) -> Result<()>,
 ) -> Option<Result<()>> {
     let d = slots.last()?;
@@ -1736,14 +1737,12 @@ fn judged_in(
         return alike.then(|| judge(shared));
     }
     (slots.iter().all(|s| o.next_version(s) == 1)).then_some(())?;
-    for s in slots {
-        match s.named() {
-            (DeclarationKind::ValueType, name) => drop(shared.value_types.remove(name)),
-            (kind, name) => shared.take_out(kind, name),
-        }
-    }
+    let aside: Vec<_> = (slots.iter())
+        .map(|s| s.named())
+        .map(|(kind, name)| shared.set_aside(kind, name))
+        .collect();
     let judged = judge(shared);
-    put(shared);
+    aside.into_iter().rev().for_each(|a| shared.put_back(a));
     Some(judged)
 }
 
