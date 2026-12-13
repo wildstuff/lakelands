@@ -555,3 +555,50 @@ fn a_setting_put_before_the_declaration_starts_its_pair() {
         "the pair waits on its build"
     );
 }
+
+/// Re-indexing every type of a bundle in one commit costs the bundle's
+/// size, not its square (lakelands#2099): the least of five commits of
+/// K = 400 types with a verb each, against K = 100, stays under 8
+/// (linear: 4, quadratic: 16), beside `relooked`'s guard in core.
+#[test]
+fn committing_a_bundle_four_times_larger_costs_less_than_eight_times_as_much() {
+    use lakelands_api::ontology::StorageKind;
+    use lakelands_core::conformance::fixture::{field, type_decl, write_verb};
+    let least = |k: usize| {
+        (0..5)
+            .map(|_| {
+                let puts: Vec<Put> = (0..k)
+                    .map(|t| {
+                        Declaration::Type(type_decl(
+                            &format!("t{t}"),
+                            vec![field("f", StorageKind::Text)],
+                        ))
+                    })
+                    .chain(
+                        (0..k)
+                            .map(|t| write_verb(&format!("mark{t}"), &format!("t{t}"), "f", "'x'")),
+                    )
+                    .map(|declaration| {
+                        Put::Declaration(Declared {
+                            declaration,
+                            version: 1,
+                            schema_hash: None,
+                            since: Position(1),
+                        })
+                    })
+                    .collect();
+                let mut p = Projection::default();
+                let at = std::time::Instant::now();
+                p.commit(puts, Position(1)).unwrap();
+                at.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let (small, large) = (least(100), least(400));
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 8.0,
+        "400 types took {ratio:.1} times 100: {large:?} against {small:?}"
+    );
+}
