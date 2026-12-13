@@ -37,7 +37,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::engine::ProjectionView;
-use lakelands_api::error::{Case, Place, Said};
+use lakelands_api::error::{Act, Case, Place, Said, Situation};
 use lakelands_api::event::{EventBody, EventId, Sealed};
 use lakelands_api::id::KeyId;
 use lakelands_api::principal::WriteContext;
@@ -120,18 +120,27 @@ fn window(
     crate::writes::check_context(lake, &how.0, who)?;
     let mut w = lake.for_write()?;
     let _window = lake.keys.window();
-    let (tip, apart, mut named) = (w.tip.clone(), how.2.0, BTreeSet::new());
+    let (apart, mut named) = (how.2.0, BTreeSet::new());
     let answer = decide(lake, (&mut w, &mut named), who, how, source, records);
-    // An append that moved the tip is durable, though its fold failed.
-    let stands = answer.is_ok() || w.tip != tip;
+    // An append the engine was given may have committed, though it or its
+    // fold failed, unless the engine says it appended nothing (126).
+    let stands = answer.as_ref().err().is_none_or(|e| !appended_nothing(e));
     if let Some(apart) = apart {
         settle(lake, apart, stands.then_some(&named));
     }
     answer
 }
 
-/// After a window answers, each key it made that its append, committed,
-/// names stands as the call's; every other seals nothing and is
+/// Whether `e`, a refused append's, says the engine appended nothing: the
+/// lease was gone before any commit was sent.
+fn appended_nothing(e: &Error) -> bool {
+    let nothing = Some(Act::Appended);
+    matches!(e.situation(), Some(Situation::LeaseNotHeld { undone, .. }
+        | Situation::LeaseStale { undone, .. }) if *undone == nothing)
+}
+
+/// After a window answers, each key it made that its append, committed or
+/// in doubt, names stands as the call's; every other seals nothing and is
 /// destroyed: refused, a duplicate's, or the append's that did not
 /// commit (126). One the key store fails to destroy names nothing, so it
 /// opens nothing.
@@ -247,8 +256,13 @@ fn decide(
         w.tip.as_ref().map_or(Position::GENESIS, |t| t.0)
     } else {
         let seals = drafts.iter().filter_map(|d| d.sealed.as_ref());
-        named.extend(seals.flat_map(|s| s.apart.iter().cloned()));
-        let events = lake.append_after(w, drafts, reads)?;
+        let seals: Vec<_> = seals.flat_map(|s| s.apart.iter().cloned()).collect();
+        let drafts = lake.closing(w, drafts)?;
+        let stamped = lake.stamp(w, drafts)?;
+        // Refused before here, the append named no key; from here it may
+        // commit, and the keys it names stand (126).
+        named.extend(seals);
+        let events = lake.append_stamped(w, stamped, reads)?;
         events.last().expect("appended").position
     };
     let committed = Committed {

@@ -524,6 +524,58 @@ async fn a_key_a_window_made_and_its_append_does_not_name_is_destroyed(
     Ok(())
 }
 
+check! { APART_IN_DOUBT = a_key_an_append_in_doubt_names_is_kept, "126 (lakelands#1941): under an engine whose next append is refused as the lease lost, saying it appended nothing, a window of `crm` sealed apart writing `p0` in `none` is refused, the head unmoved and the key store holding no key apart; opened again, under one whose next append lands and then answers the lease lost with its commit in doubt, `p1` in `doubt` is refused too, but the key it made stands: a writer opened again finds the event that names it, and the key store holds that key alone, and reads `p1`'s name", given }
+
+async fn a_key_an_append_in_doubt_names_is_kept(store: Store, given: Given) -> Held {
+    let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
+    let fails: super::forgotten::Fails = Arc::default();
+    let fault = |store| (given.fault)(store, with(&keys), super::forgotten::failing(&fails));
+    let store = fault(store).await.doing("the harness opened no lake")?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    let opts = |at: &str| IngestOpts {
+        delivery: Some(at.into()),
+        sealed_apart: true,
+        ..IngestOpts::default()
+    };
+    let p = |k: &str| vec![source_record("person", k, json!({"id": k, "name": k}))];
+    let head = store.head().await.must("reading the head")?;
+    fails[18].store(1, Ordering::SeqCst);
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts("none"), p("p0"));
+    let (now, held) = (store.head().await, keys.apart(store.lake(), &crm));
+    ensure!(
+        said.await.is_err() && now.as_ref().ok() == Some(&head) && held.is_empty(),
+        "an append that says it appended nothing leaves no key apart: the head {now:?} after \
+         {head:?}, the key store holding {held:?}"
+    );
+    let store = fault(store)
+        .await
+        .doing("the harness opened no lake again")?;
+    let l = Lake::of(store.as_ref());
+    fails[17].store(1, Ordering::SeqCst);
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts("doubt"), p("p1"));
+    ensure!(
+        said.await.is_err(),
+        "an append answered in doubt is refused"
+    );
+    let store = again(&given.reopen, store, with(&keys), "after the doubt").await?;
+    let sealed = seals(store.as_ref(), head).await?;
+    let named: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        named.len() == 1 && held == named,
+        "an append in doubt keeps the key its event names: {sealed:?}, the key store holding {held:?}"
+    );
+    let r = at(&Lake::of(store.as_ref()), "person", "p1", None).await?;
+    ensure!(
+        r.as_ref()
+            .is_some_and(|r| r.fields.get("name") == Some(&json!("p1"))),
+        "a writer opened again reads `p1`'s name: {r:?}"
+    );
+    Ok(())
+}
+
 check! { APART_RACE = two_calls_of_one_delivery_keep_one_key_apart, "126 (lakelands#1938): two calls of `crm` in the delivery `race`, sealed apart at a `commit_window` of 1, each writing three records, run together: their six events name one key apart, and the key store holds that key alone", reopens }
 
 async fn two_calls_of_one_delivery_keep_one_key_apart(store: Store, reopen: Reopen) -> Held {
