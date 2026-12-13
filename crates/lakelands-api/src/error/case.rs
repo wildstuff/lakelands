@@ -1041,7 +1041,7 @@ catalog! {
         GuardInForcePair { left: FieldName, right: FieldName } => "its `when` pairs `{left}` with `{right}`: two fields of one kind, a match of text or a reference, an order bound of a kind with an order",
         /// A constraint that reads what can change without a write of the
         /// record.
-        ConstraintReadsBeyond { constraint: ConstraintName, reads: Box<Beyond> } => "constraint `{constraint}` reads {reads}, which can change without a write of the record; a constraint reads the record's own fields",
+        ConstraintReadsBeyond { constraint: ConstraintName, reads: Box<Beyond> } => "constraint `{constraint}` reads {reads}, which can change without a write of the record; a constraint reads the record's own fields, and through a reference a stored field of an insert-only type",
         /// A name declared twice in one declaration.
         DeclaredTwice { what: Naming, name: String } => "it declares the {what} `{name}` twice",
         /// A field both derived and computed by a function.
@@ -2550,6 +2550,20 @@ catalog! {
         EachIsOver { field: FieldName } => "`each` `{field}`, which is `over`",
         /// A set rule no set can pass, the empty one included, or no group.
         NoSetPasses => "a rule no set passes, the empty set included",
+        /// A constraint's path of more than one step.
+        PastOneStep => "a path of more than one step",
+        /// A constraint's path through a reference to a type not marked `insert_only`.
+        StepNotInsertOnly { field: FieldName } => "`{field}`, a reference to a type not marked `insert_only`",
+        /// A constraint's path through a reference to a borrowed type.
+        StepBorrowed { field: FieldName } => "`{field}`, a reference to a borrowed type",
+        /// A constraint's path onto a field its type's verbs and aging move.
+        StepOntoVerb { field: FieldName } => "`{field}` through a reference, a field its type's verbs move",
+        /// A constraint's path onto a derived or a writer field.
+        StepOntoFilled { field: FieldName } => "`{field}` through a reference, a field the store fills",
+        /// A constraint's path through a reference inside what reads one record's write.
+        StepInOneWrite => "a path through a reference inside `previous`, `changed`, `preceding`, `highest` or `lowest`, which read one record's write",
+        /// A field a constraint reads through a reference, which a declaration or a migration of its type would move.
+        StepMoved { ty: TypeName, field: FieldName } => "`{field}` of `{ty}` through a reference, which the change of `{ty}` moves",
     }
 }
 

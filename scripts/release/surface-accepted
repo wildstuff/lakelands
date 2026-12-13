@@ -7,3 +7,5 @@
 # (docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md).
 baseline v0.38.0
 lakelands-api	enum_unit_variant_changed_kind	variant Case::PrecedingHere
+lakelands-api	method_parameter_count_changed	lakelands_api::ontology::TypeDecl::constraint_reach takes 2 parameters
+lakelands-api	method_signature_changed	method TypeDecl::constraint_reach

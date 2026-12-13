@@ -206,6 +206,14 @@ records, or taking it off, is a change of meaning
 record changes, and from that position the type's keys are written once
 or freely.
 
+A constraint of another type may read a stored field of an
+`insert_only` type through a reference
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
+While one does, taking the mark off is refused as `constraint_reads_beyond`
+(`step_moved`), and an author's write that moves the field it reads is
+refused `constraint_broken` while a live record referring to it would
+break.
+
 ### A record's key is checked before its fields, an empty record after the duplicate test
 
 Within a window, a record's key form (not empty, no NUL character) is

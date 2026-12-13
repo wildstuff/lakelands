@@ -835,3 +835,21 @@ fn an_each_is_refused_before_format_29() {
     }
     assert_eq!(misplaced(&in_format(EACH_SINCE, declared)), None);
 }
+
+/// A constraint whose `holds` steps through a reference to the record it
+/// names is read that way since format 29: in a declaration of an earlier
+/// format it is refused (128).
+#[test]
+fn a_step_is_refused_before_format_29() {
+    let declared = json!({"kind": "declared", "version": 1, "declaration": {"declare": "type", "name": "leg",
+        "fields": [{"name": "account", "type": {"kind": "reference", "target": "book_account"}},
+            {"name": "unit", "type": {"kind": "text"}}],
+        "constraints": [{"name": "same_unit", "holds": "unit = account.unit"}]}});
+    match misplaced(&in_format(STEP_SINCE - 1, declared.clone())) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("holds", STEP_SINCE));
+        }
+        other => panic!("a step before format 29 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(STEP_SINCE, declared)), None);
+}

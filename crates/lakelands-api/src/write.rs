@@ -2107,6 +2107,13 @@ pub struct PurgeReport {
     /// purge's own report and on a preflight no principal asks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub beyond_sight: bool,
+    /// Each constraint of another type that the live records naming a
+    /// record the purge takes would be left breaking, reading a field of it
+    /// through a reference: the purge is not refused for it
+    /// (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
+    /// Told only to a reader of every field the constraint reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaches: Vec<Breach>,
 }
 
 fn is_zero(n: &u32) -> bool {

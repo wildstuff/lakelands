@@ -368,7 +368,7 @@ What a refusal is about.
 | `in_force_pair` | `field` (FieldName), `left` (FieldName), `right` (FieldName) | the field `{field}` pairs `{left}` with `{right}`: two fields of one kind, a match of text or a reference, an order bound of a kind with an order | A field's `in_force` pair whose two fields cannot pair. |
 | `guard_in_force_form` | — | its `when` pairs by `in_force(T.f, T.by <= by, T.m = m, …)`: a field of another stored type `T` first, its order bound second, then one match or more, each over `T` and a stored field of the trigger's type | A trigger's `in_force` not of the form it pairs by. |
 | `guard_in_force_pair` | `left` (FieldName), `right` (FieldName) | its `when` pairs `{left}` with `{right}`: two fields of one kind, a match of text or a reference, an order bound of a kind with an order | A trigger's `in_force` pair whose two fields cannot pair. |
-| `constraint_reads_beyond` | `constraint` (ConstraintName), `reads` (Beyond) | constraint `{constraint}` reads {reads}, which can change without a write of the record; a constraint reads the record's own fields | A constraint that reads what can change without a write of the record. |
+| `constraint_reads_beyond` | `constraint` (ConstraintName), `reads` (Beyond) | constraint `{constraint}` reads {reads}, which can change without a write of the record; a constraint reads the record's own fields, and through a reference a stored field of an insert-only type | A constraint that reads what can change without a write of the record. |
 | `declared_twice` | `what` (Naming), `name` (String) | it declares the {what} `{name}` twice | A name declared twice in one declaration. |
 | `derived_and_function` | — | a field is derived from an expression or computed by a function, not both | A field both derived and computed by a function. |
 | `derived_cycle` | `fields` (Names) | derived fields read each other in a cycle: {fields} | Derived fields that read each other. |
@@ -1039,6 +1039,13 @@ What a constraint reads that can change without a write of its record (lakelands
 | `each_no_string_form` | `field` (FieldName) | `each` `{field}`, whose kind has no string form | A set rule's `each` of a kind with no string form. |
 | `each_is_over` | `field` (FieldName) | `each` `{field}`, which is `over` | A set rule's `each` that is its `over`. |
 | `no_set_passes` | — | a rule no set passes, the empty set included | A set rule no set can pass, the empty one included, or no group. |
+| `past_one_step` | — | a path of more than one step | A constraint's path of more than one step. |
+| `step_not_insert_only` | `field` (FieldName) | `{field}`, a reference to a type not marked `insert_only` | A constraint's path through a reference to a type not marked `insert_only`. |
+| `step_borrowed` | `field` (FieldName) | `{field}`, a reference to a borrowed type | A constraint's path through a reference to a borrowed type. |
+| `step_onto_verb` | `field` (FieldName) | `{field}` through a reference, a field its type's verbs move | A constraint's path onto a field its type's verbs and aging move. |
+| `step_onto_filled` | `field` (FieldName) | `{field}` through a reference, a field the store fills | A constraint's path onto a derived or a writer field. |
+| `step_in_one_write` | — | a path through a reference inside `previous`, `changed`, `preceding`, `highest` or `lowest`, which read one record's write | A constraint's path through a reference inside what reads one record's write. |
+| `step_moved` | `ty` (TypeName), `field` (FieldName) | `{field}` of `{ty}` through a reference, which the change of `{ty}` moves | A field a constraint reads through a reference, which a declaration or a migration of its type would move. |
 
 ## `Revision`
 
