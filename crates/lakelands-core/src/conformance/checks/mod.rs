@@ -929,6 +929,8 @@ pub const ALL: &[Check] = &[
     key_proven::KEY_OTHER_FIRST,
     key_proven::KEY_OTHER_APART,
     key_proven::KEY_BACKED,
+    key_proven::KEY_SHARED_BATCH,
+    key_proven::KEY_WINDOW,
     key_versions::VERSION_DESTROYED,
     key_versions::KEY_PERIOD,
     key_versions::KEY_PERIOD_TOLD,

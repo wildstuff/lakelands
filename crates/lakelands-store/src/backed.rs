@@ -1428,7 +1428,10 @@ pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result
     loop {
         let _lane = lake.calls.lock().await;
         if let Some(batch) = take(lake, Whose::Mine(own.clone())).await? {
-            make(lake, batch).await?;
+            let refused = make(lake, batch).await?;
+            if let Some((_, e)) = refused.into_iter().find(|(c, _)| own.contains(c)) {
+                return Err(e);
+            }
             continue;
         }
         // The write's own calls are recorded, and visible from this head.
@@ -1448,6 +1451,13 @@ enum Whose {
     Mine(BTreeSet<Position>),
     /// The orphans: the entries no write waits for any more.
     Orphans,
+}
+
+impl Whose {
+    /// Whether the entry of `cause` is this write's own.
+    fn owns(&self, cause: &Position) -> bool {
+        matches!(self, Whose::Mine(own) if own.contains(cause))
+    }
 }
 
 /// A write waiting in [`settle`] for its causes, until it ends or is
@@ -1484,9 +1494,11 @@ impl Drop for Waits<'_> {
 /// source's key asks the key store again before it is recorded, and a key
 /// it no longer gives, or gives as other bytes, records nothing, and no
 /// other answer says why the write's computed fields stop arriving. So
-/// the write whose calls it stopped is answered `key_missing` or
-/// `key_other`, as an ingest under that key is. Its own events stand; the
-/// output stays owed, its answer held until the key is given back.
+/// the write whose own entry it stopped is answered `key_missing` or
+/// `key_other`, as an ingest under that key is; [`make`] stops that entry
+/// alone, so a refusal of another write's entry that shares the batch is
+/// not this write's. Its own events stand; the entry stays owed as it
+/// was, its answer held until the key is given back.
 pub(crate) async fn settle_after(
     lake: &Arc<Lake>,
     own: &BTreeSet<Position>,
@@ -1510,15 +1522,21 @@ fn refused_key(e: &Error) -> bool {
 /// stops its entry there. A call no backing bound here makes is left out,
 /// unless its output is recorded and not a failure to call again: its
 /// field waits. `None` where `whose` has no entry. Each page is a job of
-/// its own, so a write waits for a page, never for a batch.
+/// its own, so a write waits for a page, never for a batch. A page of
+/// another write's entry the key store refuses leaves that entry out, owed
+/// as it was: the refusal is that write's, never this one's.
 async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
+    let mine = whose.clone();
     let Some((entries, risky)) = exec::write(lake, move |l| Ok(listed(l, &whose))).await? else {
         return Ok(None);
     };
     let mut batch = Batch::default();
     for (at, read) in entries {
         let o = read.clone();
-        let (rows, end) = exec::write(lake, move |l| page(l, &o)).await?;
+        let (rows, end) = match exec::write(lake, move |l| page(l, &o)).await {
+            Err(e) if refused_key(&e) && !mine.owns(&read.cause) => continue,
+            r => r?,
+        };
         let (t, mut left, mut whole) = (batch.took.len(), read.clone(), true);
         let mut propose = Vec::new();
         for (key, calls) in rows {
@@ -1612,10 +1630,15 @@ fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSe
 /// in its entry before it is made. Every answer is held before the first
 /// is recorded. What takes the writer is a job of its own in the lake's
 /// queue; the backings are asked between them, holding no turn.
-async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<()> {
+///
+/// A recording the key store refuses stops its entry alone: its later
+/// calls are not recorded and it stays owed as it was read, its answer
+/// held; the other entries go on. Answers those refusals, by the cause of
+/// the entry each stopped.
+async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> {
     let job = move |l: &Turn<'_>| Ok(answered(l, batch));
     let Answered {
-        mut took,
+        took,
         calls,
         mut answers,
         mut known,
@@ -1654,21 +1677,35 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<()> {
     // Held by the first recording's job, before it records.
     let mut hold = asked.clone();
     answers.extend(asked);
-    for (_, d, _) in &calls {
+    let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
+    for (t, d, _) in &calls {
         let k = key(d);
+        if refused.contains_key(t) {
+            continue;
+        }
         if let Some(output) = answers.get(&k) {
             let (d, output, was) = (d.clone(), output.clone(), known.contains(&k));
             let (hold, done) = (std::mem::take(&mut hold), k.clone());
-            exec::write(lake, move |l| {
+            let recorded = exec::write(lake, move |l| {
                 l.writer().held.extend(hold);
                 record(l, d, output, was)?;
                 l.writer().held.remove(&done);
                 Ok(())
             })
-            .await?;
+            .await;
+            match recorded {
+                Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),
+                r => r?,
+            }
             known.insert(k);
         }
     }
+    let stopped = (refused.iter()).map(|(t, e)| (took[*t].read.cause, e.clone()));
+    let stopped: Vec<(Position, Error)> = stopped.collect();
+    let mut took: Vec<Took> = (took.into_iter().enumerate())
+        .filter(|(i, _)| !refused.contains_key(i))
+        .map(|(_, t)| t)
+        .collect();
     exec::write(lake, move |l| {
         propose(l, &took)?;
         let mut w = l.writer();
@@ -1684,7 +1721,8 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<()> {
         }
         Ok(())
     })
-    .await
+    .await?;
+    Ok(stopped)
 }
 
 /// A batch as [`make`] asks it: the answers the lake holds or keeps for

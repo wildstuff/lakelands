@@ -18,7 +18,8 @@ use lakelands_api::id::KeyId;
 
 use super::erasable::{Keys, again, first, person, read, with};
 use crate::conformance::Lines;
-use crate::conformance::backing::{KIND, made, plug, unplug};
+use crate::conformance::backing::{EMBED_MODEL, KIND, made, plug, plug_text, unplug, unplug_text};
+use crate::conformance::fixture::embedding;
 use crate::conformance::fixture::{canonical_line, source_record};
 use crate::conformance::prelude::*;
 use crate::log::PROOF_PAGE;
@@ -594,6 +595,95 @@ async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
     Ok(())
 }
 
+check!(
+    KEY_SHARED_BATCH = a_key_refused_for_one_writes_output_is_not_another_writes_answer,
+    "058 (lakelands#2095): a key refusal answers the write whose own output it stopped, and no other: after `p1`'s embedding failed, with `crm`'s key deleted and then given with other bytes, a `recompute` of `person` is refused unavailable as `key_missing` and then as `key_other` naming `crm`; each time an ingest from `erp`, whose batch takes `p1`'s owed entry after its own, is answered, and its record reads its vector while `p1` reads none; with the key given back a `recompute` records `p1`'s",
+    given,
+    embedding
+);
+
+async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
+    store: Store,
+    given: Given,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let seams = Seams {
+        embed: Some(crate::conformance::backing::embedder()),
+        ..with(&keys)
+    };
+    let store = again(&given.reopen, store, seams, "with keys and an embedder").await?;
+    let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
+    let l = Lake::of(store.as_ref());
+    let mut t = person();
+    t.fields.push(embedding("vec", 2, &["name"], EMBED_MODEL));
+    l.declare(t).await?;
+    let ada = "Keyed Ada";
+    unplug_text(ada);
+    let p1 = source_record("person", "p1", json!({"id": "p1", "name": ada}));
+    let ingested = l.ingest("crm", vec![p1]).await;
+    plug_text(ada);
+    ingested.must("ingesting p1, its embedding refused")?;
+    let k = first(&keys, store.as_ref(), "crm")?;
+    let right = (keys.key(&lake, &crm, &k).ok().flatten())
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?
+        .0;
+    let mut wrong = right;
+    wrong[0] ^= 0xff;
+    let recompute = || l.cat.recompute(&l.own, Recompute::Type("person".into()));
+    let east = |v: &Value| {
+        v.as_array()
+            .is_some_and(|a| a.len() == 2 && a[0].as_f64() == Some(1.0))
+    };
+    let refusals = [
+        (None, "deleted", "key_missing", "p2", "Keyed Bob"),
+        (
+            Some(wrong),
+            "given with other bytes",
+            "key_other",
+            "p3",
+            "Keyed Cy",
+        ),
+    ];
+    for (given, what, answer, id, name) in refusals {
+        keys.give((&lake, &crm), &k, given);
+        let said = recompute().await;
+        let named = match said.as_ref().err().and_then(Error::situation) {
+            Some(Situation::KeyMissing { source, key }) => {
+                answer == "key_missing" && (source, key) == (&crm, &k)
+            }
+            Some(Situation::KeyOther { source, key, .. }) => {
+                answer == "key_other" && (source, key) == (&crm, &k)
+            }
+            _ => false,
+        };
+        ensure!(
+            named,
+            "with `crm`'s key `{k}` {what}, `recompute` of `person` is refused unavailable \
+             as `{answer}` naming `crm`; it answered {said:?}"
+        );
+        let other = source_record("person", id, json!({"id": id, "name": name}));
+        let said = l.ingest("erp", vec![other]).await;
+        let (v1, v) = (read(&l, "p1", "vec").await?, read(&l, id, "vec").await?);
+        ensure!(
+            said.is_ok() && east(&v) && !east(&v1),
+            "with `crm`'s key `{k}` {what}, `{id}`'s embedding, in a batch that takes `p1`'s \
+             owed entry after its own, is `erp`'s ingest's to answer: it is answered and \
+             `{id}` reads its vector, `p1` none; the ingest answered {said:?}, `{id}` reads \
+             {v}, `p1` {v1}"
+        );
+    }
+    keys.give((&lake, &crm), &k, Some(right));
+    recompute()
+        .await
+        .must("recomputing with the key given back")?;
+    let v1 = read(&l, "p1", "vec").await?;
+    ensure!(
+        east(&v1),
+        "with `crm`'s key given back, `p1`'s held answer is recorded; it reads {v1}"
+    );
+    Ok(())
+}
+
 /// Ingest `records` from `erp` in the delivery `delivery`, sealed apart.
 async fn apart(l: &Lake, delivery: &str, records: Vec<SourceRecord>) -> Held {
     let opts = IngestOpts {
@@ -621,4 +711,65 @@ async fn position_of(
         .find(of)
         .map(|e| e.position)
         .ok_or_else(|| Failure::new(format!("no `record_ingested` of `{key}` after {after}")))
+}
+
+check!(
+    KEY_WINDOW = an_ingest_window_whose_own_output_meets_a_refused_key_is_answered_after_it_applied,
+    "058 (lakelands#2095): a window's answer waits for its own outputs, so a key refusal they meet answers a window that applied: with `crm`'s key deleted, an `erp` window that sets `p1`'s `city`, whose embedding reads `crm`'s sealed `name`, appends, `city` reads Oslo, and the stream is answered unavailable as `key_missing` naming `crm` and stops; with the key given back, the same window sent again is a duplicate that appends nothing",
+    given,
+    embedding
+);
+
+async fn an_ingest_window_whose_own_output_meets_a_refused_key_is_answered_after_it_applied(
+    store: Store,
+    given: Given,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let seams = Seams {
+        embed: Some(crate::conformance::backing::embedder()),
+        ..with(&keys)
+    };
+    let store = again(&given.reopen, store, seams, "with keys and an embedder").await?;
+    let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
+    let l = Lake::of(store.as_ref());
+    let mut t = person();
+    t.fields
+        .push(embedding("vec", 2, &["name", "city"], EMBED_MODEL));
+    l.declare(t).await?;
+    let p1 = source_record("person", "p1", json!({"id": "p1", "name": "Keyed Ada"}));
+    l.ingest("crm", vec![p1]).await.must("ingesting p1")?;
+    let k = first(&keys, store.as_ref(), "crm")?;
+    let right = (keys.key(&lake, &crm, &k).ok().flatten())
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?
+        .0;
+    keys.give((&lake, &crm), &k, None);
+    let city = || {
+        vec![source_record(
+            "person",
+            "p1",
+            json!({"id": "p1", "city": "Oslo"}),
+        )]
+    };
+    let fed = || crate::conformance::fixture::fed(l.cat.as_ref(), &l.own, "erp", city(), None);
+    let before = store.head().await.must("reading the head")?;
+    let (windows, said) = fed().await;
+    let after = store.head().await.must("reading the head")?;
+    let missing = matches!(
+        said.as_ref().and_then(Error::situation),
+        Some(Situation::KeyMissing { source, key }) if (source, key) == (&crm, &k)
+    );
+    let oslo = read(&l, "p1", "city").await?;
+    ensure!(
+        windows.is_empty() && missing && after > before && oslo == json!("Oslo"),
+        "with `crm`'s key deleted, a window of `erp` whose own embedding of `p1` reads `crm`'s `name` applies, `p1` reading `city` Oslo, and is answered unavailable as `key_missing` naming `crm`; it answered {windows:?} then {said:?}, the head moved {before:?} to {after:?}, `city` reads {oslo}"
+    );
+    keys.give((&lake, &crm), &k, Some(right));
+    let (windows, said) = fed().await;
+    let last = store.head().await.must("reading the head")?;
+    let duplicate = matches!(windows.as_slice(), [c] if c.records == 0 && c.duplicates == 1);
+    ensure!(
+        said.is_none() && duplicate && last == after,
+        "with the key given back, the window sent again is answered as a duplicate that appends nothing; it answered {windows:?} then {said:?}, the head moved {after:?} to {last:?}"
+    );
+    Ok(())
 }
