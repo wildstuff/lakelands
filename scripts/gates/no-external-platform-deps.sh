@@ -28,13 +28,29 @@ while IFS= read -r -d '' lock; do
 done < <(tracked_files 'Cargo.lock' '*/Cargo.lock')
 [ "$locks" -gt 0 ] || fail "no Cargo.lock is tracked; the dependency graph cannot be checked"
 
+# Where a path leads, whether or not anything is there: each link on the
+# way is followed, and a `..` leaves what the link led to. `realpath -m`
+# says the same and only GNU has it; this runs wherever the gates do.
+resolved() {
+    perl -MCwd=realpath -e '
+        my $at = "";
+        for my $part (split m{/+}, $ARGV[0]) {
+            next if $part eq "" || $part eq ".";
+            if ($part eq "..") { $at =~ s{/[^/]*$}{}; next }
+            $at .= "/$part";
+            $at = realpath($at) // $at if -l $at;
+        }
+        print $at eq "" ? "/" : $at, "\n";
+    ' "$1"
+}
+
 root="$(pwd -P)"
 while IFS= read -r -d '' manifest; do
     dir="$(dirname "$manifest")"
     while IFS= read -r hit; do
         lineno="${hit%%:*}"
         path="${hit#*:}"
-        target="$(realpath -m "$dir/$path")"
+        target="$(resolved "$root/$dir/$path")"
         case "$target/" in
             "$root"/*) ;;
             *) fail "$manifest:$lineno: path \`$path\` leaves the repository" ;;
