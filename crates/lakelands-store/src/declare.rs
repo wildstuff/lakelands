@@ -1223,14 +1223,14 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
     // author is not shown, on this type or another, and that one exists
     // is told on purpose. A relation the type holds as it stands is not
     // judged again.
-    let others = o.types.values().filter(|e| e.decl.name != t.name);
-    let theirs: Vec<_> = others.flat_map(|e| &e.decl.relations).collect();
+    let others = || o.types.values().filter(|e| e.decl.name != t.name);
+    let theirs = || others().flat_map(|e| &e.decl.relations);
     let held = o.types.get(&t.name).map(|e| &e.decl.relations);
     for r in &t.relations {
         let same = |x: &RelationDecl| (&x.inverse, &x.target) == (&r.inverse, &r.target);
         let stood = held.is_some_and(|h| h.iter().any(|x| x.name == r.name && same(x)));
         let mine = t.relations.iter().filter(|x| x.name != r.name);
-        let twice = !stood && mine.chain(theirs.iter().copied()).any(same);
+        let twice = !stood && mine.chain(theirs()).any(same);
         if let Some(inverse) = r.inverse.clone().filter(|_| twice) {
             let target = r.target.clone();
             return Err(Error::invalid(at(
@@ -2072,9 +2072,16 @@ pub fn reads_of(o: &Ontology, d: &Declaration, ty: &TypeName) -> BTreeSet<FieldN
 /// which its declarer may not be shown.
 fn read_as_stored(o: &Ontology, t: &TypeDecl) -> Result<()> {
     // A field another type pairs by stays there, of the kind it was, and
-    // stored: it is refused naming the field alone.
+    // stored: it is refused naming the field alone. A type whose fields
+    // keep their names and kinds, in their order, moves none, and the lake
+    // is not walked for them (lakelands#2082).
+    let kept = |h: &TypeDecl| {
+        let same = |(a, b): (&FieldDecl, &FieldDecl)| a.name == b.name && a.ty.kind == b.ty.kind;
+        h.fields.len() == t.fields.len() && h.fields.iter().zip(&t.fields).all(same)
+    };
     let held = o.types.get(&t.name).map(|e| &e.decl);
-    for n in held.map(|h| paired_by(o, h)).unwrap_or_default() {
+    let moved = held.filter(|h| !kept(h));
+    for n in moved.map(|h| paired_by(o, h)).unwrap_or_default() {
         let kind = |d: &TypeDecl| d.field(&n).map(|f| f.ty.kind);
         if kind(t) != held.and_then(kind) {
             let (field, ty) = (n.clone(), t.name.clone());
