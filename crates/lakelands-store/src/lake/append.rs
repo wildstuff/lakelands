@@ -23,8 +23,12 @@ impl Lake {
         drafts: Vec<Draft>,
         reads: Reads,
     ) -> Result<Vec<Event>> {
+        let __t = std::time::Instant::now();
         let drafts = self.closing(w, drafts)?;
+        crate::probe::add(crate::probe::CLOSING, __t);
+        let __t = std::time::Instant::now();
         let stamped = self.stamp(w, drafts)?;
+        crate::probe::add(crate::probe::STAMP, __t);
         self.append_stamped(w, stamped, reads)
     }
 
@@ -36,7 +40,9 @@ impl Lake {
         (lease, events, stored): Stamped,
         reads: Reads,
     ) -> Result<Vec<Event>> {
+        let __t = std::time::Instant::now();
         self.durable(w, &lease, &stored)?;
+        crate::probe::add(crate::probe::DURABLE, __t);
         // An erase of a quarantined row, the act's or a close's, destroys
         // its delivery's apart keys once it is durable (115).
         for e in &events {
@@ -163,6 +169,7 @@ impl Lake {
         }
         // The events are durable whatever the fold answers: its failure is
         // told as that, so that it is not read as a write that did not land.
+        let __l = std::time::Instant::now();
         let began = self.timer();
         self.fold_all(w, &events, reads, false).map_err(|e| {
             let at = events.first().map_or(0, |e| e.position.0);
@@ -170,6 +177,8 @@ impl Lake {
             Error::unavailable(Situation::NotFolded { from, cause })
         })?;
         self.since(Spread::Fold, began);
+        crate::probe::add(crate::probe::FOLD, __l);
+        let __l = std::time::Instant::now();
         self.count(Count::Appends, 1);
         self.count(Count::Events, events.len() as u64);
         // A shape holds over what is committed now unless an event ends a
@@ -226,6 +235,7 @@ impl Lake {
         // Published only once the fold has committed: a position `head()`
         // answers is one a read can be answered at, on every engine.
         self.publish(w);
+        crate::probe::add(crate::probe::LANDED, __l);
         Ok(events)
     }
 }

@@ -515,8 +515,13 @@ impl Call<'_> {
         ontology: &Ontology,
         declarations: &[Declaration],
     ) -> Result<()> {
+        let __t = std::time::Instant::now();
         self.check_set((ontology, ontology), declarations, true)?;
-        self.verbs_still_read(ontology, declarations)
+        crate::probe::add(crate::probe::CHECKSET, __t);
+        let __t = std::time::Instant::now();
+        let r = self.verbs_still_read(ontology, declarations);
+        crate::probe::add(crate::probe::VERBS, __t);
+        r
     }
 
     /// [`Self::check_bundle`] against `ontology` as the set's author is

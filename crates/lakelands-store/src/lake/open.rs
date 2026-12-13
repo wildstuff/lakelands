@@ -114,6 +114,8 @@ impl Lake {
     /// build laid out, which goes on from where a build ahead stopped
     /// ([`build_ahead`]).
     pub fn open(location: &Location, seams: Seams, mode: OpenMode) -> Result<Lake> {
+        let __o = std::time::Instant::now();
+        let __t = std::time::Instant::now();
         let opener = opener(location, &seams)?;
         // A lake of a format this release does not read is not opened: its
         // engine judges, makes and changes nothing of it, in any mode (054).
@@ -129,6 +131,8 @@ impl Lake {
             opened => (opened?, None),
         };
         let engine: Arc<dyn LakeEngine> = Arc::from(engine);
+        crate::probe::add(crate::probe::O_OPENER, __t);
+        let __t = std::time::Instant::now();
         // A writer is judged before it takes the lease: an engine may cut
         // its log back to what is committed as it hands the lease out,
         // and a lake that is refused is left as it was found. A rebuild
@@ -137,6 +141,8 @@ impl Lake {
         if matches!(mode, OpenMode::Write | OpenMode::Create) {
             ends(engine.as_ref())?;
         }
+        crate::probe::add(crate::probe::O_ENDS, __t);
+        let __t = std::time::Instant::now();
         let lease = match mode {
             OpenMode::Read => None,
             OpenMode::Write | OpenMode::Create | OpenMode::Rebuild => {
@@ -145,8 +151,13 @@ impl Lake {
         };
         let rebuilds = mode == OpenMode::Rebuild || rebuilt_at_open.is_some();
         let began = std::time::Instant::now();
+        crate::probe::add(crate::probe::O_LEASE, __t);
+        let __t = std::time::Instant::now();
         let mut assembled = Lake::assemble(location, seams, engine, lease.clone());
+        crate::probe::add(crate::probe::O_ASSEMBLE, __t);
+        let __t = std::time::Instant::now();
         let lake = assembled.turn();
+        crate::probe::add(crate::probe::O_TURN, __t);
         // The last reclaim's time is read before the rebuild replaces the
         // projection that keeps it.
         if rebuilds {
@@ -186,7 +197,10 @@ impl Lake {
             ),
             _ => why,
         });
+        let __t = std::time::Instant::now();
         lake.catch_up()?;
+        crate::probe::add(crate::probe::O_CATCHUP, __t);
+        let __t = std::time::Instant::now();
         // Every key the log sealed with that the key store gives is proven
         // once, so a key store that gives other bytes fails the open.
         lake.keys.prove_all(&*lake.engine.view(None)?)?;
@@ -211,9 +225,12 @@ impl Lake {
             };
             lake.measured(began, events);
         }
+        crate::probe::add(crate::probe::O_PROVE, __t);
+        let __t = std::time::Instant::now();
         if let Some(lease) = &lease {
             lake.leased(lease)?;
         }
+        crate::probe::add(crate::probe::O_LEASED, __t);
         {
             // A read-only handle keeps the folded position `catch_up`
             // published; only the writer publishes its tip.
@@ -228,6 +245,7 @@ impl Lake {
         // events before it stay as they were written (054).
         let older = written.filter(|v| *v < u64::from(LOG_FORMAT_VERSION));
         assembled.upgraded_at_open = older.filter(|_| lease.is_some()).map(|v| v as u32);
+        crate::probe::add(crate::probe::O_TOTAL, __o);
         Ok(assembled)
     }
 

@@ -204,8 +204,12 @@ impl Call<'_> {
 
     /// What `plan` makes, appended and answered with its plan.
     fn made(&self, plan: impl FnOnce(&Self, &mut Writer) -> Result<Planned>) -> Result<Outcome> {
+        let __m = std::time::Instant::now();
         check_context(self.lake, &self.context, self.who)?;
+        crate::probe::add(crate::probe::CTX, __m);
+        let __t = std::time::Instant::now();
         let mut w = self.writer()?;
+        crate::probe::add(crate::probe::WRITER, __t);
         let planned = plan(self, &mut w);
         let planned = planned?;
         let from = head(&w).next();
@@ -228,12 +232,15 @@ impl Call<'_> {
                 }
             }
         };
+        let __t = std::time::Instant::now();
         if let Answer::Declared(sent, _) = &answer {
             outcome = with_declared(outcome, &w.ontology, sent, from);
         }
+        crate::probe::add(crate::probe::WITHDECL, __t);
         if let Outcome::Applied { plan: answered, .. } = &mut outcome {
             *answered = Some(Box::new(plan));
         }
+        crate::probe::add(crate::probe::MADE, __m);
         Ok(outcome)
     }
 
@@ -264,12 +271,18 @@ impl Call<'_> {
         granted(sees.authors())?;
         match change {
             Changed::Declare { mut declarations } => {
+                let __t = std::time::Instant::now();
                 let e = self.redeclared(&w.ontology, &mut declarations, true);
                 e?;
+                crate::probe::add(crate::probe::REDECL, __t);
                 self.check_bundle(&w.ontology, &declarations)?;
+                let __t = std::time::Instant::now();
                 let sent = declarations.clone();
                 declarations.retain(|d| !w.ontology.in_force(d));
+                crate::probe::add(crate::probe::INFORCE, __t);
+                let __t = std::time::Instant::now();
                 let mut planned = self.declaring(w, (sent, declarations), when, against)?;
+                crate::probe::add(crate::probe::DECLARING, __t);
                 if let Answer::Declared(_, last) = &mut planned.answer {
                     *last = true;
                 }
@@ -342,10 +355,15 @@ impl Call<'_> {
                     When::Act => self.lake.clock(w),
                 };
                 let judging = self.judging(when);
-                self.bundle_drafts(w, changed, (now, 0, judging))?
+                let __t = std::time::Instant::now();
+                let b = self.bundle_drafts(w, changed, (now, 0, judging))?;
+                crate::probe::add(crate::probe::BUNDLE, __t);
+                b
             }
         };
+        let __t = std::time::Instant::now();
         let plan = plan_of(self.lake, w, (bundled.types, Vec::new()))?;
+        crate::probe::add(crate::probe::PLANOF, __t);
         if let Some(id) = against.plan {
             let view = self.lake.engine.view(None)?;
             stale_plan(id, &plan, self.lake, view.as_ref())?;

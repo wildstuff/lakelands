@@ -48,6 +48,8 @@ mod sealing;
 mod thin;
 #[doc(hidden)]
 pub mod writes;
+#[doc(hidden)]
+pub mod probe;
 
 pub use backing::ExprBacking;
 pub use doors::{

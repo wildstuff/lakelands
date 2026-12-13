@@ -1,0 +1,14 @@
+[package]
+name = "apply-bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+lakelands-api = { path = "../lakelands-api" }
+lakelands-core = { path = "../lakelands-core" }
+lakelands-store = { path = "../lakelands-store" }
+lakelands-engine-mem = { path = "../lakelands-engine-mem" }
+lakelands-engine-sqlite = { path = "../lakelands-engine-sqlite" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+libc = "0.2"

@@ -37,7 +37,9 @@ impl Lake {
         through: Position,
     ) -> Result<()> {
         let began = self.timer();
+        let __t = std::time::Instant::now();
         projection.commit(through)?;
+        crate::probe::add(crate::probe::COMMIT, __t);
         self.since(Spread::Commit, began);
         self.level(Level::FoldedThrough, through.0);
         Ok(())

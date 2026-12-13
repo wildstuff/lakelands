@@ -14,6 +14,7 @@ members = [
     "crates/lakelands-client",
     "crates/lakelands-cypher",
     "crates/lakelands-test-pg",
+    "crates/apply-bench",
 ]
 
 [workspace.package]

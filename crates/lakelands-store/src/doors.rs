@@ -680,9 +680,14 @@ impl Doors {
     where
         F: FnOnce(&Call<'_>) -> Result<Outcome> + Send + 'static,
     {
+        let __t = std::time::Instant::now();
         let (outcome, own) = self.write(who, |c| owing(|| f(c))).await?;
+        crate::probe::add(crate::probe::D_WRITE, __t);
+        let __t = std::time::Instant::now();
         let by = MadeDue::Call { keyed: false };
-        self.handed(who, ((outcome, None), own), (by, false)).await
+        let r = self.handed(who, ((outcome, None), own), (by, false)).await;
+        crate::probe::add(crate::probe::D_HANDED, __t);
+        r
     }
 
     /// Hand an external verb to its executor and record the answer; the
