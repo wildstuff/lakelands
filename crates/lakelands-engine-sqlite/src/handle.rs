@@ -89,6 +89,13 @@ pub struct SqliteLake {
 /// How long a statement waits for another connection's lock.
 const BUSY: Duration = Duration::from_secs(10);
 
+/// How many compiled statements a connection keeps. The driver's own 16
+/// is fewer than the texts one fold of one type runs, so a statement
+/// was compiled again at almost every record; and the texts grow with
+/// the declared types, each of which has statements of its own
+/// (lakelands#2080).
+pub(crate) const KEPT_STATEMENTS: usize = 256;
+
 /// Open a connection to the projection with the tuning for its role. A
 /// reader's connection is read-only: it never creates the file, never
 /// changes its journal and never writes a page.
@@ -110,6 +117,7 @@ pub(crate) fn connect(
         tuning.reader_cache_kb
     };
     conn.busy_timeout(BUSY).map_err(sql)?;
+    conn.set_prepared_statement_cache_capacity(KEPT_STATEMENTS);
     // A statement's plan is chosen from its text and the schema alone,
     // never from the values bound to it. The engine keeps no statistics
     // and binds no pattern, so no plan of its own changes; but a planner
