@@ -112,6 +112,7 @@ impl Lake {
         }
         let mut events = Vec::with_capacity(drafts.len());
         let mut stored: Vec<CanonicalEvent> = Vec::with_capacity(drafts.len());
+        let mut values: Vec<Option<serde_json::Value>> = Vec::with_capacity(drafts.len());
         let after = w.staged.as_ref().or(w.tip.as_ref());
         let mut prev_pos = after.map(|(p, _)| *p);
         let mut prev_hash = after.map_or_else(Digest::zero, |(_, h)| h.clone());
@@ -136,7 +137,8 @@ impl Lake {
             if let EventBody::RecordQuarantined { sealed, .. } = &mut d.body {
                 *sealed = d.sealed.take();
             }
-            let (event, canon, fault) = log::seal_judged(&self.id, position, &prev_hash, fence, d);
+            let (event, canon, fault, value) =
+                log::seal_judged(&self.id, position, &prev_hash, fence, d);
             if let Some(case) = fault {
                 return Err(Error::invalid(case));
             }
@@ -144,8 +146,17 @@ impl Lake {
             prev_hash = event.hash.clone();
             events.push(event);
             stored.push(canon);
+            values.push(value);
         }
-        lakelands_core::log::frame_append(&mut stored);
+        // Each event's value, built to seal it, is framed as it stands,
+        // unless one must be read back from its bytes.
+        match values
+            .into_iter()
+            .collect::<Option<Vec<serde_json::Value>>>()
+        {
+            Some(values) => lakelands_core::log::frame_values(&mut stored, &values),
+            None => lakelands_core::log::frame_append(&mut stored),
+        }
         Ok((lease, events, stored))
     }
 

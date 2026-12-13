@@ -1073,19 +1073,26 @@ pub fn frame_append(events: &mut [CanonicalEvent]) {
         .iter()
         .map(|e| serde_json::from_slice(&e.bytes).expect("an event's canonical bytes are JSON"))
         .collect();
+    frame_values(events, &values);
+}
+
+/// [`frame_append`], each event's canonical value given in `values`, the
+/// value its canonical bytes read as: a writer that built the value to
+/// seal the event does not read its bytes again.
+pub fn frame_values(events: &mut [CanonicalEvent], values: &[Value]) {
     let makes = |e: &Value| e.pointer("/body/kind") == Some(&"lake_created".into());
     if values.iter().any(makes) {
         return;
     }
     if events.len() >= 2 {
-        return block::into_blocks(events, &values);
+        return block::into_blocks(events, values);
     }
     let first = |_: usize, e: &Value| {
         let first = e.get("position") == Some(&0.into())
             || e.pointer("/body/kind") == Some(&"checkpoint".into());
         (first, first)
     };
-    let (_, lines) = stored_form(&values, first);
+    let (_, lines) = stored_form(values, first);
     for (event, line) in events.iter_mut().zip(lines) {
         (event.bytes, event.frame) = (line, None);
     }
