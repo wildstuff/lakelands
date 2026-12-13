@@ -358,6 +358,35 @@ fn a_type_in_force_whose_held_link_type_is_wider_is_judged_alike() {
 }
 
 #[test]
+fn a_set_the_lake_holds_wholly_as_put_is_judged_alike() {
+    // Every declaration held as putting it would leave it: judged against
+    // the lake itself, the verdict, refusal and message alike, is the one a
+    // probe of its own gives each.
+    let mut set = fresh_set();
+    set.extend([Declaration::Type(order()), text("item", &["sku"])]);
+    set.push(object_set_on("open", "invoice", "total > 1"));
+    let held = holding(&set);
+    assert!(alike(&held, &set).is_ok());
+    // Refused by its bound, as server configuration may since have changed.
+    let bound = |d: &Declaration| match d.named().1 {
+        "note" => Err(Error::invalid(Case::SetEmpty)),
+        _ => Ok(()),
+    };
+    assert!(alike_with((&held, &held), &set, bound).is_err());
+    // Refused by a check the lake was never put through.
+    let mut stale = ty("stale", &[("v", StorageKind::Number)]);
+    stale.fields[0].ty.value_type = Some("gone".into());
+    let mut refused = set.clone();
+    refused.push(Declaration::Type(stale));
+    let e = alike(&holding(&refused), &refused).unwrap_err();
+    assert!(format!("{e:?}").contains("gone"), "{e:?}");
+    // Declared twice, held or not.
+    let mut twice = set.clone();
+    twice.push(set[0].clone());
+    assert!(alike(&held, &twice).is_err());
+}
+
+#[test]
 fn object_sets_and_triggers_are_judged_alike() {
     let invoice = Declaration::Type(ty(
         "invoice",

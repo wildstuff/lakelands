@@ -782,8 +782,13 @@ fn field_type(
         }
         _ => {}
     }
-    if ty.value_type.is_some() {
-        value::conformance(f, &o.value_type_list()).map_err(wrong)?;
+    if let Some(name) = &ty.value_type {
+        // The one value type it names, as the whole list would find it.
+        let held = o
+            .value_types
+            .get(name.as_str())
+            .map(|e| std::slice::from_ref(&e.decl));
+        value::conformance(f, held.unwrap_or_default()).map_err(wrong)?;
     }
     if let Some(d) = &f.derived {
         condition(d, computed_at(f), &on)?;
@@ -2269,13 +2274,19 @@ fn kept_names(o: &Ontology, t: &TypeDecl) -> Result<()> {
 }
 
 /// [`Declaration::integer_fault`], the same answer: a declaration that
-/// writes no number beyond ±(2^53 − 1) and holds no expression in text
-/// form has none, which is told without writing it out as a value; any
-/// other is judged whole.
+/// writes no number beyond ±(2^53 − 1), each expression it holds in text
+/// form parsing to one that writes none or not parsing at all, has none,
+/// which is told without writing either out as a value; any other is
+/// judged whole.
 fn integer_fault(d: &Declaration) -> Option<Said> {
-    let texts = d.conditions().into_iter();
-    let mut texts = texts.filter(|(_, c)| matches!(c, Condition::Text(_)));
-    match texts.next().is_none() && serde::Serialize::serialize(d, Within).is_ok() {
+    fn within(v: &impl serde::Serialize) -> bool {
+        v.serialize(Within).is_ok()
+    }
+    let text_within = |(_, c): (String, &Condition)| match c {
+        Condition::Text(text) => lakelands_api::expr::parse(text).map_or(true, |e| within(&e)),
+        Condition::Expr(_) => true,
+    };
+    match within(d) && d.conditions().into_iter().all(text_within) {
         true => None,
         false => d.integer_fault(),
     }

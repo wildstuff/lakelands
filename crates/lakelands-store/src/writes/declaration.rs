@@ -1647,9 +1647,25 @@ fn judged_set(
     // set put: the lake with the whole set ([`judged_in`]) where none
     // touches what another does and none withdraws or completes a type;
     // else a lake of its own (lakelands#2040).
-    let mut shared = ontology.clone();
-    (declarations.iter()).for_each(|d| put_leaving(&mut shared, d, shown, &own));
     let slots: Vec<_> = declarations.iter().map(slots).collect();
+    // A set whose every declaration the lake holds as putting it would
+    // leave it, link types and all, puts nothing a judge reads: each is
+    // judged against the lake as it is, with no copy made.
+    let as_put = |s: &Declaration| match s {
+        Declaration::Type(t) => {
+            let mut c = t.clone();
+            ontology.complete(&mut c);
+            (ontology.types.get(&t.name)).is_some_and(|e| e.decl == c)
+                && ontology.as_declared(&t.name).is_ok_and(|a| a == *t)
+        }
+        s => ontology.in_force(s),
+    };
+    let held_as_put = slots.iter().all(|s| !s.is_empty() && s.iter().all(as_put));
+    let mut shared = std::borrow::Cow::Borrowed(ontology);
+    if !held_as_put {
+        let shared = shared.to_mut();
+        (declarations.iter()).for_each(|d| put_leaving(shared, d, shown, &own));
+    }
     let key = lakelands_core::engines::declaration_key;
     let mut times = BTreeMap::<String, usize>::new();
     (slots.iter().flatten()).for_each(|s| *times.entry(key(s)).or_default() += 1);
@@ -1659,8 +1675,12 @@ fn judged_set(
         let judge = |o: &Ontology| declare::check_declaration(o, d, false);
         let alone = plain && slots[i].iter().all(|s| times[&key(s)] == 1);
         let put = |o: &mut Ontology| put_leaving(o, d, shown, &own);
-        let checked = alone.then(|| judged_in(&mut shared, ontology, &slots[i], put, judge));
-        let checked = checked.flatten().unwrap_or_else(|| {
+        let checked = match held_as_put {
+            true => Some(judge(ontology)),
+            false => (alone.then(|| judged_in(shared.to_mut(), ontology, &slots[i], put, judge)))
+                .flatten(),
+        };
+        let checked = checked.unwrap_or_else(|| {
             let mut probe = std::borrow::Cow::Borrowed(ontology);
             for (j, other) in declarations.iter().enumerate() {
                 if identities[j] != identities[i] {

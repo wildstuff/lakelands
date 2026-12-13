@@ -17,12 +17,13 @@
 //! | verdict carried             |  146 ms |   1.03 s |   167 ms |     7.0 |
 //! | judged on the shared lake   |  383 ms |   2.84 s |   391 ms |     7.4 |
 //! | head lookup borrows         |    135 ms |    600 ms |    305 ms |     4.4 |
+//! | held as put, judged in place |   266 ms |    1.17 s |    334 ms |     4.4 |
 //!
 //! (The declared-list row was measured on a loaded machine, so its first applies
 //! are slower than the rows above it; the one before it, there, took
 //! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
 //! between the first two builds, clear of each; that of the apply again,
-//! 750 ms, clear of every row from the declared list on.
+//! 600 ms, clear of every row from the declared list on.
 //!
 //! The row "verdict carried" was measured on this machine, a debug build,
 //! under load: the set is judged once when the first pass judged it whole,
@@ -40,6 +41,14 @@
 //! ratio fell from 8.3 to about 4, and the ratio's ceiling, 6.5, sits
 //! between the two (it was 8.0, a fraction under the quadratic
 //! commit's 8.3).
+//!
+//! The row "held as put, judged in place" (lakelands#2075) was measured
+//! on the loaded machine of "judged on the shared lake", a debug build,
+//! where the build before it took 391 ms to apply again: a set whose
+//! every declaration the lake holds as putting it would leave it is
+//! judged against the lake itself, with no copy of it made, and a field
+//! that names a value type finds that one, not a copy of every one. The
+//! ceiling of the apply again came down from 750 ms to 600 ms.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -56,7 +65,7 @@ use lakelands_engine_mem::MemoryOpener;
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
 /// The ceiling of the K = 400 set applied again, wholly in force.
-const AGAIN: Duration = Duration::from_millis(750);
+const AGAIN: Duration = Duration::from_millis(600);
 /// The ceiling of the 400/100 ratio of the first applies.
 const GROWTH: f64 = 6.5;
 
