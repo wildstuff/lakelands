@@ -21,6 +21,7 @@ use crate::conformance::Lines;
 use crate::conformance::backing::{KIND, made, plug, unplug};
 use crate::conformance::fixture::{canonical_line, source_record};
 use crate::conformance::prelude::*;
+use crate::log::PROOF_PAGE;
 
 check!(
     KEY_OTHER = a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window,
@@ -118,7 +119,7 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
     apart(
         &l,
         "one",
-        (0..=PAGE).map(|i| ada(&format!("q{i}"))).collect(),
+        (0..=PROOF_PAGE).map(|i| ada(&format!("q{i}"))).collect(),
     )
     .await?;
     apart(&l, "two", vec![ada("p6")]).await?;
@@ -154,7 +155,7 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
     let opened = reopen(store.clone(), with(&keys)).await;
     ensure!(
         other(opened.as_ref().err(), (&erp, &e, six)),
-        "a writer's open whose key store gives other bytes under `erp`'s `{e}`, the first value it sealed apart under a destroyed key and {PAGE} more, must answer `key_other` at the next value's position {six}; it answered {:?}",
+        "a writer's open whose key store gives other bytes under `erp`'s `{e}`, the first value it sealed apart under a destroyed key and {PROOF_PAGE} more, must answer `key_other` at the next value's position {six}; it answered {:?}",
         opened.as_ref().err()
     );
     keys.give((&lake, &erp), &e, Some(given));
@@ -190,9 +191,6 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
     }
     Ok(())
 }
-
-/// The values a page of the proof's walk of the log holds.
-const PAGE: usize = 256;
 
 check!(
     KEY_OTHER_FOLD = a_key_given_with_other_bytes_is_refused_where_the_fold_opens_a_value,
@@ -505,7 +503,7 @@ async fn a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_
 
 check!(
     KEY_BACKED = a_key_deleted_or_swapped_between_two_backed_writes_is_refused,
-    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, a `recompute` calls again once and records nothing but its declaration, the output never sealed under the bytes held from before; with the key given back the held answer is recorded and `p1` reads `loud` Ada",
+    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, a `recompute` records nothing but its declaration, the two of them calling again once between them, the answer held, the output never sealed under the bytes held from before; with the key given back the held answer is recorded and `p1` reads `loud` Ada",
     reopens
 );
 

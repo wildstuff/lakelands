@@ -34,6 +34,7 @@ use lakelands_api::seam::{DataKey, KeyStore};
 use lakelands_api::{Error, FieldName, LakeId, Position, Result, SourceId, Value};
 use lakelands_core::canonical;
 use lakelands_core::lock;
+use lakelands_core::log::{PROOF_PAGE, Restorer};
 use sha2::{Digest as _, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -468,6 +469,13 @@ impl Keys {
     /// the walk goes on to the next value: `key_other` at the first that
     /// failed where none opens. Read a page at a time where a value may
     /// be sealed apart (`apart`), else one event.
+    ///
+    /// The bound: a value under a key apart the store no longer gives
+    /// (crypto-shredded) is skipped, so where no value of the version
+    /// opens the walk reads every event from its first use to `until`,
+    /// or to the log's end for the newest version, at every open and
+    /// every window that finds other bytes: one read a page, each event
+    /// opened once from its block, the key store asked once a key apart.
     fn prove_from(
         &self,
         source: &SourceId,
@@ -487,7 +495,10 @@ impl Keys {
         };
         // Without a value sealed apart the first value proves: one read.
         let page = if apart { PROOF_PAGE } else { 1 };
-        let mut failed = None;
+        let (mut failed, mut restorer) = (None, Restorer::default());
+        // A key apart is asked once a walk: shredded, every value under it
+        // is skipped without asking again.
+        let mut given = std::collections::HashMap::new();
         'walk: loop {
             let read = log.read(at, page)?;
             let Some(last) = read.last() else {
@@ -498,7 +509,7 @@ impl Keys {
                 if until.is_some_and(|u| stored.position >= u) {
                     break 'walk;
                 }
-                let e = crate::log::open(stored)?;
+                let e = crate::log::open_with(&mut restorer, stored)?;
                 let mut e = lifted(&e).unwrap_or(e);
                 let sealed = (e.sealed.clone()).filter(|s| &s.key == id || s.apart.contains(id));
                 let Some(sealed) = sealed.filter(|_| e.source.as_ref() == Some(source)) else {
@@ -508,10 +519,15 @@ impl Keys {
                 for k in std::iter::once(&sealed.key).chain(&sealed.apart) {
                     match k == id {
                         true => keys.push(key_of.clone()),
-                        false => match self.store()?.key(&self.lake, source, k)? {
-                            Some(k) => keys.push(k),
-                            None => break,
-                        },
+                        false => {
+                            if !given.contains_key(k) {
+                                given.insert(k.clone(), self.store()?.key(&self.lake, source, k)?);
+                            }
+                            match given[k].clone() {
+                                Some(k) => keys.push(k),
+                                None => break,
+                            }
+                        }
                     }
                 }
                 if keys.len() < 1 + sealed.apart.len() {
@@ -893,9 +909,6 @@ pub const APART: &str = "sys:apart";
 pub fn apart_of(source: &SourceId, delivery: &lakelands_api::id::DeliveryId) -> Digest {
     crate::backed::digest(&serde_json::json!([source.as_str(), delivery.as_str()]))
 }
-
-/// The events one read of [`Keys::prove`] takes past a first use.
-const PROOF_PAGE: u32 = 256;
 
 /// What [`USED`] keeps under [`sealers_at`]: the sources that sealed a
 /// value, sorted, each once ([`Keys::prove_all`]).
