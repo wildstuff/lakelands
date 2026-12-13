@@ -61,6 +61,11 @@ pub fn of<T: serde::Serialize>(value: &T) -> Vec<u8> {
     to_vec(&serde_json::to_value(value).expect("contract types serialise to JSON"))
 }
 
+/// The largest integer the canonical form keeps exact, 2^53 − 1: every
+/// reader reads an integer within ±this bound as it was written, and
+/// [`integer_too_large`] refuses one beyond it.
+pub const MAX_EXACT_INTEGER: u64 = (1 << 53) - 1;
+
 /// The first number anywhere in `value` that its canonical bytes write as
 /// an integer beyond ±(2^53 − 1) (`docs/log-format.md` §1.2). A number is
 /// judged as it is written, not as it arrived: a double of 2^53 or more is
@@ -69,7 +74,7 @@ pub fn of<T: serde::Serialize>(value: &T) -> Vec<u8> {
 /// on a number is written with an exponent, which every reader reads as
 /// the same double.
 pub fn integer_too_large(value: &Value) -> Option<&serde_json::Number> {
-    const MAX: f64 = ((1u64 << 53) - 1) as f64;
+    const MAX: f64 = MAX_EXACT_INTEGER as f64;
     match value {
         Value::Number(n) => {
             let size = n.as_f64().map_or(0.0, f64::abs);

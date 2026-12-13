@@ -403,3 +403,14 @@ fn an_object_of_members_is_their_map_canonically() {
     assert_eq!(object_of(members), to_vec(&v));
     assert_eq!(object_of(Vec::new()), b"{}");
 }
+
+/// The bound the canonical form keeps is the one constant: it is written
+/// exact, and the integer after it is the first one refused.
+#[test]
+fn the_exact_integer_bound_is_the_one_integer_too_large_refuses_after() {
+    let at = json!([MAX_EXACT_INTEGER, -(MAX_EXACT_INTEGER as i64)]);
+    assert!(integer_too_large(&at).is_none());
+    assert_eq!(to_vec(&json!(MAX_EXACT_INTEGER)), b"9007199254740991");
+    let past = json!({"n": MAX_EXACT_INTEGER + 1});
+    assert!(integer_too_large(&past).is_some());
+}
