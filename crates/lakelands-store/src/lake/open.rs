@@ -259,6 +259,20 @@ impl Lake {
         Ok(assembled)
     }
 
+    /// A handle on the lake at `location` that reads its log and folds
+    /// nothing: no catch-up, no key proven, nothing appended. It is opened
+    /// as [`Lake::open`] opens one: the lease taken for writing, a
+    /// writer's open of a projection an older build laid out opened to
+    /// rebuild and left as it stands, a reader's refused. For an act that
+    /// must read the log where an open would refuse to fold it, such as
+    /// the keys-left-behind act where every missing key fails the fold
+    /// ([`crate::left`]).
+    pub(crate) fn over_log(location: &Location, seams: Seams, mode: OpenMode) -> Result<Lake> {
+        let read = opened(location, &seams, mode)?;
+        let (engine, lease) = (read.engine, read.lease);
+        Ok(Lake::assemble(location, seams, engine, lease))
+    }
+
     /// Build the projection this release lays out beside the one the lake
     /// at `location` answers from, ahead of the writer's open that swaps it
     /// in, while an older release still holds its lease (071). It opens

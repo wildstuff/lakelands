@@ -714,7 +714,9 @@ impl Lake {
         // The versions of each source's key the log sealed with, each with
         // the position of its first use ([`crate::sealing::USED`]). The
         // apart keys of each event a delivery sealed apart are its own, in
-        // the log ([`crate::sealing::Apart`]).
+        // the log ([`crate::sealing::Apart`]). The keys-left-behind act
+        // reads the same rule from the log (`Sealers::read` in
+        // `crate::left`): a change here is made there too.
         if let (
             EventBody::RecordIngested { .. } | EventBody::RecordQuarantined { .. },
             Some(sealed),

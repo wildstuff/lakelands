@@ -72,7 +72,7 @@ use fold::{Beside, Migrated, Recomputed, Step, Swapped};
 pub(crate) use fold::{
     computes, computes_again, computing_changed, fields_again, renamed_fields, using_types,
 };
-pub(crate) use open::opener;
+pub(crate) use open::{lease_drafts, opener};
 
 /// What only the writer changes.
 pub struct Writer {

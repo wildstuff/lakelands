@@ -55,7 +55,7 @@ impl Lake {
     /// The engine's append of `stored` under `lease`, timed, a refusal
     /// counted; one that says the lease is gone marks the writer lost.
     /// Every append of the writer goes through it.
-    pub(super) fn durable(
+    pub(crate) fn durable(
         &self,
         w: &mut Writer,
         lease: &Lease,
