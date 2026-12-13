@@ -331,7 +331,7 @@ async fn a_rebuild_over_a_versions_damaged_first_value_cannot_tell_it_from_other
 
 check!(
     KEY_OTHER_APART = a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_value,
-    "058, 065 (lakelands#1883): a delivery's key apart is proven against the first value it sealed where the fold fails to open a value it sealed: with other bytes given under it, a rebuild of the projection from the log, and the catch-up of a writer's open over a later value of that delivery appended after its last fold, are refused unavailable as `key_other`, naming the source, the key apart and the position of its first value, not as `unsealable`; a later value of the delivery damaged under the right keys is still refused `unsealable`",
+    "058, 065 (lakelands#1883): a delivery's key apart is proven against the first value it sealed where the fold fails to open a value it sealed: with other bytes given under it, a rebuild of the projection from the log, and the catch-up of a writer's open over a later value of that delivery appended after its last fold, are refused unavailable as `key_other`, naming the source, the key apart and the position of its first value, not as `unsealable`; a later value of the delivery damaged under the right keys is still refused `unsealable`, in that catch-up and in a rebuild over it",
     given
 );
 
