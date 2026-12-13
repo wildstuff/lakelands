@@ -386,8 +386,8 @@ fn owned_as(lake: &Lake, mut act: Removal, then: &Removal, earlier: &[Removal]) 
 /// them before a rebuild clears `view`: read as of the act.
 pub(crate) fn told(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal>> {
     let fixed = earlier(lake, view)?;
-    (fixed.iter().cloned())
-        .map(|act| owned_as(lake, act.clone(), &act, &fixed))
+    (fixed.iter())
+        .map(|act| owned_as(lake, act.clone(), act, &fixed))
         .collect()
 }
 
