@@ -823,6 +823,8 @@ impl Lake {
                 let list = serde_json::to_value(&list).expect("a list serialises");
                 put_list(projection, staged, (seam, at), list, e.position)?;
             }
+            // INTERIM: lakelands#1847 — part 2 folds the act (record 129 § How the fold reads a left-behind value)
+            EventBody::KeysLeftBehind { .. } => {}
             // The act is owed until a rebuild that knew it before it began
             // has folded the log, and the reclaim ran (065).
             // An erase is such an act, whose chain is read here (115).

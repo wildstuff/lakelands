@@ -142,6 +142,21 @@ fn a_body_of_a_later_format_is_refused_in_an_earlier_one() {
     assert_eq!(misplaced(&in_format(oldest, by_source)), None);
 }
 
+/// A `keys_left_behind` belongs to format 29: an event of format 28 that
+/// carries one is refused, naming the kind (lakelands#1847).
+#[test]
+fn a_keys_left_behind_is_refused_before_format_29() {
+    let body = json!({"kind": "keys_left_behind", "source": "tracker",
+                      "keys": ["1"], "by": "human:ada"});
+    match misplaced(&in_format(28, body.clone())) {
+        Some(Flaw::KindSince { kind, v, since }) => {
+            assert_eq!((kind.as_str(), v, since), ("keys_left_behind", 28, 29));
+        }
+        other => panic!("a `keys_left_behind` in format 28 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(LOG_FORMAT_VERSION, body)), None);
+}
+
 #[test]
 fn a_box_belongs_to_a_record_ingested() {
     let line = |body: serde_json::Value| -> Event {

@@ -211,6 +211,7 @@ pub(crate) fn ends_a_range(body: &EventBody) -> bool {
         | EventBody::SourceForgotten { .. }
         | EventBody::ValuesRemoved { .. }
         | EventBody::ValuesErased { .. }
+        | EventBody::KeysLeftBehind { .. }
         | EventBody::SourcePurged { .. }
         | EventBody::ActWhole { .. }
         | EventBody::ValuesThinned { .. }
@@ -2217,6 +2218,7 @@ fn reads_a_record(body: &EventBody) -> bool {
         | EventBody::SourceForgotten { .. }
         | EventBody::ValuesRemoved { .. }
         | EventBody::ValuesErased { .. }
+        | EventBody::KeysLeftBehind { .. }
         | EventBody::SourcePurged { .. }
         | EventBody::ActWhole { .. } => false,
     }
