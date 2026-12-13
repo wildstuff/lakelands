@@ -512,6 +512,10 @@ belongs in the suite, not beside one engine:
 - `a_text_compared_with_an_instant_is_read_as_the_instant_it_denotes` — 023 and the log format §1.3: a text that is only compared or computed with is read as the instant it denotes, out of the years 0000 to 9999 too, so `'9999-12-31T23:30:00-01:00'` is after every instant a field holds and `'0000-01-01T00:30:00+01:00'` before every one, where no field takes either written: at a find, a pattern's `where`, a view's `where` and a measure, a value type's `constraint`, an `expr` function, `in` on either side, a literal wrapped in `if` or `coalesce` or subtracted from, and two literals; a text field's value that denotes an instant compares as one too, and one that denotes none is a text
 - `a_cleared_field_matches_nothing_but_its_record_is_found_by_another` — 012 and 023: a field set to null is absent, so no comparison on it holds, and the record is found by its other fields as before
 
+**declared looks**
+
+- `a_declaration_that_names_a_type_looks_its_records_up_as_a_scan_finds_them` — 057: the declarations `looked_up_by` names for a type look it up as all of them do, and of records written before it, a set over a type, a view over it, a view merging it, a derived relation to it, a trigger's series over it, a guard's `in_force` over it and a field's paired at the read, each declared after them, leave `where <field> = 'x'` on the type answering the records a scan finds, written before the declaration and after it, where the declaration looks the field up
+
 **provenance**
 
 - `valid_at_and_as_of_combine_and_neither_stands_in_for_the_other` — 009 and the glossary: `valid_at` asks what was true in the world, `as_of` what the lake knew; a read may name both
