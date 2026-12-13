@@ -155,6 +155,20 @@ pub(crate) fn brought_by(r: &StoredRecord, source: &SourceId) -> bool {
     })
 }
 
+/// Whether `r` is a record a purge took: retired, by a purge at or before
+/// its last change of a source that brought it, of its type or whole. A
+/// constraint reading it through a reference reads it as not there (128);
+/// a record retired otherwise is read as it is stored.
+pub(crate) fn purged_away(view: &dyn ProjectionView, r: &StoredRecord) -> Result<bool> {
+    if !r.retired {
+        return Ok(false);
+    }
+    let list = purged_list(view, &Staged::default())?;
+    Ok(list.iter().any(|(at, a)| {
+        *at <= r.position && a.ty.as_ref().is_none_or(|t| t == &r.ty) && brought_by(r, &a.source)
+    }))
+}
+
 /// Whether the value `meta` tells of is a state move's: its field declares
 /// `state_move` and a type's verb, an author's write naming its
 /// procedure, wrote it last
@@ -663,6 +677,7 @@ pub(crate) fn report<'a>(
         max_set_changes: 0,
         quarantined,
         beyond_sight: false,
+        breaches: Vec::new(),
     })
 }
 
@@ -849,6 +864,7 @@ pub fn preflight(
         report.beyond_sight = beyond_sight(s, &w.ontology, source)?;
     }
     let now = w.last_known_at;
+    report.breaches = breaches(&w, view.as_ref(), &out.taken)?;
     // A principal is told what retiring the rows it is shown sets off; the
     // act counts its own whole (116).
     let taken = if who.is_some() {
@@ -858,11 +874,29 @@ pub fn preflight(
     };
     let (_, set_off) = retirements(lake, (&w, view.as_ref()), taken, now, false)?;
     (report.set_off, report.max_set_changes) = (set_off, lake.limits.max_set_changes);
+    if let Some(s) = &reads {
+        let told =
+            |b: &lakelands_api::write::Breach| s.ty(&b.ty).is_ok() && writes::breach_told(s, b);
+        report.breaches.retain(told);
+    }
     let through = view.position().unwrap_or(Position::GENESIS);
     // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
     // included, as the act checks it against what it takes.
     report.report_id = token(source, ty, through, &out.made);
     Ok(report)
+}
+
+/// The constraints that read through a reference which retiring `purged`
+/// leaves breaking, each record it takes read as not there (128).
+fn breaches(
+    w: &Writer,
+    view: &dyn ProjectionView,
+    purged: &[StoredRecord],
+) -> Result<Vec<lakelands_api::write::Breach>> {
+    let left: writes::Left = (purged.iter())
+        .map(|r| ((r.ty.clone(), r.key.clone()), None))
+        .collect();
+    writes::steps_left(w, view, &left)
 }
 
 /// The drafts that retire `purged`, each with what it sets off, as the
@@ -1068,6 +1102,7 @@ impl Purge {
             let now = reading.last_known_at;
             let (_, set_off) = retirements(lake, (&reading, view), out.taken.clone(), now, true)?;
             (report.set_off, report.max_set_changes) = (set_off, lake.limits.max_set_changes);
+            report.breaches = breaches(&reading, view, &out.taken)?;
         }
         self.report = Some(report);
         self.taken = (out.taken.into_iter())

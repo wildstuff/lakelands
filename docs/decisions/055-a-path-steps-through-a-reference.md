@@ -262,6 +262,20 @@ handed it, and no engine changes. A set that names such a set is read the
 same way through it. To a reader it is not shown it stays
 `set_undeclared`.
 
+### A constraint's `holds` steps once, onto an insert-only record, and its step back judges a constraint
+
+A type's constraint may read `r.f`, one step through a reference onto a
+key or stored field of an `insert_only` type
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
+It joins where a verb's path steps, with three differences. It never
+steps twice. The far record is read at the head with the write's unit
+laid over, and a retired one is read as stored, since retiring an
+account does not unbook its legs; only a reference that names no record,
+or none the writer reads, compares false. And the far record's write
+steps back as a set's `where` does, but to judge: a write moving `f`
+judges every live record referring to it, refused `constraint_broken`
+naming the first that breaks, where a set's edge only moves membership.
+
 ## Why
 
 A cash discount is granted while an invoice is paid within its

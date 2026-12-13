@@ -341,6 +341,10 @@ report gives, in counts and the first keys:
 - the constraints the records it keeps would be left breaking, and the
   fields declared `required` it leaves empty, each as a breach of
   `required` naming the field;
+- the records of other types whose constraint reads a field it takes
+  through a reference (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`), each left breaking that constraint, by
+  type and constraint with the first keys; the act is not refused for
+  them, and the next write judged against such a record is;
 - the references its retirements strand;
 - the log's length, and the time it is expected to hold the writer's
   lock at the engine's measured rate.

@@ -548,6 +548,15 @@ impl Call<'_> {
         // So does every verb that reads into it (028, 055).
         let shows = |d: &Declaration| sees.shows(d);
         verbs_judged_again((&w.ontology, &after), &before, &m.to, &shows).map_err(after_it)?;
+        // A field another type's constraint reads through a reference is
+        // neither renamed, converted nor filled (128): one filled is
+        // judged as one dropped.
+        let mut kept = m.to.clone();
+        kept.fields.retain(|f| !m.fill.contains(&f.name));
+        let at = Place::Type {
+            name: m.to.name.clone(),
+        };
+        self.steps_kept(&w.ontology, &[], &[(&before, &kept, at)])?;
         // A record that does not convert is already not lossless; its
         // stored fields still tell whether it has a new key.
         // A live record holds what the migration fills, as the fold leaves
