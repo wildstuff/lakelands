@@ -926,6 +926,7 @@ pub const ALL: &[Check] = &[
     key_proven::KEY_OTHER,
     key_proven::KEY_OTHER_FOLD,
     key_proven::KEY_OTHER_FIRST,
+    key_proven::KEY_OTHER_APART,
     key_versions::VERSION_DESTROYED,
     key_versions::KEY_PERIOD,
     key_versions::KEY_PERIOD_TOLD,

@@ -642,18 +642,9 @@ impl Lake {
                     Ok(cipher) => {
                         let opened = crate::sealing::open(&mut plain, cipher);
                         if opened.is_err() {
-                            // Other bytes under the version are `key_other`.
-                            let place = (
-                                crate::sealing::USED.to_owned(),
-                                crate::sealing::used_by(source),
-                            );
-                            let used = staged.outputs.get(&place).and_then(|l| l.last());
-                            self.keys.prove_failed(
-                                source,
-                                sealed,
-                                e.position,
-                                (view, used.map(|(_, v)| v)),
-                            )?;
+                            // Other bytes under the version or a key
+                            // apart are `key_other`.
+                            self.keys.prove_failed(source, e, (view, &staged.outputs))?;
                         }
                         opened?
                     }

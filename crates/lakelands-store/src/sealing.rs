@@ -74,8 +74,8 @@ struct Held {
     /// The keys apart the running window seals under ([`Keys::lend`]),
     /// for its judgement, stamp and fold: none outlasts it.
     lent: BTreeMap<(SourceId, KeyId), DataKey>,
-    /// The versions proven where the fold failed to open a value
-    /// ([`Keys::prove_failed`]).
+    /// The versions and keys apart proven where the fold failed to open
+    /// a value ([`Keys::prove_failed`]).
     proven: BTreeSet<(SourceId, KeyId)>,
 }
 
@@ -380,8 +380,8 @@ impl Keys {
         let Some((i, list)) =
             list.and_then(|l| Some((l.firsts.iter().position(|f| &f.0 == id)?, l)))
         else {
-            // INTERIM: lakelands#1883 — a key apart is never in `firsts`,
-            // so it is taken unproven here and fails only at its value.
+            // A key apart is in no list of versions: it is proven where
+            // the fold fails to open a value it sealed (`prove_failed`).
             return Ok(false);
         };
         let apart = list.apart.contains(id);
@@ -389,46 +389,79 @@ impl Keys {
         self.prove_from(source, (id, key_of), (at, until, apart))
     }
 
-    /// Prove version `id` of `source` where the fold failed to open the
-    /// value sealed with it at `position`, before the list [`USED`] names
-    /// the version: the same proof ([`Self::prove`]), from the first use
-    /// the list gives (the fold's own `staged` one before the view's),
-    /// else from that value. A version is proven once
-    /// per open. `key_other` where the key store gives other bytes;
-    /// `Ok` where it does not, and the failure stands.
+    /// Prove the keys of `e`, whose value the fold failed to open, before
+    /// the list [`USED`] or the row [`APART`] names them: its version by
+    /// the same proof as [`Self::prove`], from the first use the list
+    /// gives (the fold's own `staged` one before the view's), else from
+    /// that value; and each of its keys apart from the first value the
+    /// row of `e`'s source and delivery names it at, else from that
+    /// value. A key apart is in no list of versions, so the fold's
+    /// failure is where it is first proven. A key is proven once per
+    /// open. `key_other` where the key store gives other bytes; `Ok`
+    /// where it does not, and the failure stands.
     pub fn prove_failed(
         &self,
         source: &SourceId,
-        sealed: &Sealed,
-        position: Position,
-        (view, staged): (&dyn ProjectionView, Option<&Value>),
+        e: &Event,
+        (view, staged): (&dyn ProjectionView, &crate::backed::Recorded),
     ) -> Result<()> {
+        let Some(sealed) = &e.sealed else {
+            return Ok(());
+        };
+        let last = |at: (&str, Digest)| -> Result<Option<Value>> {
+            match staged.get(&(at.0.to_owned(), at.1.clone())) {
+                Some(l) => Ok(l.last().map(|(_, v)| v.clone())),
+                None => Ok(view.output(at.0, &at.1)?.map(|(_, v)| v)),
+            }
+        };
         let id = &sealed.key;
-        if lock(&self.held)
-            .proven
-            .contains(&(source.clone(), id.clone()))
-        {
-            return Ok(());
+        if let Some(key_of) = self.unproven(source, id)? {
+            let list = last((USED, used_by(source)))?.map(List::of);
+            let at =
+                (list.as_ref()).and_then(|l| Some((l, l.firsts.iter().position(|f| &f.0 == id)?)));
+            let (first, until) = match at {
+                Some((l, i)) => (l.firsts[i].1, l.firsts.get(i + 1).map(|(_, p)| *p)),
+                None => (e.position, None),
+            };
+            let apart = !sealed.apart.is_empty() || list.is_some_and(|l| l.apart.contains(id));
+            self.prove_from(source, (id, &key_of), (first, until, apart))?;
+            lock(&self.held).proven.insert((source.clone(), id.clone()));
         }
-        let Some(key_of) = self.store()?.key(&self.lake, source, id)? else {
-            return Ok(());
+        let row = match &e.delivery {
+            Some(d) => last((APART, apart_of(source, d)))?,
+            None => None,
         };
-        let list = match staged {
-            Some(v) => Some(Arc::new(List::of(v.clone()))),
-            None => self.listed(view, source)?,
-        };
-        let list = list.as_deref();
-        let at = list.and_then(|l| Some((l, l.firsts.iter().position(|f| &f.0 == id)?)));
-        let (first, until) = match at {
-            Some((l, i)) => (l.firsts[i].1, l.firsts.get(i + 1).map(|(_, p)| *p)),
-            None => (position, None),
-        };
-        let apart = !sealed.apart.is_empty() || list.is_some_and(|l| l.apart.contains(id));
-        self.prove_from(source, (id, &key_of), (first, until, apart))?;
-        lock(&self.held).proven.insert((source.clone(), id.clone()));
+        for a in &sealed.apart {
+            let Some(key_of) = self.unproven(source, a)? else {
+                continue;
+            };
+            let named = row
+                .as_ref()
+                .filter(|r| r.get(0).and_then(Value::as_str) == Some(a.as_str()));
+            let first = named
+                .and_then(|r| r.get(1)?.as_u64())
+                .map_or(e.position, Position);
+            self.prove_from(source, (a, &key_of), (first, Some(e.position.next()), true))?;
+            lock(&self.held).proven.insert((source.clone(), a.clone()));
+        }
         Ok(())
     }
 
+    /// The bytes the key store gives under `source`'s `id`, where `id` is
+    /// not yet proven by [`Self::prove_failed`] and the key store gives it.
+    fn unproven(&self, source: &SourceId, id: &KeyId) -> Result<Option<DataKey>> {
+        let at = (source.clone(), id.clone());
+        if lock(&self.held).proven.contains(&at) {
+            return Ok(None);
+        }
+        self.store()?.key(&self.lake, source, id)
+    }
+
+    /// Prove `key_of`, given as `source`'s `id`, a version or a key apart:
+    /// the first value from `at`, before `until`, sealed with it and
+    /// whose other keys the key store gives must open under them; else
+    /// it is `key_other` at that value's position. Read a page at a time
+    /// where a value may be sealed apart (`apart`), else one event.
     fn prove_from(
         &self,
         source: &SourceId,
@@ -452,22 +485,26 @@ impl Keys {
                 }
                 let e = crate::log::open(stored)?;
                 let mut e = lifted(&e).unwrap_or(e);
-                let sealed = e.sealed.clone().filter(|s| &s.key == id);
+                let sealed = (e.sealed.clone()).filter(|s| &s.key == id || s.apart.contains(id));
                 let Some(sealed) = sealed.filter(|_| e.source.as_ref() == Some(source)) else {
                     continue;
                 };
-                let mut apart = Vec::with_capacity(sealed.apart.len());
-                for a in &sealed.apart {
-                    match self.store()?.key(&self.lake, source, a)? {
-                        Some(k) => apart.push(k),
-                        None => break,
+                let mut keys = Vec::with_capacity(1 + sealed.apart.len());
+                for k in std::iter::once(&sealed.key).chain(&sealed.apart) {
+                    match k == id {
+                        true => keys.push(key_of.clone()),
+                        false => match self.store()?.key(&self.lake, source, k)? {
+                            Some(k) => keys.push(k),
+                            None => break,
+                        },
                     }
                 }
-                if apart.len() < sealed.apart.len() {
+                if keys.len() < 1 + sealed.apart.len() {
                     continue;
                 }
+                let (version, apart) = keys.split_first().expect("a seal names its version");
                 let (source, key, position) = (source.clone(), id.clone(), e.position);
-                if open(&mut e, &cipher(&compose(key_of, &apart))).is_err() {
+                if open(&mut e, &cipher(&compose(version, apart))).is_err() {
                     let other = Situation::KeyOther {
                         source,
                         key,
@@ -828,8 +865,9 @@ pub fn used_by(source: &SourceId) -> Digest {
 }
 
 /// The store's own seam under which the fold keeps, for each source and
-/// delivery a write sealed apart, the key apart its newest write sealed
-/// under and that write's position, keyed by the digest of the two
+/// delivery a write sealed apart, the key apart its writes seal under and
+/// the position of the first write under that key (the fold rewrites the
+/// row only when the key changes), keyed by the digest of the two
 /// ([`apart_of`]), so no delivery id is held in the clear: a later call of
 /// the delivery seals under that key while it stands, and makes none
 /// (126).
