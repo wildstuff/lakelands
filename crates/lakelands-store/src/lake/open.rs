@@ -18,6 +18,57 @@ fn older_layout(e: &Error) -> Option<String> {
     }
 }
 
+/// The engine a handle opens on, the lease it holds, the log format its
+/// last writer wrote, and why the projection is rebuilt where an older
+/// build laid it out.
+struct Opened {
+    engine: Arc<dyn LakeEngine>,
+    lease: Option<Lease>,
+    written: Option<u64>,
+    older: Option<String>,
+}
+
+/// What every handle on the lake at `location` does before it folds or
+/// reads: its engine opened in `mode`, a writer judged, and the lease
+/// taken unless reading.
+///
+/// A lake of a format this release does not read is not opened: its
+/// engine judges, makes and changes nothing of it, in any mode (054). A
+/// writer's open of a projection an older build laid out opens it to
+/// rebuild, as a writer's open is the place a release pays for its
+/// steps; a reader's, and one of a newer layout or of none, is refused
+/// (004).
+fn opened(location: &Location, seams: &Seams, mode: OpenMode) -> Result<Opened> {
+    let opener = opener(location, seams)?;
+    let written = log::one_format(&location.lake, opener.log_ends(location)?.as_ref())?;
+    let (engine, older) = match opener.open(location, mode) {
+        Err(e) if mode != OpenMode::Read && older_layout(&e).is_some() => {
+            (opener.open(location, OpenMode::Rebuild)?, older_layout(&e))
+        }
+        opened => (opened?, None),
+    };
+    let engine: Arc<dyn LakeEngine> = Arc::from(engine);
+    // A writer is judged before it takes the lease: an engine may cut its
+    // log back to what is committed as it hands the lease out, and a lake
+    // that is refused is left as it was found. A rebuild is not judged:
+    // it makes the projection from the log as it stands.
+    if matches!(mode, OpenMode::Write | OpenMode::Create) {
+        ends(engine.as_ref())?;
+    }
+    let lease = match mode {
+        OpenMode::Read => None,
+        OpenMode::Write | OpenMode::Create | OpenMode::Rebuild => {
+            Some(engine.take_lease(&holder())?)
+        }
+    };
+    Ok(Opened {
+        engine,
+        lease,
+        written,
+        older,
+    })
+}
+
 /// What a build ahead is refused on an engine that keeps no scratch.
 fn keeps_no_scratch() -> Error {
     Error::unbound(Seam::Operation {
@@ -114,35 +165,12 @@ impl Lake {
     /// build laid out, which goes on from where a build ahead stopped
     /// ([`build_ahead`]).
     pub fn open(location: &Location, seams: Seams, mode: OpenMode) -> Result<Lake> {
-        let opener = opener(location, &seams)?;
-        // A lake of a format this release does not read is not opened: its
-        // engine judges, makes and changes nothing of it, in any mode (054).
-        let written = log::one_format(&location.lake, opener.log_ends(location)?.as_ref())?;
-        // A writer's open of a projection an older build laid out rebuilds
-        // it, as a writer's open is the place a release pays for its
-        // steps; a reader's, and one of a newer layout or of none, is
-        // refused (004).
-        let (engine, rebuilt_at_open) = match opener.open(location, mode) {
-            Err(e) if mode != OpenMode::Read && older_layout(&e).is_some() => {
-                (opener.open(location, OpenMode::Rebuild)?, older_layout(&e))
-            }
-            opened => (opened?, None),
-        };
-        let engine: Arc<dyn LakeEngine> = Arc::from(engine);
-        // A writer is judged before it takes the lease: an engine may cut
-        // its log back to what is committed as it hands the lease out,
-        // and a lake that is refused is left as it was found. A rebuild
-        // is not judged: it makes the projection from the log as it
-        // stands.
-        if matches!(mode, OpenMode::Write | OpenMode::Create) {
-            ends(engine.as_ref())?;
-        }
-        let lease = match mode {
-            OpenMode::Read => None,
-            OpenMode::Write | OpenMode::Create | OpenMode::Rebuild => {
-                Some(engine.take_lease(&holder())?)
-            }
-        };
+        let Opened {
+            engine,
+            lease,
+            written,
+            older: rebuilt_at_open,
+        } = opened(location, &seams, mode)?;
         let rebuilds = mode == OpenMode::Rebuild || rebuilt_at_open.is_some();
         let began = std::time::Instant::now();
         let mut assembled = Lake::assemble(location, seams, engine, lease.clone());
