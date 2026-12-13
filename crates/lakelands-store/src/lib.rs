@@ -32,6 +32,7 @@ mod ingest;
 mod kept;
 #[doc(hidden)]
 pub mod lake;
+mod left;
 #[doc(hidden)]
 pub mod log;
 mod ontology;
@@ -51,10 +52,11 @@ pub mod writes;
 
 pub use backing::ExprBacking;
 pub use doors::{
-    REACH_POLL, Standing, build_ahead, discard_ahead, import, import_through, open, room_ahead,
-    standby,
+    REACH_POLL, Standing, build_ahead, discard_ahead, import, import_through, keys_left_behind,
+    open, room_ahead, standby,
 };
 pub use import::{Imported, check_events};
 #[doc(hidden)]
 pub use lakelands_core::export;
+pub use left::LeftBehind;
 pub use log::lake_format;

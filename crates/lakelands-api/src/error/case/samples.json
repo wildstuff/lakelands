@@ -1912,6 +1912,23 @@
    "source": "src"
   },
   {
+   "by": "s",
+   "code": "left_behind_by"
+  },
+  {
+   "code": "nothing_left_behind",
+   "source": "src"
+  },
+  {
+   "also": "src",
+   "code": "left_behind_too",
+   "source": "src"
+  },
+  {
+   "code": "sealed_nothing",
+   "source": "src"
+  },
+  {
    "code": "source_id_form"
   },
   {

@@ -18,8 +18,8 @@ use lakelands_core::conformance::Check;
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
     Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
-    ImportedLake, Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_checks,
-    run_one,
+    ImportedLake, Leave, Leaving, Lower, Meter, Relimit, Reopen, Standby, Twin, below,
+    continue_below, run_checks, run_one,
 };
 use lakelands_engine_pg::PgOpener;
 use peak_alloc::PeakAlloc;
@@ -205,6 +205,21 @@ impl Harness for Pg {
             let location =
                 at.unwrap_or_else(|| common::location(&url, lake.as_str(), lake.as_str()));
             lakelands_store::lake_format(&location, &seams)
+        })
+    }
+
+    fn leaver(&self) -> Leave {
+        Arc::new(|location, host, ask: Leaving| {
+            Box::pin(async move {
+                let seams = engine(Arc::new(PgOpener), host);
+                let (source, by, pre) = (ask.source, ask.by, ask.preflight);
+                let left =
+                    lakelands_store::keys_left_behind(location, seams, source, by, pre).await?;
+                Ok(left
+                    .into_iter()
+                    .map(|l| (l.source, l.keys, l.apart))
+                    .collect())
+            })
         })
     }
 

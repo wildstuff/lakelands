@@ -206,6 +206,19 @@ pub async fn discard_ahead(location: Location, seams: Seams) -> Result<bool> {
     exec::run(move || Lake::discard_ahead(&location, seams)).await
 }
 
+/// Say the keys the log names of `source`, or of every source that
+/// sealed, that the key store does not give were left behind, by `by`
+/// ([`Lake::keys_left_behind`]): the host's act, which no door reaches.
+pub async fn keys_left_behind(
+    location: Location,
+    seams: Seams,
+    source: Option<SourceId>,
+    by: Principal,
+    preflight: bool,
+) -> Result<Vec<crate::LeftBehind>> {
+    exec::run(move || Lake::keys_left_behind(&location, seams, source, &by, preflight)).await
+}
+
 /// Import the export in `dir` as a new lake at `location`, on any engine
 /// (`crate::import`): the lake holds the exported log, event for event,
 /// with its projection folded, and is closed again; the host opens it as
@@ -614,7 +627,8 @@ impl Doors {
     /// the filled fields are visible. Of what the write set off, it names
     /// only what [`lakelands_core::describe::named_reactions`] leaves `who` (024);
     /// `through` still covers it all. A drain that fails is not the
-    /// write's failure, but an external verb is handed to its executor
+    /// write's failure, save a key refusal, answered as
+    /// [`crate::backed::settle_after`] says; but an external verb is handed to its executor
     /// only after a drain that did not fail: after one that did, the
     /// writer may be behind and the executor's answer could not be
     /// recorded, so nothing is handed and [`writes::not_handed`] answers.
@@ -631,10 +645,10 @@ impl Doors {
         if defer && external.is_none() {
             crate::backed::apart(&self.lake, std::mem::take(&mut own));
         }
-        let last = crate::backed::settle(&self.lake, &own).await;
         let last = match &external {
-            Some(_) => last.map_err(|e| writes::not_handed(e, true, by))?,
-            None => last.unwrap_or(None),
+            Some(_) => (crate::backed::settle(&self.lake, &own).await)
+                .map_err(|e| writes::not_handed(e, true, by))?,
+            None => crate::backed::settle_after(&self.lake, &own).await?,
         };
         let named = matches!(&outcome, Outcome::Applied { set_off, .. } if set_off.names_any());
         let lake = if named {
@@ -1545,7 +1559,7 @@ impl LakeStore for Store {
         let (mut report, own) = exec::write(&self.lake, age).await?;
         // The moves' backed fields settle like any write's; the report
         // names the position from which what they filled is visible.
-        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await {
+        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await? {
             report.position = report.position.max(last);
         }
         Ok(report)
@@ -1586,7 +1600,7 @@ impl LakeStore for Store {
         crate::purge::start(&self.lake, source, ty, id, Some(answer));
         let (mut report, own) = waiting.await.unwrap_or_else(|_| Err(exec::halted(true)))?;
         // The retirements' backed fields settle like any write's.
-        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await {
+        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await? {
             report.position = report.position.max(last);
         }
         Ok(report)
@@ -1670,7 +1684,7 @@ impl LakeStore for Store {
         crate::remove::start(&self.lake, source, selection, shredded, id, Some(answer));
         let (mut report, own) = waiting.await.unwrap_or_else(|_| Err(exec::halted(true)))?;
         // The retirements' backed fields settle like any write's.
-        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await {
+        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await? {
             report.position = report.position.max(last);
         }
         Ok(report)
@@ -1702,7 +1716,7 @@ impl LakeStore for Store {
             crate::erase::erase(t, &mut w, &selection, (shredded, id, preflight))
         })
         .await?;
-        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await {
+        if let Some(last) = crate::backed::settle_after(&self.lake, &own).await? {
             report.position = report.position.max(last);
         }
         Ok(report)

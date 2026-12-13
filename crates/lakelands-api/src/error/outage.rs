@@ -522,6 +522,8 @@ named! {
         LeaseFile = "lease_file" => "the lease file",
         /// The projection.
         Projection = "projection" => "the projection",
+        /// The key store.
+        KeyStore = "key_store" => "the key store",
         /// The place that holds a lake's name.
         Name = "name" => "the lake's name",
         /// An export's files.
@@ -909,6 +911,9 @@ catalog! {
             ty: TypeName,
             key: RecordKey,
         } => "it changes `{ty}` `{key}` before any event wrote it",
+        /// A new version of a source's key under an id the log names for
+        /// one left behind.
+        KeyNamedAgain { source: SourceId, key: KeyId } => "it made the source `{source}` a new version `{key}`, an id the log names for a key left behind: the log would name one version for two keys",
         /// The engine handed records out of key order.
         OutOfKeyOrder {
             #[serde(rename = "type")]

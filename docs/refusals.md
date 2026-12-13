@@ -185,6 +185,7 @@ A part of a lake's storage, or of what is read into one.
 | `checkpoint` | — | a checkpoint | A checkpoint in the log. |
 | `lease_file` | — | the lease file | The file that records the writer lease. |
 | `projection` | — | the projection | The projection. |
+| `key_store` | — | the key store | The key store. |
 | `name` | — | the lake's name | The place that holds a lake's name. |
 | `export` | — | the export | An export's files. |
 | `feed` | — | the feed | A change feed being read. |
@@ -759,6 +760,10 @@ What a refusal is about.
 | `source_forgotten` | `source` (SourceId) | the source `{source}` was forgotten, and is never given a key again: it writes nothing more; a device that comes back is a new source | A write from a source that was forgotten. |
 | `key_destroyed` | `source` (SourceId) | the keys of the source `{source}` were destroyed, and a forgotten source is never given a key again | A source whose keys were destroyed, asked for a new one. |
 | `key_version_not_held` | `source` (SourceId), `key` (KeyId) | the key store holds no version `{key}` of the key of the source `{source}` to destroy | A version of a source's key the key store does not hold, asked to be destroyed. |
+| `left_behind_by` | `by` (String) | keys are said left behind by a principal of kind `human` or `service`, and `{by}` is not one | Keys said left behind by a principal that is not a human or a service. |
+| `nothing_left_behind` | `source` (SourceId, optional) | the key store gives every key the log names[ for the source `{source}`]: nothing is left behind | Keys said left behind where the key store gives every key the log names. |
+| `left_behind_too` | `source` (SourceId), `also` (SourceId) | the keys of the source `{also}` are missing too, and the rebuild after an act on `{source}` alone reads them: say the lake's keys left behind, or give `{also}`'s back | Keys said left behind of one source where another source's keys are missing too: the rebuild the act asks for reads both. |
+| `sealed_nothing` | `source` (SourceId) | the source `{source}` sealed nothing, so no key of it is left behind | Keys said left behind of a source that sealed nothing. |
 | `source_id_form` | — | a source id is not empty and holds no NUL character | A source id that is empty or holds a NUL. |
 | `delivery_id_form` | — | a delivery id is not empty, holds no NUL character, and is not `d` followed by digits, the form of the store's own | A delivery id that is empty, holds a NUL, or takes the form of the store's own. |
 | `delivery_not_carried` | — | this catalog does not carry a delivery id to the store | A delivery id given to a catalog that does not carry it. |
@@ -1208,6 +1213,7 @@ What is wrong with stored or exported events, a checkpoint, or the files that ho
 | `segment_missing` | `first` (Position), `at` (Position) | the segment from position {first} is missing; the checkpoint at {at} records it | A segment a checkpoint records is missing. |
 | `cannot_convert` | `type` (TypeName), `key` (RecordKey) | a migration cannot convert `{type}` `{key}` | A migration cannot convert a record. |
 | `changed_unwritten` | `type` (TypeName), `key` (RecordKey) | it changes `{type}` `{key}` before any event wrote it | The log changes a record before any event wrote it. |
+| `key_named_again` | `source` (SourceId), `key` (KeyId) | it made the source `{source}` a new version `{key}`, an id the log names for a key left behind: the log would name one version for two keys | A new version of a source's key under an id the log names for one left behind. |
 | `out_of_key_order` | `type` (TypeName), `key` (RecordKey), `before` (RecordKey) | the engine handed `{type}` out of key order, `{key}` after `{before}` | The engine handed records out of key order. |
 | `proposal_without_write` | `proposal` (ProposalId) | it holds proposal `{proposal}` without its write | A stored proposal holds no write. |
 | `unreadable` | `what` (String), `detail` (Detail) | it holds {what} it cannot read: {detail} | The projection holds something it cannot read, named as its table names it. |

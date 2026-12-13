@@ -713,6 +713,10 @@ interface types {
         /// For a value of a source that was forgotten: it was written,
         /// and is erased for every reader.
         erased: bool,
+        /// For a value whose key the host said was left behind: it was
+        /// written, and holds no value, though it is not erased
+        /// (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
+        left-behind: bool,
     }
 
     /// One field and its value.

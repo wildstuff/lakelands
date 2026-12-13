@@ -368,7 +368,7 @@ fn scan(
 ) -> Result<(Vec<Digest>, Needed)> {
     let (mut sealed, mut forgot, mut shredded) =
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    let mut erased = BTreeSet::new();
+    let (mut erased, mut left) = (BTreeSet::new(), BTreeSet::new());
     let mut fence = 0;
     let mut digests = Vec::with_capacity(files.len());
     for path in files {
@@ -410,6 +410,13 @@ fn scan(
                 let taken = (event.body.keys.iter()).chain(&event.body.apart);
                 shredded.extend(taken.map(|k| (source.clone(), k.clone())));
             }
+            // A key the host said was left behind is not asked for (129).
+            if event.body.kind == "keys_left_behind"
+                && let Some(source) = &event.body.source
+            {
+                let listed = (event.body.keys.iter()).chain(&event.body.apart);
+                left.extend(listed.map(|k| (source.clone(), k.clone())));
+            }
             // The apart keys an erase destroyed are the delivery's own: of
             // the quarantined id's source, and of none for a record's (115).
             if event.body.kind == "values_erased" {
@@ -449,6 +456,7 @@ fn scan(
     };
     let needed: BTreeSet<_> = (sealed.into_iter().filter(kept))
         .flat_map(|(s, ks)| ks.into_iter().map(move |k| (s.clone(), k)))
+        .filter(|k| !left.contains(k))
         .collect();
     Ok((digests, needed))
 }

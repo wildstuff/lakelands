@@ -594,6 +594,9 @@ impl Lake {
         // and the log says it was forgotten. A key gone without that is
         // lost, and fails closed (058).
         let (mut erased, mut dropped) = (Vec::new(), false);
+        // What a key the host said was left behind sealed reads as no
+        // value, and is not erased (129).
+        let mut left = Vec::new();
         let source = (e.sealed.as_ref()).and_then(|s| s.source.as_ref().or(e.source.as_ref()));
         // The index keeps the source as the log names it, before an erasure
         // takes the seal away (`indexed`).
@@ -648,6 +651,10 @@ impl Lake {
                         }
                         opened?
                     }
+                    Err(_) if self.left_known(source, &missing) => {
+                        dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
+                        left = crate::sealing::erase(&mut plain);
+                    }
                     Err(_)
                         if self.erased_any(
                             w,
@@ -661,6 +668,10 @@ impl Lake {
                         }
                         dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
                         erased = crate::sealing::erase(&mut plain);
+                    }
+                    Err(_) if self.left_ahead(source, (&missing, e.position))? => {
+                        dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
+                        left = crate::sealing::erase(&mut plain);
                     }
                     Err(lost) => return Err(lost),
                 }
@@ -684,7 +695,9 @@ impl Lake {
         // from here on (lakelands#1232).
         if let Some(zone) = &mut w.zone {
             let erased = match &e.body {
-                EventBody::RecordIngested { ty, .. } => Some((ty, erased.clone())),
+                EventBody::RecordIngested { ty, .. } => {
+                    Some((ty, erased.iter().chain(&left).cloned().collect()))
+                }
                 EventBody::OutputRecorded {
                     field: Some((ty, _, name)),
                     ..
@@ -814,8 +827,30 @@ impl Lake {
                 let list = serde_json::to_value(&list).expect("a list serialises");
                 put_list(projection, staged, (seam, at), list, e.position)?;
             }
-            // INTERIM: lakelands#1847 — part 2 folds the act (record 129 § How the fold reads a left-behind value)
-            EventBody::KeysLeftBehind { .. } => {}
+            // The keys the host said were left behind seal nothing again,
+            // and the list of versions marks them, so a writer over a kept
+            // projection knows them (129).
+            EventBody::KeysLeftBehind {
+                source,
+                keys,
+                apart,
+                ..
+            } => {
+                self.keys.leave(source, keys);
+                self.keys.leave(source, apart);
+                let at = (
+                    crate::sealing::USED.to_owned(),
+                    crate::sealing::used_by(source),
+                );
+                let was = match staged.outputs.get(&at).and_then(|l| l.last()) {
+                    Some((_, v)) => Some(v.clone()),
+                    None => view.output(&at.0, &at.1)?.map(|(_, v)| v),
+                };
+                let listed: Vec<_> = keys.iter().chain(apart).cloned().collect();
+                if let Some(list) = crate::sealing::left_behind(was.as_ref(), &listed) {
+                    put_list(projection, staged, (&at.0, at.1.clone()), list, e.position)?;
+                }
+            }
             // The act is owed until a rebuild that knew it before it began
             // has folded the log, and the reclaim ran (065).
             // An erase is such an act, whose chain is read here (115).
@@ -1067,6 +1102,11 @@ impl Lake {
                             m.erased = true;
                         }
                     }
+                    for f in left.iter().filter(|f| !erased.contains(f)) {
+                        if let Some(m) = after.meta.get_mut(f) {
+                            m.left_behind = true;
+                        }
+                    }
                     if ty.as_str() == SETTING_TYPE {
                         let fields = (!after.retired).then_some(&after.fields);
                         lakelands_api::settings::hold(&mut w.settings, key.as_str(), fields);
@@ -1274,7 +1314,8 @@ impl Lake {
     }
 
     /// Whether the output recorded at `at` was erased: sealed under the
-    /// key of a source the log forgot.
+    /// key of a source the log forgot, or one the host said was left
+    /// behind (129).
     fn erased_output(
         &self,
         w: &mut Writer,
@@ -1294,8 +1335,42 @@ impl Lake {
         };
         match self.keys.opened_sealed(source, sealed)? {
             Ok(_) => Ok(false),
-            Err(missing) => self.erased_any(w, (view, staged), source, (&missing, at)),
+            Err(missing) => Ok(self.left_known(source, &missing)
+                || self.erased_any(w, (view, staged), source, (&missing, at))?
+                || self.left_ahead(source, (&missing, at))?),
         }
+    }
+
+    /// Whether the host said every one of `keys`, which the key store
+    /// does not give, was left behind, as the fold knows it (129).
+    fn left_known(&self, source: &SourceId, keys: &[lakelands_api::id::KeyId]) -> bool {
+        keys.iter().all(|k| self.keys.left(source, k))
+    }
+
+    /// [`Self::left_known`], else as an act of `source` from `from` on in
+    /// the log says, which a fold meets after the values the keys sealed:
+    /// an act found is known from here on, so it is looked for once.
+    fn left_ahead(
+        &self,
+        source: &SourceId,
+        (keys, from): (&[lakelands_api::id::KeyId], Position),
+    ) -> Result<bool> {
+        for page in self.pages(from) {
+            for e in page? {
+                if let EventBody::KeysLeftBehind {
+                    source: of,
+                    keys: versions,
+                    apart,
+                    ..
+                } = &e.body
+                    && of == source
+                {
+                    self.keys.leave(source, versions);
+                    self.keys.leave(source, apart);
+                }
+            }
+        }
+        Ok(self.left_known(source, keys))
     }
 
     /// Whether any of `keys`, which the key store does not give, was
@@ -2182,11 +2257,14 @@ impl Migrated {
                 None => old,
             };
             let maker = record::maker(&r);
-            // An erased value's provenance stays with its field (058).
+            // An erased value's provenance, or a left-behind one's, stays
+            // with its field (058, 129).
             let declared = |f: &FieldName| self.migration.to.has_field(f);
             r.meta = (std::mem::take(&mut r.meta).into_iter())
                 .map(|(old, meta)| (renamed(old), meta))
-                .filter(|(new, m)| converted.contains_key(new) || m.erased && declared(new))
+                .filter(|(new, m)| {
+                    converted.contains_key(new) || (m.erased || m.left_behind) && declared(new)
+                })
                 .collect();
             r.fields = converted;
             r.position = self.at;

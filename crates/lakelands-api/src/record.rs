@@ -73,6 +73,12 @@ pub struct FieldMeta {
     /// (`docs/decisions/058-a-source-may-be-forgotten.md`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erased: bool,
+    /// For a value its source wrote that holds none, because the host
+    /// said the key that sealed it was left behind: it was written, is not
+    /// erased, and reads again where the key store gives the key again
+    /// (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left_behind: bool,
 }
 
 /// One record, as one principal may see it.

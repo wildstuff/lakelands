@@ -1109,7 +1109,7 @@ type Lw<'a> = (&'a Lake, &'a Writer, &'a dyn ProjectionView);
 /// again (126). One an act of removal named since, which a writer knows
 /// from the act it met or made, is not sealed under again: what the call
 /// writes after the act is not the act's, so it takes a key of its own
-/// (065).
+/// (065). Nor is one the host said was left behind (129).
 fn kept(
     (lake, w, view): Lw<'_>,
     (apart, call): Within<'_>,
@@ -1117,7 +1117,9 @@ fn kept(
 ) -> Result<Option<(KeyId, DataKey)>> {
     let source = &pair.0;
     let live = |id: &KeyId| {
-        !lake.keys.doomed(source, id) && !w.removals.iter().any(|r| r.destroyed(source, id))
+        !lake.keys.doomed(source, id)
+            && !lake.keys.left(source, id)
+            && !w.removals.iter().any(|r| r.destroyed(source, id))
     };
     let held = lakelands_core::lock(apart)
         .get(pair)
@@ -1302,12 +1304,14 @@ pub fn run(
             let mut answer = exec::write(&lake, run).await;
             // The calls the window made due are made before it answers, so
             // its position is one the filled fields are visible from.
-            if let Ok(((c, _), own)) = &mut answer
-                && let Some(last) = crate::backed::settle_after(&lake, own).await
-            {
-                c.position = c.position.max(last);
+            let drained = match &answer {
+                Ok((_, own)) => crate::backed::settle_after(&lake, own).await,
+                Err(_) => Ok(None),
+            };
+            if let (Ok(((c, _), _)), Ok(Some(last))) = (&mut answer, &drained) {
+                c.position = c.position.max(*last);
             }
-            let answer = answer.map(|((c, _), _)| c);
+            let answer = drained.and(answer).map(|((c, _), _)| c);
             if let Ok(c) = &answer {
                 delivery.clone_from(&c.delivery);
             }
@@ -1369,7 +1373,7 @@ pub async fn host(
         crate::lake::owing(|| window(t, &who, how, &source, (0, vec![record], vec![0])))
     };
     let ((c, ids), own) = exec::write(&lake, work).await?;
-    let last = crate::backed::settle_after(&lake, &own).await;
+    let last = crate::backed::settle_after(&lake, &own).await?;
     Ok(Quarantining {
         id: ids
             .into_iter()

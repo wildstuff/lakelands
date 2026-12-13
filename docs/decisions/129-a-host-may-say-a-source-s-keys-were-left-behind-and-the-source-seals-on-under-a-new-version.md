@@ -81,6 +81,11 @@ a key merely lost:
 - A key that goes missing after the act is not covered by it. That key
   is lost, and it is refused as `KeyMissing`, as today.
 - A source that sealed nothing is refused.
+- An act on one source is refused while another source's keys are
+  missing too. The act clears the projection, and the rebuild it asks
+  for reads every source's values: the other source's would fail it,
+  and the emptied view would list nothing left to say. The act on the
+  whole lake, or the other source's keys given back, is the way on.
 - With no key store bound, the act is refused as unbound. The store
   cannot tell what is missing without one.
 
@@ -115,7 +120,11 @@ Both, with one event kind.
   appends the act's events in one block under that fence, and clears the
   projection (`LakeEngine::clear`), so the next open is a rebuild. A kept projection holds
   the plaintext folded while the keys were there; clearing it is what
-  makes the act true at once, not at some later rebuild.
+  makes the act true at once, not at some later rebuild. The append
+  and the clear are two steps, not one: a clear that fails after the
+  block is appended answers the act with its error, the act stands in
+  the log, and the kept projection reads the plaintext until the host
+  rebuilds; the act made again lists nothing.
 
 Either way the act is in the log, and a replay of the log with the same
 key store reaches the same state.
@@ -205,8 +214,10 @@ On every engine:
 - the act's event names the `by` the host gave, and a `by` of kind `agent` or `system`
   is refused;
 - a rebuild after the act reaches the same state;
-- the act is refused when the store gives every key, and when the source
-  sealed nothing;
+- the act is refused when the store gives every key, when the source
+  sealed nothing, and on one source while another's keys are missing
+  too; without a key store it is refused as unbound;
+- a rebuild with the keys given back reads the left-behind values again;
 - the preflight appends nothing;
 - a later window of a delivery whose key apart was left behind takes a
   new key.
