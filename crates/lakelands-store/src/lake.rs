@@ -884,10 +884,22 @@ impl Lake {
         now
     }
 
-    /// [`Self::catch_up`] on the writer held.
-    fn catch_up_in(&self, w: &mut Writer) -> Result<()> {
+    /// Set the writer's tip to the log's last event, and its clock to that
+    /// event's time; answers the position the projection folded through.
+    pub(crate) fn at_log_end(&self, w: &mut Writer) -> Result<Option<Position>> {
         let folded;
         (folded, w.tip) = ends(self.engine.as_ref())?;
+        if let Some((pos, _)) = &w.tip
+            && let Some(e) = self.read_events(*pos, 1)?.first()
+        {
+            w.last_known_at = e.known_at;
+        }
+        Ok(folded)
+    }
+
+    /// [`Self::catch_up`] on the writer held.
+    fn catch_up_in(&self, w: &mut Writer) -> Result<()> {
+        let folded = self.at_log_end(w)?;
         {
             let view = self.engine.view(None)?;
             w.ontology = Ontology::at(view.as_ref())?.named();
@@ -897,12 +909,6 @@ impl Lake {
             let last = last_act(self.engine.view(None)?.as_ref())?;
             let at = self.read_events(last, 1)?.first().map(|e| e.known_at);
             self.act_at(last, at.unwrap_or(Timestamp(i64::MIN)));
-        }
-        // The last event's time.
-        if let Some((pos, _)) = &w.tip
-            && let Some(e) = self.read_events(*pos, 1)?.first()
-        {
-            w.last_known_at = e.known_at;
         }
         // Only the writer folds; a handle opened read-only reads what the
         // writer folded, and writes nothing.

@@ -373,6 +373,20 @@ impl Lake {
     }
 }
 
+/// The block a writer that holds `lease` begins with, at `now`: the
+/// lake's creation where its log is empty, and the `lease_taken`, so the
+/// events after it carry that lease's fence.
+pub(crate) fn lease_drafts(w: &Writer, lease: &Lease, now: Timestamp) -> Vec<Draft> {
+    let mut drafts = Vec::new();
+    if w.tip.is_none() {
+        let format = LOG_FORMAT_VERSION;
+        drafts.push(Draft::system(now, EventBody::LakeCreated { format }));
+    }
+    let (fence, holder) = (lease.fence, lease.holder.clone());
+    drafts.push(Draft::system(now, EventBody::LeaseTaken { fence, holder }));
+    drafts
+}
+
 impl Turn<'_> {
     /// What a writer does once it holds `lease` and has folded the log,
     /// on its open and on a standby's taking over: it appends the lake's
@@ -393,22 +407,7 @@ impl Turn<'_> {
     pub(crate) fn leased(&self, lease: &Lease) -> Result<()> {
         let mut w = self.writer();
         let now = self.clock(&mut w);
-        let mut drafts = Vec::new();
-        if w.tip.is_none() {
-            drafts.push(Draft::system(
-                now,
-                EventBody::LakeCreated {
-                    format: LOG_FORMAT_VERSION,
-                },
-            ));
-        }
-        drafts.push(Draft::system(
-            now,
-            EventBody::LeaseTaken {
-                fence: lease.fence,
-                holder: lease.holder.clone(),
-            },
-        ));
+        let mut drafts = lease_drafts(&w, lease, now);
         // The system types this lake may hold and does not hold yet are
         // declared on every open for writing, so a host type added after
         // the lake was created reaches it too.
