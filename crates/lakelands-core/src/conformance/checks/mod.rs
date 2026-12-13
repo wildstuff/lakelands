@@ -42,6 +42,7 @@ mod date_bucket;
 mod dates;
 mod decided_as_listed;
 mod decimals;
+mod declared_looks;
 mod derived_fields;
 mod derived_relations;
 mod describe;
@@ -437,6 +438,7 @@ pub const ALL: &[Check] = &[
     filters::PROBING_REFUSED,
     filters::PROVENANCE_IN_WHERE_AND_ORDER,
     filters::LOOKED_UP_OR_SCANNED,
+    declared_looks::EACH_DECLARATION_LOOKS_ITS_TYPE_UP,
     filters::LONG_TEXT_AND_NUL,
     filters::TEXT_KEY_READ_BY_KEY,
     provenance::TWO_TIME_AXES,
