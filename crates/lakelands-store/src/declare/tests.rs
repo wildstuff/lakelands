@@ -229,7 +229,7 @@ fn an_integer_fault_is_told_as_the_written_declaration_tells_it() {
 /// declaration may carry is the same in either.
 #[test]
 fn within_agrees_with_canonicals_bound_at_its_edge() {
-    use lakelands_api::canonical::{integer_too_large, MAX_EXACT_INTEGER as MAX};
+    use lakelands_api::canonical::{MAX_EXACT_INTEGER as MAX, integer_too_large};
     use serde::Serialize;
     for (n, held) in [(MAX, true), (MAX + 1, false)] {
         assert_eq!(serde_json::json!([n]).serialize(Within).is_ok(), held);
