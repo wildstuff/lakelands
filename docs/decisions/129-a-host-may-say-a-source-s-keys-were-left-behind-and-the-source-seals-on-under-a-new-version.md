@@ -81,6 +81,11 @@ a key merely lost:
 - A key that goes missing after the act is not covered by it. That key
   is lost, and it is refused as `KeyMissing`, as today.
 - A source that sealed nothing is refused.
+- An act on one source is refused while another source's keys are
+  missing too. The act clears the projection, and the rebuild it asks
+  for reads every source's values: the other source's would fail it,
+  and the emptied view would list nothing left to say. The act on the
+  whole lake, or the other source's keys given back, is the way on.
 - With no key store bound, the act is refused as unbound. The store
   cannot tell what is missing without one.
 
@@ -205,8 +210,10 @@ On every engine:
 - the act's event names the `by` the host gave, and a `by` of kind `agent` or `system`
   is refused;
 - a rebuild after the act reaches the same state;
-- the act is refused when the store gives every key, and when the source
-  sealed nothing;
+- the act is refused when the store gives every key, when the source
+  sealed nothing, and on one source while another's keys are missing
+  too; without a key store it is refused as unbound;
+- a rebuild with the keys given back reads the left-behind values again;
 - the preflight appends nothing;
 - a later window of a delivery whose key apart was left behind takes a
   new key.

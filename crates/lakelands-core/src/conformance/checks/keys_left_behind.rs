@@ -214,3 +214,135 @@ async fn a_sources_keys_left_behind_read_as_no_value_and_it_seals_on(
     );
     Ok(())
 }
+
+check!(
+    KEYS_LEFT_BEHIND_TWO = an_act_on_one_source_is_refused_while_anothers_keys_are_missing_too,
+    "129: with `crm` and `erp` sealed and a key store that gives neither's key, the act without a key store is refused as unbound; the act on `crm`, and its preflight, is refused as invalid naming `erp`, whose keys are missing too and which the rebuild after it reads, and appends nothing; the act on `web`, whose key is given, lists nothing and is refused as such; the act on the lake lists both and appends one `keys_left_behind` each; opened again, `p1` and `p2` hold no `name`, its provenance left behind; and rebuilt with the key store that gives both keys back, they read Ada and Bob again",
+    given
+);
+
+async fn an_act_on_one_source_is_refused_while_anothers_keys_are_missing_too(
+    store: Store,
+    given: Given,
+) -> Held {
+    let reopen = &given.reopen;
+    let (keys, store) = reopen_with_keys(reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let Some(location) = given.location.clone() else {
+        return Err(Failure::new("the harness names no location of the lake"));
+    };
+    let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    l.ingest("crm", vec![ada]).await.must("ingesting p1")?;
+    let bob = source_record("person", "p2", json!({"id": "p2", "name": "Bob"}));
+    l.ingest("erp", vec![bob]).await.must("ingesting p2")?;
+    let cy = source_record("person", "p3", json!({"id": "p3", "name": "Cy"}));
+    l.ingest("web", vec![cy]).await.must("ingesting p3")?;
+    let lake = store.lake().clone();
+    let (k, e) = (
+        first(&keys, store.as_ref(), "crm")?,
+        first(&keys, store.as_ref(), "erp")?,
+    );
+    let human = principal(
+        store.as_ref(),
+        PrincipalKind::Human,
+        "ops",
+        Grants::default(),
+    );
+    let before = store.head().await.must("reading the head")?;
+    drop(l);
+    store.close().await.must("closing the lake")?;
+    let leave = |seams: Seams, source: Option<&str>, preflight: bool| {
+        let ask = Leaving {
+            source: source.map(SourceId::from),
+            by: human.clone(),
+            preflight,
+        };
+        (given.leave)(location.clone(), seams, ask)
+    };
+    // A backup that gives `web`'s key and neither `crm`'s nor `erp`'s.
+    let other = Arc::new(keys.backup());
+    other.give((&lake, &SourceId::from("crm")), &k, None);
+    other.give((&lake, &SourceId::from("erp")), &e, None);
+    let unbound = leave(
+        Seams {
+            keys: None,
+            ..with(&other)
+        },
+        Some("crm"),
+        false,
+    )
+    .await;
+    match &unbound {
+        Err(Error::Unbound { seam }) if matches!(**seam, Seam::Operation { .. }) => return Ok(()),
+        Err(Error::Unbound { seam }) if matches!(**seam, Seam::KeyStore) => {}
+        _ => {
+            return Err(Failure::new(format!(
+                "the act without a key store must be refused as unbound naming it; it answered {unbound:?}"
+            )));
+        }
+    }
+    for preflight in [true, false] {
+        let crm = leave(with(&other), Some("crm"), preflight).await;
+        let too = |c: Option<&Case>| matches!(c, Some(Case::LeftBehindToo { source, also }) if source == "crm" && also == "erp");
+        ensure!(
+            too(invalid_case(&crm)),
+            "the act on `crm` (preflight: {preflight}), `erp`'s keys missing too, must be refused as invalid naming `erp`; it answered {crm:?}"
+        );
+    }
+    for preflight in [true, false] {
+        let web = leave(with(&other), Some("web"), preflight).await;
+        let nothing = |c: Option<&Case>| matches!(c, Some(Case::NothingLeftBehind { source: Some(s) }) if s == "web");
+        ensure!(
+            nothing(invalid_case(&web)),
+            "the act on `web` (preflight: {preflight}), whose keys are all given while `crm`'s and `erp`'s are missing, must be refused as invalid for listing nothing; it answered {web:?}"
+        );
+    }
+    let made = leave(with(&other), None, false)
+        .await
+        .must("the act on the lake")?;
+    let want = vec![
+        (SourceId::from("crm"), vec![k.clone()], vec![]),
+        (SourceId::from("erp"), vec![e.clone()], vec![]),
+    ];
+    ensure!(
+        made == want,
+        "the act on the lake lists {want:?}; it listed {made:?}"
+    );
+    let store = again(reopen, store, with(&other), "after the act").await?;
+    let events = events_after(store.as_ref(), before).await?;
+    let said: Vec<_> = (events.iter())
+        .filter_map(|e| match &e.body {
+            EventBody::KeysLeftBehind { source, .. } => Some(source.clone()),
+            EventBody::LeaseTaken { .. } => None,
+            other => Some(SourceId::from(format!("{other:?}"))),
+        })
+        .collect();
+    ensure!(
+        said == [SourceId::from("crm"), SourceId::from("erp")],
+        "beside the leases, the refusals append nothing and the act one `keys_left_behind` for `crm` and one for `erp`; the log holds after {before:?}: {said:?}"
+    );
+    let l = Lake::of(store.as_ref());
+    let gone = |r: &Record| {
+        let meta = r.meta.get("name");
+        !r.fields.contains_key("name") && meta.is_some_and(|m| m.left_behind && !m.erased)
+    };
+    let (p1, p2) = (l.read("person", "p1").await?, l.read("person", "p2").await?);
+    ensure!(
+        gone(&p1) && gone(&p2),
+        "after the act `p1` and `p2` hold no `name`, its provenance left behind; they read {p1:?} and {p2:?}"
+    );
+    drop(l);
+    let store = again(reopen, store, with(&keys), "with the keys given back").await?;
+    store
+        .rebuild()
+        .await
+        .must("rebuilding with the keys given back")?;
+    let l = Lake::of(store.as_ref());
+    let (ada, bob) = (read(&l, "p1", "name").await?, read(&l, "p2", "name").await?);
+    ensure!(
+        ada == json!("Ada") && bob == json!("Bob"),
+        "rebuilt with the key store that gives the keys back, `p1` reads Ada and `p2` Bob again; they read {ada} and {bob}"
+    );
+    Ok(())
+}

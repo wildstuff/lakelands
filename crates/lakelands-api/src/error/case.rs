@@ -1974,6 +1974,9 @@ catalog! {
         /// Keys said left behind where the key store gives every key the
         /// log names.
         NothingLeftBehind { source: Option<SourceId> } => "the key store gives every key the log names[ for the source `{source}`]: nothing is left behind",
+        /// Keys said left behind of one source where another source's keys
+        /// are missing too: the rebuild the act asks for reads both.
+        LeftBehindToo { source: SourceId, also: SourceId } => "the keys of the source `{also}` are missing too, and the rebuild after an act on `{source}` alone reads them: say the lake's keys left behind, or give `{also}`'s back",
         /// Keys said left behind of a source that sealed nothing.
         SealedNothing { source: SourceId } => "the source `{source}` sealed nothing, so no key of it is left behind",
         /// A source id that is empty or holds a NUL.

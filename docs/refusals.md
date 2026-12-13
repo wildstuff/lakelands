@@ -762,6 +762,7 @@ What a refusal is about.
 | `key_version_not_held` | `source` (SourceId), `key` (KeyId) | the key store holds no version `{key}` of the key of the source `{source}` to destroy | A version of a source's key the key store does not hold, asked to be destroyed. |
 | `left_behind_by` | `by` (String) | keys are said left behind by a principal of kind `human` or `service`, and `{by}` is not one | Keys said left behind by a principal that is not a human or a service. |
 | `nothing_left_behind` | `source` (SourceId, optional) | the key store gives every key the log names[ for the source `{source}`]: nothing is left behind | Keys said left behind where the key store gives every key the log names. |
+| `left_behind_too` | `source` (SourceId), `also` (SourceId) | the keys of the source `{also}` are missing too, and the rebuild after an act on `{source}` alone reads them: say the lake's keys left behind, or give `{also}`'s back | Keys said left behind of one source where another source's keys are missing too: the rebuild the act asks for reads both. |
 | `sealed_nothing` | `source` (SourceId) | the source `{source}` sealed nothing, so no key of it is left behind | Keys said left behind of a source that sealed nothing. |
 | `source_id_form` | — | a source id is not empty and holds no NUL character | A source id that is empty or holds a NUL. |
 | `delivery_id_form` | — | a delivery id is not empty, holds no NUL character, and is not `d` followed by digits, the form of the store's own | A delivery id that is empty, holds a NUL, or takes the form of the store's own. |

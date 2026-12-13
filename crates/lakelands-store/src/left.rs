@@ -40,8 +40,8 @@ impl Lake {
     /// the writer's lease, after which the projection is cleared so the
     /// next open folds the act in. A `preflight` answers what it would
     /// list and appends nothing. Refused where nothing would be listed,
-    /// where the source named sealed nothing, and as unbound without a key
-    /// store.
+    /// where the source named sealed nothing, where another source's keys
+    /// are missing too, and as unbound without a key store.
     pub(crate) fn keys_left_behind(
         location: &Location,
         seams: Seams,
@@ -58,7 +58,7 @@ impl Lake {
         // Listed first from a reader's handle, which takes no lease: a
         // preflight, and an act refused, append nothing.
         let mut reader = Lake::open(location, seams.clone(), OpenMode::Read)?;
-        let listed = reader.turn().listing(source.as_ref())?;
+        let listed = reader.turn().alone(source.as_ref())?;
         drop(reader);
         if listed.is_empty() {
             return Err(Error::invalid(Case::NothingLeftBehind { source }));
@@ -70,7 +70,7 @@ impl Lake {
         let turn = lake.turn();
         let made = (|| {
             // Listed again under the lease, past which no writer appends.
-            let listed = turn.listing(source.as_ref())?;
+            let listed = turn.alone(source.as_ref())?;
             if listed.is_empty() {
                 return Err(Error::invalid(Case::NothingLeftBehind { source }));
             }
@@ -97,6 +97,26 @@ impl Lake {
         let listed = made?;
         closed?;
         Ok(listed)
+    }
+
+    /// What the act on `source` lists, refused where another source's keys
+    /// are missing too. The act clears the projection, and the next open
+    /// rebuilds it, which reads every source's values: one left behind
+    /// alone would leave a lake no open folds, whose emptied view lists
+    /// nothing more to say left.
+    fn alone(&self, source: Option<&SourceId>) -> Result<Vec<LeftBehind>> {
+        let listed = self.listing(source)?;
+        let Some(source) = source.filter(|_| !listed.is_empty()) else {
+            return Ok(listed);
+        };
+        let every = self.listing(None)?;
+        match every.into_iter().find(|l| &l.source != source) {
+            Some(l) => Err(Error::invalid(Case::LeftBehindToo {
+                source: source.clone(),
+                also: l.source,
+            })),
+            None => Ok(listed),
+        }
     }
 
     /// What the act would list of `source`, or of every source that
