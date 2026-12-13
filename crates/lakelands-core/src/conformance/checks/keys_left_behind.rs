@@ -14,7 +14,7 @@ use lakelands_api::IngestOpts;
 
 check!(
     KEYS_LEFT_BEHIND = a_sources_keys_left_behind_read_as_no_value_and_it_seals_on,
-    "129: a lake whose key store does not give the version `crm` sealed under refuses `crm`'s next ingest as unavailable naming it; the act, made by an agent, is refused as invalid; made where every key is given, or naming a source that sealed nothing, it is refused as invalid; none of these, nor a preflight, which lists the version, takes the lease or appends anything; the act lists it and appends, after its open's `lease_taken`, one `keys_left_behind` naming the source, the version, the key apart of `r`'s delivery and the human who made it; opened again, `p1` and `r` hold no `name`, its provenance saying left behind and not erased, while its other fields read; `crm`'s next ingest seals under a new version the key store made and reads back, and a later window of `r`'s delivery under a new key apart; a rebuild answers the same, and so does an import of its export with that key store; and the act made again lists nothing and is refused",
+    "129: a lake whose key store does not give the version `crm` sealed under refuses `crm`'s next ingest as unavailable naming it; the act, made by an agent, is refused as invalid; made where every key is given, or naming a source that sealed nothing, it is refused as invalid; none of these, nor a preflight, which lists the version, takes the lease or appends anything, and after the preflight `crm`'s ingest is still refused; the act lists it and appends, after its open's `lease_taken`, one `keys_left_behind` naming the source, the version, the key apart of `r`'s delivery and the human who made it; opened again, `p1` and `r` hold no `name`, its provenance saying left behind and not erased, while its other fields read; `crm`'s next ingest seals under a new version the key store made and reads back, and a later window of `r`'s delivery under a new key apart; a rebuild answers the same, and so does an import of its export with that key store; and the act made again lists nothing and is refused",
     given
 );
 
@@ -118,6 +118,16 @@ async fn a_sources_keys_left_behind_read_as_no_value_and_it_seals_on(
         preflight == want,
         "the preflight lists `crm`'s version `{k}` and key apart: {want:?}; it listed {preflight:?}"
     );
+    // The preflight leaves nothing behind: `crm` still fails closed.
+    let store = again(reopen, store, with(&other), "after the preflight").await?;
+    let l = Lake::of(store.as_ref());
+    let still = l.ingest("crm", vec![bob.clone()]).await;
+    ensure!(
+        matches!(&still, Err(Error::Unavailable { situation }) if named(situation)),
+        "an ingest of `crm` after the preflight must still answer unavailable naming `crm` and `{k}`: a preflight leaves no key behind; it answered {still:?}"
+    );
+    drop(l);
+    store.close().await.must("closing the lake")?;
     let made = leave(with(&other), None, &human, false)
         .await
         .must("the act")?;
@@ -128,8 +138,8 @@ async fn a_sources_keys_left_behind_read_as_no_value_and_it_seals_on(
     let bodies: Vec<_> = events.iter().filter(lease).map(|e| &e.body).collect();
     let leases = events.len() - bodies.len();
     ensure!(
-        leases == 2,
-        "only the act's open and the open after it take the lease, the refusals and the preflight none; {leases} `lease_taken` follow {before:?}"
+        leases == 3,
+        "only the open after the preflight, the act's open and the open after it take the lease, the refusals and the preflight none; {leases} `lease_taken` follow {before:?}"
     );
     ensure!(
         matches!(bodies.as_slice(), [EventBody::KeysLeftBehind { source, keys, apart, by }]

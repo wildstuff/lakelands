@@ -120,7 +120,11 @@ Both, with one event kind.
   appends the act's events in one block under that fence, and clears the
   projection (`LakeEngine::clear`), so the next open is a rebuild. A kept projection holds
   the plaintext folded while the keys were there; clearing it is what
-  makes the act true at once, not at some later rebuild.
+  makes the act true at once, not at some later rebuild. The append
+  and the clear are two steps, not one: a clear that fails after the
+  block is appended answers the act with its error, the act stands in
+  the log, and the kept projection reads the plaintext until the host
+  rebuilds; the act made again lists nothing.
 
 Either way the act is in the log, and a replay of the log with the same
 key store reaches the same state.
