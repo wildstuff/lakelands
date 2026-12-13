@@ -15,12 +15,14 @@ the source). Both carry a note that names this record. It also extends
 an erase of a record destroys apart keys, which 115 allowed only for a
 quarantined row.
 
-Its first part is built: the row per pair, a later call sealing under
-its key, a new key after an act takes it, and the race between two
-calls of one pair (lakelands#1938). The rest, the fate of a key that
-seals nothing (lakelands#1941) and the erase of a record destroying its
-apart keys (lakelands#1935), is not built yet; the last sections say
-what it costs and what the operator is asked.
+It is built in three parts: the row per pair, a later call sealing
+under its key, a new key after an act takes it, and the race between
+two calls of one pair (lakelands#1938); a key that seals nothing
+destroyed after its window, a key an append in doubt names kept
+(lakelands#1941); and the erase of a record destroying the apart keys
+whose every value it takes, each with its source, the one walk deciding
+which as the act runs and as its owed finish reads them again
+(lakelands#1935). The last sections say what it cost to build.
 
 The operator accepted it without a raise of any ceiling: the budget for
 its build is decided in the round after this one (lakelands#1977).

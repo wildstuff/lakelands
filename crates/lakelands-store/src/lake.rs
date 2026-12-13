@@ -1432,6 +1432,7 @@ impl Lake {
             return Ok(());
         }
         let at: Vec<Position> = acts.keys().copied().collect();
+        let mut earlier = None;
         for act in self
             .read_these(&at)?
             .iter()
@@ -1446,7 +1447,13 @@ impl Lake {
                 continue;
             }
             let view = self.engine.view(None)?;
-            for (source, k) in crate::remove::owned(self, view.as_ref(), act)?.apart_keys() {
+            let earlier = match &mut earlier {
+                Some(earlier) => earlier,
+                None => earlier.insert(crate::remove::earlier(self, view.as_ref())?),
+            };
+            for (source, k) in
+                crate::remove::owned(self, view.as_ref(), act, earlier, None)?.apart_keys()
+            {
                 self.keys.doom(&source, &[k]);
             }
         }

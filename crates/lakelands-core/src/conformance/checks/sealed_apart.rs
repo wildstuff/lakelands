@@ -5,6 +5,7 @@
 //! with every such key, and taking the delivery back destroys its key and
 //! no version.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use lakelands_api::event::Sealed;
@@ -719,13 +720,22 @@ impl KeyStore for FailingApart {
 
 /// Ingest `records` from `crm` in the delivery `delivery`, sealed apart.
 async fn apart(l: &Lake, delivery: &str, records: Vec<SourceRecord>) -> Held {
+    apart_from(l, &SourceId::from("crm"), delivery, records).await
+}
+
+/// Ingest `records` from `source` in the delivery `delivery`, sealed apart.
+async fn apart_from(
+    l: &Lake,
+    source: &SourceId,
+    delivery: &str,
+    records: Vec<SourceRecord>,
+) -> Held {
     let opts = IngestOpts {
         delivery: Some(delivery.into()),
         sealed_apart: true,
         ..IngestOpts::default()
     };
-    let crm = SourceId::from("crm");
-    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, source, opts, records);
     said.await
         .must(&format!("ingesting the delivery `{delivery}` sealed apart"))?;
     Ok(())
@@ -1972,6 +1982,123 @@ async fn an_owed_erase_does_not_lend_its_key_to_the_next_call(
     store.rebuild().await.must("rebuilding")?;
     read(&Lake::of(store.as_ref()), "after a rebuild").await?;
     Ok(())
+}
+
+check! { APART_SHARED_ID = an_erase_destroys_no_key_of_another_source_with_its_id, "126 (lakelands#1935): under a key store that numbers each source's keys apart from `s1`, `crm` writes `p1` in `d` and `erp` writes `p1` and `p2` in `e`, both sealed apart, each under its key `s1`; the erase of `p1` names `s1` and destroys `crm`'s key alone: `erp`'s `s1`, which still seals `p2`, is held, and `p2` reads `Cy`, after the erase, after a writer opened again and the act's finish ran, and after a rebuild", reopens }
+
+async fn an_erase_destroys_no_key_of_another_source_with_its_id(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let numbered = Arc::new(PerSource {
+        keys: keys.clone(),
+        ids: Mutex::default(),
+    });
+    let seams = || Seams {
+        keys: Some(numbered.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let (crm, erp) = (SourceId::from("crm"), SourceId::from("erp"));
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    apart(&l, "d", vec![p("p1", "Ada")]).await?;
+    apart_from(&l, &erp, "e", vec![p("p1", "Bob"), p("p2", "Cy")]).await?;
+    let report = (store
+        .erase_values(&rec("p1", None), false, None, false)
+        .await)
+        .must("erasing `p1`")?;
+    let named = report.apart.clone();
+    let read = async |store: &Store, by: &str| {
+        let (left, kept) = (
+            keys.apart(store.lake(), &crm),
+            keys.apart(store.lake(), &erp),
+        );
+        let p2 = at(&Lake::of(store.as_ref()), "person", "p2", None).await?;
+        let name = p2.as_ref().and_then(|r| r.fields.get("name"));
+        ensure!(
+            named == [KeyId::from("s1")]
+                && left.is_empty()
+                && kept.len() == 1
+                && name == Some(&json!("Cy")),
+            "{by}, the erase of `p1` names {named:?} and destroys `crm`'s key alone: `crm` holds {left:?}, `erp` holds {kept:?}, and `p2` reads {name:?}"
+        );
+        Ok::<_, Failure>(())
+    };
+    read(&store, "after the erase").await?;
+    let store = again(&reopen, store, seams(), "after the erase").await?;
+    settles(6_000, Duration::from_millis(10), || async {
+        read(&store, "after the act's finish").await
+    })
+    .await?;
+    store.rebuild().await.must("rebuilding")?;
+    read(&store, "after a rebuild").await
+}
+
+/// A host's key store that numbers each source's keys apart from `s1`,
+/// so two sources hold a key of one id, over the suite's `keys`.
+struct PerSource {
+    keys: Arc<Keys>,
+    ids: Mutex<BTreeMap<(SourceId, KeyId), KeyId>>,
+}
+
+impl PerSource {
+    /// The suite's id of `source`'s key `id`.
+    fn inner(&self, source: &SourceId, id: &KeyId) -> KeyId {
+        let ids = crate::lock(&self.ids);
+        (ids.get(&(source.clone(), id.clone()))).map_or_else(|| id.clone(), Clone::clone)
+    }
+}
+
+impl KeyStore for PerSource {
+    fn create(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
+        self.keys.create(lake, source)
+    }
+    fn key(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<Option<DataKey>> {
+        self.keys.key(lake, source, &self.inner(source, id))
+    }
+    fn destroy(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<()> {
+        self.keys.destroy(lake, source)
+    }
+    fn destroy_version(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<()> {
+        self.keys.destroy_version(lake, source, id)
+    }
+    fn destroys_versions(&self) -> bool {
+        true
+    }
+    fn ids(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<Vec<KeyId>> {
+        self.keys.ids(lake, source)
+    }
+    fn create_apart(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
+        let inner = self.keys.create_apart(lake, source)?;
+        let mut ids = crate::lock(&self.ids);
+        let n = ids.keys().filter(|(s, _)| s == source).count() + 1;
+        let id = KeyId::from(format!("s{n}"));
+        ids.insert((source.clone(), id.clone()), inner);
+        Ok(id)
+    }
+    fn destroy_apart(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<()> {
+        self.keys
+            .destroy_apart(lake, source, &self.inner(source, id))
+    }
 }
 
 /// The record selection of the person `key`, or of its `field`.

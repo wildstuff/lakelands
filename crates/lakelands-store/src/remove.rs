@@ -187,6 +187,12 @@ impl Removal {
         }
     }
 
+    /// Whether it names apart keys but no source: an erase, whose keys'
+    /// sources its walk reads (126).
+    pub(crate) fn unowned(&self) -> bool {
+        self.source.is_none() && !self.apart.is_empty()
+    }
+
     /// The apart keys it destroyed, each with its source (126).
     pub(crate) fn apart_keys(&self) -> Vec<(SourceId, KeyId)> {
         match &self.source {
@@ -312,48 +318,86 @@ pub(crate) fn list_value(list: &BTreeMap<Position, String>) -> Value {
 }
 
 pub(crate) fn acts(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal>> {
-    let at: Vec<Position> = removed_list(view, &Staged::default())?
-        .into_keys()
-        .collect();
-    let acts = lake.read_these(&at)?;
-    (acts.iter().filter_map(Removal::of))
-        .map(|act| owned(lake, view, act))
+    let acts = listed(lake, view)?;
+    if !acts.iter().any(Removal::unowned) {
+        return Ok(acts);
+    }
+    let fixed = fix(lake, view, acts.clone())?;
+    (acts.into_iter().zip(&fixed))
+        .map(|(act, then)| owned_as(lake, act, then, &fixed))
         .collect()
 }
 
+/// The acts the list holds, as their events name them.
+pub(crate) fn listed(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal>> {
+    let at: Vec<Position> = removed_list(view, &Staged::default())?
+        .into_keys()
+        .collect();
+    Ok((lake.read_these(&at)?.iter())
+        .filter_map(Removal::of)
+        .collect())
+}
+
+/// The acts the list holds, each with what identifies records at it: what
+/// an erase's walk reads of the acts before it.
+pub(crate) fn earlier(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal>> {
+    fix(lake, view, listed(lake, view)?)
+}
+
 /// `act` with the source of each apart key it names, where it names no
-/// source: that of a selected write before it whose `sealed.apart` names
-/// the key, read once per act (126).
-pub(crate) fn owned(lake: &Lake, view: &dyn ProjectionView, mut act: Removal) -> Result<Removal> {
-    if act.source.is_some() || act.apart.is_empty() {
+/// source: those its erase's own walk, after the acts `earlier` as
+/// [`earlier`] reads them, finds it destroyed (126).
+pub(crate) fn owned(
+    lake: &Lake,
+    view: &dyn ProjectionView,
+    act: Removal,
+    earlier: &[Removal],
+    o: Option<&Ontology>,
+) -> Result<Removal> {
+    if !act.unowned() {
         return Ok(act);
     }
-    if act.chain.is_none() {
-        act.chain = chain(lake, view, &act)?;
-    }
-    let mut owners = BTreeSet::new();
-    'walk: for page in lake.pages(Position::GENESIS) {
-        for e in page? {
-            if e.position >= act.at {
-                break 'walk;
-            }
-            if let (Some(source), Some(sealed)) = (&e.source, &e.sealed)
-                && act.selects(&e)
-            {
-                let named = sealed.apart.iter().filter(|k| act.apart.contains(k));
-                owners.extend(named.map(|k| (source.clone(), k.clone())));
-            }
+    // A fold that meets the act ahead of its head reads the ontology it holds.
+    let read;
+    let o = match o {
+        Some(o) => o,
+        None => {
+            read = Ontology::at(lake.engine.view(Some(act.at))?.as_ref())?;
+            &read
         }
+    };
+    let mut then = act.clone();
+    then.fixed = Fixed::of(o, &lake.renames(Some(view))?, act.at);
+    then.chain = chain(lake, view, &act)?;
+    let owners = crate::erase::owners(lake, o, &then, earlier)?;
+    Ok(Removal { owners, ..act })
+}
+
+/// [`owned`], `then` being `act` with what identifies records at it.
+fn owned_as(lake: &Lake, mut act: Removal, then: &Removal, earlier: &[Removal]) -> Result<Removal> {
+    if act.unowned() {
+        let o = Ontology::at(lake.engine.view(Some(act.at))?.as_ref())?;
+        act.owners = crate::erase::owners(lake, &o, then, earlier)?;
     }
-    act.owners = owners.into_iter().collect();
     Ok(act)
 }
 
 /// [`acts`], each with what identifies records at it, as the fold is told
 /// them before a rebuild clears `view`: read as of the act.
 pub(crate) fn told(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Removal>> {
+    let fixed = earlier(lake, view)?;
+    (fixed.iter().cloned())
+        .map(|act| owned_as(lake, act.clone(), &act, &fixed))
+        .collect()
+}
+
+/// `acts`, each with what identifies records at it, read as of the act.
+pub(crate) fn fix(
+    lake: &Lake,
+    view: &dyn ProjectionView,
+    mut acts: Vec<Removal>,
+) -> Result<Vec<Removal>> {
     let renames = lake.renames(Some(view))?;
-    let mut acts = acts(lake, view)?;
     for act in &mut acts {
         let then = Ontology::at(lake.engine.view(Some(act.at))?.as_ref())?;
         act.fixed = Fixed::of(&then, &renames, act.at);

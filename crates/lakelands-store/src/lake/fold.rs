@@ -829,9 +829,37 @@ impl Lake {
             EventBody::ValuesRemoved { .. } | EventBody::ValuesErased { .. } => {
                 self.act_at(e.position, e.known_at);
                 let act = crate::remove::Removal::of(e).expect("the event is an act");
-                let act = match w.removals.iter().find(|r| **r == act) {
-                    Some(met) => met.clone(),
-                    None => crate::remove::owned(self, view, act)?,
+                // One met untold fixes what identifies records here, as a
+                // rebuild would be told it (lakelands#1228), and reads its
+                // keys' sources by the erase's own walk (126).
+                let met = w.removals.iter().find(|r| **r == act).cloned();
+                let act = match met {
+                    Some(met) => met,
+                    None => {
+                        let key = (RENAMES.to_owned(), Digest::zero());
+                        let renames = match staged.outputs.get(&key).and_then(|l| l.last()) {
+                            Some((_, list)) => renames_in(Some(list.clone()))?,
+                            None => renames_in(view.output(RENAMES, &key.1)?.map(|(_, l)| l))?,
+                        };
+                        let fixed = crate::remove::Fixed::of(&w.ontology, &renames, act.at);
+                        let chain = crate::remove::chain(self, view, &act)?;
+                        let mut act = crate::remove::Removal {
+                            fixed,
+                            chain,
+                            ..act
+                        };
+                        if act.unowned() {
+                            // The acts before it this fold met, and those
+                            // the list holds it did not, done ones.
+                            let listed = crate::remove::listed(self, view)?.into_iter();
+                            let more = listed.filter(|r| r.at < act.at && !w.removals.contains(r));
+                            let mut earlier = crate::remove::fix(self, view, more.collect())?;
+                            earlier.extend(w.removals.iter().cloned());
+                            let o = &w.ontology;
+                            act.owners = crate::erase::owners(self, o, &act, &earlier)?;
+                        }
+                        act
+                    }
                 };
                 let known = w.removals.contains(&act) && !w.ahead.remove(&act.at);
                 // Its versions destroyed, as forgetting's keys must be: a
@@ -844,21 +872,8 @@ impl Lake {
                 for (source, k) in act.apart_keys() {
                     destroyed = destroyed && !self.keys.holds(&source, &k)?;
                 }
-                // One met untold fixes what identifies records here, as a
-                // rebuild would be told it (lakelands#1228).
                 if !w.removals.contains(&act) {
-                    let key = (RENAMES.to_owned(), Digest::zero());
-                    let renames = match staged.outputs.get(&key).and_then(|l| l.last()) {
-                        Some((_, list)) => renames_in(Some(list.clone()))?,
-                        None => renames_in(view.output(RENAMES, &key.1)?.map(|(_, l)| l))?,
-                    };
-                    let fixed = crate::remove::Fixed::of(&w.ontology, &renames, act.at);
-                    let chain = crate::remove::chain(self, view, &act)?;
-                    w.removals.push(crate::remove::Removal {
-                        fixed,
-                        chain,
-                        ..act
-                    });
+                    w.removals.push(act.clone());
                 }
                 let mut list = crate::remove::removed_list(view, staged)?;
                 let state = if known && w.rebuilding && destroyed {
@@ -1346,7 +1361,7 @@ impl Lake {
         if w.removals.iter().any(|r| r.destroyed(source, key)) {
             return Ok(true);
         }
-        for act in crate::remove::acts(self, view)? {
+        for act in crate::remove::told(self, view)? {
             if !w.removals.contains(&act) {
                 w.removals.push(act);
             }
@@ -1356,8 +1371,8 @@ impl Lake {
         }
         for page in self.pages(from) {
             for e in page? {
-                let act =
-                    crate::remove::Removal::of(&e).map(|a| crate::remove::owned(self, view, a));
+                let act = crate::remove::Removal::of(&e)
+                    .map(|a| crate::remove::owned(self, view, a, &w.removals, Some(&w.ontology)));
                 if let Some(act) = act.transpose()?.filter(|a| a.destroyed(source, key)) {
                     w.ahead.insert(act.at);
                     w.removals.push(act);

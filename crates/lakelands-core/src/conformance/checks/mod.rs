@@ -1020,6 +1020,7 @@ pub const ALL: &[Check] = &[
     sealed_apart::APART_NEXT,
     sealed_apart::APART_ERASED,
     sealed_apart::APART_ERASE_OWED,
+    sealed_apart::APART_SHARED_ID,
     seen_before::SEEN_BEFORE,
     seen_before::SEEN_SHREDDED,
     seen_before::SEEN_PREFIX,

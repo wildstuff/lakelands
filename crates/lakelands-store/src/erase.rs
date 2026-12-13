@@ -17,8 +17,9 @@ use lakelands_api::{Error, FieldName, Position, Result, SourceId, TypeName};
 use crate::forget::{count, counted, named_now};
 use crate::lake::{Lake, Writer, owing_now};
 use crate::log::Draft;
+use crate::ontology::Ontology;
 use crate::quarantine::{by_id, close_of};
-use crate::remove::{Fixed, Removal, chain, keys_of, owner, takeable, told};
+use crate::remove::{Fixed, Removal, chain, keys_of, owner, takeable};
 
 /// An apart key with its source: two sources' key ids may be the same.
 type Apart = (SourceId, KeyId);
@@ -75,7 +76,8 @@ pub(crate) fn erase(
         owners: Vec::new(),
     };
     act.chain = chain(lake, view.as_ref(), &act)?;
-    let t = walk(lake, w, view.as_ref(), &act, &renames)?;
+    let earlier = crate::remove::earlier(lake, view.as_ref())?;
+    let t = walk(lake, &w.ontology, &act, &renames, &earlier)?;
     let apart = apart_of(lake, &t)?;
     let report = report_of(w, view.as_ref(), selection, &t, &apart)?;
     let mut report = EraseReport {
@@ -148,13 +150,13 @@ pub(crate) fn erase(
 /// What `act` takes of the log before it, as the walk tallies it.
 fn walk(
     lake: &Lake,
-    w: &Writer,
-    view: &dyn lakelands_api::engine::ProjectionView,
+    o: &Ontology,
     act: &Removal,
     renames: &[lakelands_api::principal::Renamed],
+    earlier: &[Removal],
 ) -> Result<Tally> {
     let at = act.at;
-    let earlier = told(lake, view)?;
+    let earlier: Vec<&Removal> = earlier.iter().filter(|r| r.at < at).collect();
     let mut t = Tally::default();
     'walk: for page in lake.pages(Position::GENESIS) {
         for e in page? {
@@ -195,8 +197,9 @@ fn walk(
                         .filter(|s| s.boxed.is_some())
                         .map_or(&[][..], |s| &s.fields);
                     let plain = patch.iter().filter(|(_, v)| !v.is_null()).map(|(f, _)| f);
-                    let decl = w.ontology.ty(ty).ok();
-                    let earlier: Vec<&Removal> = earlier.iter().filter(|r| r.selects(&e)).collect();
+                    let decl = o.ty(ty).ok();
+                    let earlier: Vec<&Removal> =
+                        earlier.iter().copied().filter(|r| r.selects(&e)).collect();
                     let by = |r: &&Removal, f: &FieldName| r.takes(e.position, ty, f);
                     let gone = |f: &FieldName| decl.is_some_and(|d| takeable(d, f));
                     let earlier = |f: &FieldName| earlier.iter().any(|r| by(r, f));
@@ -228,11 +231,17 @@ fn walk(
     Ok(t)
 }
 
-/// The apart keys the tally `t` lets an act destroy: each a selected write
-/// names where it seals no value the act leaves standing (115, 126).
+/// The apart keys the tally `t` lets an act take: each a selected write
+/// names where it seals no value the act leaves standing (115, 126). The
+/// one rule, as the act runs and as its keys' sources are read after it.
+fn taken(t: &Tally) -> impl Iterator<Item = &Apart> {
+    t.inside.difference(&t.outside)
+}
+
+/// The apart keys of [`taken`] the act destroys: those the key store holds.
 fn apart_of(lake: &Lake, t: &Tally) -> Result<Vec<Apart>> {
     let mut apart = Vec::new();
-    for (source, k) in t.inside.difference(&t.outside) {
+    for (source, k) in taken(t) {
         if lake.keys.holds(source, k)? {
             apart.push((source.clone(), k.clone()));
         }
@@ -268,8 +277,25 @@ pub(crate) fn apart_on_close(
         chain: None,
         owners: Vec::new(),
     };
-    let t = walk(lake, w, view.as_ref(), &act, &renames)?;
+    let earlier = crate::remove::earlier(lake, view.as_ref())?;
+    let t = walk(lake, &w.ontology, &act, &renames, &earlier)?;
     Ok(ids(&apart_of(lake, &t)?))
+}
+
+/// The apart keys, each with its source, the erase `act` destroyed, as
+/// its walk under `o`, the ontology at it, after the acts `earlier`, tells
+/// them again: its event names their ids alone (126).
+pub(crate) fn owners(
+    lake: &Lake,
+    o: &Ontology,
+    act: &Removal,
+    earlier: &[Removal],
+) -> Result<Vec<Apart>> {
+    let t = walk(lake, o, act, &[], earlier)?;
+    Ok(taken(&t)
+        .filter(|(_, k)| act.apart.contains(k))
+        .cloned()
+        .collect())
 }
 
 /// The report of the tally `t`: the record it touches, kept alive, the
