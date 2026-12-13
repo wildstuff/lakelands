@@ -408,7 +408,10 @@ names the call's
 of their own too, one per source and delivery, which a later call of
 that delivery seals under again, so that taking back a delivery shreds
 it alone
-(`docs/decisions/065-part-of-a-source-may-be-taken-back.md`).
+(`docs/decisions/065-part-of-a-source-may-be-taken-back.md`). A key the
+call made that no written event names, its record refused or
+unchanged, is destroyed after its window
+(`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
 `?quarantine_refused` keeps a record refused by a rule of the record as
 a quarantined record and goes on; each window's line then lists the
 `index` of each record it quarantined in `quarantined`, and a line may

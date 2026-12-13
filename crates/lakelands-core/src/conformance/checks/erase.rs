@@ -28,7 +28,7 @@ check! { ERASE_NOTHING = an_erase_of_nothing_appends_nothing, "115: an erase tha
 check! { ERASE_QUARANTINED = an_erase_by_quarantine_id_closes_it_removed, "115: an erase by quarantine id appends one `values_erased` and closes the open entry `removed` in the same append" }
 check! { ERASE_CLOSED_ENTRY = erasing_a_closed_entry_appends_no_close, "115: erasing a dismissed entry appends `values_erased` alone and the entry keeps its first close" }
 check! { ERASE_SHREDDED = require_shredded_refuses_a_plaintext_value, "115: `require_shredded` refuses an erase while a value is plaintext, as `erase_not_shredded` naming the count the report lists in `unshredded`, and appends nothing" }
-check! { ERASE_APART = an_apart_key_is_destroyed, "115: erasing a quarantined row its delivery sealed apart destroys that delivery's apart key, the report naming it, and the export still imports", given }
+check! { ERASE_APART = an_apart_key_is_destroyed, "115, 126 (lakelands#1935): erasing a quarantined row its delivery sealed apart destroys that delivery's apart key, the report naming it and counting the sealed `name` shredded and the plain `id` redacted only; erasing the record `r`, sealed apart in a delivery of its own, does so too; and the export still imports", given }
 check! { ERASE_NOT_REMOVE = remove_values_refuses_the_new_selections, "115: `remove_values` refuses a record and a quarantined selection as `remove_erases`, naming `erase_values`, and appends nothing" }
 check! { ERASE_ON_DISMISS = a_dismiss_erases_with_the_setting_on, "115: with `erase_on_close` set, a dismiss appends `quarantine_closed` and then `values_erased` of the id" }
 check! { ERASE_ON_LANDING = a_landing_erases_only_with_the_setting_on, "115: with `erase_on_close` set, a close by landing erases the quarantined copy in the same append; with it unset, the close erases nothing" }
@@ -304,14 +304,38 @@ async fn an_apart_key_is_destroyed(store: Store, given: Given) -> Held {
         &Selection::Quarantined(qid("crm", "mon", 0)),
     )
     .await?;
+    // Only a sealed cell goes with the key; a plain one is redacted only.
+    let shredded = |f: &str| (report.fields.iter()).find(|t| t.field.as_str() == f);
+    let shredded = (
+        shredded("name").map(|t| t.shredded),
+        shredded("id").map(|t| t.shredded),
+    );
     ensure!(
-        report.apart == apart,
-        "the report names {apart:?} in `apart`; it answered {report:?}"
+        report.apart == apart && shredded == (Some(1), Some(0)),
+        "the report names {apart:?} in `apart` and counts `name` shredded, `id` not; it \
+         answered {report:?}"
     );
     let left = keys.apart(&lake, &crm);
     ensure!(
         left.is_empty(),
         "the apart key is destroyed; the key store still holds {left:?}"
+    );
+    // A record's delivery of its own goes with the record's erase (126).
+    let r = source_record("person", "r", json!({"id": "r", "name": "Rae"}));
+    let opts = IngestOpts {
+        delivery: Some("own".into()),
+        sealed_apart: true,
+        ..IngestOpts::default()
+    };
+    fed(&l, &l.own, "crm", opts, vec![r])
+        .await
+        .must("ingesting r apart")?;
+    let own = keys.apart(&lake, &crm);
+    let report = erase(store.as_ref(), &rec("person", "r", None)).await?;
+    let left = keys.apart(&lake, &crm);
+    ensure!(
+        own.len() == 1 && report.apart == own && left.is_empty(),
+        "r's erase names and destroys {own:?}; it answered {report:?}, the key store holding {left:?}"
     );
     let base = given.scratch.clone();
     let _ = std::fs::remove_dir_all(&base);

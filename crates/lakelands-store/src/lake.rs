@@ -1432,6 +1432,7 @@ impl Lake {
             return Ok(());
         }
         let at: Vec<Position> = acts.keys().copied().collect();
+        let mut earlier = None;
         for act in self
             .read_these(&at)?
             .iter()
@@ -1439,7 +1440,21 @@ impl Lake {
         {
             if let Some(source) = &act.source {
                 self.keys.doom(source, &act.keys);
-                self.keys.doom(source, &act.apart);
+            }
+            // An erase's keys carry the sources the log reads them from,
+            // once per act still owed: a done act's keys are gone (126).
+            if act.source.is_none() && acts.get(&act.at).is_some_and(|s| s == "done") {
+                continue;
+            }
+            let view = self.engine.view(None)?;
+            let earlier = match &mut earlier {
+                Some(earlier) => earlier,
+                None => earlier.insert(crate::remove::earlier(self, view.as_ref())?),
+            };
+            for (source, k) in
+                crate::remove::owned(self, view.as_ref(), act, earlier, None)?.apart_keys()
+            {
+                self.keys.doom(&source, &[k]);
             }
         }
         for (source, state) in &forgotten {

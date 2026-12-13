@@ -1,6 +1,6 @@
 # 065 — Part of a source may be taken back
 
-> Amended by 126 (lakelands#1938), accepted 2026-12-10, its first part built: a later call under the same delivery seals under the key the log names for it, a key that seals nothing is destroyed after its window, and an erase of a record destroys the apart keys whose every value it takes (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
+> Amended by 126 (lakelands#1938), accepted 2026-12-10, built: a later call under the same delivery seals under the key the log names for it, a key that seals nothing is destroyed after its window, and an erase of a record destroys the apart keys whose every value it takes (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
 
 ## What is decided
 
@@ -341,6 +341,10 @@ report gives, in counts and the first keys:
 - the constraints the records it keeps would be left breaking, and the
   fields declared `required` it leaves empty, each as a breach of
   `required` naming the field;
+- the records of other types whose constraint reads a field it takes
+  through a reference (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`), each left breaking that constraint, by
+  type and constraint with the first keys; the act is not refused for
+  them, and the next write judged against such a record is;
 - the references its retirements strand;
 - the log's length, and the time it is expected to hold the writer's
   lock at the engine's measured rate.

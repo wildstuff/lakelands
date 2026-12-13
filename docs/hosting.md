@@ -1196,7 +1196,11 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
    source's id is not erased by this act. Keep people out of them (a
    surrogate key), or erase the record's other values with
    `erase_values`, which also keeps them
-   (`keys_and_references_are_never_taken`).
+   (`keys_and_references_are_never_taken`). Erasing a record whose
+   delivery sealed it apart, alone under its key, destroys that key too
+   and meets `require_shredded`; a key that also seals another record's
+   values is kept, and the record is redacted only. A later call under the
+   same delivery seals under a new key (`an_erase_destroys_the_keys_whose_values_it_all_takes`).
 7. **When a source per person is the simpler fit.** `forget_source`
    destroys a source's keys whole and needs no table
    (`docs/decisions/058-a-source-may-be-forgotten.md`). Use it when the

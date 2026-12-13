@@ -475,7 +475,11 @@ impl Decide<'_> {
             |c: &&Constraint| matches!(self.door, Door::Source) && !c.decl.at_ingest.refuses();
         let all = plan.constraints.iter().filter(|c| !admits(c));
         let (judged, preceding) = self.judged(decl, all, (live, after, sent))?;
-        let scope = self.scope(live, after, &preceding);
+        let steps = self.stepped(decl, &judged, after)?;
+        let scope = across::Stepped {
+            inner: self.scope(live, after, &preceding),
+            steps: &steps,
+        };
         match judged
             .iter()
             .find(|c| !expr::holds(&c.holds, &scope).unwrap_or(false))
