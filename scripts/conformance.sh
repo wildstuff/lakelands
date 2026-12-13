@@ -76,6 +76,12 @@ for engine in ${engines[@]+"${engines[@]}"}; do
         echo "conformance: $engine runs the CLI's mirror, verify and report checks"
         cargo nextest run --locked -p lakelands-cli --test mirror --test verify \
             --test report_across_processes
+        # The short soak in a database of its own on this server: the
+        # 24-hour run's hourly check, which the workspace job reaches on
+        # SQLite only.
+        echo "conformance: $engine runs the short soak"
+        cargo nextest run --locked -p lakelands-cli --test soak -E 'test(on_postgresql)' \
+            --no-tests=fail
         # The door checks through a forwarding handle beside a writer on
         # this engine (lakelands#1394).
         echo "conformance: $engine runs the door checks through a forwarding handle"
