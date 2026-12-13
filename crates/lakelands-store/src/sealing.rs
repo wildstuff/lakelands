@@ -68,9 +68,9 @@ struct Held {
     /// names them: none seals again, though the key store has not yet
     /// destroyed it.
     doomed: BTreeSet<(SourceId, KeyId)>,
-    /// The sources whose sealing key was asked of the key store again
-    /// since the last ingest window began ([`Keys::window`]).
-    asked: BTreeSet<SourceId>,
+    /// The versions a writer sealed under that were asked of the key
+    /// store again since its last window began ([`Keys::window`]).
+    asked: BTreeSet<(SourceId, KeyId)>,
     /// The keys apart the running window seals under ([`Keys::lend`]),
     /// for its judgement, stamp and fold: none outlasts it.
     lent: BTreeMap<(SourceId, KeyId), DataKey>,
@@ -79,7 +79,7 @@ struct Held {
     proven: BTreeSet<(SourceId, KeyId)>,
 }
 
-/// A running ingest window: dropped, what it lent is held no more.
+/// A running writer's window: dropped, what it lent is held no more.
 #[must_use]
 pub struct Window<'a>(&'a Keys);
 
@@ -244,8 +244,10 @@ impl Keys {
         Ok((id, key))
     }
 
-    /// Begin an ingest window: each source's sealing key is asked of the
-    /// key store again before the window seals ([`Self::sealing`]).
+    /// Begin a writer's window, an ingest's or a backed output's record:
+    /// each version it seals under is asked of the key store again before
+    /// its first value is sealed ([`Self::asked`]), so a key deleted or
+    /// swapped between two writes is refused, never sealed under as held.
     pub fn window(&self) -> Window<'_> {
         lock(&self.held).asked.clear();
         Window(self)
@@ -261,11 +263,12 @@ impl Keys {
     /// `source`'s key `id` to seal with, asked again once a window: one
     /// no longer given is dropped and refused as `key_missing`, other
     /// bytes are proven ([`Self::prove`]) and held in place of the old.
+    /// Every pass that seals asks through here ([`Ciphers::sealed`]).
     fn asked(&self, source: &SourceId, id: &KeyId) -> Result<DataKey> {
         let at = (source.clone(), id.clone());
         let held = {
             let held = lock(&self.held);
-            if held.asked.contains(source)
+            if held.asked.contains(&at)
                 && let Some(k) = held.by.get(&at)
             {
                 return Ok(k.clone());
@@ -281,9 +284,9 @@ impl Keys {
         };
         if held.as_ref().is_none_or(|k| k.0 != given.0) {
             self.prove(source, id, &given)?;
-            lock(&self.held).by.insert(at, given);
+            lock(&self.held).by.insert(at.clone(), given);
         }
-        lock(&self.held).asked.insert(source.clone());
+        lock(&self.held).asked.insert(at);
         self.key(source, id)
     }
 
@@ -722,7 +725,8 @@ impl Keys {
 pub struct Ciphers(BTreeMap<(SourceId, Vec<KeyId>), Aes256GcmSiv>);
 
 impl Ciphers {
-    /// The cipher of the key `sealed` names of `source`, failing closed
+    /// The cipher to seal under the key `sealed` names of `source`, its
+    /// version asked again once a window ([`Keys::window`]), failing closed
     /// as [`Keys::sealed`] does.
     pub fn sealed(
         &mut self,
@@ -730,6 +734,7 @@ impl Ciphers {
         source: &SourceId,
         sealed: &Sealed,
     ) -> Result<&Aes256GcmSiv> {
+        keys.asked(source, &sealed.key)?;
         present(source, self.opened(keys, source, sealed)?)
     }
 

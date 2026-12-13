@@ -2010,6 +2010,9 @@ async fn embed_each(backend: &dyn EmbedBackend, texts: &[String]) -> Vec<Value> 
 /// (`docs/decisions/053-a-recorded-output-is-recorded-once.md`).
 fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<Position>> {
     let mut w = lake.for_write()?;
+    // A sealed output asks its version of the key store again, as an
+    // ingest's window does, never sealing under a key held from before.
+    let _window = lake.keys.window();
     let now = lake.clock(&mut w);
     let view = lake.engine.view(None)?;
     let at = Position(w.tip.as_ref().map_or(0, |t| t.0.0 + 1));

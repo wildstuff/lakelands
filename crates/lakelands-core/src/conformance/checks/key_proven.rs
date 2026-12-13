@@ -15,6 +15,7 @@ use lakelands_api::id::KeyId;
 
 use super::erasable::{Keys, again, first, person, read, with};
 use crate::conformance::Lines;
+use crate::conformance::backing::{KIND, made, plug, unplug};
 use crate::conformance::fixture::{canonical_line, source_record};
 use crate::conformance::prelude::*;
 
@@ -455,6 +456,80 @@ async fn a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_
             if matches!(&**situation, Situation::Unsealable { .. })),
         "a rebuild over a later value of `one` damaged under the right keys must answer unavailable as `unsealable`; it answered {:?}",
         c.opened.as_ref().err()
+    );
+    Ok(())
+}
+
+check!(
+    KEY_BACKED = a_key_deleted_or_swapped_between_two_backed_writes_is_refused,
+    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, a `recompute` calls again once and records nothing but its declaration, the output never sealed under the bytes held from before; with the key given back the held answer is recorded and `p1` reads `loud` Ada",
+    reopens
+);
+
+async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) =
+        crate::conformance::fixture::reopen_with_keys(&reopen, store, "with a key store").await?;
+    let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
+    let l = Lake::of(store.as_ref());
+    let (token, kind) = ("key_backed", KIND);
+    let config = json!({"token": token, "echo": "name"});
+    l.declare_json(
+        json!({"declare": "function", "name": "shout", "backing": kind,
+        "inputs": [{"name": "name", "type": {"kind": "text"}}], "config": config}),
+    )
+    .await?;
+    let mut t = person();
+    let loud = computed_by("loud", StorageKind::Text, "shout", &["name"]);
+    t.fields.push(loud);
+    l.declare(t).await?;
+    unplug(token);
+    let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    let ingested = l.ingest("crm", vec![ada]).await;
+    plug(token);
+    ingested.must("ingesting p1, its call refused")?;
+    let k = first(&keys, store.as_ref(), "crm")?;
+    let right = keys
+        .key(&lake, &crm, &k)
+        .ok()
+        .flatten()
+        .map(|k| k.0)
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?;
+    let mut wrong = right;
+    wrong[0] ^= 0xff;
+    let recompute = || l.cat.recompute(&l.own, Recompute::Function("shout".into()));
+    let calls = made(token);
+    for (given, what) in [(Some(wrong), "given with other bytes"), (None, "deleted")] {
+        keys.give((&lake, &crm), &k, given);
+        let before = store.head().await.must("reading the head")?;
+        recompute().await.must("recomputing `shout`")?;
+        let recorded = events_after(store.as_ref(), before).await?;
+        let recorded = recorded
+            .iter()
+            .filter(|e| !matches!(e.body, EventBody::Declared { .. }));
+        let v = read(&l, "p1", "loud").await?;
+        ensure!(
+            recorded.count() == 0 && v != json!("Ada"),
+            "with `crm`'s key `{k}` {what} after its call was made, `recompute`'s output of \
+             `p1` is refused, never sealed under the bytes held from before: it records \
+             nothing but the declaration; `p1` reads `loud` {v}"
+        );
+    }
+    let n = made(token) - calls;
+    ensure!(
+        n == 1,
+        "the refused output's call is made once, its answer held; it was made {n} times"
+    );
+    keys.give((&lake, &crm), &k, Some(right));
+    recompute()
+        .await
+        .must("recomputing with the key given back")?;
+    let v = read(&l, "p1", "loud").await?;
+    ensure!(
+        v == json!("Ada"),
+        "with the key given back, `p1`'s output is recorded and reads `loud` Ada; it reads {v}"
     );
     Ok(())
 }
