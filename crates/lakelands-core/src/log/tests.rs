@@ -868,3 +868,21 @@ fn a_step_is_refused_before_format_29() {
     }
     assert_eq!(misplaced(&in_format(STEP_SINCE, declared)), None);
 }
+
+/// Framed from the values its events' bytes read as, an append is the
+/// one its bytes frame: a block of two or more, a line of one.
+#[test]
+fn an_append_framed_from_its_values_is_the_one_framed_from_its_bytes() {
+    for n in [1, 3] {
+        let (values, events) = append(FORMAT, 4, &"0".repeat(64), n);
+        let (mut read, mut given) = (events.clone(), events);
+        frame_append(&mut read);
+        frame_values(&mut given, &values);
+        let framed = |e: &[CanonicalEvent]| {
+            e.iter()
+                .map(|e| (e.bytes.clone(), e.frame.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(framed(&given), framed(&read));
+    }
+}

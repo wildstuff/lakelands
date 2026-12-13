@@ -576,3 +576,28 @@ fn the_bundle_is_judged_again_unless_the_first_pass_judged_it_whole() {
         "a set judged whole is not judged by `check_set` again: {carried:?}"
     );
 }
+
+/// A type is held as put only when the lake holds its completed form and
+/// gives back its lists as declared: a list written out that the lake
+/// completed is not the declaration in force, nor is a field more.
+#[test]
+fn a_type_is_held_as_put_only_as_it_was_declared() {
+    let t: TypeDecl = serde_json::from_value(serde_json::json!({"name": "t", "fields": [
+        {"name": "a", "type": {"kind": "text"}}, {"name": "b", "type": {"kind": "text"}},
+        {"name": "x", "type": {"kind": "text"}, "derived": "sum(b)"}]}))
+    .unwrap();
+    let mut o = Ontology::default();
+    o.put(Declaration::Type(t.clone()), 0, None);
+    assert!(o.holds_as_put(&t));
+    let mut listed = t.clone();
+    o.complete(&mut listed);
+    assert_ne!(listed, t, "the lake completes the derived field's reads");
+    assert!(!o.holds_as_put(&listed));
+    let mut more = t.clone();
+    more.fields.push(more.fields[0].clone());
+    more.fields[3].name = "c".into();
+    assert!(!o.holds_as_put(&more));
+    let mut other = t;
+    other.name = "u".into();
+    assert!(!o.holds_as_put(&other));
+}

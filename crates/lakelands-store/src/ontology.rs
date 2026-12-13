@@ -130,7 +130,7 @@ impl ToolNames {
         };
         self.take_type(&t.name);
         let links = crate::declare::link_relations(t);
-        for (name, from) in tools::all_names(std::slice::from_ref(&t.name), &[], &links) {
+        for (name, from) in tools::made_names(std::slice::from_ref(&t.name), &[], &links) {
             for s in from.into_iter().filter(of) {
                 self.by
                     .entry(t.name.clone())
@@ -169,7 +169,10 @@ impl ToolNames {
             }
             NameSource::Unknown(_) => true,
         };
-        let made = tools::all_names(&types, &verbs, &links);
+        // A generic tool's name, kept from the first, is clear where none
+        // is a problem: another source of it would be one. So only the
+        // names `d` makes are read.
+        let made = tools::made_names(&types, &verbs, &links);
         let clear = |(name, mine): (String, Vec<NameSource>)| {
             let mut from: Vec<&NameSource> = self
                 .names
@@ -206,6 +209,15 @@ impl Ontology {
         }
         self.names = Some(Arc::new(names));
         self
+    }
+
+    /// A copy of it without the tool names it keeps: one a check reads
+    /// for no name, so that a declaration put in it makes none.
+    pub(crate) fn unnamed(&self) -> Ontology {
+        Ontology {
+            names: None,
+            ..self.clone()
+        }
     }
 
     /// The tool names it keeps, if the writer's.
@@ -402,6 +414,16 @@ impl Ontology {
             .ok_or_else(|| Error::NotFound {
                 missing: Missing::Type { name: name.clone() },
             })
+    }
+
+    /// Whether it holds `t` as putting it would leave it: completed, and
+    /// with its lists as declared. Put again, it changes nothing a check
+    /// reads.
+    pub(crate) fn holds_as_put(&self, t: &TypeDecl) -> bool {
+        let mut c = t.clone();
+        self.complete(&mut c);
+        (self.types.get(&t.name)).is_some_and(|e| e.decl == c)
+            && self.as_declared(&t.name).is_ok_and(|a| a == *t)
     }
 
     /// A type in force as it was declared: each computed field with the

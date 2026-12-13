@@ -25,6 +25,7 @@ use lakelands_api::record::Origin;
 use lakelands_api::{Error, IdempotencyKey, LakeId, Position, Result, SourceId, Timestamp};
 use lakelands_core::canonical;
 use lakelands_core::log::Restorer;
+use serde_json::Value;
 
 /// Everything about an event the writer decides; the store fills in the
 /// rest (format version, lake, position, id, link, fence, hash).
@@ -107,21 +108,23 @@ pub fn seal(
     fence: u64,
     d: Draft,
 ) -> (Event, CanonicalEvent) {
-    let (event, stored, _) = seal_judged(lake, position, prev, fence, d);
+    let (event, stored, _, _) = seal_judged(lake, position, prev, fence, d);
     (event, stored)
 }
 
 /// [`seal`], with what the log's own reading would not pass in the
 /// event, if anything (`docs/log-format.md` §1.2, §1.3): a number its
 /// bytes write as an integer beyond ±(2^53 − 1), anywhere in it, or a
-/// `known_at` or `seen_at` out of the years the one form writes.
+/// `known_at` or `seen_at` out of the years the one form writes; and the
+/// value its canonical bytes read as, where it holds no float: one holding
+/// an integer-valued float reads back as an integer, so it is read again.
 pub(crate) fn seal_judged(
     lake: &LakeId,
     position: Position,
     prev: &Digest,
     fence: u64,
     d: Draft,
-) -> (Event, CanonicalEvent, Option<Case>) {
+) -> (Event, CanonicalEvent, Option<Case>, Option<Value>) {
     let mut event = unsealed(lake, position, prev, fence, d);
     // The event's value is built once: its members written once, hashed
     // without `hash`, judged, and stored with it.
@@ -129,6 +132,7 @@ pub(crate) fn seal_judged(
     let members = value.as_object_mut().expect("an event is an object");
     members.remove("hash");
     let (hash, bytes) = canonical::sealed(members, "hash");
+    members.insert("hash".to_owned(), Value::String(hash.clone()));
     event.hash = Digest(hash);
     let out_of_years = [Some(event.known_at), event.seen_at]
         .into_iter()
@@ -149,7 +153,18 @@ pub(crate) fn seal_judged(
         bytes,
         frame: None,
     };
-    (event, stored, fault)
+    let value = (!holds_float(&value)).then_some(value);
+    (event, stored, fault, value)
+}
+
+/// Whether a number anywhere in `value` is held as a float.
+fn holds_float(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.is_f64(),
+        Value::Array(items) => items.iter().any(holds_float),
+        Value::Object(m) => m.values().any(holds_float),
+        _ => false,
+    }
 }
 
 /// The event `d` makes at `position`, not yet sealed: no hash, no bytes.

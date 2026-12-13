@@ -1652,12 +1652,7 @@ fn judged_set(
     // leave it, link types and all, puts nothing a judge reads: each is
     // judged against the lake as it is, with no copy made.
     let as_put = |s: &Declaration| match s {
-        Declaration::Type(t) => {
-            let mut c = t.clone();
-            ontology.complete(&mut c);
-            (ontology.types.get(&t.name)).is_some_and(|e| e.decl == c)
-                && ontology.as_declared(&t.name).is_ok_and(|a| a == *t)
-        }
+        Declaration::Type(t) => ontology.holds_as_put(t),
         s => ontology.in_force(s),
     };
     let held_as_put = slots.iter().all(|s| !s.is_empty() && s.iter().all(as_put));
