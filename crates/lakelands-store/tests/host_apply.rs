@@ -14,18 +14,25 @@
 //! |------------------------------------|---------|---------|
 //! | judged anew, each event read again |  88 ms  |  32 ms  |
 //! | names once, each value framed      |  77 ms  |  21 ms  |
+//! | written without copies             |  60 ms  |  19 ms  |
 //!
-//! Both rows were measured on one machine under a load of about 11, the
-//! second build on another run taking 102 ms first; in a release build
-//! the same bundle took 24.8 ms and 9.6 ms before, 18.9 ms and 4.0 ms
-//! after. Run with the whole of the core crates' tests at a load of
+//! The first two rows were measured on one machine under a load of about
+//! 11, the second build on another run taking 102 ms first; in a release
+//! build the same bundle took 24.8 ms and 9.6 ms before, 18.9 ms and 4.0
+//! ms after. Run with the whole of the core crates' tests at a load of
 //! about 25, the second build took up to 145 ms first and 74 ms again;
-//! with two such runs at once, up to 380 ms and 159 ms. The ceilings,
-//! 1 s first and 400 ms again, sit at two and a half times that worst,
-//! so a loaded CI runner does not trip them, while a build that judges
-//! or frames the bundle with its square, or reads it again per
-//! declaration, does: each time is the least of three, so one stall of
-//! the runner does not count.
+//! with two such runs at once, up to 380 ms and 159 ms. The third row
+//! was measured on another machine, where the second build took 78 ms
+//! first, and the third 111 to 128 ms first and 36 to 37 ms again with
+//! two runs of the core crates' tests at once; in a release build it
+//! applies the bundle first in about 9 ms (lakelands#2082). The first
+//! apply's ceiling went down with that cut by the same proportion: 750
+//! ms is two and a half times the 380 ms worst scaled by 60/77, and almost six
+//! times the worst the third build was measured at. The ceiling again,
+//! 400 ms, is two and a half times the 159 ms worst. A loaded CI runner
+//! does not trip them, while a build that judges or frames the bundle
+//! with its square, or reads it again per declaration, does: each time is
+//! the least of three, so one stall of the runner does not count.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,7 +47,7 @@ use lakelands_core::conformance::fixture::{Lake, reference, type_decl, value_typ
 use lakelands_engine_mem::MemoryOpener;
 
 /// The ceiling of the first apply.
-const FIRST: Duration = Duration::from_millis(1000);
+const FIRST: Duration = Duration::from_millis(750);
 /// The ceiling of the bundle applied again, wholly in force.
 const AGAIN: Duration = Duration::from_millis(400);
 

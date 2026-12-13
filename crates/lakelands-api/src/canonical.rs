@@ -25,6 +25,27 @@ pub fn to_vec(value: &Value) -> Vec<u8> {
     out
 }
 
+/// The canonical bytes of an object of `members`, each a name and its
+/// value's canonical bytes, given in any order and each name once: an
+/// object written from members a caller holds borrowed, without building
+/// the map they would be in.
+pub fn object_of(mut members: Vec<(&str, Vec<u8>)>) -> Vec<u8> {
+    members.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+    let size = members.iter().map(|(n, v)| n.len() + v.len() + 4);
+    let mut out = Vec::with_capacity(size.sum::<usize>() + 2);
+    out.push(b'{');
+    for (i, (name, bytes)) in members.iter().enumerate() {
+        if i > 0 {
+            out.push(b',');
+        }
+        string(name, &mut out);
+        out.push(b':');
+        out.extend_from_slice(bytes);
+    }
+    out.push(b'}');
+    out
+}
+
 /// The canonical bytes of any serialisable value.
 ///
 /// A non-finite float has no JSON form and `serde_json` turns it into
@@ -101,7 +122,9 @@ pub fn sha256_hex(value: &Value) -> String {
 /// sorts among them, as an event's `hash` is.
 pub fn sealed(members: &serde_json::Map<String, Value>, name: &str) -> (String, Vec<u8>) {
     let mut sorted: Vec<(&String, &Value)> = members.iter().filter(|(k, _)| *k != name).collect();
-    sorted.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+    if !in_order(members) {
+        sorted.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
+    }
     let (mut out, mut at) = (vec![b'{'], None);
     for (i, (key, member)) in sorted.iter().enumerate() {
         if at.is_none() && name.encode_utf16().lt(key.encode_utf16()) {
@@ -134,14 +157,16 @@ pub fn sealed(members: &serde_json::Map<String, Value>, name: &str) -> (String, 
 
 /// Lower-case hexadecimal.
 pub fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {
-        s.push(DIGITS[usize::from(b >> 4)] as char);
-        s.push(DIGITS[usize::from(b & 0xf)] as char);
+        s.push(HEX[usize::from(b >> 4)] as char);
+        s.push(HEX[usize::from(b & 0xf)] as char);
     }
     s
 }
+
+/// The lower-case hexadecimal digits.
+const HEX: &[u8; 16] = b"0123456789abcdef";
 
 fn write(value: &Value, out: &mut Vec<u8>) {
     match value {
@@ -172,43 +197,76 @@ fn write(value: &Value, out: &mut Vec<u8>) {
             }
             out.push(b']');
         }
+        Value::Object(members) if in_order(members) => object(members, out),
         Value::Object(members) => {
             let mut sorted: Vec<(&String, &Value)> = members.iter().collect();
             sorted.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
-            out.push(b'{');
-            for (i, (name, member)) in sorted.into_iter().enumerate() {
-                if i > 0 {
-                    out.push(b',');
-                }
-                string(name, out);
-                out.push(b':');
-                write(member, out);
-            }
-            out.push(b'}');
+            object(sorted, out);
         }
     }
 }
 
+/// Writes an object of `members`, given in their canonical order.
+fn object<'a>(members: impl IntoIterator<Item = (&'a String, &'a Value)>, out: &mut Vec<u8>) {
+    out.push(b'{');
+    for (i, (name, member)) in members.into_iter().enumerate() {
+        if i > 0 {
+            out.push(b',');
+        }
+        string(name, out);
+        out.push(b':');
+        write(member, out);
+    }
+    out.push(b'}');
+}
+
+/// Whether `members` iterate in their canonical order already, so that
+/// they need no sorting. A map iterates its names in the order of their
+/// UTF-8 bytes, which is the order of their code points; that is the order
+/// of their UTF-16 code units unless a name holds a character from U+E000
+/// on, which a byte of 0xEE or more leads: a character past U+FFFF is a
+/// surrogate pair in UTF-16, and sorts there before U+E000 to U+FFFF.
+fn in_order(members: &serde_json::Map<String, Value>) -> bool {
+    let mut last: Option<&String> = None;
+    for name in members.keys() {
+        if last.is_some_and(|l| l >= name) || name.bytes().any(|b| b >= 0xEE) {
+            return false;
+        }
+        last = Some(name);
+    }
+    true
+}
+
+/// A string, its bytes copied as they are between the few that JSON
+/// requires escaped: every byte of a character past U+007F is 0x80 or
+/// more, so none of them is ever one of those.
 fn string(s: &str, out: &mut Vec<u8>) {
     out.push(b'"');
-    for c in s.chars() {
-        match c {
-            '"' => out.extend_from_slice(b"\\\""),
-            '\\' => out.extend_from_slice(b"\\\\"),
-            '\u{8}' => out.extend_from_slice(b"\\b"),
-            '\t' => out.extend_from_slice(b"\\t"),
-            '\n' => out.extend_from_slice(b"\\n"),
-            '\u{c}' => out.extend_from_slice(b"\\f"),
-            '\r' => out.extend_from_slice(b"\\r"),
-            c if u32::from(c) < 0x20 => {
-                out.extend_from_slice(format!("\\u{:04x}", u32::from(c)).as_bytes());
+    let bytes = s.as_bytes();
+    let mut from = 0;
+    for (at, &b) in bytes.iter().enumerate() {
+        let escaped: &[u8] = match b {
+            b'"' => b"\\\"",
+            b'\\' => b"\\\\",
+            0x08 => b"\\b",
+            b'\t' => b"\\t",
+            b'\n' => b"\\n",
+            0x0c => b"\\f",
+            b'\r' => b"\\r",
+            b if b < 0x20 => {
+                out.extend_from_slice(&bytes[from..at]);
+                out.extend_from_slice(b"\\u00");
+                out.extend_from_slice(&[HEX[usize::from(b >> 4)], HEX[usize::from(b & 0xf)]]);
+                from = at + 1;
+                continue;
             }
-            c => {
-                let mut buf = [0u8; 4];
-                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
-            }
-        }
+            _ => continue,
+        };
+        out.extend_from_slice(&bytes[from..at]);
+        out.extend_from_slice(escaped);
+        from = at + 1;
     }
+    out.extend_from_slice(&bytes[from..]);
     out.push(b'"');
 }
 
