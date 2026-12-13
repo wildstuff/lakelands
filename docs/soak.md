@@ -79,7 +79,9 @@ The PostgreSQL database is the soak's own: it drops every connection to
 it once an hour. `--minutes`, `--day-secs` and `--kill-every <min>-<max>`
 shorten a run. CI runs the short mode (`crates/lakelands-cli/tests/soak.rs`):
 two minutes on SQLite, the server killed every ten to twenty seconds,
-the deep check once a minute.
+the deep check once a minute. The PostgreSQL conformance job runs the
+same two minutes there, in a database of the soak's own on the job's
+server, the connections dropped once a minute.
 
 **The report** (`--json`) holds one line an hour (`check`), each
 connection drop and its recovery on PostgreSQL (`dropped`,
