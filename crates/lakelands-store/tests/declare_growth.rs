@@ -14,12 +14,19 @@
 //! | one probe per declaration |    1.13 s |   18.50 s |   29.89 s |    16.3 |
 //! | one probe per set         |    187 ms |    1.24 s |    1.07 s |     6.6 |
 //! | declared list per judgement |  280 ms |    2.0 s  |    0.55 s |     7.3 |
+//! | head lookup borrows         |    135 ms |    600 ms |    305 ms |     4.4 |
 //!
-//! (The last row was measured on a loaded machine, so its first applies
+//! (The declared-list row was measured on a loaded machine, so its first applies
 //! are slower than the rows above it; the one before it, there, took
 //! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
 //! between the first two builds, clear of each; that of the apply again,
-//! 2 s, between the last two.
+//! 2 s, between the two rows before the last.
+//!
+//! The last row (lakelands#2070): the memory engine's commit decided
+//! each re-indexed type's looked-up fields over a copy of every
+//! declaration in force, a copy per type, so the commit of a set grew
+//! with its square; it reads them in place now. In a release build the
+//! ratio fell from 8.3 to about 4.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

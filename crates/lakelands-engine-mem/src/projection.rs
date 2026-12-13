@@ -1056,10 +1056,10 @@ impl Projection {
             ))
             .and_then(History::latest)
             .map(|h| h.record(&self.bases));
-        let decls = self.declarations_at(Some(Position(u64::MAX)));
+        let decls = self.declarations.values();
         lakelands_core::engines::looked_up(
             ty,
-            decls.iter().map(|d| &d.declaration),
+            decls.filter_map(|h| h.latest()).map(|d| &d.declaration),
             setting
                 .as_ref()
                 .and_then(lakelands_core::engines::setting_value),
