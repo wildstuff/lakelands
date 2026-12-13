@@ -27,6 +27,11 @@ use crate::canonical;
 
 pub use lakelands_api::key::record_key;
 
+/// The events one read of a version's proof takes past its first use,
+/// where a value may be sealed apart: the store's walk and the conformance
+/// check that walks past a page of it share it.
+pub const PROOF_PAGE: u32 = 256;
+
 mod block;
 pub use block::{
     BLOCK_BYTES, BLOCK_EVENTS, Block, Fault, Restored, Restoring, Unit, block_events, block_of,

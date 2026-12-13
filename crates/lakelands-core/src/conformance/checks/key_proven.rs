@@ -7,7 +7,10 @@
 //! `key_other` at the writer's open and at the next ingest window, before
 //! anything is sealed under it; a key the key store no longer gives is
 //! refused at the next window as `key_missing`, and one it gives again is
-//! taken again.
+//! taken again. A version is proven where it is first loaded and again at
+//! each window that finds other bytes: the first value it seals is sealed
+//! under the bytes then loaded, and by the next window that value is in
+//! the list of first uses, so other bytes given since are proven there.
 
 use lakelands_api::IngestOpts;
 use lakelands_api::engine::OpenMode;
@@ -15,12 +18,14 @@ use lakelands_api::id::KeyId;
 
 use super::erasable::{Keys, again, first, person, read, with};
 use crate::conformance::Lines;
+use crate::conformance::backing::{KIND, made, plug, unplug};
 use crate::conformance::fixture::{canonical_line, source_record};
 use crate::conformance::prelude::*;
+use crate::log::PROOF_PAGE;
 
 check!(
     KEY_OTHER = a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window,
-    "058 (lakelands#1881): a key the key store gives is proven against the first value its version sealed before the lake opens or seals anything under it: with `crm`'s key deleted from the key store between two ingest windows of one writer, the next ingest is refused unavailable as `key_missing` naming the source and the version and appends nothing, and with the key given back it seals again; with other bytes given under that version the next ingest is refused unavailable as `key_other`, naming the source, the version and the position of `p1`'s ingest, and appends nothing, and the writer's open is refused the same; where that first value was sealed apart and its key apart destroyed, the version is proven by the next value whose key apart stands, so other bytes name that value's position; and where every key apart of a version's values is destroyed, the lake opens",
+    "058 (lakelands#1881): a key the key store gives is proven against the first value its version sealed before the lake opens or seals anything under it: with `crm`'s key deleted from the key store between two ingest windows of one writer, the next ingest is refused unavailable as `key_missing` naming the source and the version and appends nothing, and with the key given back it seals again; with other bytes given under that version the next ingest is refused unavailable as `key_other`, naming the source, the version and the position of `p1`'s ingest, and appends nothing, and the writer's open is refused the same; where that first value was sealed apart and its key apart given with other bytes, the value cannot say which key is other and the version is proven by the next value, so the lake opens; with that key apart destroyed and the next value 257 values on, past a page of the walk and before a later version's first use, other bytes under the version name that value's position; where every key apart of a version's values is destroyed, the lake opens; and a version with nothing left to open takes other bytes given under it at the next window, seals under them, and opens with them",
     reopens
 );
 
@@ -107,46 +112,83 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
         .await
         .doing("opening the lake with its key store failed")?;
 
-    // A version whose first value was sealed apart, its key apart destroyed.
+    // A version whose first value was sealed apart, the next a page of
+    // the log further on.
     let l = Lake::of(store.as_ref());
     let mark = store.head().await.must("reading the head")?;
-    apart(&l, "one", vec![ada("p5")]).await?;
+    apart(
+        &l,
+        "one",
+        (0..=PROOF_PAGE).map(|i| ada(&format!("q{i}"))).collect(),
+    )
+    .await?;
     apart(&l, "two", vec![ada("p6")]).await?;
     let six = position_of(store.as_ref(), mark, "p6").await?;
     let e = first(&keys, store.as_ref(), "erp")?;
-    let [d1, d2] = <[KeyId; 2]>::try_from(keys.apart(&lake, &erp))
+    let [d1, _] = <[KeyId; 2]>::try_from(keys.apart(&lake, &erp))
         .map_err(|held| Failure::new(format!("`erp`'s two keys apart; held {held:?}")))?;
+    let bytes = |id: &KeyId| {
+        let given = keys.key(&lake, &erp, id).ok().flatten();
+        given
+            .map(|k| k.0)
+            .ok_or_else(|| Failure::new(format!("no bytes for `erp`'s `{id}`")))
+    };
+    let flip = |mut b: [u8; 32]| {
+        b[0] ^= 0xff;
+        b
+    };
+    // Other bytes under the first value's key apart: not the version's.
+    keys.give((&lake, &erp), &d1, Some(flip(bytes(&d1)?)));
+    let store = reopen(store.clone(), with(&keys)).await.map_err(|e| {
+        Failure::new(format!(
+            "a lake whose key store gives other bytes under `one`'s key apart, `two`'s opening under `erp`'s version, must open; it answered {e}"
+        ))
+    })?;
     keys.destroy_apart(&lake, &erp, &d1)
         .must("destroying `one`'s key apart")?;
-    let given = keys
-        .key(&lake, &erp, &e)
-        .ok()
-        .flatten()
-        .map(|k| k.0)
-        .ok_or_else(|| Failure::new("the key store gives no bytes for `erp`'s key"))?;
-    let mut swapped = given;
-    swapped[0] ^= 0xff;
-    keys.give((&lake, &erp), &e, Some(swapped));
+    // A later version, so the walk has an end before the log's.
+    lakelands_api::seam::KeyStore::create(keys.as_ref(), &lake, &erp).must("rotating `erp`")?;
+    let store = again(&reopen, store, with(&keys), "with `erp` rotated").await?;
+    apart(&Lake::of(store.as_ref()), "three", vec![ada("p7")]).await?;
+    let given = bytes(&e)?;
+    keys.give((&lake, &erp), &e, Some(flip(given)));
     let opened = reopen(store.clone(), with(&keys)).await;
     ensure!(
         other(opened.as_ref().err(), (&erp, &e, six)),
-        "a writer's open whose key store gives other bytes under `erp`'s `{e}`, the first value it sealed apart under a destroyed key, must answer `key_other` at the next value's position {six}; it answered {:?}",
+        "a writer's open whose key store gives other bytes under `erp`'s `{e}`, the first value it sealed apart under a destroyed key and {PROOF_PAGE} more, must answer `key_other` at the next value's position {six}; it answered {:?}",
         opened.as_ref().err()
     );
     keys.give((&lake, &erp), &e, Some(given));
-    keys.destroy_apart(&lake, &erp, &d2)
-        .must("destroying `two`'s key apart")?;
+    for d in keys.apart(&lake, &erp) {
+        keys.destroy_apart(&lake, &erp, &d)
+            .must(&format!("destroying `{d}`"))?;
+    }
     let store = reopen(store.clone(), with(&keys)).await.map_err(|e| {
         Failure::new(format!(
-            "a lake whose every value of `erp`'s `{e}` is sealed apart under a destroyed key must open; opening it failed: {e}"
+            "a lake whose every value of `erp`'s versions is sealed apart under a destroyed key must open; opening it failed: {e}"
+        ))
+    })?;
+    // Nothing left to open wrongly: other bytes are taken, and sealed under.
+    let v2 = (keys.ids(&lake, &erp).ok().unwrap_or_default().pop())
+        .ok_or_else(|| Failure::new("`erp` holds no version"))?;
+    keys.give((&lake, &erp), &v2, Some(flip(bytes(&v2)?)));
+    let l = Lake::of(store.as_ref());
+    l.ingest("erp", vec![ada("p8")])
+        .await
+        .must("ingesting p8 under a version with nothing left to open")?;
+    let store = reopen(store.clone(), with(&keys)).await.map_err(|e| {
+        Failure::new(format!(
+            "a lake whose `erp` version `{v2}` sealed `p8` under the bytes given since must open; opening it failed: {e}"
         ))
     })?;
     let l = Lake::of(store.as_ref());
-    let v = read(&l, "p1", "name").await?;
-    ensure!(
-        v == json!("Ada"),
-        "reopened, `p1` reads `name` Ada; it reads {v}"
-    );
+    for p in ["p1", "p8"] {
+        let v = read(&l, p, "name").await?;
+        ensure!(
+            v == json!("Ada"),
+            "reopened, `{p}` reads `name` Ada; it reads {v}"
+        );
+    }
     Ok(())
 }
 
@@ -455,6 +497,80 @@ async fn a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_
             if matches!(&**situation, Situation::Unsealable { .. })),
         "a rebuild over a later value of `one` damaged under the right keys must answer unavailable as `unsealable`; it answered {:?}",
         c.opened.as_ref().err()
+    );
+    Ok(())
+}
+
+check!(
+    KEY_BACKED = a_key_deleted_or_swapped_between_two_backed_writes_is_refused,
+    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, a `recompute` records nothing but its declaration, the two of them calling again once between them, the answer held, the output never sealed under the bytes held from before; with the key given back the held answer is recorded and `p1` reads `loud` Ada",
+    reopens
+);
+
+async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) =
+        crate::conformance::fixture::reopen_with_keys(&reopen, store, "with a key store").await?;
+    let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
+    let l = Lake::of(store.as_ref());
+    let (token, kind) = ("key_backed", KIND);
+    let config = json!({"token": token, "echo": "name"});
+    l.declare_json(
+        json!({"declare": "function", "name": "shout", "backing": kind,
+        "inputs": [{"name": "name", "type": {"kind": "text"}}], "config": config}),
+    )
+    .await?;
+    let mut t = person();
+    let loud = computed_by("loud", StorageKind::Text, "shout", &["name"]);
+    t.fields.push(loud);
+    l.declare(t).await?;
+    unplug(token);
+    let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    let ingested = l.ingest("crm", vec![ada]).await;
+    plug(token);
+    ingested.must("ingesting p1, its call refused")?;
+    let k = first(&keys, store.as_ref(), "crm")?;
+    let right = keys
+        .key(&lake, &crm, &k)
+        .ok()
+        .flatten()
+        .map(|k| k.0)
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?;
+    let mut wrong = right;
+    wrong[0] ^= 0xff;
+    let recompute = || l.cat.recompute(&l.own, Recompute::Function("shout".into()));
+    let calls = made(token);
+    for (given, what) in [(Some(wrong), "given with other bytes"), (None, "deleted")] {
+        keys.give((&lake, &crm), &k, given);
+        let before = store.head().await.must("reading the head")?;
+        recompute().await.must("recomputing `shout`")?;
+        let recorded = events_after(store.as_ref(), before).await?;
+        let recorded = recorded
+            .iter()
+            .filter(|e| !matches!(e.body, EventBody::Declared { .. }));
+        let v = read(&l, "p1", "loud").await?;
+        ensure!(
+            recorded.count() == 0 && v != json!("Ada"),
+            "with `crm`'s key `{k}` {what} after its call was made, `recompute`'s output of \
+             `p1` is refused, never sealed under the bytes held from before: it records \
+             nothing but the declaration; `p1` reads `loud` {v}"
+        );
+    }
+    let n = made(token) - calls;
+    ensure!(
+        n == 1,
+        "the refused output's call is made once, its answer held; it was made {n} times"
+    );
+    keys.give((&lake, &crm), &k, Some(right));
+    recompute()
+        .await
+        .must("recomputing with the key given back")?;
+    let v = read(&l, "p1", "loud").await?;
+    ensure!(
+        v == json!("Ada"),
+        "with the key given back, `p1`'s output is recorded and reads `loud` Ada; it reads {v}"
     );
     Ok(())
 }

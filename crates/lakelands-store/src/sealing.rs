@@ -34,6 +34,7 @@ use lakelands_api::seam::{DataKey, KeyStore};
 use lakelands_api::{Error, FieldName, LakeId, Position, Result, SourceId, Value};
 use lakelands_core::canonical;
 use lakelands_core::lock;
+use lakelands_core::log::{PROOF_PAGE, Restorer};
 use sha2::{Digest as _, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -68,9 +69,9 @@ struct Held {
     /// names them: none seals again, though the key store has not yet
     /// destroyed it.
     doomed: BTreeSet<(SourceId, KeyId)>,
-    /// The sources whose sealing key was asked of the key store again
-    /// since the last ingest window began ([`Keys::window`]).
-    asked: BTreeSet<SourceId>,
+    /// The versions a writer sealed under that were asked of the key
+    /// store again since its last window began ([`Keys::window`]).
+    asked: BTreeSet<(SourceId, KeyId)>,
     /// The keys apart the running window seals under ([`Keys::lend`]),
     /// for its judgement, stamp and fold: none outlasts it.
     lent: BTreeMap<(SourceId, KeyId), DataKey>,
@@ -79,7 +80,7 @@ struct Held {
     proven: BTreeSet<(SourceId, KeyId)>,
 }
 
-/// A running ingest window: dropped, what it lent is held no more.
+/// A running writer's window: dropped, what it lent is held no more.
 #[must_use]
 pub struct Window<'a>(&'a Keys);
 
@@ -244,8 +245,10 @@ impl Keys {
         Ok((id, key))
     }
 
-    /// Begin an ingest window: each source's sealing key is asked of the
-    /// key store again before the window seals ([`Self::sealing`]).
+    /// Begin a writer's window, an ingest's or a backed output's record:
+    /// each version it seals under is asked of the key store again before
+    /// its first value is sealed ([`Self::asked`]), so a key deleted or
+    /// swapped between two writes is refused, never sealed under as held.
     pub fn window(&self) -> Window<'_> {
         lock(&self.held).asked.clear();
         Window(self)
@@ -261,11 +264,12 @@ impl Keys {
     /// `source`'s key `id` to seal with, asked again once a window: one
     /// no longer given is dropped and refused as `key_missing`, other
     /// bytes are proven ([`Self::prove`]) and held in place of the old.
+    /// Every pass that seals asks through here ([`Ciphers::sealed`]).
     fn asked(&self, source: &SourceId, id: &KeyId) -> Result<DataKey> {
         let at = (source.clone(), id.clone());
         let held = {
             let held = lock(&self.held);
-            if held.asked.contains(source)
+            if held.asked.contains(&at)
                 && let Some(k) = held.by.get(&at)
             {
                 return Ok(k.clone());
@@ -281,9 +285,9 @@ impl Keys {
         };
         if held.as_ref().is_none_or(|k| k.0 != given.0) {
             self.prove(source, id, &given)?;
-            lock(&self.held).by.insert(at, given);
+            lock(&self.held).by.insert(at.clone(), given);
         }
-        lock(&self.held).asked.insert(source.clone());
+        lock(&self.held).asked.insert(at);
         self.key(source, id)
     }
 
@@ -460,8 +464,18 @@ impl Keys {
     /// Prove `key_of`, given as `source`'s `id`, a version or a key apart:
     /// the first value from `at`, before `until`, sealed with it and
     /// whose other keys the key store gives must open under them; else
-    /// it is `key_other` at that value's position. Read a page at a time
-    /// where a value may be sealed apart (`apart`), else one event.
+    /// it is `key_other` at that value's position. A value that fails
+    /// under keys apart as well cannot say which of its keys is other, so
+    /// the walk goes on to the next value: `key_other` at the first that
+    /// failed where none opens. Read a page at a time where a value may
+    /// be sealed apart (`apart`), else one event.
+    ///
+    /// The bound: a value under a key apart the store no longer gives
+    /// (crypto-shredded) is skipped, so where no value of the version
+    /// opens the walk reads every event from its first use to `until`,
+    /// or to the log's end for the newest version, at every open and
+    /// every window that finds other bytes: one read a page, each event
+    /// opened once from its block, the key store asked once a key apart.
     fn prove_from(
         &self,
         source: &SourceId,
@@ -471,19 +485,31 @@ impl Keys {
         let Some(log) = &self.log else {
             return Ok(false);
         };
+        let other = |position| {
+            let (source, key) = (source.clone(), id.clone());
+            Error::unavailable(Situation::KeyOther {
+                source,
+                key,
+                position,
+            })
+        };
         // Without a value sealed apart the first value proves: one read.
         let page = if apart { PROOF_PAGE } else { 1 };
-        loop {
+        let (mut failed, mut restorer) = (None, Restorer::default());
+        // A key apart is asked once a walk: shredded, every value under it
+        // is skipped without asking again.
+        let mut given = std::collections::HashMap::new();
+        'walk: loop {
             let read = log.read(at, page)?;
             let Some(last) = read.last() else {
-                return Ok(true);
+                break;
             };
             at = last.position.next();
             for stored in &read {
                 if until.is_some_and(|u| stored.position >= u) {
-                    return Ok(true);
+                    break 'walk;
                 }
-                let e = crate::log::open(stored)?;
+                let e = crate::log::open_with(&mut restorer, stored)?;
                 let mut e = lifted(&e).unwrap_or(e);
                 let sealed = (e.sealed.clone()).filter(|s| &s.key == id || s.apart.contains(id));
                 let Some(sealed) = sealed.filter(|_| e.source.as_ref() == Some(source)) else {
@@ -493,31 +519,35 @@ impl Keys {
                 for k in std::iter::once(&sealed.key).chain(&sealed.apart) {
                     match k == id {
                         true => keys.push(key_of.clone()),
-                        false => match self.store()?.key(&self.lake, source, k)? {
-                            Some(k) => keys.push(k),
-                            None => break,
-                        },
+                        false => {
+                            if !given.contains_key(k) {
+                                given.insert(k.clone(), self.store()?.key(&self.lake, source, k)?);
+                            }
+                            match given[k].clone() {
+                                Some(k) => keys.push(k),
+                                None => break,
+                            }
+                        }
                     }
                 }
                 if keys.len() < 1 + sealed.apart.len() {
                     continue;
                 }
-                let (version, apart) = keys.split_first().expect("a seal names its version");
-                let (source, key, position) = (source.clone(), id.clone(), e.position);
-                if open(&mut e, &cipher(&compose(version, apart))).is_err() {
-                    let other = Situation::KeyOther {
-                        source,
-                        key,
-                        position,
-                    };
-                    return Err(Error::unavailable(other));
+                let (version, others) = keys.split_first().expect("a seal names its version");
+                let position = e.position;
+                if open(&mut e, &cipher(&compose(version, others))).is_ok() {
+                    return Ok(true);
                 }
-                return Ok(true);
+                if others.is_empty() {
+                    return Err(other(position));
+                }
+                failed.get_or_insert(position);
             }
-            if until.is_some_and(|u| at >= u) || page == 1 {
-                return Ok(true);
+            if page == 1 {
+                break;
             }
         }
+        failed.map_or(Ok(true), |p| Err(other(p)))
     }
 
     /// Prove every version the key store gives of every source that
@@ -722,7 +752,8 @@ impl Keys {
 pub struct Ciphers(BTreeMap<(SourceId, Vec<KeyId>), Aes256GcmSiv>);
 
 impl Ciphers {
-    /// The cipher of the key `sealed` names of `source`, failing closed
+    /// The cipher to seal under the key `sealed` names of `source`, its
+    /// version asked again once a window ([`Keys::window`]), failing closed
     /// as [`Keys::sealed`] does.
     pub fn sealed(
         &mut self,
@@ -730,6 +761,7 @@ impl Ciphers {
         source: &SourceId,
         sealed: &Sealed,
     ) -> Result<&Aes256GcmSiv> {
+        keys.asked(source, &sealed.key)?;
         present(source, self.opened(keys, source, sealed)?)
     }
 
@@ -877,9 +909,6 @@ pub const APART: &str = "sys:apart";
 pub fn apart_of(source: &SourceId, delivery: &lakelands_api::id::DeliveryId) -> Digest {
     crate::backed::digest(&serde_json::json!([source.as_str(), delivery.as_str()]))
 }
-
-/// The events one read of [`Keys::prove`] takes past a first use.
-const PROOF_PAGE: u32 = 256;
 
 /// What [`USED`] keeps under [`sealers_at`]: the sources that sealed a
 /// value, sorted, each once ([`Keys::prove_all`]).
