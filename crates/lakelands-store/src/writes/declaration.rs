@@ -4,6 +4,14 @@
 use super::*;
 use crate::record;
 
+/// Whether the set as it will be applied was already judged whole,
+/// against the lake itself, as `check_bundle` judges it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Judged {
+    Whole,
+    Not,
+}
+
 impl Call<'_> {
     /// Refuse each type of `set` declared again with a change, as its
     /// migration would be refused for a verb that reads into it
@@ -155,7 +163,12 @@ impl Call<'_> {
     /// the same way, before anything reads its value. Before both, a
     /// declaration under a name, or with a tool's name, that what its
     /// author is not shown holds is not granted.
-    fn reads_as_author(&self, o: &Ontology, sent: &[Declaration], reshapes: bool) -> Result<()> {
+    fn reads_as_author(
+        &self,
+        o: &Ontology,
+        sent: &[Declaration],
+        reshapes: bool,
+    ) -> Result<Judged> {
         let sees = Sight::held(self.who, o);
         // A constraint under the name of one its author is not told, as
         // `describe_type` tells it, is not granted, naming nothing, before
@@ -212,7 +225,10 @@ impl Call<'_> {
             };
             granted(!sent.iter().any(unlisted))?;
             tools_as_shown(self.who, o, o, sent)?;
-            return set(&unlisted_withdrawn(o, &sees, sent), sent);
+            let lake = unlisted_withdrawn(o, &sees, sent);
+            let whole = !reshapes && matches!(lake, std::borrow::Cow::Borrowed(_));
+            set(&lake, sent)?;
+            return Ok(if whole { Judged::Whole } else { Judged::Not });
         }
         // A type its author is not shown is a type that is not declared,
         // for whatever names it; to declare it is not granted, and names
@@ -395,7 +411,7 @@ impl Call<'_> {
         for (t, names) in probes {
             sees.check_probe(t, names.iter())?;
         }
-        Ok(())
+        Ok(Judged::Not)
     }
 
     /// A value type's report as the caller may know it (024): a use and a
@@ -456,7 +472,7 @@ impl Call<'_> {
             after.put(Declaration::Type(m.to.clone()), 0, None);
             let mut views: Vec<_> = m.views.drain(..).map(Declaration::Type).collect();
             let judged = (self.redeclared(&after, &mut views, true))
-                .and_then(|()| self.check_bundle(&after, &views));
+                .and_then(|j| self.check_bundle(&after, &views, j));
             let at = Place::AfterMigration {
                 name: m.to.name.clone(),
             };
@@ -478,7 +494,7 @@ impl Call<'_> {
         o: &Ontology,
         declarations: &mut [Declaration],
         scope: bool,
-    ) -> Result<()> {
+    ) -> Result<Judged> {
         let sees = Sight::held(self.who, o);
         for d in declarations.iter() {
             if let Declaration::Type(t) = d
@@ -487,35 +503,44 @@ impl Call<'_> {
                 reads_stand(&sees, &before.decl, t, None)?;
             }
         }
-        if scope {
-            self.reads_as_author(o, declarations, false)?;
-        }
+        let judged = if scope {
+            self.reads_as_author(o, declarations, false)?
+        } else {
+            Judged::Not
+        };
         // An `initial` is read against the value types the set declares.
         let mut after = std::borrow::Cow::Borrowed(o);
         let types = declarations
             .iter()
             .filter(|d| matches!(d, Declaration::ValueType(_)));
         types.for_each(|d| after.to_mut().put(d.clone(), 0, None));
+        // Whether the first pass judged the set as it now stands.
+        let mut changed = false;
         for d in declarations.iter_mut() {
             let Declaration::Type(t) = d else { continue };
-            initials(&after, t);
+            changed |= initials(&after, t);
             if let Some(before) = o.types.get(&t.name) {
-                as_author(&sees, &before.decl, t, &[])?;
+                changed |= as_author(&sees, &before.decl, t, &[])?;
             }
         }
-        Ok(())
+        Ok(if changed { Judged::Not } else { judged })
     }
 
     /// Check a set of declarations as `apply` checks it, against
     /// `ontology`, whoever applies it: each against the ontology with
     /// every other declaration of the set already in it, every problem
-    /// collected into one refusal.
+    /// collected into one refusal. `judged` is `Judged::Whole` only from
+    /// `redeclared` on the same `ontology` and set: the first pass judged
+    /// them as this would, so they are not judged again.
     pub(super) fn check_bundle(
         &self,
         ontology: &Ontology,
         declarations: &[Declaration],
+        judged: Judged,
     ) -> Result<()> {
-        self.check_set((ontology, ontology), declarations, true)?;
+        if judged == Judged::Not {
+            self.check_set((ontology, ontology), declarations, true)?;
+        }
         self.verbs_still_read(ontology, declarations)
     }
 
@@ -1218,7 +1243,8 @@ impl Call<'_> {
 /// Each `initial` of `t` in the one form a write of its field stores, so
 /// that two spellings of one value are one declaration (050). A value the
 /// check refuses is left as sent, for the check to refuse.
-fn initials(o: &Ontology, t: &mut TypeDecl) {
+fn initials(o: &Ontology, t: &mut TypeDecl) -> bool {
+    let mut changed = false;
     for f in &mut t.fields {
         let vt =
             f.ty.value_type
@@ -1227,9 +1253,11 @@ fn initials(o: &Ontology, t: &mut TypeDecl) {
         if let Some(v) = &mut f.initial
             && let Ok(one) = value::check(v, &f.ty, vt.map(|e| &e.decl))
         {
+            changed |= *v != one;
             *v = one;
         }
     }
+    changed
 }
 
 /// Reads `to`, a migration's or a redeclaration's shape of the type
@@ -1246,16 +1274,21 @@ fn as_author(
     before: &TypeDecl,
     to: &mut TypeDecl,
     relations: &[(RelationName, RelationName)],
-) -> Result<()> {
-    fn put_back<T: Clone>(declared: &[T], hidden: impl Fn(&T) -> bool, into: &mut Vec<T>) {
+) -> Result<bool> {
+    // Whether it put anything back, so a caller can tell `to` changed.
+    fn put_back<T: Clone>(declared: &[T], hidden: impl Fn(&T) -> bool, into: &mut Vec<T>) -> bool {
+        let mut put = false;
         for (i, x) in declared.iter().enumerate().filter(|(_, x)| hidden(x)) {
             into.insert(i.min(into.len()), x.clone());
+            put = true;
         }
+        put
     }
+    let mut changed = false;
     let hidden = |t: &TypeDecl, f: &FieldDecl| sees.field_access(t, f) == Access::None;
     let unshown = |r: &RelationDecl| !sees.relation(before, r);
     let unknown: Vec<&FieldDecl> = (before.fields.iter().filter(|f| hidden(before, f))).collect();
-    put_back(&before.fields, |f| hidden(before, f), &mut to.fields);
+    changed |= put_back(&before.fields, |f| hidden(before, f), &mut to.fields);
     // A constraint over a field it does not read is not told to it, as
     // `describe_type` tells none, so left out it stands as declared
     // (lakelands#1119).
@@ -1264,7 +1297,7 @@ fn as_author(
         e.map_or_else(Vec::new, |e| e.fields_read().into_iter().cloned().collect())
     };
     let untold = |c: &ConstraintDecl| !read(c).iter().all(|n| sees.reads_from(&before.name, n));
-    put_back(&before.constraints, untold, &mut to.constraints);
+    changed |= put_back(&before.constraints, untold, &mut to.constraints);
     // A valid time over a field it may not know of is not named to it, so
     // left out it stands as declared (024 and 027, extended).
     let unseen = |v: &Option<FieldName>| {
@@ -1291,6 +1324,7 @@ fn as_author(
     ] {
         if sent.is_none() && unseen(held) {
             sent.clone_from(held);
+            changed = true;
         } else if *sent != *held && unseen(held) && !unseen(sent) {
             // A field its author may name, sent where a bound over a field
             // it may not know of stands: the bound is taken, as a name a
@@ -1316,11 +1350,11 @@ fn as_author(
             // shown: to give it a field is not granted, naming nothing, as
             // to declare it is (lakelands#965).
             granted(r.fields.is_empty() || sees.ty(&link.name).is_ok())?;
-            put_back(&old.fields, |f| hidden(&link, f), &mut r.fields);
+            changed |= put_back(&old.fields, |f| hidden(&link, f), &mut r.fields);
         }
     }
-    put_back(&before.relations, unshown, &mut to.relations);
-    Ok(())
+    changed |= put_back(&before.relations, unshown, &mut to.relations);
+    Ok(changed)
 }
 
 /// A field a part its author may not know of reads stands, to that
@@ -1613,9 +1647,25 @@ fn judged_set(
     // set put: the lake with the whole set ([`judged_in`]) where none
     // touches what another does and none withdraws or completes a type;
     // else a lake of its own (lakelands#2040).
-    let mut shared = ontology.clone();
-    (declarations.iter()).for_each(|d| put_leaving(&mut shared, d, shown, &own));
     let slots: Vec<_> = declarations.iter().map(slots).collect();
+    // A set whose every declaration the lake holds as putting it would
+    // leave it, link types and all, puts nothing a judge reads: each is
+    // judged against the lake as it is, with no copy made.
+    let as_put = |s: &Declaration| match s {
+        Declaration::Type(t) => {
+            let mut c = t.clone();
+            ontology.complete(&mut c);
+            (ontology.types.get(&t.name)).is_some_and(|e| e.decl == c)
+                && ontology.as_declared(&t.name).is_ok_and(|a| a == *t)
+        }
+        s => ontology.in_force(s),
+    };
+    let held_as_put = slots.iter().all(|s| !s.is_empty() && s.iter().all(as_put));
+    let mut shared = std::borrow::Cow::Borrowed(ontology);
+    if !held_as_put {
+        let shared = shared.to_mut();
+        (declarations.iter()).for_each(|d| put_leaving(shared, d, shown, &own));
+    }
     let key = lakelands_core::engines::declaration_key;
     let mut times = BTreeMap::<String, usize>::new();
     (slots.iter().flatten()).for_each(|s| *times.entry(key(s)).or_default() += 1);
@@ -1625,8 +1675,12 @@ fn judged_set(
         let judge = |o: &Ontology| declare::check_declaration(o, d, false);
         let alone = plain && slots[i].iter().all(|s| times[&key(s)] == 1);
         let put = |o: &mut Ontology| put_leaving(o, d, shown, &own);
-        let checked = alone.then(|| judged_in(&mut shared, ontology, &slots[i], put, judge));
-        let checked = checked.flatten().unwrap_or_else(|| {
+        let checked = match held_as_put {
+            true => Some(judge(ontology)),
+            false => (alone.then(|| judged_in(shared.to_mut(), ontology, &slots[i], put, judge)))
+                .flatten(),
+        };
+        let checked = checked.unwrap_or_else(|| {
             let mut probe = std::borrow::Cow::Borrowed(ontology);
             for (j, other) in declarations.iter().enumerate() {
                 if identities[j] != identities[i] {
@@ -1654,11 +1708,15 @@ fn judged_set(
 }
 
 /// What `d` puts in a probe where the set's one lake may judge it: a
-/// type's link types, then `d`; nothing for any other kind.
+/// type's link types, then `d`; a value type, verb, object set or trigger
+/// alone; nothing for any other kind.
 fn slots(d: &Declaration) -> Vec<Declaration> {
     let links = match d {
         Declaration::Type(t) => links::link_types_of(t),
-        Declaration::ValueType(_) | Declaration::Verb(_) => Vec::new(),
+        Declaration::ValueType(_)
+        | Declaration::Verb(_)
+        | Declaration::ObjectSet(_)
+        | Declaration::Trigger(_) => Vec::new(),
         _ => return Vec::new(),
     };
     (links.into_iter().map(Declaration::Type))
@@ -1679,7 +1737,7 @@ fn judged_in(
 ) -> Option<Result<()>> {
     let d = slots.last()?;
     if o.in_force(d) {
-        let alike = slots.iter().all(|s| shared.held(s) == o.held(s));
+        let alike = slots.iter().all(|s| held_alike(shared, o, s));
         return alike.then(|| judge(shared));
     }
     (slots.iter().all(|s| o.next_version(s) == 1)).then_some(())?;
@@ -1692,6 +1750,34 @@ fn judged_in(
     let judged = judge(shared);
     put(shared);
     Some(judged)
+}
+
+/// Whether `a` and `b` hold the same declaration of `d`'s kind and name,
+/// as [`Ontology::held`] of each would answer, read in place.
+fn held_alike(a: &Ontology, b: &Ontology, d: &Declaration) -> bool {
+    fn same<T: PartialEq, E: std::borrow::Borrow<crate::ontology::Entry<T>>>(
+        x: Option<&E>,
+        y: Option<&E>,
+    ) -> bool {
+        match (x, y) {
+            (Some(x), Some(y)) => x.borrow().decl == y.borrow().decl,
+            (x, y) => x.is_none() && y.is_none(),
+        }
+    }
+    match d {
+        Declaration::Type(t) => same(a.types.get(&t.name), b.types.get(&t.name)),
+        Declaration::ValueType(v) => {
+            let name = v.name.as_str();
+            same(a.value_types.get(name), b.value_types.get(name))
+        }
+        Declaration::Verb(v) => same(a.verbs.get(&v.name), b.verbs.get(&v.name)),
+        Declaration::Trigger(t) => same(
+            a.triggers.get(t.name.as_str()),
+            b.triggers.get(t.name.as_str()),
+        ),
+        Declaration::ObjectSet(s) => same(a.object_sets.get(&s.name), b.object_sets.get(&s.name)),
+        d => a.held(d) == b.held(d),
+    }
 }
 
 /// The names of the types `declarations` withdraws.
