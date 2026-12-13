@@ -65,8 +65,15 @@ scripts/conformance.sh               # on every engine of conformance/roster
 
 The suite is the specification: every engine must pass all of it, and
 CI runs it on each. Start with `mem`, which needs nothing else, then
-`sqlite`; `pg` needs `LAKELANDS_TEST_PG_URL`. A unit test lives in a
-`tests.rs` file beside its module, never inline: the `core-size` gate
+`sqlite`; `pg` needs `LAKELANDS_TEST_PG_URL`.
+
+Before a push, run `scripts/pre-push.sh`: the format check, both clippy
+lines exactly as `ci.yml` spells them (with `--all-targets`, which
+compiles `tests/`), every gate, the conformance page check and the suite
+on `mem`, stopping at the first red. CI also runs the sqlite and pg
+engines and the whole nextest run.
+
+A unit test lives in a `tests.rs` file beside its module, never inline: the `core-size` gate
 counts tests by path, and refuses one in a product file.
 
 ## The gates
@@ -114,6 +121,8 @@ Each is red when:
   store reads is not in the list;
 - `brand-tokens`: `brand/tokens.css` is not what
   `scripts/brand/tokens-css.pl` makes from `brand/tokens.json`;
+- `pre-push-matches-ci`: the clippy lines of `scripts/pre-push.sh` differ
+  from those of `ci.yml`;
 - `rights-private`: code outside `lakelands-core` names its `rights`
   module, the module is made public, or code outside the sight reads
   `grants.restricted`; a door asks its `Sight`.

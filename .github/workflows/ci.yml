@@ -401,6 +401,7 @@ jobs:
           - conflict-markers
           - settings
           - brand-tokens
+          - pre-push-matches-ci
     name: gate (${{ matrix.gate }})
     steps:
       - uses: actions/checkout@v4
