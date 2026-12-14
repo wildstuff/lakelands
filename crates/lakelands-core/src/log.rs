@@ -27,6 +27,11 @@ use crate::canonical;
 
 pub use lakelands_api::key::record_key;
 
+/// The events one read of a version's proof takes past its first use,
+/// where a value may be sealed apart: the store's walk and the conformance
+/// check that walks past a page of it share it.
+pub const PROOF_PAGE: u32 = 256;
+
 mod block;
 pub use block::{
     BLOCK_BYTES, BLOCK_EVENTS, Block, Fault, Restored, Restoring, Unit, block_events, block_of,
@@ -236,9 +241,26 @@ pub(crate) const BORROW_SINCE: u32 = 27;
 /// (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
 pub(crate) const SET_RULE_SINCE: u32 = 28;
 
+/// The log format that brought a constraint's `each`: a set rule read
+/// once per group of its set
+/// (`docs/decisions/127-a-set-rule-may-be-read-once-per-group-of-its-set.md`).
+pub(crate) const EACH_SINCE: u32 = 29;
+
+/// The log format that brought a constraint whose `holds` steps through a
+/// reference to a stored field of the insert-only record it names
+/// (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
+pub(crate) const STEP_SINCE: u32 = 29;
+
+/// The log format that brought `keys_left_behind`
+/// (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
+pub(crate) const LEFT_BEHIND_SINCE: u32 = 29;
+
 /// Whether `body` declares a type, or migrates one to a shape, with a
-/// constraint that names `over`.
-fn set_rule_in(body: &EventBody) -> bool {
+/// constraint `named` holds of.
+fn set_rule_in(
+    body: &EventBody,
+    named: fn(&lakelands_api::ontology::ConstraintDecl) -> bool,
+) -> bool {
     use lakelands_api::write::Declaration;
     let types: Vec<&lakelands_api::ontology::TypeDecl> = match body {
         EventBody::Declared {
@@ -250,7 +272,12 @@ fn set_rule_in(body: &EventBody) -> bool {
             .collect(),
         _ => Vec::new(),
     };
-    (types.iter()).any(|t| t.constraints.iter().any(|c| c.over.is_some()))
+    (types.iter()).any(|t| t.constraints.iter().any(named))
+}
+
+/// Whether a constraint's `holds` steps through a reference (128).
+fn steps(c: &lakelands_api::ontology::ConstraintDecl) -> bool {
+    c.holds.parsed().is_ok_and(|e| !e.steps().is_empty())
 }
 
 /// Whether this release reads an event written in log format `v`: from
@@ -318,7 +345,8 @@ fn padded(b: &str) -> bool {
 /// brought them, 24 ([`OLDEST_LOG_FORMAT`]'s doc, `docs/log-format.md` §6);
 /// and a `context.asked_through` in an event written in a log format earlier
 /// than 26 (122); and a `borrow` declaration in one earlier than 27; and a
-/// constraint's `over`, a set rule (124), in one earlier than 28.
+/// constraint's `over`, a set rule (124), in one earlier than 28; and a
+/// `keys_left_behind` (129) in one earlier than 29.
 /// No door puts any there; a reader holds the
 /// rule for a log written by something else.
 #[doc(hidden)]
@@ -357,6 +385,13 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             });
         }
     }
+    if event.v < LEFT_BEHIND_SINCE && matches!(event.body, EventBody::KeysLeftBehind { .. }) {
+        return Some(Flaw::KindSince {
+            kind: "keys_left_behind".to_owned(),
+            v: event.v,
+            since: LEFT_BEHIND_SINCE,
+        });
+    }
     if event.v < BORROW_SINCE
         && let EventBody::Declared {
             declaration: lakelands_api::write::Declaration::Borrow(_),
@@ -369,11 +404,25 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             since: BORROW_SINCE,
         });
     }
-    if event.v < SET_RULE_SINCE && set_rule_in(&event.body) {
+    if event.v < SET_RULE_SINCE && set_rule_in(&event.body, |c| c.over.is_some()) {
         return Some(Flaw::MemberSince {
             member: "over".to_owned(),
             v: event.v,
             since: SET_RULE_SINCE,
+        });
+    }
+    if event.v < EACH_SINCE && set_rule_in(&event.body, |c| c.each.is_some()) {
+        return Some(Flaw::MemberSince {
+            member: "each".to_owned(),
+            v: event.v,
+            since: EACH_SINCE,
+        });
+    }
+    if event.v < STEP_SINCE && set_rule_in(&event.body, steps) {
+        return Some(Flaw::MemberSince {
+            member: "holds".to_owned(),
+            v: event.v,
+            since: STEP_SINCE,
         });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {
@@ -949,24 +998,35 @@ fn form(
         let Value::Object(members) = event else {
             return canonical::to_vec(event);
         };
-        let mut line = members.clone();
-        for name in leave(i, event) {
-            line.remove(name);
-        }
-        for (name, value) in &shared {
-            match (value, line.get_mut(name)) {
-                (Value::Object(framed), Some(Value::Object(held)))
+        // Each member written from the event as it is, no copy of it made:
+        // what the line leaves out is skipped, and a member the frame holds
+        // part of is written without that part, or left out with nothing
+        // else in it (lakelands#2082).
+        let left = leave(i, event);
+        let mut line = Vec::with_capacity(members.len());
+        for (name, value) in members {
+            if left.contains(&name.as_str()) {
+                continue;
+            }
+            let bytes = match (shared.get(name), value) {
+                (None, _) => canonical::to_vec(value),
+                (Some(Value::Object(framed)), Value::Object(held))
                     if NESTED.contains(&name.as_str()) =>
                 {
-                    framed.keys().for_each(|k| drop(held.remove(k)));
-                    if held.is_empty() {
-                        line.remove(name);
+                    let rest: Vec<_> = (held.iter())
+                        .filter(|(k, _)| !framed.contains_key(*k))
+                        .map(|(k, v)| (k.as_str(), canonical::to_vec(v)))
+                        .collect();
+                    if rest.is_empty() {
+                        continue;
                     }
+                    canonical::object_of(rest)
                 }
-                _ => drop(line.remove(name)),
-            }
+                (Some(_), _) => continue,
+            };
+            line.push((name.as_str(), bytes));
         }
-        canonical::to_vec(&Value::Object(line))
+        canonical::object_of(line)
     });
     let lines = lines.collect();
     let frame = framed.then(|| {
@@ -1024,19 +1084,26 @@ pub fn frame_append(events: &mut [CanonicalEvent]) {
         .iter()
         .map(|e| serde_json::from_slice(&e.bytes).expect("an event's canonical bytes are JSON"))
         .collect();
+    frame_values(events, &values);
+}
+
+/// [`frame_append`], each event's canonical value given in `values`, the
+/// value its canonical bytes read as: a writer that built the value to
+/// seal the event does not read its bytes again.
+pub fn frame_values(events: &mut [CanonicalEvent], values: &[Value]) {
     let makes = |e: &Value| e.pointer("/body/kind") == Some(&"lake_created".into());
     if values.iter().any(makes) {
         return;
     }
     if events.len() >= 2 {
-        return block::into_blocks(events, &values);
+        return block::into_blocks(events, values);
     }
     let first = |_: usize, e: &Value| {
         let first = e.get("position") == Some(&0.into())
             || e.pointer("/body/kind") == Some(&"checkpoint".into());
         (first, first)
     };
-    let (_, lines) = stored_form(&values, first);
+    let (_, lines) = stored_form(values, first);
     for (event, line) in events.iter_mut().zip(lines) {
         (event.bytes, event.frame) = (line, None);
     }

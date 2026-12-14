@@ -34,7 +34,7 @@
 
 use std::collections::BTreeSet;
 
-use lakelands_api::error::{Case, Names, Naming, Place, Said};
+use lakelands_api::error::{Beyond, Case, Names, Naming, Place, Said};
 use lakelands_api::expr::kind::{self, Kind};
 use lakelands_api::expr::{Condition, Expr, Func};
 use lakelands_api::ontology::{
@@ -782,8 +782,13 @@ fn field_type(
         }
         _ => {}
     }
-    if ty.value_type.is_some() {
-        value::conformance(f, &o.value_type_list()).map_err(wrong)?;
+    if let Some(name) = &ty.value_type {
+        // The one value type it names, as the whole list would find it.
+        let held = o
+            .value_types
+            .get(name.as_str())
+            .map(|e| std::slice::from_ref(&e.decl));
+        value::conformance(f, held.unwrap_or_default()).map_err(wrong)?;
     }
     if let Some(d) = &f.derived {
         condition(d, computed_at(f), &on)?;
@@ -1218,14 +1223,14 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
     // author is not shown, on this type or another, and that one exists
     // is told on purpose. A relation the type holds as it stands is not
     // judged again.
-    let others = o.types.values().filter(|e| e.decl.name != t.name);
-    let theirs: Vec<_> = others.flat_map(|e| &e.decl.relations).collect();
+    let others = || o.types.values().filter(|e| e.decl.name != t.name);
+    let theirs = || others().flat_map(|e| &e.decl.relations);
     let held = o.types.get(&t.name).map(|e| &e.decl.relations);
     for r in &t.relations {
         let same = |x: &RelationDecl| (&x.inverse, &x.target) == (&r.inverse, &r.target);
         let stood = held.is_some_and(|h| h.iter().any(|x| x.name == r.name && same(x)));
         let mine = t.relations.iter().filter(|x| x.name != r.name);
-        let twice = !stood && mine.chain(theirs.iter().copied()).any(same);
+        let twice = !stood && mine.chain(theirs()).any(same);
         if let Some(inverse) = r.inverse.clone().filter(|_| twice) {
             let target = r.target.clone();
             return Err(Error::invalid(at(
@@ -2067,9 +2072,16 @@ pub fn reads_of(o: &Ontology, d: &Declaration, ty: &TypeName) -> BTreeSet<FieldN
 /// which its declarer may not be shown.
 fn read_as_stored(o: &Ontology, t: &TypeDecl) -> Result<()> {
     // A field another type pairs by stays there, of the kind it was, and
-    // stored: it is refused naming the field alone.
+    // stored: it is refused naming the field alone. A type whose fields
+    // keep their names and kinds, in their order, moves none, and the lake
+    // is not walked for them (lakelands#2082).
+    let kept = |h: &TypeDecl| {
+        let same = |(a, b): (&FieldDecl, &FieldDecl)| a.name == b.name && a.ty.kind == b.ty.kind;
+        h.fields.len() == t.fields.len() && h.fields.iter().zip(&t.fields).all(same)
+    };
     let held = o.types.get(&t.name).map(|e| &e.decl);
-    for n in held.map(|h| paired_by(o, h)).unwrap_or_default() {
+    let moved = held.filter(|h| !kept(h));
+    for n in moved.map(|h| paired_by(o, h)).unwrap_or_default() {
         let kind = |d: &TypeDecl| d.field(&n).map(|f| f.ty.kind);
         if kind(t) != held.and_then(kind) {
             let (field, ty) = (n.clone(), t.name.clone());
@@ -2173,10 +2185,26 @@ fn constraints(o: &Ontology, t: &TypeDecl) -> Result<()> {
                 .map_err(|s| Error::invalid(at(&on, s)))?;
             continue;
         }
+        if c.each.is_some() {
+            return wrong(Case::ConstraintReadsBeyond {
+                constraint,
+                reads: Box::new(Beyond::EachWithoutOver),
+            });
+        }
+        // A step reads a type of this lake, the type declared here where
+        // it names itself (128); a borrowed one is none.
+        let ty = |n: &TypeName| match n == &t.name {
+            true => Some(t),
+            false => o.types.get(n.as_str()).map(|e| &e.decl),
+        };
         let e = t
-            .constraint_reach(c, function)
+            .constraint_reach(c, ty, function)
             .map_err(|s| Error::invalid(at(&on, s)))?;
-        initial_holds(o, t, c, &e)?;
+        // A create sends the reference a step reads through, so a
+        // constraint with one is never one no create can pass (128).
+        if e.steps().is_empty() {
+            initial_holds(o, t, c, &e)?;
+        }
     }
     Ok(())
 }
@@ -2252,13 +2280,249 @@ fn kept_names(o: &Ontology, t: &TypeDecl) -> Result<()> {
     }
 }
 
+/// [`Declaration::integer_fault`], the same answer: a declaration that
+/// writes no number beyond ±(2^53 − 1), each expression it holds in text
+/// form parsing to one that writes none or not parsing at all, has none,
+/// which is told without writing either out as a value; any other is
+/// judged whole.
+fn integer_fault(d: &Declaration) -> Option<Said> {
+    fn within(v: &impl serde::Serialize) -> bool {
+        v.serialize(Within).is_ok()
+    }
+    let text_within = |(_, c): (String, &Condition)| match c {
+        Condition::Text(text) => lakelands_api::expr::parse(text).map_or(true, |e| within(&e)),
+        Condition::Expr(_) => true,
+    };
+    match within(d) && d.conditions().into_iter().all(text_within) {
+        true => None,
+        false => d.integer_fault(),
+    }
+}
+
+/// Writes nothing: it fails on a number beyond ±(2^53 − 1), the bound a
+/// written integer keeps, and on anything it cannot tell as a number or
+/// not, so that its failure only sends a declaration to be judged whole.
+#[derive(Clone, Copy)]
+struct Within;
+
+/// What [`Within`] fails with.
+#[derive(Debug)]
+struct Outside;
+
+impl std::fmt::Display for Outside {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("beyond")
+    }
+}
+
+impl std::error::Error for Outside {}
+
+impl serde::ser::Error for Outside {
+    fn custom<T: std::fmt::Display>(_: T) -> Self {
+        Outside
+    }
+}
+
+/// The largest integer a written number holds exactly, as canonical keeps it.
+const WITHIN: u64 = lakelands_api::canonical::MAX_EXACT_INTEGER;
+
+impl Within {
+    fn number(self, within: bool) -> std::result::Result<(), Outside> {
+        within.then_some(()).ok_or(Outside)
+    }
+
+    /// A struct the serialization of a raw number names is not told.
+    fn named(self, name: &str) -> std::result::Result<Self, Outside> {
+        (!name.starts_with("$serde_json"))
+            .then_some(self)
+            .ok_or(Outside)
+    }
+}
+
+/// Every member of a compound is told as the compound is.
+macro_rules! within_compound {
+    ($($tr:ident { $($f:ident($($a:ident: $t:ty),*);)* })*) => {$(
+        impl serde::ser::$tr for Within {
+            type Ok = ();
+            type Error = Outside;
+            $(fn $f<V: serde::Serialize + ?Sized>(
+                &mut self, $($a: $t,)* value: &V,
+            ) -> std::result::Result<(), Outside> {
+                $(let _ = $a;)*
+                value.serialize(*self)
+            })*
+            fn end(self) -> std::result::Result<(), Outside> {
+                Ok(())
+            }
+        }
+    )*};
+}
+
+within_compound! {
+    SerializeSeq { serialize_element(); }
+    SerializeTuple { serialize_element(); }
+    SerializeTupleStruct { serialize_field(); }
+    SerializeTupleVariant { serialize_field(); }
+    SerializeMap { serialize_key(); serialize_value(); }
+    SerializeStruct { serialize_field(key: &'static str); }
+    SerializeStructVariant { serialize_field(key: &'static str); }
+}
+
+/// A leaf that is no number is within.
+macro_rules! within_leaf {
+    ($($f:ident($t:ty);)*) => {$(
+        fn $f(self, _: $t) -> std::result::Result<(), Outside> {
+            Ok(())
+        }
+    )*};
+}
+
+impl serde::Serializer for Within {
+    type Ok = ();
+    type Error = Outside;
+    type SerializeSeq = Self;
+    type SerializeTuple = Self;
+    type SerializeTupleStruct = Self;
+    type SerializeTupleVariant = Self;
+    type SerializeMap = Self;
+    type SerializeStruct = Self;
+    type SerializeStructVariant = Self;
+
+    within_leaf! {
+        serialize_bool(bool);
+        serialize_i8(i8);
+        serialize_i16(i16);
+        serialize_i32(i32);
+        serialize_u8(u8);
+        serialize_u16(u16);
+        serialize_u32(u32);
+        serialize_char(char);
+        serialize_str(&str);
+        serialize_bytes(&[u8]);
+        serialize_unit_struct(&'static str);
+    }
+
+    fn serialize_i64(self, v: i64) -> std::result::Result<(), Outside> {
+        self.number(v.unsigned_abs() <= WITHIN)
+    }
+
+    fn serialize_u64(self, v: u64) -> std::result::Result<(), Outside> {
+        self.number(v <= WITHIN)
+    }
+
+    fn serialize_i128(self, v: i128) -> std::result::Result<(), Outside> {
+        self.number(v.unsigned_abs() <= u128::from(WITHIN))
+    }
+
+    fn serialize_u128(self, v: u128) -> std::result::Result<(), Outside> {
+        self.number(v <= u128::from(WITHIN))
+    }
+
+    fn serialize_f32(self, v: f32) -> std::result::Result<(), Outside> {
+        self.serialize_f64(f64::from(v))
+    }
+
+    // Exactly where a written number is judged: not a non-finite one, which
+    // is written as no number.
+    #[allow(clippy::cast_precision_loss)]
+    fn serialize_f64(self, v: f64) -> std::result::Result<(), Outside> {
+        self.number(!v.is_finite() || v.abs() <= WITHIN as f64)
+    }
+
+    fn serialize_none(self) -> std::result::Result<(), Outside> {
+        Ok(())
+    }
+
+    fn serialize_some<V: serde::Serialize + ?Sized>(
+        self,
+        v: &V,
+    ) -> std::result::Result<(), Outside> {
+        v.serialize(self)
+    }
+
+    fn serialize_unit(self) -> std::result::Result<(), Outside> {
+        Ok(())
+    }
+
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+    ) -> std::result::Result<(), Outside> {
+        Ok(())
+    }
+
+    fn serialize_newtype_struct<V: serde::Serialize + ?Sized>(
+        self,
+        name: &'static str,
+        v: &V,
+    ) -> std::result::Result<(), Outside> {
+        v.serialize(self.named(name)?)
+    }
+
+    fn serialize_newtype_variant<V: serde::Serialize + ?Sized>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        v: &V,
+    ) -> std::result::Result<(), Outside> {
+        v.serialize(self)
+    }
+
+    fn serialize_seq(self, _: Option<usize>) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_tuple(self, _: usize) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_tuple_struct(
+        self,
+        name: &'static str,
+        _: usize,
+    ) -> std::result::Result<Self, Outside> {
+        self.named(name)
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_map(self, _: Option<usize>) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+
+    fn serialize_struct(self, name: &'static str, _: usize) -> std::result::Result<Self, Outside> {
+        self.named(name)
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> std::result::Result<Self, Outside> {
+        Ok(self)
+    }
+}
+
 /// Check one declaration against the ontology it would join. `who_is_system`
 /// is true only for the store's own declarations.
 pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> Result<()> {
     if let Some(fault) = d.annotation_fault() {
         return Err(fault.into());
     }
-    if let Some(said) = d.integer_fault() {
+    if let Some(said) = integer_fault(d) {
         return Err(Error::invalid(said));
     }
     names_no_set_at_read(o, d)?;
@@ -2291,9 +2555,13 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             // field retyped, would reshape the links it holds as history.
             // A type that brings none copies nothing.
             let lts = links::link_types_of(t);
+            // Its link types' names are read of the lake whole, below: the
+            // probe keeps none. One the lake holds as put is the lake.
             let mut probe = std::borrow::Cow::Borrowed(o);
-            if !lts.is_empty() {
-                probe.to_mut().put(d.clone(), 0, None);
+            if !lts.is_empty() && !o.holds_as_put(t) {
+                let mut with = o.unnamed();
+                with.put(d.clone(), 0, None);
+                probe = std::borrow::Cow::Owned(with);
             }
             for lt in lts {
                 let name = t.name.clone();
@@ -2314,6 +2582,7 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             let loosens = |c: &ConstraintDecl, h: &ConstraintDecl| {
                 h.name == c.name
                     && h.over == c.over
+                    && h.each == c.each
                     && parsed(h) == parsed(c)
                     // A set rule's condition reads the set, not a record.
                     && (c.over.is_none() || h.holds == c.holds)
@@ -2998,10 +3267,7 @@ pub fn value_type_change(current: &ValueTypeDecl, new: &ValueTypeDecl) -> ValueT
     if current.kind != new.kind || current.scale != new.scale {
         return ValueTypeChange::Reshaping;
     }
-    if current.one_of == new.one_of
-        && current.constraint == new.constraint
-        && current.format == new.format
-    {
+    if current.accepts_the_same_as(new) {
         return ValueTypeChange::Same;
     }
     let one_of = new.one_of.is_empty()

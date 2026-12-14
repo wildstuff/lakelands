@@ -343,3 +343,74 @@ fn a_vector_of_doubles_is_the_oracle_joined() {
         .join(",");
     assert_eq!(to_vec(&json!(items)), format!("[{want}]").into_bytes());
 }
+
+/// Names a map iterates in UTF-8 order are written as they stand until one
+/// holds a character from U+E000 on, where UTF-16 sorts otherwise.
+#[test]
+fn members_are_sorted_only_where_utf8_and_utf16_order_differ() {
+    let ordered = |names: &[&str]| {
+        let map: serde_json::Map<String, Value> = (names.iter())
+            .map(|n| ((*n).to_owned(), json!(1)))
+            .collect();
+        in_order(&map)
+    };
+    assert!(ordered(&["a", "b", "\u{80}", "\u{d7ff}"]));
+    assert!(!ordered(&["a", "\u{e000}"]));
+    assert!(!ordered(&["\u{ffff}"]));
+    assert!(!ordered(&["\u{10000}"]));
+    let v = json!({"\u{e000}": 1, "\u{10000}": 2, "a": 3, "\u{d7ff}": 4});
+    assert_eq!(
+        String::from_utf8(to_vec(&v)).unwrap(),
+        "{\"a\":3,\"\u{d7ff}\":4,\"\u{10000}\":2,\"\u{e000}\":1}"
+    );
+    let (_, bytes) = sealed(v.as_object().unwrap(), "\u{f000}");
+    assert!(
+        String::from_utf8(bytes)
+            .unwrap()
+            .starts_with("{\"a\":3,\"\u{d7ff}\":4,\"\u{10000}\":2,\"\u{e000}\":1,\"\u{f000}\":")
+    );
+}
+
+/// Every control character is escaped, in lower-case hexadecimal where
+/// it has no short form, and the runs between escapes are copied whole.
+#[test]
+fn a_control_character_is_escaped_wherever_it_stands() {
+    for (s, written) in [
+        ("\u{1b}", "\"\\u001b\""),
+        ("\u{1f}ab", "\"\\u001fab\""),
+        ("ab\u{0}", "\"ab\\u0000\""),
+        ("é\u{1e}é", "\"é\\u001eé\""),
+        ("\"\"", "\"\\\"\\\"\""),
+        ("", "\"\""),
+        (" ~\u{7f}", "\" ~\u{7f}\""),
+    ] {
+        assert_eq!(
+            String::from_utf8(to_vec(&json!(s))).unwrap(),
+            written,
+            "{s:?}"
+        );
+    }
+}
+
+/// An object written from borrowed members is the object their map is.
+#[test]
+fn an_object_of_members_is_their_map_canonically() {
+    let v = json!({"z": [1, {"b": 2, "a": 1}], "\u{e000}": "x", "a\"b": null, "\u{10000}": true});
+    let mut members: Vec<(&str, Vec<u8>)> = (v.as_object().unwrap().iter())
+        .map(|(k, m)| (k.as_str(), to_vec(m)))
+        .collect();
+    members.reverse();
+    assert_eq!(object_of(members), to_vec(&v));
+    assert_eq!(object_of(Vec::new()), b"{}");
+}
+
+/// The bound the canonical form keeps is the one constant: it is written
+/// exact, and the integer after it is the first one refused.
+#[test]
+fn the_exact_integer_bound_is_the_one_integer_too_large_refuses_after() {
+    let at = json!([MAX_EXACT_INTEGER, -(MAX_EXACT_INTEGER as i64)]);
+    assert!(integer_too_large(&at).is_none());
+    assert_eq!(to_vec(&json!(MAX_EXACT_INTEGER)), b"9007199254740991");
+    let past = json!({"n": MAX_EXACT_INTEGER + 1});
+    assert!(integer_too_large(&past).is_some());
+}

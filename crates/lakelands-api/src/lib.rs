@@ -43,7 +43,8 @@ pub mod tools;
 pub mod write;
 
 pub use catalog::{
-    Catalog, CommitStream, LakeStore, SourceStream, Verification, ingest_all, ingest_all_with,
+    Catalog, CommitStream, LakeStore, SourceStream, Verification, hash_at, head_hash, ingest_all,
+    ingest_all_with,
 };
 pub use error::{Error, Missing, Refusal, Result};
 pub use id::{

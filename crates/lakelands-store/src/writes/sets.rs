@@ -61,32 +61,55 @@ impl Scope for SetScope<'_> {
     }
 }
 
-/// Whether `rule` holds over `members`, the set of `parent`.
-pub(crate) fn set_holds<'r>(
+/// The first group of the set of `parent` that breaks `rule`, the group's
+/// value (null for the null group) where the rule is `each`; `Some(None)`
+/// where a rule over the whole set breaks, `None` where it holds. A set
+/// with no member has no group to judge under `each` (127).
+pub(crate) fn set_broken<'r>(
     rule: &SetRule,
     members: impl IntoIterator<Item = &'r StoredRecord>,
     parent: &StoredRecord,
     (settings, now): (&BTreeMap<String, Value>, Timestamp),
-) -> bool {
+) -> Option<Option<Value>> {
     let measures = [(FieldName::from("holds"), rule.holds.clone())];
-    let mut grouping = Grouping::new(Vec::new(), &measures, now);
+    let keys = rule.each.iter().map(|e| (e.clone(), None)).collect();
+    let mut grouping = Grouping::new(keys, &measures, now);
     for m in members {
-        grouping.add((&m.fields, Some(&m.meta)), Some(settings));
+        grouping.add_under(
+            (&m.fields, Some(&m.meta)),
+            Some(settings),
+            Some((&rule.over, &parent.fields)),
+        );
     }
-    let folds: Folds = grouping.groups().pop().map(|(_, f)| f).unwrap_or_default();
+    let mut groups = grouping.groups();
+    if rule.each.is_none() {
+        groups.truncate(1);
+        if groups.is_empty() {
+            groups.push((Row::new(), Folds::default()));
+        }
+    }
     let none = Row::new();
-    let scope = SetScope {
-        group: GroupScope {
-            folds: &folds,
-            by: &none,
-            earlier: &none,
-            settings: Some(settings),
-            now,
-        },
-        over: &rule.over,
-        parent: &parent.fields,
-    };
-    expr::holds(&rule.holds, &scope).unwrap_or(false)
+    for (by, folds) in groups {
+        let scope = SetScope {
+            group: GroupScope {
+                folds: &folds,
+                by: &by,
+                earlier: &none,
+                settings: Some(settings),
+                now,
+            },
+            over: &rule.over,
+            parent: &parent.fields,
+        };
+        if !expr::holds(&rule.holds, &scope).unwrap_or(false) {
+            return Some(
+                rule.each
+                    .as_ref()
+                    .map(|e| by.get(e).cloned().unwrap_or(Value::Null)),
+            );
+        }
+    }
+    None
 }
 
 /// The key a member's `over` names, where it names one.
@@ -142,6 +165,11 @@ impl Decide<'_> {
     /// of the unit's last write that touched it.
     pub(crate) fn sets_broken(&mut self) -> Result<Option<(usize, Error)>> {
         let changed = self.pending.take_changed();
+        // A move a constraint of another type reads through a reference
+        // is judged once the unit is written (128).
+        if let Some(broken) = self.steps_broken(&changed)? {
+            return Ok(Some(broken));
+        }
         if changed.is_empty() || !self.declares_sets() {
             return Ok(None);
         }
@@ -195,11 +223,13 @@ impl Decide<'_> {
             let members = self.set_of(&e.decl, rule, &pkey)?;
             self.set_granted(&e.decl, rule, &parent, &members)?;
             let at = (self.at.settings, self.at.now);
-            if !set_holds(rule, &members, &parent, at) {
+            if let Some(group) = set_broken(rule, &members, &parent, at) {
                 let case = Case::SetRuleBroken {
                     constraint: rule.decl.name.clone(),
                     ty: mty,
                     parent: Box::new(RecordRef { ty: pty, key: pkey }),
+                    each: rule.each.clone().map(Box::new),
+                    group: group.map(|g| lakelands_api::error::Group(Box::new(g))),
                 };
                 return Ok(Some((step, Error::constraint(None, case))));
             }
@@ -380,7 +410,7 @@ pub(crate) fn left_breaking(
         let Some(parents) = touched.remove(&(ty.clone(), *i)) else {
             continue;
         };
-        let (mut records, mut sample_keys) = (0u64, Vec::new());
+        let (mut records, mut sample_keys, mut groups) = (0u64, Vec::new(), Vec::new());
         for key in parents {
             let parent = match left.get(&(pty.clone(), key.clone())) {
                 Some(now) => now.clone(),
@@ -407,12 +437,14 @@ pub(crate) fn left_breaking(
                     .cloned(),
             );
             set.retain(|r| !r.retired);
-            if set_holds(rule, &set, &parent, (&w.settings, w.last_known_at)) {
+            let at = (&w.settings, w.last_known_at);
+            let Some(group) = set_broken(rule, &set, &parent, at) else {
                 continue;
-            }
+            };
             records += 1;
             if sample_keys.len() < 5 {
                 sample_keys.push(key);
+                groups.extend(group);
             }
         }
         if records > 0 {
@@ -421,11 +453,154 @@ pub(crate) fn left_breaking(
                 constraint: rule.decl.name.clone(),
                 records,
                 sample_keys,
+                groups,
                 field: None,
             });
         }
     }
+    breaches.extend(steps_left(w, view, left)?);
     Ok(breaches)
+}
+
+/// The constraints `left` leaves breaking through a reference (128): of
+/// each insert-only record the act changes, the live records of other
+/// types whose constraint reads a field it moves, judged with what they
+/// read one step through a reference read at the head with `left` laid
+/// over it, a record the act removes read as not there. Each breaking
+/// constraint is listed with the count and the first five keys in key
+/// order. Nothing is refused: the act lists them.
+pub(crate) fn steps_left(
+    w: &Writer,
+    view: &dyn ProjectionView,
+    left: &Left,
+) -> Result<Vec<lakelands_api::write::Breach>> {
+    let o = &w.ontology;
+    let mut broken: BTreeMap<(TypeName, usize), BTreeSet<RecordKey>> = BTreeMap::new();
+    // A record a purge took reads as not there; a failed read fails the act.
+    let gone = |x: &StoredRecord| crate::purge::purged_away(view, x);
+    for ((ty, key), now) in left {
+        if !o.types.get(ty.as_str()).is_some_and(|e| e.decl.insert_only) {
+            continue;
+        }
+        let mut was = None;
+        for e in o.types.values() {
+            let on = &e.decl;
+            let plan = w.plans.get(o, on);
+            for (i, c) in plan.constraints.iter().enumerate() {
+                let steps = c.holds.steps();
+                let refs: BTreeSet<&FieldName> = steps
+                    .iter()
+                    .filter_map(|(r, _)| on.field(r))
+                    .filter(|d| d.ty.target.as_ref() == Some(ty))
+                    .map(|d| &d.name)
+                    .collect();
+                if refs.is_empty() {
+                    continue;
+                }
+                if was.is_none() {
+                    was = Some(view.get(ty, key)?);
+                }
+                let Some(Some(before)) = &was else { continue };
+                let after = now.as_ref().map(|n| &n.fields);
+                let moved = steps.iter().any(|(r, f)| {
+                    refs.contains(r) && before.fields.get(f) != after.and_then(|a| a.get(f))
+                });
+                if !moved {
+                    continue;
+                }
+                let named = Value::from(key.as_str());
+                let mut referrers: BTreeMap<RecordKey, StoredRecord> = BTreeMap::new();
+                for r in &refs {
+                    let scan = Scan {
+                        equal: vec![((*r).clone(), named.clone())],
+                        ..crate::lake::every(false)
+                    };
+                    for rec in view.scan(&on.name, &scan)? {
+                        if !left.contains_key(&(on.name.clone(), rec.key.clone())) {
+                            referrers.insert(rec.key.clone(), rec);
+                        }
+                    }
+                    let laid = left
+                        .iter()
+                        .filter(|((t, _), _)| t == &on.name)
+                        .filter_map(|(_, x)| x.as_ref())
+                        .filter(|x| x.fields.get(*r) == Some(&named));
+                    referrers.extend(laid.map(|x| (x.key.clone(), x.clone())));
+                }
+                for rec in referrers.into_values().filter(|x| !x.retired) {
+                    let mut read = across::Steps::new();
+                    for (r, f) in c.holds.steps() {
+                        let k = rec
+                            .fields
+                            .get(&r)
+                            .and_then(Value::as_str)
+                            .map(RecordKey::from);
+                        let t = on.field(&r).and_then(|d| d.ty.target.clone());
+                        let found = match (t, k) {
+                            (Some(t), Some(k)) => match left.get(&(t.clone(), k.clone())) {
+                                Some(x) => x.clone(),
+                                None => match view.get(&t, &k)? {
+                                    Some(x) if x.retired && gone(&x)? => None,
+                                    x => x,
+                                },
+                            },
+                            _ => None,
+                        };
+                        let v = found.and_then(|x| x.fields.get(&f).cloned());
+                        read.insert((r, f), v.filter(|v| !v.is_null()));
+                    }
+                    let inner = WriteScope {
+                        after: &rec.fields,
+                        before: Some(&rec.fields),
+                        retiring: false,
+                        meta: Some(&rec.meta),
+                        settings: Some(&w.settings),
+                        preceding: None,
+                        paired: None,
+                        now: w.last_known_at,
+                    };
+                    let scope = across::Stepped {
+                        inner,
+                        steps: &read,
+                    };
+                    if !expr::holds(&c.holds, &scope).unwrap_or(false) {
+                        broken
+                            .entry((on.name.clone(), i))
+                            .or_default()
+                            .insert(rec.key);
+                    }
+                }
+            }
+        }
+    }
+    let mut breaches = Vec::new();
+    for ((ty, i), keys) in broken {
+        let Some(e) = o.types.get(ty.as_str()) else {
+            continue;
+        };
+        let plan = w.plans.get(o, &e.decl);
+        breaches.push(lakelands_api::write::Breach {
+            ty,
+            constraint: plan.constraints[i].decl.name.clone(),
+            records: keys.len() as u64,
+            sample_keys: keys.into_iter().take(5).collect(),
+            groups: Vec::new(),
+            field: None,
+        });
+    }
+    Ok(breaches)
+}
+
+/// Whether the principal of `s` is told `b`: a breach of a constraint that
+/// reads through a reference only where it reads every field the
+/// constraint reads, on both types (128); any other as before.
+pub(crate) fn breach_told(s: &Sight<'_>, b: &lakelands_api::write::Breach) -> bool {
+    let Ok(on) = s.ty(&b.ty) else { return false };
+    let c = on.constraints.iter().find(|c| c.name == b.constraint);
+    match c.and_then(|c| c.holds.parsed().ok()) {
+        Some(e) if !e.steps().is_empty() => s.reads_stepping(on, &e),
+        _ => true,
+    }
 }
 
 #[cfg(test)]

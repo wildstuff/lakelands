@@ -94,6 +94,7 @@ pub struct Plan {
 pub(crate) struct SetRule {
     pub(crate) decl: ConstraintDecl,
     pub(crate) over: FieldName,
+    pub(crate) each: Option<FieldName>,
     pub(crate) holds: Expr,
     pub(crate) members: BTreeSet<FieldName>,
     pub(crate) parent: BTreeSet<FieldName>,
@@ -127,12 +128,23 @@ impl SetRule {
         let place = lakelands_core::expr::Place::Group;
         let holds = crate::declare::typed(&c.holds, place).ok()?;
         let mut paths = Vec::new();
-        lakelands_api::expr::outside_aggregates(&holds, &mut paths);
-        let parent = paths.iter().filter_map(|p| p.get(1)).cloned().collect();
+        lakelands_api::expr::paths(&holds, &mut paths);
+        // A parent's field read inside an aggregate is read as well as
+        // one outside (lakelands#2032).
+        let parent = (paths.iter())
+            .filter_map(|p| match p {
+                [first, field] if *first == over => Some(field),
+                _ => None,
+            })
+            .cloned()
+            .collect();
+        let mut members = derive::reads(&holds);
+        members.extend(c.each.clone());
         Some(SetRule {
             decl: c.clone(),
             over,
-            members: derive::reads(&holds),
+            each: c.each.clone(),
+            members,
             parent,
             holds,
         })
@@ -351,6 +363,7 @@ pub(crate) fn meta_of(event: &Event, origin: Origin) -> FieldMeta {
         procedure_version: event.procedure.as_ref().map(|p| p.version.clone()),
         error: None,
         erased: false,
+        left_behind: false,
     }
 }
 

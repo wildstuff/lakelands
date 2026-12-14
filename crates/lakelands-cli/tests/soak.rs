@@ -3,7 +3,11 @@
 //! every acknowledged write, the reader limited to one partner and the
 //! feed checked after each start, and the export verified, imported and
 //! read alike once a minute. It holds that the soak still builds and its
-//! checks still pass; the 24-hour runs are the `soak` example's.
+//! checks still pass; the 24-hour runs are the `soak` example's. The same
+//! runs on PostgreSQL when `LAKELANDS_TEST_PG_URL` names a server
+//! (`scripts/conformance.sh pg` runs it), in a schema of its own, as the
+//! other pg tests work: it needs no `CREATEDB`, and it drops only the
+//! connections its own lake holds.
 
 #[path = "../examples/soak/driver.rs"]
 mod driver;
@@ -14,7 +18,49 @@ async fn a_short_soak_with_kills_runs_clean() {
         env!("CARGO_BIN_EXE_lakelands").into(),
         env!("CARGO_TARGET_TMPDIR").into(),
     );
-    let report = driver::run(plan).await;
+    clean_and_measured(&driver::run(plan).await);
+}
+
+#[test]
+fn a_short_soak_on_postgresql_runs_clean() {
+    let named = std::env::var("LAKELANDS_TEST_PG_URL").unwrap_or_default();
+    if named.trim().is_empty() {
+        return;
+    }
+    let plan = driver::Plan {
+        engine: driver::Engine::Postgres {
+            url: named.trim().to_owned(),
+            plain: true,
+        },
+        ..driver::Plan::short(
+            env!("CARGO_BIN_EXE_lakelands").into(),
+            env!("CARGO_TARGET_TMPDIR").into(),
+        )
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let report = runtime.block_on(driver::run(plan));
+    drop(runtime);
+    // The soak's lakes: the live one and the import checks'.
+    let url = named.trim().to_owned();
+    let prefix = format!("lakelands_soak_{}_", std::process::id());
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("the server");
+    let left = client
+        .query(
+            "SELECT nspname FROM pg_namespace WHERE starts_with(nspname, $1)",
+            &[&prefix],
+        )
+        .expect("the schemas");
+    let schemas = left.iter().map(|r| (url.clone(), r.get(0))).collect();
+    lakelands_test_pg::drop_all_off_thread(schemas);
+    clean_and_measured(&report);
+}
+
+/// No red, and at least one check, each with its measurements.
+fn clean_and_measured(report: &driver::Report) {
     assert!(report.red().is_none(), "{}", report.json());
     // Each check measures the lake's size and, on Linux, the server's
     // memory, split: the driver reads it from `/proc`, which no other

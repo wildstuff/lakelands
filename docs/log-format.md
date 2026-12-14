@@ -1,6 +1,6 @@
 # The log format
 
-**Format version 28.** Reviewed so that a verifier can be written from
+**Format version 29.** Reviewed so that a verifier can be written from
 this document alone (lakelands#14). A release writes one format version,
 this one, and reads the formats from 23 to it: a new lake carries this
 one from position 0, a lake of an older of them is carried up by a
@@ -341,7 +341,14 @@ version, which the key store answers by.
   (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`): an ingest
   that asks for it is given a key per source and delivery, outside the
   source's versions, which `sealed.apart` names beside the version in
-  `sealed.key`. Its members are sealed under one key composed of the two:
+  `sealed.key`. The key outlives the call: the fold keeps, under the
+  store's own name `sys:apart` with the digest of the source and the
+  delivery id as its input, the key the newest `record_ingested` or
+  `record_quarantined` of the pair names and the position of the first
+  write under it, one entry per key, and a later
+  call of the pair seals under that key while the key store gives it and
+  no act has taken it, and asks for a new one after
+  (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`). Its members are sealed under one key composed of the two:
   HKDF-SHA-256 with an empty salt over the version's 32 bytes followed by
   each apart key's, in the order `apart` lists them, info
   `lakelands:apart:v1`, 32 bytes out; a box is sealed under it as a
@@ -381,7 +388,7 @@ is taken as given. So a wrong key store fails at the open or the write,
 not at a later rebuild. A key apart is not proven yet: other bytes under
 one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/28/` holds
+each sealed member, or of its box. `docs/log-format/vectors/29/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -577,8 +584,9 @@ this object:
 | `record_ingested` | `type`, `key`, `version`, `patch`, `made` | A write from a source; `source` is set in the envelope. Only `source` and `shared` fields may appear in the patch, and an `authored` field whose `admits` names the event's `source` (`docs/decisions/069-an-authored-field-may-admit-a-named-source.md`). `made` as on `record_upserted`. |
 | `record_retired` | `type`, `key`, `version` | The record is retired: invisible to reads at or after this position, its history kept. A verb whose `effect` is `retire` writes it, caused by its `verb_called` and carrying the verb as its `procedure` (lakelands#1148). The same append closes its pending `compute`s (see `write_proposed`). |
 | `values_removed` | `source`, `selection` (`{"written_before": <time>}`, `{"delivery": <id>}`, `{"seen_before": <time>}` or `{"deliveries": [<id>, …]}`, its ids in order, each once; these four and no other: a `record` or a `quarantined` selection is refused as damage where it is read, by a reader and by a rebuild alike, and is never folded as selecting nothing), `before` (for a `written_before`, the first position it does not reach), `keys` (the versions of the source's key it destroys, oldest first; absent where none), `apart` (the source's keys of deliveries sealed apart it destroys, in id order; absent where none) | The host took back part of the source (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`): each non-null member of the patch of a `record_ingested` of the source before this position that the selection names (below `before`, of that `delivery` or of any of the `deliveries`, or stating a `seen_at` before that time), a key field and a reference field excepted, folds as erased, as at `source_forgotten`. A value sealed under a version `keys` names, or a key `apart` names, which the key store no longer gives, folds as erased, not as a lost key, and an output sealed under one records nothing. The `record_retired` of each record the source made left holding nothing of another hand follows in the same append. |
-| `values_erased` | `selection` (`{"record": {"type": <type>, "key": <key>}}`, with `"field": <field>` beside them for one field of it, or `{"quarantined": <id>}`, and no other), `keys` (the versions of the record's key it destroys, oldest first; absent where none), `apart` (the apart keys it destroys, in id order; absent where none) | The host erased values of one record, one field or one quarantined row (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`). A `record` selection selects every `record_upserted` and `record_ingested` of the record before this position, of every hand, following its key back through every `migrated` that re-keyed it, and ending where another record had taken a key it held. Each non-null member of the patch of every selected write, and every cell of every version of a quarantined id, folds as erased at its own position, `as_of` included; a key field, a reference field and an `initial` excepted. A value sealed under a version `keys` names, or under a key `apart` names, which the key store no longer gives, folds as erased, not as a lost key. A record left holding no value stays live, its provenance kept with `erased: true`. Derived values, sets and triggers over an erased value are recomputed or waited as for `values_removed`. Written by the host through the store facade, or by `system:lakelands` after a `quarantine_closed` in the same append where the lake's `erase_on_close` is set; where the id is open, its `quarantine_closed` with `why: removed` follows it in the same append. |
+| `values_erased` | `selection` (`{"record": {"type": <type>, "key": <key>}}`, with `"field": <field>` beside them for one field of it, or `{"quarantined": <id>}`, and no other), `keys` (the versions of the record's key it destroys, oldest first; absent where none), `apart` (the apart keys it destroys, in id order; absent where none; the source of each is the source of a selected write that names it in its `sealed.apart`, or the quarantined row's) | The host erased values of one record, one field or one quarantined row (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`). A `record` selection selects every `record_upserted` and `record_ingested` of the record before this position, of every hand, following its key back through every `migrated` that re-keyed it, and ending where another record had taken a key it held. Each non-null member of the patch of every selected write, and every cell of every version of a quarantined id, folds as erased at its own position, `as_of` included; a key field, a reference field and an `initial` excepted. A value sealed under a version `keys` names, or under a key `apart` names, which the key store no longer gives, folds as erased, not as a lost key. A record left holding no value stays live, its provenance kept with `erased: true`. Derived values, sets and triggers over an erased value are recomputed or waited as for `values_removed`. Written by the host through the store facade, or by `system:lakelands` after a `quarantine_closed` in the same append where the lake's `erase_on_close` is set; where the id is open, its `quarantine_closed` with `why: removed` follows it in the same append. |
 | `values_thinned` | `type`, `by`, `before`, `keys` (the records this part takes, in order, each once) | One part of a thinning act (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`): the records of the type whose `by` field, of instants or of dates, is certainly before `before`, and whose key the act had not already taken, are taken. The first part begins the act and carries the horizon; a later part carries the same horizon and the keys it takes. The log keeps every event, and a rebuild folds the parts again. The kind landed at S1 of 102 and the engines' two stored tables at S2: `thinned_types (ty, by, before, at, through, gone)`, one row for each act on a type, and `thinned (ty, key, before, at)`, one row for each record an act took, both read at the head in every read. The act's fold, which deletes the records' states and marks their groups stranded, lands at S3 and S5, so a fold of this version records the part and changes nothing else. |
+| `keys_left_behind` | `source`, `keys` (the source's key versions the log names and the key store did not give at the act, oldest first), `apart` (its apart keys the log names and the store did not give, in id order; absent where none), `by` (the principal the host named, a `writer` string of kind `human` or `service`) | The host said the source's keys were left behind on purpose (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`): the source seals on under a new version, and a value under a listed key reads as left behind, not erased. Format 29. Written by the host's act `keys_left_behind`, one event per listed source, `origin: system` under `system:lakelands`; `by` is in the payload, not the envelope. A fold keeps the listed keys as left behind: the source's next seal takes a new version, and a value one of them sealed that the key store does not give folds as no value whose provenance says `left_behind`. The projection's list of the versions the source sealed under (`sys:sealed`) marks each listed version with a fifth member, `true`. |
 | `source_forgotten` | `source`, `keys` (the versions of its key, a list), `act` (the position of the act's first event) | The host forgot the source (`docs/decisions/058-a-source-may-be-forgotten.md`): its keys are destroyed, and every value it sealed, before this position and after, folds as erased: the field holds no value, and its provenance is kept with `erased: true`; an `output_recorded` it sealed records nothing, and one that names it by `output_at` fills nothing. Every `source_forgotten` names its act by its first position, and the act's `act_whole` names the same, so an act a crash left between its turns reads as itself even when another act begins and ends before it is taken up again. A sealed value whose key the key store does not give, where no `source_forgotten` of its source is in the log, is not erased: the fold fails closed. The `record_retired` of each record the source made and alone brought follows in the same append. |
 | `record_restricted` | `type`, `key`, `version`, `reason` | The record is withheld from principals without the `restricted` grant (a retention hold); `reason` is the host's. Written by the host through the store facade, never by a caller's door. |
 | `record_unrestricted` | `type`, `key`, `version` | The hold is lifted. |
@@ -814,8 +822,11 @@ the same `seam` and `input` are the same call, and a replay reads the
 recorded output for it.
 
 A seam that begins `sys:` is the store's own: the store keeps a kept
-view's state and the lake's renames under such names in its projection,
-never in the log. No `output_recorded` names one, and a log that holds
+view's state, the lake's renames and the key apart of each source and
+delivery sealed apart (`sys:apart`, folded from `record_ingested` and
+`record_quarantined`, 126; a key `values_removed` or `values_erased`
+destroys leaves its row, and the next call takes a new key) under such
+names in its projection, never in the log. No `output_recorded` names one, and a log that holds
 one is not folded past it.
 
 A function's `inputs` hold every input the function declares, by name,
@@ -1275,6 +1286,25 @@ carry an `over`: a reader refuses it on an event of an earlier format as
 damage (`member_since`). Lakes of formats 23 to 27 are read, and carried
 up to 28 by a writer's open.
 
+**Format 29** adds a constraint's `each` (§2.2, `declared` and `migrated`),
+beside `over`: the field whose distinct values divide a set rule's set into
+groups, each judged by `holds` on its own
+(`docs/decisions/127-a-set-rule-may-be-read-once-per-group-of-its-set.md`).
+It also lets a constraint's `holds` step once through a reference onto a
+stored field of the `insert_only` type it names
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`,
+Appendix B). Nothing else changes, so an event of format 23 to 28 reads
+as format 29 reads it, and none may carry an `each` or a `holds` that
+steps: a reader refuses either on an event of an earlier format as
+damage (`member_since`, naming `each` or `holds`). Lakes of formats 23
+to 28 are read, and carried up to 29 by a writer's open.
+
+Format 29 also adds the kind `keys_left_behind` (§2.3,
+`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`);
+the host's act writes it, and a fold reads it as the table in §2.3 says. It joins the format with no step of its own. A reader of
+format 28 or older refuses it on an event of that format as damage
+(`kind_since`, naming `keys_left_behind`).
+
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
 first line, or, for a lake carried up, on its newest. A backup is the way back.
@@ -1309,7 +1339,7 @@ with that declaration's members beside it. Every member not marked
 
 | Declaration | Members (default when absent) |
 |---|---|
-| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash)) |
+| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash), `each` (none; format 29: a stored field of the type, of a kind with a string form, beside `over`, which divides the set into the groups the `holds` is read over, and kept out of the schema hash)) |
 | a field (in `fields`, a relation's `fields`, a verb's `payload`, a function's `inputs`; an input may leave `type` out, and is bound by a field of any kind) | `name` and `type` (required, but for such an input), `required` (`false`), `authority` (`authored`), `admits` (`[]`: the source ids an `ingest` may write the field under, on a type's own `authored` field alone), `derived` (none), `computed_at` (none), `depends_on` (`[]`), `on_input_change` (`keep`), `initial` (none; on a type's own field alone), `erasable` (`false`; on a type's own field alone), `state_move` (`false`; on a type's own field alone), `stamp` (`false`; on a type's own field alone), `sensitive` (`false`), `searchable` (`false`), `description`, `label` (none), `annotations` (`{}`) |
 | a field's `type` | `kind` (required), `value_type`, `target`, `dimensions` (none) |
 | a relation | `name` and `target` (required), `cardinality` (`many_to_one`), `authority` (`authored`; who writes its links, when link records carry it), `inverse`, `via` (none), `fields` (`[]`), `description` (none), `annotations` (`{}`), `derived` (none: `{ "match": [ { "from", "to" } ], "where" }`, a field of the owner and one of the target per pair, and `where` (none) a condition over `from.<field>` and `to.<field>`) |
@@ -1536,8 +1566,16 @@ The aggregates `count`, `sum`, `min`, `max`, `avg`, `first` and `last`
 stand in a view's measures and, from format 28, in the `holds` of a
 constraint that names `over`: each argument of one reads a field of
 each member of the set, and a path outside any reads the parent through
-`over`, one step; a `count` or `sum` of no member is 0, and the others
+`over`, one step (and, with `each` from format 29, over the members of one group of the set); a `count` or `sum` of no member is 0, and the others
 are null (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
+From format 29 a constraint's `holds` that names no `over` may hold a
+path of two identifiers `r.f`: `r` a reference field of the type, `f` a
+key field, or a stored field of `authority` `source`, `authored` or
+`shared`, of the `insert_only` type `r` names in this lake, not borrowed;
+no longer path, and none inside `previous`, `changed`, `preceding`,
+`highest` or `lowest`. It is read on the record `r` holds at the write,
+null where `r` is null or names no record
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
 `preceding`, with two or more arguments, each a path
 of one identifier naming a field of the record's type, `preceding(f, by, match…)`: in a
 constraint and in the `when` of a trigger on a type that is no view
@@ -1580,7 +1618,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/28/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/29/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration

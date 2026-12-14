@@ -89,6 +89,13 @@ every retraction (lakelands#473).
 - **A reference is reported, never a refusal.** A retraction a host owes
   is not held back by a record of another hand. A host with the stricter
   rule reads the report and does not purge.
+- **The report lists the constraints the purge leaves broken.** A
+  record of another type whose constraint reads, through a reference, a
+  field of a record the purge retires (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`) reads it as not there, so
+  is left breaking that constraint. `breaches` names each such
+  constraint, by type, with how many records and the first keys; the
+  purge is not refused for them, and the next write judged against one
+  is.
 - **`purge_preflight` answers the report and appends nothing.** It is
   refused as the purge would be, for a co-owned record, because both
   select through one function. Its report carries an id, and how many

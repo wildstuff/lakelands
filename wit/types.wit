@@ -1,4 +1,4 @@
-package lakelands:data@0.38.1;
+package lakelands:data@0.39.0;
 
 /// The types every interface of the package shares: the contract of
 /// `lakelands-api`, type for type.
@@ -713,6 +713,10 @@ interface types {
         /// For a value of a source that was forgotten: it was written,
         /// and is erased for every reader.
         erased: bool,
+        /// For a value whose key the host said was left behind: it was
+        /// written, and holds no value, though it is not erased
+        /// (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
+        left-behind: bool,
     }
 
     /// One field and its value.
@@ -1910,8 +1914,9 @@ interface types {
     /// What one purge retired, or its preflight says it would: the one
     /// type it was of where it named one, per type, the types it could
     /// not search, the position, what outside it refers into it, a
-    /// preflight's id, and what its retirements set off across an edge
-    /// beside the lake's `max_set_changes`.
+    /// preflight's id, what its retirements set off across an edge
+    /// beside the lake's `max_set_changes`, and the constraints that read
+    /// through a reference it leaves breaking.
     record purge-report {
         source: source-id,
         %type: option<type-name>,
@@ -1926,6 +1931,7 @@ interface types {
         max-set-changes: u32,
         quarantined: list<type-quarantined>,
         beyond-sight: bool,
+        breaches: list<breach>,
     }
 
     /// The records a purge takes whose one field with a declared

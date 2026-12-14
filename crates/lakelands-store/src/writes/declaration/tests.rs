@@ -6,7 +6,9 @@ use lakelands_api::ontology::{
     Cardinality, FieldDecl, FunctionInput, RelationDecl, StorageKind, TypeDecl,
 };
 use lakelands_api::write::{Declaration, DeclarationKind, FunctionDecl, Withdrawal};
-use lakelands_core::conformance::fixture::{computed_by, value_type, write_verb};
+use lakelands_core::conformance::fixture::{
+    computed_by, object_set_on, trigger_on, value_type, write_verb,
+};
 use lakelands_core::links::link_types_of;
 
 use super::*;
@@ -332,7 +334,270 @@ fn an_author_shown_some_fields_of_a_held_link_type_is_judged_alike() {
 }
 
 #[test]
+fn a_type_in_force_whose_held_link_type_is_wider_is_judged_alike() {
+    // The lake holds `order`'s link type declared wider than `order`
+    // brings it. `order` declared again as held is in force, yet the set's
+    // lake puts its link type back as brought, so that lake does not hold
+    // it as the lake does: judged there, the narrowing would go untold.
+    let (order, item) = (order(), text("item", &["sku"]));
+    let mut held = holding(&[Declaration::Type(order.clone()), item.clone()]);
+    let mut wider = link_types_of(&order).remove(0);
+    wider.fields.push(FieldDecl::of("extra", StorageKind::Text));
+    held.put(Declaration::Type(wider.clone()), 2, None);
+    let set = [Declaration::Type(order.clone()), text("other", &["o"])];
+    let e = alike(&held, &set).unwrap_err();
+    assert!(format!("{e:?}").contains("ReshapesLinks"), "{e:?}");
+    // And as an author not shown `note` of it reads it, `shown` brings the
+    // link type with fewer fields than either lake holds.
+    let mut seen = wider;
+    seen.fields.retain(|f| f.name.as_str() != "note");
+    let mut author = held.clone();
+    author.put(Declaration::Type(seen), 2, None);
+    let none = |_: &Declaration| Ok(());
+    assert!(alike_with((&author, &held), &set, none).is_err());
+}
+
+#[test]
+fn a_set_the_lake_holds_wholly_as_put_is_judged_alike() {
+    // Every declaration held as putting it would leave it: judged against
+    // the lake itself, the verdict, refusal and message alike, is the one a
+    // probe of its own gives each.
+    let mut set = fresh_set();
+    set.extend([Declaration::Type(order()), text("item", &["sku"])]);
+    set.push(object_set_on("open", "invoice", "total > 1"));
+    let held = holding(&set);
+    assert!(alike(&held, &set).is_ok());
+    // Refused by its bound, as server configuration may since have changed.
+    let bound = |d: &Declaration| match d.named().1 {
+        "note" => Err(Error::invalid(Case::SetEmpty)),
+        _ => Ok(()),
+    };
+    assert!(alike_with((&held, &held), &set, bound).is_err());
+    // Refused by a check the lake was never put through.
+    let mut stale = ty("stale", &[("v", StorageKind::Number)]);
+    stale.fields[0].ty.value_type = Some("gone".into());
+    let mut refused = set.clone();
+    refused.push(Declaration::Type(stale));
+    let e = alike(&holding(&refused), &refused).unwrap_err();
+    assert!(format!("{e:?}").contains("gone"), "{e:?}");
+    // Declared twice, held or not.
+    let mut twice = set.clone();
+    twice.push(set[0].clone());
+    assert!(alike(&held, &twice).is_err());
+}
+
+#[test]
+fn object_sets_and_triggers_are_judged_alike() {
+    let invoice = Declaration::Type(ty(
+        "invoice",
+        &[("total", StorageKind::Number), ("state", StorageKind::Text)],
+    ));
+    let open = object_set_on("open", "invoice", "total > 1");
+    let paid = trigger_on("paid", "invoice", Some("state = 'paid'"));
+    let set = vec![
+        invoice.clone(),
+        open.clone(),
+        paid.clone(),
+        text("n", &["b"]),
+    ];
+    let fresh = Ontology::default().named();
+    let r = alike(&fresh, &set);
+    assert!(r.is_ok(), "a fresh lake: {r:?}");
+    assert!(
+        alike(&holding(&set), &set).is_ok(),
+        "the set again, in force"
+    );
+    // Changed against the lake that holds them, or on a type the set
+    // changes, takes out or never declares.
+    let held = holding(&set);
+    let narrower = Declaration::Type(ty("invoice", &[("state", StorageKind::Text)]));
+    let gone = withdraw(DeclarationKind::Type, "invoice");
+    for (i, d) in [
+        object_set_on("open", "invoice", "missing > 1"),
+        object_set_on("open", "nowhere", "total > 1"),
+        trigger_on("paid", "invoice", Some("missing = 1")),
+        trigger_on("paid", "nowhere", None),
+        narrower.clone(),
+        gone,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut changed = set.clone();
+        match i {
+            0 | 1 => changed[1] = d,
+            2 | 3 => changed[2] = d,
+            _ => changed[0] = d,
+        }
+        for o in [&fresh, &held] {
+            let _ = alike(o, &changed);
+        }
+    }
+    // Declared twice, or alone against a lake without their type.
+    let twice = [open.clone(), paid.clone(), open.clone()];
+    let e = alike(&held, &twice).unwrap_err();
+    assert!(format!("{e:?}").contains("SetDeclaresTwice"), "{e:?}");
+    let _ = alike(&fresh, &[open, paid]);
+}
+
+#[test]
 fn an_empty_set_is_refused_alike() {
     let o = Ontology::default().named();
     assert!(alike(&o, &[]).is_err());
+}
+
+/// A principal who reads the lake but the type `memo` and the field `note.y`.
+fn shown_most() -> lakelands_api::principal::Principal {
+    use lakelands_api::principal::{Access, Principal, TypeGrants};
+    let mut who = Principal::store(&"lake".into());
+    who.grants.default = Access::Read;
+    who.grants.types.insert(
+        "memo".into(),
+        TypeGrants {
+            default: Some(Access::None),
+            ..Default::default()
+        },
+    );
+    who.grants.types.insert(
+        "note".into(),
+        TypeGrants {
+            fields: [("y".into(), Access::None)].into(),
+            ..Default::default()
+        },
+    );
+    who
+}
+
+// The carry of a verdict (lakelands#2069) is granted only when the second
+// step leaves the set as the first pass judged it; each of these is a
+// change it must see, and a set it leaves be.
+
+#[test]
+fn an_initial_in_another_form_is_a_change_the_verdict_is_not_carried_over() {
+    let mut vt = value_type("money", StorageKind::Decimal);
+    vt.scale = Some(2);
+    let mut o = Ontology::default().named();
+    o.put(Declaration::ValueType(vt), 0, None);
+    let field = |initial: &str| {
+        let mut f = FieldDecl::of("fee", StorageKind::Decimal);
+        f.ty.value_type = Some("money".into());
+        f.initial = Some(serde_json::json!(initial));
+        f
+    };
+    let mut t = TypeDecl {
+        fields: vec![field("1.5")],
+        ..TypeDecl::named("order")
+    };
+    assert!(initials(&o, &mut t), "1.5 is kept as 1.50");
+    assert!(!initials(&o, &mut t), "1.50 is kept as it is");
+    let mut none = ty("order", &[("fee", StorageKind::Text)]);
+    assert!(!initials(&o, &mut none), "no initial, no change");
+}
+
+#[test]
+fn a_view_that_puts_back_what_its_author_is_not_shown_changes_the_set() {
+    use lakelands_api::principal::Principal;
+    let held = ty(
+        "note",
+        &[("x", StorageKind::Text), ("y", StorageKind::Text)],
+    );
+    let mut o = Ontology::default().named();
+    o.put(Declaration::Type(held.clone()), 0, None);
+    let who = shown_most();
+    let sees = Sight::held(&who, &o);
+    let mut sent = ty("note", &[("x", StorageKind::Text)]);
+    assert_eq!(as_author(&sees, &held, &mut sent, &[]).ok(), Some(true));
+    assert_eq!(
+        sent.fields.len(),
+        2,
+        "the field it is not shown is put back"
+    );
+    // One shown the whole type is left as it sent it.
+    let all = Principal::store(&"lake".into());
+    let sees = Sight::held(&all, &o);
+    let mut sent = held.clone();
+    assert_eq!(as_author(&sees, &held, &mut sent, &[]).ok(), Some(false));
+    assert_eq!(sent, held);
+}
+
+#[test]
+fn a_withdrawal_its_author_is_not_listed_for_is_a_lake_that_is_not_the_one_held() {
+    let mut o = Ontology::default().named();
+    o.put(text("note", &["x"]), 0, None);
+    o.put(text("memo", &["x"]), 0, None);
+    let who = shown_most();
+    let sees = Sight::held(&who, &o);
+    let unlisted = [withdraw(DeclarationKind::Type, "memo")];
+    assert!(matches!(
+        unlisted_withdrawn(&o, &sees, &unlisted),
+        std::borrow::Cow::Owned(_)
+    ));
+    let listed = [withdraw(DeclarationKind::Type, "note")];
+    assert!(matches!(
+        unlisted_withdrawn(&o, &sees, &listed),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}
+
+/// The skip at its call site: `check_bundle` judges the set again unless
+/// the first pass judged it whole, and the set it refuses is refused only
+/// the first way (an empty set is one `check_set` alone refuses).
+#[test]
+fn the_bundle_is_judged_again_unless_the_first_pass_judged_it_whole() {
+    use lakelands_api::engine::OpenMode;
+    use lakelands_api::seam::Seams;
+    use lakelands_api::{Location, principal::Principal, principal::WriteContext};
+    use lakelands_engine_mem::MemoryOpener;
+
+    let seams = Seams {
+        engines: vec![std::sync::Arc::new(MemoryOpener::new())],
+        ..Seams::default()
+    };
+    let mut lake = crate::lake::Lake::open(&Location::memory("bundle"), seams, OpenMode::Create)
+        .expect("the lake opens");
+    let turn = lake.turn();
+    let who = Principal::store(&"lake".into());
+    let call = Call {
+        lake: &turn,
+        who: &who,
+        context: WriteContext::default(),
+        followed: None,
+        shown: None,
+    };
+    let o = Ontology::default().named();
+    let refused = call.check_bundle(&o, &[], Judged::Not);
+    assert!(
+        matches!(&refused, Err(e) if e.to_string().contains(&Error::invalid(Case::SetEmpty).to_string())),
+        "a set not judged whole is judged by `check_set`: {refused:?}"
+    );
+    let carried = call.check_bundle(&o, &[], Judged::Whole);
+    assert!(
+        carried.is_ok(),
+        "a set judged whole is not judged by `check_set` again: {carried:?}"
+    );
+}
+
+/// A type is held as put only when the lake holds its completed form and
+/// gives back its lists as declared: a list written out that the lake
+/// completed is not the declaration in force, nor is a field more.
+#[test]
+fn a_type_is_held_as_put_only_as_it_was_declared() {
+    let t: TypeDecl = serde_json::from_value(serde_json::json!({"name": "t", "fields": [
+        {"name": "a", "type": {"kind": "text"}}, {"name": "b", "type": {"kind": "text"}},
+        {"name": "x", "type": {"kind": "text"}, "derived": "sum(b)"}]}))
+    .unwrap();
+    let mut o = Ontology::default();
+    o.put(Declaration::Type(t.clone()), 0, None);
+    assert!(o.holds_as_put(&t));
+    let mut listed = t.clone();
+    o.complete(&mut listed);
+    assert_ne!(listed, t, "the lake completes the derived field's reads");
+    assert!(!o.holds_as_put(&listed));
+    let mut more = t.clone();
+    more.fields.push(more.fields[0].clone());
+    more.fields[3].name = "c".into();
+    assert!(!o.holds_as_put(&more));
+    let mut other = t;
+    other.name = "u".into();
+    assert!(!o.holds_as_put(&other));
 }

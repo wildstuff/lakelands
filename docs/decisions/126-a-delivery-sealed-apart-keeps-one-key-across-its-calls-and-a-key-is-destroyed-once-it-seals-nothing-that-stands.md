@@ -15,9 +15,14 @@ the source). Both carry a note that names this record. It also extends
 an erase of a record destroys apart keys, which 115 allowed only for a
 quarantined row.
 
-Nothing of it is built in this release. The record decides the rules
-and sizes the build for the release after; the last sections say what
-it costs and what the operator is asked.
+It is built in three parts: the row per pair, a later call sealing
+under its key, a new key after an act takes it, and the race between
+two calls of one pair (lakelands#1938); a key that seals nothing
+destroyed after its window, a key an append in doubt names kept
+(lakelands#1941); and the erase of a record destroying the apart keys
+whose every value it takes, each with its source, the one walk deciding
+which as the act runs and as its owed finish reads them again
+(lakelands#1935). The last sections say what it cost to build.
 
 The operator accepted it without a raise of any ceiling: the budget for
 its build is decided in the round after this one (lakelands#1977).
@@ -55,8 +60,11 @@ and does not make one.
 - **The fold keeps one row per pair sealed apart.** When the fold meets
   a `record_ingested` or a `record_quarantined` whose `sealed.apart`
   names a key, it keeps, for that event's source and delivery, the key
-  and the position. A later event of the same pair overwrites the row,
-  so the row names the key of the newest write of the pair. The row is
+  and the position. A later event of the same pair under another key
+  overwrites the row, so the row names the key of the newest write of
+  the pair; one under the same key leaves it, so the row grows by one
+  entry per key, not per write, and its position is that of the first
+  write under its key. The row is
   kept the way the store already keeps its own rows beside recorded
   outputs (`sys:kept`, `sys:timed`, `sys:forgotten`, `sys:removed`):
   under a reserved name, `sys:apart`, with the digest of the source and
@@ -464,5 +472,6 @@ fail for no reason the caller could see.
   makes one key per pair (087). The saving is across calls.
 - **Not an erase door.** `erase_values` stays a facade call, as 115 has
   it (open question 2).
-- **Not built in this release.** The record sizes the build for the
-  release after.
+- **Not built whole in this release.** The row, the later call and the
+  race are built (lakelands#1938); the rest is sized for the release
+  after (lakelands#1941, lakelands#1935).

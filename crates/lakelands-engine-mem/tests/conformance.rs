@@ -17,11 +17,15 @@ use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
-    LARGE_LAKE, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_all, run_one,
+    Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
+    ImportedLake, LARGE_LAKE, Leave, Leaving, Meter, ReadDeclared, Relimit, Reopen, Standby, Twin,
+    below, continue_below, run_all, run_one,
 };
 use lakelands_engine_mem::MemoryOpener;
 use peak_alloc::PeakAlloc;
+
+/// The openers brand-new imported lakes live under, by lake name.
+static IMPORTED: std::sync::Mutex<Vec<(String, MemoryOpener)>> = std::sync::Mutex::new(Vec::new());
 
 struct Memory {
     opener: MemoryOpener,
@@ -138,7 +142,7 @@ impl Harness for Memory {
 
     fn importer_through(&self) -> ImportThrough {
         let opener = self.opener.clone();
-        Arc::new(move |dir, lake, into, host, through| {
+        Arc::new(move |dir, lake, into, host, importing| {
             let opener = opener.clone();
             Box::pin(async move {
                 // Into a lake handed out already, under its opener; a
@@ -149,12 +153,22 @@ impl Harness for Memory {
                         store.close().await?;
                         opener
                     }
-                    None => MemoryOpener::new(),
+                    None => {
+                        let own = MemoryOpener::new();
+                        IMPORTED
+                            .lock()
+                            .expect("the registry")
+                            .push((lake.to_string(), own.clone()));
+                        own
+                    }
                 };
                 let location = Location::memory(lake.to_string());
                 let seams = engine(Arc::new(target.clone()), host);
-                lakelands_store::import_through(location.clone(), seams.clone(), dir, through)
-                    .await?;
+                let options = lakelands_store::ImportOptions {
+                    through: importing.through,
+                    left_behind_by: importing.by,
+                };
+                lakelands_store::import_with(location.clone(), seams.clone(), dir, options).await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
                 let at = location.clone();
                 let writer: Reopen = Arc::new(move |store, host| {
@@ -187,6 +201,39 @@ impl Harness for Memory {
                 let location = Location::memory(lake.to_string());
                 let (store, standing) = lakelands_store::standby(location, seams, every).await?;
                 Ok((store as Arc<dyn LakeStore>, standing))
+            })
+        })
+    }
+
+    fn formatter(&self) -> Formatted {
+        let opener = self.opener.clone();
+        Arc::new(move |lake, _, host| {
+            let held = IMPORTED.lock().expect("the registry");
+            let own = held.iter().rev().find(|(n, _)| n == lake.as_str());
+            let opener = own.map_or_else(|| opener.clone(), |(_, o)| o.clone());
+            drop(held);
+            let seams = engine(Arc::new(opener), host);
+            lakelands_store::lake_format(&Location::memory(lake.as_str()), &seams)
+        })
+    }
+
+    fn declared_reader(&self) -> ReadDeclared {
+        lakelands_store::may_read_declared
+    }
+
+    fn leaver(&self) -> Leave {
+        let opener = self.opener.clone();
+        Arc::new(move |location, host, ask: Leaving| {
+            let opener = opener.clone();
+            Box::pin(async move {
+                let seams = engine(Arc::new(opener), host);
+                let (source, by, pre) = (ask.source, ask.by, ask.preflight);
+                let left =
+                    lakelands_store::keys_left_behind(location, seams, source, by, pre).await?;
+                Ok(left
+                    .into_iter()
+                    .map(|l| (l.source, l.keys, l.apart))
+                    .collect())
             })
         })
     }

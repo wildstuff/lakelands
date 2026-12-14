@@ -170,3 +170,71 @@ fn a_declarations_tool_names_are_judged_against_the_lakes_alone_as_the_whole_jud
         "the names kept are the lake's once a verb is withdrawn"
     );
 }
+
+/// The integer fault told without writing a declaration out is the one
+/// its written form tells, wherever the number stands and in whatever
+/// form: a typed expression's literal, a function's config, an
+/// annotation, a field's initial value, a negative one, a float; or none.
+#[test]
+fn an_integer_fault_is_told_as_the_written_declaration_tells_it() {
+    use serde_json::json;
+    let duration =
+        |micros: i64| json!({"op": "lit", "value": {"type": "duration", "value": micros}});
+    let set = |filter: serde_json::Value| json!({"declare": "object_set", "name": "s", "of": "t", "where": filter});
+    let function = |config: serde_json::Value| json!({"declare": "function", "name": "f", "backing": "http", "config": config});
+    let annotated = |n: serde_json::Value| {
+        json!({"declare": "type", "name": "t", "fields": [
+            {"name": "a", "type": {"kind": "text"}, "annotations": {"acme.n": n}}]})
+    };
+    let initial = |n: serde_json::Value| {
+        json!({"declare": "type", "name": "t", "fields": [
+            {"name": "a", "type": {"kind": "number"}, "initial": n}]})
+    };
+    let beyond = [
+        initial(json!(9_007_199_254_740_992_u64)),
+        set(duration(9_007_199_254_740_992)),
+        set(duration(-9_007_199_254_740_992)),
+        function(json!({"a": [{"b": 9_007_199_254_740_993_u64}]})),
+        function(json!(1e16)),
+        function(json!(-1e16)),
+        annotated(json!(9_007_199_254_740_992_u64)),
+        annotated(json!(-9_007_199_254_740_993_i64)),
+        set(json!("now() > 104250d")),
+    ];
+    let within = [
+        initial(json!(9_007_199_254_740_991_u64)),
+        set(duration(9_007_199_254_740_991)),
+        set(duration(-9_007_199_254_740_991)),
+        function(json!({"a": 9_007_199_254_740_991_u64, "b": 1e21})),
+        function(json!(null)),
+        annotated(json!(-9_007_199_254_740_991_i64)),
+        set(json!("now() > 104249d")),
+        json!({"declare": "type", "name": "t", "fields": [{"name": "a", "type": {"kind": "text"}}]}),
+    ];
+    for (d, told) in (beyond.iter().map(|d| (d, true))).chain(within.iter().map(|d| (d, false))) {
+        let d: Declaration =
+            serde_json::from_value(d.clone()).unwrap_or_else(|e| panic!("{d}: {e}"));
+        let written = d.integer_fault();
+        assert_eq!(written.is_some(), told, "{d:?}");
+        assert_eq!(
+            format!("{:?}", integer_fault(&d)),
+            format!("{written:?}"),
+            "{d:?}"
+        );
+    }
+}
+
+/// The store's judgement of a number stands on canonical's bound: both
+/// keep 2^53 − 1 and both refuse the integer after it, so what a
+/// declaration may carry is the same in either.
+#[test]
+fn within_agrees_with_canonicals_bound_at_its_edge() {
+    use lakelands_api::canonical::{MAX_EXACT_INTEGER as MAX, integer_too_large};
+    use serde::Serialize;
+    for (n, held) in [(MAX, true), (MAX + 1, false)] {
+        assert_eq!(serde_json::json!([n]).serialize(Within).is_ok(), held);
+        assert_eq!(integer_too_large(&serde_json::json!([n])).is_none(), held);
+        let neg = -(n as i64);
+        assert_eq!(neg.serialize(Within).is_ok(), held);
+    }
+}

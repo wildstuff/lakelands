@@ -13,7 +13,7 @@ use lakelands_api::error::Beyond;
 use lakelands_api::write::{Migration, MigrationReport};
 
 use super::constraints::{case_of, try_declare, type_of};
-use crate::conformance::fixture::{Answer, head_unmoved};
+use crate::conformance::fixture::{Answer, head_unmoved, reason};
 use crate::conformance::prelude::*;
 
 check! { SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE = a_set_rule_reads_its_members_only_in_an_aggregate, "124: a member's field read outside an aggregate in a set rule is refused at the declaration `constraint_reads_beyond`, naming the field (`member_outside_aggregate`)" }
@@ -29,6 +29,10 @@ check! { SET_RULE_NEEDS_MIGRATE = a_set_rule_needs_migrate, "124: a set rule add
 check! { SET_RULE_MIGRATION_NAMES_PARENT = a_migration_leaving_a_set_broken_names_its_parent, "124: the preflight of a migration adding a set rule lists it under `breaches` with the keys of the parents whose sets break it, not the members' and not a value, and is not lossless; its apply is refused as a migration, appending nothing" }
 check! { SET_RULE_MIGRATION_APPLIES = a_migration_whose_sets_hold_applies, "124: a migration adding a set rule judges every parent that has members and no other: one whose sets hold is lossless and applies, a parent with no member is not judged, and the rule judges the writes after it" }
 check! { SET_RULE_OVER_CHANGED_IS_NEW = changing_over_declares_a_new_rule, "124: a rule of the same name over another field is a new rule: refused `constraint_needs_migrate` by `declare` on a type that holds records, and walked by the migration over the new sets" }
+check! { SET_RULE_PARENT_IN_AGGREGATE = a_set_rule_reads_the_parent_inside_an_aggregate, "124: inside an aggregate of a set rule a path one step through `over` reads the parent's stored field, as outside one: a rule comparing each member with it accepts the set that keeps it and refuses the one that breaks it (lakelands#2032)" }
+check! { SET_RULE_PARENT_IN_AGGREGATE_RIGHTS = a_parent_field_read_inside_an_aggregate_needs_the_right_to_read_it, "124: a writer kept from a parent's field that a set rule reads inside an aggregate is not granted a unit it judges, whether the set holds or not (lakelands#2032)" }
+check! { SET_RULE_EACH_REFUSED = the_each_of_a_set_rule_is_refused_where_it_cannot_group, "127: `each` without `over`, naming no field or a computed one, of a kind with no string form (json), equal to `over`, and a rule no group can pass (`count() < 1`) are each refused `constraint_reads_beyond`; `count() >= 2` is declared" }
+check! { SET_RULE_EACH_MIGRATION = a_migration_changing_each_walks_every_group, "127: adding `each` to a set rule on a type that holds records is a migration whose walk judges every group: one that breaks lists the parent under `breaches` and the apply is refused, and the rule that holds applies; `declare` alone refuses it `constraint_needs_migrate`" }
 
 /// `entry`: a `total`, a field computed at the read and a reference to
 /// another `entry`.
@@ -321,5 +325,253 @@ async fn changing_over_declares_a_new_rule(store: Store) -> Held {
         needs_migrate(&moved),
         "the same name over another field is a new rule, refused `constraint_needs_migrate`; it answered {moved:?}"
     );
+    Ok(())
+}
+
+/// A `party` of a `provider` and a `counter`, and a `leg` of a party under
+/// `holds`, a `provider` and an `amount`; `n` suffixes both type names, so
+/// one store takes several rules.
+async fn parties(store: &Store, holds: &str, n: usize) -> Result<Lake, Failure> {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(
+        json!({"declare": "type", "name": format!("party{n}"), "fields": [
+        {"name": "provider", "type": {"kind": "text"}},
+        {"name": "counter", "type": {"kind": "text"}}]}),
+    )
+    .await?;
+    l.declare_json(
+        json!({"declare": "type", "name": format!("leg{n}"), "fields": [
+        {"name": "party", "type": {"kind": "reference", "target": format!("party{n}")}},
+        {"name": "provider", "type": {"kind": "text"}},
+        {"name": "amount", "type": {"kind": "number"}}],
+        "constraints": [{"name": "within", "over": "party", "holds": holds}]}),
+    )
+    .await?;
+    l.upsert(
+        &format!("party{n}"),
+        "P-1",
+        json!({"provider": "a", "counter": "b"}),
+    )
+    .await?;
+    Ok(l)
+}
+
+async fn leg(l: &Lake, n: usize, key: &str, provider: &str) -> lakelands_api::Result<Outcome> {
+    let fields = json!({"party": "P-1", "provider": provider, "amount": 1});
+    try_upsert(l.cat.as_ref(), &l.own, &format!("leg{n}"), key, fields).await
+}
+
+const PARENT_IN_AGGREGATE: [&str; 2] = [
+    "sum(if(provider = party.provider or provider = party.counter, 0, 1)) = 0",
+    "count(party.provider) = count()",
+];
+
+async fn a_set_rule_reads_the_parent_inside_an_aggregate(store: Store) -> Held {
+    for (n, holds) in PARENT_IN_AGGREGATE.into_iter().enumerate() {
+        let l = parties(&store, holds, n).await?;
+        let kept = leg(&l, n, "G-1", "a").await;
+        ensure!(
+            kept.is_ok(),
+            "`{holds}`: a leg on the parent's provider keeps the rule; it answered {kept:?}"
+        );
+        let kept = leg(&l, n, "G-2", "b").await;
+        ensure!(
+            kept.is_ok(),
+            "`{holds}`: a leg on the parent's counter keeps the rule; it answered {kept:?}"
+        );
+        // What breaks it: a third provider, or a parent with no provider.
+        l.upsert(&format!("party{n}"), "P-2", json!({"counter": "b"}))
+            .await?;
+        let (party, provider) = if holds.starts_with("sum") {
+            ("P-1", "c")
+        } else {
+            ("P-2", "a")
+        };
+        let fields = json!({"party": party, "provider": provider, "amount": 1});
+        let broken = try_upsert(l.cat.as_ref(), &l.own, &format!("leg{n}"), "G-3", fields).await;
+        ensure!(
+            matches!(case_of(&broken), Some(Case::SetRuleBroken { .. })),
+            "`{holds}`: a leg of `{party}` on `{provider}` breaks the rule; it answered {broken:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn a_parent_field_read_inside_an_aggregate_needs_the_right_to_read_it(store: Store) -> Held {
+    let l = parties(&store, PARENT_IN_AGGREGATE[0], 0).await?;
+    let who = super::only::holder(
+        store.as_ref(),
+        "clerk",
+        json!({"default": "write", "types": {"party0": {"fields": {"provider": "none"}}}}),
+    );
+    for (key, provider) in [("G-1", "a"), ("G-2", "c")] {
+        let fields = json!({"party": "P-1", "provider": provider, "amount": 1});
+        let a = try_upsert(l.cat.as_ref(), &who, "leg0", key, fields).await;
+        ensure!(
+            matches!(reason(&a), Some(Refusal::NotGranted)),
+            "a clerk kept from `party.provider` is not granted a leg on `{provider}`, which the rule reads it for; it answered {a:?}"
+        );
+    }
+    let a = leg(&l, 0, "G-3", "a").await;
+    ensure!(
+        a.is_ok(),
+        "the owner reads it, so the set is judged; it answered {a:?}"
+    );
+    Ok(())
+}
+
+/// `posting`: a reference to `entry`, a `unit`, an `amount`, a field
+/// computed at the read and a json `blob`, with `constraints`.
+pub(super) fn posting(constraints: Value) -> Value {
+    json!({"declare": "type", "name": "posting", "fields": [
+        {"name": "entry", "type": {"kind": "reference", "target": "entry"}},
+        {"name": "unit", "type": {"kind": "text"}},
+        {"name": "amount", "type": {"kind": "number"}},
+        {"name": "blob", "type": {"kind": "json"}},
+        {"name": "late", "type": {"kind": "number"}, "authority": "derived",
+         "derived": "amount", "depends_on": ["amount"], "computed_at": "read"}],
+        "constraints": constraints})
+}
+
+pub(super) fn per_unit(over: Option<&str>, each: &str, holds: &str) -> Value {
+    let mut rule = json!({"name": "r", "each": each, "holds": holds});
+    if let Some(over) = over {
+        rule["over"] = json!(over);
+    }
+    json!([rule])
+}
+
+async fn the_each_of_a_set_rule_is_refused_where_it_cannot_group(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    let sum = "sum(amount) = 0";
+    let cases = [
+        (None, "unit", sum, Beyond::EachWithoutOver),
+        (
+            Some("entry"),
+            "nope",
+            sum,
+            Beyond::EachNotField {
+                field: field_of("nope"),
+            },
+        ),
+        (
+            Some("entry"),
+            "late",
+            sum,
+            Beyond::ComputedAtRead {
+                field: field_of("late"),
+            },
+        ),
+        (
+            Some("entry"),
+            "blob",
+            sum,
+            Beyond::EachNoStringForm {
+                field: field_of("blob"),
+            },
+        ),
+        (
+            Some("entry"),
+            "entry",
+            sum,
+            Beyond::EachIsOver {
+                field: field_of("entry"),
+            },
+        ),
+        (Some("entry"), "unit", "count() < 1", Beyond::NoSetPasses),
+    ];
+    for (over, each, holds, beyond) in cases {
+        let a = try_declare(&l, posting(per_unit(over, each, holds))).await?;
+        ensure!(
+            matches!(invalid_case(&a), Some(Case::ConstraintReadsBeyond { reads, .. })
+                if **reads == beyond),
+            "`{holds}` over {over:?} each `{each}` must be refused as {beyond:?}; it answered {a:?}"
+        );
+    }
+    let ok = per_unit(Some("entry"), "unit", "count() >= 2");
+    let a = try_declare(&l, posting(ok)).await?;
+    ensure!(
+        a.is_ok(),
+        "`count() >= 2` under `each` is declared; it answered {a:?}"
+    );
+    Ok(())
+}
+
+async fn a_migration_changing_each_walks_every_group(store: Store) -> Held {
+    let l = with_entry(&store).await?;
+    l.declare_json(posting(per_unit(Some("entry"), "unit", "count() >= 0")))
+        .await?;
+    for e in ["E-1", "E-2"] {
+        l.upsert("entry", e, json!({"total": 0})).await?;
+    }
+    for (k, e, u, n) in [
+        ("P-1", "E-1", "u1", 5),
+        ("P-2", "E-1", "u2", -5),
+        ("P-3", "E-2", "u1", 1),
+        ("P-4", "E-2", "u1", -1),
+    ] {
+        l.upsert("posting", k, json!({"entry": e, "unit": u, "amount": n}))
+            .await?;
+    }
+    let whole = |each: Option<&str>| {
+        let mut r = json!([{"name": "zero", "over": "entry", "holds": "sum(amount) = 0"}]);
+        if let Some(each) = each {
+            r[0]["each"] = json!(each);
+        }
+        posting(r)
+    };
+    let a = try_declare(&l, whole(None)).await?;
+    ensure!(
+        needs_migrate(&a),
+        "a set rule added by `declare` to a type that holds records needs a migration; it answered {a:?}"
+    );
+    let r = preview(&l, whole(None)).await?;
+    ensure!(
+        r.breaches.is_empty(),
+        "each entry sums to zero over all units; it listed {:?}",
+        r.breaches
+    );
+    applied(&l, to(whole(None))?, &r)
+        .await
+        .doing("applying the rule without `each`")?;
+    // `each` added: E-1 breaks in `u1` and in `u2`, E-2 holds.
+    let a = try_declare(&l, whole(Some("unit"))).await?;
+    ensure!(
+        needs_migrate(&a),
+        "`each` added by `declare` needs a migration; it answered {a:?}"
+    );
+    let r = preview(&l, whole(Some("unit"))).await?;
+    let rows: Vec<_> = r
+        .breaches
+        .iter()
+        .map(|b| (b.constraint.to_string(), b.records, b.sample_keys.clone()))
+        .collect();
+    ensure!(
+        rows == vec![("zero".to_string(), 1, vec![RecordKey::from("E-1")])],
+        "the walk lists `zero` with the one parent E-1; it listed {rows:?}"
+    );
+    ensure!(
+        r.breaches[0].groups == vec![json!("u1")],
+        "the walk names the first broken group of E-1, `u1`; it listed {:?}",
+        r.breaches[0].groups
+    );
+    let head = store.head().await.must("reading the head")?;
+    let a = applied(&l, to(whole(Some("unit")))?, &r).await;
+    ensure!(
+        matches!(reason(&a), Some(Refusal::Migration { report: m }) if m.breaches.len() == 1),
+        "applying `each` over a broken group is refused; it answered {a:?}"
+    );
+    head_unmoved(store.as_ref(), head, "a refused apply").await?;
+    // The group that holds: move P-2 to `u1`, and the same migration applies.
+    l.upsert("posting", "P-2", json!({"unit": "u1"})).await?;
+    let r = preview(&l, whole(Some("unit"))).await?;
+    ensure!(
+        r.breaches.is_empty(),
+        "every group holds now; it listed {:?}",
+        r.breaches
+    );
+    applied(&l, to(whole(Some("unit")))?, &r)
+        .await
+        .doing("applying `each` over groups that hold")?;
     Ok(())
 }

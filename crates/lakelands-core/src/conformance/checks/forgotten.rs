@@ -1027,7 +1027,7 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
 
 check! { FORGET_THROUGH = a_position_before_a_forgetting_restores_the_log_and_not_the_keys, "077: a restore through a position before a `forget` is refused `key_missing` beside the key store that destroyed the keys where the prefix holds a value sealed under one, and restores where the prefix holds none, the lake's head that position and the source not yet forgotten in it; through the position of the act, or a later one, it restores the lake reading the source as forgotten, its values erased", given }
 check! { RECLAIM_OWED = a_reclaim_that_fails_keeps_no_writer_out, "058 and 065, extended (lakelands#1161, lakelands#1179, 099): a forgetting whose reclaim fails answers its report, the values erased already, with the reclaim owed and its cause, as the lake does and its next preflight; a `rebuild()` whose reclaim fails answers, still owing it; the lake's next writer opens though the reclaim fails again, and the road beside the open tries it, failing, so it still owes, while the writer writes and reads the values erased; the open after the reclaim can run finishes it beside the writer and owes nothing, and the act's repeat answers it done; a removal whose reclaim fails answers as the forgetting does, and so does its preflight; a compact that runs clears what it owed, and the next open reclaims nothing, while one that fails with nothing owed owes nothing; a rebuild a forgetting still owes does not refuse the writer's open: the open answers, the road beside it tries the rebuild and, failing, leaves the act owed, and a write lands", given }
-check! { FORGET_EXPECTED_TIME = the_expected_time_follows_the_lakes_last_rebuild, "058, extended (lakelands#1152, lakelands#1486, lakelands#1508): the time a preflight expects the act to hold the writer's lock is an estimate: before the handle has rebuilt, the log's events at the engine's stated rate and the preflight's own walk of the log, which the act walks again; after a rebuild, the events at that rebuild's measured rate, with the last reclaim's time and the walk, for a forgetting and a removal alike: after an open that rebuilds a projection an older build laid out, at most that open's time and the walk's; after `rebuild()` and a `compact()` that outlasts it, the act's rebuild and its reclaim, at most their measured time and the walk's and at least two thirds of the two less 10 ms, the engine's stated rate set aside, and so on a handle opened after them, or after a rebuild that followed them, from the rate and the time the projection keeps; before any reclaim the preflight says it leaves the reclaim out", given }
+check! { FORGET_EXPECTED_TIME = the_expected_time_follows_the_lakes_last_rebuild, "058, extended (lakelands#1152, lakelands#1486, lakelands#1508): the time a preflight expects the act to hold the writer's lock is an estimate: before the handle has rebuilt, the log's events at the engine's stated rate and the preflight's own walk of the log, which the act walks again; after a rebuild, the events at that rebuild's measured rate, with the last reclaim's time and the walk, for a forgetting and a removal alike: after an open that rebuilds a projection an older build laid out, at most that open's time and the walk's; after `rebuild()` and a `compact()` that outlasts it, the act's rebuild and its reclaim, at most their measured time and the walk's and at least the reclaim's, which the fault holds, the engine's stated rate set aside, and so on a handle opened after them, or after a rebuild that followed them, from the rate and the time the projection keeps; before any reclaim the preflight says it leaves the reclaim out", given }
 check! { FORGET_SET = several_sources_are_forgotten_in_one_act, "058, extended (lakelands#1183): `forget_sources_preflight` over a set answers each source's report in id order, a record the set's sources alone brought retired under the first of them and one another hand wrote co-owned, with one id and one expected time; a set of one answers as `forget_preflight` does, its id included; a set that is empty, names a source twice or names one the log holds no event of is refused, by the preflight and the act, appending nothing, as is a stale report over the set; `forget_sources` with the report appends one `source_forgotten` for each source and rebuilds the projection once, after which every value of the set reads as erased, at the head and as of before, an ingest from each is refused, and another source's values stay; forgetting the set again appends nothing", given }
 check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes, "058, extended (lakelands#1183): a set holding a source forgotten already and one not appends a `source_forgotten` for the new one only, its preflight's id accepted, and judges retirement over the whole set: a record only the two wrote is retired, where the new one's own preflight keeps it co-owned by the source forgotten before; a set act whose rebuild fails after its append answers `act_unfinished` at the head it appended to and owes the rebuild (lakelands#1485), and the set's repeat runs it, appending nothing, after which crm's values, and what is computed from them, read as erased at the head and as of before; once it ran, a repeat rebuilds nothing", given }
 
@@ -1050,8 +1050,11 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// where the engine has one, the projection was asked for; and how many
 /// of the next views of the projection cannot be had now, and how many
 /// are refused as naming a field `planted` the type does not have, after
-/// how many of the next views are had as asked (123).
-pub type Fails = Arc<[AtomicU32; 17]>;
+/// how many of the next views are had as asked (123); and how many of
+/// the next appends land and then answer that the lease was lost, the
+/// commit in doubt, and how many are refused so, appending nothing; either
+/// gives the lease up first (126).
+pub type Fails = Arc<[AtomicU32; 19]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1209,7 +1212,22 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         if fails(&self.fails, 8) {
             self.taken_over(lease)?;
         }
-        self.inner.append(lease, events)
+        let lost = |undone| {
+            self.inner.release_lease(lease)?;
+            let fence = Some(lease.fence);
+            Err(Error::unavailable(Situation::LeaseNotHeld {
+                fence,
+                undone,
+            }))
+        };
+        if fails(&self.fails, 18) {
+            return lost(Some(lakelands_api::error::Act::Appended));
+        }
+        self.inner.append(lease, events)?;
+        if fails(&self.fails, 17) {
+            return lost(None);
+        }
+        Ok(())
     }
     fn import(&self, lease: &Lease, events: &[CanonicalEvent]) -> lakelands_api::Result<()> {
         self.inner.import(lease, events)
@@ -1631,10 +1649,23 @@ async fn the_expected_time_follows_the_lakes_last_rebuild(store: Store, given: G
     let all = lakelands_api::write::Selection::WrittenBefore(
         lakelands_api::Timestamp::from_date(9999, 1, 1).expect("a date"),
     );
+    // What an estimate of `events` from a measured fold of `took` ms may
+    // state beyond it: the store keeps the fold's rate in whole events a
+    // second, rounded down, which states the fold longer by `took` over
+    // the events the fold ran in that time, a part in the rate; and two
+    // milliseconds' truncation, the fold's and the reclaim's.
+    let rounded = |took: u64, events: u64| took * took / (events * 1000).max(1) + 2;
     let ms =
         |began: std::time::Instant| u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
     let began = std::time::Instant::now();
     let pre = store.forget_preflight(&crm).await.must("the preflight")?;
+    // The preflight's walk ran inside the call this measures, so its time
+    // is at most the call's, whatever else the runner was doing: the upper
+    // bounds are nested intervals, never a second reading of one. What
+    // they add is what the store's reckoning can state beyond what it
+    // measured, `rounded`. The engine's stated rate is a whole
+    // number, so this bound is exact but for the walk's truncation to a
+    // millisecond.
     let (stated, walked) = (pre.events * 1000, ms(began));
     ensure!(
         pre.events > 400 && (stated..=stated + walked + 1).contains(&pre.expected_ms),
@@ -1650,7 +1681,9 @@ async fn the_expected_time_follows_the_lakes_last_rebuild(store: Store, given: G
     let pre = store.forget_preflight(&crm).await.must("the preflight")?;
     let took = took + ms(began);
     ensure!(
-        fails[3].load(Ordering::SeqCst) == 0 && pre.expected_ms <= took + 2 && pre.reclaim_untimed,
+        fails[3].load(Ordering::SeqCst) == 0
+            && pre.expected_ms <= took + rounded(took, pre.events)
+            && pre.reclaim_untimed,
         "after an open that rebuilt the projection, the open and the preflight's own walk of \
          {took} ms, the preflight expects at most that time; it expects {} ms of {} events",
         pre.expected_ms,
@@ -1679,12 +1712,20 @@ async fn the_expected_time_follows_the_lakes_last_rebuild(store: Store, given: G
         ("forgetting", pre.expected_ms),
         ("removal", removal.expected_ms),
     ];
+    // At most the measured time: the store's own readings are inside the
+    // check's. At least the reclaim's wait, which the fault holds the
+    // reclaim for and so is no reading of a clock: a lower bound read from
+    // the check's own `Instant` would answer how long the runner kept the
+    // check waiting, not what the store recorded. The wait outlasts the
+    // rebuild, so an estimate that leaves the reclaim out falls short.
     for ((what, ms), walked) in both.into_iter().zip(walks) {
         ensure!(
-            ms <= took + walked + 3 && took * 2 <= ms * 3 + 30 && !pre.reclaim_untimed,
-            "after a rebuild and a reclaim of {took} ms the {what}'s preflight, whose own walk \
-             took {walked} ms, expects at most the three and at least two thirds of the two \
-             less 10 ms; it expects {ms} ms of {} events",
+            ms <= took + walked + rounded(took, pre.events)
+                && ms >= u64::from(waits)
+                && !pre.reclaim_untimed,
+            "after a rebuild and a reclaim of {took} ms, the reclaim held {waits} ms, the \
+             {what}'s preflight, whose own walk took {walked} ms, expects at most the three and \
+             at least the reclaim's {waits} ms; it expects {ms} ms of {} events",
             pre.events
         );
     }
@@ -1694,9 +1735,10 @@ async fn the_expected_time_follows_the_lakes_last_rebuild(store: Store, given: G
     let pre = store.forget_preflight(&crm).await.must("the preflight")?;
     let (walked, ms) = (ms(began), pre.expected_ms);
     ensure!(
-        ms <= took + walked + 3 && took * 2 <= ms * 3 + 30,
-        "a handle opened after a rebuild and a reclaim of {took} ms expects them as the handle \
-         that ran them does, with its walk of {walked} ms; it expects {ms} ms"
+        ms <= took + walked + rounded(took, pre.events) && ms >= u64::from(waits),
+        "a handle opened after a rebuild and a reclaim of {took} ms, the reclaim held {waits} \
+         ms, expects them as the handle that ran them does, with its walk of {walked} ms; it \
+         expects {ms} ms"
     );
     store.rebuild().await.must("rebuilding")?;
     let store = fault(store).await.map_err(opened)?;
@@ -2091,7 +2133,10 @@ async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
             store.lake().clone(),
             None,
             with(&keys),
-            Some(at),
+            crate::conformance::Importing {
+                through: Some(at),
+                by: None,
+            },
         )
     };
     let refused = restore(sealed).await;

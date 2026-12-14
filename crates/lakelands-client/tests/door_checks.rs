@@ -370,3 +370,42 @@ mod borrowed {
         });
     }
 }
+
+/// A server older than the set-rule flags: a wrapper in front of the
+/// real server refuses the flag `no_parameter` and passes the rest, on
+/// each lake kind the road runs.
+mod older_server {
+    use std::sync::Arc;
+
+    use lakelands_api::LakeStore;
+    use lakelands_api::location::Limits;
+    use lakelands_door_checks::walks::{
+        OlderServer,
+        an_older_server_refusing_a_set_rule_flag_is_not_asked_again_without_it as check,
+    };
+
+    use super::{block_on, common, fresh};
+
+    async fn through_the_wrapper(store: Arc<dyn LakeStore>) -> OlderServer {
+        let (upstream, keys) = common::serve(store.clone()).await;
+        let (addr, heard) = common::older_in_front(upstream).await;
+        let lake = Arc::new(common::remote(addr, store.lake(), keys));
+        OlderServer { lake, heard }
+    }
+
+    #[test]
+    fn on_memory() {
+        block_on(async {
+            let store = common::memory_lake(&fresh(), Limits::default()).await;
+            check(through_the_wrapper(store).await).await;
+        });
+    }
+
+    #[test]
+    fn on_sqlite() {
+        block_on(async {
+            let store = common::sqlite_lake(&fresh()).await;
+            check(through_the_wrapper(store).await).await;
+        });
+    }
+}

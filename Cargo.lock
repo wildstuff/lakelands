@@ -1050,7 +1050,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-api"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1069,7 +1069,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-backings"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1094,7 +1094,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-cli"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-client"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-core"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "async-trait",
  "flate2",
@@ -1172,7 +1172,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-cypher"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "lakelands-api",
  "lakelands-engine-mem",
@@ -1183,7 +1183,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-door-checks"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-engine-mem"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "lakelands-api",
  "lakelands-core",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-engine-pg"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "lakelands-api",
  "lakelands-backings",
@@ -1231,7 +1231,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-engine-sqlite"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "fs4",
  "lakelands-api",
@@ -1248,7 +1248,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-server"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1273,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "lakelands-store"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "aes",
  "aes-gcm-siv",
@@ -1292,13 +1292,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "stats_alloc",
  "tokio",
  "zeroize",
 ]
 
 [[package]]
 name = "lakelands-test-pg"
-version = "0.38.1"
+version = "0.39.0"
 dependencies = [
  "postgres",
 ]
@@ -2146,6 +2147,12 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "stats_alloc"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c0e04424e733e69714ca1bbb9204c1a57f09f5493439520f9f68c132ad25eec"
 
 [[package]]
 name = "stringprep"

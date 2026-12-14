@@ -250,9 +250,13 @@ rest) and reports there:
   with the queue's base as `GATE_BASE`; and `fmt`, `deny (licenses)`,
   `deny (advisories)`, `roster`, `conformance-page` and
   `third-party-licences`, which take under a minute each and need no
-  engine.
-- **Reports without building:** `clippy`, `msrv`, `nextest`, every
-  `conformance (...)` leg, `pg-live`, `sqlite-lease-windows`,
+  engine; and `conformance (mem, plain)`, which checks out, builds and
+  runs `scripts/conformance.sh mem` on the queue's tree exactly as on a
+  pull request, so two pull requests that pass alone are tested together
+  before they land. Its time in the queue: <!-- INTERIM: #2126 fill in from this pull request's own queue run --> not yet measured.
+- **Reports without building:** `clippy`, `msrv`, `nextest`, the
+  `conformance (sqlite, plain)`, `conformance (pg, plain)` and
+  `conformance (pg, pgvector)` legs, `pg-live`, `sqlite-lease-windows`,
   `host-changes` and `host-surface` (the last two take a quarter of an
   hour each). Their steps carry `if: github.event_name != 'merge_group'`
   and one step says so. A job-level `if:` would not do: a skipped matrix
@@ -373,6 +377,13 @@ tag.
      `git switch -c release/main-takes-X.Y.0 vX.Y.0`, then
      `git merge -s ours --signoff origin/main`. `git diff vX.Y.0 HEAD`
      must be empty, and `main` is then an ancestor of the head.
+     What CI shows on this pull request: `host-surface` is green (a head
+     whose tree is a minor tag's answers to that tag's own baseline,
+     `scripts/release/surface-baseline.sh`), and the DCO app is red once
+     the pull request holds more than 250 commits, because it cannot
+     list them. The repository's own `gate (dco)` reads the range from
+     the base and is the check that holds the rule. The app's red is
+     merged past by an admin, on the operator's yes.
 2. **The patch branch starts at the tag:**
    `git switch -c release/X.Y.1 vX.Y.0`.
 3. **The fix is fitted to the release's tree.** The tree of `vX.Y.0` is

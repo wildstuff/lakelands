@@ -13,8 +13,62 @@
 //! |---------------------------|-----------|-----------|-----------|---------|
 //! | one probe per declaration |    1.13 s |   18.50 s |   29.89 s |    16.3 |
 //! | one probe per set         |    187 ms |    1.24 s |    1.07 s |     6.6 |
+//! | declared list per judgement |  280 ms |    2.0 s  |    0.55 s |     7.3 |
+//! | verdict carried             |  146 ms |   1.03 s |   167 ms |     7.0 |
+//! | judged on the shared lake   |  383 ms |   2.84 s |   391 ms |     7.4 |
+//! | head lookup borrows         |    135 ms |    600 ms |    305 ms |     4.4 |
+//! | held as put, judged in place |   266 ms |    1.17 s |    334 ms |     4.4 |
+//! | names once, each value framed |     87 ms |    353 ms |    109 ms |     4.0 |
+//! | fields kept, not walked     |     66 ms |    266 ms |     64 ms |     4.0 |
 //!
-//! The ceilings, 6 s, sit between the two builds, clear of each.
+//! (The declared-list row was measured on a loaded machine, so its first applies
+//! are slower than the rows above it; the one before it, there, took
+//! 1.5 s to apply again.) The ceiling of the first apply, 6 s, sits
+//! between the first two builds, clear of each; that of the apply again,
+//! now 500 ms, clear of every row from "verdict carried" on.
+//!
+//! The row "verdict carried" was measured on this machine, a debug build,
+//! under load: the set is judged once when the first pass judged it whole,
+//! lakelands#2069. The row "judged on the shared lake" was measured on
+//! another, a debug build under heavier load, where "verdict carried" took
+//! 440 ms to apply again: an object set or trigger is judged on the lake
+//! with the whole set put, a declaration held alike is compared in place,
+//! and a declaration with no number beyond 2^53 is not written out to find
+//! one, lakelands#2075.
+//!
+//! The last row (lakelands#2070): the memory engine's commit decided
+//! each re-indexed type's looked-up fields over a copy of every
+//! declaration in force, a copy per type, so the commit of a set grew
+//! with its square; it reads them in place now. In a release build the
+//! ratio fell from 8.3 to about 4, and the ratio's ceiling, 6.5, sits
+//! between the two (it was 8.0, a fraction under the quadratic
+//! commit's 8.3).
+//!
+//! The row "held as put, judged in place" (lakelands#2075) was measured
+//! on the loaded machine of "judged on the shared lake", a debug build,
+//! where the build before it took 391 ms to apply again: a set whose
+//! every declaration the lake holds as putting it would leave it is
+//! judged against the lake itself, with no copy of it made, and a field
+//! that names a value type finds that one, not a copy of every one. The
+//! ceiling of the apply again came down from 750 ms to 600 ms.
+//!
+//! The row "names once, each value framed" (lakelands#2075,
+//! lakelands#2082) was measured on a fleet machine under a load of
+//! about 11, where the build before it took 93 ms, 377 ms and 111 ms:
+//! a lake's kept tool names are cleared with the names a declaration
+//! makes, not every generic one rebuilt, and an event's value built to
+//! seal it is framed without its bytes read again. The apply again came
+//! to 109–144 ms over two runs, and up to 217 ms with two runs of the
+//! core crates' tests at once; its ceiling came down from 600 ms to
+//! 500 ms, half as much again as the 334 ms measured under heavier load.
+//!
+//! The row "fields kept, not walked" (lakelands#2082) was measured on an
+//! idle fleet machine, where the build before it took 88 ms, 361 ms and
+//! 114 ms: a type declared again with its fields' names and kinds as
+//! they stand changes none another type pairs by, so the lake's other
+//! types are not walked to find them, and their relations are walked
+//! only for a relation the type does not hold. A CI run without it, under
+//! load, took 556 ms to apply again, over the ceiling; the ceiling stays.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,7 +85,9 @@ use lakelands_engine_mem::MemoryOpener;
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
 /// The ceiling of the K = 400 set applied again, wholly in force.
-const AGAIN: Duration = Duration::from_secs(6);
+const AGAIN: Duration = Duration::from_millis(500);
+/// The ceiling of the 400/100 ratio of the first applies.
+const GROWTH: f64 = 6.5;
 
 /// Four value types, then `k` types of 20 fields, five of each value
 /// type, then a verb on each type.
@@ -102,14 +158,14 @@ async fn least(k: usize) -> (Duration, Duration) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_set_four_times_larger_costs_less_than_eight_times_as_much() {
+async fn a_set_four_times_larger_costs_less_than_six_and_a_half_times_as_much() {
     let (small, _) = least(100).await;
     let (large, again) = least(400).await;
     eprintln!("100 first {small:?}, 400 first {large:?}, 400 again {again:?}");
     let ratio = large.as_secs_f64() / small.as_secs_f64();
     assert!(
-        ratio < 8.0,
-        "400 types took {ratio:.1} times 100: {large:?} against {small:?}"
+        ratio < GROWTH,
+        "400 types took {ratio:.1} times 100, over {GROWTH}: {large:?} against {small:?}"
     );
     assert!(
         large < FIRST,

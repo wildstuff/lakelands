@@ -202,7 +202,9 @@ pub trait Harness: Send + Sync {
     /// given. A harness that imports nothing answers `unbound`.
     fn importer(&self) -> Import {
         let through = self.importer_through();
-        Arc::new(move |dir, lake, into, seams| through(dir, lake, into, seams, None))
+        Arc::new(move |dir, lake, into, seams| {
+            through(dir, lake, into, seams, Importing::default())
+        })
     }
 
     /// [`Harness::importer`] stopping at a position (`restore --through`):
@@ -267,6 +269,19 @@ pub trait Harness: Send + Sync {
         None
     }
 
+    /// How this harness says a lake's keys were left behind: the [`Leave`]
+    /// a check of the act is given. A harness without one answers
+    /// `unbound`.
+    fn leaver(&self) -> Leave {
+        Arc::new(|_, _, _| {
+            Box::pin(async {
+                let op = "keys_left_behind".to_owned();
+                let seam = lakelands_api::error::Seam::Operation { op };
+                Err(lakelands_api::Error::unbound(seam))
+            })
+        })
+    }
+
     /// How this harness builds a lake's projection ahead: the [`Ahead`] a
     /// check of an upgrade is given. A harness without one answers
     /// `unbound`.
@@ -277,6 +292,18 @@ pub trait Harness: Send + Sync {
                 let seam = lakelands_api::error::Seam::Operation { op };
                 Err(lakelands_api::Error::unbound(seam))
             })
+        })
+    }
+
+    /// How this harness reads a lake's log format before an open: the
+    /// [`Formatted`] a check of the format is given. A harness without one
+    /// answers `unbound`.
+    fn formatter(&self) -> Formatted {
+        Arc::new(|_, _, _| {
+            let op = "lake_format".to_owned();
+            Err(lakelands_api::Error::unbound(
+                lakelands_api::error::Seam::Operation { op },
+            ))
         })
     }
 
@@ -291,6 +318,18 @@ pub trait Harness: Send + Sync {
                 Err(lakelands_api::Error::unbound(seam))
             })
         })
+    }
+
+    /// How this harness judges a read of a lake declared but not live:
+    /// the [`ReadDeclared`] a check of the read gate is given. A harness
+    /// without one answers `unbound`.
+    fn declared_reader(&self) -> ReadDeclared {
+        |_, _, _| {
+            let op = "may_read_declared".to_owned();
+            Err(lakelands_api::Error::unbound(
+                lakelands_api::error::Seam::Operation { op },
+            ))
+        }
     }
 
     /// How this harness marks a lake's projection as the release before
@@ -359,11 +398,38 @@ pub struct Given {
     pub location: Option<lakelands_api::Location>,
     /// How the harness builds a lake's projection ahead.
     pub ahead: Ahead,
+    /// How the harness says a lake's keys were left behind.
+    pub leave: Leave,
     /// How the harness marks a lake's projection one layout back.
     pub lower: Lower,
     /// How the harness opens a standby beside the check's lake.
     pub standby: Standby,
+    /// How the harness reads a lake's log format before an open.
+    pub format: Formatted,
+    /// How the harness judges a read of a lake declared but not live.
+    pub read_declared: ReadDeclared,
 }
+
+/// Whether a principal may read a type of the model given, declared but
+/// not live, as `lakelands_store::may_read_declared` answers.
+pub type ReadDeclared = fn(
+    &lakelands_api::Principal,
+    &lakelands_api::TypeName,
+    &[lakelands_api::write::Declaration],
+) -> lakelands_api::Result<()>;
+
+/// Reads the log format of the lake named, in the harness's engine, before
+/// an open, as `lakelands_store::lake_format` does: at the location given
+/// where the lake was imported to one, else where the harness keeps it.
+pub type Formatted = Arc<
+    dyn Fn(
+            lakelands_api::LakeId,
+            Option<lakelands_api::Location>,
+            Seams,
+        ) -> lakelands_api::Result<Option<u64>>
+        + Send
+        + Sync,
+>;
 
 /// Opens a standby beside the lake named, with `seams` and the engine
 /// [`Wrap`] makes of the harness's own, as `lakelands_store::standby`
@@ -381,6 +447,50 @@ pub type StandbyFuture =
 /// What a standby's tries come to: `Ok` once it holds the lease, or the
 /// error of the try that failed, after which it tries no more.
 pub type Standing = Pin<Box<dyn Future<Output = lakelands_api::Result<()>> + Send>>;
+
+/// Says the keys of a lake at a location of the harness's engine that its
+/// key store does not give were left behind, as the host does
+/// (`lakelands_store::keys_left_behind`, 129).
+pub type Leave = Arc<dyn Fn(lakelands_api::Location, Seams, Leaving) -> LeaveFuture + Send + Sync>;
+
+/// The future a [`Leave`] answers: each source's listed versions and
+/// keys apart.
+pub type LeaveFuture = Pin<
+    Box<
+        dyn Future<
+                Output = lakelands_api::Result<
+                    Vec<(
+                        lakelands_api::SourceId,
+                        Vec<lakelands_api::id::KeyId>,
+                        Vec<lakelands_api::id::KeyId>,
+                    )>,
+                >,
+            > + Send
+            + 'static,
+    >,
+>;
+
+/// The options an [`ImportThrough`] is given
+/// (`lakelands_store::ImportOptions`).
+#[derive(Clone, Debug, Default)]
+pub struct Importing {
+    /// The position the log is restored through, or all of it.
+    pub through: Option<lakelands_api::Position>,
+    /// Who says the keys the export's sealed values need and the key
+    /// store lacks were left behind (129), or nobody: they are refused.
+    pub by: Option<lakelands_api::Principal>,
+}
+
+/// What a [`Leave`] is asked.
+#[derive(Clone, Debug)]
+pub struct Leaving {
+    /// The source, or every source that sealed.
+    pub source: Option<lakelands_api::SourceId>,
+    /// Who says it.
+    pub by: lakelands_api::Principal,
+    /// Whether it only names what it would list.
+    pub preflight: bool,
+}
 
 /// Builds the projection of the lake at a location of the harness's
 /// engine ahead, beside the writer that holds it, as `lakelands
@@ -454,14 +564,16 @@ pub type Import = Arc<
         + Sync,
 >;
 
-/// [`Import`], the log through a position only where one is given.
+/// [`Import`] with the import's options: the log through a position
+/// only where one is given, and the keys listed as left behind only
+/// where someone says so.
 pub type ImportThrough = Arc<
     dyn Fn(
             PathBuf,
             lakelands_api::LakeId,
             Option<Arc<dyn LakeStore>>,
             Seams,
-            Option<lakelands_api::Position>,
+            Importing,
         ) -> ImportFuture
         + Send
         + Sync,
@@ -820,8 +932,11 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         fault: harness.faulter(),
         location: harness.location(store.lake()),
         ahead: harness.aheader(),
+        leave: harness.leaver(),
         lower: harness.lowerer(),
         standby: harness.standbyer(),
+        read_declared: harness.declared_reader(),
+        format: harness.formatter(),
     };
     match caught((check.run)(store, given)).await {
         Ok(outcome) => outcome,

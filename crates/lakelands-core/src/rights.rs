@@ -231,6 +231,26 @@ pub(crate) fn type_access(who: &Principal, ty: &TypeName) -> Access {
 }
 
 impl Sight<'_> {
+    /// Whether its principal reads every field `e`, a constraint of `on`,
+    /// reads: those of `on`, and each `f` a step `r.f` reads on the type
+    /// `r` names (`docs/decisions/128-*`).
+    pub fn reads_stepping(&self, on: &TypeDecl, e: &lakelands_api::expr::Expr) -> bool {
+        let target = |r: &FieldName| on.field(r).and_then(|d| d.ty.target.clone());
+        let far = |(r, f): &(FieldName, FieldName)| target(r).is_some_and(|t| self.reads(&t, f));
+        e.fields_read().into_iter().all(|n| self.reads(&on.name, n)) && e.steps().iter().all(far)
+    }
+
+    /// Whether its principal may move a field that `e`, a constraint of
+    /// `on`, reads through a reference: nothing of `on` is held from it,
+    /// for it holds `restricted` and no `only` on `on`, and it reads every
+    /// field `e` reads, on both types. The step back judges records it is
+    /// not told of, so this is decided before one is read
+    /// (`docs/decisions/128-*`).
+    pub fn steps_back(&self, on: &TypeDecl, e: &lakelands_api::expr::Expr) -> bool {
+        let who = self.who();
+        who.grants.restricted && own_only(who, &on.name).is_empty() && self.reads_stepping(on, e)
+    }
+
     /// Whether its principal may retire records of `decl`: every field is
     /// writable as its grants resolve it, whatever its authority, since
     /// retiring removes them all. A type with no field falls back to its
@@ -276,13 +296,12 @@ impl Sight<'_> {
                 // A computed field whose function failed holds no value; its
                 // metadata says why, to whoever may read the field. An
                 // embedding with nothing to embed keeps metadata without an
-                // error, which says so, and an erased value says it was
-                // written (058).
+                // error, which says so, and an erased value, or one whose
+                // key was left behind, says it was written (058, 129).
                 if with_meta
-                    && let Some(m) = stored
-                        .meta
-                        .get(&f.name)
-                        .filter(|m| m.error.is_some() || m.erased || f.embed.is_some())
+                    && let Some(m) = stored.meta.get(&f.name).filter(|m| {
+                        m.error.is_some() || m.erased || m.left_behind || f.embed.is_some()
+                    })
                     && access(f).reads()
                 {
                     meta.insert(f.name.clone(), m.clone());
@@ -813,7 +832,7 @@ impl Sight<'_> {
     }
 
     /// Refuse a read of `ty` that selects among its records, a filtered
-    /// `find`, a pattern over it, a search or its description, or walks
+    /// `find`, a pattern over it, or a search, or walks
     /// to, from or through it, where its principal's grant admits only some
     /// of them and holds `key_or_listing_only` there: such a holder reads
     /// its records by key or as an unfiltered listing, and a set computed
@@ -1946,7 +1965,15 @@ impl Sight<'_> {
                     .and_then(|t| Some((t, t.field(f)?)))
                     .is_some_and(|(t, x)| field_access(who, t, x).reads()),
             };
-            e.is_some_and(|e| e.fields_read().into_iter().all(reads))
+            // What it reads through a reference, on the type it names (128).
+            let far = |(r, f): &(FieldName, FieldName)| {
+                let to = t
+                    .and_then(|t| t.field(r))
+                    .and_then(|d| d.ty.target.as_ref());
+                (to.and_then(&sees).and_then(|n| Some((n, n.field(f)?))))
+                    .is_some_and(|(n, x)| field_access(who, n, x).reads())
+            };
+            e.is_some_and(|e| e.fields_read().into_iter().all(reads) && e.steps().iter().all(far))
         };
         report.breaches.retain(constraint);
         // A reference left naming no live record, to one who reads it in both

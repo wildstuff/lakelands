@@ -9,7 +9,8 @@ A host builds on these items:
 - `lakelands-store`'s doors: `open`, `import` and the `Imported` it
   answers, `written_in`, and `ExprBacking`;
 - the engines' openers: `MemoryOpener`, `SqliteOpener` and `PgOpener`,
-  and `lakelands_engine_pg::MIN_SERVER_VERSION`;
+  `SqliteHolding` (an opener that lets a test hold a lake's readers
+  checked out) with its `ReaderHeld`, and `lakelands_engine_pg::MIN_SERVER_VERSION`;
 - seven items of `lakelands-core`: `value::check`, `derive::reads`,
   `expr::{check, parse, Place}`, `log::record_key` and
   `names::is_identifier`.

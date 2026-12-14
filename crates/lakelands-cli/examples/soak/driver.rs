@@ -45,6 +45,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lakelands_api::engine::{EngineOpener, OpenMode};
+use lakelands_api::error::{Act, Situation};
 use lakelands_api::location::{EngineConfig, Limits, PgTls, PgTlsMode, PgTuning};
 use lakelands_api::principal::{Access, Grants, PrincipalKind, TypeGrants};
 use lakelands_api::read::{Find, Found, ReadAt};
@@ -606,8 +607,9 @@ async fn open_here(at: &Location, mode: OpenMode) -> Result<Arc<dyn LakeStore>, 
 }
 
 /// The lake's size in bytes: the files under its root on SQLite, its
-/// database on PostgreSQL (the soak's own, which nothing else uses).
-fn size(plan: &Plan, root: &std::path::Path) -> Option<u64> {
+/// database on PostgreSQL (the soak's own, which nothing else uses). The
+/// PostgreSQL client blocks, and asks on a thread that may.
+async fn size(plan: &Plan, root: &std::path::Path) -> Option<u64> {
     fn files(dir: &std::path::Path) -> u64 {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
         let size = |e: std::fs::DirEntry| match e.file_type() {
@@ -619,23 +621,37 @@ fn size(plan: &Plan, root: &std::path::Path) -> Option<u64> {
     match &plan.engine {
         Engine::Sqlite => Some(files(root)),
         Engine::Postgres { url, .. } => {
-            let mut client = postgres::Client::connect(url, postgres::NoTls).ok()?;
-            let sql = "SELECT pg_database_size(current_database())";
-            let bytes: i64 = client.query_one(sql, &[]).ok()?.get(0);
-            u64::try_from(bytes).ok()
+            let url = url.clone();
+            let asked = tokio::task::spawn_blocking(move || {
+                let mut client = postgres::Client::connect(&url, postgres::NoTls).ok()?;
+                // The lake's own schema: the database may be shared.
+                let sql = "SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint \
+                           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+                           WHERE n.nspname = $1 AND c.relkind IN ('r', 'm')";
+                let schema = format!("lakelands_soak_{}_live", std::process::id());
+                let bytes: i64 = client.query_one(sql, &[&schema]).ok()?.get(0);
+                u64::try_from(bytes).ok()
+            });
+            asked.await.ok()?
         }
     }
 }
 
-/// Drops every connection to the PostgreSQL database `url` names but
-/// this one.
-fn drop_connections(url: &str) -> Result<u64, String> {
+/// Drops the connections the soak's lake holds on the server `url`
+/// names: its own, named by its schema, and the readers of the server
+/// process `server`. The database may be shared, so no other session is
+/// touched.
+fn drop_connections(url: &str, server: u32) -> Result<u64, String> {
     let mut client = postgres::Client::connect(url, postgres::NoTls).map_err(|e| e.to_string())?;
     let rows = client
         .query(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
-             WHERE datname = current_database() AND pid <> pg_backend_pid()",
-            &[],
+             WHERE pid <> pg_backend_pid() AND (application_name = $1 \
+             OR starts_with(application_name, $2))",
+            &[
+                &format!("lakelands readers {server}"),
+                &format!("lakelands lakelands_soak_{}_", std::process::id()),
+            ],
         )
         .map_err(|e| e.to_string())?;
     Ok(rows.len() as u64)
@@ -698,6 +714,11 @@ struct Desk {
     owed: Vec<Owed>,
     /// How many writes were sent again.
     resent: u64,
+    /// The connections were dropped under this server and no write found
+    /// it yet: the writer's lease went with its session, so the first
+    /// write is refused, nothing appended, and a host sends it again
+    /// once (`docs/hosting.md`).
+    dropped: bool,
     timings: Timings,
 }
 
@@ -718,6 +739,7 @@ impl Desk {
             ledger: BTreeMap::new(),
             owed: Vec::new(),
             resent: 0,
+            dropped: false,
             timings: Timings::default(),
         })
     }
@@ -725,6 +747,7 @@ impl Desk {
     fn reconnect(&mut self, server: &Server) -> Result<(), String> {
         self.store = server.remote()?;
         self.cat = self.store.catalog(WriteContext::default());
+        self.dropped = false;
         Ok(())
     }
 
@@ -739,10 +762,10 @@ impl Desk {
         }
     }
 
-    async fn send(&mut self, server: &mut Server, owed: Owed) -> Result<(), Miss> {
-        let t0 = Instant::now();
+    /// One write, asked once.
+    async fn ask(&self, owed: &Owed) -> Result<(), Error> {
         let desk = who("desk");
-        let answer: Result<(), Error> = match &owed {
+        match owed {
             Owed::Ingest(source, rows) => {
                 let records: Vec<SourceRecord> = rows
                     .iter()
@@ -819,7 +842,21 @@ impl Desk {
                     other => other.map(|_| ()),
                 }
             }
+        }
+    }
+
+    async fn send(&mut self, server: &mut Server, owed: Owed) -> Result<(), Miss> {
+        let t0 = Instant::now();
+        let mut answer = self.ask(&owed).await;
+        // The first write after a drop is refused once, and only as the
+        // lease not held with nothing appended; any other answer stands.
+        let lease_gone = |e: &Error| {
+            let nothing = Some(Act::Appended);
+            matches!(e.situation(), Some(Situation::LeaseNotHeld { undone, .. }) if *undone == nothing)
         };
+        if std::mem::take(&mut self.dropped) && answer.as_ref().is_err_and(lease_gone) {
+            answer = self.ask(&owed).await;
+        }
         let kind = match &owed {
             Owed::Ingest(..) => "ingest",
             Owed::Upsert(..) => "upsert",
@@ -1426,8 +1463,8 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
             // No kill while the server recovers: its refusals here
             // are the drop's.
             killer.abort();
-            let url = url.clone();
-            let n = tokio::task::spawn_blocking(move || drop_connections(&url))
+            let (url, pid) = (url.clone(), server.pid);
+            let n = tokio::task::spawn_blocking(move || drop_connections(&url, pid))
                 .await
                 .map_err(|e| e.to_string())??;
             report.line("dropped", json!({"connections": n}));
@@ -1465,6 +1502,7 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
                 }
             }
             let ms = t.elapsed().as_millis();
+            desk.dropped = true;
             report.line("recovered", json!({"after_ms": ms}));
             killer = arm(&server, &mut rng);
             continue;
@@ -1536,10 +1574,11 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
             deeps += 1;
             sums_hold(&desk, &book).await?;
             let deep = deep(plan, dir, &root, &desk, deeps).await?;
+            let size = size(plan, &root).await;
             report.line(
                 "check",
                 json!({"elapsed_s": t0.elapsed().as_secs(), "day": book.day, "kills": kills, "stops": stops, "drops": drops,
-                    "records": desk.ledger.len(), "resent": desk.resent, "restricted": book.restricted.len(), "memory": server.memory(), "size_bytes": size(plan, &root), "deep": deep, "timings": desk.timings.take()}),
+                    "records": desk.ledger.len(), "resent": desk.resent, "restricted": book.restricted.len(), "memory": server.memory(), "size_bytes": size, "deep": deep, "timings": desk.timings.take()}),
             );
             killer = arm(&server, &mut rng);
         }

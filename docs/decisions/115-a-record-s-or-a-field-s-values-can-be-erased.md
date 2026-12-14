@@ -179,9 +179,13 @@ decides it.
   the canonical bytes no longer open it. A key is destroyed only where it
   seals no value outside the selection: for a quarantined entry, its
   delivery's own apart key where it has one
-  (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`); a key a
-  delivery sealed apart is in no chain, and a shared file key that also
-  seals a neighbour's values is not destroyed.
+  (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`);
+  for a record or a field, each apart key of a selected write's source
+  whose every sealed value the act takes, a box holding a value it does
+  not take keeping its key
+  (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
+  A key a delivery sealed apart is in no chain, and a shared file key that
+  also seals a neighbour's values is not destroyed.
 - **Plaintext at rest is not erased.** A value never sealed, or sealed
   under a key that also seals a value outside the selection, is
   `unshredded`; `require_shredded` refuses the act while any is. This is
@@ -222,6 +226,12 @@ it selected), `keys`, `apart`, `kept`, `references`, `unshredded`,
 `quarantined` (the close it appended, if any), `sources` and `said()`. A
 `preflight` answers the same counts and appends nothing, under the
 report's id where one is given.
+
+`breaches` lists, beside the erased record's own, the records of other
+types whose constraint reads an erased field through a reference
+(`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`): an erased value reads as not there, so each such record is left
+breaking, by type and constraint with the first keys. The erase is not
+refused for them; the next write judged against one is.
 
 ### The contract it changes
 
@@ -298,8 +308,9 @@ rather than gaining a verb.
 9. `require_shredded` refuses while a value is plaintext or is sealed
    under a key that seals a value outside the selection; the report lists
    it in `unshredded`.
-10. Where the delivery sealed the row apart, the key is destroyed, and a
-    restored log reads the cells erased and not as lost keys.
+10. Where the delivery sealed the row apart, or sealed the record apart
+    with nothing else under its key, the key is destroyed, and a restored
+    log reads the cells erased and not as lost keys.
 11. `remove_values` refuses a record or quarantined selection, naming
     `erase_values`.
 12. With `erase_on_close` set, a dismiss appends `values_erased` beside

@@ -142,6 +142,21 @@ fn a_body_of_a_later_format_is_refused_in_an_earlier_one() {
     assert_eq!(misplaced(&in_format(oldest, by_source)), None);
 }
 
+/// A `keys_left_behind` belongs to format 29: an event of format 28 that
+/// carries one is refused, naming the kind (lakelands#1847).
+#[test]
+fn a_keys_left_behind_is_refused_before_format_29() {
+    let body = json!({"kind": "keys_left_behind", "source": "tracker",
+                      "keys": ["1"], "by": "human:ada"});
+    match misplaced(&in_format(28, body.clone())) {
+        Some(Flaw::KindSince { kind, v, since }) => {
+            assert_eq!((kind.as_str(), v, since), ("keys_left_behind", 28, 29));
+        }
+        other => panic!("a `keys_left_behind` in format 28 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(LOG_FORMAT_VERSION, body)), None);
+}
+
 #[test]
 fn a_box_belongs_to_a_record_ingested() {
     let line = |body: serde_json::Value| -> Event {
@@ -817,4 +832,57 @@ fn a_set_rule_is_refused_before_format_28() {
         other => panic!("`over` before format 28 is refused; it answered {other:?}"),
     }
     assert_eq!(misplaced(&in_format(SET_RULE_SINCE, declared)), None);
+}
+
+/// A constraint naming `each` is read per group, which format 29 brought:
+/// in a declaration of an earlier format it is refused (127).
+#[test]
+fn an_each_is_refused_before_format_29() {
+    let declared = json!({"kind": "declared", "version": 1, "declaration": {"declare": "type", "name": "line",
+        "fields": [{"name": "inv", "type": {"kind": "reference", "target": "invoice"}},
+            {"name": "unit", "type": {"kind": "text"}}],
+        "constraints": [{"name": "one", "over": "inv", "each": "unit", "holds": "count() <= 1"}]}});
+    match misplaced(&in_format(EACH_SINCE - 1, declared.clone())) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("each", EACH_SINCE));
+        }
+        other => panic!("`each` before format 29 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(EACH_SINCE, declared)), None);
+}
+
+/// A constraint whose `holds` steps through a reference to the record it
+/// names is read that way since format 29: in a declaration of an earlier
+/// format it is refused (128).
+#[test]
+fn a_step_is_refused_before_format_29() {
+    let declared = json!({"kind": "declared", "version": 1, "declaration": {"declare": "type", "name": "leg",
+        "fields": [{"name": "account", "type": {"kind": "reference", "target": "book_account"}},
+            {"name": "unit", "type": {"kind": "text"}}],
+        "constraints": [{"name": "same_unit", "holds": "unit = account.unit"}]}});
+    match misplaced(&in_format(STEP_SINCE - 1, declared.clone())) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("holds", STEP_SINCE));
+        }
+        other => panic!("a step before format 29 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(STEP_SINCE, declared)), None);
+}
+
+/// Framed from the values its events' bytes read as, an append is the
+/// one its bytes frame: a block of two or more, a line of one.
+#[test]
+fn an_append_framed_from_its_values_is_the_one_framed_from_its_bytes() {
+    for n in [1, 3] {
+        let (values, events) = append(FORMAT, 4, &"0".repeat(64), n);
+        let (mut read, mut given) = (events.clone(), events);
+        frame_append(&mut read);
+        frame_values(&mut given, &values);
+        let framed = |e: &[CanonicalEvent]| {
+            e.iter()
+                .map(|e| (e.bytes.clone(), e.frame.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(framed(&given), framed(&read));
+    }
 }

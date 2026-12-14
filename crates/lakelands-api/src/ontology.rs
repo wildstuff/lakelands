@@ -149,6 +149,20 @@ pub struct ValueTypeDecl {
     pub annotations: Annotations,
 }
 
+impl ValueTypeDecl {
+    /// Whether the two accept exactly the same values: the same kind and
+    /// scale, the same `one_of`, `constraint` and `format`. The name, the
+    /// `description` and the `annotations` say nothing about what is
+    /// accepted and are not compared.
+    pub fn accepts_the_same_as(&self, other: &ValueTypeDecl) -> bool {
+        self.kind == other.kind
+            && self.scale == other.scale
+            && self.one_of == other.one_of
+            && self.constraint == other.constraint
+            && self.format == other.format
+    }
+}
+
 /// A field's type: a storage kind, optionally refined by a value type
 /// declared over that kind. A `reference` must name its `target`, a
 /// `vector` its `dimensions` (greater than zero); neither member may be
@@ -908,29 +922,43 @@ impl TypeDecl {
     /// `c`, one of this type's constraints, in its typed form, checked
     /// as `declare` checks it: parsed and checked in a constraint's place,
     /// then refused where it reads what can change without a write of its
-    /// record — a path across a reference or a link, `in_set`, `setting`,
-    /// `exists`, a field computed at the read or one computed outside the
-    /// lake (an embedding, or a field of a function whose backing is not
-    /// `expr`), the first of these that holds — where it reads the clock
-    /// other than as a clock term compared with a field, where it reads
-    /// a field the type does not declare, and where a `preceding` matches
-    /// on a field that is not text or a reference or orders by one of a
-    /// kind with no order. `function` names the declared functions. A
-    /// constraint is judged on the write of its own record alone, so what
-    /// it reads must move only with that write, or be the write's own to
-    /// judge: its clock, and the record before it; a host that authors one
-    /// asks here and gets the store's answer.
-    pub fn constraint_reach<'f>(
+    /// record — a path across a link, a path through a reference other
+    /// than one step onto a stored field of an insert-only type of this
+    /// lake ([`Self::step_reach`], `docs/decisions/128-*`), such a step
+    /// inside `previous`, `changed`, `preceding`, `highest` or `lowest`,
+    /// `in_set`, `setting`, `exists`, a field computed at the read or one
+    /// computed outside the lake (an embedding, or a field of a function
+    /// whose backing is not `expr`), the first of these that holds — where
+    /// it reads the clock other than as a clock term compared with a
+    /// field, where it reads a field the type does not declare, and where
+    /// a `preceding` matches on a field that is not text or a reference or
+    /// orders by one of a kind with no order. `ty` answers the declared
+    /// types, `None` for a borrowed one, and `function` the declared
+    /// functions. A constraint is judged on the write of its own record
+    /// alone, and on the write that moves a field it reads through a
+    /// reference, so what it reads must move only with those writes, or be
+    /// the write's own to judge: its clock, and the record before it; a
+    /// host that authors one asks here and gets the store's answer.
+    pub fn constraint_reach<'t, 'f>(
         &self,
         c: &ConstraintDecl,
+        ty: impl Fn(&TypeName) -> Option<&'t TypeDecl>,
         function: impl Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
     ) -> Result<crate::expr::Expr, Case> {
+        let beyond = |reads| Case::ConstraintReadsBeyond {
+            constraint: c.name.clone(),
+            reads: Box::new(reads),
+        };
+        if c.holds.parsed()?.steps_in_one_write() {
+            return Err(beyond(Beyond::StepInOneWrite));
+        }
         let e = c.holds.checked(crate::expr::Place::Constraint)?;
         let mut paths = Vec::new();
         crate::expr::paths(&e, &mut paths);
-        let beyond = if paths.iter().any(|p| p.len() > 1) {
-            Some(Beyond::Path)
-        } else if e.calls(&[Func::InSet]) {
+        for path in paths.iter().filter(|p| p.len() > 1) {
+            self.step_reach(c, path, &ty, &function)?;
+        }
+        let reads = if e.calls(&[Func::InSet]) {
             Some(Beyond::InSet)
         } else if e.calls(&[Func::Setting]) {
             Some(Beyond::Setting)
@@ -939,10 +967,8 @@ impl TypeDecl {
         } else {
             (e.fields_read().into_iter()).find_map(|n| self.field(n)?.computed_beyond(&function))
         };
-        if let Some(reads) = beyond {
-            let constraint = c.name.clone();
-            let reads = Box::new(reads);
-            return Err(Case::ConstraintReadsBeyond { constraint, reads });
+        if let Some(reads) = reads {
+            return Err(beyond(reads));
         }
         let constraint = c.name.clone();
         if !e.clock_compared() {
@@ -951,6 +977,111 @@ impl TypeDecl {
         self.reads_declared(&e)?;
         self.series_read(&e)?;
         Ok(e)
+    }
+
+    /// `path`, of more than one segment, in `c`, one of this type's
+    /// constraints, refused unless it is one step `r.f`
+    /// (`docs/decisions/128-*`): `r` a reference field of this type, its
+    /// target a type `ty` answers (`None` is a borrowed type) and marked
+    /// `insert_only`, `f` a field of its key or one of authority
+    /// `source`, `authored` or `shared`, computed neither at the read nor
+    /// outside the lake. A path across a link, or from a field that is no
+    /// reference, is refused as it always was ([`Beyond::Path`]); `f` not
+    /// declared is `unknown_field` naming the referred type.
+    pub fn step_reach<'t, 'f>(
+        &self,
+        c: &ConstraintDecl,
+        path: &[FieldName],
+        ty: &dyn Fn(&TypeName) -> Option<&'t TypeDecl>,
+        function: &dyn Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
+    ) -> Result<(), Case> {
+        let beyond = |reads| Case::ConstraintReadsBeyond {
+            constraint: c.name.clone(),
+            reads: Box::new(reads),
+        };
+        let r = path[0].clone();
+        let Some(target) = self.field(&r).and_then(|f| f.ty.target.as_ref()) else {
+            return Err(beyond(Beyond::Path));
+        };
+        if path.len() > 2 {
+            return Err(beyond(Beyond::PastOneStep));
+        }
+        let Some(referred) = ty(target) else {
+            return Err(beyond(Beyond::StepBorrowed { field: r }));
+        };
+        Self::step_onto(referred, &path[1], function).map_err(|reads| match reads {
+            None => Case::UnknownField {
+                ty: referred.name.clone(),
+                field: path[1].clone(),
+            },
+            Some(Beyond::StepNotInsertOnly { .. }) => {
+                beyond(Beyond::StepNotInsertOnly { field: r })
+            }
+            Some(reads) => beyond(reads),
+        })
+    }
+
+    /// Whether a constraint may read `n` of `referred` through a
+    /// reference: `Err(None)` where it declares no such field, else the
+    /// reason it may not ([`Self::step_reach`]); a reason naming the
+    /// reference names `n` here.
+    fn step_onto<'f>(
+        referred: &TypeDecl,
+        n: &FieldName,
+        function: &dyn Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
+    ) -> Result<(), Option<Beyond>> {
+        let field = n.clone();
+        if !referred.insert_only {
+            return Err(Some(Beyond::StepNotInsertOnly { field }));
+        }
+        let f = referred.field(n).ok_or(None)?;
+        let keyed = referred.key.contains(n);
+        match f.authority {
+            Authority::Verb if !keyed => Err(Some(Beyond::StepOntoVerb { field })),
+            Authority::Derived | Authority::Writer if !keyed => {
+                Err(Some(Beyond::StepOntoFilled { field }))
+            }
+            _ => f.computed_beyond(function).map_or(Ok(()), |b| Err(Some(b))),
+        }
+    }
+
+    /// `c`, one of this type's constraints, refused where a change of
+    /// `was`, a type its steps read, into `now`, `None` where it is
+    /// dropped, moves what it reads through a reference
+    /// (`docs/decisions/128-*`): the mark `insert_only` taken off, a field
+    /// read dropped, given another type, or made one no step may read. A
+    /// read field's move among `source`, `authored` and `shared` is taken.
+    /// The refusal is `constraint_reads_beyond` naming `c` and the field.
+    pub fn step_kept<'f>(
+        &self,
+        c: &ConstraintDecl,
+        was: &TypeDecl,
+        now: Option<&TypeDecl>,
+        function: &dyn Fn(&str) -> Option<&'f crate::write::FunctionDecl>,
+    ) -> Result<(), Case> {
+        let Ok(e) = c.holds.parsed() else {
+            return Ok(());
+        };
+        for (r, n) in e.steps() {
+            let target = self.field(&r).and_then(|f| f.ty.target.as_ref());
+            if target != Some(&was.name) {
+                continue;
+            }
+            let kept = now.is_some_and(|now| {
+                let typed = (was.field(&n).map(|f| &f.ty)) == (now.field(&n).map(|f| &f.ty));
+                typed && Self::step_onto(now, &n, function).is_ok()
+            });
+            if !kept {
+                return Err(Case::ConstraintReadsBeyond {
+                    constraint: c.name.clone(),
+                    reads: Box::new(Beyond::StepMoved {
+                        ty: was.name.clone(),
+                        field: n,
+                    }),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// The checks `declare` makes of a set rule, a constraint with `over`
@@ -962,7 +1093,10 @@ impl TypeDecl {
     /// reference or is borrowed, a member field outside an aggregate, a
     /// parent field computed at the read or outside the lake or read
     /// beyond one step, `previous`, `changed`, the clock, `preceding`, or a
-    /// rule no set passes, the empty one included.
+    /// rule no set passes, the empty one included, or, under `each`
+    /// (`docs/decisions/127-*`), no group: a field of the type that is
+    /// not stored, has no string form or is `over` itself, or a rule
+    /// that no group passes, a group holding a member at least.
     pub fn set_rule_reach<'f>(
         &self,
         c: &ConstraintDecl,
@@ -984,11 +1118,31 @@ impl TypeDecl {
         let Some(parent) = parent else {
             return Err(beyond(Beyond::OverBorrowed { field: over }));
         };
+        if let Some(each) = &c.each {
+            let field = each.clone();
+            if each == &over {
+                return Err(beyond(Beyond::EachIsOver { field }));
+            }
+            let Some(f) = self.field(each) else {
+                return Err(beyond(Beyond::EachNotField { field }));
+            };
+            if let Some(reads) = f.computed_beyond(&function) {
+                return Err(beyond(reads));
+            }
+            if matches!(
+                f.ty.kind,
+                StorageKind::Bytes | StorageKind::Json | StorageKind::Vector | StorageKind::Geo
+            ) {
+                return Err(beyond(Beyond::EachNoStringForm { field }));
+            }
+        }
         let e = c
             .holds
             .checked(crate::expr::Place::Group)
             .map_err(|case| match case {
-                Case::OnlyInWrite { .. } | Case::PrecedingHere => beyond(Beyond::OneRecordsWrite),
+                Case::OnlyInWrite { .. } | Case::PrecedingHere { .. } => {
+                    beyond(Beyond::OneRecordsWrite)
+                }
                 other => other,
             })?;
         if e.calls(&[Func::Now, Func::Today]) {
@@ -998,6 +1152,9 @@ impl TypeDecl {
         crate::expr::outside_aggregates(&e, &mut paths);
         for path in paths {
             let [first, rest @ ..] = path else { continue };
+            if rest.is_empty() && c.each.as_ref() == Some(first) {
+                continue;
+            }
             if first != &over || rest.len() > 1 {
                 let field = first.clone();
                 return Err(beyond(if first == &over {
@@ -1019,7 +1176,7 @@ impl TypeDecl {
             }
         }
         self.reads_declared(&e)?;
-        if e.set_never_passes() {
+        if e.set_never_passes_in(c.each.is_some()) {
             return Err(beyond(Beyond::NoSetPasses));
         }
         Ok(e)
@@ -1037,19 +1194,34 @@ impl TypeDecl {
         }
     }
 
-    /// Whether every `preceding` in `e`, a constraint or a trigger's
-    /// `when` over this type, reads its series as `declare` takes it: a
-    /// series matched on fields an exact-text index keeps, text or a
-    /// reference, so a write reads one series and never the type unless
-    /// it matches on none (lakelands#1954), and ordered by a field of a
-    /// kind with an order; never over a view's
-    /// rows, which a write stages apart from its records.
+    /// Whether every `preceding`, `highest` and `lowest` in `e`, a
+    /// constraint or a trigger's `when` over this type, reads its series as
+    /// `declare` takes it: a series matched on fields an exact-text index
+    /// keeps, text or a reference, so a write reads one series and never
+    /// the type unless it matches on none (lakelands#1954), and ordered by
+    /// a field of a kind with an order; never over a view's rows, which a
+    /// write stages apart from its records.
     pub fn series_read(&self, e: &crate::expr::Expr) -> Result<(), Case> {
         let kind = |n: &FieldName| self.field(n).map(|f| f.ty.kind);
         for series in e.series().into_keys() {
-            let (by, matched) = series.split_first().expect("two arguments or more");
+            // A `highest` or `lowest` orders by its first argument, of a
+            // kind the stored order holds: a boolean or a reference
+            // answers no greatest.
+            let extreme = crate::expr::extreme(&series);
+            let function = match extreme {
+                Some((true, _)) => "highest",
+                Some((false, _)) => "lowest",
+                None => "preceding",
+            };
+            let (by, matched) = extreme
+                .map_or(&series[..], |(_, s)| s)
+                .split_first()
+                .expect("an argument or more");
             if self.view.is_some() {
-                return Err(Case::PrecedingHere);
+                let function = function.to_owned();
+                return Err(Case::PrecedingHere {
+                    function: Some(function),
+                });
             }
             let looked = |n: &&FieldName| {
                 matches!(kind(n), Some(StorageKind::Text | StorageKind::Reference))
@@ -1058,7 +1230,18 @@ impl TypeDecl {
                 let field = n.clone();
                 return Err(Case::PrecedingUnlooked { field });
             }
-            if !kind(by).is_some_and(|k| crate::seam::sortable(&k)) {
+            let ordered = |k: StorageKind| match extreme {
+                Some(_) => matches!(
+                    k,
+                    StorageKind::Number
+                        | StorageKind::Decimal
+                        | StorageKind::Text
+                        | StorageKind::DateTime
+                        | StorageKind::Date
+                ),
+                None => crate::seam::sortable(&k),
+            };
+            if !kind(by).is_some_and(ordered) {
                 let field = by.clone();
                 return Err(Case::PrecedingUnordered { field });
             }
@@ -1524,6 +1707,12 @@ pub struct ConstraintDecl {
     /// (`docs/decisions/124-*`). Not part of the schema hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub over: Option<FieldName>,
+    /// The stored field of this type a set rule groups its set by: `holds`
+    /// is read once per distinct value of it among a parent's members
+    /// (`docs/decisions/127-*`). Read only beside `over`. Not part of the
+    /// schema hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub each: Option<FieldName>,
 }
 
 /// What `ingest` does with a record that breaks a constraint.

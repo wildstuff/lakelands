@@ -70,16 +70,20 @@ cargo build --release -p lakelands-cli --bin lakelands --example soak
 target/release/examples/soak --lakelands target/release/lakelands \
     --hours 24 --seed 975 --scratch <dir> --json <dir>/report.json
 target/release/examples/soak --lakelands target/release/lakelands \
-    --hours 24 --seed 979 --pg-url postgres://…/lakelands_soak [--pg-plain] \
+    --hours 24 --seed 979 --pg-url postgres://…/<database> [--pg-plain] \
     --scratch <dir> --json <dir>/report.json
 ```
 
 Every knob is an argument, and nothing is read from the environment.
-The PostgreSQL database is the soak's own: it drops every connection to
-it once an hour. `--minutes`, `--day-secs` and `--kill-every <min>-<max>`
+On PostgreSQL the soak works in schemas of its own
+(`lakelands_soak_<pid>_*`) in the database the URL names, which needs no
+`CREATEDB` and may be shared; once an hour it ends only the sessions its
+lake holds and the readers of its server process. `--minutes`, `--day-secs` and `--kill-every <min>-<max>`
 shorten a run. CI runs the short mode (`crates/lakelands-cli/tests/soak.rs`):
 two minutes on SQLite, the server killed every ten to twenty seconds,
-the deep check once a minute.
+the deep check once a minute. The PostgreSQL conformance job runs the
+same two minutes there, in a schema of its own on the job's
+server, the connections dropped once a minute.
 
 **The report** (`--json`) holds one line an hour (`check`), each
 connection drop and its recovery on PostgreSQL (`dropped`,

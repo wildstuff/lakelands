@@ -342,6 +342,7 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
         description: None,
         at_ingest: Default::default(),
         over: None,
+        each: None,
     };
     let constrained = |fields| TypeDecl {
         constraints: vec![plain()],

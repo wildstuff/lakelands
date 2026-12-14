@@ -508,8 +508,11 @@ fn given_of(reopen: Reopen, relimit: Relimit) -> Given {
         fault: h.faulter(),
         location: None,
         ahead: h.aheader(),
+        leave: h.leaver(),
         lower: h.lowerer(),
         standby: h.standbyer(),
+        format: h.formatter(),
+        read_declared: h.declared_reader(),
     }
 }
 

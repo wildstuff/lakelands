@@ -44,15 +44,21 @@ impl Condition {
     /// The typed form, checked for `place`: the text parsed, refused as
     /// [`Case::NotParsed`] where it does not parse, then [`check`]ed.
     pub fn checked(&self, place: Place) -> Result<Expr, Case> {
-        let e = match self {
+        let e = self.parsed()?;
+        check(&e, place)?;
+        Ok(e)
+    }
+
+    /// The typed form, unchecked: the text parsed, refused as
+    /// [`Case::NotParsed`] where it does not parse.
+    pub fn parsed(&self) -> Result<Expr, Case> {
+        Ok(match self {
             Condition::Expr(e) => e.clone(),
             Condition::Text(t) => parse(t).map_err(|e| {
                 let (text, why) = (t.clone(), Box::new(e.into()));
                 Case::NotParsed { text, why }
             })?,
-        };
-        check(&e, place)?;
-        Ok(e)
+        })
     }
 }
 
@@ -103,14 +109,18 @@ pub fn check(e: &Expr, place: Place) -> Result<(), Case> {
                 {
                     return Err(Case::CallTakesField { name });
                 }
-                Func::Preceding
+                Func::Preceding | Func::Highest | Func::Lowest
                     if !args
                         .iter()
                         .all(|a| matches!(a, Expr::Path { path } if path.len() == 1)) =>
                 {
                     return Err(Case::CallTakesField { name });
                 }
-                Func::Preceding if !guard => return Err(Case::PrecedingHere),
+                Func::Preceding | Func::Highest | Func::Lowest if !guard => {
+                    return Err(Case::PrecedingHere {
+                        function: Some(name),
+                    });
+                }
                 Func::InForce if !matches!(place, Place::AtRead | Place::Guard) => {
                     return Err(Case::InForceHere);
                 }

@@ -19,6 +19,7 @@ mkdir -p scripts/release
 cp "$repo/scripts/release/surface-baseline.sh" scripts/release/
 baseline() { printf 'baseline %s\n' "$1" > scripts/release/surface-accepted; }
 commit() { git add -A; git commit -q -m "$1"; }
+change() { date +%s%N >> churn; commit "$1"; }
 fail() { echo "surface-baseline-test: $*" >&2; exit 1; }
 # expect <status> <what>: the script's exit status
 expect() {
@@ -32,12 +33,12 @@ expect 2 "no minor tag"
 
 git tag -a v0.1.0 -m r
 expect 2 "the only minor tag is at HEAD, the release being cut"
-git commit -q --allow-empty -m patch; git tag -a v0.1.1 -m r
+change patch; git tag -a v0.1.1 -m r
 expect 0 "baseline is the newest minor tag (a patch tag is not a minor)"
 
-git commit -q --allow-empty -m next; git tag -a v0.2.0 -m r
+change next; git tag -a v0.2.0 -m r
 expect 0 "the minor tag v0.2.0 at HEAD is the release being cut"
-git commit -q --allow-empty -m after-v0.2.0
+change after-v0.2.0
 expect 1 "the baseline v0.1.0 is older than the minor tag v0.2.0"
 
 baseline v0.2.0; commit bump
@@ -54,7 +55,21 @@ expect 1 "an rc tag at HEAD does not excuse a stale baseline"
 baseline v0.2.0; commit bump2
 git tag -a v0.3.0 -m r
 expect 0 "a minor tag at HEAD is the release being cut"
-git commit -q --allow-empty -m after
+change after
 expect 1 "after the tag stands, the baseline v0.2.0 is stale"
 
-echo "surface-baseline-test: the check refuses a stale baseline and passes a current one (10 cases)"
+# A patch release's step 1: a branch starts at the tag and merges the
+# other line by `-s ours`; the head is one commit above the tag with the
+# tag's tree, and answers as the tag does.
+baseline v0.3.0; commit bump3
+git tag -a v0.4.0 -m r
+git switch -q -c main-line v0.3.0
+change "an earlier patch"; git tag -a v0.3.1 -m r
+git switch -q -c takes-v0.4.0 v0.4.0
+git merge -q -s ours --no-edit main-line
+git diff --quiet v0.4.0 HEAD || fail "the ours-merge changed the tree"
+expect 0 "an ours-merge with the tree of v0.4.0 answers to the tag's own baseline"
+change "one change more"
+expect 1 "a head that differs from the tag's tree answers to the tag"
+
+echo "surface-baseline-test: the check refuses a stale baseline and passes a current one (12 cases)"

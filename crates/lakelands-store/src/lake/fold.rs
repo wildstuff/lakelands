@@ -594,6 +594,9 @@ impl Lake {
         // and the log says it was forgotten. A key gone without that is
         // lost, and fails closed (058).
         let (mut erased, mut dropped) = (Vec::new(), false);
+        // What a key the host said was left behind sealed reads as no
+        // value, and is not erased (129).
+        let mut left = Vec::new();
         let source = (e.sealed.as_ref()).and_then(|s| s.source.as_ref().or(e.source.as_ref()));
         // The index keeps the source as the log names it, before an erasure
         // takes the seal away (`indexed`).
@@ -602,6 +605,20 @@ impl Lake {
         // tells the version it sealed with, whose first use it may be: the
         // list of versions stays the one the write kept (065).
         let mut kept_seal = e.sealed.clone();
+        // The key apart of the event's source and delivery, which the row
+        // [`crate::sealing::APART`] keeps for the newest write of the pair.
+        let record = matches!(
+            e.body,
+            EventBody::RecordIngested { .. } | EventBody::RecordQuarantined { .. }
+        );
+        let apart = (e.sealed.as_ref().filter(|_| record))
+            .and_then(|s| Some((source?, e.delivery.as_ref()?, s.apart.first()?)));
+        let apart = apart.map(|(s, d, k)| {
+            (
+                crate::sealing::apart_of(s, d),
+                serde_json::json!([k.as_str(), e.position.0]),
+            )
+        });
         let e = match (&e.sealed, source) {
             (Some(sealed), Some(source)) => {
                 let mut plain = e.clone();
@@ -625,7 +642,19 @@ impl Lake {
                     Err(e) => return Err(e),
                 };
                 match cipher {
-                    Ok(cipher) => crate::sealing::open(&mut plain, cipher)?,
+                    Ok(cipher) => {
+                        let opened = crate::sealing::open(&mut plain, cipher);
+                        if opened.is_err() {
+                            // Other bytes under the version or a key
+                            // apart are `key_other`.
+                            self.keys.prove_failed(source, e, (view, &staged.outputs))?;
+                        }
+                        opened?
+                    }
+                    Err(_) if self.left_known(source, &missing) => {
+                        dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
+                        left = crate::sealing::erase(&mut plain);
+                    }
                     Err(_)
                         if self.erased_any(
                             w,
@@ -639,6 +668,10 @@ impl Lake {
                         }
                         dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
                         erased = crate::sealing::erase(&mut plain);
+                    }
+                    Err(_) if self.left_ahead(source, (&missing, e.position))? => {
+                        dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
+                        left = crate::sealing::erase(&mut plain);
                     }
                     Err(lost) => return Err(lost),
                 }
@@ -662,7 +695,9 @@ impl Lake {
         // from here on (lakelands#1232).
         if let Some(zone) = &mut w.zone {
             let erased = match &e.body {
-                EventBody::RecordIngested { ty, .. } => Some((ty, erased.clone())),
+                EventBody::RecordIngested { ty, .. } => {
+                    Some((ty, erased.iter().chain(&left).cloned().collect()))
+                }
                 EventBody::OutputRecorded {
                     field: Some((ty, _, name)),
                     ..
@@ -679,7 +714,9 @@ impl Lake {
         // The versions of each source's key the log sealed with, each with
         // the position of its first use ([`crate::sealing::USED`]). The
         // apart keys of each event a delivery sealed apart are its own, in
-        // the log ([`crate::sealing::Apart`]).
+        // the log ([`crate::sealing::Apart`]). The keys-left-behind act
+        // reads the same rule from the log (`Sealers::read` in
+        // `crate::left`): a change here is made there too.
         if let (
             EventBody::RecordIngested { .. } | EventBody::RecordQuarantined { .. },
             Some(sealed),
@@ -709,6 +746,24 @@ impl Lake {
                     let staged = staged.outputs.entry(at).or_default();
                     staged.push((e.position, list));
                 }
+            }
+        }
+        // The key apart of the event's source and delivery, put where it
+        // is not the key the row names already, so the row grows by one
+        // entry per key, not per write ([`crate::sealing::APART`]).
+        if let Some((at, row)) = apart {
+            let at = (crate::sealing::APART.to_owned(), at);
+            let was = match staged.outputs.get(&at).and_then(|l| l.last()) {
+                Some((_, v)) => Some(v.clone()),
+                None => view.output(&at.0, &at.1)?.map(|(_, v)| v),
+            };
+            if was.as_ref().and_then(|v| v.get(0)) != row.get(0) {
+                projection.put_output(&at.0, &at.1, &row, e.position)?;
+                staged
+                    .outputs
+                    .entry(at)
+                    .or_default()
+                    .push((e.position, row));
             }
         }
         // A name of the kept form, and a seam that begins `sys:`, are the
@@ -774,12 +829,68 @@ impl Lake {
                 let list = serde_json::to_value(&list).expect("a list serialises");
                 put_list(projection, staged, (seam, at), list, e.position)?;
             }
+            // The keys the host said were left behind seal nothing again,
+            // and the list of versions marks them, so a writer over a kept
+            // projection knows them (129).
+            EventBody::KeysLeftBehind {
+                source,
+                keys,
+                apart,
+                ..
+            } => {
+                self.keys.leave(source, keys);
+                self.keys.leave(source, apart);
+                let at = (
+                    crate::sealing::USED.to_owned(),
+                    crate::sealing::used_by(source),
+                );
+                let was = match staged.outputs.get(&at).and_then(|l| l.last()) {
+                    Some((_, v)) => Some(v.clone()),
+                    None => view.output(&at.0, &at.1)?.map(|(_, v)| v),
+                };
+                let listed: Vec<_> = keys.iter().chain(apart).cloned().collect();
+                if let Some(list) = crate::sealing::left_behind(was.as_ref(), &listed) {
+                    put_list(projection, staged, (&at.0, at.1.clone()), list, e.position)?;
+                }
+            }
             // The act is owed until a rebuild that knew it before it began
             // has folded the log, and the reclaim ran (065).
             // An erase is such an act, whose chain is read here (115).
             EventBody::ValuesRemoved { .. } | EventBody::ValuesErased { .. } => {
                 self.act_at(e.position, e.known_at);
                 let act = crate::remove::Removal::of(e).expect("the event is an act");
+                // One met untold fixes what identifies records here, as a
+                // rebuild would be told it (lakelands#1228), and reads its
+                // keys' sources by the erase's own walk (126).
+                let met = w.removals.iter().find(|r| **r == act).cloned();
+                let act = match met {
+                    Some(met) => met,
+                    None => {
+                        let key = (RENAMES.to_owned(), Digest::zero());
+                        let renames = match staged.outputs.get(&key).and_then(|l| l.last()) {
+                            Some((_, list)) => renames_in(Some(list.clone()))?,
+                            None => renames_in(view.output(RENAMES, &key.1)?.map(|(_, l)| l))?,
+                        };
+                        let fixed = crate::remove::Fixed::of(&w.ontology, &renames, act.at);
+                        let chain = crate::remove::chain(self, view, &act)?;
+                        let mut act = crate::remove::Removal {
+                            fixed,
+                            chain,
+                            ..act
+                        };
+                        if act.unowned() {
+                            // The acts before it this fold met, and those
+                            // the list holds it did not, done ones.
+                            let listed = crate::remove::listed(self, view)?.into_iter();
+                            let more = listed.filter(|r| r.at < act.at && !w.removals.contains(r));
+                            let mut earlier = crate::remove::fix(self, view, more.collect())?;
+                            earlier.extend(w.removals.iter().cloned());
+                            let o = &w.ontology;
+                            act.owners = crate::erase::owners(self, o, &act, &earlier)?;
+                        }
+                        act
+                    }
+                };
                 let known = w.removals.contains(&act) && !w.ahead.remove(&act.at);
                 // Its versions destroyed, as forgetting's keys must be: a
                 // rebuild before the destroy leaves it owed.
@@ -788,25 +899,11 @@ impl Lake {
                     _ => Vec::new(),
                 };
                 let mut destroyed = !act.keys.iter().any(|k| ids.contains(k));
-                for (k, source) in act.apart.iter().zip(std::iter::repeat(&act.source)) {
-                    let held = source.as_ref().map(|s| self.keys.holds(s, k)).transpose()?;
-                    destroyed = destroyed && held != Some(true);
+                for (source, k) in act.apart_keys() {
+                    destroyed = destroyed && !self.keys.holds(&source, &k)?;
                 }
-                // One met untold fixes what identifies records here, as a
-                // rebuild would be told it (lakelands#1228).
                 if !w.removals.contains(&act) {
-                    let key = (RENAMES.to_owned(), Digest::zero());
-                    let renames = match staged.outputs.get(&key).and_then(|l| l.last()) {
-                        Some((_, list)) => renames_in(Some(list.clone()))?,
-                        None => renames_in(view.output(RENAMES, &key.1)?.map(|(_, l)| l))?,
-                    };
-                    let fixed = crate::remove::Fixed::of(&w.ontology, &renames, act.at);
-                    let chain = crate::remove::chain(self, view, &act)?;
-                    w.removals.push(crate::remove::Removal {
-                        fixed,
-                        chain,
-                        ..act
-                    });
+                    w.removals.push(act.clone());
                 }
                 let mut list = crate::remove::removed_list(view, staged)?;
                 let state = if known && w.rebuilding && destroyed {
@@ -1005,6 +1102,11 @@ impl Lake {
                     for f in &erased {
                         if let Some(m) = after.meta.get_mut(f) {
                             m.erased = true;
+                        }
+                    }
+                    for f in left.iter().filter(|f| !erased.contains(f)) {
+                        if let Some(m) = after.meta.get_mut(f) {
+                            m.left_behind = true;
                         }
                     }
                     if ty.as_str() == SETTING_TYPE {
@@ -1214,7 +1316,8 @@ impl Lake {
     }
 
     /// Whether the output recorded at `at` was erased: sealed under the
-    /// key of a source the log forgot.
+    /// key of a source the log forgot, or one the host said was left
+    /// behind (129).
     fn erased_output(
         &self,
         w: &mut Writer,
@@ -1234,8 +1337,42 @@ impl Lake {
         };
         match self.keys.opened_sealed(source, sealed)? {
             Ok(_) => Ok(false),
-            Err(missing) => self.erased_any(w, (view, staged), source, (&missing, at)),
+            Err(missing) => Ok(self.left_known(source, &missing)
+                || self.erased_any(w, (view, staged), source, (&missing, at))?
+                || self.left_ahead(source, (&missing, at))?),
         }
+    }
+
+    /// Whether the host said every one of `keys`, which the key store
+    /// does not give, was left behind, as the fold knows it (129).
+    fn left_known(&self, source: &SourceId, keys: &[lakelands_api::id::KeyId]) -> bool {
+        keys.iter().all(|k| self.keys.left(source, k))
+    }
+
+    /// [`Self::left_known`], else as an act of `source` from `from` on in
+    /// the log says, which a fold meets after the values the keys sealed:
+    /// an act found is known from here on, so it is looked for once.
+    fn left_ahead(
+        &self,
+        source: &SourceId,
+        (keys, from): (&[lakelands_api::id::KeyId], Position),
+    ) -> Result<bool> {
+        for page in self.pages(from) {
+            for e in page? {
+                if let EventBody::KeysLeftBehind {
+                    source: of,
+                    keys: versions,
+                    apart,
+                    ..
+                } = &e.body
+                    && of == source
+                {
+                    self.keys.leave(source, versions);
+                    self.keys.leave(source, apart);
+                }
+            }
+        }
+        Ok(self.left_known(source, keys))
     }
 
     /// Whether any of `keys`, which the key store does not give, was
@@ -1294,7 +1431,7 @@ impl Lake {
         if w.removals.iter().any(|r| r.destroyed(source, key)) {
             return Ok(true);
         }
-        for act in crate::remove::acts(self, view)? {
+        for act in crate::remove::told(self, view)? {
             if !w.removals.contains(&act) {
                 w.removals.push(act);
             }
@@ -1304,8 +1441,9 @@ impl Lake {
         }
         for page in self.pages(from) {
             for e in page? {
-                let act = crate::remove::Removal::of(&e);
-                if let Some(act) = act.filter(|a| a.destroyed(source, key)) {
+                let act = crate::remove::Removal::of(&e)
+                    .map(|a| crate::remove::owned(self, view, a, &w.removals, Some(&w.ontology)));
+                if let Some(act) = act.transpose()?.filter(|a| a.destroyed(source, key)) {
                     w.ahead.insert(act.at);
                     w.removals.push(act);
                     return Ok(true);
@@ -2121,11 +2259,14 @@ impl Migrated {
                 None => old,
             };
             let maker = record::maker(&r);
-            // An erased value's provenance stays with its field (058).
+            // An erased value's provenance, or a left-behind one's, stays
+            // with its field (058, 129).
             let declared = |f: &FieldName| self.migration.to.has_field(f);
             r.meta = (std::mem::take(&mut r.meta).into_iter())
                 .map(|(old, meta)| (renamed(old), meta))
-                .filter(|(new, m)| converted.contains_key(new) || m.erased && declared(new))
+                .filter(|(new, m)| {
+                    converted.contains_key(new) || (m.erased || m.left_behind) && declared(new)
+                })
                 .collect();
             r.fields = converted;
             r.position = self.at;

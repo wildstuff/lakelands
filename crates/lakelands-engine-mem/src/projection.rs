@@ -491,20 +491,31 @@ impl Projection {
         // state the transaction put, every record of a type it declared
         // again, and of a type and its kept name whose `sort_index.<type>`
         // setting it put.
-        let mut lap: Option<(TypeName, Option<BTreeSet<FieldName>>)> = None;
+        // The declarations in force are read once for the whole commit: a
+        // type costs the declarations that concern it, not all of them.
+        let looks: BTreeMap<TypeName, Option<BTreeSet<FieldName>>> = {
+            let index = lakelands_core::engines::DeclaredFor::of(
+                self.declarations
+                    .values()
+                    .filter_map(|h| h.latest())
+                    .map(|d| &d.declaration),
+            );
+            (records.iter().map(|(t, _)| t))
+                .chain(&types)
+                .chain(&looked)
+                .map(|ty| (ty.clone(), self.looked_fields_in(&index, ty)))
+                .collect()
+        };
         for (ty, key) in records {
             if !types.contains(&ty) {
-                if lap.as_ref().is_none_or(|(t, _)| *t != ty) {
-                    lap = Some((ty.clone(), self.looked_fields(&ty)));
-                }
-                self.index(&ty, &key, lap.as_ref().and_then(|(_, l)| l.as_ref()));
+                self.index(&ty, &key, looks[&ty].as_ref());
             }
         }
         // A whole type, a page of keys at a time, so a rebuild that refolds
         // a declaration or a setting holds a page, not the type.
         for ty in &types {
             let mut after = None;
-            while let Some((last, _)) = self.index_page(ty, after.as_ref(), 1024) {
+            while let Some((last, _)) = self.page_looked(ty, after.as_ref(), 1024, &looks[ty]) {
                 after = Some(last);
             }
         }
@@ -513,7 +524,7 @@ impl Projection {
                 continue;
             }
             let mut after = None;
-            while let Some((last, _)) = self.index_page(ty, after.as_ref(), 1024) {
+            while let Some((last, _)) = self.page_looked(ty, after.as_ref(), 1024, &looks[ty]) {
                 after = Some(last);
             }
         }
@@ -908,6 +919,18 @@ impl Projection {
         after: Option<&RecordKey>,
         limit: usize,
     ) -> Option<(RecordKey, usize)> {
+        let looked = self.looked_fields(ty);
+        self.page_looked(ty, after, limit, &looked)
+    }
+
+    /// [`Self::index_page`] under the fields `looked` keeps for `ty`.
+    fn page_looked(
+        &mut self,
+        ty: &TypeName,
+        after: Option<&RecordKey>,
+        limit: usize,
+        looked: &Option<BTreeSet<FieldName>>,
+    ) -> Option<(RecordKey, usize)> {
         let from = after.cloned().unwrap_or_else(|| RecordKey::from(""));
         let keys: Vec<RecordKey> = (self.records)
             .range((ty.clone(), from)..)
@@ -916,7 +939,6 @@ impl Projection {
             .filter(|k| after != Some(k))
             .take(limit)
             .collect();
-        let looked = self.looked_fields(ty);
         keys.iter()
             .for_each(|key| self.index(ty, key, looked.as_ref()));
         keys.last().map(|last| (last.clone(), keys.len()))
@@ -1048,6 +1070,21 @@ impl Projection {
     /// its `lookup_index.<type>` setting's value (`None`, a view's every
     /// string field, and a name no type declares).
     fn looked_fields(&self, ty: &TypeName) -> Option<BTreeSet<FieldName>> {
+        let index = lakelands_core::engines::DeclaredFor::of(
+            (self.declarations.values())
+                .filter_map(|h| h.latest())
+                .map(|d| &d.declaration),
+        );
+        self.looked_fields_in(&index, ty)
+    }
+
+    /// [`Self::looked_fields`] over the declarations `index` holds, built
+    /// once for a commit.
+    fn looked_fields_in(
+        &self,
+        index: &lakelands_core::engines::DeclaredFor<'_>,
+        ty: &TypeName,
+    ) -> Option<BTreeSet<FieldName>> {
         let setting = self
             .records
             .get(&(
@@ -1056,10 +1093,9 @@ impl Projection {
             ))
             .and_then(History::latest)
             .map(|h| h.record(&self.bases));
-        let decls = self.declarations_at(Some(Position(u64::MAX)));
         lakelands_core::engines::looked_up(
             ty,
-            decls.iter().map(|d| &d.declaration),
+            index.read(ty),
             setting
                 .as_ref()
                 .and_then(lakelands_core::engines::setting_value),

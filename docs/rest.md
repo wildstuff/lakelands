@@ -405,9 +405,13 @@ is the default for a line that names none; the window's line still
 names the call's
 (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`).
 `?sealed_apart` seals the call's values of erasable fields under a key
-of their own too, one per source and delivery, so that taking back a
-delivery shreds it alone
-(`docs/decisions/065-part-of-a-source-may-be-taken-back.md`).
+of their own too, one per source and delivery, which a later call of
+that delivery seals under again, so that taking back a delivery shreds
+it alone
+(`docs/decisions/065-part-of-a-source-may-be-taken-back.md`). A key the
+call made that no written event names, its record refused or
+unchanged, is destroyed after its window
+(`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
 `?quarantine_refused` keeps a record refused by a rule of the record as
 a quarantined record and goes on; each window's line then lists the
 `index` of each record it quarantined in `quarantined`, and a line may
@@ -497,7 +501,7 @@ A set rule of a type
 (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`)
 is judged over an ingest whose call is whole, at its end, over the sets
 the call touched; a refusal is `set_rule_broken` (`constraint`, `type`,
-`parent`), status and body those of `constraint_broken`, naming the
+`parent`, and with `each` the field `each` and its `group`), status and body those of `constraint_broken`, naming the
 rule, the type and the parent and no value. Where the call is not whole,
 a record of a type with a set rule that is `at_ingest: refuse` is
 refused `set_rule_needs_whole_call`.

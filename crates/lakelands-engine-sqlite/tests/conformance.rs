@@ -15,9 +15,9 @@ use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
-    LARGE_LAKE, Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_all,
-    run_one,
+    Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
+    ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen, Standby,
+    Twin, below, continue_below, run_all, run_one,
 };
 use lakelands_engine_sqlite::SqliteOpener;
 use peak_alloc::PeakAlloc;
@@ -147,7 +147,7 @@ impl Harness for Sqlite {
     fn importer_through(&self) -> ImportThrough {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = self.root.clone();
-        Arc::new(move |from, lake, into, host, through| {
+        Arc::new(move |from, lake, into, host, importing| {
             let root = root.clone();
             Box::pin(async move {
                 // Into a lake handed out already, in its directory; a
@@ -161,7 +161,11 @@ impl Harness for Sqlite {
                 };
                 let location = Location::sqlite(lake.to_string(), dir);
                 let seams = engine(Arc::new(SqliteOpener), host);
-                lakelands_store::import_through(location.clone(), seams.clone(), from, through)
+                let options = lakelands_store::ImportOptions {
+                    through: importing.through,
+                    left_behind_by: importing.by,
+                };
+                lakelands_store::import_with(location.clone(), seams.clone(), from, options)
                     .await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
                 let at = location.clone();
@@ -188,6 +192,35 @@ impl Harness for Sqlite {
             lake.as_str(),
             self.root.join(lake.as_str()),
         ))
+    }
+
+    fn formatter(&self) -> Formatted {
+        let root = self.root.clone();
+        Arc::new(move |lake, at, host| {
+            let seams = engine(Arc::new(SqliteOpener), host);
+            let location =
+                at.unwrap_or_else(|| Location::sqlite(lake.as_str(), root.join(lake.as_str())));
+            lakelands_store::lake_format(&location, &seams)
+        })
+    }
+
+    fn declared_reader(&self) -> ReadDeclared {
+        lakelands_store::may_read_declared
+    }
+
+    fn leaver(&self) -> Leave {
+        Arc::new(|location, host, ask: Leaving| {
+            Box::pin(async move {
+                let seams = engine(Arc::new(SqliteOpener), host);
+                let (source, by, pre) = (ask.source, ask.by, ask.preflight);
+                let left =
+                    lakelands_store::keys_left_behind(location, seams, source, by, pre).await?;
+                Ok(left
+                    .into_iter()
+                    .map(|l| (l.source, l.keys, l.apart))
+                    .collect())
+            })
+        })
     }
 
     fn aheader(&self) -> Ahead {

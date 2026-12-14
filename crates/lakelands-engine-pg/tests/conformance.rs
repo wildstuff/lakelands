@@ -17,8 +17,9 @@ use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::Check;
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, FreshLake, Harness, ImportThrough, ImportedLake,
-    Lower, Meter, Relimit, Reopen, Standby, Twin, below, continue_below, run_checks, run_one,
+    Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
+    ImportedLake, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen, Standby, Twin,
+    below, continue_below, run_checks, run_one,
 };
 use lakelands_engine_pg::PgOpener;
 use peak_alloc::PeakAlloc;
@@ -145,7 +146,7 @@ impl Harness for Pg {
 
     fn importer_through(&self) -> ImportThrough {
         let url = self.url.clone();
-        Arc::new(move |from, lake, into, host, through| {
+        Arc::new(move |from, lake, into, host, importing| {
             let url = url.clone();
             Box::pin(async move {
                 // Into a lake handed out already, in its schema; a
@@ -159,7 +160,11 @@ impl Harness for Pg {
                 };
                 let location = common::location(&url, lake.as_str(), &schema);
                 let seams = engine(Arc::new(PgOpener), host);
-                lakelands_store::import_through(location.clone(), seams.clone(), from, through)
+                let options = lakelands_store::ImportOptions {
+                    through: importing.through,
+                    left_behind_by: importing.by,
+                };
+                lakelands_store::import_with(location.clone(), seams.clone(), from, options)
                     .await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
                 let at = location.clone();
@@ -193,6 +198,35 @@ impl Harness for Pg {
                 let seams = engine(wrap(Arc::new(PgOpener)), host);
                 let (store, standing) = lakelands_store::standby(location, seams, every).await?;
                 Ok((store as Arc<dyn LakeStore>, standing))
+            })
+        })
+    }
+
+    fn formatter(&self) -> Formatted {
+        let url = self.url.clone();
+        Arc::new(move |lake, at, host| {
+            let seams = engine(Arc::new(PgOpener), host);
+            let location =
+                at.unwrap_or_else(|| common::location(&url, lake.as_str(), lake.as_str()));
+            lakelands_store::lake_format(&location, &seams)
+        })
+    }
+
+    fn declared_reader(&self) -> ReadDeclared {
+        lakelands_store::may_read_declared
+    }
+
+    fn leaver(&self) -> Leave {
+        Arc::new(|location, host, ask: Leaving| {
+            Box::pin(async move {
+                let seams = engine(Arc::new(PgOpener), host);
+                let (source, by, pre) = (ask.source, ask.by, ask.preflight);
+                let left =
+                    lakelands_store::keys_left_behind(location, seams, source, by, pre).await?;
+                Ok(left
+                    .into_iter()
+                    .map(|l| (l.source, l.keys, l.apart))
+                    .collect())
             })
         })
     }

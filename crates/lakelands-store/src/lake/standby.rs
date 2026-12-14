@@ -87,7 +87,7 @@ impl LakeEngine for Standby {
     /// Both handles' idle readers. The read-only handle is opened for
     /// reading and keeps one, even after the lease is taken, when it no
     /// longer answers anything.
-    // INTERIM: lakelands#1919 — a closed standby that took the lease
+    // INTERIM: lakelands#2089 — a closed standby that took the lease
     // keeps that one reader. Letting go of the read-only handle would
     // drop what `now()` lent out through `&self`.
     fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {

@@ -103,7 +103,7 @@ pub(crate) use record::Envelope;
 pub use record::Write;
 pub(crate) use record::{Decide, Hold};
 pub(crate) use record::{Job, write_many};
-pub(crate) use sets::{Left, left_breaking};
+pub(crate) use sets::{Left, breach_told, left_breaking, steps_left};
 pub(crate) use stands::overruled;
 pub(crate) use touched::{Folding, Zone};
 
@@ -323,6 +323,7 @@ impl Walked {
                 constraint: name,
                 records,
                 sample_keys,
+                groups: Vec::new(),
                 field: None,
             });
         }
@@ -1747,12 +1748,56 @@ fn held_then(
     // time. A record held, a field retyped, a setting changed since is no
     // proof of the grant.
     let then = lake.engine.view(Some(p.position))?;
+    if stepped_then(then.as_ref(), write)? {
+        return Ok(true);
+    }
     for (ty, key) in reached_then(lake, then.as_ref(), p.proposed_at, write, true)? {
         if then.get(&ty, &key)?.is_some_and(|r| r.restricted) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Whether `write`, an upsert, moved when it was proposed a field that a
+/// constraint of another type then read through a reference. Its propose
+/// granted that only to a holder of `restricted` (128), so it held it.
+fn stepped_then(then: &dyn ProjectionView, write: &ProposedWrite) -> Result<bool> {
+    let o = Ontology::at(then)?;
+    Ok(!steps_moved(&o, then, write)?.is_empty())
+}
+
+/// The constraints, each with its type, that read through a reference a
+/// field `write`, an upsert of an insert-only record standing in `view`,
+/// moves (128).
+pub(crate) fn steps_moved<'o>(
+    o: &'o Ontology,
+    view: &dyn ProjectionView,
+    write: &ProposedWrite,
+) -> Result<Vec<(&'o TypeDecl, lakelands_api::expr::Expr)>> {
+    let ProposedWrite::Upsert { ty, key, patch, .. } = write else {
+        return Ok(Vec::new());
+    };
+    if !(o.types.get(ty.as_str())).is_some_and(|e| e.decl.insert_only) {
+        return Ok(Vec::new());
+    }
+    let Some(was) = view.get(ty, key)?.filter(|r| !r.retired) else {
+        return Ok(Vec::new());
+    };
+    let moved = |f: &FieldName| patch.get(f).is_some_and(|v| was.fields.get(f) != Some(v));
+    let steps = |on: &TypeDecl, (r, f): &(FieldName, FieldName)| {
+        on.field(r).and_then(|d| d.ty.target.as_ref()) == Some(ty) && moved(f)
+    };
+    let mut out = Vec::new();
+    for e in o.types.values() {
+        let held = (e.decl.constraints.iter()).filter(|c| c.over.is_none());
+        for x in held.filter_map(|c| c.holds.parsed().ok()) {
+            if x.steps().iter().any(|s| steps(&e.decl, s)) {
+                out.push((&e.decl, x));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Whether `d` is a function declared again whose input a type in `o` holds
@@ -1768,8 +1813,10 @@ fn unseen_binding(o: &Ontology, seen: &Ontology, d: &Declaration) -> bool {
 /// `seen` without the object sets and triggers `sees` is not shown: what a
 /// withdrawal is judged against is what its author or reviewer is shown.
 fn retain_listed(seen: &mut Ontology, sees: &Sight) {
-    (seen.object_sets).retain(|_, e| sees.lists(&Declaration::ObjectSet(e.decl.clone())));
-    (seen.triggers).retain(|_, e| sees.lists(&Declaration::Trigger(e.decl.clone())));
+    let declared = sees.declared();
+    let lists = |d| sees.lists_among(&d, &declared);
+    (seen.object_sets).retain(|_, e| lists(Declaration::ObjectSet(e.decl.clone())));
+    (seen.triggers).retain(|_, e| lists(Declaration::Trigger(e.decl.clone())));
 }
 
 /// `o` with the types `who` is shown, each as it knows it.
@@ -1830,7 +1877,8 @@ pub(crate) fn tools_as_shown(
         return Ok(());
     }
     let mut seen = seen.clone();
-    (seen.verbs).retain(|_, v| sees.lists(&Declaration::Verb(v.decl.clone())));
+    let declared = sees.declared();
+    (seen.verbs).retain(|_, v| sees.lists_among(&Declaration::Verb(v.decl.clone()), &declared));
     granted(all == problems(seen, set))
 }
 
@@ -2173,11 +2221,14 @@ fn unlisted_withdrawn<'o>(
     sent: &[Declaration],
 ) -> std::borrow::Cow<'o, Ontology> {
     let mut out = std::borrow::Cow::Borrowed(o);
+    let declared = sees.declared();
     for d in sent {
         let Declaration::Withdraw(w) = d else {
             continue;
         };
-        if o.held(d).is_none_or(|held| sees.lists(&held)) {
+        if o.held(d)
+            .is_none_or(|held| sees.lists_among(&held, &declared))
+        {
             continue;
         }
         out.to_mut().take_out(w.kind, &w.name);

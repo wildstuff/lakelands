@@ -107,3 +107,47 @@ async fn a_broken_set_rule_answers_the_status_of_a_broken_constraint_over_rest()
         );
     }
 }
+
+/// A set rule read `each` group names the group in the REST body (127).
+#[tokio::test]
+async fn a_broken_set_rule_per_group_names_the_group_over_rest() {
+    for backend in BACKENDS {
+        let f = ledger(empty(backend).await, true).await;
+        let addr = serve(f.store.clone(), resolver()).await;
+        let declared = json!({"declaration": {
+            "declare": "type", "name": "posting",
+            "fields": [
+                {"name": "entry", "type": {"kind": "reference", "target": "entry"}},
+                {"name": "unit", "type": {"kind": "text"}},
+                {"name": "amount", "type": {"kind": "decimal"}},
+            ],
+            "constraints": [{
+                "name": "legs_balance_per_unit", "over": "entry", "each": "unit",
+                "holds": "sum(amount) = 0",
+            }],
+        }});
+        let (s, b) = rest(addr, "k-owner", "POST", "schema/declare", Some(&declared)).await;
+        assert_eq!(s, 200, "{backend:?}: {b}");
+        let (s, b) = rest(
+            addr,
+            "k-owner",
+            "PUT",
+            "types/entry/records/e-17",
+            Some(&json!({"memo": "m"})),
+        )
+        .await;
+        assert_eq!(s, 200, "{backend:?}: {b}");
+        let (s, b) = rest(
+            addr,
+            "k-owner",
+            "PUT",
+            "types/posting/records/p-1",
+            Some(&json!({"entry": "e-17", "unit": "u-2", "amount": "5.00"})),
+        )
+        .await;
+        assert_eq!(s, 422, "{backend:?}: {b}");
+        assert_eq!(b["reason"]["code"], json!("set_rule_broken"), "{b}");
+        assert_eq!(b["reason"]["each"], json!("unit"), "{b}");
+        assert_eq!(b["reason"]["group"], json!("u-2"), "{b}");
+    }
+}

@@ -503,11 +503,13 @@ pub fn looked_up<'a>(
     let t = own?;
     let constraints = t.constraints.iter().map(|c| c.holds.clone());
     let typed = (constraints.chain(series)).filter_map(|c| c.typed().ok());
-    out.extend(
-        typed
-            .flat_map(|e| e.series().into_keys())
-            .flat_map(|s| s.into_iter().skip(1)),
-    );
+    out.extend(typed.flat_map(|e| e.series().into_keys()).flat_map(|s| {
+        match lakelands_api::expr::extreme(&s) {
+            // the field it orders by is no matched field
+            Some((_, rest)) => rest.iter().skip(1).cloned().collect::<Vec<_>>(),
+            None => s.into_iter().skip(1).collect(),
+        }
+    }));
     let refs = t
         .fields
         .iter()
@@ -1099,6 +1101,30 @@ impl Relook {
     }
 }
 
+/// The declarations [`looked_up`] reads for each type, in order: built
+/// once from the declarations in force ([`looked_up_by`] names the types
+/// each is read for), so deciding K types over D declarations reads each
+/// declaration once per type it concerns, not K×D times.
+pub struct DeclaredFor<'a>(BTreeMap<TypeName, Vec<&'a Declaration>>);
+
+impl<'a> DeclaredFor<'a> {
+    /// The index of `decls`.
+    pub fn of(decls: impl IntoIterator<Item = &'a Declaration>) -> Self {
+        let mut by: BTreeMap<TypeName, Vec<&'a Declaration>> = BTreeMap::new();
+        for d in decls {
+            for ty in looked_up_by(d) {
+                by.entry(ty).or_default().push(d);
+            }
+        }
+        Self(by)
+    }
+
+    /// The declarations [`looked_up`] needs to decide `ty`.
+    pub fn read(&self, ty: &TypeName) -> impl Iterator<Item = &'a Declaration> + '_ {
+        self.0.get(ty).into_iter().flatten().copied()
+    }
+}
+
 /// The declarations at the head, by [`declaration_key`], as a writing
 /// handle keeps them from one commit to the next: the next decides the
 /// exact-text index again without reading them (057).
@@ -1117,7 +1143,8 @@ pub fn relooked(
     mut setting: impl FnMut(&str) -> Result<Option<StoredRecord>>,
 ) -> Result<Vec<(String, String, bool)>> {
     let (mut now, decls) = (BTreeSet::new(), heads.values());
-    for d in decls.clone() {
+    let index = DeclaredFor::of(decls.clone());
+    for d in decls {
         let Declaration::Type(t) = d else { continue };
         if moved.is_some_and(|m| !m.contains(&t.name)) {
             continue;
@@ -1127,7 +1154,11 @@ pub fn relooked(
             lakelands_api::seam::LOOKUP_INDEX_SETTING,
             t.name
         ))?;
-        let fields = looked_up(&t.name, decls.clone(), s.as_ref().and_then(setting_value));
+        let fields = looked_up(
+            &t.name,
+            index.read(&t.name),
+            s.as_ref().and_then(setting_value),
+        );
         now.extend(
             fields
                 .into_iter()
@@ -3135,7 +3166,7 @@ pub fn layout(lake: &LakeId, found: Option<u64>, wanted: u64) -> Result<()> {
 /// the order the format lists them. A code is never reused or moved: a
 /// kind a later format adds takes the next number, and 2, a kind no format
 /// from 23 on holds, stays unused.
-pub const KIND_CODES: [(&str, i64); 27] = [
+pub const KIND_CODES: [(&str, i64); 28] = [
     ("lake_created", 1),
     ("lease_taken", 3),
     ("declared", 4),
@@ -3163,6 +3194,7 @@ pub const KIND_CODES: [(&str, i64); 27] = [
     ("act_whole", 26),
     ("values_thinned", 27),
     ("values_erased", 28),
+    ("keys_left_behind", 29),
 ];
 
 /// The code of the event kind `kind`, or none for one the format does not

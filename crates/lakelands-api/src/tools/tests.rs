@@ -854,3 +854,28 @@ fn a_borrowed_type_is_one_borrowed_tool_offered_only_where_one_is_borrowed() {
     bare.borrows = vec![part()];
     assert!(names(&tools_ok(&bare)).contains(&"borrowed"));
 }
+
+/// The names declarations make are every name less the generic tools',
+/// with every source of each: a generic name a declaration also makes
+/// is in both, its generic source in `all_names` only.
+#[test]
+fn the_names_made_are_all_names_without_the_generic_sources() {
+    let types = ["invoice".into(), "search".into()];
+    let verbs = ["pay_invoice".into(), "describe".into()];
+    let links = [("invoice".into(), "lines".into())];
+    let mut made = made_names(&types, &verbs, &links);
+    assert!(made.contains_key("describe"));
+    assert!(
+        !made
+            .values()
+            .flatten()
+            .any(|s| matches!(s, NameSource::Generic { .. }))
+    );
+    for g in GENERIC_TOOLS {
+        let tool = (*g).to_owned();
+        made.entry((*g).to_owned())
+            .or_default()
+            .insert(0, NameSource::Generic { tool });
+    }
+    assert_eq!(made, all_names(&types, &verbs, &links));
+}

@@ -1,5 +1,5 @@
 //! An export read back by a verifier that shares no code with Lakelands:
-//! `docs/log-format/vectors/28/verify.py` in its directory mode, over a lake
+//! `docs/log-format/vectors/29/verify.py` in its directory mode, over a lake
 //! with a checkpoint (two files) and a re-key; and
 //! an export whose feed breaks, which leaves nothing behind.
 //!
@@ -103,7 +103,7 @@ async fn verify_py_verifies_an_export_with_a_checkpoint_and_a_rekey() {
     );
 
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/log-format/vectors/28/verify.py");
+        .join("../../docs/log-format/vectors/29/verify.py");
     let run = Command::new("python3").arg(&script).arg(&dir).output();
     let run = match run {
         Ok(run) => run,
@@ -172,7 +172,7 @@ type Damage<'a> = (&'a SegmentFile, &'a dyn Fn(&mut Value), Position);
 #[test]
 fn verify_py_refuses_the_negative_vector_whose_known_at_goes_back() {
     let vectors =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/vectors/28");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/vectors/29");
     let said = python(
         &vectors.join("verify.py"),
         &vectors.join("negative/known-at-goes-back"),
@@ -523,4 +523,36 @@ async fn an_import_whose_reclaim_fails_is_imported_owing_it() {
         refused.is_err_and(|e| e.contains("ImportNotEmpty")),
         "a second import onto the lake is refused as not empty: {again:?}"
     );
+}
+
+/// The store's `import_through` door stops at the position it is given:
+/// the hosts' harnesses import through `import_with`, so this is the door's
+/// one test.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_import_through_a_position_stops_there() {
+    let store = lake("import-through").await;
+    let head = store.head().await.unwrap();
+    assert!(head.0 >= 2, "{head:?}");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("import-through-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    lakelands_core::export::write(store.as_ref(), &dir)
+        .await
+        .unwrap();
+    let seams = Seams {
+        engines: vec![Arc::new(MemoryOpener::new())],
+        ..Seams::default()
+    };
+    let through = Position(head.0 - 1);
+    let imported = lakelands_store::import_through(
+        Location::memory("import-through"),
+        seams,
+        dir.clone(),
+        Some(through),
+    )
+    .await
+    .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(imported.through, through, "{imported:?}");
+    assert_eq!(imported.events, through.0 + 1, "{imported:?}");
 }

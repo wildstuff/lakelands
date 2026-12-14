@@ -51,6 +51,7 @@ pub const KIND: &str = "conformance";
 #[derive(Default)]
 struct Calls {
     made: BTreeMap<String, usize>,
+    asked: BTreeMap<String, usize>,
     unplugged: BTreeSet<String>,
     causes: BTreeMap<String, Vec<Option<CallCause>>>,
 }
@@ -64,6 +65,12 @@ fn calls() -> &'static Mutex<Calls> {
     static CALLS: OnceLock<Mutex<Calls>> = OnceLock::new();
     CALLS.get_or_init(Mutex::default)
 }
+
+/// How many times one call, the same lake, function, inputs and cause, may
+/// be asked of the backing. A store asks a call again only where nothing
+/// recorded its output, so a write that answers without recording one
+/// makes the settle ask for ever; the bound ends that as a failure.
+const ASKS_OF_ONE_CALL: usize = 200;
 
 /// The scripted backing.
 struct Scripted;
@@ -85,6 +92,16 @@ impl FunctionBacking for Scripted {
         {
             let mut c = lock(calls());
             *c.made.entry(token.clone()).or_default() += 1;
+            let asks = c.asked.entry(format!("{call:?}")).or_default();
+            *asks += 1;
+            assert!(
+                *asks <= ASKS_OF_ONE_CALL,
+                "the call of `{}` for {:?} was asked {ASKS_OF_ONE_CALL} times and its output is \
+                 still not recorded: the write that records an output answered without \
+                 writing it",
+                call.function,
+                call.cause.as_ref().map(|c| (&c.ty, &c.key)),
+            );
             let cause = call.cause.clone();
             c.causes.entry(token.clone()).or_default().push(cause);
             if c.unplugged.contains(&token) {

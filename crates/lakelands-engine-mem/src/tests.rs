@@ -454,6 +454,7 @@ fn a_scan_orders_by_when_a_field_was_learned() {
         procedure_version: None,
         error: None,
         erased: false,
+        left_behind: false,
         on_behalf_of: None,
     };
     fold(e.as_ref(), 0, |p| {

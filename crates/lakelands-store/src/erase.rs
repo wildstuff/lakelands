@@ -12,25 +12,30 @@ use lakelands_api::event::EventBody;
 use lakelands_api::id::KeyId;
 use lakelands_api::quarantine::ClosedWhy;
 use lakelands_api::write::{Breach, EraseReport, RecordField, RemovedField, Selection};
-use lakelands_api::{Error, FieldName, Position, Result, TypeName};
+use lakelands_api::{Error, FieldName, Position, Result, SourceId, TypeName};
 
 use crate::forget::{count, counted, named_now};
 use crate::lake::{Lake, Writer, owing_now};
 use crate::log::Draft;
+use crate::ontology::Ontology;
 use crate::quarantine::{by_id, close_of};
-use crate::remove::{Fixed, Removal, chain, keys_of, owner, takeable, told};
+use crate::remove::{Fixed, Removal, chain, keys_of, owner, takeable};
 
-/// A field's erased versions, and the keys each value was sealed under.
-type Taken = (u64, Vec<Vec<KeyId>>);
+/// An apart key with its source: two sources' key ids may be the same.
+type Apart = (SourceId, KeyId);
+
+/// A field's erased versions, and the apart keys each value was sealed
+/// under.
+type Taken = (u64, Vec<Vec<Apart>>);
 
 /// What the act takes, as the walk tallies it.
 #[derive(Default)]
 struct Tally {
     versions: Vec<u64>,
     fields: BTreeMap<(TypeName, FieldName), Taken>,
-    sources: BTreeSet<lakelands_api::SourceId>,
-    inside: BTreeSet<KeyId>,
-    outside: BTreeSet<KeyId>,
+    sources: BTreeSet<SourceId>,
+    inside: BTreeSet<Apart>,
+    outside: BTreeSet<Apart>,
 }
 
 /// The erase of `selection` on `w`, or, on a `preflight`, its report with
@@ -68,10 +73,12 @@ pub(crate) fn erase(
         apart: Vec::new(),
         fixed: Fixed::of(&w.ontology, &renames, at),
         chain: None,
+        owners: Vec::new(),
     };
     act.chain = chain(lake, view.as_ref(), &act)?;
-    let t = walk(lake, w, view.as_ref(), &act, &renames)?;
-    let apart = apart_of(lake, &act, &t)?;
+    let earlier = crate::remove::earlier(lake, view.as_ref())?;
+    let t = walk(lake, &w.ontology, &act, &renames, &earlier)?;
+    let apart = apart_of(lake, &t)?;
     let report = report_of(w, view.as_ref(), selection, &t, &apart)?;
     let mut report = EraseReport {
         quarantined: entry
@@ -107,7 +114,7 @@ pub(crate) fn erase(
         EventBody::ValuesErased {
             selection: selection.clone(),
             keys: Vec::new(),
-            apart: apart.clone(),
+            apart: ids(&apart),
         },
     )];
     // An open entry the act empties is closed `removed` in the same append.
@@ -117,8 +124,16 @@ pub(crate) fn erase(
             .map(|q| Draft::system(now, close_of(&q, ClosedWhy::Removed))),
     );
     drop(view);
-    // The append destroys the apart keys once it is durable.
+    // Its keys are doomed before the append, so a window from here on
+    // takes a new one, and destroyed once it is durable: a crash between
+    // leaves the act owed, whose finish destroys them (126).
+    for (source, k) in &apart {
+        lake.keys.doom(source, std::slice::from_ref(k));
+    }
     let appended = lake.append(w, drafts)?;
+    for (source, k) in &apart {
+        lake.keys.destroy_apart(source, std::slice::from_ref(k))?;
+    }
     let view = lake.engine.view(None)?;
     let mut restate = lake.restate_for_act(view.as_ref(), &act)?;
     drop(view);
@@ -135,13 +150,13 @@ pub(crate) fn erase(
 /// What `act` takes of the log before it, as the walk tallies it.
 fn walk(
     lake: &Lake,
-    w: &Writer,
-    view: &dyn lakelands_api::engine::ProjectionView,
+    o: &Ontology,
     act: &Removal,
     renames: &[lakelands_api::principal::Renamed],
+    earlier: &[Removal],
 ) -> Result<Tally> {
     let at = act.at;
-    let earlier = told(lake, view)?;
+    let earlier: Vec<&Removal> = earlier.iter().filter(|r| r.at < at).collect();
     let mut t = Tally::default();
     'walk: for page in lake.pages(Position::GENESIS) {
         for e in page? {
@@ -152,22 +167,19 @@ fn walk(
                 EventBody::RecordQuarantined { sealed, .. } => sealed.as_ref(),
                 _ => e.sealed.as_ref(),
             };
-            let apart = sealed
-                .into_iter()
-                .flat_map(keys_of)
-                .filter(|k| k.0)
-                .map(|k| k.1);
+            let apart: Vec<Apart> = (e.source.iter())
+                .flat_map(|s| sealed.into_iter().flat_map(keys_of).map(move |k| (s, k)))
+                .filter(|(_, k)| k.0)
+                .map(|(s, k)| (s.clone(), k.1))
+                .collect();
+            // A key any write outside the selection names stays (126).
             if !act.selects(&e) {
-                if act.source.is_some() && e.source == act.source {
-                    t.outside.extend(apart);
-                }
+                t.outside.extend(apart);
                 continue;
             }
-            t.inside.extend(apart);
-            let under = |f: &FieldName| {
-                sealed
-                    .filter(|s| s.fields.contains(f))
-                    .map_or_else(Vec::new, |s| s.apart.clone())
+            let under = |f: &FieldName| match sealed {
+                Some(s) if s.fields.contains(f) => apart.clone(),
+                _ => Vec::new(),
             };
             let before = earlier.iter().filter(|r| r.selects(&e));
             let (ty, written): (&TypeName, Vec<&FieldName>) = match &e.body {
@@ -185,17 +197,27 @@ fn walk(
                         .filter(|s| s.boxed.is_some())
                         .map_or(&[][..], |s| &s.fields);
                     let plain = patch.iter().filter(|(_, v)| !v.is_null()).map(|(f, _)| f);
-                    let decl = w.ontology.ty(ty).ok();
-                    let earlier: Vec<&Removal> = earlier.iter().filter(|r| r.selects(&e)).collect();
-                    let taken = |f: &&FieldName| {
-                        decl.is_some_and(|d| takeable(d, f))
-                            && act.takes(e.position, ty, f)
-                            && !earlier.iter().any(|r| r.takes(e.position, ty, f))
-                    };
+                    let decl = o.ty(ty).ok();
+                    let earlier: Vec<&Removal> =
+                        earlier.iter().copied().filter(|r| r.selects(&e)).collect();
+                    let by = |r: &&Removal, f: &FieldName| r.takes(e.position, ty, f);
+                    let gone = |f: &FieldName| decl.is_some_and(|d| takeable(d, f));
+                    let earlier = |f: &FieldName| earlier.iter().any(|r| by(r, f));
+                    // A value it leaves standing keeps the key that seals it:
+                    // a box's other member, or a field the erase does not take.
+                    let sealed = sealed.map_or(&[][..], |s| &s.fields);
+                    if sealed
+                        .iter()
+                        .any(|f| !gone(f) || !(by(&act, f) || earlier(f)))
+                    {
+                        t.outside.extend(apart.iter().cloned());
+                    }
+                    let taken = |f: &&FieldName| gone(f) && by(&act, f) && !earlier(f);
                     (ty, plain.chain(boxed).filter(taken).collect())
                 }
                 _ => continue,
             };
+            t.inside.extend(apart.iter().cloned());
             t.versions.push(e.position.0);
             t.sources.extend(e.source.clone());
             for f in written {
@@ -209,19 +231,28 @@ fn walk(
     Ok(t)
 }
 
-/// The apart keys of `act`'s source the tally `t` lets it destroy.
-fn apart_of(lake: &Lake, act: &Removal, t: &Tally) -> Result<Vec<KeyId>> {
-    // A delivery's own apart key goes where it seals nothing outside the
-    // selection; no other key is destroyed (115).
+/// The apart keys the tally `t` lets an act take: each a selected write
+/// names where it seals no value the act leaves standing (115, 126). The
+/// one rule, as the act runs and as its keys' sources are read after it.
+fn taken(t: &Tally) -> impl Iterator<Item = &Apart> {
+    t.inside.difference(&t.outside)
+}
+
+/// The apart keys of [`taken`] the act destroys: those the key store holds.
+fn apart_of(lake: &Lake, t: &Tally) -> Result<Vec<Apart>> {
     let mut apart = Vec::new();
-    if let Some(source) = &act.source {
-        for k in t.inside.difference(&t.outside) {
-            if lake.keys.holds(source, k)? {
-                apart.push(k.clone());
-            }
+    for (source, k) in taken(t) {
+        if lake.keys.holds(source, k)? {
+            apart.push((source.clone(), k.clone()));
         }
     }
     Ok(apart)
+}
+
+/// The key ids of `apart`, as the event and the report name them.
+fn ids(apart: &[Apart]) -> Vec<KeyId> {
+    let ids: BTreeSet<&KeyId> = apart.iter().map(|(_, k)| k).collect();
+    ids.into_iter().cloned().collect()
 }
 
 /// The apart keys the erase of the closed entry `id` destroys, as the
@@ -244,9 +275,27 @@ pub(crate) fn apart_on_close(
         apart: Vec::new(),
         fixed: Fixed::of(&w.ontology, &renames, at),
         chain: None,
+        owners: Vec::new(),
     };
-    let t = walk(lake, w, view.as_ref(), &act, &renames)?;
-    apart_of(lake, &act, &t)
+    let earlier = crate::remove::earlier(lake, view.as_ref())?;
+    let t = walk(lake, &w.ontology, &act, &renames, &earlier)?;
+    Ok(ids(&apart_of(lake, &t)?))
+}
+
+/// The apart keys, each with its source, the erase `act` destroyed, as
+/// its walk under `o`, the ontology at it, after the acts `earlier`, tells
+/// them again: its event names their ids alone (126).
+pub(crate) fn owners(
+    lake: &Lake,
+    o: &Ontology,
+    act: &Removal,
+    earlier: &[Removal],
+) -> Result<Vec<Apart>> {
+    let t = walk(lake, o, act, &[], earlier)?;
+    Ok(taken(&t)
+        .filter(|(_, k)| act.apart.contains(k))
+        .cloned()
+        .collect())
 }
 
 /// The report of the tally `t`: the record it touches, kept alive, the
@@ -256,7 +305,7 @@ fn report_of(
     view: &dyn lakelands_api::engine::ProjectionView,
     selection: &Selection,
     t: &Tally,
-    apart: &[KeyId],
+    apart: &[Apart],
 ) -> Result<EraseReport> {
     let mut unshredded = 0;
     let fields: Vec<RemovedField> = (t.fields.iter())
@@ -296,6 +345,7 @@ fn report_of(
             constraint: "required".into(),
             records: 1,
             sample_keys: vec![key.clone()],
+            groups: Vec::new(),
             field: Some(f.name.clone()),
         }));
         // An erased member stays in its set, its erased fields null: each
@@ -330,7 +380,7 @@ fn report_of(
         fields,
         versions: t.versions.len() as u64,
         keys: Vec::new(),
-        apart: apart.to_vec(),
+        apart: ids(apart),
         kept,
         // The act never takes a reference nor retires a record, so it
         // strands no reference.

@@ -106,7 +106,7 @@ async fn a_write_that_breaks_its_set_is_refused_naming_the_parent() {
     )
     .await;
     assert!(
-        matches!(case_of(&over), Some(Case::SetRuleBroken { constraint, ty, parent })
+        matches!(case_of(&over), Some(Case::SetRuleBroken { constraint, ty, parent, .. })
             if constraint.as_str() == "within" && ty.as_str() == "line"
                 && parent.key.as_str() == "I-1" && parent.ty.as_str() == "invoice"),
         "{over:?}"

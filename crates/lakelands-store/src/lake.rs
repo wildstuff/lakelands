@@ -72,7 +72,7 @@ use fold::{Beside, Migrated, Recomputed, Step, Swapped};
 pub(crate) use fold::{
     computes, computes_again, computing_changed, fields_again, renamed_fields, using_types,
 };
-pub(crate) use open::opener;
+pub(crate) use open::{lease_drafts, opener};
 
 /// What only the writer changes.
 pub struct Writer {
@@ -211,6 +211,7 @@ pub(crate) fn ends_a_range(body: &EventBody) -> bool {
         | EventBody::SourceForgotten { .. }
         | EventBody::ValuesRemoved { .. }
         | EventBody::ValuesErased { .. }
+        | EventBody::KeysLeftBehind { .. }
         | EventBody::SourcePurged { .. }
         | EventBody::ActWhole { .. }
         | EventBody::ValuesThinned { .. }
@@ -883,10 +884,22 @@ impl Lake {
         now
     }
 
-    /// [`Self::catch_up`] on the writer held.
-    fn catch_up_in(&self, w: &mut Writer) -> Result<()> {
+    /// Set the writer's tip to the log's last event, and its clock to that
+    /// event's time; answers the position the projection folded through.
+    pub(crate) fn at_log_end(&self, w: &mut Writer) -> Result<Option<Position>> {
         let folded;
         (folded, w.tip) = ends(self.engine.as_ref())?;
+        if let Some((pos, _)) = &w.tip
+            && let Some(e) = self.read_events(*pos, 1)?.first()
+        {
+            w.last_known_at = e.known_at;
+        }
+        Ok(folded)
+    }
+
+    /// [`Self::catch_up`] on the writer held.
+    fn catch_up_in(&self, w: &mut Writer) -> Result<()> {
+        let folded = self.at_log_end(w)?;
         {
             let view = self.engine.view(None)?;
             w.ontology = Ontology::at(view.as_ref())?.named();
@@ -896,12 +909,6 @@ impl Lake {
             let last = last_act(self.engine.view(None)?.as_ref())?;
             let at = self.read_events(last, 1)?.first().map(|e| e.known_at);
             self.act_at(last, at.unwrap_or(Timestamp(i64::MIN)));
-        }
-        // The last event's time.
-        if let Some((pos, _)) = &w.tip
-            && let Some(e) = self.read_events(*pos, 1)?.first()
-        {
-            w.last_known_at = e.known_at;
         }
         // Only the writer folds; a handle opened read-only reads what the
         // writer folded, and writes nothing.
@@ -1014,17 +1021,7 @@ impl Lake {
         if who.grants.types.is_empty() {
             return Ok((make(who, &[], at, force), None));
         }
-        // A grant names the types of this lake: a borrowed one is another
-        // lake's, and nothing here is granted on it. It is judged here, and
-        // not where a grant is made, because a grant arrives with the
-        // principal on each call: no door takes one by itself. Each granted
-        // name is looked up, as the grants are the fewer.
-        let borrowed = who.grants.types.keys().find(|t| force.borrows(t)).cloned();
-        if let Some(ty) = borrowed {
-            return Err(Error::invalid(lakelands_api::error::Case::BorrowedGrant {
-                ty,
-            }));
-        }
+        refuse_borrowed(&who, force)?;
         let read = head.is_none().then(|| self.renames(None)).transpose()?;
         let list = head.or(read.as_deref()).unwrap_or_default();
         Ok((make(who, list, at, force), Some(list.len())))
@@ -1432,6 +1429,7 @@ impl Lake {
             return Ok(());
         }
         let at: Vec<Position> = acts.keys().copied().collect();
+        let mut earlier = None;
         for act in self
             .read_these(&at)?
             .iter()
@@ -1439,7 +1437,21 @@ impl Lake {
         {
             if let Some(source) = &act.source {
                 self.keys.doom(source, &act.keys);
-                self.keys.doom(source, &act.apart);
+            }
+            // An erase's keys carry the sources the log reads them from,
+            // once per act still owed: a done act's keys are gone (126).
+            if act.source.is_none() && acts.get(&act.at).is_some_and(|s| s == "done") {
+                continue;
+            }
+            let view = self.engine.view(None)?;
+            let earlier = match &mut earlier {
+                Some(earlier) => earlier,
+                None => earlier.insert(crate::remove::earlier(self, view.as_ref())?),
+            };
+            for (source, k) in
+                crate::remove::owned(self, view.as_ref(), act, earlier, None)?.apart_keys()
+            {
+                self.keys.doom(&source, &[k]);
             }
         }
         for (source, state) in &forgotten {
@@ -2202,6 +2214,7 @@ fn reads_a_record(body: &EventBody) -> bool {
         | EventBody::SourceForgotten { .. }
         | EventBody::ValuesRemoved { .. }
         | EventBody::ValuesErased { .. }
+        | EventBody::KeysLeftBehind { .. }
         | EventBody::SourcePurged { .. }
         | EventBody::ActWhole { .. } => false,
     }
@@ -2519,6 +2532,21 @@ impl Staged {
         ty: &TypeName,
     ) -> Result<Option<crate::kept::State>> {
         self.reads.state(view, ty)
+    }
+}
+
+/// Refuse a principal granted on a type `force` borrows: a grant names the
+/// types of this lake, a borrowed one is another lake's, and nothing here
+/// is granted on it. It is judged where a sight is made, and not where a
+/// grant is made, because a grant arrives with the principal on each call:
+/// no door takes one by itself. Each granted name is looked up, as the
+/// grants are the fewer.
+pub(crate) fn refuse_borrowed(who: &Principal, force: &dyn InForce) -> Result<()> {
+    match who.grants.types.keys().find(|t| force.borrows(t)) {
+        Some(ty) => Err(Error::invalid(lakelands_api::error::Case::BorrowedGrant {
+            ty: ty.clone(),
+        })),
+        None => Ok(()),
     }
 }
 

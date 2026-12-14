@@ -268,3 +268,35 @@ fn a_vector_record_opens_to_itself() {
     bad.bytes[at] = if bad.bytes[at] == b'1' { b'2' } else { b'1' };
     assert!(open(&bad).is_err());
 }
+
+/// The value a sealed event is returned with is the one its canonical
+/// bytes read as, so a writer frames it without reading them again; one
+/// holding a float is not returned, since its bytes may read otherwise.
+#[test]
+fn a_sealed_value_is_what_its_bytes_read_as_unless_it_holds_a_float() {
+    let mut patch = std::collections::BTreeMap::new();
+    patch.insert("n".into(), json!(9_007_199_254_740_993_u64));
+    patch.insert("s".into(), json!(["a", {"b": true}]));
+    let upserted = |patch| {
+        draft(EventBody::RecordUpserted {
+            ty: "note".into(),
+            key: "n1".into(),
+            version: lakelands_api::Version(1),
+            patch,
+            made: true,
+        })
+    };
+    let at = |d| seal_judged(&"finance".into(), Position(3), &Digest::zero(), 1, d);
+    let (_, stored, _, value) = at(upserted(patch.clone()));
+    let read: serde_json::Value = serde_json::from_slice(&stored.bytes).unwrap();
+    assert_eq!(value, Some(read));
+    patch.insert("f".into(), json!(2.0));
+    let (_, stored, _, value) = at(upserted(patch.clone()));
+    assert_eq!(value, None);
+    let read: serde_json::Value = serde_json::from_slice(&stored.bytes).unwrap();
+    assert_eq!(read.pointer("/body/patch/f"), Some(&json!(2)));
+    patch.remove("f");
+    patch.insert("s".into(), json!(["a", 2.0]));
+    let (_, _, _, value) = at(upserted(patch));
+    assert_eq!(value, None, "a float in an array is found too");
+}

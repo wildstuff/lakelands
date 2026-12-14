@@ -75,12 +75,20 @@ pub fn shape(ty: &TypeDecl) -> Result<Value, ViewConditionError> {
         Some(view) => view_shape(view)?,
         None => Value::Null,
     };
-    Ok(json!({
-        "key": ty.key_fields(),
-        "fields": fields(&ty.fields),
-        "relations": relations(&ty.relations),
-        "view": view,
-    }))
+    // Built member by member: what `json!` is given it serialises again,
+    // and the fields' values are built already (lakelands#2082).
+    let members = [
+        ("key", json!(ty.key_fields())),
+        ("fields", Value::Array(fields(&ty.fields))),
+        ("relations", Value::Array(relations(&ty.relations))),
+        ("view", view),
+    ];
+    Ok(Value::Object(
+        members
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    ))
 }
 
 /// A view's shape: its source, its conditions in typed form, its
@@ -184,12 +192,13 @@ fn relations(list: &[RelationDecl]) -> Vec<Value> {
     sorted
         .into_iter()
         .map(|r| {
-            json!({
+            let mut shape = json!({
                 "name": r.name,
                 "target": r.target,
                 "cardinality": r.cardinality,
-                "fields": fields(&r.fields),
-            })
+            });
+            shape["fields"] = Value::Array(fields(&r.fields));
+            shape
         })
         .collect()
 }

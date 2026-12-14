@@ -5,6 +5,7 @@
 //! with every such key, and taking the delivery back destroys its key and
 //! no version.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use lakelands_api::event::Sealed;
@@ -26,9 +27,9 @@ check! { APART_DELIVERIES = a_set_of_deliveries_shreds_what_it_takes_whole, "065
 check! { APART_STREAMING = a_call_writing_past_an_act_takes_a_new_key_apart, "065, 099 (lakelands#1214): an ingest of the delivery `late`, sealed apart, writes `p2` in its first window and then waits; an act taking `late` back lands before its next window, its key store failing to destroy `late`'s key, so the act answers the failure with the key held; the call then writes `p3`, whose `sealed.apart` names a new key, not the one the act named, since the act did not select it; after the road beside the writer's next open finishes the act, `p2` reads its name erased and `p3` reads Cy, as do a writer opened again and a rebuild", reopens }
 check! { APART_OFF = an_ingest_not_sealed_apart_seals_as_before, "065 (lakelands#1214): an ingest that does not ask `sealed_apart` seals under the source's version alone, `sealed` naming no `apart` and the key store making no key apart; one that asks it and writes no erasable value seals nothing and asks for no key; and with a key store that makes no key apart, one that asks it and writes an erasable value is refused as unbound (`key_apart`) and appends nothing, while the same records without it are written", reopens }
 check! { APART_KEPT = a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import, "065, 099 (lakelands#1214): an act taking back the delivery `late`, sealed apart, whose key store fails to destroy its key appends its event and answers the failure, the key held; the road beside the writer's next open finishes it, destroying the key, `p2` reads its name erased before the act and at the head, and a repeat appends nothing; an export made after it imports with the key store as it is, `p2` erased and `p1` read; imported beside a key store that makes no key apart, the import opens, nothing asked of it to destroy; imported with a backup of the key store from before the act, the import's finish destroys the backup's key; and imported with no key store it is refused as unbound, `p1`'s version still needed", given }
-check! { APART_PER_DELIVERY = a_delivery_a_record_names_is_sealed_under_a_key_of_its_own, "065, extended (lakelands#1528): one call of `crm` in `page`, sealed apart at a `commit_window` of 2, writes `a` and `b` in `item-1`, `c` in `item-2` and `d` in the call's, and quarantines `q` in `item-2`: three keys apart, `item-1`'s shared by `a` and `b` across two windows, and `q`'s cell sealed under `item-2`'s, as `c` is; taking `item-1` back with `require_shredded` destroys its key alone, `a` and `b` retired while `c` and `d` read their names, after a writer opened again and a rebuild too", reopens }
-check! { APART_ASKED_ONCE = a_window_asks_for_its_keys_apart_in_one_request, "065, extended (lakelands#1528): under a key store that counts its requests, six one-record deliveries over two sources sealed apart at a `commit_window` of 6 make one request of six keys and no other, at 2 three requests of two; a window whose keys the call keeps already makes none; where the request answers five keys for six, the sixth record's is asked alone and the six are sealed under six keys apart; where the request fails and `create_apart` refuses `unbound` at the record at index 3, that record is refused with `from` 2 and nothing of its window is appended", reopens }
-check! { APART_MADE_NOT_READ = a_key_apart_a_call_made_is_not_read_back, "065, extended (lakelands#1937): under a key store that answers the keys it made and counts the reads of them, six one-record deliveries sealed apart at a `commit_window` of 6, and six more at 2, read no key apart, while the twelve records are sealed under twelve; a writer opened again reads every name, asking the key store for the keys", reopens }
+check! { APART_PER_DELIVERY = a_delivery_a_record_names_is_sealed_under_a_key_of_its_own, "065, extended (lakelands#1528): one call of `crm` in `page`, sealed apart at a `commit_window` of 2, writes `a` and `b` in `item-1`, `c` in `item-2` and `d` in the call's, and quarantines `q` in `item-2`: three keys apart, `item-1`'s shared by `a` and `b` across two windows, and `q`'s cell sealed under `item-2`'s, as `c` is; a later call in `page` writes `e` in `item-1` under `a`'s key and `f` in the call's under `d`'s, making none (126, lakelands#1938); taking `item-1` back with `require_shredded` destroys its key alone, `a`, `b` and `e` retired while `c`, `d` and `f` read their names, after a writer opened again and a rebuild too", reopens }
+check! { APART_ASKED_ONCE = a_window_asks_for_its_keys_apart_in_one_request, "065, extended (lakelands#1528): under a key store that counts its requests, six one-record deliveries over two sources sealed apart at a `commit_window` of 6 make one request of six keys and no other, at 2 three requests of two; a window whose keys the call keeps already makes none, nor does a later call whose pairs' rows name a live key (126, lakelands#1938); where the request answers five keys for six, the sixth record's is asked alone and the six are sealed under six keys apart; where the request fails and `create_apart` refuses `unbound` at the record at index 3, that record is refused with `from` 2 and nothing of its window is appended", reopens }
+check! { APART_MADE_NOT_READ = a_key_apart_a_call_made_is_not_read_back, "065, extended (lakelands#1937): under a key store that answers the keys it made and counts the reads of them, six one-record deliveries sealed apart at a `commit_window` of 6, and six more at 2, read no key apart, nor does a call of three records in the one delivery `c` at 1, whose later windows find the key the call holds in the row (126, lakelands#1938), while the fifteen records are sealed under thirteen; a writer opened again reads every name, asking the key store for the keys", reopens }
 
 async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) -> Held {
     let counted = Arc::new(FailingApart::default());
@@ -60,6 +61,19 @@ async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) 
         let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
         said.await.must("ingesting six deliveries sealed apart")?;
     }
+    let one = |i| {
+        let k = format!("c{i}");
+        source_record("person", &k, json!({"id": k, "name": k}))
+    };
+    let opts = IngestOpts {
+        delivery: Some("c".into()),
+        sealed_apart: true,
+        commit_window: Some(1),
+        ..IngestOpts::default()
+    };
+    let records = (0..3).map(one).collect();
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
+    said.await.must("ingesting three records in `c`")?;
     let reads = counted.reads.load(Ordering::SeqCst);
     ensure!(
         reads == 0,
@@ -68,13 +82,13 @@ async fn a_key_apart_a_call_made_is_not_read_back(store: Store, reopen: Reopen) 
     let sealed = seals(store.as_ref(), before).await?;
     let apart: BTreeSet<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
     ensure!(
-        apart.len() == 12,
-        "twelve deliveries are sealed under twelve keys apart: {sealed:?}"
+        sealed.len() == 15 && apart.len() == 13,
+        "thirteen deliveries are sealed under thirteen keys apart: {sealed:?}"
     );
     let store = again(&reopen, store, seams(), "after the calls").await?;
     let l = Lake::of(store.as_ref());
-    for at_ in ["a", "b"] {
-        for i in 0..6 {
+    for (at_, n) in [("a", 6), ("b", 6), ("c", 3)] {
+        for i in 0..n {
             let k = format!("{at_}{i}");
             let r = at(&l, "person", &k, None).await?;
             ensure!(
@@ -188,6 +202,24 @@ async fn a_delivery_a_record_names_is_sealed_under_a_key_of_its_own(
          `q` is sealed under `c`'s: \
          {sealed:?}, the key store holding {made:?}"
     );
+    let later = store.head().await.must("reading the head")?;
+    apart(
+        &l,
+        "page",
+        vec![p("e", "Eve", Some("item-1")), p("f", "Fay", None)],
+    )
+    .await?;
+    let sealed = seals(store.as_ref(), later).await?;
+    let of = |k: &str| {
+        let s = sealed.iter().find(|(w, _)| *w == format!("ingest {k}"));
+        s.map(|(_, s)| s.apart.clone()).unwrap_or_default()
+    };
+    let made = keys.apart(store.lake(), &crm);
+    ensure!(
+        of("e") == a && of("f") == d && made.len() == 3,
+        "a later call in `page` seals `e` under `item-1`'s key and `f` under the call's: \
+         {sealed:?}, the key store holding {made:?}"
+    );
     let item = Selection::Delivery("item-1".into());
     store
         .remove_values(&crm, &item, true, None)
@@ -202,11 +234,11 @@ async fn a_delivery_a_record_names_is_sealed_under_a_key_of_its_own(
         "taking `item-1` back destroys {a:?} alone: the key store holds {left:?}"
     );
     let read = async |l: &Lake, by: &str| {
-        for k in ["a", "b"] {
+        for k in ["a", "b", "e"] {
             let r = at(l, "person", k, None).await?;
             ensure!(r.is_none(), "{by}, `{k}` is retired: {r:?}");
         }
-        for (k, name) in [("c", "Cy"), ("d", "Dee")] {
+        for (k, name) in [("c", "Cy"), ("d", "Dee"), ("f", "Fay")] {
             let r = at(l, "person", k, None).await?;
             ensure!(
                 r.as_ref()
@@ -269,6 +301,13 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
         asked == [Some(2)],
         "a window whose keys the call keeps makes no request: {asked:?}"
     );
+    let later = (0..6).map(|i| p(format!("f{i}"), format!("a-{i}"), i % 2 == 1));
+    let (said, asked) = call(6, later.collect()).await;
+    said.must("ingesting six records in deliveries written before")?;
+    ensure!(
+        asked.is_empty(),
+        "a pair whose row names a live key is not asked for: {asked:?}"
+    );
     let before = store.head().await.must("reading the head")?;
     counted.short.store(true, Ordering::SeqCst);
     let (said, asked) = call(6, six("d")).await;
@@ -300,18 +339,297 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
     Ok(())
 }
 
+check! { APART_LATER = a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote, "126 (lakelands#1938): `crm` writes `p1` in the delivery `late`, sealed apart, and a later call `p2` in `late`: both events name one key apart, the key store holding it alone; after a writer opened again a third call writes `p3` under it too, and after a rebuild a fourth `p4`; taking `late` back with `require_shredded` destroys it, and a call after the act writes `p5` in `late` under a new key, the key store holding that one alone, and `p5` reads its name; where the key store loses that key behind the lake's back, a call writes `p6`, `p7` and `p8` in `late` under one new key again, the key store holding that one alone, and `p6` reads its name", reopens }
+
+async fn a_later_call_of_a_delivery_seals_under_the_key_the_first_wrote(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm: SourceId = "crm".into();
+    let p = |k: &str| source_record("person", k, json!({"id": k, "name": k}));
+    let mark = store.head().await.must("reading the head")?;
+    apart(&l, "late", vec![p("p1")]).await?;
+    apart(&l, "late", vec![p("p2")]).await?;
+    let store = again(&reopen, store, with(&keys), "between the calls").await?;
+    apart(&Lake::of(store.as_ref()), "late", vec![p("p3")]).await?;
+    store.rebuild().await.must("rebuilding")?;
+    let l = Lake::of(store.as_ref());
+    apart(&l, "late", vec![p("p4")]).await?;
+    let sealed = seals(store.as_ref(), mark).await?;
+    let apart_: BTreeSet<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
+    let made = keys.apart(store.lake(), &crm);
+    ensure!(
+        sealed.len() == 4 && apart_.len() == 1 && made.len() == 1,
+        "four calls in `late`, across a reopen and a rebuild, seal under one key apart: \
+         {sealed:?}, the key store holding {made:?}"
+    );
+    let late = Selection::Delivery("late".into());
+    store
+        .remove_values(&crm, &late, true, None)
+        .await
+        .must("taking `late` back, shredded")?;
+    let after = store.head().await.must("reading the head")?;
+    apart(&l, "late", vec![p("p5")]).await?;
+    let sealed = seals(store.as_ref(), after).await?;
+    let fresh: Vec<_> = (sealed.iter())
+        .flat_map(|(_, s)| &s.apart)
+        .cloned()
+        .collect();
+    let made = keys.apart(store.lake(), &crm);
+    ensure!(
+        fresh.len() == 1 && !apart_.contains(&fresh[0]) && made == fresh,
+        "a call after the act takes a new key apart: {sealed:?}, the key store holding {made:?}"
+    );
+    let r = at(&l, "person", "p5", None).await?;
+    ensure!(
+        r.as_ref()
+            .is_some_and(|r| r.fields.get("name") == Some(&json!("p5"))),
+        "`p5` reads its name: {r:?}"
+    );
+    (keys.destroy_apart(store.lake(), &crm, &fresh[0])).must("losing `p5`'s key")?;
+    let lost = store.head().await.must("reading the head")?;
+    apart(&l, "late", vec![p("p6"), p("p7"), p("p8")]).await?;
+    let sealed = seals(store.as_ref(), lost).await?;
+    let again_: BTreeSet<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
+    let made = keys.apart(store.lake(), &crm);
+    ensure!(
+        sealed.len() == 3 && again_.len() == 1 && !again_.contains(&fresh[0]) && made.len() == 1,
+        "a row whose key is gone takes one new key apart for the call: {sealed:?}, \
+         the key store holding {made:?}"
+    );
+    let r = at(&l, "person", "p6", None).await?;
+    ensure!(
+        r.as_ref()
+            .is_some_and(|r| r.fields.get("name") == Some(&json!("p6"))),
+        "`p6` reads its name: {r:?}"
+    );
+    Ok(())
+}
+
+check! { APART_DUPLICATES = a_call_of_duplicates_asks_for_no_key_apart, "126 (lakelands#1938): under a key store that counts its requests, `crm` writes `p1` and `p2` in the delivery `late`, sealed apart, asking for one key; the same records sent again in `late` append nothing and ask the key store for no key, and so after a writer opened again; and where the key store fails to read `late`'s key, a call writing `p3` in `late` fails, appends nothing and asks for no key it could not seal under", reopens }
+
+async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen) -> Held {
+    let counted = Arc::new(FailingApart::default());
+    let seams = || Seams {
+        keys: Some(counted.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a counting key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let records = || {
+        let p = |k: &str| source_record("person", k, json!({"id": k, "name": k}));
+        vec![p("p1"), p("p2")]
+    };
+    apart(&l, "late", records()).await?;
+    let asked = crate::lock(&counted.asked).clone();
+    ensure!(asked == [Some(1)], "`late` asks for one key: {asked:?}");
+    let dup = async |store: &Store, by: &str| {
+        crate::lock(&counted.asked).clear();
+        let head = store.head().await.must("reading the head")?;
+        apart(&Lake::of(store.as_ref()), "late", records()).await?;
+        let asked = crate::lock(&counted.asked).clone();
+        let now = store.head().await;
+        ensure!(
+            asked.is_empty() && now.as_ref().ok() == Some(&head),
+            "by {by}, duplicates in `late` append nothing and ask for no key: asked {asked:?}, \
+             the head {now:?} after {head:?}"
+        );
+        Ok::<_, Failure>(())
+    };
+    dup(&store, "the same handle").await?;
+    let store = again(&reopen, store, seams(), "before the duplicates").await?;
+    dup(&store, "a writer opened again").await?;
+    crate::lock(&counted.asked).clear();
+    counted.unread.store(true, Ordering::SeqCst);
+    let head = store.head().await.must("reading the head")?;
+    let p3 = source_record("person", "p3", json!({"id": "p3", "name": "p3"}));
+    let said = apart(&Lake::of(store.as_ref()), "late", vec![p3]).await;
+    counted.unread.store(false, Ordering::SeqCst);
+    let asked = crate::lock(&counted.asked).clone();
+    let now = store.head().await;
+    ensure!(
+        said.is_err() && asked.is_empty() && now.as_ref().ok() == Some(&head),
+        "a key that fails to read fails the call and asks for no other: asked {asked:?}, said {said:?}, \
+         the head {now:?} after {head:?}"
+    );
+    Ok(())
+}
+
+check! { APART_UNNAMED = a_key_a_window_made_and_its_append_does_not_name_is_destroyed, "126 (lakelands#1941): one window of `crm`, sealed apart, writes `r1` in `bad-1` and `r2` in `bad-2`, whose city is not text: the window is refused and appends nothing, and the key store holds neither key it made; `p1`, written in `plain` not sealed apart, is sent again there sealed apart: a duplicate with no row, it appends nothing and leaves no key; `p2` in `ok`, sealed apart, leaves the one key its event names, as does a writer opened again", reopens }
+
+async fn a_key_a_window_made_and_its_append_does_not_name_is_destroyed(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    let p = |k: &str, at: &str, fields: Value| SourceRecord {
+        delivery: Some(at.into()),
+        ..source_record("person", k, fields)
+    };
+    let head = store.head().await.must("reading the head")?;
+    let bad = vec![
+        p("r1", "bad-1", json!({"id": "r1", "name": "r1"})),
+        p("r2", "bad-2", json!({"id": "r2", "name": "r2", "city": 5})),
+    ];
+    let opts = IngestOpts {
+        sealed_apart: true,
+        ..IngestOpts::default()
+    };
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, bad).await;
+    let (now, held) = (store.head().await, keys.apart(store.lake(), &crm));
+    ensure!(
+        said.is_err() && now.as_ref().ok() == Some(&head) && held.is_empty(),
+        "a refused window appends nothing and leaves no key apart: said {said:?}, the head {now:?} \
+         after {head:?}, the key store holding {held:?}"
+    );
+    let p1 = || vec![p("p1", "plain", json!({"id": "p1", "name": "p1"}))];
+    l.ingest("crm", p1())
+        .await
+        .must("ingesting `p1` in `plain`")?;
+    let head = store.head().await.must("reading the head")?;
+    apart(&l, "plain", p1()).await?;
+    let (now, held) = (store.head().await, keys.apart(store.lake(), &crm));
+    ensure!(
+        now.as_ref().ok() == Some(&head) && held.is_empty(),
+        "a duplicate with no row appends nothing and leaves no key apart: the head {now:?} \
+         after {head:?}, the key store holding {held:?}"
+    );
+    apart(
+        &l,
+        "ok",
+        vec![p("p2", "ok", json!({"id": "p2", "name": "p2"}))],
+    )
+    .await?;
+    let sealed = seals(store.as_ref(), head).await?;
+    let named: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        named.len() == 1 && held == named,
+        "a written record leaves the one key its event names: {sealed:?}, the key store holding {held:?}"
+    );
+    let store = again(&reopen, store, with(&keys), "after the calls").await?;
+    let r = at(&Lake::of(store.as_ref()), "person", "p2", None).await?;
+    ensure!(
+        r.as_ref()
+            .is_some_and(|r| r.fields.get("name") == Some(&json!("p2"))),
+        "a writer opened again reads `p2`'s name: {r:?}"
+    );
+    Ok(())
+}
+
+check! { APART_IN_DOUBT = a_key_an_append_in_doubt_names_is_kept, "126 (lakelands#1941): under an engine whose next append is refused as the lease lost, saying it appended nothing, a window of `crm` sealed apart writing `p0` in `none` is refused, the head unmoved and the key store holding no key apart; opened again, under one whose next append lands and then answers the lease lost with its commit in doubt, `p1` in `doubt` is refused too, but the key it made stands: a writer opened again finds the event that names it, and the key store holds that key alone, and reads `p1`'s name", given }
+
+async fn a_key_an_append_in_doubt_names_is_kept(store: Store, given: Given) -> Held {
+    let (keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
+    let fails: super::forgotten::Fails = Arc::default();
+    let fault = |store| (given.fault)(store, with(&keys), super::forgotten::failing(&fails));
+    let store = fault(store).await.doing("the harness opened no lake")?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    let opts = |at: &str| IngestOpts {
+        delivery: Some(at.into()),
+        sealed_apart: true,
+        ..IngestOpts::default()
+    };
+    let p = |k: &str| vec![source_record("person", k, json!({"id": k, "name": k}))];
+    let head = store.head().await.must("reading the head")?;
+    fails[18].store(1, Ordering::SeqCst);
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts("none"), p("p0"));
+    let (now, held) = (store.head().await, keys.apart(store.lake(), &crm));
+    ensure!(
+        said.await.is_err() && now.as_ref().ok() == Some(&head) && held.is_empty(),
+        "an append that says it appended nothing leaves no key apart: the head {now:?} after \
+         {head:?}, the key store holding {held:?}"
+    );
+    let store = fault(store)
+        .await
+        .doing("the harness opened no lake again")?;
+    let l = Lake::of(store.as_ref());
+    fails[17].store(1, Ordering::SeqCst);
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts("doubt"), p("p1"));
+    ensure!(
+        said.await.is_err(),
+        "an append answered in doubt is refused"
+    );
+    let store = again(&given.reopen, store, with(&keys), "after the doubt").await?;
+    let sealed = seals(store.as_ref(), head).await?;
+    let named: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        named.len() == 1 && held == named,
+        "an append in doubt keeps the key its event names: {sealed:?}, the key store holding {held:?}"
+    );
+    let r = at(&Lake::of(store.as_ref()), "person", "p1", None).await?;
+    ensure!(
+        r.as_ref()
+            .is_some_and(|r| r.fields.get("name") == Some(&json!("p1"))),
+        "a writer opened again reads `p1`'s name: {r:?}"
+    );
+    Ok(())
+}
+
+check! { APART_RACE = two_calls_of_one_delivery_keep_one_key_apart, "126 (lakelands#1938): two calls of `crm` in the delivery `race`, sealed apart at a `commit_window` of 1, each writing three records, run together: their six events name one key apart, and the key store holds that key alone", reopens }
+
+async fn two_calls_of_one_delivery_keep_one_key_apart(store: Store, reopen: Reopen) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm: SourceId = "crm".into();
+    let mark = store.head().await.must("reading the head")?;
+    let call = |at: &'static str| -> Caller<'_, Held> {
+        let each = |i| {
+            let k = format!("{at}{i}");
+            source_record("person", &k, json!({"id": k, "name": k}))
+        };
+        let opts = IngestOpts {
+            delivery: Some("race".into()),
+            sealed_apart: true,
+            commit_window: Some(1),
+            ..IngestOpts::default()
+        };
+        let records = (0..3).map(each).collect();
+        let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
+        Box::pin(async move {
+            said.await.must(&format!("ingesting `{at}` in `race`"))?;
+            Ok(())
+        })
+    };
+    join_all(vec![call("a"), call("b")])
+        .await
+        .into_iter()
+        .collect::<Held>()?;
+    let sealed = seals(store.as_ref(), mark).await?;
+    let apart_: BTreeSet<_> = (sealed.iter()).flat_map(|(_, s)| &s.apart).collect();
+    let made = keys.apart(store.lake(), &crm);
+    ensure!(
+        sealed.len() == 6 && apart_.len() == 1 && made.len() == 1,
+        "two calls racing in `race` keep one key apart: {sealed:?}, the key store holding {made:?}"
+    );
+    Ok(())
+}
+
 /// The suite's key store, whose `destroy_apart` and `create_apart_many`
 /// fail while `fails` is set, and whose `create_apart_many` answers one
 /// key short while `short` is. It counts its requests for keys apart in
 /// `asked`, the size of each `create_apart_many` and `None` for each
 /// `create_apart`, which refuses as unbound once `alone` is spent. Every
 /// key apart it made is in `apart`, and `reads` counts the `key` calls
-/// that ask for one of them.
+/// that ask for one of them, which fail while `unread` is set.
 #[derive(Default)]
 struct FailingApart {
     keys: Arc<Keys>,
     fails: AtomicBool,
     short: AtomicBool,
+    unread: AtomicBool,
     asked: std::sync::Mutex<Vec<Option<usize>>>,
     alone: std::sync::Mutex<Option<usize>>,
     apart: std::sync::Mutex<BTreeSet<KeyId>>,
@@ -340,6 +658,10 @@ impl KeyStore for FailingApart {
     ) -> lakelands_api::Result<Option<DataKey>> {
         if crate::lock(&self.apart).contains(id) {
             self.reads.fetch_add(1, Ordering::SeqCst);
+            if self.unread.load(Ordering::SeqCst) {
+                let lake = "the key store".to_owned();
+                return Err(Error::unavailable(Situation::Busy { lake }));
+            }
         }
         self.keys.key(lake, source, id)
     }
@@ -398,13 +720,22 @@ impl KeyStore for FailingApart {
 
 /// Ingest `records` from `crm` in the delivery `delivery`, sealed apart.
 async fn apart(l: &Lake, delivery: &str, records: Vec<SourceRecord>) -> Held {
+    apart_from(l, &SourceId::from("crm"), delivery, records).await
+}
+
+/// Ingest `records` from `source` in the delivery `delivery`, sealed apart.
+async fn apart_from(
+    l: &Lake,
+    source: &SourceId,
+    delivery: &str,
+    records: Vec<SourceRecord>,
+) -> Held {
     let opts = IngestOpts {
         delivery: Some(delivery.into()),
         sealed_apart: true,
         ..IngestOpts::default()
     };
-    let crm = SourceId::from("crm");
-    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
+    let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, source, opts, records);
     said.await
         .must(&format!("ingesting the delivery `{delivery}` sealed apart"))?;
     Ok(())
@@ -1399,4 +1730,382 @@ async fn a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import(
         "imported with no key store, `p1`'s version is still needed: {keyless:?}"
     );
     Ok(())
+}
+
+check! { APART_NEXT = an_act_and_an_erase_each_make_the_next_call_take_a_new_key, "126 (lakelands#1935): `p1` is written in `first` and `p2` in `second` by `crm`, sealed apart; an act takes `first` back and an erase takes the record `p2`: each destroys its delivery's key, and the next call in `first` and in `second` seals under a new key, its value read plain", reopens }
+
+async fn an_act_and_an_erase_each_make_the_next_call_take_a_new_key(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm = SourceId::from("crm");
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    let mark = store.head().await.must("reading the head")?;
+    apart(&l, "first", vec![p("p1", "Ada")]).await?;
+    apart(&l, "second", vec![p("p2", "Bea")]).await?;
+    let first = keys.apart(store.lake(), &crm);
+    ensure!(
+        first.len() == 2,
+        "two deliveries make two keys apart: {first:?}"
+    );
+    let first_d = Selection::Delivery("first".into());
+    store
+        .remove_values(&crm, &first_d, false, None)
+        .await
+        .must("taking `first` back")?;
+    let erased_p2 = store
+        .erase_values(&rec("p2", None), true, None, false)
+        .await;
+    let erased_p2 = erased_p2.must("erasing `p2`, its values shredded")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        held.is_empty() && erased_p2.apart.len() == 1,
+        "the act and the erase each destroy their delivery's key: the key store holds {held:?}, \
+         the erase names {:?}",
+        erased_p2.apart
+    );
+    let after = store.head().await.must("reading the head")?;
+    apart(&l, "first", vec![p("p3", "Cy")]).await?;
+    apart(&l, "second", vec![p("p4", "Di")]).await?;
+    let sealed = seals(store.as_ref(), after).await?;
+    let named: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    let held = keys.apart(store.lake(), &crm);
+    let old: Vec<_> = (seals(store.as_ref(), mark).await?.into_iter())
+        .flat_map(|(_, s)| s.apart)
+        .filter(|k| first.contains(k))
+        .collect();
+    ensure!(
+        named.len() == 2
+            && held.len() == 2
+            && named.iter().all(|k| held.contains(k) && !old.contains(k)),
+        "the next call in each delivery seals under a new key: {sealed:?}, the key store \
+         holding {held:?}, the keys taken {first:?}"
+    );
+    for (k, name) in [("p3", "Cy"), ("p4", "Di")] {
+        let r = at(&l, "person", k, None).await?;
+        ensure!(
+            r.as_ref()
+                .is_some_and(|r| r.fields.get("name") == Some(&json!(name))),
+            "`{k}`, written after, reads {name}: {r:?}"
+        );
+    }
+    Ok(())
+}
+
+check! { APART_ERASED = an_erase_destroys_the_keys_whose_values_it_all_takes, "126 (lakelands#1935): `p1` in `own`, sealed apart, alone: its erase names and destroys `own`'s key and passes `require_shredded`; `p2` and `p3` together in `both`: `p2`'s erase destroys no key, names none, redacts `p2`'s name and leaves `p3`'s, and is refused under `require_shredded`; `q1` of `pair` in `box`, its two erasable members in one box: the erase of `a` leaves the key and `b` read plain, the later erase of `b` destroys it", reopens }
+
+async fn an_erase_destroys_the_keys_whose_values_it_all_takes(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let erasable = |n: &str| FieldDecl {
+        erasable: true,
+        ..sourced(n, StorageKind::Text)
+    };
+    let pair = lakelands_api::ontology::TypeDecl {
+        key: vec!["id".into()],
+        ..type_decl(
+            "pair",
+            vec![
+                sourced("id", StorageKind::Text),
+                erasable("a"),
+                erasable("b"),
+            ],
+        )
+    };
+    l.declare(pair).await?;
+    let crm = SourceId::from("crm");
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    apart(&l, "own", vec![p("p1", "Ada")]).await?;
+    let own = keys.apart(store.lake(), &crm);
+    let report = store
+        .erase_values(&rec("p1", None), true, None, false)
+        .await;
+    let report = report.must("erasing `p1`, its values shredded")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        report.apart == own && held.is_empty() && report.unshredded == 0,
+        "a record alone under its delivery's key is shredded: the erase answered {report:?}, \
+         the key store holding {held:?} after {own:?}"
+    );
+    apart(&l, "both", vec![p("p2", "Bea"), p("p3", "Cy")]).await?;
+    let both = keys.apart(store.lake(), &crm);
+    let refused = store
+        .erase_values(&rec("p2", None), true, None, false)
+        .await;
+    ensure!(
+        refused.as_ref().is_err_and(|e| e
+            .case()
+            .is_some_and(|s| matches!(s.case, Case::EraseNotShredded { count: 1 }))),
+        "`p2`'s value under a key `p3` shares is not shredded: {refused:?}"
+    );
+    let report = store
+        .erase_values(&rec("p2", None), false, None, false)
+        .await;
+    let report = report.must("erasing `p2`")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        report.apart.is_empty() && held == both && report.unshredded == 1,
+        "values written together destroy no key: the erase answered {report:?}, the key store \
+         holding {held:?} after {both:?}"
+    );
+    let (p2, p3) = (
+        at(&l, "person", "p2", None).await?,
+        at(&l, "person", "p3", None).await?,
+    );
+    ensure!(
+        p2.as_ref().is_some_and(|r| erased(r, "name", "crm"))
+            && p3
+                .as_ref()
+                .is_some_and(|r| r.fields.get("name") == Some(&json!("Cy"))),
+        "`p2` reads its name erased and `p3` reads Cy: {p2:?}, {p3:?}"
+    );
+    let q = SourceRecord {
+        delivery: Some("box".into()),
+        ..source_record("pair", "q1", json!({"id": "q1", "a": "x", "b": "y"}))
+    };
+    apart(&l, "box", vec![q]).await?;
+    let boxed: Vec<_> = (keys.apart(store.lake(), &crm).into_iter())
+        .filter(|k| !both.contains(k))
+        .collect();
+    let field = |f: &str| Selection::Record {
+        ty: "pair".into(),
+        key: "q1".into(),
+        field: Some(f.into()),
+    };
+    let report = store.erase_values(&field("a"), false, None, false).await;
+    let report = report.must("erasing `q1`'s `a`")?;
+    let held = keys.apart(store.lake(), &crm);
+    let q1 = at(&l, "pair", "q1", None).await?;
+    ensure!(
+        report.apart.is_empty()
+            && boxed.iter().all(|k| held.contains(k))
+            && q1
+                .as_ref()
+                .is_some_and(|r| erased(r, "a", "crm") && r.fields.get("b") == Some(&json!("y"))),
+        "a box holding a member the erase leaves keeps its key: the erase answered {report:?}, \
+         the key store holding {held:?}, `q1` reading {q1:?}"
+    );
+    let report = store.erase_values(&field("b"), true, None, false).await;
+    let report = report.must("erasing `q1`'s `b`, its values shredded")?;
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        boxed.len() == 1 && report.apart == boxed && held == both,
+        "the erase that takes the box's last member destroys its key: the erase answered \
+         {report:?}, the key store holding {held:?}"
+    );
+    let store = again(&reopen, store, with(&keys), "after the erases").await?;
+    let q1 = at(&Lake::of(store.as_ref()), "pair", "q1", None).await?;
+    ensure!(
+        q1.as_ref()
+            .is_some_and(|r| erased(r, "a", "crm") && erased(r, "b", "crm")),
+        "a writer opened again reads `q1`'s members erased: {q1:?}"
+    );
+    Ok(())
+}
+
+check! { APART_ERASE_OWED = an_owed_erase_does_not_lend_its_key_to_the_next_call, "126 (lakelands#1935): `p1` is written in `d` by `crm`, sealed apart; its erase appends with the key store failing to destroy `d`'s key, the act owed; a writer opened again writes `p2` in `d`, under a new key; once the owed finish runs, `p2` reads its name and `p1` reads its name erased, and the key store holds the new key alone", reopens }
+
+async fn an_owed_erase_does_not_lend_its_key_to_the_next_call(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let failing = Arc::new(FailingApart {
+        keys: keys.clone(),
+        ..FailingApart::default()
+    });
+    let seams = || Seams {
+        keys: Some(failing.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let crm: SourceId = "crm".into();
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    apart(&l, "d", vec![p("p1", "Ada")]).await?;
+    let made = keys.apart(store.lake(), &crm);
+    let [a] = made.as_slice() else {
+        fail!("`d` makes one key apart; the key store holds {made:?}");
+    };
+    failing.fails.store(true, Ordering::SeqCst);
+    let stopped = store
+        .erase_values(&rec("p1", None), false, None, false)
+        .await;
+    failing.fails.store(false, Ordering::SeqCst);
+    let held = keys.apart(store.lake(), &crm);
+    ensure!(
+        stopped.is_err() && held == made,
+        "the erase whose destroy fails answers {stopped:?}, and the key stays: {held:?}"
+    );
+    let store = again(&reopen, store, seams(), "after the stopped erase").await?;
+    let l = Lake::of(store.as_ref());
+    let mark = store.head().await.must("reading the head")?;
+    apart(&l, "d", vec![p("p2", "Bea")]).await?;
+    let sealed = seals(store.as_ref(), mark).await?;
+    let fresh: Vec<_> = (sealed.iter()).flat_map(|(_, s)| s.apart.clone()).collect();
+    ensure!(
+        fresh.len() == 1 && !fresh.contains(a),
+        "`p2`, written in `d` past the owed erase, is sealed under a new key, not {a}: {sealed:?}"
+    );
+    let read = async |l: &Lake, by: &str| {
+        let p1 = at(l, "person", "p1", None).await?;
+        let p2 = at(l, "person", "p2", None).await?;
+        ensure!(
+            p1.as_ref().is_some_and(|r| erased(r, "name", "crm"))
+                && p2
+                    .as_ref()
+                    .is_some_and(|r| r.fields.get("name") == Some(&json!("Bea"))),
+            "{by}, `p1` reads its name erased and `p2` reads Bea: {p1:?}, {p2:?}"
+        );
+        Ok::<_, Failure>(())
+    };
+    settles(6_000, Duration::from_millis(10), || async {
+        let left = keys.apart(store.lake(), &crm);
+        ensure!(
+            left == fresh,
+            "the owed finish destroys {a} alone: {left:?}"
+        );
+        read(&Lake::of(store.as_ref()), "after the owed finish").await
+    })
+    .await?;
+    let store = again(&reopen, store, seams(), "after the finish").await?;
+    read(&Lake::of(store.as_ref()), "a writer opened again").await?;
+    store.rebuild().await.must("rebuilding")?;
+    read(&Lake::of(store.as_ref()), "after a rebuild").await?;
+    Ok(())
+}
+
+check! { APART_SHARED_ID = an_erase_destroys_no_key_of_another_source_with_its_id, "126 (lakelands#1935): under a key store that numbers each source's keys apart from `s1`, `crm` writes `p1` in `d` and `erp` writes `p1` and `p2` in `e`, both sealed apart, each under its key `s1`; the erase of `p1` names `s1` and destroys `crm`'s key alone: `erp`'s `s1`, which still seals `p2`, is held, and `p2` reads `Cy`, after the erase, after a writer opened again and the act's finish ran, and after a rebuild", reopens }
+
+async fn an_erase_destroys_no_key_of_another_source_with_its_id(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let numbered = Arc::new(PerSource {
+        keys: keys.clone(),
+        ids: Mutex::default(),
+    });
+    let seams = || Seams {
+        keys: Some(numbered.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&reopen, store, seams(), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let (crm, erp) = (SourceId::from("crm"), SourceId::from("erp"));
+    let p = |k: &str, name: &str| source_record("person", k, json!({"id": k, "name": name}));
+    apart(&l, "d", vec![p("p1", "Ada")]).await?;
+    apart_from(&l, &erp, "e", vec![p("p1", "Bob"), p("p2", "Cy")]).await?;
+    let report = (store
+        .erase_values(&rec("p1", None), false, None, false)
+        .await)
+        .must("erasing `p1`")?;
+    let named = report.apart.clone();
+    let read = async |store: &Store, by: &str| {
+        let (left, kept) = (
+            keys.apart(store.lake(), &crm),
+            keys.apart(store.lake(), &erp),
+        );
+        let p2 = at(&Lake::of(store.as_ref()), "person", "p2", None).await?;
+        let name = p2.as_ref().and_then(|r| r.fields.get("name"));
+        ensure!(
+            named == [KeyId::from("s1")]
+                && left.is_empty()
+                && kept.len() == 1
+                && name == Some(&json!("Cy")),
+            "{by}, the erase of `p1` names {named:?} and destroys `crm`'s key alone: `crm` holds {left:?}, `erp` holds {kept:?}, and `p2` reads {name:?}"
+        );
+        Ok::<_, Failure>(())
+    };
+    read(&store, "after the erase").await?;
+    let store = again(&reopen, store, seams(), "after the erase").await?;
+    settles(6_000, Duration::from_millis(10), || async {
+        read(&store, "after the act's finish").await
+    })
+    .await?;
+    store.rebuild().await.must("rebuilding")?;
+    read(&store, "after a rebuild").await
+}
+
+/// A host's key store that numbers each source's keys apart from `s1`,
+/// so two sources hold a key of one id, over the suite's `keys`.
+struct PerSource {
+    keys: Arc<Keys>,
+    ids: Mutex<BTreeMap<(SourceId, KeyId), KeyId>>,
+}
+
+impl PerSource {
+    /// The suite's id of `source`'s key `id`.
+    fn inner(&self, source: &SourceId, id: &KeyId) -> KeyId {
+        let ids = crate::lock(&self.ids);
+        (ids.get(&(source.clone(), id.clone()))).map_or_else(|| id.clone(), Clone::clone)
+    }
+}
+
+impl KeyStore for PerSource {
+    fn create(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
+        self.keys.create(lake, source)
+    }
+    fn key(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<Option<DataKey>> {
+        self.keys.key(lake, source, &self.inner(source, id))
+    }
+    fn destroy(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<()> {
+        self.keys.destroy(lake, source)
+    }
+    fn destroy_version(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<()> {
+        self.keys.destroy_version(lake, source, id)
+    }
+    fn destroys_versions(&self) -> bool {
+        true
+    }
+    fn ids(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<Vec<KeyId>> {
+        self.keys.ids(lake, source)
+    }
+    fn create_apart(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
+        let inner = self.keys.create_apart(lake, source)?;
+        let mut ids = crate::lock(&self.ids);
+        let n = ids.keys().filter(|(s, _)| s == source).count() + 1;
+        let id = KeyId::from(format!("s{n}"));
+        ids.insert((source.clone(), id.clone()), inner);
+        Ok(id)
+    }
+    fn destroy_apart(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<()> {
+        self.keys
+            .destroy_apart(lake, source, &self.inner(source, id))
+    }
+}
+
+/// The record selection of the person `key`, or of its `field`.
+fn rec(key: &str, field: Option<&str>) -> Selection {
+    Selection::Record {
+        ty: "person".into(),
+        key: key.into(),
+        field: field.map(Into::into),
+    }
 }

@@ -623,7 +623,9 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   the position where the log lets it), 2 for a command line it does not
   understand or a range outside the log, and 3 when it could not check
   (no lake yet, no projection, a memory lake, the database
-  unreachable). `index/` is part of the
+  unreachable). `head()` answers the position alone; `lakelands_api::head_hash(store)`
+  answers it with the hash of the event at it, and `hash_at(store, at)` the hash at any
+  position, read through the change feed with no verify. `index/` is part of the
   log, not derived data: a file copy of a SQLite lake's directory takes
   it with `log/` (`lakelands backup` takes neither, and the import
   makes the index again). A
@@ -1031,6 +1033,14 @@ are made anew, and `lakelands upgrade` is gone.
   23 is refused by a release before it, by the format on its first line,
   and a lake of an older format stays what it was, for the release that
   wrote it.
+- **A host reads a lake's format before it opens it** (lakelands#2029).
+  `lakelands_store::lake_format(&location, &seams)` answers the format of
+  the lake's last event: `Some(n)` (`LOG_FORMAT_VERSION` for a lake this
+  release wrote, an older number from `OLDEST_LOG_FORMAT` up for a kept
+  lake not yet carried up), `None` where there is no lake, and the
+  `log_format` refusal naming the number for a lake this release does not
+  read. It opens nothing: no lease, no write, and nothing made at an
+  absent location.
 - **Take a backup into a new directory before a new release, and stop
   every older process first.** `lakelands backup --to <new dir>`, kept
   apart from the backup that grows
@@ -1186,15 +1196,22 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
    source's id is not erased by this act. Keep people out of them (a
    surrogate key), or erase the record's other values with
    `erase_values`, which also keeps them
-   (`keys_and_references_are_never_taken`).
+   (`keys_and_references_are_never_taken`). Erasing a record whose
+   delivery sealed it apart, alone under its key, destroys that key too
+   and meets `require_shredded`; a key that also seals another record's
+   values is kept, and the record is redacted only. A later call under the
+   same delivery seals under a new key (`an_erase_destroys_the_keys_whose_values_it_all_takes`).
 7. **When a source per person is the simpler fit.** `forget_source`
    destroys a source's keys whole and needs no table
    (`docs/decisions/058-a-source-may-be-forgotten.md`). Use it when the
    people are few enough to be sources of their own; for many, keep a
    few sources and a delivery per person under them. A delivery per
-   person has its own cost, in the keyring: sending a call again under
-   `sealed_apart` makes one more key for each record that would seal,
-   the duplicates too, and each is kept until its source is destroyed.
+   person has its own cost, in the keyring: a key per delivery, kept
+   until its source is destroyed. A later call of a delivery, or a call
+   sent again, seals under the key of the delivery's newest write and
+   makes none, until an act takes that key back; the next write then
+   takes a new one
+   (`docs/decisions/126-a-delivery-sealed-apart-keeps-one-key-across-its-calls-and-a-key-is-destroyed-once-it-seals-nothing-that-stands.md`).
 
 ## One lake per domain, and what crosses between lakes
 
@@ -1386,6 +1403,19 @@ forwards as the principal of that id, which `StaticResolver` resolves to
 its entry of that id and a resolver that serves no forwarded calls
 refuses.
 
+### Holding a reader in a test (SQLite)
+
+A test that asserts what `release_idle` closes needs readers it can hold
+checked out. `lakelands_engine_sqlite::SqliteHolding` opens lakes as
+`SqliteOpener` does, and `hold(&lake)` checks one reader out of the
+newest open handle of the lake until the `ReaderHeld` drops; `readers`
+counts the handle's readers, idle and held. Put it in `Seams.engines`
+and open through `lakelands_store::open`; no feature and no downcast is
+needed. Holding takes no snapshot and blocks no checkpoint, though a
+`close` waits for a held reader as it waits for a read. There is no such
+opener for the other engines: the memory engine has no reader pool, and
+PostgreSQL's readers are one pool per server, shared across lakes.
+
 ## How a host switches onto Lakelands
 
 A host that already has a store of its own moves in four steps.
@@ -1474,6 +1504,12 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   doors that name the type as invalid until it is fixed. See
   `docs/decisions/006-grants-not-roles.md`, "A grant may admit only the records that
   hold its pairs".
+- **A read is asked without a key, before the lake is live too.**
+  `Catalog::may_read(who, type, at)` answers a principal's read of a type
+  as a `get` of any key would; `lakelands_store::may_read_declared(who,
+  type, model)` answers the same of the declarations a host hands to
+  `declare`, by the same rule, before any is declared. See
+  `docs/decisions/119-a-type-s-read-is-asked-without-a-key.md`.
 - **A verb may be kept to the callers granted it.** A verb declared
   `granted` is called, proposed, accepted and described only by a
   principal whose `TypeGrants.verbs` on the verb's type name it, its
@@ -1936,8 +1972,10 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   the lease's situation and appends nothing, and the handle reads on.
 - **Health and readiness of `lakelands serve --mcp`.** `serve` refuses to
   run without `--mcp`; it serves HTTP as well when the root's `server`
-  section sets `bind` (`docs/settings.md`), else stdio only. With that
-  section configured, the HTTP door answers `GET /livez` (`200`, the
+  section sets `bind` (`docs/settings.md`), else stdio only. The command
+  ends when its standard input closes, the HTTP door included; `serve`
+  has no mode for HTTP alone, so a host that wants the door keeps stdin
+  open. With that section configured, the HTTP door answers `GET /livez` (`200`, the
   process is up) and `GET /readyz` (`200` when every lake it serves is
   open, holding its writer lease as its handle knows it, and answering
   its head; `503` with `not_ready` when a lake's handle does not hold its

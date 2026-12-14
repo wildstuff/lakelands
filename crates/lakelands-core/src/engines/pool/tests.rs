@@ -134,3 +134,45 @@ fn a_trim_never_closes_a_taken_connection() {
     assert_eq!(pool.trim(Duration::from_secs(60), 0), 1);
     assert_eq!(closed.load(Ordering::SeqCst), 2);
 }
+
+/// A connection held is counted, and given back on drop to be reused.
+#[test]
+fn a_held_connection_is_given_back_on_drop() {
+    let pool = Arc::new(Pool::new(Vec::new(), 2));
+    let held = pool.hold(|| Ok(7u8)).unwrap();
+    assert_eq!((*held, pool.count()), (7, 1));
+    drop(held);
+    assert_eq!(*pool.take(|| unreachable!()).unwrap(), 7, "reused");
+}
+
+/// A connection given back to a shut pool is closed, and a shut pool
+/// refuses a hold rather than waiting.
+#[test]
+fn a_held_connection_given_back_to_a_shut_pool_closes() {
+    let closed = Arc::new(AtomicUsize::new(0));
+    let pool = Arc::new(Pool::new(Vec::new(), 1));
+    let held = pool.hold(|| Ok(Conn(closed.clone()))).unwrap();
+    let other = pool.clone();
+    let shutting = thread::spawn(move || other.shut());
+    thread::sleep(SHORT);
+    assert!(pool.hold(|| unreachable!()).is_err(), "it does not wait");
+    drop(held);
+    shutting.join().unwrap();
+    assert_eq!((closed.load(Ordering::SeqCst), pool.count()), (1, 0));
+}
+
+/// The count is the connections open, idle and taken together.
+#[test]
+fn count_is_idle_and_taken_together() {
+    let pool = Arc::new(Pool::new(vec![1u8, 2], 3));
+    assert_eq!(pool.count(), 2);
+    let (taken, held) = (
+        pool.take(|| unreachable!()).unwrap(),
+        pool.hold(|| unreachable!()),
+    );
+    assert_eq!(pool.count(), 2);
+    let third = pool.hold(|| Ok(3)).unwrap();
+    assert_eq!(pool.count(), 3);
+    drop((taken, held, third));
+    assert_eq!(pool.count(), 3);
+}

@@ -35,12 +35,14 @@ mod concurrency;
 mod conditional_edges;
 mod conditional_verbs;
 mod constraints;
+mod constraints_extremes;
 mod context;
 mod cursors;
 mod date_bucket;
 mod dates;
 mod decided_as_listed;
 mod decimals;
+mod declared_looks;
 mod derived_fields;
 mod derived_relations;
 mod describe;
@@ -64,6 +66,7 @@ mod graph_rank;
 mod graph_steps;
 mod grid;
 mod guard_in_force;
+mod head_hash;
 mod hidden_readers;
 mod hidden_where;
 mod host_cause;
@@ -82,6 +85,8 @@ mod kept_triggers;
 mod key_proven;
 mod key_versions;
 mod keys;
+mod keys_left_behind;
+mod lake_format;
 mod landing;
 mod latest;
 mod lender;
@@ -356,6 +361,15 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
+    constraints::STEP_WALK,
+    constraints::STEP_OVER_STORED,
+    constraints::STEP_REFUSED_AT_DECLARATION,
+    constraints::STEP_REFERRED_DECLARATIONS,
+    constraints::STEP_REFERRING_WRITE,
+    constraints::STEP_REFERRED_WRITE,
+    constraints::STEP_RIGHTS,
+    constraints::STEP_ACTS,
+    constraints_extremes::HIGHEST_AND_LOWEST_READ_THE_SERIES,
     set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
     set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
     set_rules::SET_RULE_OVER_BORROWED,
@@ -369,6 +383,10 @@ pub const ALL: &[Check] = &[
     set_rules::SET_RULE_MIGRATION_NAMES_PARENT,
     set_rules::SET_RULE_MIGRATION_APPLIES,
     set_rules::SET_RULE_OVER_CHANGED_IS_NEW,
+    set_rules::SET_RULE_PARENT_IN_AGGREGATE,
+    set_rules::SET_RULE_PARENT_IN_AGGREGATE_RIGHTS,
+    set_rules::SET_RULE_EACH_REFUSED,
+    set_rules::SET_RULE_EACH_MIGRATION,
     set_rules_units::SET_BROKEN_NAMES_RULE_AND_PARENT,
     set_rules_units::SET_BROKEN_FIRST_IN_KEY_ORDER,
     set_rules_units::SET_JUDGED_AFTER_THE_UNIT,
@@ -384,6 +402,15 @@ pub const ALL: &[Check] = &[
     set_rules_units::SET_PARENT_FIELD_UNREADABLE,
     set_rules_units::SET_DRY_RUNS,
     set_rules_units::SET_ACTS_REPORT,
+    set_rules_units::EACH_PER_GROUP,
+    set_rules_units::EACH_NULL_GROUP,
+    set_rules_units::EACH_ORDER,
+    set_rules_units::EACH_EVERY_GROUP,
+    set_rules_units::EACH_DRY_RUNS,
+    set_rules_units::EACH_TAKE_BACK,
+    set_rules_units::EACH_ERASED_NULL,
+    set_rules_units::EACH_NOT_GRANTED,
+    set_rules_units::EACH_ABSENT_WITHOUT,
     write_judged::CLOCK_JUDGED_AT_THE_WRITE,
     write_judged::PRECEDING_JUDGED_AT_THE_WRITE,
     write_judged::WALK_JUDGES_NO_WRITE_PART,
@@ -411,6 +438,7 @@ pub const ALL: &[Check] = &[
     filters::PROBING_REFUSED,
     filters::PROVENANCE_IN_WHERE_AND_ORDER,
     filters::LOOKED_UP_OR_SCANNED,
+    declared_looks::EACH_DECLARATION_LOOKS_ITS_TYPE_UP,
     filters::LONG_TEXT_AND_NUL,
     filters::TEXT_KEY_READ_BY_KEY,
     provenance::TWO_TIME_AXES,
@@ -658,7 +686,13 @@ pub const ALL: &[Check] = &[
     only::ONLY_ANY_READS,
     only::WHOLE_SETS_ONLY,
     only::KEY_OR_LISTING_ONLY,
+    only::KEY_OR_LISTING_DESCRIBED,
+    only::KEY_OR_LISTING_DESCRIBED_BUILDS,
     read_gate::MAY_READ_AS_GET,
+    read_gate::MAY_READ_DECLARED,
+    head_hash::HEAD_HASH_AS_VERIFIED,
+    head_hash::HASH_AT_AS_VERIFIED,
+    head_hash::HASH_PAST_THE_HEAD,
     hidden_where::HIDDEN_NOT_ANSWERED,
     hidden_where::HIDDEN_NOT_TOLD,
     hidden_where::HIDDEN_NO_LEXICAL,
@@ -894,9 +928,20 @@ pub const ALL: &[Check] = &[
     erasable::SEALED_OUTPUT,
     erasable::FIRST_SEALED,
     key_proven::KEY_OTHER,
+    key_proven::KEY_OTHER_FOLD,
+    key_proven::KEY_OTHER_FIRST,
+    key_proven::KEY_OTHER_APART,
+    key_proven::KEY_BACKED,
+    key_proven::KEY_SHARED_BATCH,
+    key_proven::KEY_WINDOW,
     key_versions::VERSION_DESTROYED,
     key_versions::KEY_PERIOD,
     key_versions::KEY_PERIOD_TOLD,
+    keys_left_behind::KEYS_LEFT_BEHIND,
+    keys_left_behind::KEYS_LEFT_BEHIND_TWO,
+    keys_left_behind::KEYS_LEFT_BEHIND_IMPORT,
+    keys_left_behind::KEYS_LEFT_BEHIND_REBUILT,
+    keys_left_behind::KEYS_LEFT_BEHIND_AHEAD,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
     forgotten::FORGET_GROUPS_BY_ACT,
@@ -988,6 +1033,15 @@ pub const ALL: &[Check] = &[
     sealed_apart::APART_ASKED_ONCE,
     sealed_apart::APART_MADE_NOT_READ,
     sealed_apart::APART_KEYS_NOT_HELD,
+    sealed_apart::APART_LATER,
+    sealed_apart::APART_DUPLICATES,
+    sealed_apart::APART_RACE,
+    sealed_apart::APART_UNNAMED,
+    sealed_apart::APART_IN_DOUBT,
+    sealed_apart::APART_NEXT,
+    sealed_apart::APART_ERASED,
+    sealed_apart::APART_ERASE_OWED,
+    sealed_apart::APART_SHARED_ID,
     seen_before::SEEN_BEFORE,
     seen_before::SEEN_SHREDDED,
     seen_before::SEEN_PREFIX,
@@ -1200,10 +1254,13 @@ pub const ALL: &[Check] = &[
     builds::BUILD_REBUILD_SAME_LAKE,
     builds::BUILD_EXPORT_IMPORT_SAME_LAKE,
     kept_builds::KEPT_BUILD_READ_ANSWERS_AS_BEFORE,
+    kept_lake::LAKE_28_READ,
     kept_lake::LAKE_27_READ,
     kept_lake::LAKE_26_READ,
+    kept_lake::LAKE_25_READ,
     kept_lake::LAKE_24_READ,
     kept_lake::LAKE_23_READ,
+    lake_format::LAKE_FORMAT_READ,
     kept_builds::KEPT_BUILD_WRITE_BESIDE,
     kept_builds::KEPT_BUILD_WRITES_GO_ON,
     kept_builds::KEPT_BUILD_RESTART_FINISHES,

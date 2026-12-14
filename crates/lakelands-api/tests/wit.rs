@@ -1,5 +1,5 @@
 //! The drift check between this crate and the WIT package in `wit/`
-//! (`lakelands:data@0.38.1`). The crate is the source; the WIT mirrors it,
+//! (`lakelands:data@0.39.0`). The crate is the source; the WIT mirrors it,
 //! and this test fails as soon as the two disagree.
 //!
 //! Three things are compared:
@@ -317,6 +317,7 @@ fn constraint_decl() -> ConstraintDecl {
         description: Some("d".into()),
         at_ingest: AtIngest::Admit,
         over: None,
+        each: None,
     }
 }
 
@@ -344,6 +345,7 @@ fn breach() -> Breach {
         constraint: "never_overpaid".into(),
         records: 2,
         sample_keys: vec!["k".into()],
+        groups: Vec::new(),
         field: Some("paid".into()),
     }
 }
@@ -549,6 +551,7 @@ fn field_meta() -> FieldMeta {
         error: Some("the backing failed".into()),
         erased: true,
         on_behalf_of: Some("human:b".into()),
+        left_behind: true,
     }
 }
 
@@ -1866,6 +1869,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     quarantined: 1,
                 }],
                 beyond_sight: true,
+                breaches: vec![breach()],
             }),
         ),
         ("purge_reference", members(&purge_reference())),

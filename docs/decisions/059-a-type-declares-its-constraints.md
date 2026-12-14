@@ -1,5 +1,7 @@
 # 059 — A type declares its constraints
 
+> Amended by 128 (lakelands#2033), built: a constraint may read, one step through a reference of its record, a field of the key or a stored source, authored or shared field of an `insert_only` type; a write that moves such a field is refused while a live referring record would break, and a declaration of that type that would move it out of reach is refused while the constraint stands (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
+
 ## What is decided
 
 Decided on lakelands#1119; built in 0.15.0. A type names what every
@@ -35,12 +37,30 @@ A constraint reads:
   (lakelands#1556);
 - `preceding(f, by, match…)`, the record before this one in a series
   of its type (lakelands#1552), or with no match in the type's one
-  series (lakelands#1954).
+  series (lakelands#1954);
+- `r.f`: one step through a reference field `r` of the record onto a
+  field of the key, or a stored field of `authority: source`, `authored`
+  or `shared`, of an `insert_only` type of this lake, not borrowed; the
+  referred record is read at the head with the write's unit laid over,
+  and a null or missing reference compares false. A write that moves
+  that field is judged against the live records referring to it, and
+  refused naming the first that breaks; its writer holds `restricted`,
+  no `only` on the referring type, and reads every field the constraint
+  reads (record 128 says what that write, its rights, retire, erase,
+  purge and migration of that type mean). The steps judged count
+  against `max_set_changes`, past it `too_large`.
 
 The declaration refuses `constraint_reads_beyond`, naming the
 constraint and what it reads, when the condition reads something that
 can change without a write of the record:
-- a path through a reference;
+- a path through a reference, but the one step above: past one step
+  (`past_one_step`), through a reference to a type not `insert_only`
+  (`step_not_insert_only`) or borrowed (`step_borrowed`), onto a field a
+  verb moves (`step_onto_verb`) or the store fills (`step_onto_filled`),
+  or inside `previous`, `changed`, `preceding`, `highest` or `lowest`
+  (`step_in_one_write`); a declaration of the referred type that would
+  move the field out of that reach is refused `step_moved` while the
+  constraint stands;
 - an object set (`in_set`) or `exists`;
 - a setting;
 - a field computed at the read;
@@ -317,3 +337,10 @@ Its clock is the wall clock when it reads, where the write's never runs
 behind the last `known_at` the log holds: on a host whose clock has gone
 back, a constraint that reads the time, or a field's `known_at` or
 `seen_at`, may be judged at an earlier instant than the write judges it.
+
+## How it came to be
+
+- Built on lakelands#2033 (record 128): a constraint may
+  read one step through a reference onto a stored field of an
+  `insert_only` type, its source's or one a host keeps by `upsert`
+  (second draft, after the operator's decision of 2026-12-12).

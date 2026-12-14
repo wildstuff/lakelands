@@ -1092,6 +1092,16 @@ const DECLARATION_KINDS: &[&str] = &[
     "withdraw",
 ];
 
+/// The refusal of a declaration whose `declare` is missing or not a kind:
+/// what is wrong, then the kinds it takes in declaration order.
+fn kinds_named(what: &str) -> String {
+    let kinds: Vec<String> = DECLARATION_KINDS.iter().map(|k| format!("`{k}`")).collect();
+    format!(
+        "{what}: a declaration names its kind in `declare`, one of: {}",
+        kinds.join(", ")
+    )
+}
+
 // Read by hand, not derived: a derived internally tagged enum buffers the
 // declaration before it reads it, and a member refused inside the buffer
 // cannot say where it sits.
@@ -1102,8 +1112,8 @@ impl<'de> Deserialize<'de> for Declaration {
         let mut members = crate::strict::object::<D::Error>(value, "declare")?;
         let kind = match members.remove("declare") {
             Some(serde_json::Value::String(kind)) => kind,
-            Some(_) => return Err(D::Error::custom("`declare` is not a string")),
-            None => return Err(D::Error::missing_field("declare")),
+            Some(_) => return Err(D::Error::custom(kinds_named("`declare` is not a string"))),
+            None => return Err(D::Error::custom(kinds_named("`declare` is missing"))),
         };
         // A setting is named by its key.
         let named = if kind == "setting" { "key" } else { "name" };
@@ -1122,7 +1132,11 @@ impl<'de> Deserialize<'de> for Declaration {
             "setting" => crate::strict::read(members).map(Declaration::Setting),
             "borrow" => crate::strict::read(members).map(Declaration::Borrow),
             "withdraw" => crate::strict::read(members).map(Declaration::Withdraw),
-            other => return Err(D::Error::unknown_variant(other, DECLARATION_KINDS)),
+            other => {
+                return Err(D::Error::custom(kinds_named(&format!(
+                    "`declare` names `{other}`, which is not a kind"
+                ))));
+            }
         };
         read.map_err(|e| D::Error::custom(refusal(&kind, name.as_deref(), &e)))
     }
@@ -1732,6 +1746,11 @@ pub struct Breach {
     pub records: u64,
     /// Up to five of their keys, the smallest its reader is answered.
     pub sample_keys: Vec<RecordKey>,
+    /// Where the constraint is a set rule read `each` group, the group
+    /// that breaks it beside each of `sample_keys`, in the same order;
+    /// empty otherwise (record 127).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<serde_json::Value>,
     /// A field declared `required` that an act taking back part of a
     /// source leaves empty; `constraint` is then `required`
     /// (`docs/decisions/065-part-of-a-source-may-be-taken-back.md`).
@@ -2088,6 +2107,13 @@ pub struct PurgeReport {
     /// purge's own report and on a preflight no principal asks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub beyond_sight: bool,
+    /// Each constraint of another type that the live records naming a
+    /// record the purge takes would be left breaking, reading a field of it
+    /// through a reference: the purge is not refused for it
+    /// (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`).
+    /// Told only to a reader of every field the constraint reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaches: Vec<Breach>,
 }
 
 fn is_zero(n: &u32) -> bool {

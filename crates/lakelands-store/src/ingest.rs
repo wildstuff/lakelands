@@ -37,7 +37,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::engine::ProjectionView;
-use lakelands_api::error::{Case, Place, Said};
+use lakelands_api::error::{Act, Case, Place, Said, Situation};
 use lakelands_api::event::{EventBody, EventId, Sealed};
 use lakelands_api::id::KeyId;
 use lakelands_api::principal::WriteContext;
@@ -68,11 +68,17 @@ const WINDOW: Duration = Duration::from_millis(2);
 
 /// The keys of a call sealed apart, one per source and delivery it writes
 /// for, none naming the call's own, made before the first window that
-/// seals a value of the pair and kept for its every window (065, 087).
-pub type Apart = std::sync::Mutex<BTreeMap<Pair, (KeyId, DataKey)>>;
+/// seals a value of the pair and kept for its every window (065, 087);
+/// each marked while it is made by a window whose append has not named it
+/// yet (126).
+pub type Apart = std::sync::Mutex<BTreeMap<Pair, (KeyId, DataKey, bool)>>;
 
 /// A source and the delivery a record names, none for the call's.
 type Pair = (SourceId, Option<DeliveryId>);
+
+/// The keys a call keeps apart, and the call's delivery, which names a
+/// pair across calls where its record names none (126).
+type Within<'a> = (&'a Apart, &'a DeliveryId);
 
 /// The sources forgotten, which write nothing (058).
 type Forgotten = BTreeMap<SourceId, String>;
@@ -107,6 +113,58 @@ type Writes<'a> = (Option<&'a Apart>, bool, bool);
 fn window(
     lake: &Turn<'_>,
     who: &Principal,
+    how: (WriteContext, Option<DeliveryId>, Writes<'_>, Quarantine),
+    source: &SourceId,
+    records: (u64, Vec<SourceRecord>, Vec<u64>),
+) -> Result<(Committed, Vec<QuarantineId>)> {
+    crate::writes::check_context(lake, &how.0, who)?;
+    let mut w = lake.for_write()?;
+    let _window = lake.keys.window();
+    let (apart, mut named) = (how.2.0, BTreeSet::new());
+    let answer = decide(lake, (&mut w, &mut named), who, how, source, records);
+    // An append the engine was given may have committed, though it or its
+    // fold failed, unless the engine says it appended nothing (126).
+    let stands = answer.as_ref().err().is_none_or(|e| !appended_nothing(e));
+    if let Some(apart) = apart {
+        settle(lake, apart, stands.then_some(&named));
+    }
+    answer
+}
+
+/// Whether `e`, a refused append's, says the engine appended nothing: the
+/// lease was gone before any commit was sent.
+fn appended_nothing(e: &Error) -> bool {
+    let nothing = Some(Act::Appended);
+    matches!(e.situation(), Some(Situation::LeaseNotHeld { undone, .. }
+        | Situation::LeaseStale { undone, .. }) if *undone == nothing)
+}
+
+/// After a window answers, each key it made that its append, committed or
+/// in doubt, names stands as the call's; every other seals nothing and is
+/// destroyed: refused, a duplicate's, or the append's that did not
+/// commit (126). One the key store fails to destroy names nothing, so it
+/// opens nothing.
+fn settle(lake: &Lake, apart: &Apart, named: Option<&BTreeSet<KeyId>>) {
+    let mut gone = Vec::new();
+    lakelands_core::lock(apart).retain(|(source, _), (id, _, made)| {
+        let stands = !*made || named.is_some_and(|n| n.contains(id));
+        if !stands {
+            gone.push((source.clone(), id.clone()));
+        }
+        *made = false;
+        stands
+    });
+    for (source, id) in gone {
+        let _ = lake.keys.destroy_apart(&source, &[id]);
+    }
+}
+
+/// [`window`]'s judgement and append under the writer `w`, the keys apart
+/// its append names kept in `named`.
+fn decide(
+    lake: &Turn<'_>,
+    (w, named): (&mut Writer, &mut BTreeSet<KeyId>),
+    who: &Principal,
     (context, delivery, (apart, whole, once), (quarantine, run, host)): (
         WriteContext,
         Option<DeliveryId>,
@@ -116,9 +174,6 @@ fn window(
     source: &SourceId,
     (first, records, places): (u64, Vec<SourceRecord>, Vec<u64>),
 ) -> Result<(Committed, Vec<QuarantineId>)> {
-    crate::writes::check_context(lake, &context, who)?;
-    let mut w = lake.for_write()?;
-    let _window = lake.keys.window();
     // Under the writer, so through every rename the lake has folded, and
     // with its references as the head's types show them (024, extended).
     let who = (lake
@@ -135,7 +190,7 @@ fn window(
         shown: None,
     };
     let view = lake.engine.view(None)?;
-    let now = lake.clock(&mut w);
+    let now = lake.clock(w);
     let next = w.tip.as_ref().map_or(Position::GENESIS, |t| t.0.next());
     // A record quarantined is keyed by the call's delivery, which this
     // window's append decides where none is yet (085).
@@ -153,10 +208,11 @@ fn window(
     // again, each id asked as the record meets it, so every record is
     // judged as its own ask would have it (lakelands#1036).
     let mut asks = Asks::default();
+    let apart = apart.map(|a| (a, &keyed));
     let judged = loop {
         let judged = judge(
             (&call, (apart, whole, once), quarantine),
-            &w,
+            w,
             (view.as_ref(), now),
             (source, first, &records, &places),
             &mut asks,
@@ -199,7 +255,14 @@ fn window(
     let position = if drafts.is_empty() {
         w.tip.as_ref().map_or(Position::GENESIS, |t| t.0)
     } else {
-        let events = lake.append_after(&mut w, drafts, reads)?;
+        let seals = drafts.iter().filter_map(|d| d.sealed.as_ref());
+        let seals: Vec<_> = seals.flat_map(|s| s.apart.iter().cloned()).collect();
+        let drafts = lake.closing(w, drafts)?;
+        let stamped = lake.stamp(w, drafts)?;
+        // Refused before here, the append named no key; from here it may
+        // commit, and the keys it names stand (126).
+        named.extend(seals);
+        let events = lake.append_stamped(w, stamped, reads)?;
         events.last().expect("appended").position
     };
     let committed = Committed {
@@ -352,7 +415,7 @@ fn resubmitted(
 fn judge(
     (call, (apart, whole, all), quarantine): (
         &Call<'_>,
-        (Option<&Apart>, bool, bool),
+        (Option<Within<'_>>, bool, bool),
         Option<Asked<'_>>,
     ),
     w: &Writer,
@@ -409,7 +472,7 @@ fn judge(
         d.pending.prime(view, ty, &keys)?;
     }
     if let Some(apart) = apart {
-        ask_apart((lake, w), apart, (&d, &forgotten), source, records);
+        ask_apart((lake, w, view), apart, (&d, &forgotten), source, records);
     }
     // The keys of an insert-only type this window writes, each once.
     let mut once = BTreeSet::new();
@@ -579,7 +642,7 @@ fn held_whole(
 /// keys it seals under, and the ids it has met.
 struct Ledger<'l> {
     now: Timestamp,
-    apart: Option<&'l Apart>,
+    apart: Option<Within<'l>>,
     pair: &'l Pair,
     ciphers: &'l mut crate::sealing::Ciphers,
     seen: &'l BTreeSet<EventId>,
@@ -778,7 +841,7 @@ fn gate<'d>(
 /// holds none.
 fn sealing(
     (lake, w, view, now): (&Lake, &Writer, &dyn ProjectionView, Timestamp),
-    apart: Option<&Apart>,
+    apart: Option<Within<'_>>,
     pair: &Pair,
     (decl, patch): (&lakelands_api::ontology::TypeDecl, &lakelands_api::Patch),
 ) -> Result<Option<Sealed>> {
@@ -794,7 +857,9 @@ fn sealing(
     let (key, _) = lake.keys.sealing(source, newest.map(|(k, _)| k), rotate)?;
     // A delivery sealed apart seals under its version and its own key,
     // composed (065).
-    let apart = apart.map(|a| apart_key((lake, w), a, pair)).transpose()?;
+    let apart = apart
+        .map(|a| apart_key((lake, w, view), a, pair))
+        .transpose()?;
     let apart = apart.map(|(id, k)| {
         lake.keys.lend(source, &id, k);
         id
@@ -824,7 +889,7 @@ fn quarantining(
         &mut Decide<'_>,
         &mut Rows<'_>,
         &mut crate::sealing::Ciphers,
-        Option<&Apart>,
+        Option<Within<'_>>,
     ),
     (r, pair, target, forgotten): (
         &SourceRecord,
@@ -1023,28 +1088,56 @@ fn stated(r: &SourceRecord) -> Result<()> {
 }
 
 /// The key the pair's values of the call are sealed apart under: the one
-/// `apart` keeps, else a new one the key store makes, kept there.
-fn apart_key((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Result<(KeyId, DataKey)> {
-    match kept((lake, w), apart, pair) {
-        Some(key) => Ok(key),
-        None => {
-            let key = lake.keys.apart(&pair.0)?;
-            lakelands_core::lock(apart).insert(pair.clone(), key.clone());
-            Ok(key)
-        }
+/// it keeps, else a new one the key store makes, kept there.
+fn apart_key(lw: Lw<'_>, apart: Within<'_>, pair: &Pair) -> Result<(KeyId, DataKey)> {
+    if let Some(key) = kept(lw, apart, pair)? {
+        return Ok(key);
     }
+    let (id, key) = lw.0.keys.apart(&pair.0)?;
+    lakelands_core::lock(apart.0).insert(pair.clone(), (id.clone(), key.clone(), true));
+    Ok((id, key))
 }
 
-/// The key `apart` keeps for the pair. One an act of removal named
-/// since, which a writer knows from the act it met or made, is not sealed
-/// under again: what the call writes after the act is not the act's, so
-/// it takes a key of its own (065).
-fn kept((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Option<(KeyId, DataKey)> {
+/// The lake, its writer and the view a window decides from.
+type Lw<'a> = (&'a Lake, &'a Writer, &'a dyn ProjectionView);
+
+/// The key the pair seals under where the call makes none: the one the
+/// call keeps, else the key the newest write of the pair sealed under,
+/// which the row [`crate::sealing::APART`] names, where the key store
+/// still gives it, then kept by the call. The call's keys are what its
+/// commits named or the row gave, so a pair the call keeps is not read
+/// again (126). One an act of removal named since, which a writer knows
+/// from the act it met or made, is not sealed under again: what the call
+/// writes after the act is not the act's, so it takes a key of its own
+/// (065). Nor is one the host said was left behind (129).
+fn kept(
+    (lake, w, view): Lw<'_>,
+    (apart, call): Within<'_>,
+    pair: &Pair,
+) -> Result<Option<(KeyId, DataKey)>> {
     let source = &pair.0;
-    let taken = |id: &KeyId| {
-        lake.keys.doomed(source, id) || w.removals.iter().any(|r| r.destroyed(source, id))
+    let live = |id: &KeyId| {
+        !lake.keys.doomed(source, id)
+            && !lake.keys.left(source, id)
+            && !w.removals.iter().any(|r| r.destroyed(source, id))
     };
-    (lakelands_core::lock(apart).get(pair).cloned()).filter(|(id, _)| !taken(id))
+    let held = lakelands_core::lock(apart)
+        .get(pair)
+        .map(|(id, k, _)| (id.clone(), k.clone()));
+    if let Some(held) = held.filter(|(id, _)| live(id)) {
+        return Ok(Some(held));
+    }
+    let at = crate::sealing::apart_of(source, pair.1.as_ref().unwrap_or(call));
+    let row = view.output(crate::sealing::APART, &at)?;
+    let row = row.and_then(|(_, v)| Some(KeyId::from(v.get(0)?.as_str()?.to_owned())));
+    let Some(id) = row.filter(|id| live(id)) else {
+        return Ok(None);
+    };
+    let Some(k) = lake.keys.opened(source, &id)? else {
+        return Ok(None);
+    };
+    lakelands_core::lock(apart).insert(pair.clone(), (id.clone(), k.clone(), false));
+    Ok(Some((id, k)))
 }
 
 /// Ask the key store, in one request, for a key of every pair of the
@@ -1055,8 +1148,8 @@ fn kept((lake, w): (&Lake, &Writer), apart: &Apart, pair: &Pair) -> Option<(KeyI
 /// erasable field. The request is a saving: where it fails, or missed a
 /// pair, a record asks for its key alone as it is judged.
 fn ask_apart(
-    (lake, w): (&Lake, &Writer),
-    apart: &Apart,
+    lw: Lw<'_>,
+    apart: Within<'_>,
     (d, forgotten): (&Decide<'_>, &BTreeMap<SourceId, String>),
     source: &SourceId,
     records: &[SourceRecord],
@@ -1072,7 +1165,9 @@ fn ask_apart(
                 && crate::writes::check_source(&pair.0).is_ok()
                 && (r.delivery.as_ref()).is_none_or(|d| crate::writes::check_delivery(d).is_ok())
                 && !forgotten.contains_key(&pair.0);
-        if seals && !pairs.contains(&pair) && kept((lake, w), apart, &pair).is_none() {
+        // A read that fails asks for nothing: the record asks alone as it
+        // is judged, and fails there, so no key is made it cannot seal.
+        if seals && !pairs.contains(&pair) && matches!(kept(lw, apart, &pair), Ok(None)) {
             pairs.insert(pair);
         }
     }
@@ -1080,8 +1175,9 @@ fn ask_apart(
         return;
     }
     let sources: Vec<SourceId> = pairs.iter().map(|(s, _)| s.clone()).collect();
-    if let Ok(keys) = lake.keys.apart_many(&sources) {
-        lakelands_core::lock(apart).extend(pairs.into_iter().zip(keys));
+    if let Ok(keys) = lw.0.keys.apart_many(&sources) {
+        let made = keys.into_iter().map(|(id, k)| (id, k, true));
+        lakelands_core::lock(apart.0).extend(pairs.into_iter().zip(made));
     }
 }
 
@@ -1208,12 +1304,14 @@ pub fn run(
             let mut answer = exec::write(&lake, run).await;
             // The calls the window made due are made before it answers, so
             // its position is one the filled fields are visible from.
-            if let Ok(((c, _), own)) = &mut answer
-                && let Some(last) = crate::backed::settle_after(&lake, own).await
-            {
-                c.position = c.position.max(last);
+            let drained = match &answer {
+                Ok((_, own)) => crate::backed::settle_after(&lake, own).await,
+                Err(_) => Ok(None),
+            };
+            if let (Ok(((c, _), _)), Ok(Some(last))) = (&mut answer, &drained) {
+                c.position = c.position.max(*last);
             }
-            let answer = answer.map(|((c, _), _)| c);
+            let answer = drained.and(answer).map(|((c, _), _)| c);
             if let Ok(c) = &answer {
                 delivery.clone_from(&c.delivery);
             }
@@ -1275,7 +1373,7 @@ pub async fn host(
         crate::lake::owing(|| window(t, &who, how, &source, (0, vec![record], vec![0])))
     };
     let ((c, ids), own) = exec::write(&lake, work).await?;
-    let last = crate::backed::settle_after(&lake, &own).await;
+    let last = crate::backed::settle_after(&lake, &own).await?;
     Ok(Quarantining {
         id: ids
             .into_iter()
@@ -1360,7 +1458,7 @@ pub(crate) fn judge_candidates(
             };
             Ok(())
         };
-        // INTERIM: lakelands#1670 — a candidate is judged for its own
+        // INTERIM: lakelands#2088 — a candidate is judged for its own
         // source; one that names none is judged for no source, so neither
         // a forgotten source nor what its source is admitted to refuses it.
         let had: Had<'_> = (lake, &w, view.as_ref(), &forgotten);

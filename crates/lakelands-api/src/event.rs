@@ -24,14 +24,15 @@ use crate::write::{Declaration, Migration, ProposedWrite};
 /// [`OLDEST_LOG_FORMAT`] or after this one is refused by name, with the
 /// numbers, and nothing of it is read (`docs/log-format.md` §6,
 /// `docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
-pub const LOG_FORMAT_VERSION: u32 = 28;
+pub const LOG_FORMAT_VERSION: u32 = 29;
 
 /// The oldest log format this release reads: 23, whose events are format
-/// 28's without `values_erased`, without a `values_removed` of a `record`
+/// 29's without `values_erased`, without a `values_removed` of a `record`
 /// or a `quarantined` selection, without a key that ends in an occurrence
 /// without `context.asked_through`, without a `borrow` declaration and
-/// without a constraint's `over` (format 24 adds the first two, 25 the
-/// third, 26 the fourth, 27 the fifth, 28 the last), so each reads as it
+/// without a constraint's `over`, without its `each` and without
+/// `keys_left_behind` (format 24 adds the first two, 25 the third, 26 the
+/// fourth, 27 the fifth, 28 the sixth, 29 the last two), so each reads as it
 /// was written. A writer's open of a lake of an older format than
 /// this release writes carries it up: its `lease_taken` is the lake's
 /// first event of this format (lakelands#1824).
@@ -554,6 +555,25 @@ crate::tagged_enum! {
             #[serde(default, skip_serializing_if = "Vec::is_empty")]
             apart: Vec<crate::id::KeyId>,
         },
+        /// A host said a source's keys, which the log names and the key
+        /// store does not give, were left behind on purpose: the source
+        /// seals on under a new version, and a value under a listed key
+        /// reads as left behind, not erased
+        /// (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
+        KeysLeftBehind {
+            /// The source.
+            source: SourceId,
+            /// The source's versions the log names and the store did not
+            /// give at the act, oldest first.
+            keys: Vec<crate::id::KeyId>,
+            /// Its keys of deliveries sealed apart the log names and the
+            /// store did not give, in id order.
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            apart: Vec<crate::id::KeyId>,
+            /// The principal the host named as making the act, as a
+            /// `writer` string of kind `human` or `service`.
+            by: String,
+        },
     }
 }
 
@@ -607,6 +627,7 @@ kinds! {
     ActWhole => "act_whole",
     ValuesThinned => "values_thinned",
     ValuesErased => "values_erased",
+    KeysLeftBehind => "keys_left_behind",
 }
 
 /// What kind of change fired a trigger (lakelands#1217): the write at the
