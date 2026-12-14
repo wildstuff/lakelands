@@ -178,14 +178,15 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.39.0`.** Lakelands `0.39.0` is the `lakelands` CLI, its
+> **Status: `0.39.1`.** Lakelands `0.39.1` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
 > conformance suite (1303 checks through the doors and 108 through the
 > engine seam), with 129 decision records and the event log at format
 > version 29, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.38.0` held (the numbers are issues), a key apart lives and
+> `0.39.1` mends `0.39.0`: a lake `0.38` wrote whose set rule reads its
+> parent opens again (lakelands#2159). Beside what `0.38.0` held (the numbers are issues), a key apart lives and
 > dies with its delivery: it holds one key across the calls of a delivery,
 > a refused or duplicate record leaves none, and an erase destroys the key
 > it empties (record 126). A host may say a source's keys were left behind,
@@ -322,7 +323,8 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.39.0` built what the status block above lists. `0.38.0` built
+milestones. `0.39.1` opens again a lake `0.38` wrote whose set rule reads
+its parent (lakelands#2159). `0.39.0` built what the status block above lists. `0.38.0` built
 set rules, the ingest condition and borrowed reads (records 124, 125; lakelands#2014). `0.37.0` built
 a lake borrowing a type of another lake and the file keyring in SQLite
 (lakelands#1932, lakelands#1940). `0.36.0` built
