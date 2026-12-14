@@ -178,25 +178,25 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.38.0`.** Lakelands `0.38.0` is the `lakelands` CLI, its
+> **Status: `0.39.0`.** Lakelands `0.39.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1253 checks through the doors and 108 through the
-> engine seam), with 126 decision records and the event log at format
-> version 28, installable from the release. Its budgets: see
+> conformance suite (1303 checks through the doors and 108 through the
+> engine seam), with 129 decision records and the event log at format
+> version 29, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.37.0` held (the numbers are issues), a type may declare a
-> rule over the records that share a reference (a set rule, record 124), an
-> ingest may name the version each record expects, compare whole records and
-> write all or nothing (record 125); record 126, which keeps one key across
-> the calls of a delivery sealed apart, is decided and not yet built. A read of a borrowed type through the
-> lake's own door is refused as borrowed, naming the lender
-> (`Missing::Borrowed`; lakelands#2014), a lexical search over no searchable
-> field the reader reads is refused (`no_searchable_field`; lakelands#1949),
-> and `preceding(f, by)` reads the type as one series (lakelands#1954).
-> The log format is 28: a lake of `0.37.0` is read as it was, and a
-> lake of `0.23.0` through `0.36.0` is read and carried up by a writer's
-> open; nothing is ingested again. The lakes `0.23.0` and `0.24.0` made
+> Beside what `0.38.0` held (the numbers are issues), a key apart lives and
+> dies with its delivery: it holds one key across the calls of a delivery,
+> a refused or duplicate record leaves none, and an erase destroys the key
+> it empties (record 126). A host may say a source's keys were left behind,
+> and the source seals on under a new version (record 129). The book states
+> its rules in the lake: `highest` and `lowest`, a set rule per group, a set
+> rule reading its parent's field, and a constraint reading an `insert_only`
+> record it refers to (records 127 and 128). The log format is read before
+> an open, `head()` answers with its hash, and a bundle may be declared
+> linear again.
+> The log format is 29: a lake of `0.38.0`, at format 28, is not read
+> (record 054). The lakes `0.23.0` and `0.24.0` made
 > through their doors stay kept, never edited, under
 > `docs/log-format/lakes/`.
 
@@ -322,7 +322,8 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.38.0` built what the status block above lists. `0.37.0` built
+milestones. `0.39.0` built what the status block above lists. `0.38.0` built
+set rules, the ingest condition and borrowed reads (records 124, 125; lakelands#2014). `0.37.0` built
 a lake borrowing a type of another lake and the file keyring in SQLite
 (lakelands#1932, lakelands#1940). `0.36.0` built
 a write's context naming its door and a lake's idle readers given back
