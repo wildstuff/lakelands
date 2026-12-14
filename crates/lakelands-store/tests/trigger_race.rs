@@ -21,7 +21,7 @@ use serde_json::json;
 const RACES: u32 = 500;
 
 fn owner() -> Principal {
-    lakelands_core::conformance::fixture::owner_of("trigger-race")
+    lakelands_conformance::fixture::owner_of("trigger-race")
 }
 
 fn job(n: u32) -> Patch {

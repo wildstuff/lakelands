@@ -46,14 +46,14 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
-use lakelands_api::error::{Case, Flaw, Part, Said};
+use lakelands_api::error::{Case, Flaw, Part, Said, damaged};
 use lakelands_api::event::{Event, EventBody, Procedure};
 use lakelands_api::expr::Expr;
 use lakelands_api::ontology::{Authority, ConstraintDecl, OnInputChange, TypeDecl, ValueTypeDecl};
 use lakelands_api::record::{FieldMeta, Origin, StoredRecord};
 use lakelands_api::{Error, FieldName, Position, Result, TypeName, Value};
 use lakelands_core::sight::Door;
-use lakelands_core::{damaged, derive, value};
+use lakelands_core::{derive, value};
 
 use crate::backed::{self, Outputs};
 use crate::ontology::Ontology;
@@ -275,7 +275,7 @@ impl Plans {
         if !o.types.contains_key(&raw.name) {
             return Arc::new(Plan::of(o, raw));
         }
-        let mut plans = lakelands_core::lock(&self.0);
+        let mut plans = lakelands_api::error::lock(&self.0);
         let ptr = |e: &Held| Arc::as_ptr(e).cast::<()>();
         if let Some(plan) = plans.get(&raw.name)
             && (plan.entries.iter().map(ptr)).eq(entries(o, &raw.name).map(|e| ptr(&e)))

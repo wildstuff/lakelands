@@ -529,7 +529,7 @@ impl Deliverer {
     /// Send one event, whose append ends at `append`, until it is
     /// delivered or refused.
     async fn deliver(&mut self, event: &Event, append: Option<Position>) {
-        let body = lakelands_core::canonical::of(event);
+        let body = lakelands_api::canonical::of(event);
         let mut wait = self.retry_first.min(self.retry_max);
         let mut attempt: u32 = 1;
         loop {

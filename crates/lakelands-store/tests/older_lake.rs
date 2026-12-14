@@ -86,7 +86,7 @@ async fn a_lake_that_lacks_a_system_type_gains_it_on_its_next_open_for_writing()
     )
     .await
     .expect("the store opens the older lake for writing");
-    let owner = lakelands_core::conformance::fixture::owner_of(lake);
+    let owner = lakelands_conformance::fixture::owner_of(lake);
     let described = store
         .catalog(WriteContext::default())
         .describe(&owner, ReadAt::default())
@@ -262,7 +262,7 @@ async fn an_older_rule_reading_a_kept_setting_is_skipped_at_its_run() {
     use lakelands_api::ontology::StorageKind;
     use lakelands_api::seam::aging_rule_type;
     use lakelands_api::{RecordKey, TypeName, Version};
-    use lakelands_core::conformance::fixture::{field, type_decl};
+    use lakelands_conformance::fixture::{field, type_decl};
     let opener = MemoryOpener::new();
     let lake = "made-before-kept-settings";
     let location = Location::memory(lake);

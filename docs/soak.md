@@ -97,7 +97,7 @@ An hour's line holds:
 | `records`, `resent`, `restricted` | the acknowledged records, the windows sent again after a kill, the records held |
 | `deep` | the head, the positions the import was compared at, how far the log verified |
 | `memory` | the server's `rss_kib`, and of it `anon_kib` (its heap and SQLite's page cache) and `file_kib` (the binary, and the projection read through `mmap`) |
-| `size_bytes` | the lake: the files under its root on SQLite, its database on PostgreSQL |
+| `size_bytes` | the lake: the files under its root on SQLite, its own schema on PostgreSQL |
 | `timings` | per kind of call, `n`, `p50_ms` and `p99_ms` |
 
 ## The runs of 0.14.0
@@ -149,3 +149,52 @@ lower; the reads then go to the disk instead.
 
 `anon_kib`, `file_kib` and `size_bytes` were added to the hourly line
 after these runs, so their reports carry `rss_kib` alone.
+
+## The runs of 0.39.0
+
+Release builds on log format 29, 24 hours, the defaults above, on two
+cores each of a shared Linux machine, 2026-12-13 to 14 (lakelands#2080).
+SQLite on develop `d127181b`; PostgreSQL on develop `010e22f1` with the
+driver of pull request 2097, after a first run there ended in its first
+hour on the driver's own fault (a connection drop's first write was not
+sent again). Neither went red.
+
+| | SQLite, seed 975 | PostgreSQL, seed 979 |
+|---|---|---|
+| days walked | 1 440 | 1 440 |
+| kills of `serve` | 246 | 258 |
+| connection drops, recovered | none injected | 23 of 23, the slowest after 521 ms |
+| records at the end | 15 002 | 14 888 |
+| head at the last check, verified through | 26 756 | 26 558 |
+| deep checks | 23, each compared at three earlier positions | 23 |
+| call p50 first → last / worst p99 (ms) | 4.3 → 4.0 / 74.8 | 11.7 → 10.3 / 36.2 |
+| ingest p50 / worst p99 | 19.3 → 27.9 / 114.9 | 40.4 → 40.6 / 91.4 |
+| upsert p50 / worst p99 | 5.8 → 3.6 / 8.3 | 18.3 → 13.4 / 32.6 |
+| `serve`'s memory, first → last (MiB) | 36.7 → 72.6 | 38.1 → 46.3 |
+| of it anonymous | 6.7 → 23.9 | 8.3 → 18.7 |
+| of it file-backed | 30.0 → 48.7 | 29.7 → 27.6 |
+| the lake's size, first check → end (MB) | 1.3 → 25.1 | 47.4 at the end |
+
+The p50s show no trend. On PostgreSQL ingest's stays at 40.4 to 41.1 ms
+in every hour; on SQLite it moves between 15.9 and 40.4 ms from hour to
+hour, with a p99 of 41 to 47 ms in 21 of the 23 hours. The worst p99s
+are single hours (on SQLite ingest's in hours 17 and 20 and call's in
+20; on PostgreSQL ingest's in 10 and 14), and the machine ran other work
+beside both.
+
+**Memory.** The anonymous part levels off from hour 4 on both engines:
+17.5 to 18.9 MiB on SQLite and 15.2 to 19 MiB on PostgreSQL, with single
+hours above it (on SQLite 28.6 to 29.4 MiB in hours 10, 13 and 21 and
+23.9 in the last; on PostgreSQL 23.4 to 24.3 MiB in hours 8, 13, 14 and
+18). The file-backed part stays at 26 to 30 MiB on PostgreSQL and
+follows the lake on SQLite, as in the runs of 0.14.0: it is the
+projection read through `mmap`, and the hour that held 64.1 MiB of it
+(21) came back to 49.1 MiB in the next.
+
+**The size on PostgreSQL is the live schema's, read once at the end.**
+The driver of these runs asked for the whole database, and the hourly
+check's import copies stay in it beside the lake (SQLite removes its
+copy), so its hourly `size_bytes` grew with the square of the hours, to
+643 MB at hour 23, and says nothing of the lake. The live schema's
+tables, with their indexes, held 47.4 MB after the run. The driver has
+measured the lake's own schema since (lakelands#2118).

@@ -38,6 +38,7 @@ use lakelands_api::engine::{
     Applied, Choose, Chosen, Compact, Declared, LakeEngine, Matched, ProjectionStore,
     ProjectionView, Reclaimed, Scan, StatesOf,
 };
+use lakelands_api::error::lock;
 use lakelands_api::event::{Digest, Event, EventBody, EventId};
 use lakelands_api::ontology::{FieldDecl, StorageKind, TypeDecl};
 use lakelands_api::quarantine::{QuarantineFilter, Quarantined};
@@ -113,7 +114,7 @@ impl Scoped {
     }
 
     fn scope(&self) -> Option<Arc<Scope>> {
-        lakelands_core::lock(&self.scope).clone()
+        lock(&self.scope).clone()
     }
 
     fn inner(&self) -> &dyn ProjectionStore {
@@ -1354,7 +1355,7 @@ impl Restate {
         plan: Plan,
     ) -> Restate {
         let way = plan.way(lake, view.position().map_or(0, |p| p.0));
-        *lakelands_core::lock(&lake.way) = Some(way.clone());
+        *lock(&lake.way) = Some(way.clone());
         let head = view.position().unwrap_or(Position::GENESIS);
         let way = match way.scoped {
             true => Way::Scoped(plan),
@@ -1451,7 +1452,7 @@ impl Restate {
             Page::Rebuild => {
                 let plan = plan.as_mut().expect("a scoped restate has its plan");
                 let way = plan.way(lake, w.tip.as_ref().map_or(0, |t| t.0.0));
-                *lakelands_core::lock(&lake.way) = Some(way);
+                *lock(&lake.way) = Some(way);
                 lake.rebuild_held(w)?;
                 // The pass ended as the rebuild: its pages' rate says
                 // nothing of what a scoped refold takes (099).
@@ -1600,7 +1601,7 @@ impl Restate {
             )?;
         }
         lake.rebuilds.fetch_add(1, Ordering::SeqCst);
-        lakelands_core::lock(&lake.shapes).clear();
+        lock(&lake.shapes).clear();
         lake.keys.unlist();
         Ok(())
     }
@@ -1681,7 +1682,7 @@ impl Restate {
             head,
             at: std::sync::atomic::AtomicU64::new(0),
         };
-        *lakelands_core::lock(&lake.scoped.scope) = Some(Arc::new(scope));
+        *lock(&lake.scoped.scope) = Some(Arc::new(scope));
         // Folded from the first declaration again on each page: what the
         // writer held, and the calls it owes, are as they were after.
         let (ontology, settings) = (w.ontology.clone(), w.settings.clone());
@@ -1695,9 +1696,9 @@ impl Restate {
         self.micros = self
             .micros
             .saturating_add(u64::try_from(began.elapsed().as_micros()).unwrap_or(u64::MAX));
-        *lakelands_core::lock(&lake.scoped.scope) = None;
+        *lock(&lake.scoped.scope) = None;
         (w.ontology, w.settings, w.owed) = (ontology, settings, owed);
-        lakelands_core::lock(&lake.shapes).clear();
+        lock(&lake.shapes).clear();
         lake.keys.unlist();
         folded?;
         self.folded = self.folded.saturating_add(count);

@@ -13,7 +13,7 @@ use lakelands_api::Location;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::id::Position;
 use lakelands_api::record::StoredRecord;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_sqlite::{SqliteOpener, seek_statements};
 use rusqlite::StatementStatus;
 use serde_json::json;

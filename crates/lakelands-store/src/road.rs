@@ -26,11 +26,11 @@ use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
 use lakelands_api::engine::ProjectionView;
+use lakelands_api::error::lock;
 use lakelands_api::error::{Error, Situation};
 use lakelands_api::event::Event;
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::{Position, RecordKey, Result, SourceId, TypeName};
-use lakelands_core::lock;
 
 use crate::exec::{self, Turn};
 use crate::lake::{Lake, Writer, read_only};

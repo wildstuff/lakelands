@@ -170,7 +170,7 @@ impl Log {
         let digest = self
             .digesting
             .digest()
-            .map_err(|(at, flaw)| lakelands_core::damaged(Part::Log, Some(at), flaw))?;
+            .map_err(|(at, flaw)| lakelands_api::error::damaged(Part::Log, Some(at), flaw))?;
         let segment = SegmentDigest {
             first: Position(from),
             last: last.position,

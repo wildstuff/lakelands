@@ -57,7 +57,7 @@ async fn records_sharing_a_few_texts_leave_one_vector_per_text_in_the_log() {
     let location = Location::memory("output-bound");
     let store = lakelands_store::open(location, seams, OpenMode::Create);
     let store: Arc<dyn LakeStore> = store.await.expect("a new lake");
-    let owner = lakelands_core::conformance::fixture::owner_of(store.lake().clone());
+    let owner = lakelands_conformance::fixture::owner_of(store.lake().clone());
     let cat = store.catalog(WriteContext::default());
     let doc = json!({"declare": "type", "name": "doc",
                      "fields": [{"name": "body", "type": {"kind": "text"}}]});

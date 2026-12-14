@@ -15,8 +15,8 @@ use lakelands_api::event::Digest;
 use lakelands_api::id::{Position, RecordKey, TypeName, Version};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::{Error, Location};
-use lakelands_core::conformance::engine::chain;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::engine::chain;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_pg::PgOpener;
 
 /// Set to a lake's schema, the child this test binary runs as.

@@ -707,7 +707,7 @@ impl<'a> Reader<'a> {
             None => {
                 let flaw = lakelands_api::error::Flaw::NoEvent { position: p };
                 let part = lakelands_api::error::Part::Log;
-                Err(lakelands_core::damaged(part, Some(p), flaw))
+                Err(lakelands_api::error::damaged(part, Some(p), flaw))
             }
         };
         // A page a cursor continues lists no proposal, and reads no log

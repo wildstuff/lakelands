@@ -14,8 +14,8 @@ use lakelands_api::read::{Direction, Order, OrderBy};
 use lakelands_api::record::{FieldMeta, Origin, StoredRecord};
 use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Declaration, Proposal, ProposalFilter, ProposalState, ProposedWrite};
-use lakelands_core::conformance::engine::reads::{lexical, nearest};
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::engine::reads::{lexical, nearest};
+use lakelands_conformance::fixture::stored_record;
 use serde_json::{Value, json};
 
 use super::*;
@@ -783,7 +783,7 @@ async fn the_fold_keeps_an_extremes_order_apart_from_the_records() {
     use lakelands_api::Location;
     use lakelands_api::ontology::StorageKind;
     use lakelands_api::seam::{Seams, VIEW_KEPT_SETTING, order_name};
-    use lakelands_core::conformance::fixture::{Lake, field, type_decl, view_of};
+    use lakelands_conformance::fixture::{Lake, field, type_decl, view_of};
     use std::sync::Arc;
 
     let opener = MemoryOpener::new();

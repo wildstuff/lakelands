@@ -12,7 +12,7 @@ use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode, ProjectionStore}
 use lakelands_api::id::Position;
 use lakelands_api::seam::SETTING_TYPE;
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_pg::{ANALYZE_AFTER, PgOpener};
 use serde_json::{Value, json};
 

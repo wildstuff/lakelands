@@ -15,7 +15,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::read::{Find, Found};
 use lakelands_api::seam::Seams;
 use lakelands_api::{Error, Location};
-use lakelands_core::conformance::fixture::{Lake, agg, patch};
+use lakelands_conformance::fixture::{Lake, agg, patch};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;

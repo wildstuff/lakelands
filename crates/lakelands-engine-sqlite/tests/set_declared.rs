@@ -13,9 +13,7 @@ use lakelands_api::event::{Event, EventBody};
 use lakelands_api::ontology::StorageKind::{Number, Text};
 use lakelands_api::seam::{FeedFilter, Seams};
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::fixture::{
-    Lake, object_set_on, source_record, sourced, type_decl,
-};
+use lakelands_conformance::fixture::{Lake, object_set_on, source_record, sourced, type_decl};
 use lakelands_engine_sqlite::SqliteOpener;
 use peak_alloc::PeakAlloc;
 use serde_json::json;

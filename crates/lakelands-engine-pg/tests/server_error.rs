@@ -9,7 +9,7 @@ mod common;
 use lakelands_api::Error;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::id::Position;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_pg::PgOpener;
 use serde_json::json;
 

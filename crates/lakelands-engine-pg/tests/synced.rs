@@ -62,7 +62,7 @@ async fn lake(lake_url: &str, schema: &str) -> (Arc<dyn LakeStore>, Principal) {
     let store = lakelands_store::open(location, seams, OpenMode::Create)
         .await
         .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
+    let owner = lakelands_conformance::fixture::owner_of("ledger");
     let cat = store.catalog(WriteContext::default());
     let declared = json!({"declare": "type", "name": "entry",
         "fields": [{"name": "note", "type": {"kind": "text"}}]});

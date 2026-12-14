@@ -16,8 +16,8 @@ use lakelands_api::event::Digest;
 use lakelands_api::id::{Position, RecordKey, TypeName};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::engine::chain;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::engine::chain;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

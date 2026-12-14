@@ -5,8 +5,9 @@
 # without taking room from it. Two budgets are counted, over every line
 # of every tracked `.rs` file under `src/` and under `tests/` of each
 # crate in CRATES:
-#   - specification: the conformance suite (`src/conformance/**`), the
-#     unit tests (every `tests.rs`, and everything under a `tests/`
+#   - specification: the conformance suite (every file of each crate in
+#     SUITE_CRATES, `lakelands-conformance`, counted with the core),
+#     the unit tests (every `tests.rs`, and everything under a `tests/`
 #     directory inside `src/`) and the integration tests (everything
 #     under the `tests/` directory beside `src/`);
 #   - product: every other file under `src/`, doc comments included.
@@ -32,9 +33,10 @@
 . "$(dirname "$0")/lib.sh"
 
 CRATES=(lakelands-api lakelands-core lakelands-store lakelands-engine-mem lakelands-engine-sqlite lakelands-engine-pg)
-PRODUCT_CEILING=126100
+SUITE_CRATES=(lakelands-conformance)
+PRODUCT_CEILING=127000
 PRODUCT_BASE=scripts/gates/core-size.product.base
-SPEC_CEILING=218730
+SPEC_CEILING=221000
 SPEC_BASE=scripts/gates/core-size.spec.base
 CYPHER_CRATES=(lakelands-cypher)
 CYPHER_PRODUCT_CEILING=3500
@@ -48,8 +50,7 @@ split() {
     spec=() product=()
     for c in "$@"; do
         product+=(":(glob)crates/$c/src/**/*.rs" ":(glob)crates/$c/tests/**/*.rs")
-        spec+=(":(glob)crates/$c/src/conformance/**/*.rs"
-            ":(glob)crates/$c/src/**/tests.rs"
+        spec+=(":(glob)crates/$c/src/**/tests.rs"
             ":(glob)crates/$c/src/**/tests/**/*.rs"
             ":(glob)crates/$c/tests/**/*.rs")
     done
@@ -90,6 +91,9 @@ tests_in_product() {
 }
 
 split "${CRATES[@]}"
+for c in "${SUITE_CRATES[@]}"; do
+    spec+=(":(glob)crates/$c/src/**/*.rs" ":(glob)crates/$c/tests/**/*.rs")
+done
 while IFS= read -r line; do fail "$line"; done < <(tests_in_product "${product[@]}")
 budget product "$(lines "${product[@]}")" "$PRODUCT_BASE" "$PRODUCT_CEILING" PRODUCT_CEILING
 budget specification "$(lines "${spec[@]}")" "$SPEC_BASE" "$SPEC_CEILING" SPEC_CEILING

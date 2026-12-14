@@ -85,7 +85,7 @@ fn target_types() -> Vec<Declaration> {
 }
 
 fn owner(lake: &dyn LakeStore) -> Principal {
-    lakelands_core::conformance::fixture::owner_of(lake.lake().clone())
+    lakelands_conformance::fixture::owner_of(lake.lake().clone())
 }
 
 /// The connection's principal: in the source it reads everything but
@@ -1813,20 +1813,15 @@ async fn a_forgetting_in_the_source_stops_a_type_with_an_erasable_field() {
         two.crm = lakelands_store::open(two.crm_at.clone(), seams, OpenMode::Write)
             .await
             .unwrap();
-        let rows = vec![lakelands_core::conformance::fixture::source_record(
+        let rows = vec![lakelands_conformance::fixture::source_record(
             "customer",
             "c1",
             json!({"code": "c1", "email": "ada@example.org"}),
         )];
         let cat = doors(two.crm.as_ref());
-        lakelands_core::conformance::fixture::ingest(
-            cat.as_ref(),
-            &owner(two.crm.as_ref()),
-            "web",
-            rows,
-        )
-        .await
-        .unwrap();
+        lakelands_conformance::fixture::ingest(cat.as_ref(), &owner(two.crm.as_ref()), "web", rows)
+            .await
+            .unwrap();
         two.upsert("partner", "acme", json!({"name": "acme"})).await;
         let mut m = two.mirror().await.unwrap();
         settle(&mut m).await;
@@ -1886,11 +1881,11 @@ async fn a_removal_in_the_source_stops_a_type_with_a_field_it_may_take() {
             let cat = doors(two.crm.as_ref());
             let web = async |rows| {
                 let who = owner(two.crm.as_ref());
-                lakelands_core::conformance::fixture::ingest(cat.as_ref(), &who, "web", rows)
+                lakelands_conformance::fixture::ingest(cat.as_ref(), &who, "web", rows)
                     .await
                     .unwrap();
             };
-            let row = lakelands_core::conformance::fixture::source_record;
+            let row = lakelands_conformance::fixture::source_record;
             let c1 = match hidden {
                 true => json!({"code": "c1", "secret": "s1"}),
                 false => json!({"code": "c1"}),

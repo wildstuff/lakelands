@@ -26,9 +26,7 @@ use lakelands_api::record::StoredRecord;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::{Declaration, Migration, Rekey};
 use lakelands_api::{FieldName, Location, Position, Result, Version};
-use lakelands_core::conformance::fixture::{
-    computed_by, field, object_set_on, reference, type_decl,
-};
+use lakelands_conformance::fixture::{computed_by, field, object_set_on, reference, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use lakelands_store::lake::Lake;
 use lakelands_store::log::Draft;

@@ -11,7 +11,7 @@ use lakelands_api::ontology::StorageKind::{Boolean, Number, Text};
 use lakelands_api::ontology::TypeDecl;
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::{LakeStore, Position};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, migration, object_set_on, source_record, sourced, type_decl,
 };
 use peak_alloc::PeakAlloc;

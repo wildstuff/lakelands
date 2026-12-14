@@ -37,7 +37,7 @@ use lakelands_api::ontology::{FieldDecl, StorageKind::Text, TypeDecl};
 use lakelands_api::seam::{DataKey, KeyStore, Seams};
 use lakelands_api::write::{Declaration, IngestOpts};
 use lakelands_api::{LakeId, Location, Result, SourceId};
-use lakelands_core::conformance::fixture::{Lake, owner_of, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, owner_of, source_record, sourced, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;

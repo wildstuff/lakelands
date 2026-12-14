@@ -44,7 +44,7 @@ crates/lakelands-client/src/doors.rs|HTTP client errors, on the caller side of t
 
 listed() { printf '%s\n' "$ALLOWED" | awk -F'|' 'NF == 2 { print $1 }'; }
 
-product=(':(exclude)**/tests.rs' ':(exclude)**/tests/**' ':(exclude)**/conformance/**')
+product=(':(exclude)**/tests.rs' ':(exclude)**/tests/**' ':(exclude)crates/lakelands-conformance/**')
 
 calls=$(git grep -l -P '^(?!\s*//).*\bscrubbed\b' -- 'crates/*/src/**' \
     ':(exclude)crates/lakelands-api/src/error/**' "${product[@]}" || true)
@@ -58,7 +58,7 @@ done <<< "$reads"
 
 built=$(git ls-files -- 'crates/lakelands-api/src/*.rs' 'crates/lakelands-core/src/*.rs' \
     'crates/lakelands-store/src/*.rs' 'crates/lakelands-engine-*/src/*.rs' \
-    | grep -v -E '^crates/lakelands-api/src/error(/|\.rs$)|/tests\.rs$|/tests/|/conformance/' \
+    | grep -v -E '^crates/lakelands-api/src/error(/|\.rs$)|/tests\.rs$|/tests/' \
     | tr '\n' '\0' | LC_ALL=C xargs -0 perl -0777 -ne '
         while (/Error::Refused\s*(\{(?:[^{}]++|(?1))*\})/g) {
             my ($at, $after) = ($-[0], substr($_, $+[0], 80));

@@ -11,7 +11,7 @@ use lakelands_api::Location;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::id::Position;
 use lakelands_api::record::StoredRecord;
-use lakelands_core::conformance::engine::order_index::*;
+use lakelands_conformance::engine::order_index::*;
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

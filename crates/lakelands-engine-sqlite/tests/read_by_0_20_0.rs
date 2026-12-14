@@ -14,7 +14,7 @@ use lakelands_api::Location;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::event::LOG_FORMAT_VERSION;
 use lakelands_api::ontology::StorageKind::Text;
-use lakelands_core::conformance::fixture::{Lake, log_events, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, log_events, source_record, sourced, type_decl};
 use read_by::{Old, seams};
 use serde_json::{Value, json};
 

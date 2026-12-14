@@ -170,7 +170,7 @@ impl Lake {
         let read = opener.open(location, OpenMode::Read)?;
         let engine: Arc<dyn LakeEngine> = Arc::new(Standby::new(opener, location, read));
         let lake = Lake::assemble(location, seams, engine, None);
-        lake.catch_up_in(&mut lakelands_core::lock(&lake.writer))?;
+        lake.catch_up_in(&mut lakelands_api::error::lock(&lake.writer))?;
         Ok(lake)
     }
 }
