@@ -13,6 +13,8 @@ use crate::fixture::{get_at, source_record};
 use crate::prelude::*;
 
 check! { REMOVED_BEFORE = a_sources_values_before_a_time_read_as_erased_at_every_position, "065: `remove_values_preflight` of what `tracker` wrote before the first event of the second day names the events selected and the first position it does not reach, the records holding a value it takes, the values per field, the two records `tracker` alone wrote as retired, the one with an author's `note` as kept, and not one an author retired and another source made again with nothing but its key, the derived field and the kept view computed again, the record left breaking an admitting constraint over the taken field and one over the field derived from it, and the `tour` whose reference names a record it retires, said as left naming a retired one; `remove_values` with that report appends one `values_removed`, the two retirements and one `act_whole`, and names that `tour` as its preflight did; after it the record made again stays, a record `web` also wrote a value on before the cut is kept, not retired, and keeps `web`'s value, which is not `tracker`'s and so not taken, a reference `tracker` wrote stays, as a field that identifies a record, the kept view counts what is left, and the report says what is computed again; the kept record holds its `note` and no `duration` nor what is derived from it, its provenance saying `erased` and naming `tracker`, at the head and `as_of` before the act, the second day's records keep theirs, and a rebuild answers the same; a field that is not erasable is taken all the same; a report under an id whose head a write moved past is taken: a write elsewhere since leaves its id good, and a time past the year 9999 is refused; a repeat appends nothing, and a selection of nothing appends nothing; a field declared `required` that the act leaves empty is listed among the breaches, naming the field, and said, and the act is not refused for it, though the author's next write of that record is" }
+check! { REMOVE_ID_OF_SHOWN = a_principals_removal_id_is_of_the_rows_it_is_shown, "116, extended (lakelands#1903): two lakes at one head whose `crm` wrote the same `partner` and a different record of `vault`, a type kept from `writer`: `writer`'s preflight of all `crm` wrote answers one id in both, the host's two; a removal under `writer`'s id is refused as invalid, saying the report is not of this removal, and the hidden record keeps its value", given }
+check! { REMOVE_BEYOND_SIGHT_BY_DECLARATION = a_removal_reaches_beyond_sight_only_where_its_time_reaches_a_hidden_type, "116, extended (lakelands#1905): `crm` writes `p1`; at a time after it `vault`, kept from `writer`, is declared and `crm` writes `h1` into it; `writer`'s preflight of what `crm` wrote before that time is not beyond its sight, since no type declared then is hidden from it, and its preflight of all `crm` wrote is" }
 check! { REMOVED_DELIVERY = a_delivery_taken_back_reads_as_erased_and_a_later_one_stays, "065: `remove_values` of one delivery, by the caller's id or by the store's own, takes what its events wrote and nothing else: a record the same source wrote again in a later delivery keeps those values from that event on and reads as erased before it, a record only that delivery wrote is retired, a redelivery of the same values under another id appended nothing and so selects nothing, and a later delivery under the same id stays, until the act is asked again, which takes that delivery and only it; a set of deliveries is one act that takes each as its single act would, an id the log never held selecting nothing and the empty set nothing at all, appending nothing" }
 check! { REMOVED_SET = a_set_of_deliveries_counts_as_its_single_acts, "065 (twins): `tracker` delivers `mon`, writing `v1` and `v2`, and `tue`, writing `v1` again with a place and `v3`, which an author's note keeps; taking back the set in one lake and `mon` then `tue` in its twin leaves each record read alike; the set counts the events and values the single acts sum to, 4 events, `duration` 4 and `place` 1, a record reached by both once, 3 against 4, retires what the last single act leaves retired, `v1` and `v2`, and keeps `v3` alone, which the single acts count with `v1`, 1 against 2", given }
 check! { REMOVE_CRASH = a_removal_a_crash_stopped_is_finished_by_the_next_writers_open, "065, extended (lakelands#1485, 099): a removal stopped after its event, before its rebuild, is finished by the road beside the writer's next open, which rebuilds knowing the act and reclaims after the open has answered, and by the act's repeat on the same handle, each appending no second event; the values read as erased at every position after either; the act stopped so answers `act_unfinished` at the head it appended to", given }
@@ -2494,4 +2496,102 @@ async fn a_delivery_taken_back_retires_what_a_stamp_marked(store: Store) -> Held
         "`i1` and `i2` are retired and `i3` kept, as the preflight said: {done} after {before}"
     );
     Ok(())
+}
+
+async fn a_principals_removal_id_is_of_the_rows_it_is_shown(store: Store, given: Given) -> Held {
+    use super::purge::{not_shown_vault, shown_and_hidden};
+    let twin = (given.twin)(store.lake().clone(), Default::default()).await;
+    let twin = twin.doing("the harness opened no twin")?;
+    let one = shown_and_hidden(store.as_ref(), ["crm", "erp"]).await?;
+    let other = shown_and_hidden(twin.as_ref(), ["erp", "crm"]).await?;
+    ensure!(
+        one == other,
+        "the twins stand at one head: {one:?}, {other:?}"
+    );
+    let (crm, all) = (SourceId::from("crm"), Selection::WrittenBefore(far_on()));
+    let mut ids = vec![];
+    for s in [&store, &twin] {
+        let who = not_shown_vault(s.as_ref());
+        let got = Lake::of(s.as_ref())
+            .cat
+            .remove_values_preflight(&who, &crm, &all)
+            .await;
+        let got = got.must("`writer` asking the preflight of all `crm` wrote")?;
+        let host = s.remove_values_preflight(&crm, &all).await;
+        let host = host.must("the host's preflight of all `crm` wrote")?;
+        ids.push((got.report_id, host.report_id));
+    }
+    ensure!(
+        ids[0].0 == ids[1].0 && ids[0].1 != ids[1].1,
+        "two lakes at one head where `crm` wrote the same rows `writer` is shown and \
+         different ones it is not answer `writer` one id and the host two: {ids:?}"
+    );
+    let e = store
+        .remove_values(&crm, &all, false, Some(ids[0].0.as_str()))
+        .await;
+    let e = e.must_fail("a removal under the id of a principal not shown all it takes")?;
+    ensure!(
+        matches!(invalid_case(&e), Some(Case::RemoveReportStale)),
+        "a removal under the id of a principal not shown `h1` must be refused as invalid, \
+         saying the report is not of this removal; it was refused as {e:?}"
+    );
+    let h1 = Lake::of(store.as_ref()).read("vault", "h1").await?;
+    ensure!(
+        h1.fields.get(&FieldName::from("code")) == Some(&json!("h1")),
+        "`h1` keeps the code `crm` wrote: {h1:?}"
+    );
+    Ok(())
+}
+
+async fn a_removal_reaches_beyond_sight_only_where_its_time_reaches_a_hidden_type(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare(type_decl(
+        "partner",
+        vec![sourced("name", StorageKind::Text)],
+    ))
+    .await?;
+    l.ingest(
+        "crm",
+        vec![source_record("partner", "p1", json!({"name": "Harbor"}))],
+    )
+    .await
+    .must("an ingest of `p1`")?;
+    let cut = Timestamp(micros_now());
+    settles(30_000, Duration::from_millis(10), || async {
+        ensure!(micros_now() > cut.0, "the clock passing the time");
+        Ok(())
+    })
+    .await?;
+    let vault = type_decl("vault", vec![sourced("code", StorageKind::Text)]);
+    l.declare(TypeDecl {
+        secret: true,
+        ..vault
+    })
+    .await?;
+    l.ingest(
+        "crm",
+        vec![source_record("vault", "h1", json!({"code": "h1"}))],
+    )
+    .await
+    .must("an ingest of `h1`")?;
+    let who = super::purge::not_shown_vault(store.as_ref());
+    let crm = SourceId::from("crm");
+    for (until, beyond) in [(cut, false), (far_on(), true)] {
+        let sel = Selection::WrittenBefore(until);
+        let got = l.cat.remove_values_preflight(&who, &crm, &sel).await;
+        let got = got.must("`writer` asking a removal's preflight")?;
+        ensure!(
+            got.beyond_sight == beyond,
+            "`writer`'s preflight of what `crm` wrote before {until:?} reaches a type it is not \
+             shown exactly when a type declared before then is hidden from it ({beyond}): {got:?}"
+        );
+    }
+    Ok(())
+}
+
+/// A time far on, the last a date-time names.
+fn far_on() -> Timestamp {
+    Timestamp::from_date(9999, 1, 1).expect("a date")
 }

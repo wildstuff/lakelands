@@ -1393,12 +1393,13 @@ async fn a_purge_names_the_records_outside_it_that_refer_into_it(store: Store) -
 }
 
 check! { PREFLIGHT_ASKED = a_principal_asks_a_purges_report_as_a_write_is_judged, "039 and 116 (lakelands#1594): a principal asks `purge_preflight` at the door, under the door's write context; one that may retire every record the purge would take is answered the host's report narrowed to what it is shown: references by a relation or link type it is not shown, from a record it is not answered or through a field it does not read, moved values of a field it does not read, and unsearched types and quarantined rows of a type it is not shown are left out, and the report says the purge may reach a type it is not shown (`beyond_sight`, lakelands#1892) exactly when the source may bring a value into one; one that is not answered a record, may not write it as it stands, cannot have its writes_only applied, or asks of a type only verbs retire, is refused not granted, and a purge from a type it is not shown, declared `secret` (120), is not found; asking appends nothing" }
-check! { PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land, "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown, declared `secret` (120) or not; a purge naming no type is judged on its write right by its rows alone; the value form's report id is the host's" }
+check! { PREFLIGHT_RIGHT_FIRST = a_principals_preflight_answers_where_its_write_would_land, "116, extended (lakelands#1844, lakelands#1846): a principal asks `remove_values_preflight` at the door as it asks `purge_preflight`, and both are judged as its write: answered where it may retire what the act would retire and write what it would keep, refused not granted otherwise; the right to the type is judged before the rows, so a selection that matches nothing is refused one that may not write the type, and answered one that may; a value take-back that keeps a record of a type only verbs retire is answered a writer, and refused one that may not write the record as it stands; its report names no field the principal does not read and no reference from a type it is not shown, declared `secret` (120) or not; a purge naming no type is judged on its write right by its rows alone; the value form's report id, every row shown, is the host's" }
 check! { PREFLIGHT_READS = a_value_preflight_answers_only_one_that_reads_what_it_reaches, "092 and 116 (lakelands#1856): a principal's `remove_values_preflight` that reaches a type it may write but not read, declared `secret` (120), is refused not found, as its `find` of the type is, and counts and names none of its records; one that reads the type is answered; asking appends nothing" }
 check! { PREFLIGHT_WRITE_ONLY = a_purge_preflight_answers_only_one_that_reads_what_it_takes, "092 and 116 (lakelands#1856): a principal's `purge_preflight` naming a type it may write but not read, whether or not the source brought a record of it, or naming no type where a field of it admits the source, whether or not the source brought a record of it (lakelands#1859), declared `secret` (120), is refused not found, as its `find` of the type is, and counts none of its records; one that reads the type is answered; asking appends nothing" }
 check! { PREFLIGHT_WHOLE_SETS = a_purge_preflight_of_a_whole_set_type_is_refused_a_part_holder, "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `purge_preflight` of that type, and one naming no type of a source a field of it admits, as needing every record of it, whatever the source brought in: the report counts the type whole; without the setting the same preflight is answered; one not shown the type, naming no type, is answered the same report of every source a field of it admits, whether the source brought a record of it, one another hand wrote too, or none, the report but its id alike, leaving the type out, with what retiring it sets off, and saying the purge may reach a type it is not shown (lakelands#1892); asking appends nothing" }
 check! { PREFLIGHT_LISTING_BY_DECLARATION = a_preflight_judges_a_narrowing_on_what_the_source_may_bring, "116, extended (lakelands#1890): a principal whose grant narrows a type and holds `key_or_listing_only` on it is answered `purge_preflight` naming no type and `remove_values_preflight` of a source no field of that type admits as one unnarrowed is answered, the same report; of a source a field of the type admits, both are refused `key_or_listing_only` on it, whether or not the source brought a record of it; asking appends nothing" }
 check! { VALUE_PREFLIGHT_WHOLE_SETS = a_value_preflight_of_a_whole_set_type_is_refused_a_part_holder, "116 (lakelands#1857): a principal whose grant admits only some records of a type and holds `whole_sets_only` on it is refused `remove_values_preflight` as needing every record of it, as a purge preflight naming no type is, whoever holds the records the selection reaches; without the setting the same preflight is answered; one not shown the type is answered the same report whether or not the selection reached a record of it, counted as if it held no record of the type, and saying the act may reach a type it is not shown (lakelands#1892); asking appends nothing" }
+check! { PREFLIGHT_ID_OF_SHOWN = a_principals_purge_id_is_of_the_rows_it_is_shown, "116, extended (lakelands#1903): two lakes at one head whose `crm` brought the same `partner` in and a different record of `vault`, a type kept from `writer`: `writer`'s preflight of `crm` answers one id in both, the host's two; a purge under `writer`'s id is refused as invalid, saying the report is not of this purge, and the hidden record stays: an id never takes a row its principal was not shown", given }
 check! { ONE_TYPE = a_purge_that_names_a_type_retires_what_the_source_brought_into_it_alone, "039, extended: a purge that names a type retires, in one append, the live records the source brought into that type, and leaves the source's records of its other types and other sources' records of that type; the report names the type, counts it alone and names no type unsearched" }
 check! { CO_OWNED_IN_TYPE = a_co_owned_record_refuses_a_typed_purge_only_in_the_named_type, "039, extended: a record of another type of the source that another hand also wrote does not refuse a purge that names a type; one in the named type refuses it whole as invalid, naming it and the type, and nothing is appended" }
 check! { OWN_REFERENCES = a_typed_purge_names_the_sources_own_records_that_still_refer_into_it, "039, extended: a typed purge leaves the source's records of its other types, and its report names those that refer to a record it takes, by a `via` field, as it names any other record outside the purge" }
@@ -2667,4 +2668,74 @@ async fn a_purge_preflight_answers_only_one_that_reads_what_it_takes(store: Stor
     let got = got.must("`writer`'s purge preflight of `s` from `memo`")?;
     ensure!(got.retired == 1, "`writer`'s purge retires `m1`: {got:?}");
     head_unmoved(store.as_ref(), before, "a principal's purge preflight").await
+}
+
+/// `partner` (a sourced `name`) and `vault` (a sourced `code`, declared
+/// `secret`); `crm` brings in `p1`, then `hidden[0]` brings `h1` into
+/// `vault` and `hidden[1]` `h2`. Answers the head.
+pub(super) async fn shown_and_hidden(
+    store: &dyn LakeStore,
+    hidden: [&str; 2],
+) -> Result<Position, Failure> {
+    let l = Lake::of(store);
+    l.declare(type_decl(
+        "partner",
+        vec![sourced("name", StorageKind::Text)],
+    ))
+    .await?;
+    let vault = type_decl("vault", vec![sourced("code", StorageKind::Text)]);
+    l.declare(TypeDecl {
+        secret: true,
+        ..vault
+    })
+    .await?;
+    feed_one(&l, "crm", "partner", "p1", json!({"name": "Harbor"})).await?;
+    for (source, key) in hidden.into_iter().zip(["h1", "h2"]) {
+        feed_one(&l, source, "vault", key, json!({"code": key})).await?;
+    }
+    store.head().await.must("reading the head")
+}
+
+/// A principal not shown `vault`.
+pub(super) fn not_shown_vault(store: &dyn LakeStore) -> Principal {
+    let grants = json!({"default": "write", "types": {"vault": {"default": "none"}}});
+    super::only::holder(store, "writer", grants)
+}
+
+async fn a_principals_purge_id_is_of_the_rows_it_is_shown(store: Store, given: Given) -> Held {
+    let twin = (given.twin)(store.lake().clone(), Default::default()).await;
+    let twin = twin.doing("the harness opened no twin")?;
+    let one = shown_and_hidden(store.as_ref(), ["crm", "erp"]).await?;
+    let other = shown_and_hidden(twin.as_ref(), ["erp", "crm"]).await?;
+    ensure!(
+        one == other,
+        "the twins stand at one head: {one:?}, {other:?}"
+    );
+    let crm = SourceId::from("crm");
+    let mut ids = vec![];
+    for s in [&store, &twin] {
+        let who = not_shown_vault(s.as_ref());
+        let l = Lake::of(s.as_ref());
+        let got = l.cat.purge_preflight(&who, &crm, None).await;
+        let got = got.must("`writer` asking the preflight of `crm`")?;
+        let host = s.purge_preflight(&crm, None).await;
+        let host = host.must("the host's preflight of `crm`")?;
+        ids.push((got.report_id, host.report_id));
+    }
+    ensure!(
+        ids[0].0 == ids[1].0 && ids[0].1 != ids[1].1,
+        "two lakes at one head where `crm` brought the same rows `writer` is shown and \
+         different ones it is not answer `writer` one id and the host two: {ids:?}"
+    );
+    let e = store
+        .purge_source(&crm, None, Some(ids[0].0.as_str()))
+        .await;
+    let e = e.must_fail("a purge under the id of a principal not shown all it takes")?;
+    ensure!(
+        matches!(invalid_case(&e), Some(Case::PurgeReportStale)),
+        "a purge under the id of a principal not shown `h1` must be refused as invalid, \
+         saying the report is not of this purge; it was refused as {e:?}"
+    );
+    Lake::of(store.as_ref()).read("vault", "h1").await?;
+    Ok(())
 }
