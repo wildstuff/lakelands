@@ -18,8 +18,8 @@ use lakelands_core::conformance::Check;
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
     Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
-    ImportedLake, Leave, Leaving, Lower, Meter, Relimit, Reopen, Standby, Twin, below,
-    continue_below, run_checks, run_one,
+    ImportedLake, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen, Standby, Twin,
+    below, continue_below, run_checks, run_one,
 };
 use lakelands_engine_pg::PgOpener;
 use peak_alloc::PeakAlloc;
@@ -210,6 +210,10 @@ impl Harness for Pg {
                 at.unwrap_or_else(|| common::location(&url, lake.as_str(), lake.as_str()));
             lakelands_store::lake_format(&location, &seams)
         })
+    }
+
+    fn declared_reader(&self) -> ReadDeclared {
+        lakelands_store::may_read_declared
     }
 
     fn leaver(&self) -> Leave {

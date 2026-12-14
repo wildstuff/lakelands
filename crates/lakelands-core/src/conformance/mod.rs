@@ -320,6 +320,18 @@ pub trait Harness: Send + Sync {
         })
     }
 
+    /// How this harness judges a read of a lake declared but not live:
+    /// the [`ReadDeclared`] a check of the read gate is given. A harness
+    /// without one answers `unbound`.
+    fn declared_reader(&self) -> ReadDeclared {
+        |_, _, _| {
+            let op = "may_read_declared".to_owned();
+            Err(lakelands_api::Error::unbound(
+                lakelands_api::error::Seam::Operation { op },
+            ))
+        }
+    }
+
     /// How this harness marks a lake's projection as the release before
     /// laid it out: the [`Lower`] a check of an upgrade is given. A
     /// harness without one marks nothing.
@@ -394,7 +406,17 @@ pub struct Given {
     pub standby: Standby,
     /// How the harness reads a lake's log format before an open.
     pub format: Formatted,
+    /// How the harness judges a read of a lake declared but not live.
+    pub read_declared: ReadDeclared,
 }
+
+/// Whether a principal may read a type of the model given, declared but
+/// not live, as `lakelands_store::may_read_declared` answers.
+pub type ReadDeclared = fn(
+    &lakelands_api::Principal,
+    &lakelands_api::TypeName,
+    &[lakelands_api::write::Declaration],
+) -> lakelands_api::Result<()>;
 
 /// Reads the log format of the lake named, in the harness's engine, before
 /// an open, as `lakelands_store::lake_format` does: at the location given
@@ -913,6 +935,7 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         leave: harness.leaver(),
         lower: harness.lowerer(),
         standby: harness.standbyer(),
+        read_declared: harness.declared_reader(),
         format: harness.formatter(),
     };
     match caught((check.run)(store, given)).await {

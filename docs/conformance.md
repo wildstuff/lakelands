@@ -960,6 +960,7 @@ belongs in the suite, not beside one engine:
 **read gate**
 
 - `may_read_answers_as_a_get_of_any_key_would` — 119 and 120 (lakelands#1870, lakelands#1902): `may_read` of a type at a position answers admitted where a `get` of any of its keys is answered or not found, and otherwise the refusal each such `get` answers: a type-wide read, no read of a type, which is refused by name, and no read of one declared `secret` (120), which is not there, a grant of `only` to the owner, of `only_any` to a set of owners, either with `key_or_listing_only` or `whole_sets_only` (admitted, though a filtered `find` or a count is refused, as `KEY_OR_LISTING_ONLY` and `WHOLE_SETS_ONLY` pin), the view a `whole_sets_only` holder may not read whole, an `only` that cannot be applied, a type the lake does not hold and one asked of before it was declared; where admitted, each `get` answers the records the grant admits and not found for the others
+- `may_read_of_a_declared_model_answers_as_the_live_gate` — 119, 120 and 123 (lakelands#1917): `may_read_declared` of a model, the declarations as a host hands them to `declare`, answers what the live `may_read` answers once the same model is declared: a type admitted, one closed to the reader refused by name, one declared `secret`, a view over it and a type keyed by a reference into it not there, and a type keyed by a reference to the closed one refused by name
 
 **head hash**
 
