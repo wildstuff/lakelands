@@ -304,6 +304,8 @@ struct Server {
     stdin: Option<ChildStdin>,
     pid: u32,
     addr: std::net::SocketAddr,
+    /// When this process was started: a reading's age.
+    started: Instant,
 }
 
 fn principals() -> Vec<Entry> {
@@ -496,6 +498,7 @@ impl Server {
             stdin,
             pid,
             addr,
+            started: Instant::now(),
         })
     }
 
@@ -564,9 +567,11 @@ impl Server {
     }
 
     /// The server's resident memory in KiB: the whole, what is its own
-    /// (`RssAnon`: the heap, the engine's page cache) and what maps a file
-    /// (`RssFile`: the binary, a projection read through `mmap`). Read from
-    /// `/proc`, so on Linux only: elsewhere each field is null.
+    /// (`RssAnon`: the heap, the engine's page cache), what maps a file
+    /// (`RssFile`: the binary, a projection read through `mmap`) and the
+    /// most it was resident at since its start (`VmHWM`), with the age of
+    /// the process at the reading. Read from `/proc`, so on Linux only:
+    /// elsewhere each field but the age is null.
     fn memory(&self) -> serde_json::Value {
         let status = std::fs::read_to_string(format!("/proc/{}/status", self.pid));
         let status = status.unwrap_or_default();
@@ -574,7 +579,8 @@ impl Server {
             let line = status.lines().find(|l| l.starts_with(field))?;
             line.split_whitespace().nth(1)?.parse::<u64>().ok()
         };
-        json!({"rss_kib": kib("VmRSS:"), "anon_kib": kib("RssAnon:"), "file_kib": kib("RssFile:")})
+        json!({"rss_kib": kib("VmRSS:"), "anon_kib": kib("RssAnon:"), "file_kib": kib("RssFile:"),
+            "hwm_kib": kib("VmHWM:"), "age_s": self.started.elapsed().as_secs()})
     }
 }
 
@@ -639,11 +645,26 @@ async fn size(plan: &Plan, root: &std::path::Path) -> (Option<u64>, Option<u64>)
                 let mine = format!("lakelands_soak_{}_", std::process::id());
                 let sql = "SELECT count(*) FROM pg_namespace WHERE starts_with(nspname, $1)";
                 let schemas = client.query_one(sql, &[&mine]).ok();
-                (bytes, schemas.and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok()))
+                (
+                    bytes,
+                    schemas.and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok()),
+                )
             });
             asked.await.unwrap_or((None, None))
         }
     }
+}
+
+/// The machine's load average over 1, 5 and 15 minutes at a reading, from
+/// `/proc/loadavg` (null elsewhere): the hosts a soak runs on may be shared.
+fn load() -> Value {
+    let read = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let mut avg = read.split_whitespace().map(|v| v.parse::<f64>().ok());
+    json!([
+        avg.next().flatten(),
+        avg.next().flatten(),
+        avg.next().flatten()
+    ])
 }
 
 /// Drops the connections the soak's lake holds on the server `url`
@@ -692,7 +713,7 @@ impl Timings {
             let at = |q: usize| all[(all.len() - 1) * q / 100].as_secs_f64() * 1000.0;
             out.insert(
                 what.into(),
-                json!({"n": all.len(), "p50_ms": at(50), "p99_ms": at(99)}),
+                json!({"n": all.len(), "p10_ms": at(10), "p50_ms": at(50), "p90_ms": at(90), "p99_ms": at(99)}),
             );
         }
         Value::Object(out)
@@ -1638,13 +1659,19 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
         if last_deep.elapsed() >= plan.deep_every && paused(&mut killer, &mut server).await {
             last_deep = Instant::now();
             deeps += 1;
+            // The server's memory before the check and after it: the
+            // check's export runs beside the server, and its compare reads
+            // every record through it at four positions.
+            let before = server.memory();
+            let t = Instant::now();
             sums_hold(&desk, &book).await?;
-            let deep = deep(plan, dir, &root, &desk, deeps).await?;
+            let mut deep = deep(plan, dir, &root, &desk, deeps).await?;
+            deep["secs"] = json!(t.elapsed().as_secs_f64());
             let (size, schemas) = size(plan, &root).await;
             report.line(
                 "check",
                 json!({"elapsed_s": t0.elapsed().as_secs(), "day": book.day, "kills": kills, "stops": stops, "drops": drops,
-                    "records": desk.ledger.len(), "resent": desk.resent, "restricted": book.restricted.len(), "memory": server.memory(), "size_bytes": size, "schemas": schemas, "deep": deep, "timings": desk.timings.take()}),
+                    "records": desk.ledger.len(), "resent": desk.resent, "restricted": book.restricted.len(), "memory_before": before, "memory": server.memory(), "load": load(), "size_bytes": size, "schemas": schemas, "deep": deep, "timings": desk.timings.take()}),
             );
             killer = arm(&server, &mut rng);
         }

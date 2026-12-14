@@ -7,12 +7,12 @@
 //! cargo run --release -p lakelands-cli --example soak -- \
 //!     --lakelands target/release/lakelands --hours 24 \
 //!     [--pg-url <url> [--pg-plain]] [--seed <n>] [--day-secs <s>] \
-//!     [--kill-every <min>-<max>] [--scratch <dir>] [--json <file>]
+//!     [--kill-every <min>-<max>] [--deep-every <s>] [--scratch <dir>] [--json <file>]
 //! ```
 //!
 //! Every knob is an argument; nothing is read from the environment. It
 //! prints a line an hour and every red, and exits 1 at the first red,
-//! keeping the root (and the schema) for a look.
+//! keeping the root (and its schemas) for a look.
 
 mod driver;
 
@@ -24,7 +24,7 @@ use driver::{Engine, Plan};
 
 const USAGE: &str = "usage: soak --lakelands <binary> [--hours <h> | --minutes <m>] \
 [--pg-url <url> [--pg-plain]] [--seed <n>] [--day-secs <s>] [--kill-every <min>-<max>] \
-[--scratch <dir>] [--json <file>]";
+[--deep-every <s>] [--scratch <dir>] [--json <file>]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -70,6 +70,10 @@ fn main() -> ExitCode {
                     Duration::from_secs_f64(number("--kill-every", lo.into())),
                     Duration::from_secs_f64(number("--kill-every", hi.into())),
                 );
+            }
+            "--deep-every" => {
+                plan.deep_every =
+                    Duration::from_secs_f64(number("--deep-every", value("--deep-every")))
             }
             "--scratch" => plan.scratch = PathBuf::from(value("--scratch")),
             "--json" => plan.json = Some(PathBuf::from(value("--json"))),

@@ -82,8 +82,8 @@ lake holds and the readers of its server process. The hourly check's
 copy is dropped once it is compared, as its directory is removed on
 SQLite, and a run without a red drops its live schema at the end, as it
 removes its root; a red keeps both. `--scratch` may be relative: it is
-taken from the directory the run starts in. `--minutes`, `--day-secs` and `--kill-every <min>-<max>`
-shorten a run. CI runs the short mode (`crates/lakelands-cli/tests/soak.rs`):
+taken from the directory the run starts in. `--minutes`, `--day-secs`,
+`--kill-every <min>-<max>` and `--deep-every <s>` shorten a run. CI runs the short mode (`crates/lakelands-cli/tests/soak.rs`):
 two minutes on SQLite, the server killed every ten to twenty seconds,
 the deep check once a minute. The PostgreSQL conformance job runs the
 same two minutes there, in a schema of its own on the job's
@@ -99,10 +99,12 @@ An hour's line holds:
 | `day`, `elapsed_s` | the simulated day and the real seconds |
 | `kills`, `stops`, `drops` | the kills, the clean stops and the connection drops so far |
 | `records`, `resent`, `restricted` | the acknowledged records, the windows sent again after a kill, the records held |
-| `deep` | the head, the positions the import was compared at, how far the log verified |
-| `memory` | the server's `rss_kib`, and of it `anon_kib` (its heap and SQLite's page cache) and `file_kib` (the binary, and the projection read through `mmap`) |
-| `size_bytes` | the lake: the files under its root on SQLite, its database on PostgreSQL |
-| `timings` | per kind of call, `n`, `p50_ms` and `p99_ms` |
+| `deep` | the head, the positions the import was compared at, how far the log verified, and `secs`, how long the check took |
+| `memory_before`, `memory` | the server's memory before the check and after it: `rss_kib`, and of it `anon_kib` (its heap and SQLite's page cache) and `file_kib` (the binary, and the projection read through `mmap`); `hwm_kib`, the most it was resident at; and `age_s`, the seconds since this `serve` was started |
+| `load` | the machine's load average over 1, 5 and 15 minutes: what ran beside the soak |
+| `size_bytes` | the lake: the files under its root on SQLite, its live schema on PostgreSQL |
+| `schemas` | on PostgreSQL, the soak's schemas in the database after the check: 1, its live schema, when the check's copy was dropped |
+| `timings` | per kind of call since the last line, `n`, `p10_ms`, `p50_ms`, `p90_ms` and `p99_ms` |
 
 ## The runs of 0.14.0
 
