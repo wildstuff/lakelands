@@ -1875,3 +1875,53 @@ async fn a_setting_build_stopped_between_turns_is_finished_by_the_next_open() {
         );
     }
 }
+
+/// The look at what a lake owes, run after the caller let the lake go or
+/// closed it, takes no reader: the lake keeps none once `release_idle`
+/// gave the last one back (lakelands#2142). The test runs the look
+/// itself, where an open spawns it and the runtime gets to it when it
+/// does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_look_after_the_lake_is_let_go_or_closed_opens_no_reader() {
+    use lakelands_engine_sqlite::SqliteHolding;
+    for let_go in [true, false] {
+        let name = format!("look-{let_go}-{}", std::process::id());
+        let dir = std::env::temp_dir().join(format!("lakelands-{name}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (id, holding) = (
+            lakelands_api::LakeId::from(name.as_str()),
+            Arc::new(SqliteHolding::default()),
+        );
+        let seams = Seams {
+            engines: vec![holding.clone()],
+            ..Seams::default()
+        };
+        let location = Location::sqlite(name.as_str(), &dir);
+        let lake = opened_owing(location, seams, OpenMode::Create, &[])
+            .await
+            .expect("the lake opens");
+        let store = Store::new(lake.clone());
+        let held = if let_go {
+            drop(store);
+            None
+        } else {
+            store.close().await.expect("the lake closes");
+            Some(store)
+        };
+        assert_eq!(lake.is_let_go(), let_go, "the caller holds the lake or not");
+        assert!(!lake.is_writer(), "the lease is given up");
+        let given = lake.clone();
+        exec::run(move || given.engine.release_idle(Duration::ZERO))
+            .await
+            .expect("the readers are given back");
+        assert_eq!(holding.readers(&id), 0, "let go {let_go}: none kept");
+        look(Arc::downgrade(&lake), OWED).await;
+        assert_eq!(
+            holding.readers(&id),
+            0,
+            "let go {let_go}: the look opened none"
+        );
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -591,8 +591,8 @@ async fn a_read_made_again_at_its_rankings_position_computes_a_kept_view() {
 /// open; `release_idle` closes one of an open lake and the last of a
 /// closed one (lakelands#1964). No kinds are owed: the look at what the
 /// lake owes runs after the open answers, unawaited, and takes a reader
-/// of its own while the test counts; it held the last one through the
-/// close, or opened one after it, under load (lakelands#2142).
+/// of its own while the test counts; under load it held the last one
+/// through the close (lakelands#2142).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_host_holds_two_readers_and_release_idle_closes_one() {
     use lakelands_api::LakeId;

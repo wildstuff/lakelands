@@ -147,34 +147,43 @@ pub(crate) fn resume(lake: &Arc<Lake>, kinds: &'static [Owes]) {
     if kinds.is_empty() || !lake.is_writer() {
         return;
     }
-    let weak = Arc::downgrade(lake);
-    tokio::spawn(async move {
-        let finding = weak.clone();
-        let owed = exec::run(move || {
-            let Some(lake) = finding.upgrade() else {
-                return Ok(Vec::new());
-            };
-            let view = lake.engine.view(None)?;
-            let mut owed = Vec::new();
-            for kind in kinds {
-                owed.extend(kind(&lake, view.as_ref())?);
-            }
-            Ok(owed)
-        });
-        // What cannot be found now is found by the next open. The store
-        // keeps no log of its own to tell it to; the job stays owed in the
-        // log and the lists, where the next open looks again.
-        let owed: Vec<Box<dyn Job>> = owed.await.unwrap_or_default();
-        let Some(lake) = weak.upgrade() else { return };
-        // A lake the caller has let go is not sent work again: what was
-        // found stays owed for the next open, which looks again.
-        if lake.is_let_go() {
-            return;
+    tokio::spawn(look(Arc::downgrade(lake), kinds));
+}
+
+/// The look [`resume`] spawns. It runs when the runtime gets to it, which
+/// may be after the caller let the lake go or closed it: such a lake is
+/// not looked at, since the view would open a reader on a lake no longer
+/// the writer, kept open after `release_idle` gave the last one back. What
+/// it owes stays owed for the next open.
+pub(crate) async fn look(weak: Weak<Lake>, kinds: &'static [Owes]) {
+    let finding = weak.clone();
+    let owed = exec::run(move || {
+        let Some(lake) = finding.upgrade() else {
+            return Ok(Vec::new());
+        };
+        if lake.is_let_go() || !lake.is_writer() {
+            return Ok(Vec::new());
         }
-        for job in owed {
-            send(&lake, job);
+        let view = lake.engine.view(None)?;
+        let mut owed = Vec::new();
+        for kind in kinds {
+            owed.extend(kind(&lake, view.as_ref())?);
         }
+        Ok(owed)
     });
+    // What cannot be found now is found by the next open. The store
+    // keeps no log of its own to tell it to; the job stays owed in the
+    // log and the lists, where the next open looks again.
+    let owed: Vec<Box<dyn Job>> = owed.await.unwrap_or_default();
+    let Some(lake) = weak.upgrade() else { return };
+    // A lake the caller has let go is not sent work again: what was
+    // found stays owed for the next open, which looks again.
+    if lake.is_let_go() {
+        return;
+    }
+    for job in owed {
+        send(&lake, job);
+    }
 }
 
 /// Drive the road until no job waits.
