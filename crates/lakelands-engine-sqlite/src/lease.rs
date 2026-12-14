@@ -115,12 +115,17 @@ fn answer(asked: std::io::Result<String>) -> Result<(u64, String)> {
     }
 }
 
+/// Overwritten in place and padded to its old length, never truncated: a
+/// handle reading without the lock is told the old record or the new one,
+/// never an empty file that names no holder.
 fn write(file: &mut File, recorded: &Recorded) -> Result<()> {
-    let mut text = serde_json::to_string(recorded).expect("a lease serialises");
-    text.push('\n');
-    file.set_len(0)
-        .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(text.as_bytes()))
+    let json = serde_json::to_string(recorded).expect("a lease serialises");
+    file.metadata()
+        .map(|m| format!("{:<1$}", json + "\n", m.len() as usize))
+        .and_then(|text| {
+            file.seek(SeekFrom::Start(0))
+                .and_then(|_| file.write_all(text.as_bytes()))
+        })
         .and_then(|()| file.sync_all())
         .map_err(|e| io_error(Doing::Write, Part::LeaseFile, e))
 }
