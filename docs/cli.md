@@ -29,3 +29,30 @@ lakelands ingest people.ndjson --source tracker --sealed-apart   # a line's own 
 lakelands values remove --source tracker --delivery ana --require-shredded --preflight
 lakelands values remove --source tracker --delivery ana --require-shredded --report ID
 ```
+
+## `lakelands keys-left-behind [--source ID] [--preflight]` and `import|restore DIR --keys-left-behind`
+
+Says that keys the key store does not give were left behind
+(`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`),
+by the principal the command acts as (the owner, or `--as NAME`; a
+human or a service). The values those keys sealed read as left behind,
+and each source seals on under a new version of its key. Each source
+said is one line: its key versions, then its keys apart where any.
+
+- `keys-left-behind` acts on the root's lake, every source whose keys
+  are missing or `--source ID` alone; one source is refused while
+  another's keys are missing too. `--preflight` says what the act
+  would say and appends nothing. It takes the writer's lease, and is
+  refused as unavailable while a running `serve` holds it.
+- `import DIR --keys-left-behind` (and `restore`) lists the missing keys
+  the kept values need instead of refusing the import, and appends one
+  block after the export's events: a `lease_taken`, then one
+  `keys_left_behind` per source. Without it, nothing is appended and
+  the import is refused as before.
+
+A lake moved without its keyring:
+
+```sh
+lakelands import /exports/finance --keys-left-behind
+lakelands ingest crm.ndjson --source crm   # seals on under a new version
+```

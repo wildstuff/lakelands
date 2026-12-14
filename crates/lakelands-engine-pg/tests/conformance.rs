@@ -146,7 +146,7 @@ impl Harness for Pg {
 
     fn importer_through(&self) -> ImportThrough {
         let url = self.url.clone();
-        Arc::new(move |from, lake, into, host, through| {
+        Arc::new(move |from, lake, into, host, importing| {
             let url = url.clone();
             Box::pin(async move {
                 // Into a lake handed out already, in its schema; a
@@ -160,7 +160,11 @@ impl Harness for Pg {
                 };
                 let location = common::location(&url, lake.as_str(), &schema);
                 let seams = engine(Arc::new(PgOpener), host);
-                lakelands_store::import_through(location.clone(), seams.clone(), from, through)
+                let options = lakelands_store::ImportOptions {
+                    through: importing.through,
+                    left_behind_by: importing.by,
+                };
+                lakelands_store::import_with(location.clone(), seams.clone(), from, options)
                     .await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
                 let at = location.clone();

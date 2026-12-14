@@ -142,7 +142,7 @@ impl Harness for Memory {
 
     fn importer_through(&self) -> ImportThrough {
         let opener = self.opener.clone();
-        Arc::new(move |dir, lake, into, host, through| {
+        Arc::new(move |dir, lake, into, host, importing| {
             let opener = opener.clone();
             Box::pin(async move {
                 // Into a lake handed out already, under its opener; a
@@ -164,8 +164,11 @@ impl Harness for Memory {
                 };
                 let location = Location::memory(lake.to_string());
                 let seams = engine(Arc::new(target.clone()), host);
-                lakelands_store::import_through(location.clone(), seams.clone(), dir, through)
-                    .await?;
+                let options = lakelands_store::ImportOptions {
+                    through: importing.through,
+                    left_behind_by: importing.by,
+                };
+                lakelands_store::import_with(location.clone(), seams.clone(), dir, options).await?;
                 let store = lakelands_store::open(location.clone(), seams, OpenMode::Read).await?;
                 let at = location.clone();
                 let writer: Reopen = Arc::new(move |store, host| {

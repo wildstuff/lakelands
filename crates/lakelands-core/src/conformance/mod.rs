@@ -202,7 +202,9 @@ pub trait Harness: Send + Sync {
     /// given. A harness that imports nothing answers `unbound`.
     fn importer(&self) -> Import {
         let through = self.importer_through();
-        Arc::new(move |dir, lake, into, seams| through(dir, lake, into, seams, None))
+        Arc::new(move |dir, lake, into, seams| {
+            through(dir, lake, into, seams, Importing::default())
+        })
     }
 
     /// [`Harness::importer`] stopping at a position (`restore --through`):
@@ -446,6 +448,17 @@ pub type LeaveFuture = Pin<
     >,
 >;
 
+/// The options an [`ImportThrough`] is given
+/// (`lakelands_store::ImportOptions`).
+#[derive(Clone, Debug, Default)]
+pub struct Importing {
+    /// The position the log is restored through, or all of it.
+    pub through: Option<lakelands_api::Position>,
+    /// Who says the keys the export's sealed values need and the key
+    /// store lacks were left behind (129), or nobody: they are refused.
+    pub by: Option<lakelands_api::Principal>,
+}
+
 /// What a [`Leave`] is asked.
 #[derive(Clone, Debug)]
 pub struct Leaving {
@@ -529,14 +542,16 @@ pub type Import = Arc<
         + Sync,
 >;
 
-/// [`Import`], the log through a position only where one is given.
+/// [`Import`] with the import's options: the log through a position
+/// only where one is given, and the keys listed as left behind only
+/// where someone says so.
 pub type ImportThrough = Arc<
     dyn Fn(
             PathBuf,
             lakelands_api::LakeId,
             Option<Arc<dyn LakeStore>>,
             Seams,
-            Option<lakelands_api::Position>,
+            Importing,
         ) -> ImportFuture
         + Send
         + Sync,

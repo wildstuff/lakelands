@@ -116,8 +116,11 @@ Both, with one event kind.
   option appends nothing, as today, and still refuses `KeyMissing`.
 - **Afterwards.** A lake that was copied whole, log and projection, is
   opened, and its keys are not there. The free function opens the closed
-  lake as a writer opens it, which appends the writer's `lease_taken`,
-  appends the act's events in one block under that fence, and clears the
+  lake's log as a writer does, taking the lease, but folds nothing: a
+  projection that must be rebuilt would fail its fold on the very keys
+  the act is to list (lakelands#2107). It lists the keys from the log
+  alone, appends the writer's `lease_taken` and the act's events in one
+  block under that fence, and clears the
   projection (`LakeEngine::clear`), so the next open is a rebuild. A kept projection holds
   the plaintext folded while the keys were there; clearing it is what
   makes the act true at once, not at some later rebuild. The append

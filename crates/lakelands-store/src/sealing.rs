@@ -513,7 +513,8 @@ impl Keys {
     /// opens the walk reads every event from its first use to `until`,
     /// or to the log's end for the newest version, at every open and
     /// every window that finds other bytes: one read a page, each event
-    /// opened once from its block, the key store asked once a key apart.
+    /// opened once from its block, the key store asked once a key apart
+    /// (`tests/proof_growth.rs` counts both).
     fn prove_from(
         &self,
         source: &SourceId,

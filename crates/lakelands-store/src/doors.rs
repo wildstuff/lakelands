@@ -239,7 +239,23 @@ pub async fn import_through(
     dir: std::path::PathBuf,
     through: Option<lakelands_api::Position>,
 ) -> Result<crate::import::Imported> {
-    exec::run(move || crate::import::import(&location, seams, &dir, through)).await
+    let options = crate::ImportOptions {
+        through,
+        ..Default::default()
+    };
+    import_with(location, seams, dir, options).await
+}
+
+/// [`import`] as `options` asks: through a position, and with the keys the
+/// key store does not give said left behind by the principal it names
+/// (`crate::import`, 129).
+pub async fn import_with(
+    location: Location,
+    seams: Seams,
+    dir: std::path::PathBuf,
+    options: crate::ImportOptions,
+) -> Result<crate::import::Imported> {
+    exec::run(move || crate::import::import(&location, seams, &dir, &options)).await
 }
 
 /// `who` as a write's call sees the lake: followed through its renames,
