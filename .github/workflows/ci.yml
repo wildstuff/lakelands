@@ -189,7 +189,7 @@ jobs:
       LAKELANDS_TEST_PG_URL: ${{ matrix.engine == 'pg' && 'postgres://lakelands:lakelands@localhost:5432/lakelands' || '' }}
     steps:
       - uses: actions/checkout@v4
-        if: github.event_name != 'merge_group'
+        if: github.event_name != 'merge_group' || matrix.engine == 'mem'
       # The pgvector run adds the extension to the running server, no
       # restart: the lake asks for `CREATE EXTENSION` itself.
       - name: add pgvector to the server
@@ -198,17 +198,17 @@ jobs:
           docker exec "$(docker ps --filter ancestor=mirror.gcr.io/library/postgres:18 --format '{{.ID}}')" \
             sh -c 'apt-get update && apt-get install -y postgresql-18-pgvector'
       - uses: dtolnay/rust-toolchain@1.99.1
-        if: github.event_name != 'merge_group'
+        if: github.event_name != 'merge_group' || matrix.engine == 'mem'
       - uses: Swatinem/rust-cache@v2
-        if: github.event_name != 'merge_group'
+        if: github.event_name != 'merge_group' || matrix.engine == 'mem'
       - uses: taiki-e/install-action@nextest
-        if: github.event_name != 'merge_group'
+        if: github.event_name != 'merge_group' || matrix.engine == 'mem'
       - run: scripts/conformance.sh "${{ matrix.engine }}"
-        if: github.event_name != 'merge_group'
-      # The merge queue judges the tree with the gates; this job is required,
-      # so it reports under its own name and builds nothing there.
+        if: github.event_name != 'merge_group' || matrix.engine == 'mem'
+      # The merge queue builds the memory engine's run on the merged tree;
+      # the other legs report under their own names and build nothing there.
       - name: not built in the merge queue
-        if: github.event_name == 'merge_group'
+        if: github.event_name == 'merge_group' && matrix.engine != 'mem'
         run: echo "skipped on merge_group; the pull request run builds this"
 
   # The PostgreSQL engine's refusals at connect, run against what they
