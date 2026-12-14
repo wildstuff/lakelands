@@ -151,17 +151,22 @@ pub(crate) fn resume(lake: &Arc<Lake>, kinds: &'static [Owes]) {
 }
 
 /// The look [`resume`] spawns. It runs when the runtime gets to it, which
-/// may be after the caller let the lake go or closed it: such a lake is
-/// not looked at, since the view would open a reader on a lake no longer
-/// the writer, kept open after `release_idle` gave the last one back. What
-/// it owes stays owed for the next open.
+/// may be after the caller let the lake go or closed it, both of which
+/// give the lease up: a handle that holds it no more is not looked at,
+/// since the view would open a reader on a lake no longer the writer,
+/// kept open after `release_idle` gave the last one back. What it owes
+/// stays owed for the next open. The check reads the lease without the
+/// writer's lock, so it narrows that and does not rule it out: a `close`
+/// that lands after the check, or while the view is read, leaves the
+/// look's reader to be given back after `release_idle` ran. Ruling it out
+/// would hold the writer through the look, and writes with it.
 pub(crate) async fn look(weak: Weak<Lake>, kinds: &'static [Owes]) {
     let finding = weak.clone();
     let owed = exec::run(move || {
         let Some(lake) = finding.upgrade() else {
             return Ok(Vec::new());
         };
-        if lake.is_let_go() || !lake.is_writer() {
+        if !lake.is_writer() {
             return Ok(Vec::new());
         }
         let view = lake.engine.view(None)?;

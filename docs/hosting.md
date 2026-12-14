@@ -1417,7 +1417,8 @@ look at what a lake owes runs after a writer's open answers, unawaited,
 and takes a reader of the same handle: it may be held while the test
 counts, so an exact count is not promised through
 `lakelands_store::open`. It takes none of a lake closed or let go before
-it runs. There is no such
+it starts; one closed while it runs may keep its reader until the look
+ends, after a `release_idle` that came first. There is no such
 opener for the other engines: the memory engine has no reader pool, and
 PostgreSQL's readers are one pool per server, shared across lakes.
 

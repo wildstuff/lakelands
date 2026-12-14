@@ -1876,11 +1876,12 @@ async fn a_setting_build_stopped_between_turns_is_finished_by_the_next_open() {
     }
 }
 
-/// The look at what a lake owes, run after the caller let the lake go or
-/// closed it, takes no reader: the lake keeps none once `release_idle`
+/// The look at what a lake owes, started after the caller let the lake go
+/// or closed it, takes no reader: the lake keeps none once `release_idle`
 /// gave the last one back (lakelands#2142). The test runs the look
 /// itself, where an open spawns it and the runtime gets to it when it
-/// does.
+/// does. A close that lands while the look runs is not covered: the
+/// check narrows that case and does not rule it out.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_look_after_the_lake_is_let_go_or_closed_opens_no_reader() {
     use lakelands_engine_sqlite::SqliteHolding;
