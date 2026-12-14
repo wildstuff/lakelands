@@ -1412,7 +1412,11 @@ newest open handle of the lake until the `ReaderHeld` drops; `readers`
 counts the handle's readers, idle and held. Put it in `Seams.engines`
 and open through `lakelands_store::open`; no feature and no downcast is
 needed. Holding takes no snapshot and blocks no checkpoint, though a
-`close` waits for a held reader as it waits for a read. There is no such
+`close` waits for a held reader as it waits for a read. The store's own
+look at what a lake owes runs after a writer's open answers, unawaited,
+and takes a reader of the same handle: it may be held while the test
+counts, or open one after a `close`, so an exact count is not promised
+through `lakelands_store::open`. There is no such
 opener for the other engines: the memory engine has no reader pool, and
 PostgreSQL's readers are one pool per server, shared across lakes.
 
