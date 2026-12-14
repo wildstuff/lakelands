@@ -83,7 +83,8 @@ So, on this Mac:
 - **The parallel pair costs nothing less on macOS.** Two `F_FULLFSYNC`s
   side by side cost exactly two in a row, because each flushes the whole
   device cache and the device does them one after the other. 060's gain
-  from the parallel pair (lakelands#1037) is a Linux gain.
+  from the parallel pair (lakelands#1037) was a Linux gain; on the
+  measured Linux disk it does not show (see the Linux column).
 
 ### What the operating systems promise, and who keeps each promise
 
@@ -99,7 +100,7 @@ macOS (measured: 4 ms against the 45 µs of a plain `fsync`), and
 | APFS metadata (size, a new name, a rename) | made durable together with the file it belongs to by `F_FULLFSYNC` on that file or its directory. | the filesystem's. |
 | Linux `fsync` | data and all metadata reach stable storage. On a disk with a volatile cache, the kernel sends a cache flush (and FUA where the disk has it). There is no Linux primitive that hands data to the drive without flushing it. | the OS sends the flush; the disk keeps it. |
 | Linux `fdatasync` | `fsync`, but without metadata the data does not need. A file that grew still has its size written. | the same. |
-| Linux, two `fdatasync`s side by side | ext4's journal (jbd2) and XFS's log can join them into one commit and one flush. That is where 060's parallel gain comes from. | the filesystem's. It is not promised by POSIX, and it differs between filesystems. |
+| Linux, two `fdatasync`s side by side | ext4's journal (jbd2) and XFS's log can join them into one commit and one flush. That was 060's parallel gain. Measured on ext4 on a consumer NVMe with a volatile cache, they were not joined: 12.2 ms against 6.1 ms for one, and 7.9 ms in a row. | the filesystem's. It is not promised by POSIX, and it differs between filesystems. |
 | Linux `sync_file_range` | starts or waits on writeback of a byte range. It neither writes the size nor flushes the cache. | nobody's durability. It is not used. |
 | a failed sync on Linux | the kernel may mark the failed pages clean, so a second `fsync` can succeed without writing them. That is why 060 writes the group again rather than syncing again. | the OS's, as it behaves. |
 | a disk with power-loss protection | it takes a cache flush as a no-op, because its cache survives the cut. Every flush is then cheap. | the disk's. |
@@ -132,8 +133,14 @@ Linux whatever ext4 or XFS join.
 then the index takes `F_FULLFSYNC`, one after the other. The index's
 flush empties the whole drive cache, so it also makes the segment's
 bytes durable, which were handed to the drive first. That costs one
-flush, 4.0–4.1 ms. On Linux there is no such split, so it stays A:
-two `fdatasync`s side by side.
+flush, 4.0–4.1 ms. On Linux the index's flush does not carry the
+segment's pages, so there is no such split; and the Linux column shows
+that two `fdatasync`s side by side are not joined on the measured disk
+(12.2 ms, two flushes). So on Linux B means the segment's `fdatasync`,
+then the index's, one after the other (7.9 ms measured). That is two
+flushes, not one, and the segment is durable before the index line
+that names it. Whether Linux should have one flush (D) is open
+question 5.
 
 | crash after | on disk | what reopen proves or repairs |
 |---|---|---|
@@ -161,7 +168,9 @@ log's format, and every reader with it, and it buys nothing over B on
 macOS. On Linux, it saves the second `fdatasync` only where the
 filesystem was not joining the two. 060 declined it for the format
 cost. It stays declined, unless the Linux column shows two `fdatasync`s
-side by side costing clearly more than one.
+side by side costing clearly more than one. On the measured Linux disk
+it does (12.2 ms against 6.1 ms), so that condition is met there and D
+is open question 5; this record does not reopen it by itself.
 
 **E — Linux `sync_file_range` of the segment, `fdatasync` of the
 index.** It is rejected: `sync_file_range` writes neither the segment's
@@ -186,8 +195,9 @@ including the open of a lake the last writer closed cleanly.
 
 **S-b — skip the settle after a clean release.** `release` records in
 the lease file where the log ended (the segment and its length). It is
-written in place, with no flush: the next flush on the device carries
-it, or a crash loses it. At take, when the lease file names a clean
+written in place, with no flush. It reaches the medium only if that file
+is itself written back; a flush of the segment or the index does not
+carry it, and a crash or a power cut may lose it. At take, when the lease file names a clean
 release, and the segment it names has exactly that length with a last
 group that checks, there is nothing to settle. Any mismatch, or a lease
 file with no clean release, settles as today. With B, that is one flush,
@@ -196,12 +206,13 @@ not two.
 | crash after | on disk | what take does |
 |---|---|---|
 | the last append returned, before `release` | the log is durable; the lease file names no clean release | it settles, as today |
-| `release` wrote the end, before a flush carried it | the end may or may not have reached the medium | if it is lost: no clean release, so it settles. If it is kept, the end matches the durable log, so it skips. |
+| `release` wrote the end, before the file was written back | the end may or may not have reached the medium | if it is lost: no clean release, so it settles. If it is kept, the end matches the durable log, so it skips. |
 | an append after a recorded end (a lease that was not released, a fence taken over) | the log is longer than the recorded end | the lengths differ, so it settles |
 | a power cut that took back log bytes a recorded end names | the segment is shorter than the end | the lengths differ, so it settles. The last-group check runs as at every open. |
 
 A lost or stale clean-release record always falls back to today's
-settle, so S-b cannot skip a settle that was needed.
+settle. The skip is safe because of the length check and the last
+group's check against the segment, not because the record is durable.
 
 **S-c — settle without a flush.** It writes the group again and lets the
 next append's flush carry it. That is rejected: the settle is there to
@@ -241,8 +252,8 @@ outlive a crash that the log alone cannot recall.
 | crash after | on disk | what the next take does |
 |---|---|---|
 | the OS lock is taken, before the write | the old record | it takes fence max(old, log) + 1 |
-| the write, before any flush carried it | the old or the new record, whole | the same rule. If the new record is lost, the log holds no append under it, because no append was durable without a flush that would have carried the record too. |
-| the first append under the new fence returned | the new record (carried by the append's flush) and the append | max(new fence, log) + 1 |
+| the write, before the file was written back | the old or the new record, whole | the same rule. The new record may be lost while appends already durable under the old fence stay: the last row covers it. |
+| the first append under the new fence returned | the new record, if the file was written back, and the append | max(new fence, log) + 1 |
 | a power cut took back the lease file to an older record, past durable appends | an older fence; the appends keep theirs | the log's fence wins, so the new fence is still greater (missing check 2) |
 
 L-c is recommended together with L-b. On its own, it leaves today's
@@ -271,15 +282,22 @@ to save a flush on one.
 
 ## Why
 
-The recommendation is **B + S-b + L-b + L-c + T-b**, on both the SQLite
-engine and every engine that keeps a log in files. It is measured on
-this Mac, and projected:
+The recommendation is **B + S-b + L-b + L-c + T-b**, on the SQLite
+engine and every engine that keeps a log in files. B is `fsync` then
+`F_FULLFSYNC` on macOS, and on Linux `fdatasync` of the segment then of
+the index, in a row (7.9 ms against 12.2 ms side by side; open question
+5 asks whether Linux wants one flush). The table is measured on this
+Mac, and projected:
 
 | step | today | recommended | flushes today → recommended |
 |---|---|---|---|
 | first apply, durable, SQLite | 13.6 ms | ≈ 9.6 ms | 2 → 1 |
 | open of an empty lake after a clean release | 24.8 ms | ≈ 4.7 ms | 5 → 0 |
 | open after a crash (settle needed) | 24.8 ms | ≈ 8.7 ms | 5 → 1 |
+
+On the measured Linux disk the projection is smaller: the durable step
+15.1 → ≈ 10.8 ms (the pair 12.2 → 7.9 ms, two flushes either way), and
+the open of an empty lake 39.2 → ≈ 3.5 ms, 0 flushes (its CPU is 3.2 ms).
 
 - **An append keeps 060's promise.** What has returned survives a power
   cut, on any disk that honours a flush. The single flush is the one
@@ -299,9 +317,13 @@ this Mac, and projected:
 The issue's numbers are the bar: **SQLite durable ≤ memory + 3 ms on a
 first apply, and the open of an empty lake ≤ 5 ms wall.**
 
-- **On Linux**, they are judged against the Linux column: on a disk
-  whose flush is cheap or joined, B and S-b should reach both bars. The
-  column is filled in this pull request before the record is accepted.
+- **On Linux**, the Linux column shows the durable bar cannot be met on
+  the measured disk: one flush is 6.1 ms, above the 3 ms margin by
+  itself (SQLite 15.1 ms against memory 3.0 ms). The open bar can be met
+  (3.2 ms of CPU, zero flushes). The proposed Linux bar is the macOS
+  rule: **durable ≤ memory + 3 ms + one `fdatasync` median**, measured
+  in the same run, and the open bar unchanged. Whether that or D is
+  right is open question 5.
 - **On macOS with `F_FULLFSYNC`**, the durable bar cannot be met by any
   option that keeps 060's promise: one flush is 4.0 ms, above the 3 ms
   margin on its own. The proposed macOS bar is **durable ≤ memory + 3 ms
@@ -489,7 +511,8 @@ What the Linux column says:
    damaged lake, as today.
 
 5. **Does the Linux column change the recommendation?** Yes, on this
-   host, and the record does not yet follow it. *Recommended:* judge it
+   host. The recommended row now has B as the pair in a row on Linux;
+   D is the open choice. *Recommended:* judge it
    on a second Linux disk before the build, then decide. The numbers
    (ext4 on a consumer NVMe with a volatile cache, ten runs):
    - Two `fdatasync`s side by side cost 12.2 ms, two flushes, against
@@ -501,9 +524,9 @@ What the Linux column says:
      `fdatasync`s side by side costing clearly more than one") is met on
      this disk: one file that carries both costs 6.1 ms against 12.2 ms.
    - The durable bar (memory + 3 ms) cannot be met on this Linux disk
-     either: one flush is 6.1 ms by itself. With B on Linux (two
-     side by side) the step stays about 15 ms. Only D, or the segment
-     alone at 6.1 ms plus a deferred index, would reach about 9 ms.
+     either: one flush is 6.1 ms by itself. B on Linux (the
+     pair in a row) brings the step to about 10.8 ms, two flushes. Only
+     one flush for both files (D) would reach about 9 ms.
    - The open bar (≤ 5 ms with zero flushes) can be met: the open's CPU
      is 3.2 ms. Today's 39.2 ms is five flushes. The lease in place
      (1.76 ms) is cheaper than macOS's.
