@@ -253,7 +253,7 @@ rest) and reports there:
   engine; and `conformance (mem, plain)`, which checks out, builds and
   runs `scripts/conformance.sh mem` on the queue's tree exactly as on a
   pull request, so two pull requests that pass alone are tested together
-  before they land. Its time in the queue: <!-- INTERIM: #2126 fill in from this pull request's own queue run --> not yet measured.
+  before they land. Its time in the queue: about 11.5 minutes (merge_group run 49333043064).
 - **Reports without building:** `clippy`, `msrv`, `nextest`, the
   `conformance (sqlite, plain)`, `conformance (pg, plain)` and
   `conformance (pg, pgvector)` legs, `pg-live`, `sqlite-lease-windows`,

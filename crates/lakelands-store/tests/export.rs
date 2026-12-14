@@ -471,7 +471,8 @@ async fn an_import_whose_reclaim_fails_is_imported_owing_it() {
         .remove_values(&tracker, &all, false, None)
         .await
         .unwrap();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("import-owing");
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("import-owing-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     lakelands_store::export::write(store.as_ref(), &dir)
         .await
