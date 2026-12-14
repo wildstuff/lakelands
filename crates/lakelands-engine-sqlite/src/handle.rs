@@ -582,7 +582,11 @@ impl LakeEngine for SqliteLake {
     fn take_lease(&self, holder: &str) -> Result<Lease> {
         self.writable()?;
         let mut held = lock(&self.held);
-        if let Some(h) = held.as_ref() {
+        if let Some(h) = held.as_mut() {
+            // A renewal under the kept lock has nothing to recover.
+            if h.lease.holder == holder && self.lease_file.renew(h)? {
+                return Ok(h.lease.clone());
+            }
             return Err(engines::lease_held(&h.lease.holder, h.lease.fence));
         }
         let taken = self.lease_file.take(holder)?;

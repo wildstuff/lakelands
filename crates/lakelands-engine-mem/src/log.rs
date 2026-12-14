@@ -54,12 +54,14 @@ impl Log {
             .zip(self.events.last().cloned())
     }
 
-    /// Takes the lease for `holder`, or says who holds it.
-    pub(crate) fn take_lease(&mut self, holder: &str) -> Result<Lease> {
-        if let Some(held) = &self.lease {
+    /// Takes the lease for `holder`, or says who holds it; renews `held`,
+    /// the handle's, in place where it is current and `holder` its own.
+    pub(crate) fn take_lease(&mut self, holder: &str, held: Option<&Lease>) -> Result<Lease> {
+        let renewing = held.is_some_and(|h| h.holder == holder && self.lease.as_ref() == Some(h));
+        if let (false, Some(current)) = (renewing, &self.lease) {
             return Err(lakelands_core::engines::lease_held(
-                &held.holder,
-                held.fence,
+                &current.holder,
+                current.fence,
             ));
         }
         self.last_fence += 1;

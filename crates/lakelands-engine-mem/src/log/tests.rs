@@ -18,8 +18,8 @@ fn refused(r: &Result<impl std::fmt::Debug>) -> Option<Case> {
 #[test]
 fn a_held_lease_is_refused_naming_its_holder() {
     let mut log = Log::default();
-    log.take_lease("writer one").unwrap();
-    let e = log.take_lease("writer two").unwrap_err();
+    log.take_lease("writer one", None).unwrap();
+    let e = log.take_lease("writer two", None).unwrap_err();
     let Some(Situation::LeaseHeld { holder, .. }) = e.situation() else {
         panic!("a second take was refused for another reason: {e:?}");
     };
@@ -29,18 +29,18 @@ fn a_held_lease_is_refused_naming_its_holder() {
 #[test]
 fn every_take_has_a_greater_fence() {
     let mut log = Log::default();
-    let a = log.take_lease("a").unwrap();
+    let a = log.take_lease("a", None).unwrap();
     log.release_lease(&a);
-    let b = log.take_lease("b").unwrap();
+    let b = log.take_lease("b", None).unwrap();
     assert!(a.fence >= 1 && b.fence > a.fence);
 }
 
 #[test]
 fn releasing_a_stale_lease_leaves_the_current_holder_in_place() {
     let mut log = Log::default();
-    let a = log.take_lease("a").unwrap();
+    let a = log.take_lease("a", None).unwrap();
     log.release_lease(&a);
-    let b = log.take_lease("b").unwrap();
+    let b = log.take_lease("b", None).unwrap();
     log.release_lease(&a);
     assert!(
         log.append(&b, &chain(0, 1, b.fence, Digest::zero()))
@@ -51,9 +51,9 @@ fn releasing_a_stale_lease_leaves_the_current_holder_in_place() {
 #[test]
 fn a_stale_lease_cannot_append_or_seal() {
     let mut log = Log::default();
-    let a = log.take_lease("a").unwrap();
+    let a = log.take_lease("a", None).unwrap();
     log.release_lease(&a);
-    let b = log.take_lease("b").unwrap();
+    let b = log.take_lease("b", None).unwrap();
     assert!(is_unavailable(
         &log.append(&a, &chain(0, 1, a.fence, Digest::zero()))
     ));
@@ -67,7 +67,7 @@ fn a_stale_lease_cannot_append_or_seal() {
 #[test]
 fn an_event_whose_fence_differs_from_the_lease_is_refused() {
     let mut log = Log::default();
-    let a = log.take_lease("a").unwrap();
+    let a = log.take_lease("a", None).unwrap();
     let mut first = chain(0, 1, a.fence, Digest::zero());
     first[0].fence = a.fence;
     assert!(
@@ -91,7 +91,7 @@ fn an_event_whose_fence_differs_from_the_lease_is_refused() {
 #[test]
 fn a_gap_an_overlap_or_a_wrong_prev_refuses_the_whole_append() {
     let mut log = Log::default();
-    let l = log.take_lease("a").unwrap();
+    let l = log.take_lease("a", None).unwrap();
     let first = chain(0, 2, l.fence, Digest::zero());
     log.append(&l, &first).unwrap();
     let tip = log.tip().unwrap().1;
@@ -123,7 +123,7 @@ fn a_gap_an_overlap_or_a_wrong_prev_refuses_the_whole_append() {
 #[test]
 fn events_come_back_as_appended() {
     let mut log = Log::default();
-    let l = log.take_lease("a").unwrap();
+    let l = log.take_lease("a", None).unwrap();
     let mut events = chain(0, 3, l.fence, Digest::zero());
     events[1].bytes = "{\"é\":\"\\\"\\u0001\"}".as_bytes().to_vec();
     log.append(&l, &events).unwrap();
@@ -137,7 +137,7 @@ fn events_come_back_as_appended() {
 #[test]
 fn an_empty_append_changes_nothing() {
     let mut log = Log::default();
-    let l = log.take_lease("a").unwrap();
+    let l = log.take_lease("a", None).unwrap();
     log.append(&l, &[]).unwrap();
     assert!(log.tip().is_none());
 }
@@ -145,7 +145,7 @@ fn an_empty_append_changes_nothing() {
 #[test]
 fn sealing_digests_the_active_segment_as_lines() {
     let mut log = Log::default();
-    let l = log.take_lease("a").unwrap();
+    let l = log.take_lease("a", None).unwrap();
     let events = chain(0, 2, l.fence, Digest::zero());
     assert_eq!(
         log.seal(&l, false, &mut |_| Ok(events.clone())).unwrap(),

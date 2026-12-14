@@ -166,6 +166,7 @@ pub const ENGINE_CHECKS: &[EngineCheck] = &[
     log::BYTES_UNCHANGED,
     log::STALE_LEASE,
     log::HELD_LEASE,
+    log::RENEWED_IN_PLACE,
     log::GREATER_FENCE,
     log::WHOLE_OR_NOTHING,
     log::SEGMENT_DIGEST,

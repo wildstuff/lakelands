@@ -203,6 +203,19 @@ impl LeaseFile {
         Ok(Held { lease, file })
     }
 
+    /// Renew a held lease in place under the lock it keeps, the token
+    /// above every one; false where the file says that lease was lost.
+    pub(crate) fn renew(&self, held: &mut Held) -> Result<bool> {
+        let mut recorded = read(&mut held.file)?;
+        if recorded.fence != held.lease.fence {
+            return Ok(false);
+        }
+        recorded.fence = recorded.fence.max(recorded.import_fence.unwrap_or(0)) + 1;
+        write(&mut held.file, &recorded)?;
+        held.lease.fence = recorded.fence;
+        Ok(true)
+    }
+
     /// The last position an import appended, while the log holds nothing
     /// else.
     pub(crate) fn imported(&self, held: &mut Held) -> Result<Option<u64>> {

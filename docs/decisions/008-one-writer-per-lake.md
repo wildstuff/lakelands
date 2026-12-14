@@ -15,6 +15,15 @@ opening never takes the lease: `open` succeeds, and it is `take_lease`
 that fails at once, naming the holder (`docs/seams.md` §Engine, `open`
 and `take_lease`). Any number of processes may open the lake read-only.
 
+The writer may renew its own lease in place: a take by the handle that
+holds the lease, for the same holder, answers a fence greater than
+every fence before, imported ones included, and the lease is never free
+in between, so no other process can take the lake while it is renewed.
+The lease it renewed is stale from then on. A renewal is what an import
+needs once it has carried another lake's fences into the log: its own
+events must be written under a fence above them, by the same writer,
+without letting the lake go.
+
 ## Why
 
 A hash-chained log has a single order, and two writers appending to it
@@ -46,3 +55,8 @@ writer already" tells the operator what to do.
 - Corrected on 2026-09-25: the refusal is at the lease. Through the
   store that is the open; at the engine seam `open` succeeds and
   `take_lease` refuses.
+- Extended on 2026-12-14 (lakelands#2117): the holder renews its lease
+  in place. An import that gave the lease up and took it again to rise
+  above the fences it carried left a moment in which another opener
+  could take the lake, and the import then failed with its log carried
+  but its block not written.
