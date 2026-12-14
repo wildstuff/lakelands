@@ -115,12 +115,17 @@ fn answer(asked: std::io::Result<String>) -> Result<(u64, String)> {
     }
 }
 
+/// Overwritten in place and padded to its old length, never truncated: a
+/// handle reading without the lock is told the old record or the new one,
+/// never an empty file that names no holder.
 fn write(file: &mut File, recorded: &Recorded) -> Result<()> {
-    let mut text = serde_json::to_string(recorded).expect("a lease serialises");
-    text.push('\n');
-    file.set_len(0)
-        .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(text.as_bytes()))
+    let json = serde_json::to_string(recorded).expect("a lease serialises");
+    file.metadata()
+        .map(|m| format!("{:<1$}", json + "\n", m.len() as usize))
+        .and_then(|text| {
+            file.seek(SeekFrom::Start(0))
+                .and_then(|_| file.write_all(text.as_bytes()))
+        })
         .and_then(|()| file.sync_all())
         .map_err(|e| io_error(Doing::Write, Part::LeaseFile, e))
 }
@@ -203,6 +208,19 @@ impl LeaseFile {
         Ok(Held { lease, file })
     }
 
+    /// Renew a held lease in place under the lock it keeps, the token
+    /// above every one; false where the file says that lease was lost.
+    pub(crate) fn renew(&self, held: &mut Held) -> Result<bool> {
+        let mut recorded = read(&mut held.file)?;
+        if recorded.fence != held.lease.fence {
+            return Ok(false);
+        }
+        recorded.fence = recorded.fence.max(recorded.import_fence.unwrap_or(0)) + 1;
+        write(&mut held.file, &recorded)?;
+        held.lease.fence = recorded.fence;
+        Ok(true)
+    }
+
     /// The last position an import appended, while the log holds nothing
     /// else.
     pub(crate) fn imported(&self, held: &mut Held) -> Result<Option<u64>> {
@@ -223,10 +241,13 @@ impl LeaseFile {
     /// and the lock is released. The lock is released whatever happens; a
     /// failure to clear the holder is reported after it.
     pub(crate) fn release(&self, mut held: Held) -> Result<()> {
-        // The file keeps the greatest token and what an import recorded.
+        // The file keeps the greatest token and what an import recorded,
+        // and the holder of a lease that is no longer this one.
         let cleared = read(&mut held.file).and_then(|mut recorded| {
-            recorded.fence = recorded.fence.max(held.lease.fence);
-            recorded.holder.clear();
+            if recorded.fence <= held.lease.fence {
+                recorded.fence = held.lease.fence;
+                recorded.holder.clear();
+            }
             write(&mut held.file, &recorded)
         });
         let unlocked =

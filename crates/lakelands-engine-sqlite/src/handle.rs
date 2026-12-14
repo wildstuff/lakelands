@@ -463,13 +463,7 @@ impl SqliteLake {
         if held.as_ref().is_some_and(|h| h.lease == *lease) && fence == lease.fence {
             return Ok(held);
         }
-        let named = !holder.is_empty();
-        Err(Error::unavailable(Situation::LeaseStale {
-            fence: lease.fence,
-            holder: named.then_some(holder),
-            current: named.then_some(fence),
-            undone: None,
-        }))
+        Err(engines::lease_stale(lease.fence, holder, fence))
     }
 
     /// Run `write`, which adds imported events to the log and answers the
@@ -582,8 +576,16 @@ impl LakeEngine for SqliteLake {
     fn take_lease(&self, holder: &str) -> Result<Lease> {
         self.writable()?;
         let mut held = lock(&self.held);
-        if let Some(h) = held.as_ref() {
-            return Err(engines::lease_held(&h.lease.holder, h.lease.fence));
+        if let Some(h) = held.as_mut() {
+            // A renewal under the kept lock has nothing to recover.
+            if h.lease.holder != holder {
+                return Err(engines::lease_held(&h.lease.holder, h.lease.fence));
+            }
+            if self.lease_file.renew(h)? {
+                return Ok(h.lease.clone());
+            }
+            let (fence, current) = self.lease_file.recorded(h)?;
+            return Err(engines::lease_stale(h.lease.fence, current, fence));
         }
         let taken = self.lease_file.take(holder)?;
         // What a writer that ended mid-append left uncommitted is cut off

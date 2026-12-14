@@ -484,9 +484,11 @@ async fn an_import_that_says_the_keys_were_left_behind_appends_one_block(
             })
             .collect()
     };
+    // The import runs in this process, and its lease names it.
+    let importer = format!("lakelands import {}", std::process::id());
     let leased = |events: &[Event]| {
         matches!(events.first(), Some(Event { body: EventBody::LeaseTaken { fence: f, holder }, fence: g, .. })
-            if *f > fence && g == f && !holder.is_empty())
+            if *f > fence && g == f && *holder == importer)
     };
     let want = vec![
         (SourceId::from("crm"), vec![k.clone()], a.clone()),
@@ -499,7 +501,7 @@ async fn an_import_that_says_the_keys_were_left_behind_appends_one_block(
         .must("reading the import's head")?;
     ensure!(
         leased(&events) && block(&events) == want && events.len() == 3 && to.0 == head.0 + 3,
-        "the import with the option appends after {head:?}, the export's head, one `lease_taken` above fence {fence} and one `keys_left_behind` each naming {want:?} and {}; its head is {to:?} and it appended {events:?}",
+        "the import with the option appends after {head:?}, the export's head, one `lease_taken` above fence {fence} naming `{importer}` and one `keys_left_behind` each naming {want:?} and {}; its head is {to:?} and it appended {events:?}",
         human.writer()
     );
     let i = Lake::of(imported.store.as_ref());

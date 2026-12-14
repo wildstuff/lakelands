@@ -45,41 +45,66 @@ pub(crate) fn take(
         .query_one(&format!("SELECT pg_try_advisory_lock({KEY})"), &[&schema])?
         .get(0);
     if !locked {
-        let (fence, held_by) = db
-            .query_opt(
-                &format!(
-                    "SELECT fence, holder FROM {} WHERE one = 1",
-                    names.t("lease")
-                ),
-                &[],
-            )?
-            .map_or((0, String::new()), |r| {
-                (r.get::<_, i64>(0) as u64, r.get(1))
-            });
+        let (fence, held_by) = recorded(db, names)?;
         let holder = (!held_by.is_empty()).then_some(held_by);
         return Err(Error::unavailable(Situation::LeaseLocked { holder, fence }));
     }
-    let taken = db.transaction("BEGIN ISOLATION LEVEL READ COMMITTED", |db| {
-        let row = db.query_one(
-            &format!(
-                "INSERT INTO {t} (one, fence, holder) VALUES (1, 1, $1) \
-                 ON CONFLICT (one) DO UPDATE SET fence = greatest({t}.fence, \
-                 (SELECT n FROM {m} WHERE k = 'import_fence')) + 1, holder = $1 \
-                 RETURNING fence",
-                t = names.t("lease"),
-                m = names.t("meta")
-            ),
-            &[&holder],
-        )?;
-        let fence = row.get::<_, i64>(0) as u64;
-        let carried = log::carried(db, names, fence)?;
-        let holder = holder.to_owned();
-        Ok((Lease { fence, holder }, carried))
-    });
+    let taken = upsert(db, names, holder, None)
+        .map(|t| t.expect("an upsert without a condition writes its row"));
     if taken.is_err() {
         let _ = release_lock(db, schema);
     }
     taken
+}
+
+/// The fence and holder the lease row records; 0 and none before one.
+pub(crate) fn recorded(db: &mut Db, names: &Names) -> Result<(u64, String)> {
+    let row = db.query_opt(
+        &format!(
+            "SELECT fence, holder FROM {} WHERE one = 1",
+            names.t("lease")
+        ),
+        &[],
+    )?;
+    Ok(row.map_or((0, String::new()), |r| {
+        (r.get::<_, i64>(0) as u64, r.get(1))
+    }))
+}
+
+/// Renew `held` in place under the advisory lock its session keeps, the
+/// token above every one, imported too; `None` where that lease was lost.
+pub(crate) fn renew(db: &mut Db, names: &Names, held: &Lease) -> Result<Option<(Lease, Carried)>> {
+    upsert(db, names, &held.holder, Some(held.fence))
+}
+
+/// Record `holder` under a token above every one, imported too, where the
+/// row records `renewing` for `holder`, or always where that is `None`.
+fn upsert(
+    db: &mut Db,
+    names: &Names,
+    holder: &str,
+    renewing: Option<u64>,
+) -> Result<Option<(Lease, Carried)>> {
+    db.transaction("BEGIN ISOLATION LEVEL READ COMMITTED", |db| {
+        let row = db.query_opt(
+            &format!(
+                "INSERT INTO {t} (one, fence, holder) VALUES (1, 1, $1) \
+                 ON CONFLICT (one) DO UPDATE SET fence = greatest({t}.fence, \
+                 (SELECT n FROM {m} WHERE k = 'import_fence')) + 1, holder = $1 \
+                 WHERE $2::bigint IS NULL OR ({t}.fence = $2 AND {t}.holder = $1) \
+                 RETURNING fence",
+                t = names.t("lease"),
+                m = names.t("meta")
+            ),
+            &[&holder, &renewing.map(|f| f as i64)],
+        )?;
+        let Some(fence) = row.map(|r| r.get::<_, i64>(0) as u64) else {
+            return Ok(None);
+        };
+        let carried = log::carried(db, names, fence)?;
+        let holder = holder.to_owned();
+        Ok(Some((Lease { fence, holder }, carried)))
+    })
 }
 
 /// Whether no session holds the lease's lock, read from `pg_locks`
