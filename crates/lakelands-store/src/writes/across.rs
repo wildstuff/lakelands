@@ -949,6 +949,60 @@ impl<S: Scope> Scope for Stepped<'_, S> {
     }
 }
 
+/// The record the reference `r` of `fields` names, of type `t`, at the
+/// head of `view` with `written`'s append laid over; none where `r` is
+/// not a key, no record holds it, or it is purged away.
+pub(crate) fn referred(
+    view: &dyn ProjectionView,
+    written: Option<&Pending>,
+    t: &TypeName,
+    fields: &BTreeMap<FieldName, Value>,
+    r: &FieldName,
+) -> Result<Option<StoredRecord>> {
+    let Some(k) = fields.get(r).and_then(Value::as_str).map(RecordKey::from) else {
+        return Ok(None);
+    };
+    let found = match written {
+        Some(p) => p.record(view, t, &k)?,
+        None => view.get(t, &k)?,
+    };
+    match found {
+        Some(rec) if crate::purge::purged_away(view, &rec)? => Ok(None),
+        found => Ok(found),
+    }
+}
+
+/// What `holds`, a constraint of `on`, reads one step through a reference
+/// of `fields`, each field of the record [`referred`] names. Grants are
+/// the caller's; with `told`, none where its principal is not answered a
+/// record named or has the field lowered there, as [`Decide::stepped`]
+/// refuses it.
+pub(crate) fn read_steps(
+    view: &dyn ProjectionView,
+    written: Option<&Pending>,
+    on: &TypeDecl,
+    holds: &lakelands_api::expr::Expr,
+    fields: &BTreeMap<FieldName, Value>,
+    told: Option<&Sight<'_>>,
+) -> Result<Option<Steps>> {
+    let mut steps = Steps::new();
+    for (r, f) in holds.steps() {
+        let t = on.field(&r).and_then(|d| d.ty.target.as_ref());
+        let found = match t {
+            Some(t) => referred(view, written, t, fields, &r)?,
+            None => None,
+        };
+        if let (Some(s), Some(t), Some(x)) = (told, t, &found)
+            && !(s.answers(t, x) && !s.lowered(t, &x.fields).contains_key(&f))
+        {
+            return Ok(None);
+        }
+        let v = found.and_then(|x| x.fields.get(&f).cloned());
+        steps.insert((r, f), v.filter(|v| !v.is_null()));
+    }
+    Ok(Some(steps))
+}
+
 impl Decide<'_> {
     /// What the constraints `judged` of `decl` read one step through a
     /// reference on `after` (128). Every sight of the write reads each
@@ -970,15 +1024,7 @@ impl Decide<'_> {
                 continue;
             }
             granted(self.at.sights().all(|s| s.reads(&t, &f)))?;
-            let key = after.fields.get(&r).and_then(Value::as_str);
-            let found = match key.map(RecordKey::from) {
-                Some(k) => self.pending.record(self.at.view(), &t, &k)?,
-                None => None,
-            };
-            let found = match found {
-                Some(rec) if crate::purge::purged_away(self.at.view(), &rec)? => None,
-                found => found,
-            };
+            let found = referred(self.at.view(), Some(&self.pending), &t, &after.fields, &r)?;
             if let Some(rec) = &found {
                 let told =
                     |s: &Sight| s.answers(&t, rec) && !s.lowered(&t, &rec.fields).contains_key(&f);
@@ -1104,25 +1150,15 @@ impl Decide<'_> {
             let found = self.preceding(on, rec, &series)?;
             preceding.insert(series, found.map(|r| r.fields).unwrap_or_default());
         }
-        let mut steps = Steps::new();
-        for (r, f) in c.holds.steps() {
-            let key = rec
-                .fields
-                .get(&r)
-                .and_then(Value::as_str)
-                .map(RecordKey::from);
-            let t = on.field(&r).and_then(|d| d.ty.target.as_ref());
-            let found = match (t, key) {
-                (Some(t), Some(k)) => self.pending.record(self.at.view(), t, &k)?,
-                _ => None,
-            };
-            let found = match found {
-                Some(x) if crate::purge::purged_away(self.at.view(), &x)? => None,
-                found => found,
-            };
-            let v = found.and_then(|x| x.fields.get(&f).cloned());
-            steps.insert((r, f), v.filter(|v| !v.is_null()));
-        }
+        let steps = read_steps(
+            self.at.view(),
+            Some(&self.pending),
+            on,
+            &c.holds,
+            &rec.fields,
+            None,
+        )?
+        .unwrap_or_default();
         let inner = self.scope(None, rec, &preceding);
         let scope = Stepped {
             inner,
