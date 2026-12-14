@@ -1,4 +1,4 @@
-//! The kept lakes (record 054): the lake v0.38.0 made through its doors (`docs/log-format/lakes/28/`), the lake v0.37.0 made through its doors (`docs/log-format/lakes/27/`), the lake v0.36.0 made through its doors (`docs/log-format/lakes/26/`), the lake v0.32.0 made through its doors (`docs/log-format/lakes/25/`), the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
+//! The kept lakes (record 054): the lake v0.38.0 made through its doors (`docs/log-format/lakes/28/`), the lake v0.38.1 made through its doors holding a set rule that reads its parent (`docs/log-format/lakes/28-set-rule/`), the lake v0.37.0 made through its doors (`docs/log-format/lakes/27/`), the lake v0.36.0 made through its doors (`docs/log-format/lakes/26/`), the lake v0.32.0 made through its doors (`docs/log-format/lakes/25/`), the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
 use crate::conformance::ImportedLake;
 use crate::conformance::fixture::{doors, get_at, owner};
 use crate::conformance::prelude::*;
@@ -12,6 +12,20 @@ check!(
 
 async fn the_lake_of_format_28_is_read_and_carried_up(_store: Store, given: Given) -> Held {
     read_and_carried_up(given, 28).await
+}
+
+check!(
+    LAKE_28_SET_RULE_READ =
+        the_lake_of_format_28_whose_set_rule_reads_its_parent_is_read_and_carried_up,
+    "054, 124: the lake v0.38.1 made through its doors (`docs/log-format/lakes/28-set-rule/`), in format 28, whose type `posting` declares a set rule over its reference `entry` that reads the parent outside an aggregate (`count() = entry.legs and count() >= 2`), imported on this engine with the file keyring's file it ships, keeps its log, verifies, and answers as `answers.json` keeps the answers: its head and the position and kind of every event and every live record of each type it names with its fields; a writer's open carries it up to format 29 and says it carried it up from 28: the `lease_taken` it appends is the lake's first event of format 29, every event before it keeps format 28, the lake verifies, and it describes itself to its owner as it did imported; a second writer's open carries nothing up; and a rebuild of its log answers its records and describes the lake so again (lakelands#2159)",
+    given
+);
+
+async fn the_lake_of_format_28_whose_set_rule_reads_its_parent_is_read_and_carried_up(
+    _store: Store,
+    given: Given,
+) -> Held {
+    read_and_carried_up_of(given, "28-set-rule", 28).await
 }
 
 check!(
@@ -116,14 +130,20 @@ async fn the_lake_of_format_23_is_read_and_carried_up(_store: Store, given: Give
     read_and_carried_up(given, 23).await
 }
 
-/// The kept lake of format `kept`: imported, read as it answered, carried up
-/// to this release's format by a writer's open, and answering so after.
+/// The kept lake of format `kept` that is the format's first.
 async fn read_and_carried_up(given: Given, kept: u32) -> Held {
+    read_and_carried_up_of(given, &kept.to_string(), kept).await
+}
+
+/// The kept lake in `lakes/<name>/`, of format `kept` and named
+/// `kept<name>`: imported, read as it answered, carried up to this
+/// release's format by a writer's open, and answering so after.
+async fn read_and_carried_up_of(given: Given, name: &str, kept: u32) -> Held {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../docs/log-format/lakes/{kept}"));
+        .join(format!("../../docs/log-format/lakes/{name}"));
     let said = std::fs::read(dir.join("answers.json")).map_err(no)?;
     let answers: Value = serde_json::from_slice(&said).map_err(no)?;
-    let lake = lakelands_api::LakeId::from(format!("kept{kept}"));
+    let lake = lakelands_api::LakeId::from(format!("kept{name}"));
     let keys =
         super::erasable::Keys::from_file(&dir.join(format!("keys/{lake}.keys.json")), &lake)?;
     let seams = super::erasable::with(&std::sync::Arc::new(keys));
