@@ -1,9 +1,10 @@
-use lakelands_api::id::TypeName;
+use lakelands_api::id::{Position, TypeName};
 use lakelands_api::seam::kept_name;
-use lakelands_conformance::fixture::stored_record;
+use lakelands_conformance::fixture::{stored_record, type_of};
+use lakelands_core::engines;
 use rusqlite::{Connection, StatementStatus};
 
-use super::{Kept, SCHEMA, drop_bases, put_record, unused_bases};
+use super::{DECLARATIONS, Kept, SCHEMA, bare, drop_bases, put_record, unused_bases};
 
 /// A source's record and its view's kept record are put in turn at every
 /// event: each type's declaration, a kept name's its view's, is read once
@@ -81,4 +82,78 @@ fn a_base_named_after_its_listing_stays_through_the_chunk() {
         "the base named before the list and the one named after stay"
     );
     assert_eq!(unused_bases(&conn).unwrap(), Vec::<u64>::new());
+}
+
+/// A thing put for the first time holds no state to replace, to end or to
+/// end at: its put runs none of the statements that look for them, and a
+/// later put of it still ends the state before it.
+#[test]
+fn a_first_state_runs_no_search_for_its_neighbours() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.set_prepared_statement_cache_capacity(64);
+    conn.execute_batch(SCHEMA).unwrap();
+    for i in 0..10 {
+        let ident = format!("t{i}");
+        assert!(
+            !DECLARATIONS
+                .put(&conn, &[&ident], Position(5), &"a")
+                .unwrap()
+        );
+    }
+    let next = conn
+        .prepare_cached("SELECT min(since) FROM declarations WHERE ident = ?1 AND since > ?2")
+        .unwrap();
+    assert_eq!(
+        next.get_status(StatementStatus::Run),
+        0,
+        "the times the next state was searched for while ten things were put once"
+    );
+    drop(next);
+    assert!(
+        DECLARATIONS
+            .put(&conn, &[&"t0"], Position(7), &"b")
+            .unwrap()
+    );
+    let ended: Vec<(i64, Option<i64>)> = conn
+        .prepare("SELECT since, until FROM declarations WHERE ident = 't0' ORDER BY since")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        ended,
+        [(5, Some(7)), (7, None)],
+        "the first state ends where the second begins"
+    );
+}
+
+/// A type is bare only while nothing asks for an index of it: a mark of
+/// its own, or a setting of either index, makes it not.
+#[test]
+fn a_type_with_an_index_asked_for_is_not_bare() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    let t = type_of("t", &[]);
+    assert!(bare(&conn, &t).unwrap());
+    conn.execute(
+        "INSERT INTO meta (k, v) VALUES (?1, 1)",
+        [engines::series_mark(&t.name)],
+    )
+    .unwrap();
+    assert!(!bare(&conn, &t).unwrap(), "a series mark");
+    conn.execute("DELETE FROM meta", []).unwrap();
+    for key in [
+        engines::sort_index_key(&t.name),
+        engines::series_index_key(&t.name),
+    ] {
+        conn.execute(
+            "INSERT INTO keys (ty, key, id) VALUES (?1, ?2, 1)",
+            [lakelands_api::seam::SETTING_TYPE, key.as_str()],
+        )
+        .unwrap();
+        assert!(!bare(&conn, &t).unwrap(), "a setting {key}");
+        conn.execute("DELETE FROM keys", []).unwrap();
+    }
+    assert!(bare(&conn, &t).unwrap());
 }
