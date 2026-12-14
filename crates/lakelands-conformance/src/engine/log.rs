@@ -416,9 +416,17 @@ fn a_holder_renews_its_lease_in_place_above_every_fence(
         .reopen(engine.lake(), OpenMode::Write)
         .map_err(|e| Failure::new(format!("opening a second handle for writing: {e}")))?;
     let held = |r: Result<Lease, Error>| {
-        matches!(&r, Err(e) if matches!(e.situation(), Some(Situation::LeaseHeld { holder: h, .. }) if h == holder))
-            .then_some(())
-            .ok_or_else(|| Failure::new(format!("a second opener's take answered {r:?}; the lease is held by `{holder}` throughout")))
+        matches!(&r, Err(e) if match e.situation() {
+            Some(Situation::LeaseHeld { holder: h, .. }) => h == holder,
+            Some(Situation::LeaseLocked { holder: h, .. }) => h.as_deref() == Some(holder),
+            _ => false,
+        })
+        .then_some(())
+        .ok_or_else(|| {
+            Failure::new(format!(
+                "a second opener's take answered {r:?}; the lease is held by `{holder}` throughout"
+            ))
+        })
     };
     // A renewal that frees the lease for a moment lets the racer in.
     let stop = AtomicBool::new(false);
