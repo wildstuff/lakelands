@@ -1,4 +1,4 @@
-//! The kept lakes (record 054): the lake v0.38.0 made through its doors (`docs/log-format/lakes/28/`), the lake v0.37.0 made through its doors (`docs/log-format/lakes/27/`), the lake v0.36.0 made through its doors (`docs/log-format/lakes/26/`), the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
+//! The kept lakes (record 054): the lake v0.38.0 made through its doors (`docs/log-format/lakes/28/`), the lake v0.37.0 made through its doors (`docs/log-format/lakes/27/`), the lake v0.36.0 made through its doors (`docs/log-format/lakes/26/`), the lake v0.32.0 made through its doors (`docs/log-format/lakes/25/`), the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
 use crate::conformance::ImportedLake;
 use crate::conformance::fixture::{doors, get_at, owner};
 use crate::conformance::prelude::*;
@@ -32,6 +32,16 @@ check!(
 
 async fn the_lake_of_format_26_is_read_and_carried_up(_store: Store, given: Given) -> Held {
     read_and_carried_up(given, 26).await
+}
+
+check!(
+    LAKE_25_READ = the_lake_of_format_25_is_read_and_carried_up,
+    "054, 115: the lake v0.32.0 made through its doors (`docs/log-format/lakes/25/`), in format 25, imported on this engine with the file keyring's file it ships, keeps its log, verifies, and answers as `answers.json` keeps the answers: its head and the position and kind of every event, every live record of each type it names with its fields, a person whose values an erasure took whole, a person with one field erased, and an invoice whose state-move fields a verb moved, each with its provenance, and two records of one type whose keys differ only by the `#2` component; a writer's open carries it up to format 26 and says it carried it up from 25: the `lease_taken` it appends is the lake's first event of format 26, every event before it keeps format 25, the lake verifies, and it describes itself to its owner as it did imported; a second writer's open carries nothing up; and a rebuild of its log answers its records and describes the lake so again",
+    given
+);
+
+async fn the_lake_of_format_25_is_read_and_carried_up(_store: Store, given: Given) -> Held {
+    read_and_carried_up(given, 25).await
 }
 
 check!(

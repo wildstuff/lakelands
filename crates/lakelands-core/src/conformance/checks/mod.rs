@@ -1256,6 +1256,7 @@ pub const ALL: &[Check] = &[
     kept_lake::LAKE_28_READ,
     kept_lake::LAKE_27_READ,
     kept_lake::LAKE_26_READ,
+    kept_lake::LAKE_25_READ,
     kept_lake::LAKE_24_READ,
     kept_lake::LAKE_23_READ,
     lake_format::LAKE_FORMAT_READ,
