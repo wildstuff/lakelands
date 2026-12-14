@@ -366,7 +366,10 @@ jobs:
   # page differs from the registries. The same job rehearses the release
   # notes' list of pull requests on a patch release that is in the
   # history: the plain range since its previous tag lists an older patch
-  # line's pull requests with its own two (lakelands#462).
+  # line's pull requests with its own two (lakelands#462). And it holds
+  # scripts/release/milestones to the workspace version, so the pull
+  # request that moves the version to a new minor brings that release's
+  # milestones (docs/development.md, Milestones).
   conformance-page:
     runs-on: ubuntu-latest
     steps:
@@ -375,6 +378,7 @@ jobs:
           fetch-depth: 0
       - run: scripts/conformance-page.py --check
       - run: test "$(scripts/release/notes.sh --pulls v0.8.1 | xargs)" = "441 459"
+      - run: scripts/release/notes.sh --milestones
 
   # One job per gate, so a red gate never hides another.
   gate:
