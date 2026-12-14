@@ -171,11 +171,19 @@ impl Call<'_> {
             if !values.is_empty() {
                 self.apply_dry_run(values.clone())?;
             }
-            let mut o = self.writer()?.ontology.clone();
+            let view = self.lake.engine.view(None)?;
+            let mut w = self.writer()?;
+            let mut o = w.ontology.clone();
             for d in &values {
                 put_as_appended(&mut o, d, Some);
             }
             let mut m = Migration::to(p.ty);
+            // The migration's whole gate, preflight included, over the
+            // ontology its value types would be declared into first.
+            let held = std::mem::replace(&mut w.ontology, o);
+            let gated = self.preflight(&w, &*view, &m);
+            let o = std::mem::replace(&mut w.ontology, held);
+            gated?;
             self.authored(&o, &mut m)?;
             set = values;
             set.push(Declaration::Type(m.to));

@@ -124,9 +124,11 @@ The proposal is refused exactly as the change that would put it in
 force is refused, and by the same code, not by a second validator: one
 that reshapes no record passes `apply_dry_run`'s gate and plan, the
 schema grant and `restricted` with them; one that `declare` refuses as
-a reshape is a migration's, and passes the migration's gate on its
-`to`, its author's view completed as a migration completes it, with no
-preflight over stored records, which are the judge's to answer. A
+a reshape is a migration's, and passes the migration's whole gate on
+its `to`, preflight included, over the ontology its value types would
+be declared into first, its author's view completed as a migration
+completes it. A field the proposal names that its author is not shown
+is refused there as `migrate` refuses it, never judged. A
 proposal of another type than the one the call names is refused
 `invalid` (`ProposalOfAnotherType`), as a candidate of another type
 is. A proposal over `Subject::Keys` is refused `invalid`
