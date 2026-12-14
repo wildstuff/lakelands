@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::error::{Flaw, Situation};
 use lakelands_api::{Location, SourceId};
-use lakelands_core::conformance::fixture::{Lake, log_events, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, log_events, source_record, sourced, type_decl};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_writers_open_refuses_a_held_ingest_sealed_under_another_source() {

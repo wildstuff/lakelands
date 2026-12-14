@@ -21,8 +21,8 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::ontology::StorageKind::{Decimal, Number, Text};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::backing::embedder_as;
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::backing::embedder_as;
+use lakelands_conformance::fixture::{
     Lake, computed_by, derived, embedding, source_record, sourced, type_decl,
 };
 use lakelands_engine_sqlite::SqliteOpener;

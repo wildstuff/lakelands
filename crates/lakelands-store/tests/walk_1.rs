@@ -199,7 +199,7 @@ async fn lake(name: &str) -> (Arc<dyn Catalog>, Principal) {
     )
     .await
     .unwrap();
-    let who = lakelands_core::conformance::fixture::owner_of(name);
+    let who = lakelands_conformance::fixture::owner_of(name);
     (store.catalog(WriteContext::default()), who)
 }
 

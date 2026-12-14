@@ -1451,7 +1451,7 @@ impl Log {
             Err(cut) => (Left::Uncut, Some(Box::new(cut))),
         };
         let detail = Detail::io(e);
-        if !again && left == Left::Nothing && lakelands_core::no_room(e) {
+        if !again && left == Left::Nothing && lakelands_api::error::no_room(e) {
             let part = Some(Part::Log);
             return Error::unavailable(Situation::NoRoom { part, detail });
         }

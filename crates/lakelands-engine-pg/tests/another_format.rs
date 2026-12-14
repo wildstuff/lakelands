@@ -224,7 +224,7 @@ fn a_lake_of_another_release_is_refused_for_its_format_and_not_touched() {
 /// marked its layout, and such a schema is refused by its layout.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_schema_0_23_0_left_is_carried_up_in_place_by_a_writers_open() {
-    use lakelands_core::conformance::fixture::log_events;
+    use lakelands_conformance::fixture::log_events;
     let Some(url) = common::url_or_skip("a schema 0.23.0 left") else {
         return;
     };

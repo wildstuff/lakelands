@@ -13,7 +13,7 @@ use lakelands_api::location::EngineConfig;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
 use lakelands_api::{Error, Location, WriteContext};
-use lakelands_core::conformance::engine::chain;
+use lakelands_conformance::engine::chain;
 use lakelands_engine_pg::PgOpener;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -44,7 +44,7 @@ async fn an_exported_lake_verifies_from_its_segment_files_alone() {
     let store = lakelands_store::open(location.clone(), seams, OpenMode::Create)
         .await
         .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
+    let owner = lakelands_conformance::fixture::owner_of("ledger");
     let cat = store.catalog(WriteContext::default());
     let entry: Declaration = serde_json::from_value(json!({
         "declare": "type", "name": "entry",
@@ -252,7 +252,7 @@ fn a_fence_raised_in_the_lease_row_refuses_the_holders_next_append_and_seal() {
         matches!(&refused, Err(Error::Unavailable { situation }) if situation.to_string().contains("stale")),
         "{refused:?}"
     );
-    let sealed = lakelands_core::conformance::engine::seal(engine.as_ref(), &lease, &more);
+    let sealed = lakelands_conformance::engine::seal(engine.as_ref(), &lease, &more);
     assert!(
         matches!(&sealed, Err(Error::Unavailable { situation }) if situation.to_string().contains("another")),
         "{sealed:?}"
@@ -479,7 +479,7 @@ async fn a_compact_vacuums_the_projection_beside_an_open_reader_and_reports_its_
     let store = lakelands_store::open(location.clone(), seams(), OpenMode::Create)
         .await
         .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("tidy");
+    let owner = lakelands_conformance::fixture::owner_of("tidy");
     let cat = store.catalog(WriteContext::default());
     let note: Declaration = serde_json::from_value(json!({
         "declare": "type", "name": "note",

@@ -26,7 +26,7 @@ use lakelands_api::seam::{
 };
 use lakelands_api::write::{Declaration, Outcome, Recompute, WriteOpts};
 use lakelands_api::{Error, LakeStore, Location, Position, Refusal, Timestamp, Version};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, computed_by, derived, embedding, field, get_at, patch, source_record, type_decl,
 };
 use lakelands_engine_mem::MemoryOpener;

@@ -193,7 +193,7 @@ impl Lake {
         // first read of its position to build (lakelands#1056).
         let declares = |e: &&Event| matches!(e.body, EventBody::Declared { .. });
         if let (Some(first), Some(last)) = (events.first(), events.last()) {
-            let (first, mut held) = (first.position.0, lakelands_core::lock(&self.shapes));
+            let (first, mut held) = (first.position.0, lakelands_api::error::lock(&self.shapes));
             let mut ending = events.iter().filter(|e| ends_a_range(&e.body)).peekable();
             let ended = ending.clone().last().map(|e| e.position.0);
             held.appended(first, last.position.0, ended);

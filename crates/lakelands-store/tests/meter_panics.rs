@@ -46,7 +46,7 @@ async fn a_panicking_meter_leaves_every_append_folded() {
         lakelands_store::open(Location::memory("metered"), seams, OpenMode::Create)
             .await
             .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("metered");
+    let owner = lakelands_conformance::fixture::owner_of("metered");
     let cat = store.catalog(WriteContext::default());
     let ty = json!({"declare": "type", "name": "item", "fields": [
         {"name": "n", "type": {"kind": "number"}}]});

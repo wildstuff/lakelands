@@ -11,9 +11,7 @@ use lakelands_api::error::Case;
 use lakelands_api::ontology::StorageKind::Text;
 use lakelands_api::seam::Seams;
 use lakelands_api::{Error, Location};
-use lakelands_core::conformance::fixture::{
-    Lake, field, reference, source_record, sourced, type_decl,
-};
+use lakelands_conformance::fixture::{Lake, field, reference, source_record, sourced, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;

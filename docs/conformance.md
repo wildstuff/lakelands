@@ -8,8 +8,8 @@ engine is held to the same claim.
 
 ## What the suite is
 
-The suite is a library in `lakelands-core` (`lakelands_core::conformance`)
-with two halves:
+The suite is its own crate, `lakelands-conformance`, a dev-dependency of
+every crate that runs it, with two halves:
 
 - **Through the doors.** Checks that open a lake as a `LakeStore` and
   talk to it through its `Catalog`, the way every caller does. They check
@@ -19,7 +19,7 @@ with two halves:
   that could only pass on one engine's storage cannot be written here,
   because a check never reaches past the contract.
 - **Through the engine seam.** Checks that call the engine traits
-  directly (`lakelands_core::conformance::engine`), for what the store
+  directly (`lakelands_conformance::engine`), for what the store
   relies on and cannot see through its doors: that an event's bytes come
   back unchanged, that a stale or held lease is refused, that an append
   is whole or nothing, that a view at a position reads the states valid
@@ -131,8 +131,8 @@ describes (`CONTRIBUTING.md`). A check that every engine must honour
 belongs in the suite, not beside one engine:
 
 1. Write the check in the file of its subject: in
-   `crates/lakelands-core/src/conformance/checks/` for a check through the
-   doors, in `…/conformance/engine/` for one through the seam. Its name is
+   `crates/lakelands-conformance/src/checks/` for a check through the
+   doors, in `…/src/engine/` for one through the seam. Its name is
    a sentence in snake_case stating what must hold; its message says what
    was done, what came back and what the rule is.
 2. Turn it into a constant with one `check!` (or `engine_check!`) line,

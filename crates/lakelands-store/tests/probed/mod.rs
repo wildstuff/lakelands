@@ -754,7 +754,7 @@ pub fn wrote(ty: &str, key: &str, version: u64, fields: serde_json::Value) -> Ev
         ty: ty.into(),
         key: key.into(),
         version: lakelands_api::Version(version),
-        patch: lakelands_core::conformance::fixture::patch(fields),
+        patch: lakelands_conformance::fixture::patch(fields),
         made: false,
     }
 }

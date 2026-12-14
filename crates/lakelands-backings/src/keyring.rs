@@ -51,7 +51,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use lakelands_api::error::{Case, Detail, Doing, Flaw, Part, Situation};
+use lakelands_api::error::{Case, Detail, Doing, Flaw, Part, Situation, damaged, io_failed, lock};
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::{DataKey, KeyStore};
 use lakelands_api::{Error, LakeId, Result, SourceId};
@@ -159,7 +159,7 @@ impl FileKeyring {
         make: bool,
         f: impl FnOnce(&mut Connection) -> Result<T>,
     ) -> Result<Option<T>> {
-        let mut open = lakelands_core::lock(&self.open);
+        let mut open = lock(&self.open);
         if !open.contains_key(lake) {
             let json = json_path(&self.dir, lake);
             let moving = json.exists();
@@ -173,7 +173,7 @@ impl FileKeyring {
                 // a database laid out: the database stands either way.
                 match fs::remove_file(&json) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                        return Err(lakelands_core::io_failed(Doing::Write, Part::File, &e));
+                        return Err(io_failed(Doing::Write, Part::File, &e));
                     }
                     _ => sync_dir(&self.dir)?,
                 }
@@ -274,7 +274,7 @@ impl FileKeyring {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                 _ => own_file(&next),
             });
-            fresh.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))?;
+            fresh.map_err(|e| io_failed(Doing::Write, Part::File, &e))?;
             let Some(into) = next.to_str() else {
                 let not_utf8 = std::io::ErrorKind::InvalidInput.into();
                 return Err(failed(Doing::Write, Detail::io(&not_utf8)));
@@ -290,7 +290,7 @@ impl FileKeyring {
                 }
                 fs::File::open(dir)?.sync_all()
             })();
-            placed.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))
+            placed.map_err(|e| io_failed(Doing::Write, Part::File, &e))
         })?;
         Ok(copied.map(|()| to))
     }
@@ -298,7 +298,7 @@ impl FileKeyring {
     /// Remove `lake`'s database, which [`Self::restore`] put back for an
     /// import that was then refused, and the journals beside it.
     pub fn unrestore(&self, lake: &LakeId) -> Result<()> {
-        let mut open = lakelands_core::lock(&self.open);
+        let mut open = lock(&self.open);
         drop(open.remove(lake));
         // The journals go first: one outliving its database would be read
         // beside the next file of that name.
@@ -322,7 +322,7 @@ impl FileKeyring {
     /// `false`, and nothing written, where it holds one. A copy that does
     /// not read as a keyring is refused as damaged.
     pub fn restore(&self, lake: &LakeId, dir: &Path) -> Result<bool> {
-        let mut open = lakelands_core::lock(&self.open);
+        let mut open = lock(&self.open);
         if self.holds(lake)? {
             return Ok(false);
         }
@@ -417,7 +417,7 @@ fn own_file(path: &Path) -> std::io::Result<()> {
 
 fn sync_dir(dir: &Path) -> Result<()> {
     let synced = fs::File::open(dir).and_then(|d| d.sync_all());
-    synced.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))
+    synced.map_err(|e| io_failed(Doing::Write, Part::File, &e))
 }
 
 /// Open the database at `path`, making it and `dir` where absent, set up
@@ -426,7 +426,7 @@ fn sync_dir(dir: &Path) -> Result<()> {
 fn open_file(dir: &Path, path: &Path) -> Result<Connection> {
     let made = !path.exists();
     let file = make_dir(dir).and_then(|()| own_file(path));
-    file.map_err(|e| lakelands_core::io_failed(Doing::Write, Part::File, &e))?;
+    file.map_err(|e| io_failed(Doing::Write, Part::File, &e))?;
     if made {
         sync_dir(dir)?;
     }
@@ -511,7 +511,7 @@ fn not_copied(e: &rusqlite::Error) -> Error {
 /// does not mend.
 fn damaged_copy(detail: Detail) -> Error {
     let what = "keys".to_owned();
-    lakelands_core::damaged(Part::File, None, Flaw::Unreadable { what, detail })
+    damaged(Part::File, None, Flaw::Unreadable { what, detail })
 }
 
 /// Every key of a JSON file an earlier release wrote.

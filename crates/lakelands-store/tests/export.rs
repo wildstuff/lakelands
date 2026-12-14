@@ -35,7 +35,7 @@ fn account(key: &str) -> Value {
 }
 
 fn owner(lake: &LakeId) -> Principal {
-    lakelands_core::conformance::fixture::owner_of(lake.clone())
+    lakelands_conformance::fixture::owner_of(lake.clone())
 }
 
 async fn account_at(store: &dyn LakeStore, number: &str, iban: &str) {
@@ -444,7 +444,7 @@ async fn an_export_through_a_feed_that_skips_an_event_is_refused() {
 /// its cause alone, and a second import onto the lake is refused as onto any lake.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_import_whose_reclaim_fails_is_imported_owing_it() {
-    use lakelands_core::conformance::fixture::{ingest, source_record};
+    use lakelands_conformance::fixture::{ingest, source_record};
     let store = lake("owing").await;
     let cat = store.catalog(WriteContext::default());
     let who = owner(store.lake());
@@ -477,9 +477,9 @@ async fn an_import_whose_reclaim_fails_is_imported_owing_it() {
         .await
         .unwrap();
     // Another place, whose engine fails its next reclaims.
-    let fails: lakelands_core::conformance::checks::Fails = Arc::default();
+    let fails: lakelands_conformance::checks::Fails = Arc::default();
     fails[0].store(1, std::sync::atomic::Ordering::SeqCst);
-    let failing = lakelands_core::conformance::checks::failing(&fails);
+    let failing = lakelands_conformance::checks::failing(&fails);
     let seams = Seams {
         engines: vec![failing(Arc::new(MemoryOpener::new()))],
         ..Seams::default()
@@ -508,7 +508,7 @@ async fn an_import_whose_reclaim_fails_is_imported_owing_it() {
         .get(
             &who,
             &visit,
-            lakelands_core::conformance::fixture::get_at("v1", None),
+            lakelands_conformance::fixture::get_at("v1", None),
         )
         .await
         .unwrap()

@@ -20,7 +20,7 @@ use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 
 fn owner() -> Principal {
-    lakelands_core::conformance::fixture::owner_of("heads")
+    lakelands_conformance::fixture::owner_of("heads")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

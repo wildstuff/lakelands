@@ -33,7 +33,7 @@ use lakelands_api::principal::Principal;
 use lakelands_api::query::{Search, SearchMode};
 use lakelands_api::read::ReadAt;
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, array_walks, computed_by, learnings, reads_all, restrict, source_record, sourced,
     type_decl, vector,
 };

@@ -14,7 +14,7 @@ use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::event::Digest;
 use lakelands_api::id::Position;
 use lakelands_api::location::PgTablespaces;
-use lakelands_core::conformance::engine::chain;
+use lakelands_conformance::engine::chain;
 use lakelands_engine_pg::PgOpener;
 use postgres::error::SqlState;
 

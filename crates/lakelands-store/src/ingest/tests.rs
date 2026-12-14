@@ -30,7 +30,7 @@ async fn a_window_with_an_applied_id_is_judged_as_each_record_asks() {
         owns: false,
     }
     .catalog(WriteContext::default());
-    let owner = lakelands_core::conformance::fixture::owner_of("asks");
+    let owner = lakelands_conformance::fixture::owner_of("asks");
     let feed: Declaration = serde_json::from_value(json!({
         "declare": "type", "name": "feed", "insert_only": true,
         "fields": [{"name": "body", "type": {"kind": "text"}, "authority": "source"}]
@@ -112,7 +112,7 @@ async fn fed_lake(name: &str) -> (Principal, Arc<dyn lakelands_api::Catalog>, Ar
         owns: false,
     }
     .catalog(WriteContext::default());
-    let owner = lakelands_core::conformance::fixture::owner_of(name);
+    let owner = lakelands_conformance::fixture::owner_of(name);
     let source = json!({"kind": "text"});
     for d in [
         json!({"declare": "type", "name": "feed", "insert_only": true, "fields": [

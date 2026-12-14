@@ -29,7 +29,7 @@ use lakelands_api::write::{Declaration, Migration, Recompute, Rekey};
 use lakelands_api::{
     Error, FieldName, LakeStore, Location, Position, Timestamp, Version, WriteContext, WriteOrigin,
 };
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     self, computed_by, derived, embedding, field, patch, type_decl,
 };
 use lakelands_engine_mem::MemoryOpener;
@@ -791,7 +791,7 @@ fn row_9_the_flush_indexes_the_vectors_it_fills() {
         "row 9: `c` is retired as the step left it, with its vector"
     );
     let engine = l.lake.engine.as_ref();
-    let found = lakelands_core::conformance::engine::reads::nearest(
+    let found = lakelands_conformance::engine::reads::nearest(
         engine,
         &"doc".into(),
         "vec",

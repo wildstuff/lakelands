@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use lakelands_api::engine::{Choose, Chosen, Scan};
 use lakelands_api::ontology::ComputedAt;
 use lakelands_api::seam::sortable;
-use lakelands_api::{FieldName, RecordKey, Result, TypeName};
-use lakelands_core::{engines, lock};
+use lakelands_api::{FieldName, RecordKey, Result, TypeName, error::lock};
+use lakelands_core::engines;
 
 use crate::exec;
 use crate::lake::{Lake, read_only};

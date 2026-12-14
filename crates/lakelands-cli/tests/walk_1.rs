@@ -247,7 +247,7 @@ async fn over(
         .await
         .unwrap();
     let cat = store.catalog(WriteContext::default());
-    let who = lakelands_core::conformance::fixture::owner_of("liquidity");
+    let who = lakelands_conformance::fixture::owner_of("liquidity");
     let at = ReadAt {
         as_of,
         valid_at: None,

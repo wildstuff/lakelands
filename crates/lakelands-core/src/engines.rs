@@ -3469,7 +3469,7 @@ pub fn decode<T: serde::de::DeserializeOwned>(state: &str, what: &str) -> Result
 
 fn unreadable(what: &str, e: &serde_json::Error) -> Error {
     let (what, detail) = (what.to_owned(), Detail::json(e));
-    crate::damaged(Part::Projection, None, Flaw::Unreadable { what, detail })
+    lakelands_api::error::damaged(Part::Projection, None, Flaw::Unreadable { what, detail })
 }
 
 /// A record as an engine keeps it: its provenance once, where its fields

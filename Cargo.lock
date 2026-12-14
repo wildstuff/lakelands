@@ -1078,7 +1078,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "lakelands-api",
- "lakelands-core",
+ "lakelands-conformance",
  "lakelands-engine-mem",
  "lakelands-store",
  "ring",
@@ -1107,6 +1107,7 @@ dependencies = [
  "lakelands-api",
  "lakelands-backings",
  "lakelands-client",
+ "lakelands-conformance",
  "lakelands-core",
  "lakelands-cypher",
  "lakelands-engine-mem",
@@ -1134,6 +1135,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "lakelands-api",
+ "lakelands-conformance",
  "lakelands-core",
  "lakelands-door-checks",
  "lakelands-engine-mem",
@@ -1148,6 +1150,21 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
+]
+
+[[package]]
+name = "lakelands-conformance"
+version = "0.39.0"
+dependencies = [
+ "async-trait",
+ "flate2",
+ "futures-core",
+ "lakelands-api",
+ "lakelands-core",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1202,6 +1219,7 @@ name = "lakelands-engine-mem"
 version = "0.39.0"
 dependencies = [
  "lakelands-api",
+ "lakelands-conformance",
  "lakelands-core",
  "lakelands-store",
  "peak_alloc",
@@ -1216,6 +1234,7 @@ version = "0.39.0"
 dependencies = [
  "lakelands-api",
  "lakelands-backings",
+ "lakelands-conformance",
  "lakelands-core",
  "lakelands-store",
  "lakelands-test-pg",
@@ -1235,6 +1254,7 @@ version = "0.39.0"
 dependencies = [
  "fs4",
  "lakelands-api",
+ "lakelands-conformance",
  "lakelands-core",
  "lakelands-store",
  "peak_alloc",
@@ -1283,6 +1303,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "lakelands-api",
+ "lakelands-conformance",
  "lakelands-core",
  "lakelands-engine-mem",
  "lakelands-engine-pg",

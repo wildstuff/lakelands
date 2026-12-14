@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use lakelands_api::Location;
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode, Scan};
 use lakelands_api::id::{Position, RecordKey, TypeName};
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

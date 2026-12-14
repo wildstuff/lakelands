@@ -213,7 +213,7 @@ def product_files():
         ["git", "ls-files", "crates/*/src/*.rs", "crates/*/src/**/*.rs"],
         cwd=ROOT, capture_output=True, text=True, check=True,
     ).stdout.split()
-    spec = re.compile(r"(^|/)(tests\.rs|conformance/|tests/)|^crates/lakelands-door-checks/")
+    spec = re.compile(r"(^|/)(tests\.rs|tests/)|^crates/lakelands-(conformance|door-checks)/")
     return [f for f in files if not spec.search(f) and f not in (str(SEAM.relative_to(ROOT)), str(LIST.relative_to(ROOT)))]
 
 

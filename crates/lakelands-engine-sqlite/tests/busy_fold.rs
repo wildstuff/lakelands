@@ -15,7 +15,7 @@ use lakelands_api::ontology::StorageKind::Number;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Outcome;
 use lakelands_api::{Error, LakeStore, Location, Position};
-use lakelands_core::conformance::fixture::{Lake, get_at, try_upsert, type_of};
+use lakelands_conformance::fixture::{Lake, get_at, try_upsert, type_of};
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

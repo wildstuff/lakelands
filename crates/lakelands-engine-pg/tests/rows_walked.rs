@@ -11,7 +11,7 @@ use lakelands_api::engine::{EngineOpener, OpenMode, Scan};
 use lakelands_api::id::{Position, TypeName};
 use lakelands_api::read::{Direction, OrderBy};
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::fixture::{order, stored_record};
+use lakelands_conformance::fixture::{order, stored_record};
 use lakelands_engine_pg::PgOpener;
 use serde_json::json;
 

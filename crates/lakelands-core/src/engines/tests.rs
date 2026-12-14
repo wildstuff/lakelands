@@ -1,5 +1,6 @@
 use super::*;
-use crate::conformance::fixture::{field, order, stored_record, type_decl};
+use crate::tests::{order, stored_record, type_decl};
+use lakelands_api::ontology::FieldDecl;
 use serde_json::json;
 
 #[test]
@@ -969,12 +970,12 @@ fn series_decl() -> TypeDecl {
     type_decl(
         "book",
         vec![
-            field("series", StorageKind::Text),
-            field("at", StorageKind::Number),
-            field("flag", StorageKind::Boolean),
+            FieldDecl::of("series", StorageKind::Text),
+            FieldDecl::of("at", StorageKind::Number),
+            FieldDecl::of("flag", StorageKind::Boolean),
             FieldDecl {
                 computed_at: Some(ComputedAt::Read),
-                ..field("seen_at", StorageKind::Number)
+                ..FieldDecl::of("seen_at", StorageKind::Number)
             },
         ],
     )
@@ -1155,16 +1156,11 @@ fn relooking_a_set_four_times_larger_costs_less_than_eight_times_as_much() {
             .map(|t| {
                 Declaration::Type(type_decl(
                     &format!("t{t}"),
-                    vec![field("f", StorageKind::Text)],
+                    vec![FieldDecl::of("f", StorageKind::Text)],
                 ))
             })
             .chain((0..k).map(|t| {
-                crate::conformance::fixture::write_verb(
-                    &format!("mark{t}"),
-                    &format!("t{t}"),
-                    "f",
-                    "'x'",
-                )
+                crate::tests::write_verb(&format!("mark{t}"), &format!("t{t}"), "f", "'x'")
             }))
             .map(|d| (declaration_key(&d), d))
             .collect();

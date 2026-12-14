@@ -16,9 +16,10 @@ enough to read. Each is held by a gate in `scripts/gates/`:
 (`lakelands-api`), `lakelands-core`, `lakelands-store` and the three
 engines (memory, SQLite, PostgreSQL); `core-size.sh` names them. Every
 tracked `.rs` file under a core crate's `src/` and `tests/` is counted.
-The specification is the conformance suite (`src/conformance/**`), the
-unit tests (every `tests.rs`, and everything under a `tests/` directory
-inside `src/`) and the integration tests (everything under the `tests/`
+The specification is the conformance suite (every file of
+`lakelands-conformance`, counted with the core crates), the unit tests
+(every `tests.rs`, and everything under a `tests/` directory inside
+`src/`) and the integration tests (everything under the `tests/`
 directory beside `src/`); the product is every other file under `src/`,
 doc comments included. The seam width is the methods of the store
 facade (`LakeStore`) and of every `pub trait` in the contract crate's
@@ -234,3 +235,7 @@ base under its own count, is red until it merges develop.
 | 2026-12-12 | specification | 215 230 → 218 730 | lakelands#2031 | The operator's decision (https://github.com/wildstuff/lakelands/issues/2028#issuecomment-7650443383), by rule 4: the reserve addendum for the builds of records 127 and 128, sized in each record at the high end ×1.35 and rounded up to 500. This pull request cuts first and names its measured delta: product −21 (122 268 → 122 247), specification +394 (212 200 → 212 594) against develop `5f01cd4b`. The ratchet base rises with the ceiling and falls to the count at the release. |
 | 2026-12-14 | product | 126 100 → 125 500 (ratchet base) | Release 0.39.0 | The ratchet at the release: the count on the release head is 125 483, rounded up to the next 500. The ceiling stays at 126 100, so the round's reserve is the room between the count and it. |
 | 2026-12-14 | specification | 218 730 → 218 500 (ratchet base) | Release 0.39.0 | The ratchet at the release: the count on the release head is 218 428, rounded up to the next 500. The ceiling stays at 218 730, so the round's reserve is the room between the count and it. |
+| 2026-12-14 | product | 125 500 → 125 479 (ratchet base) | lakelands#2127 | A move, no lines added: the conformance suite leaves `lakelands-core` for its own crate, `lakelands-conformance`, which `core-size.sh` counts as specification. Four error constructors move from the core to the contract crate with no copy left. The count against develop `7a8a601e` goes 125 483 → 125 479 (−4); the base is set to it. |
+| 2026-12-14 | specification | 218 500 → 218 438 (ratchet base) | lakelands#2127 | A move, no lines added: the suite's files are counted where they now live, in `lakelands-conformance`. The core's unit tests stop borrowing the suite's helpers and keep their own (a cut wrapper offsets most of them). The count against develop `7a8a601e` goes 218 428 → 218 438 (+10); the base is set to it. |
+| 2026-12-14 | product | 126 100 → 127 000 | lakelands#2125 | The operator's decision (https://github.com/wildstuff/lakelands/issues/2125#issuecomment-7699931327), by rule 4: the round's reserve for 0.40.0. develop `7a8a601e` stands at 125 483. Sized as for 0.39.0, from the plan's high end ×1.35 (about +830, record 131's build included; ×1.35 about +1 120, to about 126 603), rounded up to 127 000. Each pull request cuts first and names its measured delta. The ratchet base rises with the ceiling and falls to the count at the release. No row inside the reserve until it is spent. |
+| 2026-12-14 | specification | 218 730 → 221 000 | lakelands#2125 | The operator's decision (https://github.com/wildstuff/lakelands/issues/2125#issuecomment-7699931327), by rule 4: the round's reserve for 0.40.0. develop `7a8a601e` stands at 218 428. Sized as for 0.39.0, from the plan's high end ×1.35 (about +1 900; ×1.35 about +2 565, to about 220 993), rounded up to 221 000. Each pull request cuts first and names its measured delta. The ratchet base rises with the ceiling and falls to the count at the release. No row inside the reserve until it is spent. |

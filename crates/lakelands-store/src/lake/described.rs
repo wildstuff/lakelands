@@ -31,6 +31,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use lakelands_api::describe::{LakeDescription, SettingValue, SortedWhole, TypeDescription};
+use lakelands_api::error::lock;
 use lakelands_api::settings::in_force;
 use lakelands_api::{FieldName, Position, Principal, Reply, Timestamp, TypeName, Value};
 
@@ -98,7 +99,7 @@ impl Answered {
     /// host settings' values in force at `now`.
     pub(crate) fn tell<D: Described>(&self, lake: &Lake, d: &mut D, now: Timestamp) {
         let (types, settings) = d.parts();
-        let tally = lakelands_core::lock(&lake.sorted_whole);
+        let tally = lock(&lake.sorted_whole);
         for (t, fields) in types.iter_mut().zip(&self.whole) {
             let told = tally
                 .iter()
@@ -136,7 +137,7 @@ impl Lake {
         ty: Option<&TypeName>,
     ) -> Result<Reply<D>, u64> {
         let head = self.head();
-        let held = lakelands_core::lock(&self.shapes);
+        let held = lock(&self.shapes);
         // INTERIM: lakelands#1610 — a lease lost unnoticed still serves.
         let ended = held.ended.filter(|_| self.is_writer());
         let fresh =
@@ -170,7 +171,7 @@ impl Lake {
         data: &D,
         answered: Answered,
     ) {
-        let mut held = lakelands_core::lock(&self.shapes);
+        let mut held = lock(&self.shapes);
         let ended = held
             .ended
             .is_some_and(|(from, to)| (from..=to).contains(&at.0));
@@ -190,6 +191,6 @@ impl Lake {
     /// Drop every description kept: the lake's own choice of an order
     /// index, told in one, moved.
     pub(crate) fn undescribe(&self) {
-        lakelands_core::lock(&self.shapes).described.drop_all();
+        lock(&self.shapes).described.drop_all();
     }
 }

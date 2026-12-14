@@ -9,7 +9,7 @@ use std::sync::Arc;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::{SETTING_TYPE, Seams};
 use lakelands_api::{LakeStore, Location, RecordKey, TypeName};
-use lakelands_core::conformance::fixture::Lake;
+use lakelands_conformance::fixture::Lake;
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 

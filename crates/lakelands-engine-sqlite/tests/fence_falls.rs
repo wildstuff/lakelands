@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::error::{Flaw, Situation};
 use lakelands_api::{Error, Location};
-use lakelands_core::conformance::fixture::{Lake, field, log_events, type_decl};
+use lakelands_conformance::fixture::{Lake, field, log_events, type_decl};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn verify_refuses_a_fence_that_falls_below_the_engine() {
