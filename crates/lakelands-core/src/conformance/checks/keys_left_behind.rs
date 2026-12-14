@@ -708,3 +708,80 @@ async fn the_act_lists_from_the_log_where_the_projection_must_rebuild(
     }
     Ok(())
 }
+
+check!(
+    KEYS_LEFT_BEHIND_AHEAD = a_build_ahead_holds_nothing_the_act_left_behind,
+    "129 (lakelands#2121): a projection built ahead while `crm`'s and `erp`'s keys were there, which holds their values, is retired by the act: after the act on `crm` the writer's open of the layout before has no build ahead to swap in and `p1` holds no `name`, its provenance left behind; built ahead again, the act on `erp` retires it as well, the build ahead resumed after it folds the whole log, not on from where it stopped, and the open that swaps it in reads `p2` with no `name` either; on an engine that keeps no scratch the build ahead is refused as unbound",
+    given
+);
+
+async fn a_build_ahead_holds_nothing_the_act_left_behind(store: Store, given: Given) -> Held {
+    let reopen = &given.reopen;
+    let (keys, store) = reopen_with_keys(reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let Some(location) = given.location.clone() else {
+        return Err(Failure::new("the harness names no location of the lake"));
+    };
+    for (source, id, name) in [("crm", "p1", "Ada"), ("erp", "p2", "Bob")] {
+        let r = source_record("person", id, json!({"id": id, "name": name}));
+        l.ingest(source, vec![r]).await.must("ingesting a person")?;
+    }
+    drop(l);
+    let ahead = || (given.ahead)(location.clone(), with(&keys));
+    if let Err(Error::Unbound { .. }) = ahead().await {
+        return Ok(());
+    }
+    let lake = store.lake().clone();
+    let (k, e) = (
+        first(&keys, store.as_ref(), "crm")?,
+        first(&keys, store.as_ref(), "erp")?,
+    );
+    let human = principal(
+        store.as_ref(),
+        PrincipalKind::Human,
+        "ops",
+        Grants::default(),
+    );
+    let mut store = store;
+    for (source, lost) in [
+        ("crm", vec![("crm", &k)]),
+        ("erp", vec![("crm", &k), ("erp", &e)]),
+    ] {
+        let left = Arc::new(keys.backup());
+        for (s, id) in &lost {
+            left.give((&lake, &SourceId::from(*s)), id, None);
+        }
+        store.close().await.must("closing the lake")?;
+        let ask = Leaving {
+            source: Some(source.into()),
+            by: human.clone(),
+            preflight: false,
+        };
+        let made = (given.leave)(location.clone(), with(&left), ask).await;
+        made.must(&format!("the act on `{source}` after a build ahead"))?;
+        if source == "erp" {
+            let built = (given.ahead)(location.clone(), with(&left)).await;
+            let built = built.must("the build ahead resumed after the act")?;
+            ensure!(
+                built.ahead.is_none(),
+                "a build ahead resumed after the act folds the whole log, not on from where it stopped: {built:?}"
+            );
+        }
+        (given.lower)(&location);
+        store = again(reopen, store, with(&left), "after the act").await?;
+        let r = Lake::of(store.as_ref())
+            .read("person", if source == "crm" { "p1" } else { "p2" })
+            .await?;
+        let meta = r.meta.get("name");
+        ensure!(
+            !r.fields.contains_key("name") && meta.is_some_and(|m| m.left_behind),
+            "after a build ahead and the act on `{source}`, its person holds no `name`, its provenance left behind; it reads {r:?}"
+        );
+        if source == "crm" {
+            let built = (given.ahead)(location.clone(), with(&left)).await;
+            built.must("building ahead again")?;
+        }
+    }
+    Ok(())
+}

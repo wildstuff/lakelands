@@ -11,6 +11,9 @@
 //! would look ahead again, and the events the open reads would grow with
 //! the values times the log.
 //!
+//! The act retires a build ahead with the projection, and is refused
+//! while a builder holds one (lakelands#2121): the last test.
+//!
 //! The guard counts, never times: N values of `crm` under one version,
 //! then a tail of `web`'s, the version lost and left behind, and the
 //! events the next open reads from the engine, against the log's length.
@@ -148,4 +151,53 @@ async fn an_open_after_the_act_reads_the_log_a_bounded_number_of_times() {
              {n} values under the left version: each value looked ahead again"
         );
     }
+}
+
+/// A builder holding the build ahead while the act is made (lakelands#2121):
+/// the act is refused as rebuilding and appends nothing, so the act made
+/// once the builder let it go lists `crm`'s version still.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_act_is_refused_while_a_builder_holds_the_build_ahead() {
+    use lakelands_api::engine::EngineOpener;
+    use lakelands_api::error::Situation;
+    let keys = Arc::new(Keys::default());
+    let opener = Arc::new(lakelands_engine_sqlite::SqliteOpener);
+    let seams = || Seams {
+        engines: vec![opener.clone()],
+        keys: Some(keys.clone()),
+        ..Seams::default()
+    };
+    let name = format!("left-held-{}", std::process::id());
+    let dir = std::env::temp_dir().join(&name);
+    let location = Location::sqlite(name.as_str(), dir.clone());
+    let store = lakelands_store::open(location.clone(), seams(), OpenMode::Create).await;
+    let store = store.expect("a fresh sqlite lake");
+    let l = Lake::of(store.as_ref());
+    let declared = l.cat.declare(&l.own, Declaration::Type(person())).await;
+    declared.expect("`person` is declared");
+    let r = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    let crm = SourceId::from("crm");
+    let opts = IngestOpts::default();
+    let fed = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, vec![r]);
+    fed.await.expect("the value is ingested");
+    drop(l);
+    store.close().await.expect("the lake closes");
+    keys.lost.store(true, Ordering::SeqCst);
+    let act = || {
+        let crm = Some(SourceId::from("crm"));
+        let by = owner_of(name.as_str());
+        lakelands_store::keys_left_behind(location.clone(), seams(), crm, by, false)
+    };
+    let held = opener
+        .open_scratch(&location)
+        .expect("the builder's scratch");
+    let refused = act()
+        .await
+        .expect_err("the act while a builder holds the scratch");
+    let rebuilding = matches!(refused.situation(), Some(Situation::Rebuilding { .. }));
+    assert!(rebuilding, "refused as rebuilding: {refused:?}");
+    drop(held);
+    let listed = act().await.expect("the act once the builder let go");
+    assert_eq!(listed.len(), 1, "the refused act appended nothing");
+    let _ = std::fs::remove_dir_all(dir);
 }

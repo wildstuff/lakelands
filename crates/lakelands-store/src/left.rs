@@ -93,11 +93,13 @@ impl Lake {
     /// named, that the keys the log names and the key store does not
     /// give were left behind, by `by`, a human or a service: one
     /// `keys_left_behind` an affected source, appended in one block under
-    /// the writer's lease, after which the projection is cleared so the
-    /// next open folds the act in. A `preflight` answers what it would
-    /// list and appends nothing. Refused where nothing would be listed,
-    /// where the source named sealed nothing, where another source's keys
-    /// are missing too, and as unbound without a key store.
+    /// the writer's lease, after which the projection and a build ahead
+    /// beside it are cleared so the next open folds the act in. A
+    /// `preflight` answers what it would list and appends nothing. Refused
+    /// where nothing would be listed, where the source named sealed
+    /// nothing, where another source's keys are missing too, as rebuilding
+    /// while a builder holds the build ahead, and as unbound without a key
+    /// store.
     pub(crate) fn keys_left_behind(
         location: &Location,
         seams: Seams,
@@ -128,6 +130,18 @@ impl Lake {
         let mut lake = Lake::over_log(location, seams, OpenMode::Write)?;
         let turn = lake.turn();
         let made = (|| {
+            // A build ahead beside the projection was folded while the
+            // keys were there and holds the plaintext as well: held from
+            // before the append to its emptying, it is retired under the
+            // act's lease, and no builder folds into it meanwhile. One a
+            // builder holds refuses the act as rebuilding, and nothing is
+            // appended: the builder would go on from where it stopped,
+            // past an act its fold never read, and swap it in.
+            let ahead = match crate::lake::opener(location, &turn.seams)?.open_scratch(location) {
+                Ok(scratch) => Some(scratch),
+                Err(Error::Unbound { .. }) => None,
+                Err(e) => return Err(e),
+            };
             let listed = turn.alone(source.as_ref())?;
             if listed.is_empty() {
                 return Err(Error::invalid(Case::NothingLeftBehind { source }));
@@ -150,6 +164,9 @@ impl Lake {
             // there, or is one that must be rebuilt: cleared, the next open
             // folds the act in from the log.
             turn.engine.projection().clear()?;
+            // Emptied, the build ahead holds no mark, and the next one
+            // folds the whole log, the act with it.
+            ahead.map_or(Ok(()), |a| a.projection().clear())?;
             Ok(listed)
         })();
         // The lease is given up however the act ended.
