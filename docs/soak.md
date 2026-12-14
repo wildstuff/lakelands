@@ -42,7 +42,7 @@ then checkpoints.
 
 ## What is a red
 
-The run stops at the first one, keeps its root (and its schema) and
+The run stops at the first one, keeps its root (and its schemas) and
 exits 1:
 
 1. an acknowledged write that is not in the lake, or not as written;
@@ -78,7 +78,11 @@ Every knob is an argument, and nothing is read from the environment.
 On PostgreSQL the soak works in schemas of its own
 (`lakelands_soak_<pid>_*`) in the database the URL names, which needs no
 `CREATEDB` and may be shared; once an hour it ends only the sessions its
-lake holds and the readers of its server process. `--minutes`, `--day-secs` and `--kill-every <min>-<max>`
+lake holds and the readers of its server process. The hourly check's
+copy is dropped once it is compared, as its directory is removed on
+SQLite, and a run without a red drops its live schema at the end, as it
+removes its root; a red keeps both. `--scratch` may be relative: it is
+taken from the directory the run starts in. `--minutes`, `--day-secs` and `--kill-every <min>-<max>`
 shorten a run. CI runs the short mode (`crates/lakelands-cli/tests/soak.rs`):
 two minutes on SQLite, the server killed every ten to twenty seconds,
 the deep check once a minute. The PostgreSQL conformance job runs the

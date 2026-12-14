@@ -7,7 +7,10 @@
 //! runs on PostgreSQL when `LAKELANDS_TEST_PG_URL` names a server
 //! (`scripts/conformance.sh pg` runs it), in a schema of its own, as the
 //! other pg tests work: it needs no `CREATEDB`, and it drops only the
-//! connections its own lake holds.
+//! connections its own lake holds. The SQLite run is given its scratch
+//! root as a relative path, as a run by hand often is; the PostgreSQL run
+//! holds that each hourly check found the live schema alone (the import's
+//! copy dropped once compared) and that a run without a red leaves none.
 
 #[path = "../examples/soak/driver.rs"]
 mod driver;
@@ -16,9 +19,22 @@ mod driver;
 async fn a_short_soak_with_kills_runs_clean() {
     let plan = driver::Plan::short(
         env!("CARGO_BIN_EXE_lakelands").into(),
-        env!("CARGO_TARGET_TMPDIR").into(),
+        relative(env!("CARGO_TARGET_TMPDIR").as_ref()),
     );
+    assert!(plan.scratch.is_relative(), "{}", plan.scratch.display());
     clean_and_measured(&driver::run(plan).await);
+}
+
+/// `to` as a path relative to the working directory: up to the root of
+/// the file system, then down to `to`.
+fn relative(to: &std::path::Path) -> std::path::PathBuf {
+    let here = std::env::current_dir().expect("a working directory");
+    let mut path = std::path::PathBuf::new();
+    for _ in here.components().skip(1) {
+        path.push("..");
+    }
+    path.extend(to.components().skip(1));
+    path
 }
 
 #[test]
@@ -44,7 +60,8 @@ fn a_short_soak_on_postgresql_runs_clean() {
         .expect("a runtime");
     let report = runtime.block_on(driver::run(plan));
     drop(runtime);
-    // The soak's lakes: the live one and the import checks'.
+    // The soak's lakes, the live one and the import checks': a run without
+    // a red drops them all. Any still there are dropped here and fail it.
     let url = named.trim().to_owned();
     let prefix = format!("lakelands_soak_{}_", std::process::id());
     let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("the server");
@@ -54,9 +71,18 @@ fn a_short_soak_on_postgresql_runs_clean() {
             &[&prefix],
         )
         .expect("the schemas");
-    let schemas = left.iter().map(|r| (url.clone(), r.get(0))).collect();
+    let schemas: Vec<(String, String)> = left.iter().map(|r| (url.clone(), r.get(0))).collect();
+    let names: Vec<String> = schemas.iter().map(|(_, s)| s.clone()).collect();
     lakelands_test_pg::drop_all_off_thread(schemas);
     clean_and_measured(&report);
+    assert!(names.is_empty(), "a clean run left its schemas: {names:?}");
+    // Each hourly check found the live schema alone: the copy it
+    // imported was dropped once compared.
+    let json = report.json();
+    let checks = (json["lines"].as_array().into_iter().flatten()).filter(|l| l["what"] == "check");
+    for c in checks {
+        assert_eq!(c["data"]["schemas"], 1, "{c}");
+    }
 }
 
 /// No red, and at least one check, each with its measurements.
