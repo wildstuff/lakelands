@@ -11,9 +11,10 @@
 //! digest is over its events as the store restores them, not over the
 //! file's bytes, and it is sealed by the bytes they restore to, not by
 //! what its blocks store. The writer keeps the active segment's digest
-//! running as it appends, so that a seal restores none of its events: it
-//! reads the segment once as it takes the lease, and again only where
-//! another handle appended to it since.
+//! running as it appends, so that a seal restores none of its events. A
+//! handle that opened a segment already holding events keeps no digest
+//! for it: its seal reads the segment whole, as it does where another
+//! handle appended since.
 //!
 //! **A segment after the first comes to exist with its first events in
 //! it.** A seal writes the next segment's index whole, its event lines
@@ -1208,11 +1209,11 @@ impl Log {
         Ok(())
     }
 
-    /// Takes the active segment's digest up where the writer does not
-    /// keep it through the segment's committed end: read once as it
-    /// takes the lease, and again only where another handle appended
-    /// since. Events that do not restore are not refused here but by the
-    /// seal, which reads them again.
+    /// Starts the active segment's running digest where the writer does
+    /// not keep it through the segment's committed end: an empty segment
+    /// is kept from its first event; one already holding events is kept
+    /// none, and its seal reads it whole, as it does where another handle
+    /// appended since. Events that do not restore are refused by the seal.
     fn run(&mut self) {
         let Some(active) = self.segments.last_mut() else {
             return;

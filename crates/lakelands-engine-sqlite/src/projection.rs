@@ -2458,8 +2458,9 @@ pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<
 /// setting of either was ever put for it, the lake chose no field and holds
 /// no mark of its own, and it is no view nor a view's kept name. A type
 /// like that has no field to keep, no mark to move and no pair to mark, so
-/// a declaration of it skips the reads that would find so one query at a time; the
-/// first apply of a bundle declares each of its types this way.
+/// a declaration of it skips the reads that could only find nothing, and
+/// answers that with one query; the first apply of a bundle declares each
+/// of its types this way.
 fn bare(conn: &Connection, t: &TypeDecl) -> Result<bool> {
     if t.view.is_some() || engines::kept_view(&t.name).is_some() {
         return Ok(false);
