@@ -1,0 +1,15 @@
+# The milestones of the release below: what a reader of its notes sees
+# first, above the list of pull requests. Four or five lines (never
+# fewer than three, never more than six), each
+#   - <one emoji that fits the subject> **Title.** One sentence.
+# The pull request that moves the workspace version to a new minor
+# rewrites this file for it: the `release` line and every milestone.
+# scripts/release/notes.sh reads it, and refuses a minor release whose
+# milestones are missing, misshapen or another release's
+# (docs/development.md, Releasing). A patch release has none.
+release 0.39.0
+- 🔑 **A key apart lives and dies with its delivery.** A delivery sealed apart keeps one key across its calls, and an erase destroys the key it empties.
+- 🗝️ **A host can say that a source's keys were left behind.** The act is recorded, and the source seals on under a new version.
+- 📐 **The book states its rules in the lake.** `highest` and `lowest`, a set rule per group, a set rule that reads its parent's field, and a constraint that reads a record it refers to.
+- 🔎 **A read is judged before its model is declared.** `may_read_declared` answers by the live gate's rule.
+- ⚠️ **Log format 29.** A lake of format 28 is not read; a host can read a lake's log format before it opens the lake.
