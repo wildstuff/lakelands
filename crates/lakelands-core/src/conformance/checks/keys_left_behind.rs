@@ -554,3 +554,157 @@ async fn an_import_that_says_the_keys_were_left_behind_appends_one_block(
     all.store.close().await.must("closing the imported lake")?;
     Ok(())
 }
+
+check!(
+    KEYS_LEFT_BEHIND_REBUILT = the_act_lists_from_the_log_where_the_projection_must_rebuild,
+    "129: with `crm`, `erp` and `web` sealed, the act on `web`, whose key alone is lost, clears the projection, and the harness marks it one layout back where it can; with every key lost a writer's open must fold again and is refused as unavailable naming a lost key, as before; the preflight, of `crm` or of the lake, is refused where the layout is one before, as a reader's open of it is, and leaves the layout as it found it, and on `crm` where it is current as invalid naming `erp`; the act on `crm` is still refused as invalid naming `erp`, whose key is missing too and listed nowhere; the act on the lake lists `crm`'s and `erp`'s keys from the log, the lake opens again, beside the leases the log holds only the acts' `keys_left_behind`, for `web`, `crm` and `erp`, and `p1`, `p2` and `p3` hold no `name`, its provenance left behind",
+    given
+);
+
+async fn the_act_lists_from_the_log_where_the_projection_must_rebuild(
+    store: Store,
+    given: Given,
+) -> Held {
+    let reopen = &given.reopen;
+    let (keys, store) = reopen_with_keys(reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let Some(location) = given.location.clone() else {
+        return Err(Failure::new("the harness names no location of the lake"));
+    };
+    for (source, id, name) in [
+        ("crm", "p1", "Ada"),
+        ("erp", "p2", "Bob"),
+        ("web", "p3", "Cy"),
+        ("old", "p4", "Di"),
+    ] {
+        let r = source_record("person", id, json!({"id": id, "name": name}));
+        l.ingest(source, vec![r]).await.must("ingesting a person")?;
+    }
+    // A forgotten source's key is destroyed, not left: the act lists it
+    // nowhere, and it stands in no other source's way.
+    (store.forget_source(&"old".into(), None).await).must("forgetting `old`")?;
+    let lake = store.lake().clone();
+    let key = |s| first(&keys, store.as_ref(), s);
+    let (k, e, w) = (key("crm")?, key("erp")?, key("web")?);
+    let human = principal(
+        store.as_ref(),
+        PrincipalKind::Human,
+        "ops",
+        Grants::default(),
+    );
+    drop(l);
+    let head = store.head().await.must("reading the head")?;
+    store.close().await.must("closing the lake")?;
+    let leave = |seams: Seams, source: Option<&str>, preflight: bool| {
+        let ask = Leaving {
+            source: source.map(SourceId::from),
+            by: human.clone(),
+            preflight,
+        };
+        (given.leave)(location.clone(), seams, ask)
+    };
+    let lost = |of: &[(&str, &lakelands_api::id::KeyId)]| {
+        let other = Arc::new(keys.backup());
+        for (source, id) in of {
+            other.give((&lake, &SourceId::from(*source)), id, None);
+        }
+        other
+    };
+    let web = lost(&[("web", &w)]);
+    match leave(with(&web), Some("web"), false).await {
+        Err(Error::Unbound { seam }) if matches!(*seam, Seam::Operation { .. }) => return Ok(()),
+        made => {
+            made.must("the act on `web`, its projection current")?;
+        }
+    }
+    // Where the harness can, the next open meets a layout before, too.
+    (given.lower)(&location);
+    let every = lost(&[("crm", &k), ("erp", &e), ("web", &w)]);
+    let opened = (reopen)(store.clone(), with(&every)).await;
+    let named = |s: &Situation| matches!(s, Situation::KeyMissing { .. });
+    ensure!(
+        matches!(&opened, Err(Error::Unavailable { situation }) if named(situation)),
+        "a writer's open that must fold again with every key lost is refused as unavailable naming a lost key; it answered {:?}",
+        opened.as_ref().map(|_| "a lake")
+    );
+    // That open laid the projection out anew before its fold failed; the
+    // act meets a layout before as well.
+    let lowered = (given.lower)(&location);
+    // A preflight reads as any reader does: a layout before is refused
+    // (004), and the refusal makes nothing of the projection, so the next
+    // one meets the same layout.
+    let back = |e: &Error| match e.situation() {
+        Some(Situation::ProjectionLayout {
+            found: Some(found),
+            wanted,
+            ..
+        }) if found < wanted => Some(*found),
+        _ => None,
+    };
+    let mut refused = Vec::new();
+    for source in [Some("crm"), None] {
+        let crm = leave(with(&every), source, true).await;
+        let too = |c: Option<&Case>| matches!(c, Some(Case::LeftBehindToo { source, also }) if source == "crm" && also == "erp");
+        let laid = crm.as_ref().err().and_then(back);
+        refused.push(laid);
+        ensure!(
+            if lowered {
+                laid.is_some()
+            } else {
+                source.is_none() || too(invalid_case(&crm))
+            },
+            "the preflight of the act on {source:?} where the projection must rebuild (laid out a layout before: {lowered}) must be refused as a reader's open of a layout before is, or, its layout current, on `crm` as invalid naming `erp`; it answered {crm:?}"
+        );
+    }
+    ensure!(
+        refused[0] == refused[1],
+        "a refused preflight leaves the projection's layout as it found it: the next one meets {:?}, the first {:?}",
+        refused[1],
+        refused[0]
+    );
+    let crm = leave(with(&every), Some("crm"), false).await;
+    let too = |c: Option<&Case>| matches!(c, Some(Case::LeftBehindToo { source, also }) if source == "crm" && also == "erp");
+    ensure!(
+        too(invalid_case(&crm)),
+        "the act on `crm` where the projection must rebuild, `erp`'s key missing too, must be refused as invalid naming `erp`; it answered {crm:?}"
+    );
+    let made = leave(with(&every), None, false)
+        .await
+        .must("the act on the lake where the projection must rebuild")?;
+    let want = vec![
+        (SourceId::from("crm"), vec![k.clone()], vec![]),
+        (SourceId::from("erp"), vec![e.clone()], vec![]),
+    ];
+    ensure!(
+        made == want,
+        "the act on the lake where the projection must rebuild lists {want:?}; it listed {made:?}"
+    );
+    let store = again(reopen, store, with(&every), "after the act").await?;
+    let events = events_after(store.as_ref(), head).await?;
+    let said: Vec<_> = (events.iter())
+        .filter_map(|e| match &e.body {
+            EventBody::KeysLeftBehind { source, .. } => Some(source.clone()),
+            EventBody::LeaseTaken { .. } => None,
+            other => Some(SourceId::from(format!("{other:?}"))),
+        })
+        .collect();
+    let want = ["web", "crm", "erp"].map(SourceId::from);
+    ensure!(
+        said == want,
+        "beside the leases, the refused open, the preflights and the refused act append nothing, and the acts one `keys_left_behind` for `web`, then `crm` and `erp`; the log holds after {head:?}: {said:?}"
+    );
+    let l = Lake::of(store.as_ref());
+    let gone = |r: &Record| {
+        let meta = r.meta.get("name");
+        !r.fields.contains_key("name") && meta.is_some_and(|m| m.left_behind && !m.erased)
+    };
+    for id in ["p1", "p2", "p3"] {
+        let r = l.read("person", id).await?;
+        ensure!(
+            gone(&r),
+            "after the acts `{id}` holds no `name`, its provenance left behind; it reads {r:?}"
+        );
+    }
+    Ok(())
+}
