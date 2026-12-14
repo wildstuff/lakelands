@@ -9,13 +9,13 @@ use std::collections::BTreeSet;
 
 use lakelands_api::engine::ProjectionView;
 use lakelands_api::error::Case;
-use lakelands_api::principal::Renamed;
 use lakelands_api::record::StoredRecord;
 use lakelands_api::write::{Declaration, Selection};
-use lakelands_api::{Error, Position, RecordKey, Result, SourceId, Timestamp, TypeName};
+use lakelands_api::{Error, FieldName, Position, RecordKey, Result, SourceId, Timestamp, TypeName};
 use lakelands_core::canonical::sha256_hex;
 use lakelands_core::sight::Sight;
 
+use crate::forget::named_now;
 use crate::lake::Lake;
 use crate::ontology::Ontology;
 
@@ -126,22 +126,12 @@ pub(crate) fn beyond_sight(
     };
     let then = Ontology::at(lake.engine.view(Some(at))?.as_ref())?;
     let renames = lake.renames(Some(view))?;
+    let no_field = FieldName::from("");
     let reached: BTreeSet<TypeName> = (then.declared_and_withdrawn().into_iter())
         .filter_map(|d| match d.declaration {
-            Declaration::Type(decl) => Some(named_now(&renames, at, decl.name)),
+            Declaration::Type(decl) => Some(named_now(&renames, at, &decl.name, &no_field).0),
             _ => None,
         })
         .collect();
     Ok(hidden.iter().any(|t| reached.contains(t)))
-}
-
-/// The name a type declared at or before `at` bears now: each rename since,
-/// in the order of the log.
-fn named_now(renames: &[Renamed], at: Position, mut ty: TypeName) -> TypeName {
-    for r in renames.iter().filter(|r| r.at > at) {
-        if let (true, Some(to)) = (r.ty == ty, &r.to) {
-            ty = to.clone();
-        }
-    }
-    ty
 }
