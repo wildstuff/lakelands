@@ -205,3 +205,69 @@ copy), so its hourly `size_bytes` grew with the square of the hours, to
 643 MB at hour 23, and says nothing of the lake. The live schema's
 tables, with their indexes, held 47.4 MB after the run. The driver has
 measured the lake's own schema since (lakelands#2118).
+
+## Reading an hour: the probes of lakelands#2152
+
+Two questions the runs of 0.39.0 left: what an hour of high memory
+holds, and why SQLite's ingest p50 is 16 ms in one hour and 40 ms in
+the next. Nine probe soaks answered them, release builds of this driver
+(develop after 0.39.0), 2026-12-14, all on one shared machine of 24
+cores beside other work: the 1-minute load at the checks ran from 2 to
+73, its median 15 to 21 in every series, and `uptime` read 2.8 to 27.6
+at the starts and 3.0 to 7.2 at the ends. Each ran two hours with the
+deep check every five minutes (`--deep-every 300`), so 23 checks; the
+driver's own clean stop after the first hour gives a second `serve`.
+Six walked the default day (60 s, so 120 days, 1 202 records on SQLite
+and 1 188 on PostgreSQL): the seeds of 0.39.0 with kills
+(`sq-kills`, `pg-kills`), without (`--kill-every 100000-100000`,
+`sq-live`, `pg-live`), and without kills on a server built to set
+`TCP_NODELAY` on the connections it accepts (`sq-nd`, `pg-nd`). Three
+walked the day in five seconds (`--day-secs 5`), so the 1 440 days and
+15 002 / 14 888 records of the 24-hour runs went by in two hours:
+SQLite with kills (`sqf-kills`), and both engines without
+(`sqf-live`, `pgf-live`). None went red.
+
+**A high hour holds the deep check.** `memory` is read after the
+check, `memory_before` before it. The check (an export taken by the
+command line beside `serve`, verified, imported into a fresh lake, and
+every type read back through `serve` at the head and at earlier
+positions to compare) leaves `serve`'s anonymous memory higher: by a median of 3.5 to 5 MiB and at most 15.3
+MiB on SQLite at the record-run pace, 0.8 MiB and at most 6.5 MiB on
+PostgreSQL, 0.1 to 0.8 MiB at the default pace. Most of it is given
+back before the next hour (`sqf-kills`: 15.9 → 29.3 MiB over a check,
+16.6 MiB before the next). The single hours of 0.39.0 at 24 to 29 MiB
+anonymous are that reading, not a growth.
+
+**A `serve` that is not killed stays under its tuning.** On SQLite its
+anonymous memory follows the page cache filling toward the lake: the
+first `serve` of `sqf-live` from 6.4 to 30.1 MiB in its hour (6 868
+records), the second from 18.7 to 38.5 MiB (14 383 records), its readings
+in the last half hour 34.5 to 41.4 MiB, slowing; its resident peak
+(`hwm_kib`) 100.6 MiB, of it about 60 MiB the projection read through `mmap`
+on a lake of 107 MB. That is below the writer's 64 MiB cache alone,
+and the `mmap` part has its own ceiling of 256 MiB (`SqliteTuning`, as
+in the runs of 0.14.0). On PostgreSQL it levels: `pgf-live`'s
+anonymous memory read 14.1 to 17.5 MiB before every check from the
+45th minute to the end, across the second `serve`, and its peak stayed
+at 54.3 MiB. At the default pace no series passed 47.1 MiB resident.
+
+**A 40 ms hour is an hour of stalled ingests.** An ingest takes 8 to 16
+ms or 40 to 42 ms, rarely between: `serve` streams ingest's answer in
+several writes without `TCP_NODELAY`, and the next write waits for the
+client's delayed acknowledgement, about 40 ms on Linux. An upsert or a
+call answers in one write and does not stall. An hour's p50 lands in
+whichever mode holds more than half its ingests: SQLite's 16 ms hours
+are hours where fewer than half stalled, PostgreSQL's ingest is slower
+to begin with and stalls nearly every time. With `TCP_NODELAY` on the
+server, at the same load, the 40 ms mode went away:
+
+| ingest, 23 hours each | p50 median (min to max), ms | hours with p50 ≥ 38 ms |
+|---|---|---|
+| SQLite, default pace, `sq-kills` / `sq-live` | 34.3 (12.9–43.6) / 34.7 (16.0–43.4) | 11 / 10 |
+| SQLite, `TCP_NODELAY`, `sq-nd` | 15.0 (9.7–24.9) | 0 |
+| PostgreSQL, `pg-kills` / `pg-live` | 41.3 (23.3–98.2) / 41.2 (25.2–99.1) | 13 / 16 |
+| PostgreSQL, `TCP_NODELAY`, `pg-nd` | 24.2 (10.3–37.8) | 0 |
+| record-run pace, `sqf-kills` / `sqf-live` / `pgf-live` | 40.7 / 41.2 / 40.9 | 18 / 22 / 23 |
+
+The p90s above 100 ms are single hours at loads of 30 and more, on
+both servers alike. The fix belongs to the server, not to this driver.
