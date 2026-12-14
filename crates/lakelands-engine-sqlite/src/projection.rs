@@ -288,8 +288,21 @@ impl History {
         let set: Vec<String> = (columns.iter().enumerate())
             .map(|(i, (c, _))| format!("{c} = ?{}", n + 2 + i))
             .collect();
-        let replaced = conn
+        // A thing never put before holds no state to replace, to end or to
+        // end at: its row is the first, and the three reads that would say
+        // so are one.
+        let first = conn
             .prepare_cached(&format!(
+                "SELECT NOT EXISTS (SELECT 1 FROM {} WHERE {})",
+                self.table,
+                self.ident_where(1)
+            ))
+            .and_then(|mut s| s.query_row(&args[..n], |r| r.get::<_, bool>(0)))
+            .map_err(sql)?;
+        let replaced = if first {
+            0
+        } else {
+            conn.prepare_cached(&format!(
                 "UPDATE {} SET {} WHERE {} AND since = ?{}",
                 self.table,
                 set.join(", "),
@@ -300,23 +313,30 @@ impl History {
                 let a: Vec<&dyn ToSql> = args.iter().copied().chain(values.clone()).collect();
                 s.execute(a.as_slice())
             })
-            .map_err(sql)?;
+            .map_err(sql)?
+        };
         if replaced > 0 {
             return Ok(true);
         }
-        let next: Option<i64> = conn
-            .prepare_cached(&format!(
+        let next: Option<i64> = if first {
+            None
+        } else {
+            conn.prepare_cached(&format!(
                 "SELECT min(since) FROM {} WHERE {} AND since > ?{}",
                 self.table,
                 self.ident_where(1),
                 n + 1
             ))
             .and_then(|mut s| s.query_row(args.as_slice(), |r| r.get(0)))
-            .map_err(sql)?;
-        let ended = conn
-            .prepare_cached(&self.ends_latest())
-            .and_then(|mut s| s.execute(args.as_slice()))
-            .map_err(sql)?;
+            .map_err(sql)?
+        };
+        let ended = if first {
+            0
+        } else {
+            conn.prepare_cached(&self.ends_latest())
+                .and_then(|mut s| s.execute(args.as_slice()))
+                .map_err(sql)?
+        };
         let named: Vec<&str> = columns.iter().map(|(c, _)| *c).collect();
         let marks: Vec<String> = (1..=n + 2 + columns.len())
             .map(|i| format!("?{i}"))
@@ -2414,6 +2434,9 @@ pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<
     conn.prepare_cached("DELETE FROM sort_index WHERE ty = ?1")
         .and_then(|mut s| s.execute([t.name.as_str()]))
         .map_err(sql)?;
+    if bare(conn, t)? {
+        return Ok(Some(t.name.clone()));
+    }
     let kept = !sorted_fields(conn, &t.name, Some(t), true)?.is_empty();
     set_sorted(conn, &t.name, kept.then_some(d.since))?;
     // A pair goes back to `Start`: the declaration may have dropped or
@@ -2429,6 +2452,32 @@ pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<
     // starts its pairs here, as one put over a built pair restarts them.
     mark_series(conn, &t.name)?;
     Ok(Some(t.name.clone()))
+}
+
+/// Whether nothing asks for an order index or a series pair of `t`: no
+/// setting of either was ever put for it, the lake chose no field and holds
+/// no mark of its own, and it is no view nor a view's kept name. A type
+/// like that has no field to keep, no mark to move and no pair to mark, so
+/// a declaration of it skips the reads that would find so one query at a time; the
+/// first apply of a bundle declares each of its types this way.
+fn bare(conn: &Connection, t: &TypeDecl) -> Result<bool> {
+    if t.view.is_some() || engines::kept_view(&t.name).is_some() {
+        return Ok(false);
+    }
+    one(
+        conn,
+        "SELECT NOT EXISTS (SELECT 1 FROM meta WHERE k IN (?1, ?2, ?3)) \
+         AND NOT EXISTS (SELECT 1 FROM keys WHERE ty = ?4 AND key IN (?5, ?6))",
+        params![
+            sorted_mark(&t.name),
+            engines::chosen_mark(&t.name),
+            engines::series_mark(&t.name),
+            SETTING_TYPE,
+            engines::sort_index_key(&t.name),
+            engines::series_index_key(&t.name),
+        ],
+    )
+    .map(|bare: Option<bool>| bare.unwrap_or(false))
 }
 
 /// Rewrite the head indexes of the records of `ty` whose latest state is

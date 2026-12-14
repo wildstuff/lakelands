@@ -430,12 +430,7 @@ fn short(_: &Path) -> lakelands_api::Error {
 /// hash its index line names, or its block where the line leaves it to
 /// the block. A crash can leave a commit line ahead of
 /// the bytes it commits (module doc).
-fn whole(
-    dir: &Path,
-    first: u64,
-    group: Vec<Entry>,
-    held: &mut Option<Inflated>,
-) -> Result<bool> {
+fn whole(dir: &Path, first: u64, group: Vec<Entry>, held: &mut Option<Inflated>) -> Result<bool> {
     let reading = |e| io_error(Doing::Read, Part::Log, e);
     let file = File::open(segment_path(dir, first)).map_err(reading)?;
     let len = file.metadata().map_err(reading)?.len();
@@ -464,7 +459,10 @@ fn whole(
         // which the index line's was held to: restoring it again proves
         // nothing more.
         let restored = |e: &CanonicalEvent| {
-            e.frame.is_some() && held.as_ref().is_some_and(|h| h.events.is_ok() && h.frame == e.frame.clone().expect("framed"))
+            e.frame.is_some()
+                && held.as_ref().is_some_and(|h| {
+                    h.events.is_ok() && h.frame == e.frame.clone().expect("framed")
+                })
         };
         for event in events.iter().filter(|e| !restored(e)) {
             let restored = restorer.restore_json(event);
