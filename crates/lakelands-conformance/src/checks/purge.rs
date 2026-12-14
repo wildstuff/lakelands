@@ -2703,9 +2703,9 @@ pub(super) fn not_shown_vault(store: &dyn LakeStore) -> Principal {
 }
 
 async fn a_principals_purge_id_is_of_the_rows_it_is_shown(store: Store, given: Given) -> Held {
+    let one = shown_and_hidden(store.as_ref(), ["crm", "erp"]).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
     let twin = twin.doing("the harness opened no twin")?;
-    let one = shown_and_hidden(store.as_ref(), ["crm", "erp"]).await?;
     let other = shown_and_hidden(twin.as_ref(), ["erp", "crm"]).await?;
     ensure!(
         one == other,

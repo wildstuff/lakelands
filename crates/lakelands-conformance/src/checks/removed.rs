@@ -2500,9 +2500,9 @@ async fn a_delivery_taken_back_retires_what_a_stamp_marked(store: Store) -> Held
 
 async fn a_principals_removal_id_is_of_the_rows_it_is_shown(store: Store, given: Given) -> Held {
     use super::purge::{not_shown_vault, shown_and_hidden};
+    let one = shown_and_hidden(store.as_ref(), ["crm", "erp"]).await?;
     let twin = (given.twin)(store.lake().clone(), Default::default()).await;
     let twin = twin.doing("the harness opened no twin")?;
-    let one = shown_and_hidden(store.as_ref(), ["crm", "erp"]).await?;
     let other = shown_and_hidden(twin.as_ref(), ["erp", "crm"]).await?;
     ensure!(
         one == other,
