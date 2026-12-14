@@ -20,19 +20,23 @@ times as much. Nearly all of the difference is waiting for the disk.
 Measured on an Apple M4 Pro, internal SSD, APFS, release build of the
 `apply-bench` binary on the `measure/apply-sqlite` branch, applied onto
 `develop`. There were six runs, and each line in a run is the best of
-three. Load average 1.56 to 1.68. Linux: measured on Linux in this pull
-request (the commands are below).
+three. Load average 1.56 to 1.68. The Linux column was measured in this pull
+request on a Linux build host (24 cores, ext4 on NVMe, volatile write
+cache, see "Linux measurement" below): two series of five runs, the median
+and the range of all ten (the durable-step rows: one series of five), at
+load average 7 to 13. The host is shared, so the series were not run
+under a low load, and the two agree within a few percent.
 
 | measure | macOS median | macOS range | Linux |
 |---|---|---|---|
-| first apply, durable step, memory | 1.97 ms | 1.93–2.07 | measured on Linux in this pull request |
-| first apply, durable step, SQLite | 13.60 ms | 13.04–13.77 | measured on Linux in this pull request |
-| open of an empty lake, memory, wall | 0.125 ms | 0.12–0.15 | measured on Linux in this pull request |
-| open of an empty lake, SQLite, wall | 24.84 ms | 24.16–25.20 | measured on Linux in this pull request |
-| of which `open.lease` (take, recover, settle) | 15.77 ms | 14.93–16.34 | measured on Linux in this pull request |
-| of which `open.leased` (the `lease_taken` append) | 8.43 ms | 8.30–8.97 | measured on Linux in this pull request |
-| of which CPU | 2.90 ms | 2.86–3.06 | measured on Linux in this pull request |
-| open of a lake that holds the bundle, SQLite, wall | 50.5 ms | 49.6–51.7 | measured on Linux in this pull request |
+| first apply, durable step, memory | 1.97 ms | 1.93–2.07 | 3.00 ms (2.95–3.33) |
+| first apply, durable step, SQLite | 13.60 ms | 13.04–13.77 | 15.13 ms (14.90–22.33) |
+| open of an empty lake, memory, wall | 0.125 ms | 0.12–0.15 | 0.28 ms (0.20–0.39) |
+| open of an empty lake, SQLite, wall | 24.84 ms | 24.16–25.20 | 39.2 ms (34.3–39.7) |
+| of which `open.lease` (take, recover, settle) | 15.77 ms | 14.93–16.34 | not measured (see below) |
+| of which `open.leased` (the `lease_taken` append) | 8.43 ms | 8.30–8.97 | not measured (see below) |
+| of which CPU | 2.90 ms | 2.86–3.06 | 3.2 ms (2.97–3.48) |
+| open of a lake that holds the bundle, SQLite, wall | 50.5 ms | 49.6–51.7 | 73.9 ms (71.6–78.3) |
 
 The disk primitives on the same Mac come from `scripts/sync-bench.py`,
 which is described below. It ran 200 timed iterations per case, six runs
@@ -43,21 +47,21 @@ load (load average 5.1 to 8.8), so series 2 repeated it at a lower load
 
 | primitive (µs) | series 1, high load | series 2, repeat | Linux |
 |---|---|---|---|
-| one file, `fsync` | 45 (42–59) | 46 (39–67) | measured on Linux in this pull request |
-| one file, `F_FULLFSYNC` | 4020 (3992–4063) | 4066 (4008–5370) | measured on Linux in this pull request |
-| one file, `F_BARRIERFSYNC` | 354 (348–484) | 350 (207–466) | measured on Linux in this pull request |
-| pair, full beside full (today) | 8026 (8008–8968) | 8023 (7993–9964) | measured on Linux in this pull request |
-| pair, full after full | 8008 | 8018 (8002–8744) | measured on Linux in this pull request |
-| pair, `fsync` of the segment, then full of the index | 4065 | 4046 (4026–4862) | measured on Linux in this pull request |
-| pair, `fsync` beside `fsync`, then full of the index | 4054 | 4076 (4012–4936) | measured on Linux in this pull request |
-| one file that carries both, full | 4014 | 4070 (4005–4980) | measured on Linux in this pull request |
-| pair, barrier of the segment, then full of the index | 5001 | 5171 (5006–5515) | measured on Linux in this pull request |
-| pair, barrier after barrier | 1090 (408–1250) | 1114 (342–2453) | measured on Linux in this pull request |
-| lease, truncate, write, full (today) | 4031 | 4108 (4010–4774) | measured on Linux in this pull request |
-| lease, truncate, write, no sync | 42 (6–50) | 19 (6–48) | measured on Linux in this pull request |
-| lease, write in place, full | 4002 | 4033 (4001–5028) | measured on Linux in this pull request |
-| lease, write in place, `fsync` | 58 (36–60) | 40 (33–58) | measured on Linux in this pull request |
-| lease, write in place, barrier | 231 (147–292) | 240 (156–496) | measured on Linux in this pull request |
+| one file, `fsync` | 45 (42–59) | 46 (39–67) | 6110 (6089–11991) |
+| one file, `F_FULLFSYNC` | 4020 (3992–4063) | 4066 (4008–5370) | 6107 (6084–6169) |
+| one file, `F_BARRIERFSYNC` | 354 (348–484) | 350 (207–466) | not run (macOS only) |
+| pair, full beside full (today) | 8026 (8008–8968) | 8023 (7993–9964) | 12221 (12111–12287) |
+| pair, full after full | 8008 | 8018 (8002–8744) | 7919 (7863–8081) |
+| pair, `fsync` of the segment, then full of the index | 4065 | 4046 (4026–4862) | 7953 (7858–8027) |
+| pair, `fsync` beside `fsync`, then full of the index | 4054 | 4076 (4012–4936) | 12624 (12503–12730) |
+| one file that carries both, full | 4014 | 4070 (4005–4980) | 6142 (6097–6277) |
+| pair, barrier of the segment, then full of the index | 5001 | 5171 (5006–5515) | not run (macOS only) |
+| pair, barrier after barrier | 1090 (408–1250) | 1114 (342–2453) | not run (macOS only) |
+| lease, truncate, write, full (today) | 4031 | 4108 (4010–4774) | 6187 (6100–6417) |
+| lease, truncate, write, no sync | 42 (6–50) | 19 (6–48) | 12 (9–15) |
+| lease, write in place, full | 4002 | 4033 (4001–5028) | 1756 (1734–1771) |
+| lease, write in place, `fsync` | 58 (36–60) | 40 (33–58) | 6115 (6088–11811) |
+| lease, write in place, barrier | 231 (147–292) | 240 (156–496) | not run (macOS only) |
 
 The volume a flush carries does not change its price. A pair that
 writes the first apply's real volume (a 20 694-byte segment and an
@@ -415,6 +419,38 @@ for i in 1 2 3 4 5; do uptime; python3 scripts/sync-bench.py "$DIR/sync" 200; do
 Each series is reported as its median and its range, with the load it
 ran under. A series under high load is run again.
 
+What ran, and on what:
+
+- **The host.** A Linux build host, 24 cores, a Samsung 980 PRO 2 TB
+  NVMe SSD (consumer, no power-loss protection) behind LVM, **ext4**
+  mounted `rw,relatime`, on the real disk (not tmpfs). The device's
+  `write_cache` is **write back**, so every `fdatasync` sends a cache
+  flush. A release build of `apply-bench` on develop at the merge of
+  release 0.39.0's round, with `measure/apply-sqlite` cherry-picked and
+  develop's side taken in the three conflicting files.
+- **Load.** The host was shared and busy: load average 13 to 12.7 for
+  the first apply series and the first primitive series, 8.1 to 7.0 for
+  the repeat. Both were high; the repeat was as low as the host would
+  go. The two agree within a few percent, and a flush's price was the
+  same at both loads.
+- **A gap.** Taking develop's side of `lake/open.rs` removed the probe
+  calls on the open path, so the `open.lease` and `open.leased` rows are
+  not measured. The open's wall time less its CPU (39.2 − 3.2 = 36 ms)
+  is the device's: five flushes at 6.1–7.9 ms each.
+
+What the Linux column says:
+
+- **One flush is 6.1 ms**, `fsync`, `fdatasync` and a one-file pair
+  alike. It is half as dear again as macOS's 4.0 ms `F_FULLFSYNC`.
+- **Two `fdatasync`s side by side cost two, not one**: 12.2 ms against
+  6.1 ms. ext4 did not join them on this device. Two in a row cost 7.9
+  ms (the second flush finds little to write).
+- **A lease written in place costs 1.76 ms** with `fdatasync`, against
+  6.19 ms for today's truncate, write and sync, because no size or
+  metadata changes. `fsync` of the same write costs 6.1 ms.
+- **The durable step**, SQLite against memory: 15.1 − 3.0 = 12.1 ms.
+  The two flushes are 12.2 ms of it.
+
 ## What it is not
 
 - **No change to what an append promises.** The promise lowers only if
@@ -451,6 +487,31 @@ ran under. A series under high load is run again.
    in place, is whole or old on every disk the store supports, and the
    derived fence covers an old one. A record that does not parse stays a
    damaged lake, as today.
+
+5. **Does the Linux column change the recommendation?** Yes, on this
+   host, and the record does not yet follow it. *Recommended:* judge it
+   on a second Linux disk before the build, then decide. The numbers
+   (ext4 on a consumer NVMe with a volatile cache, ten runs):
+   - Two `fdatasync`s side by side cost 12.2 ms, two flushes, against
+     6.1 ms for one. Option A's "join" does not happen here, so 060's
+     parallel gain (lakelands#1037) is not a Linux gain on this disk.
+     Sequential (segment, then index) costs 7.9 ms, less than side by
+     side.
+   - Option D's declined condition ("unless the Linux column shows two
+     `fdatasync`s side by side costing clearly more than one") is met on
+     this disk: one file that carries both costs 6.1 ms against 12.2 ms.
+   - The durable bar (memory + 3 ms) cannot be met on this Linux disk
+     either: one flush is 6.1 ms by itself. With B on Linux (two
+     side by side) the step stays about 15 ms. Only D, or the segment
+     alone at 6.1 ms plus a deferred index, would reach about 9 ms.
+   - The open bar (≤ 5 ms with zero flushes) can be met: the open's CPU
+     is 3.2 ms. Today's 39.2 ms is five flushes. The lease in place
+     (1.76 ms) is cheaper than macOS's.
+   - So the acceptance in question 3 does not hold as written on Linux:
+     "judged on the Linux column" would fail the durable bar on this
+     disk. The operator chooses whether the bar becomes memory + 3 ms
+     + one flush median here too (the same rule as macOS), or whether
+     D is reopened.
 
 ## How it came to be
 
