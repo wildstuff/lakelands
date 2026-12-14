@@ -769,19 +769,24 @@ impl Call<'_> {
         let parse =
             |c: &ConstraintDecl| declare::typed(&c.holds, Eval::Constraint).map_err(Error::invalid);
         // The records told of (a held one only to a holder of
-        // `restricted`, 062), the first keys, and whether any breaks it.
+        // `restricted`, 062), the first keys, whether any breaks it, and
+        // whether, refusing, it reaches a record its author is not told of.
         type Breaking<'c> = (
             &'c ConstraintDecl,
             lakelands_api::expr::Expr,
             u64,
             Vec<RecordKey>,
             bool,
+            bool,
         );
         // A set rule is judged over each set, below (124).
         let breaking =
             (m.to.constraints.iter()).filter(|c| !untold.contains(&c.name) && c.over.is_none());
-        let breaking =
-            breaking.map(|c| Ok(parse(c)?.walked().map(|e| (c, e, 0, Vec::new(), false))));
+        let breaking = breaking.map(|c| {
+            Ok(parse(c)?
+                .walked()
+                .map(|e| (c, e, 0, Vec::new(), false, false)))
+        });
         let breaking = breaking.filter_map(Result::transpose);
         let mut breaking: Vec<Breaking<'_>> = breaking.collect::<Result<_>>()?;
         // A live record counted against each, as the migration leaves it.
@@ -796,12 +801,17 @@ impl Call<'_> {
                 paired: None,
                 now: judged_at,
             };
-            for (_, e, records, samples, any) in breaking.iter_mut() {
+            for (c, e, records, samples, any, unread) in breaking.iter_mut() {
                 // What it reads through a reference, at the head, as a
-                // write reads it (128); a record whose far one its reader
-                // is not told is not counted.
+                // write reads it (128). A record whose far one its reader
+                // is not answered, or not told the field of, is judged by
+                // nothing it holds: neither counted nor sampled, it is
+                // noted where the constraint refuses.
                 let read = across::read_steps(view, None, &m.to, e, &is.fields, Some(&sees))?;
-                let Some(steps) = read else { continue };
+                let Some(steps) = read else {
+                    *unread |= c.at_ingest.refuses();
+                    continue;
+                };
                 let scope = across::Stepped {
                     inner: scope(),
                     steps: &steps,
@@ -882,7 +892,7 @@ impl Call<'_> {
         if !breaking.is_empty() && !plan.moves.is_empty() {
             breaking
                 .iter_mut()
-                .for_each(|b| (b.2, b.3, b.4) = (0, Vec::new(), false));
+                .for_each(|b| (b.2, b.3, b.4, b.5) = (0, Vec::new(), false, false));
             crate::lake::walk(view, &before.name, true, |r| match r.retired {
                 true => Ok(()),
                 false => tally(
@@ -892,7 +902,12 @@ impl Call<'_> {
                 ),
             })?;
         }
-        for (c, _, records, sample_keys, _) in breaking.into_iter().filter(|b| b.4) {
+        // Made, the migration is not granted where a constraint that
+        // refuses reaches a record its author is not told of, whatever
+        // that record holds, as a write is not (`Decide::stepped`); a
+        // preview only tells, of the records it is told of.
+        granted(now.is_none() || judging.tells() || !breaking.iter().any(|b| b.5))?;
+        for (c, _, records, sample_keys, ..) in breaking.into_iter().filter(|b| b.4) {
             // A proposal only tells: a record held from its proposer moves
             // nothing it is answered, so it makes the report lossy only at
             // the accept, which judges every record (062).

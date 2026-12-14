@@ -909,6 +909,7 @@ async fn a_migration_lists_the_records_its_constraints_would_find_broken(store: 
 check! { STEP_WALK = a_leg_reads_the_unit_of_its_insert_only_account, "128: a constraint may read a stored field of the insert-only record its reference names: a leg in its account's unit is taken, one in another unit is refused `constraint_broken` naming the constraint, the leg's type and key and no value, and appends nothing; moving the account's unit while a leg stands in it is refused, and with no leg it is taken" }
 check! { STEP_MIGRATION = a_migration_judges_a_leg_with_its_account_read_at_the_head, "128: a migration of the referring type judges each live record with the field its reference names read at the head: adding a step constraint to a type holding sound legs lists no breach and applies, adding another constraint to a type already holding it lists no breach" }
 check! { STEP_MIGRATION_LISTS = a_migration_lists_the_leg_its_account_does_not_agree_with, "128: a leg written before the constraint in another unit than its account's is the one a migration's preflight lists under `breaches`, and the migration is not lossless" }
+check! { STEP_MIGRATION_LOWERED = a_migration_under_a_refusing_step_is_not_granted_where_its_account_is_lowered, "128: a migration adding a refusing constraint that reads a field through a reference, previewed by a holder of `schema` and `restricted` to whom the account's field is lowered, counts and samples none of its legs and is lossless; applied, it is `not_granted`, whatever the legs hold; the owner's preview still lists the breaking leg and is not lossless" }
 check! { STEP_WALK_RECOMPUTED = a_declaration_computing_a_leg_again_reads_its_account_at_the_head, "128: a declaration that computes the records of a type again judges a constraint reading a field of the record its reference names with that field read at the head: legs in their account's unit are not left broken by it, and it is taken" }
 check! { STEP_OVER_STORED = a_step_reads_a_source_an_authored_an_admitted_and_a_shared_field, "128: the field a step reads may be the referred type's source field, an authored one, one admitting a source, or a shared one, each judged as written" }
 check! { STEP_REFUSED_AT_DECLARATION = a_step_beyond_a_stored_field_is_refused_at_its_declaration, "128: a constraint reading past one step, through a reference to a type not insert-only, to a borrowed type, onto a field a verb moves or the store fills, or through a reference inside one write's reading, is refused `constraint_reads_beyond` naming the part; a field the referred type does not declare is `unknown_field`, and an author not reading it is `not_granted`" }
@@ -918,7 +919,7 @@ check! { STEP_REFERRED_WRITE = a_write_of_the_referred_record_steps_back_to_its_
 check! { STEP_RIGHTS = a_step_is_granted_on_both_sides, "128: a writer of the leg not reading the reference or the account's field, withheld the account or kept from its field where hidden is `not_granted`, whatever the value, and one outside the account's `only` cannot name it, `not_live`; a writer of the account is granted the step back only holding `restricted`, with no `only` on the leg's type, and reading every field the constraint reads, else `not_granted`, naming nothing; a proposal of that write, by an upsert or a verb, is granted so at its propose" }
 check! { STEP_ACTS = acts_leave_the_leg_standing_and_report_it, "128, 065, 115 and 039: erasing, taking back and purging the field a leg reads, an authored one among them, are not refused; the leg stands, the act's report lists it under `breaches`, and the next write judged against it, or a move of another record it reads, is refused" }
 check! { STEP_VALUE_TYPE_TOLD = a_value_type_migration_tells_a_step_to_a_reader_of_its_far_field, "128: a value type's migration tells a constraint reading a field through a reference only to a principal who reads that field on the type it names: one kept or masked from the account's unit is listed no breach of it and no key, while the owner is listed the leg the renames would leave breaking it" }
-check! { STEP_VALUE_TYPE_REFUSED = a_value_type_migration_under_a_refusing_step_is_not_granted_unread, "128: where such a constraint refuses, a value type's migration that may move a field it reads is `not_granted` to a principal kept or masked from the account's unit, whatever the account holds, and never `constraint_left_broken` nor taken" }
+check! { STEP_VALUE_TYPE_REFUSED = a_value_type_migration_under_a_refusing_step_is_not_granted_unread, "128: where such a constraint refuses, a value type's migration that may move a field it reads is `not_granted` to a principal kept or masked from the account's unit, whatever the account holds, and, where it moves a leg, to a holder of `schema` and `restricted` to whom that unit is lowered on the account, and never `constraint_left_broken` nor taken" }
 check! { STEP_VALUE_TYPE_ROWS = a_value_type_migration_counts_a_leg_only_where_its_account_is_answered, "128: a leg whose account its principal is not answered, a restricted one to a principal without `restricted`, or whose account's field is lowered to it, is neither counted nor sampled under `breaches` of a value type's migration; a leg whose account it is answered, field and all, is" }
 
 /// The insert-only `book_account` (or `name`), `unit` of `authority`,
@@ -1132,6 +1133,45 @@ async fn a_migration_lists_the_leg_its_account_does_not_agree_with(store: Store)
         entry.collect::<Vec<_>>() == [("same_unit".to_owned(), 1, vec!["L-2".to_owned()])]
             && !shown.lossless,
         "the preflight lists `L-2` alone breaking `same_unit`: {shown:?}"
+    );
+    Ok(())
+}
+
+async fn a_migration_under_a_refusing_step_is_not_granted_where_its_account_is_lowered(
+    store: Store,
+) -> Held {
+    let l = bare_legs(store.as_ref(), &[("L-1", "EUR"), ("L-2", "USD")]).await?;
+    // `A-1`'s unit is lowered to one who reads it elsewhere.
+    let g = json!({"default": "read", "schema": true, "restricted": true,
+        "types": {"book_account": {"hide_where": [
+        {"field": "id", "values": ["A-1"], "fields": {"unit": "none"}}]}}});
+    let who = holder(store.as_ref(), "lowered", g);
+    let m = leg_with(true, &[])?;
+    let shown = l.cat.migrate(&who, m.clone()).await;
+    let shown = shown.must("previewing `same_unit` lowered")?.data;
+    ensure!(
+        shown.breaches.is_empty() && shown.lossless,
+        "one told `A-1` without its unit is listed no leg of `same_unit`: {shown:?}"
+    );
+    let head = store.head().await.must("reading the head")?;
+    let a = l.cat.migrate_apply(&who, m.clone(), &shown.report_id).await;
+    ensure!(
+        matches!(reason(&a), Some(Refusal::NotGranted)),
+        "applying `same_unit` over `A-1` lowered is `not_granted`; it answered {a:?}"
+    );
+    head_unmoved(store.as_ref(), head, "a migration not granted").await?;
+    let shown = l.cat.migrate(&l.own, m).await;
+    let shown = shown.must("previewing `same_unit`")?.data;
+    let listed = (shown.breaches.iter()).map(|b| {
+        (
+            b.records,
+            b.sample_keys.iter().map(|k| k.to_string()).collect(),
+        )
+    });
+    ensure!(
+        listed.collect::<Vec<(u64, Vec<String>)>>() == [(1, vec!["L-2".to_owned()])]
+            && !shown.lossless,
+        "the owner is listed `L-2` breaking `same_unit`: {shown:?}"
     );
     Ok(())
 }
@@ -1973,8 +2013,16 @@ async fn a_value_type_migration_under_a_refusing_step_is_not_granted_unread(stor
             judged,
             "the owner's renames over `A-9` in {nine} are judged; it answered {owner:?}"
         );
-        for (what, a) in [("kept", Access::None), ("masked", Access::Masked)] {
-            let who = wire_reader(&store, &format!("{what}{n}"), n, a);
+        // `A-9`'s unit is lowered to one who reads it elsewhere; in EUR,
+        // `W-9` is moved.
+        let g = json!({"default": "read", "schema": true, "restricted": true,
+            "types": {format!("book_account{n}"): {"hide_where": [
+            {"field": "note", "values": ["theirs"], "fields": {"unit": "none"}}]}}});
+        let lowered = holder(store.as_ref(), &format!("lowered{n}"), g);
+        let kept = [("kept", Access::None), ("masked", Access::Masked)];
+        let kept = kept.map(|(what, a)| (what, wire_reader(&store, &format!("{what}{n}"), n, a)));
+        let lowered = (nine == "EUR").then_some(("lowered", lowered));
+        for (what, who) in kept.into_iter().chain(lowered) {
             let a = l.cat.migrate_value_type(&who, to_usd(n)?).await;
             ensure!(
                 matches!(reason(&a), Some(Refusal::NotGranted)),

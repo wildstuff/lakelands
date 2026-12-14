@@ -371,6 +371,7 @@ pub const ALL: &[Check] = &[
     constraints::STEP_ACTS,
     constraints::STEP_MIGRATION,
     constraints::STEP_MIGRATION_LISTS,
+    constraints::STEP_MIGRATION_LOWERED,
     constraints::STEP_WALK_RECOMPUTED,
     constraints::STEP_VALUE_TYPE_TOLD,
     constraints::STEP_VALUE_TYPE_REFUSED,

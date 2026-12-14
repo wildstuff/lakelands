@@ -177,8 +177,8 @@ pub(crate) struct Walked {
     /// Per constraint, whether its reader reads every field it reads: one
     /// that admits is reported only to such a reader (lakelands#1119).
     told: Vec<bool>,
-    /// Whether it is judged as made, not as a proposal's plan.
-    acts: bool,
+    /// As made, or as a proposal's plan.
+    judging: Judging,
 }
 
 /// How a change is judged.
@@ -238,7 +238,7 @@ impl Walked {
             broken,
             held,
             told,
-            acts: !judging.tells(),
+            judging,
         })
     }
 
@@ -280,7 +280,7 @@ impl Walked {
             // granted, as a write is not (`Decide::stepped`).
             let read = across::read_steps(view, None, on, &walk.holds, &is.fields, Some(sight))?;
             let Some(steps) = read else {
-                granted(!self.acts || !c.decl.at_ingest.refuses())?;
+                granted(self.judging.tells() || !c.decl.at_ingest.refuses())?;
                 continue;
             };
             let scope = across::Stepped {
