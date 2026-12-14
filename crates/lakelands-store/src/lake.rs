@@ -782,13 +782,17 @@ impl Lake {
     /// Marks the writer lost where the engine said its lease is not held
     /// (lakelands#979) or stale, another writer's now or no one's
     /// (lakelands#1385): the lease goes, and the handle is no writer until
-    /// it takes one again.
+    /// it takes one again. The engine is told to let the lost lease go, as
+    /// its holder's take of it is refused as stale (lakelands#2117).
     fn lose(&self, w: &mut Writer, e: &Error) {
         if matches!(
             e.situation(),
             Some(Situation::LeaseNotHeld { .. } | Situation::LeaseStale { .. })
         ) {
-            (w.lost, w.lease) = (true, None);
+            if let Some(lost) = w.lease.take() {
+                let _ = self.engine.release_lease(&lost);
+            }
+            w.lost = true;
             self.unleased();
         }
     }

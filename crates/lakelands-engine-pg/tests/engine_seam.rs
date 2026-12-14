@@ -71,6 +71,20 @@ impl EngineHarness for Pg {
         true
     }
 
+    fn lose_lease(&self, lake: &LakeId) -> bool {
+        let schema = self.schemas.lock().unwrap()[lake.as_str()].clone();
+        let url = self.url.clone();
+        let lost = std::thread::spawn(move || {
+            let mut db = postgres::Client::connect(&url, postgres::NoTls)?;
+            db.batch_execute(&format!(
+                "UPDATE \"{schema}\".lease SET fence = fence + 1, holder = 'a writer that took over'"
+            ))
+        });
+        let lost = lost.join().expect("the losing thread");
+        lost.expect("taking the lease over");
+        true
+    }
+
     fn fold_as_before(&self, lake: &LakeId) -> bool {
         let schema = self.schemas.lock().unwrap()[lake.as_str()].clone();
         let url = self.url.clone();

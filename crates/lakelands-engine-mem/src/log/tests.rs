@@ -2,6 +2,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::*;
 use crate::tests::chain;
+use lakelands_api::error::Situation;
 
 fn is_unavailable(r: &Result<impl std::fmt::Debug>) -> bool {
     matches!(r, Err(Error::Unavailable { .. }))

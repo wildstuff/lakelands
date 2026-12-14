@@ -122,6 +122,15 @@ pub trait EngineHarness: Send + Sync {
         false
     }
 
+    /// Leave the lease of the lake `lake` names as a writer that took it
+    /// over would, with a greater fence and another holder, while the
+    /// handle that held it keeps its lock, as one whose lock was lost
+    /// without its knowing. `false` for an engine where a second handle's
+    /// release and take do that.
+    fn lose_lease(&self, _lake: &LakeId) -> bool {
+        false
+    }
+
     /// A handle onto the scratch beside the projection of the lake `lake`
     /// names, as `EngineOpener::open_scratch` opens it in a second process;
     /// unbound, as this default answers, for an engine that keeps none.

@@ -30,7 +30,7 @@ engine_check! { IMPORT_KEEPS_FENCES = an_import_keeps_each_events_fence_and_the_
 engine_check! { IMPORT_ONLY_INTO_IMPORTED = an_import_is_refused_once_the_log_holds_an_appended_event, "030: `import` continues only a log that holds nothing but imported events; once anything was appended, an import is refused and nothing of it is written" }
 engine_check! { STALE_LEASE = a_stale_lease_cannot_append, "008: every append is checked against the current fencing token, so a writer that lost the lease cannot fork the chain" }
 engine_check! { HELD_LEASE = a_held_lease_is_refused_at_once_naming_its_holder, "008: a second writer fails at once with an unavailable error that names the lease's holder; it never waits" }
-engine_check! { RENEWED_IN_PLACE = reopening a_holder_renews_its_lease_in_place_above_every_fence, "008 (lakelands#2117): a take of the lease by the handle that holds it, for the same holder, renews it in place, its fence greater than every fence in the log, imported ones included; a second opener taking the lease while it is renewed and afterwards is refused as held, and a renewed lease is stale: an append under it is refused and its release changes nothing" }
+engine_check! { RENEWED_IN_PLACE = reopening a_holder_renews_its_lease_in_place_above_every_fence, "008 (lakelands#2117): a take of the lease by the handle that holds it, for the same holder, renews it in place, its fence greater than every fence in the log, imported ones included; a second opener taking the lease while it is renewed and afterwards is refused as held, and a renewed lease is stale: an append under it is refused and its release changes nothing; a take for the same holder on a handle whose lease was lost is refused as stale, naming the lease's new holder" }
 engine_check! { GREATER_FENCE = every_take_of_the_lease_has_a_greater_fence, "008: the fencing token increases with every new writer, which is what makes an older token stale" }
 engine_check! { WHOLE_OR_NOTHING = an_append_with_a_gap_or_a_wrong_prev_is_refused_whole, "log format §4.1: an append whose positions do not continue the tip, or whose prev is not the hash before it, is refused, and none of it is appended" }
 engine_check! { SEGMENT_DIGEST = a_sealed_segment_is_digested_over_its_events_as_they_restore, "log format §4.2: a segment's digest is SHA-256 over its events as they restore, each event's canonical bytes followed by a line feed, which for whole lines are its file's bytes, whatever the engine keeps them in" }
@@ -480,6 +480,21 @@ fn a_holder_renews_its_lease_in_place_above_every_fence(
     engine
         .append(renewed, &under(renewed))
         .must("appending under the renewed lease")?;
+    // A holder whose lease was lost is told so, not handed a new one.
+    let taker = "a writer that took over";
+    second
+        .release_lease(renewed)
+        .must("releasing as the holder")?;
+    let lost = second.take_lease(taker).is_ok() || harness.lose_lease(engine.lake());
+    ensure!(lost, "no second handle could take the lease over");
+    let refused = engine
+        .take_lease(holder)
+        .must_fail("retaking a lost lease")?;
+    ensure!(
+        matches!(refused.situation(), Some(Situation::LeaseStale { fence, holder: Some(h), .. })
+            if *fence == renewed.fence && h == taker),
+        "the holder's take after `{taker}` took its lease over answered {refused:?}, not stale"
+    );
     Ok(())
 }
 

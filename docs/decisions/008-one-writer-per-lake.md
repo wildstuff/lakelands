@@ -19,7 +19,10 @@ The writer may renew its own lease in place: a take by the handle that
 holds the lease, for the same holder, answers a fence greater than
 every fence before, imported ones included, and the lease is never free
 in between, so no other process can take the lake while it is renewed.
-The lease it renewed is stale from then on. A renewal is what an import
+The lease it renewed is stale from then on. A handle whose lease was
+lost is not handed a new one by its holder's take: that take is refused
+as stale, so the writer learns it lost the lake rather than renewing over
+another's appends. A renewal is what an import
 needs once it has carried another lake's fences into the log: its own
 events must be written under a fence above them, by the same writer,
 without letting the lake go.

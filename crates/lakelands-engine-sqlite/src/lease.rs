@@ -241,10 +241,13 @@ impl LeaseFile {
     /// and the lock is released. The lock is released whatever happens; a
     /// failure to clear the holder is reported after it.
     pub(crate) fn release(&self, mut held: Held) -> Result<()> {
-        // The file keeps the greatest token and what an import recorded.
+        // The file keeps the greatest token and what an import recorded,
+        // and the holder of a lease that is no longer this one.
         let cleared = read(&mut held.file).and_then(|mut recorded| {
-            recorded.fence = recorded.fence.max(held.lease.fence);
-            recorded.holder.clear();
+            if recorded.fence <= held.lease.fence {
+                recorded.fence = held.lease.fence;
+                recorded.holder.clear();
+            }
             write(&mut held.file, &recorded)
         });
         let unlocked =
