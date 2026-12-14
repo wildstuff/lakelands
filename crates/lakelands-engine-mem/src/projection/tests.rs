@@ -1,6 +1,6 @@
 use super::*;
 use lakelands_api::id::Version;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use serde_json::json;
 
 fn record(key: &str, n: i64, position: u64) -> StoredRecord {
@@ -564,7 +564,7 @@ fn a_setting_put_before_the_declaration_starts_its_pair() {
 #[test]
 fn committing_a_bundle_four_times_larger_costs_less_than_eight_times_as_much() {
     use lakelands_api::ontology::StorageKind;
-    use lakelands_core::conformance::fixture::{field, type_decl, write_verb};
+    use lakelands_conformance::fixture::{field, type_decl, write_verb};
     let least = |k: usize| {
         (0..5)
             .map(|_| {

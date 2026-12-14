@@ -16,7 +16,7 @@ use lakelands_api::id::KeyId;
 use lakelands_api::ontology::{FieldDecl, StorageKind::Text, TypeDecl};
 use lakelands_api::seam::{DataKey, KeyStore, Seams};
 use lakelands_api::{LakeId, Location, Position, Result, SourceId};
-use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;
@@ -129,7 +129,7 @@ async fn a_preflight_reads_the_sources_events_as_a_walk_does() {
 /// taken from the event as the log holds it, before its seal is erased.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn after_the_act_the_index_counts_the_sources_outputs_as_a_walk_does() {
-    use lakelands_core::conformance::backing;
+    use lakelands_conformance::backing;
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
@@ -149,7 +149,7 @@ async fn after_the_act_the_index_counts_the_sources_outputs_as_a_walk_does() {
     .await
     .unwrap();
     let mut t = person(true);
-    let loud = lakelands_core::conformance::fixture::computed_by("loud", Text, "shout", &["name"]);
+    let loud = lakelands_conformance::fixture::computed_by("loud", Text, "shout", &["name"]);
     t.fields.push(loud);
     l.declare(t).await.unwrap();
     let p = |key: &str| source_record("person", key, json!({"id": key, "name": key}));
@@ -191,7 +191,7 @@ fn timeless_set(r: lakelands_api::write::ForgetSetReport) -> lakelands_api::writ
 /// counting what its own preflight counts (lakelands#1183).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sets_walk_gives_each_source_its_events_from_where_its_index_stops() {
-    use lakelands_core::conformance::backing;
+    use lakelands_conformance::backing;
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
@@ -211,7 +211,7 @@ async fn a_sets_walk_gives_each_source_its_events_from_where_its_index_stops() {
     .await
     .unwrap();
     let mut t = person(true);
-    let loud = lakelands_core::conformance::fixture::computed_by("loud", Text, "shout", &["name"]);
+    let loud = lakelands_conformance::fixture::computed_by("loud", Text, "shout", &["name"]);
     t.fields.push(loud);
     l.declare(t).await.unwrap();
     let lead = |erasable| TypeDecl {

@@ -17,7 +17,7 @@ use lakelands_api::record::StoredRecord;
 use lakelands_api::seam::Seams;
 use lakelands_api::{Access, Grants, Principal, PrincipalKind};
 use lakelands_api::{LakeStore, Location, SourceRecord};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, describe_type, patch, principal, restrict, source_record,
 };
 use lakelands_engine_mem::MemoryOpener;
@@ -752,7 +752,7 @@ async fn a_set_of_a_view_pays_where_the_view_is_written() {
     t.top("a").await;
     let (peak, high) = (
         "peak".into(),
-        lakelands_core::conformance::fixture::find_where("in_set('high')"),
+        lakelands_conformance::fixture::find_where("in_set('high')"),
     );
     let topped = t.l.cat.find(&t.l.own, &peak, high);
     let topped = topped.await.expect("reading the set");

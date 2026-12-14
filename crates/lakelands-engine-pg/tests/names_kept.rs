@@ -9,7 +9,7 @@ use std::sync::Arc;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_engine_pg::PgOpener;
 use serde_json::json;
 

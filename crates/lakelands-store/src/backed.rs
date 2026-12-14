@@ -42,7 +42,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use lakelands_api::engine::{After, ProjectionView, Scan};
-use lakelands_api::error::{Case, Exchange, Flaw, Part, Remote, Situation};
+use lakelands_api::error::{Case, Exchange, Flaw, Part, Remote, Situation, damaged, lock};
 use lakelands_api::event::{Digest, Event, EventBody, Procedure};
 use lakelands_api::expr::Expr;
 use lakelands_api::ontology::{EmbedDecl, FieldDecl, TypeDecl};
@@ -675,7 +675,7 @@ pub(crate) fn settle_fields(
     let plan = outputs.plans.get(ontology, decl);
     let order = plan.settled.as_ref().map_err(|why| {
         let (ty, cause) = (decl.name.clone(), Box::new(Error::invalid(why.clone())));
-        lakelands_core::damaged(Part::Projection, None, Flaw::CannotOrder { ty, cause })
+        damaged(Part::Projection, None, Flaw::CannotOrder { ty, cause })
     })?;
     let mut waiting: BTreeSet<FieldName> = BTreeSet::new();
     for (name, reads) in order {
@@ -1466,7 +1466,7 @@ struct Waits<'a>(&'a Lake, &'a BTreeSet<Position>);
 
 impl<'a> Waits<'a> {
     fn new(lake: &'a Lake, own: &'a BTreeSet<Position>) -> Waits<'a> {
-        let mut waiting = lakelands_core::lock(&lake.waiting);
+        let mut waiting = lock(&lake.waiting);
         for p in own {
             *waiting.entry(*p).or_default() += 1;
         }
@@ -1476,7 +1476,7 @@ impl<'a> Waits<'a> {
 
 impl Drop for Waits<'_> {
     fn drop(&mut self) {
-        let mut waiting = lakelands_core::lock(&self.0.waiting);
+        let mut waiting = lock(&self.0.waiting);
         for p in self.1 {
             waiting.entry(*p).and_modify(|n| *n -= 1);
         }
@@ -1604,7 +1604,7 @@ async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
 fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSet<String>)> {
     let waited = match whose {
         Whose::Mine(_) => BTreeMap::new(),
-        Whose::Orphans => lakelands_core::lock(&lake.waiting).clone(),
+        Whose::Orphans => lock(&lake.waiting).clone(),
     };
     let ours = |o: &Owed| match whose {
         Whose::Mine(own) => own.contains(&o.cause),

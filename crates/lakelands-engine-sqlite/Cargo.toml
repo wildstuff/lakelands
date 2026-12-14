@@ -18,6 +18,7 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+lakelands-conformance.workspace = true
 lakelands-store.workspace = true
 peak_alloc.workspace = true
 rusqlite = { workspace = true, features = ["trace"] }

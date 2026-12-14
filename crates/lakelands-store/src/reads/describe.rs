@@ -865,7 +865,7 @@ impl<'a> Reader<'a> {
                             before: before.clone(),
                         };
                         let part = lakelands_api::error::Part::Projection;
-                        return Err(lakelands_core::damaged(part, None, flaw));
+                        return Err(lakelands_api::error::damaged(part, None, flaw));
                     }
                     last = Some(&r.key);
                 }

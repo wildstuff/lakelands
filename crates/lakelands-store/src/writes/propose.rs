@@ -737,7 +737,7 @@ impl Call<'_> {
             let flaw = Flaw::ProposalWithoutWrite {
                 proposal: proposal.clone(),
             };
-            return Err(lakelands_core::damaged(Part::Projection, None, flaw));
+            return Err(lakelands_api::error::damaged(Part::Projection, None, flaw));
         };
         // A list takes what one append decides alone: records, the
         // store's own verbs, and a bundle of declarations each entry is

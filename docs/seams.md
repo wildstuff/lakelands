@@ -966,7 +966,7 @@ which scan, it measured as the scan (12 cores, load 24 to 38).
 ### Where each promise is checked
 
 An engine check runs through the seam
-(`lakelands_core::conformance::engine`); a suite check runs through the
+(`lakelands_conformance::engine`); a suite check runs through the
 doors, so it checks the engine only as far as the store's use of it
 reaches. "None yet" is a promise the engine must keep that no check
 holds it to.

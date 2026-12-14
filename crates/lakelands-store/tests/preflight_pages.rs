@@ -21,7 +21,7 @@ use lakelands_api::write::Migration;
 use lakelands_api::{
     Access, Error, LakeStore, Location, Position, Refusal, RelationName, TypeName, WriteOpts,
 };
-use lakelands_core::conformance::fixture::{Lake, field_access, object_set_on, patch};
+use lakelands_conformance::fixture::{Lake, field_access, object_set_on, patch};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;

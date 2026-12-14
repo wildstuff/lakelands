@@ -1642,7 +1642,7 @@ impl Lake {
         }
         self.reclaim_kept();
         self.rebuilds.fetch_add(1, Ordering::SeqCst);
-        lakelands_core::lock(&self.shapes).clear();
+        lakelands_api::error::lock(&self.shapes).clear();
         self.keys.unlist();
         let began = std::time::Instant::now();
         self.level(Level::Rebuilding, 1);
@@ -1668,7 +1668,7 @@ impl Lake {
         })();
         drop(ended);
         self.rebuilds.fetch_add(1, Ordering::SeqCst);
-        lakelands_core::lock(&self.shapes).clear();
+        lakelands_api::error::lock(&self.shapes).clear();
         self.keys.unlist();
         folded?;
         self.measured(began, w.tip.as_ref().map_or(0, |t| t.0.0));

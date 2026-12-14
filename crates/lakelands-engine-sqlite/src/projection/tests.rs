@@ -1,6 +1,6 @@
 use lakelands_api::id::TypeName;
 use lakelands_api::seam::kept_name;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use rusqlite::{Connection, StatementStatus};
 
 use super::{Kept, SCHEMA, drop_bases, put_record, unused_bases};

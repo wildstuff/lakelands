@@ -16,7 +16,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::ontology::StorageKind::Number;
 use lakelands_api::seam::{FeedFilter, Seams};
 use lakelands_api::{Error, LakeStore, Location, Position};
-use lakelands_core::conformance::fixture::{Lake, field, type_decl};
+use lakelands_conformance::fixture::{Lake, field, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;

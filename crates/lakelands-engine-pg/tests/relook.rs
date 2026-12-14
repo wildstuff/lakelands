@@ -11,7 +11,7 @@ mod common;
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::id::Position;
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::engine::relook::*;
+use lakelands_conformance::engine::relook::*;
 use lakelands_core::engines;
 use lakelands_engine_pg::PgOpener;
 use serde_json::json;

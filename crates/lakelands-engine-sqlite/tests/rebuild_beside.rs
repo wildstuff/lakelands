@@ -19,7 +19,7 @@ use lakelands_api::engine::{EngineOpener, LakeEngine, Lease, OpenMode};
 use lakelands_api::error::Situation;
 use lakelands_api::event::Digest;
 use lakelands_api::{Error, Location, Position};
-use lakelands_core::conformance::engine::chain;
+use lakelands_conformance::engine::chain;
 use lakelands_engine_sqlite::SqliteOpener;
 
 /// Set to a lake's directory, the child this test binary runs as.

@@ -79,7 +79,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::ontology::{FieldDecl, StorageKind};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::fixture::{Lake, type_decl, value_type, write_verb};
+use lakelands_conformance::fixture::{Lake, type_decl, value_type, write_verb};
 use lakelands_engine_mem::MemoryOpener;
 
 /// The ceiling of the first apply of the K = 400 set.

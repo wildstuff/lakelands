@@ -21,7 +21,7 @@ At the release that ships it, the step adds the directory it leaves
 behind to `kept`, with that release's tag. The paths that name the
 newest directory move with it:
 `crates/lakelands-api/tests/helpers.rs`,
-`crates/lakelands-core/src/conformance/checks/schema.rs`,
+`crates/lakelands-conformance/src/checks/schema.rs`,
 `crates/lakelands-engine-sqlite/tests/lake_directory.rs`,
 `crates/lakelands-engine-sqlite/tests/sealed_in_one_step.rs`,
 `crates/lakelands-store/src/sealing/tests.rs`,

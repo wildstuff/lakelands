@@ -37,7 +37,7 @@ fn a_reads_holds_and_its_searchs_head_are_one_view() {
     };
     let location = lakelands_api::Location::memory("held");
     let lake = Lake::open(&location, seams, OpenMode::Create).expect("the lake opens");
-    let who = lakelands_core::conformance::fixture::owner_of("held");
+    let who = lakelands_conformance::fixture::owner_of("held");
     let then = || lake.engine.view(None).expect("a view");
     let at = then().position().unwrap_or(Position::GENESIS);
     let head = super::super::Head::new(&lake, &who, at, None).expect("the head is read");

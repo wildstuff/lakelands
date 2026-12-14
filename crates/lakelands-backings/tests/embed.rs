@@ -431,7 +431,7 @@ async fn lake_with(endpoint: String) -> Arc<dyn lakelands_api::LakeStore> {
     use lakelands_api::seam::Seams;
     use lakelands_api::write::Declaration;
     use lakelands_api::{Location, WriteContext};
-    use lakelands_core::conformance::fixture::{field, owner, patch, type_decl};
+    use lakelands_conformance::fixture::{field, owner, patch, type_decl};
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let lake = format!("embed-{}", NEXT.fetch_add(1, Ordering::Relaxed));
@@ -461,7 +461,7 @@ async fn lake_with(endpoint: String) -> Arc<dyn lakelands_api::LakeStore> {
     };
     // A hybrid search without a vector reads a field a model fills
     // (lakelands#743): `e`, the embedding of `body` by `tiny`.
-    let e = lakelands_core::conformance::fixture::embedding("e", 2, &["body"], "tiny");
+    let e = lakelands_conformance::fixture::embedding("e", 2, &["body"], "tiny");
     cat.declare(&own, Declaration::Type(type_decl("doc", vec![body, v, e])))
         .await
         .unwrap();
@@ -514,7 +514,7 @@ fn hybrid(text: &str) -> lakelands_api::query::SearchMode {
 async fn a_store_ranks_a_hybrid_search_through_the_client() {
     use lakelands_api::WriteContext;
     use lakelands_api::query::SearchMode;
-    use lakelands_core::conformance::fixture::owner;
+    use lakelands_conformance::fixture::owner;
 
     // Every text is (1, 0), so both records' `e` point along it: `b`,
     // whose text does not match, is a hit only by the vector.

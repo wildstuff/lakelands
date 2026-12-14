@@ -18,7 +18,7 @@ use lakelands_api::ontology::FieldDecl;
 use lakelands_api::ontology::StorageKind::{Decimal, Text};
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, array_walks, computed_by, learnings, source_record, sourced, type_decl,
 };
 use lakelands_engine_sqlite::SqliteOpener;

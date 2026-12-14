@@ -18,7 +18,7 @@ use lakelands_api::quarantine::{QuarantineFilter, QuarantineState};
 use lakelands_api::seam::{SETTING_TYPE, Seams};
 use lakelands_api::write::Selection;
 use lakelands_api::{LakeStore, Location, Position, Timestamp};
-use lakelands_core::conformance::fixture::{self as fx, Lake as Doors};
+use lakelands_conformance::fixture::{self as fx, Lake as Doors};
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 

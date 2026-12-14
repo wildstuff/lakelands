@@ -268,7 +268,7 @@ pub fn lake_format(
 }
 
 fn corrupt(position: Position, flaw: Flaw) -> Error {
-    lakelands_core::damaged(Part::Log, Some(position), flaw)
+    lakelands_api::error::damaged(Part::Log, Some(position), flaw)
 }
 
 /// Restore a stored event and verify it: its line and its block are

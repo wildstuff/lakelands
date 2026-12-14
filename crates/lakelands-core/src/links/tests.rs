@@ -1,5 +1,5 @@
 use super::*;
-use crate::conformance::fixture::stored_record;
+use crate::tests::stored_record;
 use lakelands_api::FieldName;
 use serde_json::json;
 

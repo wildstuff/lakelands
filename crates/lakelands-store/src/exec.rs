@@ -27,7 +27,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, Weak};
 
 use lakelands_api::Result;
-use lakelands_api::error::{Detail, Error, Situation};
+use lakelands_api::error::{Detail, Error, Situation, lock};
 use lakelands_api::seam::Level;
 
 use crate::lake::Lake;
@@ -138,13 +138,13 @@ pub(crate) fn hold_turn(lake: &Arc<Lake>) -> std::sync::mpsc::Sender<()> {
 
 /// How many entries wait in `lake`'s queue.
 pub fn queued(lake: &Lake) -> usize {
-    lakelands_core::lock(&lake.queue).entries.len()
+    lock(&lake.queue).entries.len()
 }
 
 /// Put `entry` at the end of `lake`'s queue, and take the turn where
 /// nobody holds it.
 fn queue(lake: &Arc<Lake>, entry: Entry) {
-    let mut q = lakelands_core::lock(&lake.queue);
+    let mut q = lock(&lake.queue);
     if let Entry::Records(jobs) = &entry {
         crate::batch::taken(jobs);
     }
@@ -197,7 +197,7 @@ impl Holding {
     /// writes taken into it, which the turn decides together; with none
     /// left, the turn is let go. With it, how many entries stay queued.
     fn next(&self) -> Option<(Entry, u64)> {
-        let mut q = lakelands_core::lock(&self.queue);
+        let mut q = lock(&self.queue);
         let mut entry = q.entries.pop_front();
         if let Some(Entry::Records(jobs)) = &mut entry {
             while let Some(Entry::Records(more)) = q.entries.front_mut() {
@@ -223,7 +223,7 @@ impl Holding {
             Entry::Records(jobs) => {
                 let left = crate::writes::write_many(&Turn(&lake), jobs, &mut self.replies);
                 if !left.is_empty() {
-                    let mut q = lakelands_core::lock(&self.queue);
+                    let mut q = lock(&self.queue);
                     q.entries.push_front(Entry::Records(left));
                 }
             }
@@ -256,7 +256,7 @@ impl Drop for Holding {
             return;
         }
         self.reply();
-        let mut q = lakelands_core::lock(&self.queue);
+        let mut q = lock(&self.queue);
         let unrun = match self.began {
             true => VecDeque::new(),
             false => std::mem::take(&mut q.entries),

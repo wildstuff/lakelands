@@ -2,7 +2,7 @@
 //! engine, through the store.
 //!
 //! The suite is the specification: every registered check in
-//! `lakelands_core::conformance` runs here, each on a fresh lake. Each lake
+//! `lakelands_conformance` runs here, each on a fresh lake. Each lake
 //! gets a name no other check uses, since lakes held in memory live as long
 //! as the process. The lakes are the harness's one opener's, so a check
 //! can open its lake again.
@@ -15,8 +15,8 @@ use lakelands_api::engine::EngineOpener;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::checks::ALL;
-use lakelands_core::conformance::{
+use lakelands_conformance::checks::ALL;
+use lakelands_conformance::{
     Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
     ImportedLake, LARGE_LAKE, Leave, Leaving, Meter, ReadDeclared, Relimit, Reopen, Standby, Twin,
     below, continue_below, run_all, run_one,

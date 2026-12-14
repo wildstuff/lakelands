@@ -6,4 +6,4 @@ paths-ignore:
   - '**/tests.rs'
   - '**/tests/**'
   - 'crates/*/examples/**'
-  - 'crates/lakelands-core/src/conformance/**'
+  - 'crates/lakelands-conformance/**'

@@ -2633,7 +2633,7 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
 /// lake's schema is left behind, named.
 async fn ingest_rate(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), String> {
     use lakelands_api::ontology::StorageKind::{Number, Text};
-    use lakelands_core::conformance::fixture::{self as f, Lake};
+    use lakelands_conformance::fixture::{self as f, Lake};
     let phase = "ingest/rate";
     for window in [1u32, 100, 10_000] {
         let total = plan

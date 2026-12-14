@@ -21,9 +21,9 @@ use lakelands_api::id::Position;
 use lakelands_api::ontology::StorageKind::Text;
 use lakelands_api::seam::Seams;
 use lakelands_api::{Error, Location};
-use lakelands_core::conformance::engine::{chain, seal};
-use lakelands_core::conformance::fixture::stored_record;
-use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
+use lakelands_conformance::engine::{chain, seal};
+use lakelands_conformance::fixture::stored_record;
+use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

@@ -24,7 +24,7 @@ use lakelands_api::event::Digest;
 use lakelands_api::id::{Position, RecordKey, TypeName};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::seam::{kept_name, order_name};
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_sqlite::{SqliteOpener, order_statements, range_statements, read_statements};
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, StatementStatus, params_from_iter};
@@ -428,7 +428,7 @@ fn an_order_entry_is_kept_apart_from_the_records() {
 async fn the_fold_keeps_an_extremes_order_apart_from_the_records() {
     use lakelands_api::ontology::StorageKind;
     use lakelands_api::seam::{Seams, VIEW_KEPT_SETTING};
-    use lakelands_core::conformance::fixture::{Lake, field, type_decl, view_of};
+    use lakelands_conformance::fixture::{Lake, field, type_decl, view_of};
     use std::sync::Arc;
 
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))

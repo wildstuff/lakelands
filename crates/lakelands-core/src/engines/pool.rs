@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use lakelands_api::error::{Detail, Error, Result, Situation};
 
-use crate::lock;
+use lakelands_api::error::lock;
 
 /// The most connections a pool opens, however many cores.
 pub const MOST: usize = 16;

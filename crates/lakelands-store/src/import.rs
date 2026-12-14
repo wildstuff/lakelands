@@ -93,7 +93,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lakelands_api::engine::{CanonicalEvent, Lease, OpenMode};
-use lakelands_api::error::{Case, Detail, Doing, Flaw, Part, Said, Situation};
+use lakelands_api::error::{Case, Detail, Doing, Flaw, Part, Said, Situation, damaged, io_failed};
 use lakelands_api::event::{Digest, EventBody};
 use lakelands_api::id::KeyId;
 use lakelands_api::location::Location;
@@ -223,7 +223,7 @@ fn precondition(said: impl Into<Said>) -> Error {
 /// The export's files failed `doing`; the path is the operator's, not
 /// the answer's.
 fn io(doing: Doing, _: &Path, e: std::io::Error) -> Error {
-    lakelands_core::io_failed(doing, Part::Export, &e)
+    io_failed(doing, Part::Export, &e)
 }
 
 /// What an import reads of a line beyond its bytes; the whole export was
@@ -313,7 +313,7 @@ fn events(
     let file = fs::File::open(path).map_err(|e| io(Doing::Open, path, e))?;
     let mut events = lakelands_core::log::Restoring::new(BufReader::new(file), true);
     let mut done = false;
-    let damaged = |flaw| lakelands_core::damaged(Part::Export, None, flaw);
+    let damaged = |flaw| damaged(Part::Export, None, flaw);
     Ok(std::iter::from_fn(move || {
         if done {
             return None;
@@ -495,16 +495,12 @@ fn scan(
             if !event.id.of_form() {
                 let flaw = Flaw::IdNotOfForm;
                 let at = Some(event.position);
-                return Err(lakelands_core::damaged(Part::Export, at, flaw));
+                return Err(damaged(Part::Export, at, flaw));
             }
             if event.fence != fence {
                 let (carried, lease) = (event.fence, fence);
                 let flaw = Flaw::FenceMismatch { carried, lease };
-                return Err(lakelands_core::damaged(
-                    Part::Export,
-                    Some(event.position),
-                    flaw,
-                ));
+                return Err(damaged(Part::Export, Some(event.position), flaw));
             }
         }
         digests.push(Digest(lakelands_core::canonical::hex(&hasher.finalize())));
@@ -685,11 +681,11 @@ fn carry(
                 }
                 let (engine, file) = (sealed.digest.0.clone(), before.0.clone());
                 let flaw = Flaw::DigestDiffers { engine, file };
-                Err(lakelands_core::damaged(Part::Export, None, flaw))
+                Err(damaged(Part::Export, None, flaw))
             })?;
             sealed
                 .map(drop)
-                .ok_or_else(|| lakelands_core::damaged(Part::Log, None, Flaw::NothingToSeal))
+                .ok_or_else(|| damaged(Part::Log, None, Flaw::NothingToSeal))
         };
         let read = events(path, through)?.map(|event| event.map(|(event, _, end)| (event, end)));
         batched(appends(read), BATCH, &mut |batch| {

@@ -61,7 +61,7 @@ async fn two_racing_writes_each_answer_a_position_their_fill_is_visible_from() {
         lakelands_store::open(Location::memory("race"), seams, OpenMode::Create)
             .await
             .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("race");
+    let owner = lakelands_conformance::fixture::owner_of("race");
     let cat = store.catalog(WriteContext::default());
     let declare = |v: Value| serde_json::from_value::<Declaration>(v).unwrap();
     cat.declare(
@@ -147,7 +147,7 @@ async fn a_write_with_nothing_due_does_not_wait_behind_a_call_under_way() {
         lakelands_store::open(Location::memory("lane"), seams, OpenMode::Create)
             .await
             .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("lane");
+    let owner = lakelands_conformance::fixture::owner_of("lane");
     let cat = store.catalog(WriteContext::default());
     let declare = |v: Value| serde_json::from_value::<Declaration>(v).unwrap();
     for d in [

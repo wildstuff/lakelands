@@ -37,7 +37,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::engine::ProjectionView;
-use lakelands_api::error::{Act, Case, Place, Said, Situation};
+use lakelands_api::error::{Act, Case, Place, Said, Situation, lock};
 use lakelands_api::event::{EventBody, EventId, Sealed};
 use lakelands_api::id::KeyId;
 use lakelands_api::principal::WriteContext;
@@ -146,7 +146,7 @@ fn appended_nothing(e: &Error) -> bool {
 /// opens nothing.
 fn settle(lake: &Lake, apart: &Apart, named: Option<&BTreeSet<KeyId>>) {
     let mut gone = Vec::new();
-    lakelands_core::lock(apart).retain(|(source, _), (id, _, made)| {
+    lock(apart).retain(|(source, _), (id, _, made)| {
         let stands = !*made || named.is_some_and(|n| n.contains(id));
         if !stands {
             gone.push((source.clone(), id.clone()));
@@ -1094,7 +1094,7 @@ fn apart_key(lw: Lw<'_>, apart: Within<'_>, pair: &Pair) -> Result<(KeyId, DataK
         return Ok(key);
     }
     let (id, key) = lw.0.keys.apart(&pair.0)?;
-    lakelands_core::lock(apart.0).insert(pair.clone(), (id.clone(), key.clone(), true));
+    lock(apart.0).insert(pair.clone(), (id.clone(), key.clone(), true));
     Ok((id, key))
 }
 
@@ -1121,7 +1121,7 @@ fn kept(
             && !lake.keys.left(source, id)
             && !w.removals.iter().any(|r| r.destroyed(source, id))
     };
-    let held = lakelands_core::lock(apart)
+    let held = lock(apart)
         .get(pair)
         .map(|(id, k, _)| (id.clone(), k.clone()));
     if let Some(held) = held.filter(|(id, _)| live(id)) {
@@ -1136,7 +1136,7 @@ fn kept(
     let Some(k) = lake.keys.opened(source, &id)? else {
         return Ok(None);
     };
-    lakelands_core::lock(apart).insert(pair.clone(), (id.clone(), k.clone(), false));
+    lock(apart).insert(pair.clone(), (id.clone(), k.clone(), false));
     Ok(Some((id, k)))
 }
 
@@ -1177,7 +1177,7 @@ fn ask_apart(
     let sources: Vec<SourceId> = pairs.iter().map(|(s, _)| s.clone()).collect();
     if let Ok(keys) = lw.0.keys.apart_many(&sources) {
         let made = keys.into_iter().map(|(id, k)| (id, k, true));
-        lakelands_core::lock(apart.0).extend(pairs.into_iter().zip(made));
+        lock(apart.0).extend(pairs.into_iter().zip(made));
     }
 }
 

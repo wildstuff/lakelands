@@ -1,7 +1,7 @@
 //! Engine seam: runs every registered engine-seam check against the
 //! `memory` engine.
 //!
-//! The checks live in `lakelands_core::conformance::engine`; this file
+//! The checks live in `lakelands_conformance::engine`; this file
 //! only opens fresh lakes for them. Each lake gets a name no other check
 //! uses, since lakes held in memory live as long as the process.
 
@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::{LakeId, Location};
-use lakelands_core::conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
+use lakelands_conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
 use lakelands_engine_mem::MemoryOpener;
 
 /// Opens every check's lakes through one opener, so a reopen finds them.

@@ -7,7 +7,7 @@ use lakelands_api::ontology::TypeDecl;
 use lakelands_api::read::{Direction, Order, OrderBy};
 use lakelands_api::record::{StoredRecord, Value};
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_core::engines;
 use serde_json::json;
 

@@ -12,9 +12,9 @@ use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::query::{Hits, Search, SearchMode};
 use lakelands_api::seam::{EmbedBackend, Seams};
 use lakelands_api::{Cursor, LakeStore, Location, canonical};
-use lakelands_core::conformance::backing;
-use lakelands_core::conformance::fixture::searched;
-use lakelands_core::conformance::fixture::{Lake, doors, embedding, owner, searchable, type_decl};
+use lakelands_conformance::backing;
+use lakelands_conformance::fixture::searched;
+use lakelands_conformance::fixture::{Lake, doors, embedding, owner, searchable, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 

@@ -20,7 +20,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::event::EventBody;
 use lakelands_api::ontology::StorageKind::Text;
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, log_events, source_record, sourced, type_decl, type_of,
 };
 use serde_json::json;
