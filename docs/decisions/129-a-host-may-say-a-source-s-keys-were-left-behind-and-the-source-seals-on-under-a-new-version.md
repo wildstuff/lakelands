@@ -127,7 +127,23 @@ Both, with one event kind.
   and the clear are two steps, not one: a clear that fails after the
   block is appended answers the act with its error, the act stands in
   the log, and the kept projection reads the plaintext until the host
-  rebuilds; the act made again lists nothing.
+  rebuilds; the act made again lists nothing. A build ahead kept beside
+  the projection (record 071) was folded while the keys were there too,
+  and holds the same plaintext; the writer's open would swap it in, and
+  a build ahead resumed would go on from where it stopped, past an act
+  its fold never read (lakelands#2121). So the act opens the scratch
+  under its lease before it appends, and empties it after the clear, as
+  the discard of a build ahead does: the next build ahead folds the
+  whole log, the act with it. Holding it from before the append is what
+  keeps a builder out meanwhile. One a builder already holds refuses the
+  act as rebuilding (the answer any second opener of the scratch has),
+  and nothing is appended; the host makes it again once the build ahead
+  is done, and the act then retires what that build folded. Refusing was
+  chosen over a builder that notices the act and folds again: the act is
+  made once, by a host, on a closed lake, where waiting for one build is
+  cheap, while a check in every resume would be paid on every build
+  ahead for an act almost no lake meets. An engine that keeps no scratch
+  has nothing to retire.
 
 Either way the act is in the log, and a replay of the log with the same
 key store reaches the same state.
