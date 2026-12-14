@@ -110,6 +110,30 @@ at, and a caller that wants both judgements asks twice.
   Nothing lands: declaring a rule is `declare_type`'s and changing one
   is `migrate`'s.
 
+### Candidates judged against a proposed declaration
+
+`Judge.declared_as: Option<ProposedDeclaration>` — a type declaration
+with the value types it reads — judges candidates as if the proposal
+were in force: its fields, its required marks and its constraints are
+the type's for the call, and `Rules::Declared` names the proposal's
+constraints, so an author asks what a declaration would refuse before
+anything is declared. Nothing is appended and the head's ontology is
+unchanged after it.
+
+The proposal is refused exactly as the change that would put it in
+force is refused, and by the same code, not by a second validator: one
+that reshapes no record passes `apply_dry_run`'s gate and plan, the
+schema grant and `restricted` with them; one that `declare` refuses as
+a reshape is a migration's, and passes the migration's gate on its
+`to`, its author's view completed as a migration completes it, with no
+preflight over stored records, which are the judge's to answer. A
+proposal of another type than the one the call names is refused
+`invalid` (`ProposalOfAnotherType`), as a candidate of another type
+is. A proposal over `Subject::Keys` is refused `invalid`
+(`ProposalOverKeys`): stored records under a proposed declaration are
+what a migration's preflight answers, with the shape it would leave
+them in.
+
 ### A stored record is judged at the read's clock, and what only a write decides is named
 
 **The judge is no walk. It names the conjuncts only a write decides,
@@ -488,3 +512,8 @@ on one type's records, and a judge acts on none.
   reported nothing while the ingest refused the second. Each candidate
   was judged alone; a `preceding()` now reads the earlier candidates of
   the call.
+- lakelands#1834: an author could judge records only against the
+  declaration in force, so a constraint or a required field was learnt
+  of by declaring it. `Judge.declared_as` judges candidates against a
+  proposed declaration, gated as the change that would declare it, and
+  refused over stored keys, which a migration's preflight answers.

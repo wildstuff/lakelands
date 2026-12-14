@@ -523,6 +523,22 @@ fn unjudged() -> lakelands_api::judge::Unjudged {
     }
 }
 
+fn proposed_declaration() -> lakelands_api::judge::ProposedDeclaration {
+    lakelands_api::judge::ProposedDeclaration {
+        ty: type_decl(),
+        value_types: vec![ValueTypeDecl {
+            name: "money".into(),
+            kind: StorageKind::Decimal,
+            constraint: None,
+            one_of: vec![],
+            format: None,
+            scale: None,
+            description: None,
+            annotations: Default::default(),
+        }],
+    }
+}
+
 fn judge_report() -> lakelands_api::judge::JudgeReport {
     lakelands_api::judge::JudgeReport {
         records: vec![judged_record()],
@@ -1304,8 +1320,10 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 subject: lakelands_api::judge::Subject::Keys(vec!["k".into()]),
                 rules: lakelands_api::judge::Rules::Declared { names: None },
                 at: read_at(),
+                declared_as: Some(proposed_declaration()),
             }),
         ),
+        ("proposed_declaration", members(&proposed_declaration())),
         (
             "proposed_rule",
             adjusted(

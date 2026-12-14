@@ -153,6 +153,39 @@ impl Call<'_> {
         self.plan(lakelands_api::write::Change::Declare { declarations })
     }
 
+    /// A judge's proposed declaration, refused as the change that would
+    /// put it in force is refused, and answered as its author's view, the
+    /// set the judge puts into the head's ontology (113, extended). One
+    /// that reshapes no record is `declare`'s, `apply_dry_run`'s gate and
+    /// plan; one that does is a migration's, its value types declared
+    /// first and the type judged as its migration's `to` is, its records
+    /// left to the judge.
+    pub(crate) fn proposed(&self, p: ProposedDeclaration) -> Result<Vec<Declaration>> {
+        let mut set: Vec<_> = (p.value_types.into_iter())
+            .map(Declaration::ValueType)
+            .collect();
+        let values = set.clone();
+        set.push(Declaration::Type(p.ty.clone()));
+        if let Err(e) = self.apply_dry_run(set.clone()) {
+            declare::unless_a_migration(e)?;
+            if !values.is_empty() {
+                self.apply_dry_run(values.clone())?;
+            }
+            let mut o = self.writer()?.ontology.clone();
+            for d in &values {
+                put_as_appended(&mut o, d, Some);
+            }
+            let mut m = Migration::to(p.ty);
+            self.authored(&o, &mut m)?;
+            set = values;
+            set.push(Declaration::Type(m.to));
+            return Ok(set);
+        }
+        let w = self.writer()?;
+        self.redeclared(&w.ontology, &mut set, false)?;
+        Ok(set)
+    }
+
     /// A declaration reads only what its author may read (024 and 028,
     /// extended). A field a declaration reads that its author is not shown
     /// is refused as not granted, naming it, alike whether the view erases

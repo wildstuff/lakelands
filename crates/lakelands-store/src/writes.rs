@@ -43,6 +43,7 @@ use lakelands_api::error::{
     Case, Flaw, Named, Naming, Part, Place, Printed, RecordName, Retry, Said, Seam, Situation,
 };
 use lakelands_api::event::{ChangeKind, Digest, Event, EventBody, EventId, Procedure};
+use lakelands_api::judge::ProposedDeclaration;
 use lakelands_api::ontology::{
     Assignment, Authority, ConstraintDecl, EmbedDecl, FieldDecl, RelationDecl, Risk, TriggerDecl,
     TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect,

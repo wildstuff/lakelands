@@ -2175,6 +2175,17 @@ interface types {
         subject: subject,
         rules: rules,
         at: read-at,
+        /// Judge as if this declaration were in force; absent, the one
+        /// in force. Nothing is declared; refused `invalid` with `keys`.
+        declared-as: option<proposed-declaration>,
+    }
+
+    /// A declaration a judge judges candidates against, not declared.
+    record proposed-declaration {
+        /// The judged type as proposed; its name is the call's type.
+        ty: type-decl,
+        /// Value types as proposed; one not named stays as in force.
+        value-types: list<value-type-decl>,
     }
 
     /// The records a judge judges, of one kind per call; keys and
