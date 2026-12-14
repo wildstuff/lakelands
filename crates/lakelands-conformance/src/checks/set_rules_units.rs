@@ -465,6 +465,7 @@ async fn dry_runs_judge_the_set_rule(store: Store) -> Held {
             subject: Subject::Candidates(vec![fed_record("F-1", "E-2", amount)]),
             rules: Rules::Declared { names: None },
             at: Default::default(),
+            declared_as: None,
         };
         let said = l.cat.judge(&l.own, &"fed".into(), judge).await;
         // As the write would answer: `set_rule_broken`, or a clean report.
@@ -760,6 +761,7 @@ async fn the_dry_runs_judge_each_group(store: Store) -> Held {
             subject: Subject::Candidates(vec![source_record("fedu", "F-9", fields)]),
             rules: Rules::Declared { names: None },
             at: Default::default(),
+            declared_as: None,
         };
         let said = format!("{:?}", l.cat.judge(&l.own, &"fedu".into(), judge).await);
         ensure!(

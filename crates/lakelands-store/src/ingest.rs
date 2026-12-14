@@ -1413,6 +1413,7 @@ pub(crate) fn judge_candidates(
     ty: &TypeName,
     records: &[SourceRecord],
     asked: &lakelands_api::judge::Rules,
+    proposed: &[lakelands_api::write::Declaration],
 ) -> Result<(Position, lakelands_api::judge::JudgeReport)> {
     crate::reads::bounded(call.lake, records.len())?;
     if let Some(r) = records.iter().find(|r| r.ty != *ty) {
@@ -1424,7 +1425,11 @@ pub(crate) fn judge_candidates(
     }
     let lake = call.lake;
     let view = lake.engine.view(None)?;
-    let w = lake.reading(view.as_ref())?;
+    let mut w = lake.reading(view.as_ref())?;
+    // A proposed declaration judged as if in force (113, extended).
+    for p in proposed {
+        crate::writes::put_as_appended(&mut w.ontology, p, Some);
+    }
     let forgotten = crate::lake::forgotten_list(view.as_ref(), &Default::default())?;
     let mut d = call.decide(&w, view.as_ref(), w.last_known_at, 0);
     (d.door, d.envelope.origin) = (Door::Source, Origin::Source);

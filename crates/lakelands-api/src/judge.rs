@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Case, Refusal};
 use crate::expr::Condition;
 use crate::id::{ConstraintName, RecordKey};
+use crate::ontology::{TypeDecl, ValueTypeDecl};
 use crate::read::ReadAt;
 use crate::record::SourceRecord;
 
@@ -27,6 +28,24 @@ pub struct Judge {
     /// them, a candidate at the store's clock.
     #[serde(default)]
     pub at: ReadAt,
+    /// Judge as if this declaration were in force; absent, the one in
+    /// force. Nothing is declared: it is refused as the change that would
+    /// put it in force is refused, and judged against the head with it in
+    /// place. Refused `invalid` with `Subject::Keys`, since for stored
+    /// records a migration's preflight already answers this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_as: Option<ProposedDeclaration>,
+}
+
+/// A declaration a judge judges candidates against, not declared.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProposedDeclaration {
+    /// The judged type as proposed; its name is the call's type.
+    pub ty: TypeDecl,
+    /// Value types as proposed; one not named stays as in force.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub value_types: Vec<ValueTypeDecl>,
 }
 
 /// The records a judge judges, of one kind per call; keys and candidates

@@ -1937,6 +1937,12 @@ catalog! {
         /// A judge's candidate whose own type is not the type the call
         /// names; nothing of the call is judged (113).
         CandidateOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type",
+        /// A judge's proposed declaration of a type other than the one the
+        /// call names; nothing of the call is judged (113).
+        ProposalOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and its proposed declaration is of `{carried}`; one call judges one type",
+        /// A judge of stored keys that carries a proposed declaration: a
+        /// migration's preflight judges stored records under one (113).
+        ProposalOverKeys => "a judge of stored keys judges them under the declaration in force; a migration's preflight judges them under a proposed one",
         /// Records a walk of the lake would leave breaking their type's
         /// constraint: a declaration's or a migration's computing again, a
         /// re-key's rewritten references, a value type's renames.

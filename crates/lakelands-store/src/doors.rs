@@ -941,6 +941,9 @@ impl Catalog for Doors {
         use lakelands_api::judge::Subject;
         let (ty, rules) = (ty.clone(), judge.rules);
         let records = match judge.subject {
+            Subject::Keys(_) if judge.declared_as.is_some() => {
+                return Err(Error::invalid(Case::ProposalOverKeys));
+            }
             Subject::Keys(keys) => {
                 let (own, sets) = (ty.clone(), keys.clone());
                 let read =
@@ -963,6 +966,32 @@ impl Catalog for Doors {
             }
             Subject::Candidates(records) => records,
         };
+        if let Some(p) = judge.declared_as {
+            if p.ty.name != ty {
+                let (named, carried) = (ty, p.ty.name);
+                return Err(Error::invalid(Case::ProposalOfAnotherType {
+                    named,
+                    carried,
+                }));
+            }
+            // Judged on the write queue, as the change it proposes is
+            // gated, and nothing appended (113, extended).
+            return self
+                .write(who, move |c| {
+                    let proposed = c.proposed(p)?;
+                    let context = WriteContext::default();
+                    let asked = writes::Asked {
+                        lake: c.lake,
+                        who: c.who,
+                        context: &context,
+                    };
+                    let judged =
+                        crate::ingest::judge_candidates(asked, &ty, &records, &rules, &proposed);
+                    let (position, data) = judged?;
+                    Ok(Reply { position, data })
+                })
+                .await;
+        }
         same_lake(&self.lake, who)?;
         let (lake, who) = (self.lake.clone(), who.clone());
         exec::run(move || {
@@ -973,7 +1002,8 @@ impl Catalog for Doors {
                 who: &who,
                 context: &context,
             };
-            let (position, data) = crate::ingest::judge_candidates(asked, &ty, &records, &rules)?;
+            let (position, data) =
+                crate::ingest::judge_candidates(asked, &ty, &records, &rules, &[])?;
             Ok(Reply { position, data })
         })
         .await

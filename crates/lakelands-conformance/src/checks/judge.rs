@@ -3,7 +3,9 @@
 //! what a type's rules say of records, stored or not yet sent, answered
 //! with the refusal a write gives and nothing appended.
 
-use lakelands_api::judge::{Judge, JudgeReport, Rules, Subject, Unjudged, UnjudgedWhy};
+use lakelands_api::judge::{
+    Judge, JudgeReport, ProposedDeclaration, Rules, Subject, Unjudged, UnjudgedWhy,
+};
 
 use crate::fixture::source_record;
 use crate::prelude::*;
@@ -17,6 +19,11 @@ check! { JUDGE_NAMES_WHAT_NO_SCOPE_ANSWERS = a_judge_names_what_no_scope_answers
 check! { JUDGE_ANSWERS_NO_FIELD = a_judge_answers_no_field, "113, 105: a declared rule the caller is not shown is neither judged nor named, and naming it is refused `not_found`; a proposed rule reading a masked field is refused `not_granted` naming the field; no stored value appears in an answer" }
 check! { JUDGE_IS_BOUNDED = a_judge_is_bounded, "113: more keys, or more candidates, than `limits.max_limit` is refused `too_large` on `records`, never cut; `max_limit` of them is judged whole" }
 check! { JUDGE_JUDGES_ONE_TYPE = a_judge_judges_one_type, "113: a key the named type does not hold is refused `not_found`; a rule the type does not declare is refused `not_found`; a candidate of another type is refused whole `invalid` with `CandidateOfAnotherType`, nothing judged" }
+check! { JUDGE_UNDER_A_PROPOSAL = a_judge_judges_under_a_proposal, "113, extended (lakelands#1834): candidates judged with `declared_as` are judged as if the proposal were in force and nothing is declared: a field it makes required is refused `Required` under it and not under the type in force, a constraint it adds is named on the candidate that breaks it, also when asked by name, a field it adds is taken; the head does not move" }
+check! { JUDGE_REFUSES_A_PROPOSAL_AS_ITS_CHANGE = a_judge_refuses_a_proposal_as_its_change, "113, extended (lakelands#1834): a proposed declaration `apply_dry_run` refuses is refused by the judge with the same error, nothing judged and nothing appended" }
+check! { JUDGE_TAKES_A_PROPOSAL_OF_ITS_TYPE = a_judge_takes_a_proposal_of_candidates_of_its_type, "113, extended (lakelands#1834): `declared_as` with stored keys is refused `invalid` with `ProposalOverKeys`; a proposal of another type than the call's is refused `invalid` with `ProposalOfAnotherType`, naming both" }
+check! { JUDGE_UNDER_PROPOSED_VALUE_TYPES = a_judge_judges_under_proposed_value_types, "113, extended (lakelands#1834): a proposal's value types are judged with it: where `tone` admits `a` and the proposal widens it to `b` and binds a field to it, a candidate of `b` is taken and one of `z` refused `NotOneOf`; a value type `apply_dry_run` refuses is refused by the judge with the same error; nothing is declared" }
+check! { JUDGE_GATES_A_RESHAPE_AS_A_MIGRATION = a_judge_gates_a_reshaping_proposal_as_a_migration, "113, extended (lakelands#1834): a proposal `declare` refuses as a reshape is judged as its migration's `to` where the migration gate takes it, a retyped field read as the proposal types it; where the gate refuses it, as for an author not shown a field the proposal names, the judge refuses with the gate's error; the head does not move" }
 check! { JUDGE_IS_NO_TOOL = a_judge_is_no_tool, "113: the catalog a principal receives names no tool that judges" }
 check! { JUDGE_READS_EARLIER_CANDIDATES = a_judge_reads_the_earlier_candidates_as_the_window_does, "113, 059, extended (lakelands#1849): a candidate is judged against the earlier candidates of its own call as the ingest window judges a delivery's second record against its first: of two readings of one meter, the second lower, the judge breaks the second by `never_lower` as the ingest refuses it, and not the first; the first alone, or the two sent the other way round, break nothing; a candidate that breaks a rule is not read, so a third above the second and below the first breaks too" }
 check! { JUDGE_READS_WHAT_THE_WINDOW_ADMITS = a_judge_reads_an_earlier_candidate_the_window_admits, "113, 059, extended (lakelands#1849): an earlier candidate that breaks only a rule admitted at ingest stays in the series a later candidate is judged against, as the ingest window stores it: under `never_lower` with `at_ingest: admit`, readings 400, 300 and 350 are all stored by the ingest, and the judge breaks the second alone, the third read against the second" }
@@ -93,7 +100,12 @@ async fn judged(
     rules: Rules,
     at: ReadAt,
 ) -> lakelands_api::Result<JudgeReport> {
-    let judge = Judge { subject, rules, at };
+    let judge = Judge {
+        subject,
+        rules,
+        at,
+        declared_as: None,
+    };
     let said = l.cat.judge(who, &"slip".into(), judge).await;
     said.map(|r| r.data)
 }
@@ -517,6 +529,7 @@ async fn a_judge_reads_the_earlier_candidates_as_the_window_does(store: Store) -
             subject,
             rules: declared(),
             at: ReadAt::default(),
+            declared_as: None,
         };
         async { (l.cat.judge(&l.own, &"reading".into(), j).await).map(|r| r.data) }
     };
@@ -575,6 +588,7 @@ async fn breakers(
         subject: Subject::Candidates(rs),
         rules,
         at: ReadAt::default(),
+        declared_as: None,
     };
     let r = (l.cat.judge(&l.own, &ty.into(), j).await).must("a judge of candidates")?;
     let broke = r.data.records.iter().filter(|j| !j.refusals.is_empty());
@@ -690,4 +704,289 @@ async fn a_judge_reads_past_what_a_rule_not_asked_refuses(store: Store) -> Held 
         "the capped first reading, which the ingest refuses, is not read by the second, asked `never_lower` alone or every rule: {asked:?}, {all:?}"
     );
     Ok(())
+}
+
+/// `slip` as `constraints` and `extra` fields propose it, not declared.
+fn proposal(extra: Value, constraints: Value) -> Result<ProposedDeclaration, Failure> {
+    let mut decl = slip(constraints);
+    if let (Some(fields), Some(extra)) = (decl["fields"].as_array_mut(), extra.as_array()) {
+        fields.retain(|f| !extra.iter().any(|e| e["name"] == f["name"]));
+        fields.extend(extra.iter().cloned());
+    }
+    let Declaration::Type(ty) = serde_json::from_value(decl).doing("reading the proposal")? else {
+        return Err(Failure::new("a proposal of a type"));
+    };
+    Ok(ProposedDeclaration {
+        ty,
+        value_types: vec![],
+    })
+}
+
+/// A judge of slips under `declared_as`, as the owner.
+async fn judged_as(
+    l: &Lake,
+    subject: Subject,
+    rules: Rules,
+    declared_as: Option<ProposedDeclaration>,
+) -> lakelands_api::Result<JudgeReport> {
+    judged_by(l, &l.own, (subject, rules), declared_as).await
+}
+
+/// A judge of slips under `declared_as`, as `who`.
+async fn judged_by(
+    l: &Lake,
+    who: &Principal,
+    (subject, rules): (Subject, Rules),
+    declared_as: Option<ProposedDeclaration>,
+) -> lakelands_api::Result<JudgeReport> {
+    let judge = Judge {
+        subject,
+        rules,
+        at: ReadAt::default(),
+        declared_as,
+    };
+    (l.cat.judge(who, &"slip".into(), judge).await).map(|r| r.data)
+}
+
+/// The cases of each record's refusals, by key.
+fn cases(r: &JudgeReport) -> BTreeMap<String, Vec<Case>> {
+    let case = |x: &Refusal| match x {
+        Refusal::Constraint(s) | Refusal::Invalid(s) => Some(s.case.clone()),
+        _ => None,
+    };
+    let each = (r.records.iter()).map(|j| {
+        (
+            j.key.to_string(),
+            j.refusals.iter().filter_map(case).collect(),
+        )
+    });
+    each.collect()
+}
+
+async fn a_judge_judges_under_a_proposal(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    slips_under(&l, json!([])).await?;
+    let head = store.head().await.must("the head")?;
+    let required =
+        json!([{"name": "n", "type": {"kind": "number"}, "authority": "source", "required": true}]);
+    let big = json!([{"name": "big", "holds": "n > 5"}]);
+    let proposed = proposal(required, big)?;
+    let three = || {
+        let none = source_record("slip", "s3", json!({"id": "s3"}));
+        let Subject::Candidates(mut rs) = candidates("slip", &[("s4", 3), ("s5", 9)]) else {
+            unreachable!("candidates")
+        };
+        rs.insert(0, none);
+        Subject::Candidates(rs)
+    };
+    let in_force = judged_as(&l, three(), declared(), None)
+        .await
+        .must("a judge in force")?;
+    let under = judged_as(&l, three(), declared(), Some(proposed.clone()))
+        .await
+        .must("a judge under the proposal")?;
+    let named = Rules::Declared {
+        names: Some(vec!["big".into()]),
+    };
+    let by_name = judged_as(&l, three(), named, Some(proposed))
+        .await
+        .must("a judge of `big` under the proposal")?;
+    let breaks = |r: &JudgeReport| r.records.iter().any(|j| !j.refusals.is_empty());
+    ensure!(
+        !breaks(&in_force),
+        "under the type in force no candidate breaks a rule: {in_force:?}"
+    );
+    let under_cases = cases(&under);
+    let required = Case::Required {
+        ty: "slip".into(),
+        field: "n".into(),
+    };
+    let s3 = under_cases.get("s3").is_some_and(|c| c.contains(&required));
+    let s5 = under_cases.get("s5").is_some_and(|c| c.is_empty());
+    ensure!(
+        s3 && broken(&under) == pairs(&[("s4", "big")]) && s5,
+        "under the proposal `s3` is refused {required:?}, `s4` breaks `big`, `s5` nothing: {under:?}"
+    );
+    ensure!(
+        broken(&by_name) == pairs(&[("s4", "big")]),
+        "`big`, asked by name, is the proposal's and breaks `s4`: {by_name:?}"
+    );
+    // A field the proposal adds, which the type in force does not hold.
+    let note = json!([{"name": "note", "type": {"kind": "text"}, "authority": "source"}]);
+    let noted = proposal(note, json!([]))?;
+    let sent = || {
+        let r = source_record("slip", "s6", json!({"id": "s6", "n": 1, "note": "x"}));
+        Subject::Candidates(vec![r])
+    };
+    let unknown = judged_as(&l, sent(), declared(), None)
+        .await
+        .must("a judge of a note in force")?;
+    let taken = judged_as(&l, sent(), declared(), Some(noted))
+        .await
+        .must("a judge of a note proposed")?;
+    ensure!(
+        breaks(&unknown) && !breaks(&taken),
+        "a `note` the type in force does not hold is refused, and taken under the proposal: {unknown:?}, {taken:?}"
+    );
+    head_unmoved(store.as_ref(), head, "a judge under a proposal").await?;
+    let declared_now = format!("{:?}", l.describe().await?);
+    ensure!(
+        !declared_now.contains("\"big\"") && !declared_now.contains("\"note\""),
+        "nothing of a proposal is declared"
+    );
+    Ok(())
+}
+
+async fn a_judge_refuses_a_proposal_as_its_change(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    slips(&l).await?;
+    let head = store.head().await.must("the head")?;
+    let ghost = json!([{"name": "n", "type": {"kind": "number"}, "authority": "source"},
+        {"name": "who", "type": {"kind": "reference", "target": "ghost"}, "authority": "source"}]);
+    let bad = proposal(ghost, json!([{"name": "positive", "holds": "n > 0"}]))?;
+    let dry = l
+        .cat
+        .apply_dry_run(&l.own, vec![Declaration::Type(bad.ty.clone())])
+        .await;
+    let said = judged_as(&l, candidates("slip", &[("s3", 1)]), declared(), Some(bad)).await;
+    let (Err(dry), Err(said)) = (dry.map(|_| ()), said) else {
+        return Err(Failure::new(
+            "the dry run and the judge both refuse the proposal",
+        ));
+    };
+    ensure!(
+        dry == said,
+        "the judge refuses the proposal as `apply_dry_run` does: {dry:?}, {said:?}"
+    );
+    head_unmoved(store.as_ref(), head, "a judge of a refused proposal").await
+}
+
+async fn a_judge_takes_a_proposal_of_candidates_of_its_type(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    slips(&l).await?;
+    let same = proposal(json!([]), json!([]))?;
+    let over_keys = judged_as(&l, keys(&["s1"]), declared(), Some(same)).await;
+    ensure!(
+        invalid_case(&over_keys) == Some(&Case::ProposalOverKeys),
+        "stored keys under a proposal are refused `ProposalOverKeys`: {over_keys:?}"
+    );
+    let mut memo = proposal(json!([]), json!([]))?;
+    memo.ty.name = "memo".into();
+    let other = judged_as(&l, candidates("slip", &[("s3", 1)]), declared(), Some(memo)).await;
+    let want = Case::ProposalOfAnotherType {
+        named: "slip".into(),
+        carried: "memo".into(),
+    };
+    ensure!(
+        invalid_case(&other) == Some(&want),
+        "a proposal of another type is refused {want:?}: {other:?}"
+    );
+    Ok(())
+}
+
+fn sent(rs: &[(&str, Value)]) -> Subject {
+    let rs = rs.iter().map(|(k, v)| {
+        let mut fields = json!({"id": k, "n": 1});
+        if let (Some(f), Some(v)) = (fields.as_object_mut(), v.as_object()) {
+            f.extend(v.clone());
+        }
+        source_record("slip", k, fields)
+    });
+    Subject::Candidates(rs.collect())
+}
+
+fn value_type(decl: Value) -> Result<ValueTypeDecl, Failure> {
+    match serde_json::from_value(decl).doing("reading the value type")? {
+        Declaration::ValueType(v) => Ok(v),
+        _ => Err(Failure::new("a value type")),
+    }
+}
+
+async fn a_judge_judges_under_proposed_value_types(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let tone = |one_of: Value| json!({"declare": "value_type", "name": "tone", "kind": "text", "one_of": one_of});
+    l.declare_json(tone(json!(["a"]))).await?;
+    slips(&l).await?;
+    let head = store.head().await.must("the head")?;
+    let bound = json!([{"name": "t", "type": {"kind": "text", "value_type": "tone"}, "authority": "source"}]);
+    let mut wider = proposal(bound, json!([{"name": "positive", "holds": "n > 0"}]))?;
+    wider.value_types = vec![value_type(tone(json!(["a", "b"])))?];
+    let two = || sent(&[("s3", json!({"t": "b"})), ("s4", json!({"t": "z"}))]);
+    let under = judged_as(&l, two(), declared(), Some(wider.clone()))
+        .await
+        .must("a judge under the wider tone")?;
+    let got = cases(&under);
+    let s3 = got.get("s3").is_some_and(|c| c.is_empty());
+    let s4 = (got.get("s4").into_iter().flatten()).any(|c| matches!(c, Case::NotOneOf { .. }));
+    ensure!(
+        s3 && s4,
+        "under the proposal `b` is a tone and `z` is refused `NotOneOf`: {under:?}"
+    );
+    let mut bad = wider;
+    bad.value_types = vec![value_type(json!({"declare": "value_type", "name": "tone",
+        "kind": "number", "one_of": ["a"]}))?];
+    let set = (bad.value_types.iter().cloned().map(Declaration::ValueType))
+        .chain([Declaration::Type(bad.ty.clone())]);
+    let dry = l.cat.apply_dry_run(&l.own, set.collect()).await;
+    let said = judged_as(&l, two(), declared(), Some(bad)).await;
+    let (Err(dry), Err(said)) = (dry.map(|_| ()), said) else {
+        return Err(Failure::new(
+            "the dry run and the judge both refuse the value type",
+        ));
+    };
+    ensure!(
+        dry == said,
+        "the judge refuses the value type as `apply_dry_run` does: {dry:?}, {said:?}"
+    );
+    head_unmoved(store.as_ref(), head, "a judge under proposed value types").await?;
+    let now = format!("{:?}", l.describe().await?);
+    ensure!(!now.contains("\"b\""), "the wider tone is not declared");
+    Ok(())
+}
+
+async fn a_judge_gates_a_reshaping_proposal_as_a_migration(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    slips(&l).await?;
+    let head = store.head().await.must("the head")?;
+    let text_n = json!([{"name": "n", "type": {"kind": "text"}, "authority": "source"}]);
+    let retyped = proposal(text_n, json!([]))?;
+    let dry = l
+        .cat
+        .apply_dry_run(&l.own, vec![Declaration::Type(retyped.ty.clone())])
+        .await;
+    ensure!(
+        matches!(invalid_case(&dry), Some(Case::Reshapes { .. })),
+        "`declare` refuses the retype as a reshape: {dry:?}"
+    );
+    let two = || sent(&[("s3", json!({"n": "x"})), ("s4", json!({"n": 3}))]);
+    let under = judged_as(&l, two(), declared(), Some(retyped.clone()))
+        .await
+        .must("a judge under the retype")?;
+    let got = cases(&under);
+    let s3 = got.get("s3").is_some_and(|c| c.is_empty());
+    let s4 = got.get("s4").is_some_and(|c| !c.is_empty());
+    ensure!(
+        s3 && s4,
+        "under the retype a text `n` is taken and a number refused: {under:?}"
+    );
+    let mut who = field_access(
+        store.as_ref(),
+        "architect",
+        "slip",
+        &[("secret", Access::None)],
+    );
+    who.grants.schema = true;
+    who.grants.restricted = true;
+    let gate = l.cat.migrate(&who, Migration::to(retyped.ty.clone())).await;
+    let said = judged_by(&l, &who, (two(), declared()), Some(retyped)).await;
+    let (Err(gate), Err(said)) = (gate.map(|_| ()), said) else {
+        return Err(Failure::new(
+            "the migration gate and the judge both refuse the hidden field's author",
+        ));
+    };
+    ensure!(
+        gate == said,
+        "the judge refuses the reshape with the migration gate's error: {gate:?}, {said:?}"
+    );
+    head_unmoved(store.as_ref(), head, "a judge of a reshaping proposal").await
 }
