@@ -250,9 +250,13 @@ rest) and reports there:
   with the queue's base as `GATE_BASE`; and `fmt`, `deny (licenses)`,
   `deny (advisories)`, `roster`, `conformance-page` and
   `third-party-licences`, which take under a minute each and need no
-  engine.
-- **Reports without building:** `clippy`, `msrv`, `nextest`, every
-  `conformance (...)` leg, `pg-live`, `sqlite-lease-windows`,
+  engine; and `conformance (mem, plain)`, which checks out, builds and
+  runs `scripts/conformance.sh mem` on the queue's tree exactly as on a
+  pull request, so two pull requests that pass alone are tested together
+  before they land. Its time in the queue: <!-- INTERIM: #2126 fill in from this pull request's own queue run --> not yet measured.
+- **Reports without building:** `clippy`, `msrv`, `nextest`, the
+  `conformance (sqlite, plain)`, `conformance (pg, plain)` and
+  `conformance (pg, pgvector)` legs, `pg-live`, `sqlite-lease-windows`,
   `host-changes` and `host-surface` (the last two take a quarter of an
   hour each). Their steps carry `if: github.event_name != 'merge_group'`
   and one step says so. A job-level `if:` would not do: a skipped matrix
