@@ -206,6 +206,30 @@ pub async fn discard_ahead(location: Location, seams: Seams) -> Result<bool> {
     exec::run(move || Lake::discard_ahead(&location, seams)).await
 }
 
+/// Whether `who` may read `ty` of a lake declared `model` that is not
+/// live yet: what [`Catalog::may_read`] answers once `model`, as a host
+/// hands it to `declare`, stands in force with no rename, by the one rule
+/// the live gate judges by (lakelands#1917). Admitted, a type kept from
+/// `who` refused by name, and one declared `secret`, or resting on one,
+/// not there. Nothing is read, so no position is answered, and no lake is
+/// named: `who` is judged by its grants alone. The model is judged, not
+/// checked: one `declare` would refuse is answered all the same, so a host
+/// asks of the model it declares.
+pub fn may_read_declared(who: &Principal, ty: &TypeName, model: &[Declaration]) -> Result<()> {
+    let declared: Vec<_> = (model.iter().cloned())
+        .map(|declaration| lakelands_api::engine::Declared {
+            declaration,
+            version: 1,
+            schema_hash: None,
+            since: Position::GENESIS,
+        })
+        .collect();
+    let force = crate::ontology::Ontology::from_declared(&declared);
+    crate::lake::refuse_borrowed(who, &force)?;
+    let sight = lakelands_core::sight::Sight::reading(who.clone(), &[], None, &force);
+    crate::reads::readable(&sight, sight.ty(ty)?)
+}
+
 /// Say the keys the log names of `source`, or of every source that
 /// sealed, that the key store does not give were left behind, by `by`
 /// ([`Lake::keys_left_behind`]): the host's act, which no door reaches.

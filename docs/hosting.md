@@ -1504,6 +1504,12 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   doors that name the type as invalid until it is fixed. See
   `docs/decisions/006-grants-not-roles.md`, "A grant may admit only the records that
   hold its pairs".
+- **A read is asked without a key, before the lake is live too.**
+  `Catalog::may_read(who, type, at)` answers a principal's read of a type
+  as a `get` of any key would; `lakelands_store::may_read_declared(who,
+  type, model)` answers the same of the declarations a host hands to
+  `declare`, by the same rule, before any is declared. See
+  `docs/decisions/119-a-type-s-read-is-asked-without-a-key.md`.
 - **A verb may be kept to the callers granted it.** A verb declared
   `granted` is called, proposed, accepted and described only by a
   principal whose `TypeGrants.verbs` on the verb's type name it, its

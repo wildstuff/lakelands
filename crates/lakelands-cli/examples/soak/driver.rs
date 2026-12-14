@@ -624,8 +624,12 @@ async fn size(plan: &Plan, root: &std::path::Path) -> Option<u64> {
             let url = url.clone();
             let asked = tokio::task::spawn_blocking(move || {
                 let mut client = postgres::Client::connect(&url, postgres::NoTls).ok()?;
-                let sql = "SELECT pg_database_size(current_database())";
-                let bytes: i64 = client.query_one(sql, &[]).ok()?.get(0);
+                // The lake's own schema: the database may be shared.
+                let sql = "SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint \
+                           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+                           WHERE n.nspname = $1 AND c.relkind IN ('r', 'm')";
+                let schema = format!("lakelands_soak_{}_live", std::process::id());
+                let bytes: i64 = client.query_one(sql, &[&schema]).ok()?.get(0);
                 u64::try_from(bytes).ok()
             });
             asked.await.ok()?
@@ -633,15 +637,21 @@ async fn size(plan: &Plan, root: &std::path::Path) -> Option<u64> {
     }
 }
 
-/// Drops every connection to the PostgreSQL database `url` names but
-/// this one.
-fn drop_connections(url: &str) -> Result<u64, String> {
+/// Drops the connections the soak's lake holds on the server `url`
+/// names: its own, named by its schema, and the readers of the server
+/// process `server`. The database may be shared, so no other session is
+/// touched.
+fn drop_connections(url: &str, server: u32) -> Result<u64, String> {
     let mut client = postgres::Client::connect(url, postgres::NoTls).map_err(|e| e.to_string())?;
     let rows = client
         .query(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
-             WHERE datname = current_database() AND pid <> pg_backend_pid()",
-            &[],
+             WHERE pid <> pg_backend_pid() AND (application_name = $1 \
+             OR starts_with(application_name, $2))",
+            &[
+                &format!("lakelands readers {server}"),
+                &format!("lakelands lakelands_soak_{}_", std::process::id()),
+            ],
         )
         .map_err(|e| e.to_string())?;
     Ok(rows.len() as u64)
@@ -1453,8 +1463,8 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
             // No kill while the server recovers: its refusals here
             // are the drop's.
             killer.abort();
-            let url = url.clone();
-            let n = tokio::task::spawn_blocking(move || drop_connections(&url))
+            let (url, pid) = (url.clone(), server.pid);
+            let n = tokio::task::spawn_blocking(move || drop_connections(&url, pid))
                 .await
                 .map_err(|e| e.to_string())??;
             report.line("dropped", json!({"connections": n}));

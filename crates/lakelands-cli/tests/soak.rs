@@ -5,9 +5,9 @@
 //! read alike once a minute. It holds that the soak still builds and its
 //! checks still pass; the 24-hour runs are the `soak` example's. The same
 //! runs on PostgreSQL when `LAKELANDS_TEST_PG_URL` names a server
-//! (`scripts/conformance.sh pg` runs it), in a database of the soak's own
-//! there: it drops every connection to its database, and the one named
-//! is other tests'.
+//! (`scripts/conformance.sh pg` runs it), in a schema of its own, as the
+//! other pg tests work: it needs no `CREATEDB`, and it drops only the
+//! connections its own lake holds.
 
 #[path = "../examples/soak/driver.rs"]
 mod driver;
@@ -27,19 +27,9 @@ fn a_short_soak_on_postgresql_runs_clean() {
     if named.trim().is_empty() {
         return;
     }
-    let (server, _) = named
-        .trim()
-        .rsplit_once('/')
-        .expect("a URL names a database");
-    let name = format!("lakelands_soak_{}", std::process::id());
-    let sql = |sql: String| {
-        let mut client = postgres::Client::connect(&named, postgres::NoTls).expect("the server");
-        client.batch_execute(&sql).expect("the statement");
-    };
-    sql(format!("CREATE DATABASE {name}"));
     let plan = driver::Plan {
         engine: driver::Engine::Postgres {
-            url: format!("{server}/{name}"),
+            url: named.trim().to_owned(),
             plain: true,
         },
         ..driver::Plan::short(
@@ -54,8 +44,19 @@ fn a_short_soak_on_postgresql_runs_clean() {
         .expect("a runtime");
     let report = runtime.block_on(driver::run(plan));
     drop(runtime);
+    // The soak's lakes: the live one and the import checks'.
+    let url = named.trim().to_owned();
+    let prefix = format!("lakelands_soak_{}_", std::process::id());
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("the server");
+    let left = client
+        .query(
+            "SELECT nspname FROM pg_namespace WHERE starts_with(nspname, $1)",
+            &[&prefix],
+        )
+        .expect("the schemas");
+    let schemas = left.iter().map(|r| (url.clone(), r.get(0))).collect();
+    lakelands_test_pg::drop_all_off_thread(schemas);
     clean_and_measured(&report);
-    sql(format!("DROP DATABASE {name} WITH (FORCE)"));
 }
 
 /// No red, and at least one check, each with its measurements.

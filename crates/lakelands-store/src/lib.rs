@@ -53,7 +53,7 @@ pub mod writes;
 pub use backing::ExprBacking;
 pub use doors::{
     REACH_POLL, Standing, build_ahead, discard_ahead, import, import_through, import_with,
-    keys_left_behind, open, room_ahead, standby,
+    keys_left_behind, may_read_declared, open, room_ahead, standby,
 };
 pub use import::{ImportOptions, Imported, check_events};
 #[doc(hidden)]

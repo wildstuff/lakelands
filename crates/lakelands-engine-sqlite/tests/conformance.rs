@@ -16,8 +16,8 @@ use lakelands_api::{LakeStore, Location};
 use lakelands_core::conformance::checks::ALL;
 use lakelands_core::conformance::{
     Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
-    ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, Relimit, Reopen, Standby, Twin, below,
-    continue_below, run_all, run_one,
+    ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen, Standby,
+    Twin, below, continue_below, run_all, run_one,
 };
 use lakelands_engine_sqlite::SqliteOpener;
 use peak_alloc::PeakAlloc;
@@ -202,6 +202,10 @@ impl Harness for Sqlite {
                 at.unwrap_or_else(|| Location::sqlite(lake.as_str(), root.join(lake.as_str())));
             lakelands_store::lake_format(&location, &seams)
         })
+    }
+
+    fn declared_reader(&self) -> ReadDeclared {
+        lakelands_store::may_read_declared
     }
 
     fn leaver(&self) -> Leave {

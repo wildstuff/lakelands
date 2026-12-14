@@ -1021,17 +1021,7 @@ impl Lake {
         if who.grants.types.is_empty() {
             return Ok((make(who, &[], at, force), None));
         }
-        // A grant names the types of this lake: a borrowed one is another
-        // lake's, and nothing here is granted on it. It is judged here, and
-        // not where a grant is made, because a grant arrives with the
-        // principal on each call: no door takes one by itself. Each granted
-        // name is looked up, as the grants are the fewer.
-        let borrowed = who.grants.types.keys().find(|t| force.borrows(t)).cloned();
-        if let Some(ty) = borrowed {
-            return Err(Error::invalid(lakelands_api::error::Case::BorrowedGrant {
-                ty,
-            }));
-        }
+        refuse_borrowed(&who, force)?;
         let read = head.is_none().then(|| self.renames(None)).transpose()?;
         let list = head.or(read.as_deref()).unwrap_or_default();
         Ok((make(who, list, at, force), Some(list.len())))
@@ -2542,6 +2532,21 @@ impl Staged {
         ty: &TypeName,
     ) -> Result<Option<crate::kept::State>> {
         self.reads.state(view, ty)
+    }
+}
+
+/// Refuse a principal granted on a type `force` borrows: a grant names the
+/// types of this lake, a borrowed one is another lake's, and nothing here
+/// is granted on it. It is judged where a sight is made, and not where a
+/// grant is made, because a grant arrives with the principal on each call:
+/// no door takes one by itself. Each granted name is looked up, as the
+/// grants are the fewer.
+pub(crate) fn refuse_borrowed(who: &Principal, force: &dyn InForce) -> Result<()> {
+    match who.grants.types.keys().find(|t| force.borrows(t)) {
+        Some(ty) => Err(Error::invalid(lakelands_api::error::Case::BorrowedGrant {
+            ty: ty.clone(),
+        })),
+        None => Ok(()),
     }
 }
 
