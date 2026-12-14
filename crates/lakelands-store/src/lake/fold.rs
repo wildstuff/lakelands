@@ -669,7 +669,7 @@ impl Lake {
                         dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
                         erased = crate::sealing::erase(&mut plain);
                     }
-                    Err(_) if self.left_ahead(source, (&missing, e.position))? => {
+                    Err(_) if self.left_known(source, &missing) => {
                         dropped = matches!(plain.body, EventBody::OutputRecorded { .. });
                         left = crate::sealing::erase(&mut plain);
                     }
@@ -1290,31 +1290,6 @@ impl Lake {
         zone.record(f, staged, (before, &after))
     }
 
-    /// Whether the log forgot `source` (058): its list says so, or an act
-    /// from `from` on, which a rebuild meets after the values it erases.
-    /// A source once forgotten stays so.
-    fn forgot(
-        &self,
-        w: &mut Writer,
-        view: &dyn ProjectionView,
-        staged: &Staged,
-        source: &SourceId,
-        from: Position,
-    ) -> Result<bool> {
-        if w.forgotten.contains(source) || forgotten_list(view, staged)?.contains_key(source) {
-            return Ok(true);
-        }
-        for page in self.pages(from) {
-            for e in page? {
-                if matches!(&e.body, EventBody::SourceForgotten { source: s, .. } if s == source) {
-                    w.forgotten.insert(source.clone());
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
     /// Whether the output recorded at `at` was erased: sealed under the
     /// key of a source the log forgot, or one the host said was left
     /// behind (129).
@@ -1339,7 +1314,7 @@ impl Lake {
             Ok(_) => Ok(false),
             Err(missing) => Ok(self.left_known(source, &missing)
                 || self.erased_any(w, (view, staged), source, (&missing, at))?
-                || self.left_ahead(source, (&missing, at))?),
+                || self.left_known(source, &missing)),
         }
     }
 
@@ -1349,34 +1324,17 @@ impl Lake {
         keys.iter().all(|k| self.keys.left(source, k))
     }
 
-    /// [`Self::left_known`], else as an act of `source` from `from` on in
-    /// the log says, which a fold meets after the values the keys sealed:
-    /// an act found is known from here on, so it is looked for once.
-    fn left_ahead(
-        &self,
-        source: &SourceId,
-        (keys, from): (&[lakelands_api::id::KeyId], Position),
-    ) -> Result<bool> {
-        for page in self.pages(from) {
-            for e in page? {
-                if let EventBody::KeysLeftBehind {
-                    source: of,
-                    keys: versions,
-                    apart,
-                    ..
-                } = &e.body
-                    && of == source
-                {
-                    self.keys.leave(source, versions);
-                    self.keys.leave(source, apart);
-                }
-            }
-        }
-        Ok(self.left_known(source, keys))
-    }
-
     /// Whether any of `keys`, which the key store does not give, was
-    /// destroyed by an act in the log ([`Self::erased_key`]).
+    /// destroyed by an act in the log, a value it sealed at `at` then being
+    /// erased: what the fold knows first, an act of removal that names it
+    /// (065) or the source forgotten (058), and only then one look ahead in
+    /// the log, from `at` on, which a rebuild meets after the values the
+    /// acts erase. The look ahead is one pass for the acts of removal, the
+    /// forgetting and the acts that left versions behind (129): the last
+    /// are learnt on the way, so a value the pass finds no erasing act for
+    /// is answered as left by what the fold knows, with no pass of its own.
+    /// An act found is known from here on, so each version is looked for
+    /// once; one no act names fails the fold closed.
     fn erased_any(
         &self,
         w: &mut Writer,
@@ -1384,51 +1342,13 @@ impl Lake {
         source: &SourceId,
         (keys, at): (&[lakelands_api::id::KeyId], Position),
     ) -> Result<bool> {
-        for key in keys {
-            if self.erased_key(w, (view, staged), source, (key, at))? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// Whether version `key` of `source`'s key, which the key store does
-    /// not give, was destroyed by an act in the log, a value it sealed at
-    /// `at` then being erased: what the fold knows first, an act of removal
-    /// that names it or the source forgotten (058, 065), and only then a
-    /// look ahead in the log. A look ahead that finds the act, or the
-    /// forgetting, makes it known, so each version is looked for once: the
-    /// next value it sealed is answered by what the fold knows, and one no
-    /// act names fails the fold closed.
-    fn erased_key(
-        &self,
-        w: &mut Writer,
-        (view, staged): (&dyn ProjectionView, &Staged),
-        source: &SourceId,
-        (key, at): (&lakelands_api::id::KeyId, Position),
-    ) -> Result<bool> {
-        if w.removals.iter().any(|r| r.destroyed(source, key))
-            || w.forgotten.contains(source)
-            || forgotten_list(view, staged)?.contains_key(source)
-        {
-            return Ok(true);
-        }
-        Ok(self.taken(w, view, source, (key, at))? || self.forgot(w, view, staged, source, at)?)
-    }
-
-    /// Whether an act of removal destroyed version `key` of `source`'s key
-    /// (065): the acts a fold met or a rebuild was told of, those the
-    /// projection lists, which a writer that opened since has not met, or
-    /// else one from `from` on, which a fold that knows no act meets after
-    /// the values it shreds, as an import's or one a crash stopped midway.
-    fn taken(
-        &self,
-        w: &mut Writer,
-        view: &dyn ProjectionView,
-        source: &SourceId,
-        (key, from): (&lakelands_api::id::KeyId, Position),
-    ) -> Result<bool> {
-        if w.removals.iter().any(|r| r.destroyed(source, key)) {
+        let known = |w: &Writer| {
+            let gone = w.forgotten.contains(source);
+            gone || keys
+                .iter()
+                .any(|k| w.removals.iter().any(|r| r.destroyed(source, k)))
+        };
+        if known(w) || forgotten_list(view, staged)?.contains_key(source) {
             return Ok(true);
         }
         for act in crate::remove::told(self, view)? {
@@ -1436,17 +1356,38 @@ impl Lake {
                 w.removals.push(act);
             }
         }
-        if w.removals.iter().any(|r| r.destroyed(source, key)) {
+        if known(w) {
             return Ok(true);
         }
-        for page in self.pages(from) {
+        for page in self.pages(at) {
             for e in page? {
+                match &e.body {
+                    EventBody::SourceForgotten { source: s, .. } if s == source => {
+                        w.forgotten.insert(source.clone());
+                        return Ok(true);
+                    }
+                    EventBody::KeysLeftBehind {
+                        source: of,
+                        keys: versions,
+                        apart,
+                        ..
+                    } if of == source => {
+                        self.keys.leave(source, versions);
+                        self.keys.leave(source, apart);
+                    }
+                    _ => {}
+                }
                 let act = crate::remove::Removal::of(&e)
                     .map(|a| crate::remove::owned(self, view, a, &w.removals, Some(&w.ontology)));
-                if let Some(act) = act.transpose()?.filter(|a| a.destroyed(source, key)) {
-                    w.ahead.insert(act.at);
+                if let Some(act) = act.transpose()? {
+                    let destroyed = keys.iter().any(|k| act.destroyed(source, k));
+                    if destroyed {
+                        w.ahead.insert(act.at);
+                    }
                     w.removals.push(act);
-                    return Ok(true);
+                    if destroyed {
+                        return Ok(true);
+                    }
                 }
             }
         }
