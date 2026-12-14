@@ -2,7 +2,12 @@
 
 ## What is decided
 
-**Proposed** on lakelands#1900 and lakelands#1901, in the epic lakelands#2125. The operator accepts it or sends it back. Nothing here is built until then.
+**Accepted** on lakelands#1900 and lakelands#1901 (2026-12-14, by the
+operator), in the epic lakelands#2125. Its open questions are answered
+as recommended: no horizon for history now, no store-side byte limit,
+and the log's format step rides with the next step that opens for
+another reason. Nothing is built in 0.40.0; the build issues are filed
+for the round after it.
 
 An embedding of 1 024 numbers is stored twice today, both times as JSON
 text. The log's `output_recorded` holds the array: 22 267 bytes per
@@ -217,8 +222,8 @@ door and no seam method is added.**
 
 ### What is built in which round
 
-0.40.0 accepts this record and builds nothing. After acceptance, the
-lead files these issues for the next round (title, then scope):
+0.40.0 accepts this record and builds nothing. The lead files these
+issues for the next round (title, then scope):
 
 1. **Store an embedding output as its bytes in the projection.** A
    blob column in `outputs` on SQLite (layout 13) and PostgreSQL
@@ -239,12 +244,12 @@ lead files these issues for the next round (title, then scope):
    `f32`** (labelled for the round that opens a format step). Write
    only the new form, read both, add the test vectors of the new
    format, and the verifier checks the kind by format.
-5. Only if open question 1 is answered yes: **a declared horizon for
+5. Not filed (open question 1 was answered no): **a declared horizon for
    vector and record history**, as its own record first.
 
-### Open questions
+### Questions the operator answered
 
-For the operator. Each has a recommendation:
+Each was answered as recommended (2026-12-14):
 
 1. **A horizon for history.** Should a host be able to declare that
    vector and record history older than a horizon may leave the
@@ -305,3 +310,6 @@ each format, which is the reason the log gave for a single form.
 Proposed on lakelands#1900 (vector outputs stored as JSON, twice) and
 lakelands#1901 (nothing superseded leaves the projection), as item 7 of
 the epic lakelands#2125: decided in 0.40.0, built in the next round.
+
+Accepted by the operator on 2026-12-14, with the three open questions
+answered as recommended.
