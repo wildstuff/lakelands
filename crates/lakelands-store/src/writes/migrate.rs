@@ -784,7 +784,7 @@ impl Call<'_> {
         let mut breaking: Vec<Breaking<'_>> = breaking.collect::<Result<_>>()?;
         // A live record counted against each, as the migration leaves it.
         let tally = |breaking: &mut Vec<Breaking<'_>>, r: &StoredRecord, is: &StoredRecord| {
-            let scope = WriteScope {
+            let scope = || WriteScope {
                 after: &is.fields,
                 before: Some(&is.fields),
                 retiring: false,
@@ -795,6 +795,13 @@ impl Call<'_> {
                 now: judged_at,
             };
             for (_, e, records, samples, any) in breaking.iter_mut() {
+                // What it reads through a reference, at the head, as a
+                // write reads it (128).
+                let steps = across::read_steps(view, None, &m.to, e, &is.fields)?;
+                let scope = across::Stepped {
+                    inner: scope(),
+                    steps: &steps,
+                };
                 if !expr::holds(e, &scope).unwrap_or(false) {
                     *any = true;
                     *records += u64::from(!sees.withheld(r));

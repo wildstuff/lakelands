@@ -907,6 +907,8 @@ async fn a_migration_lists_the_records_its_constraints_would_find_broken(store: 
 }
 
 check! { STEP_WALK = a_leg_reads_the_unit_of_its_insert_only_account, "128: a constraint may read a stored field of the insert-only record its reference names: a leg in its account's unit is taken, one in another unit is refused `constraint_broken` naming the constraint, the leg's type and key and no value, and appends nothing; moving the account's unit while a leg stands in it is refused, and with no leg it is taken" }
+check! { STEP_MIGRATION = a_migration_judges_a_leg_with_its_account_read_at_the_head, "128: a migration of the referring type judges each live record with the field its reference names read at the head: adding a step constraint to a type holding sound legs lists no breach and applies, adding another constraint to a type already holding it lists no breach, and a leg written before the constraint in another unit than its account's is the one `breaches` lists" }
+check! { STEP_MIGRATION_LISTS = a_migration_lists_the_leg_its_account_does_not_agree_with, "128: a leg written before the constraint in another unit than its account's is the one a migration's preflight lists under `breaches`, and the migration is not lossless" }
 check! { STEP_OVER_STORED = a_step_reads_a_source_an_authored_an_admitted_and_a_shared_field, "128: the field a step reads may be the referred type's source field, an authored one, one admitting a source, or a shared one, each judged as written" }
 check! { STEP_REFUSED_AT_DECLARATION = a_step_beyond_a_stored_field_is_refused_at_its_declaration, "128: a constraint reading past one step, through a reference to a type not insert-only, to a borrowed type, onto a field a verb moves or the store fills, or through a reference inside one write's reading, is refused `constraint_reads_beyond` naming the part; a field the referred type does not declare is `unknown_field`, and an author not reading it is `not_granted`" }
 check! { STEP_REFERRED_DECLARATIONS = a_change_of_the_referred_type_keeps_what_a_step_reads, "128: a change of the referred type that keeps what a step reads is taken; one that turns it off insert-only, fills the field a step reads, retypes it or drops it is refused `constraint_reads_beyond` with `step_moved`, and `not_granted` to an author not told the constraint" }
@@ -1047,6 +1049,85 @@ async fn a_leg_reads_the_unit_of_its_insert_only_account(store: Store) -> Held {
     ensure!(
         a.is_ok(),
         "A-2 has no leg, so its unit moves; it answered {a:?}"
+    );
+    Ok(())
+}
+
+/// `leg` as `books` declares it, with `extra` constraints beside
+/// `same_unit` and `same_unit` itself only where `stepped`.
+fn leg_with(stepped: bool, extra: &[(&str, &str)]) -> Result<Migration, Failure> {
+    let mut leg = leg_type("leg", "book_account", "unit = account.unit");
+    let mut cs = Vec::new();
+    if stepped {
+        cs.push(json!({"name": "same_unit", "holds": "unit = account.unit"}));
+    }
+    cs.extend(extra.iter().map(|(n, h)| json!({"name": n, "holds": h})));
+    leg["constraints"] = json!(cs);
+    type_of(leg).map(Migration::to)
+}
+
+/// A lake of `book_account` `A-1` in EUR and a bare `leg` (no
+/// constraint) holding `legs` on it, each with its unit.
+async fn bare_legs(store: &dyn LakeStore, legs: &[(&str, &str)]) -> Result<Lake, Failure> {
+    let l = Lake::of(store);
+    l.declare_json(account_type("book_account", "authored", false))
+        .await?;
+    let mut bare = leg_with(false, &[])?.to;
+    bare.constraints.clear();
+    l.cat
+        .declare(&l.own, Declaration::Type(bare))
+        .await
+        .must("declaring the leg bare")?;
+    l.upsert("book_account", "A-1", json!({"unit": "EUR"}))
+        .await?;
+    for (k, unit) in legs {
+        put_leg(&l, k, json!("A-1"), unit).await.must("a leg")?;
+    }
+    Ok(l)
+}
+
+async fn a_migration_judges_a_leg_with_its_account_read_at_the_head(store: Store) -> Held {
+    let l = bare_legs(store.as_ref(), &[("L-1", "EUR"), ("L-2", "EUR")]).await?;
+    // Adding the step constraint to a type that holds sound legs.
+    let m = leg_with(true, &[])?;
+    let shown = l.cat.migrate(&l.own, m.clone()).await;
+    let shown = shown.must("previewing `same_unit`")?.data;
+    ensure!(
+        shown.breaches.is_empty() && shown.lossless,
+        "the preflight of `same_unit` over sound legs lists no breach: {shown:?}"
+    );
+    let applied = l.cat.migrate_apply(&l.own, m, &shown.report_id).await;
+    applied.must("applying `same_unit` over sound legs")?;
+    // With it in force, another constraint's migration judges it again.
+    let m = leg_with(true, &[("from_one", "amount >= 1")])?;
+    let shown = l.cat.migrate(&l.own, m.clone()).await;
+    let shown = shown.must("previewing `from_one`")?.data;
+    ensure!(
+        shown.breaches.is_empty() && shown.lossless,
+        "the preflight of `from_one` beside `same_unit` lists no breach: {shown:?}"
+    );
+    let applied = l.cat.migrate_apply(&l.own, m, &shown.report_id).await;
+    applied.must("applying `from_one`")?;
+    Ok(())
+}
+
+async fn a_migration_lists_the_leg_its_account_does_not_agree_with(store: Store) -> Held {
+    let legs = [("L-1", "EUR"), ("L-2", "USD"), ("L-3", "EUR")];
+    let l = bare_legs(store.as_ref(), &legs).await?;
+    let shown = l.cat.migrate(&l.own, leg_with(true, &[])?).await;
+    let shown = shown.must("previewing `same_unit`")?.data;
+    let entry = shown.breaches.iter().map(|b| {
+        let keys = b.sample_keys.iter().map(|k| k.to_string());
+        (
+            b.constraint.to_string(),
+            b.records,
+            keys.collect::<Vec<_>>(),
+        )
+    });
+    ensure!(
+        entry.collect::<Vec<_>>() == [("same_unit".to_owned(), 1, vec!["L-2".to_owned()])]
+            && !shown.lossless,
+        "the preflight lists `L-2` alone breaking `same_unit`: {shown:?}"
     );
     Ok(())
 }
