@@ -17,9 +17,9 @@ use lakelands_api::write::{Change, ChangeTo, RemoveReport, ValueTypeMigration};
 
 use super::only::de;
 use super::removed::{acts, at, erased, tracked};
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
-use crate::export;
+use crate::fixture::source_record;
+use crate::prelude::*;
+use lakelands_core::export;
 
 check!(
     ACT_WALKS_OFF_THE_WRITER = a_write_sent_during_an_acts_walk_answers_before_its_first_turn,

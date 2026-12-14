@@ -11,7 +11,7 @@ use lakelands_api::engine::{
     CanonicalEvent, EngineOpener, Lease, OpenMode, ProjectionStore, ProjectionView, Ranked,
     Rankings, VectorIndex,
 };
-use lakelands_api::error::Flaw;
+use lakelands_api::error::{Flaw, lock};
 use lakelands_api::event::{Digest, SegmentDigest};
 use lakelands_api::id::KeyId;
 use lakelands_api::read::Found;
@@ -20,8 +20,8 @@ use lakelands_api::write::{ForgetReport, IngestOpts};
 use lakelands_api::{LakeId, Location};
 
 use super::erasable::{Keys, again, person, read, with};
-use crate::conformance::fixture::{get_at, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, source_record};
+use crate::prelude::*;
 
 check! { FORGOTTEN = a_forgotten_sources_values_read_as_erased_at_every_position, "058: `forget_preflight` names the records holding a source's erasable values, the values per field, the records it retires and those another hand co-owns, what is computed again, no plaintext, and the time it expects to hold the writer's lock; `forget_source` with that report appends `source_forgotten` naming the key's version, retires the records the source alone brought, closes the act with `act_whole`, destroys its keys and reclaims the storage; after it the source's values read as erased, with provenance saying `erased`, at the head and `as_of` before the act, and so do a derived field, a function's recorded output and a kept view's group computed from them, while a field that is not erasable keeps its history and another source's values stay; a rebuild answers the same; an ingest from the source is refused and appends nothing, a write elsewhere since the report leaves its id good, and forgetting it again answers it done and appends nothing", reopens }
 check! { FORGET_CRASH = a_forgetting_a_crash_stopped_is_finished_by_the_next_writers_open, "058: a forgetting stopped after its event, before its keys are destroyed, and one stopped after its keys are destroyed, before its rebuild, each leave the source's ingest refused; the first is finished by the act's repeat on the same handle, the second by the road beside the writer's next open (099), each destroying the keys, rebuilding and reclaiming, appending no second event, and the values read as erased at every position once it is whole; an open after that changes nothing", reopens }
@@ -137,7 +137,7 @@ impl KeyStore for Faulty {
 /// suite's backing computes from it; the kept view `by_name` counts the
 /// people of each name.
 async fn lake(l: &Lake) -> Held {
-    let kind = crate::conformance::backing::KIND;
+    let kind = crate::backing::KIND;
     let text = json!({"kind": "text"});
     let config = json!({"token": "forgotten", "echo": "name"});
     l.declare_json(
@@ -150,7 +150,7 @@ async fn lake(l: &Lake) -> Held {
         json!({"name": "initial", "type": text, "authority": "derived", "derived": "name"});
     t.fields
         .push(serde_json::from_value(initial).expect("a field reads"));
-    t.fields.push(crate::conformance::fixture::computed_by(
+    t.fields.push(crate::fixture::computed_by(
         "loud",
         StorageKind::Text,
         "shout",
@@ -537,7 +537,7 @@ async fn a_forgetting_a_crash_stopped_is_finished_by_the_next_writers_open(
     let faulty = Arc::new(Faulty::new(&keys));
     let seams = || Seams {
         keys: Some(faulty.clone() as Arc<dyn KeyStore>),
-        backings: crate::conformance::backing::backings(),
+        backings: crate::backing::backings(),
         ..Seams::default()
     };
     let mut store = again(&reopen, store, seams(), "with a key store").await?;
@@ -630,7 +630,7 @@ async fn a_resumed_acts_events_stay_its_own(store: Store, reopen: Reopen) -> Hel
     let faulty = Arc::new(Faulty::new(&keys));
     let seams = || Seams {
         keys: Some(faulty.clone() as Arc<dyn KeyStore>),
-        backings: crate::conformance::backing::backings(),
+        backings: crate::backing::backings(),
         ..Seams::default()
     };
     let mut store = again(&reopen, store, seams(), "with a key store").await?;
@@ -799,7 +799,7 @@ async fn a_resumed_acts_events_stay_its_own(store: Store, reopen: Reopen) -> Hel
                 .remove_values(&shop, &every, false, None)
                 .await
                 .must("the removal of shop")?;
-            *crate::lock(&answer) = Some(report);
+            *lock(&answer) = Some(report);
             Ok(())
         }),
         Box::pin(async move {
@@ -818,7 +818,7 @@ async fn a_resumed_acts_events_stay_its_own(store: Store, reopen: Reopen) -> Hel
         }),
     ];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    let done = crate::lock(&done).take().expect("the act answered");
+    let done = lock(&done).take().expect("the act answered");
     ensure!(
         done.events == pre.events + 1 && done.apart.len() == 1 && done.kept.is_empty(),
         "the removal takes the delivery written while it walked, one more event than its \
@@ -870,7 +870,7 @@ async fn a_source_with_plaintext_values_in_the_log_is_not_forgotten(
         };
         lakelands_api::ontology::TypeDecl {
             key: vec!["id".into()],
-            ..crate::conformance::fixture::type_decl("contact", vec![id, f])
+            ..crate::fixture::type_decl("contact", vec![id, f])
         }
     };
     l.declare(contact(false, "email")).await?;
@@ -928,7 +928,7 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
     let lake = store.lake().clone();
     let import =
         |dir: std::path::PathBuf, seams: Seams| (given.import)(dir, lake.clone(), None, seams);
-    crate::export::write(store.as_ref(), &export("sealed"))
+    lakelands_core::export::write(store.as_ref(), &export("sealed"))
         .await
         .must("exporting")?;
     let keyless = import(export("sealed"), Seams::default()).await;
@@ -955,7 +955,7 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
         export("misplaced"),
         store.head().await.must("reading the head")?,
     );
-    crate::export::write(store.as_ref(), &misplaced)
+    lakelands_core::export::write(store.as_ref(), &misplaced)
         .await
         .must("exporting again")?;
     let file = super::export::files(&misplaced)?.pop().unwrap_or_default();
@@ -989,7 +989,7 @@ async fn an_export_imports_with_its_keys_or_with_its_forgetting(
         .forget_source(&"crm".into(), None)
         .await
         .must("forgetting crm")?;
-    crate::export::write(store.as_ref(), &export("forgot"))
+    lakelands_core::export::write(store.as_ref(), &export("forgot"))
         .await
         .must("exporting again")?;
     let keyless = import(export("forgot"), Seams::default()).await;
@@ -1099,7 +1099,7 @@ impl Reclaims {
                 other.take_lease("another writer")?
             }
         };
-        *crate::lock(&self.taker) = Some((other, taken));
+        *lock(&self.taker) = Some((other, taken));
         Ok(())
     }
 }
@@ -1112,7 +1112,7 @@ struct ReclaimsOpener {
 
 /// What makes of the harness's engine one whose reclaims and clears fail
 /// as `fails` says, for a [`Given::fault`].
-pub fn failing(fails: &Fails) -> crate::conformance::Wrap {
+pub fn failing(fails: &Fails) -> crate::Wrap {
     let fails = fails.clone();
     Arc::new(move |inner| {
         let fails = fails.clone();
@@ -1154,7 +1154,7 @@ impl EngineOpener for ReclaimsOpener {
         mode: OpenMode,
     ) -> lakelands_api::Result<Box<dyn lakelands_api::engine::LakeEngine>> {
         if mode != OpenMode::Rebuild && fails(&self.fails, 3) {
-            crate::engines::layout(&location.lake, Some(1), 2)?;
+            lakelands_core::engines::layout(&location.lake, Some(1), 2)?;
         }
         let inner = self.inner.open(location, mode)?;
         Ok(Reclaims::new(inner, &self.fails, &self.inner, location))
@@ -1185,7 +1185,7 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
     }
     fn take_lease(&self, holder: &str) -> lakelands_api::Result<Lease> {
         if fails(&self.fails, 9)
-            && let Some((other, taken)) = crate::lock(&self.taker).take()
+            && let Some((other, taken)) = lock(&self.taker).take()
         {
             other.release_lease(&taken)?;
         }
@@ -2124,7 +2124,7 @@ async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
     let base = given.scratch.clone();
     let _ = std::fs::remove_dir_all(&base);
     let dir = base.join("backup");
-    crate::export::write(store.as_ref(), &dir)
+    lakelands_core::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
     let restore = |at: Position| {
@@ -2133,7 +2133,7 @@ async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
             store.lake().clone(),
             None,
             with(&keys),
-            crate::conformance::Importing {
+            crate::Importing {
                 through: Some(at),
                 by: None,
             },

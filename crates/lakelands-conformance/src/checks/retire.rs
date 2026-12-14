@@ -4,8 +4,8 @@
 
 use lakelands_api::ontology::StorageKind::{Decimal, Text};
 
-use crate::conformance::fixture::{get_at, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, type_of};
+use crate::prelude::*;
 
 check!(
     RETIRE_NEEDS_EVERY_FIELD = a_principal_who_may_write_only_some_fields_cannot_retire,
@@ -46,7 +46,7 @@ async fn a_type_whose_fields_all_come_from_a_source_has_no_upsert(store: Store) 
             own,
             &TypeName::from("rate"),
             &"eur".into(),
-            crate::conformance::fixture::patch(json!({"currency": "EUR"})),
+            crate::fixture::patch(json!({"currency": "EUR"})),
             WriteOpts::default(),
         )
         .await

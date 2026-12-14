@@ -7,8 +7,8 @@ use lakelands_api::key::link_key;
 use lakelands_api::principal::PrincipalKind;
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{doors, get_at, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, get_at, owner};
+use crate::prelude::*;
 
 check!(
     MATCH_SET = full_text_matches_words_whatever_their_case_inflection_or_accents,
@@ -332,7 +332,7 @@ check!(
 );
 
 async fn a_search_over_a_vector_embedded_from_an_unreadable_field_is_refused(store: Store) -> Held {
-    use crate::conformance::backing::EMBED_MODEL;
+    use crate::backing::EMBED_MODEL;
 
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
@@ -699,7 +699,7 @@ fn corpus_vector(i: usize) -> [f32; 3] {
 
 /// What a vector search must answer, by the reference: every vector the
 /// index holds at the head, scored by the one cosine, ranked by
-/// [`crate::engines::rank`] over the records the read sees (live at the
+/// [`lakelands_core::engines::rank`] over the records the read sees (live at the
 /// head with a vector there, existing at `then` when the read is earlier,
 /// in `group` when it filters), at most `k`.
 fn reference(points: &[Point], earlier: bool, group: Option<u32>, k: u32) -> Vec<(String, f64)> {
@@ -718,7 +718,7 @@ fn reference(points: &[Point], earlier: bool, group: Option<u32>, k: u32) -> Vec
             )
         })
         .collect();
-    crate::engines::rank(&mut all, k);
+    lakelands_core::engines::rank(&mut all, k);
     all.into_iter().map(|(key, score)| (key.0, score)).collect()
 }
 
@@ -845,7 +845,7 @@ async fn two_docs(store: &dyn LakeStore) -> Result<Lake, Failure> {
 /// lake after.
 async fn two_embedded_docs(store: &dyn LakeStore) -> Result<Lake, Failure> {
     let l = Lake::of(store);
-    let e = embedding("e", 2, &["body"], crate::conformance::backing::EMBED_MODEL);
+    let e = embedding("e", 2, &["body"], crate::backing::EMBED_MODEL);
     l.declare(type_decl(
         "doc",
         vec![searchable("body"), vector("v", 2), e],
@@ -965,7 +965,7 @@ async fn a_hybrid_search_without_a_vector_or_a_backend_ranks_lexically_and_says_
 async fn a_bound_backend_embeds_a_hybrid_search_without_a_vector_and_nothing_else(
     store: Store,
 ) -> Held {
-    use crate::conformance::backing::embed_calls;
+    use crate::backing::embed_calls;
     let l = two_embedded_docs(store.as_ref()).await?;
     let Lake { cat, own } = &l;
     // The backend makes every text (1, 0), so both records' `e` point
@@ -1032,9 +1032,7 @@ fn backend_down(u: Option<&lakelands_api::query::Unranked>) -> bool {
 async fn a_hybrid_search_whose_query_the_lake_cannot_embed_ranks_by_its_text_and_says_why(
     store: Store,
 ) -> Held {
-    use crate::conformance::backing::{
-        NOWHERE, TWICE, UNREACHABLE, WEATHER, plug_text, unplug_text,
-    };
+    use crate::backing::{NOWHERE, TWICE, UNREACHABLE, WEATHER, plug_text, unplug_text};
     let l = two_embedded_docs(store.as_ref()).await?;
     let Lake { cat, own } = &l;
     let up = cat
@@ -1208,7 +1206,7 @@ async fn a_vector_search_may_bring_text_the_lake_embeds_with_the_fields_model(
     reopen: Reopen,
 ) -> Held {
     use super::embeddings::{reopen_failed, with_embedder};
-    use crate::conformance::backing::{embed_calls, embedded};
+    use crate::backing::{embed_calls, embedded};
     let store = reopen(store, with_embedder(Some(backing::embedder())))
         .await
         .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
@@ -1445,7 +1443,7 @@ async fn a_vector_ranking_reads_a_vector_field_and_makes_no_call_it_cannot_use(
     reopen: Reopen,
 ) -> Held {
     use super::embeddings::{reopen_failed, with_embedder};
-    use crate::conformance::backing::embedded;
+    use crate::backing::embedded;
     use lakelands_api::query::VectorTerm;
     let store = reopen(store, with_embedder(Some(backing::embedder())))
         .await
@@ -1736,7 +1734,7 @@ async fn a_search_as_of_a_position_ranks_by_the_heads_declaration(
     reopen: Reopen,
 ) -> Held {
     use super::embeddings::{reopen_failed, with_embedder};
-    use crate::conformance::backing::{EMBED_MODEL, embedded};
+    use crate::backing::{EMBED_MODEL, embedded};
     let store = reopen(store, with_embedder(Some(backing::embedder())))
         .await
         .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
@@ -2399,7 +2397,7 @@ async fn text_as_of_is_refused_where_it_cannot_rank_the_text_then(
     }
     let two = Limits {
         max_text_as_of: 2,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), two).await;
     let store = store.map_err(|e| Failure::new(format!("reopening with two: {e:?}")))?;
@@ -2426,7 +2424,7 @@ async fn text_as_of_is_refused_where_it_cannot_rank_the_text_then(
     );
     let above = Limits {
         max_text_as_of: Limits::TEXT_AS_OF_CEILING + 1,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let err = (given.relimit)(store, Seams::default(), above).await;
     let err = err.err().ok_or_else(|| {

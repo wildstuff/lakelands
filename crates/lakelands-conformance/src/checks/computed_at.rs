@@ -6,9 +6,9 @@ use lakelands_api::ontology::ComputedAt;
 use lakelands_api::principal::PrincipalKind;
 use lakelands_api::read::Found;
 
-use crate::conformance::backing::KIND;
-use crate::conformance::fixture::{get_at, order};
-use crate::conformance::prelude::*;
+use crate::backing::KIND;
+use crate::fixture::{get_at, order};
+use crate::prelude::*;
 
 check!(
     AT_THE_READ = a_field_computed_at_the_read_means_its_expression_in_every_read,

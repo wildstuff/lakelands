@@ -8,10 +8,8 @@
 //! cannot reproduce would be lost on the first rebuild, which is why the
 //! check reads everything before and after and compares.
 
-use crate::conformance::fixture::{
-    derived, doors, get_at, owner, reference, source_record, step, type_of,
-};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, doors, get_at, owner, reference, source_record, step, type_of};
+use crate::prelude::*;
 
 check!(
     REBUILD_ANSWERS_AS_BEFORE = a_rebuilt_projection_answers_every_read_as_the_live_one_did,
@@ -252,7 +250,7 @@ check!(
 );
 
 async fn a_rebuild_folds_a_page_that_computes_fields_again(store: Store) -> Held {
-    use crate::conformance::backing::{made, plug, unplug};
+    use crate::backing::{made, plug, unplug};
     let token = "rebuild_recomputes_in_a_page";
     let config = |round: u32| json!({"token": token, "echo": "code", "round": round});
     let l = super::backings::places(store.as_ref(), config(1)).await?;
@@ -272,7 +270,7 @@ async fn a_rebuild_folds_a_page_that_computes_fields_again(store: Store) -> Held
     // fill all three.
     let from = store.head().await.must("reading the head")?.next();
     unplug(token);
-    let lookup = json!({"declare": "function", "name": "lookup", "backing": crate::conformance::backing::KIND,
+    let lookup = json!({"declare": "function", "name": "lookup", "backing": crate::backing::KIND,
         "inputs": [{"name": "code", "type": {"kind": "text"}}], "config": config(2)});
     l.declare_json(lookup).await?;
     l.upsert("place", "p3", json!({"code": "AT"})).await?;
@@ -284,7 +282,7 @@ async fn a_rebuild_folds_a_page_that_computes_fields_again(store: Store) -> Held
     ensure!(
         from.0 >= 1_024
             && head.0 < 2_048
-            && crate::conformance::fixture::value(&p1, "name") == Some(&json!("AT")),
+            && crate::fixture::value(&p1, "name") == Some(&json!("AT")),
         "the check's appends stand in the second page of 1 024 events, from {from} to {head}, \
          and leave `p1` its name again: {p1:?}"
     );

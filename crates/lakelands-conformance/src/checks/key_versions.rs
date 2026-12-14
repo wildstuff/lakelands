@@ -3,8 +3,8 @@
 //! (`docs/decisions/058-a-source-may-be-forgotten.md`, lakelands#1153).
 
 use super::erasable::{Keys, again, person, read, with};
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check!(
     VERSION_DESTROYED = a_destroyed_version_takes_the_outputs_of_its_values,
@@ -26,7 +26,7 @@ check!(
 /// `person` with `nick` erasable too, and `both` computed by `pair` from
 /// `name` and `nick`, counting its calls under `token`.
 async fn people(l: &Lake, token: &str) -> Result<lakelands_api::ontology::TypeDecl, Failure> {
-    let (kind, text) = (crate::conformance::backing::KIND, json!({"kind": "text"}));
+    let (kind, text) = (crate::backing::KIND, json!({"kind": "text"}));
     let inputs = [
         json!({"name": "name", "type": text}),
         json!({"name": "nick", "type": text}),
@@ -41,12 +41,7 @@ async fn people(l: &Lake, token: &str) -> Result<lakelands_api::ontology::TypeDe
         erasable: true,
         ..sourced("nick", StorageKind::Text)
     });
-    let both = crate::conformance::fixture::computed_by(
-        "both",
-        StorageKind::Text,
-        "pair",
-        &["name", "nick"],
-    );
+    let both = crate::fixture::computed_by("both", StorageKind::Text, "pair", &["name", "nick"]);
     t.fields.push(both);
     l.declare(t.clone()).await?;
     Ok(t)
@@ -116,7 +111,7 @@ async fn a_destroyed_version_takes_the_outputs_of_its_values(store: Store, reope
     );
     // p2's `both` reads values of v2 alone: a nick moved back to x finds
     // the output recorded for x.
-    let made = || crate::conformance::backing::made("prefix");
+    let made = || crate::backing::made("prefix");
     let calls = made();
     for nick in ["x", "y", "x"] {
         let r = source_record("person", "p2", json!({"nick": nick}));
@@ -229,11 +224,11 @@ async fn a_key_period_seals_a_periods_values_under_one_version(
 
 async fn a_source_s_key_period_is_told_where_nothing_is_held(store: Store) -> Held {
     use super::only::holder;
-    use crate::conformance::fixture::{all_found, find_where, get_at, patch};
+    use crate::fixture::{all_found, find_where, get_at, patch};
     use lakelands_api::write::{ProposalFilter, ProposedWrite};
     use lakelands_api::{Catalog, Find, Found, Position, Principal, TypeName};
     let l = Lake::of(store.as_ref());
-    let n = crate::conformance::fixture::type_decl("row", vec![field("n", StorageKind::Number)]);
+    let n = crate::fixture::type_decl("row", vec![field("n", StorageKind::Number)]);
     l.declare(n).await?;
     l.upsert("row", "r1", json!({"n": 1})).await?;
     l.set("key_period", json!("week")).await?;
@@ -309,8 +304,8 @@ async fn a_source_s_key_period_is_told_where_nothing_is_held(store: Store) -> He
             opts: Default::default(),
         };
         said.push(l.cat.propose(who, write, "a month".into()).await);
-        let empty = crate::conformance::fixture::source_record(ty.as_str(), key, json!({}));
-        let fed = crate::conformance::fixture::ingest(l.cat.as_ref(), who, "crm", vec![empty]);
+        let empty = crate::fixture::source_record(ty.as_str(), key, json!({}));
+        let fed = crate::fixture::ingest(l.cat.as_ref(), who, "crm", vec![empty]);
         let fed = fed.await.map(drop);
         let not_granted = |r: Option<&Error>| {
             matches!(

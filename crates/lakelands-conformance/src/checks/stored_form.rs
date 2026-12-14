@@ -10,8 +10,8 @@ use std::sync::Mutex;
 
 use lakelands_api::engine::{EngineOpener, OpenMode};
 
-use crate::conformance::fixture::{self, source_record, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{self, source_record, type_of};
+use crate::prelude::*;
 
 check!(
     APPEND_OF_ONE_STAYS_A_LINE =
@@ -118,7 +118,9 @@ async fn an_append_of_more_than_a_block_holds_restores_every_event(
         let Some(f) = e.frame.as_ref().filter(|f| f.first == e.position) else {
             continue;
         };
-        let end = crate::log::block_of(f).and_then(|b| b.ok()).map(|b| b.end);
+        let end = lakelands_core::log::block_of(f)
+            .and_then(|b| b.ok())
+            .map(|b| b.end);
         blocks.push((f.first, f.events, end));
     }
     let n = (delivered.0 - before.0) as u32;
@@ -131,7 +133,7 @@ async fn an_append_of_more_than_a_block_holds_restores_every_event(
         "the delivery's {n} events are stored as the blocks {want:?}, by their first position, \
          their events and their `end`, and they are stored as {blocks:?}"
     );
-    let (mut left_out, mut restorer) = (0, crate::log::Restorer::default());
+    let (mut left_out, mut restorer) = (0, lakelands_core::log::Restorer::default());
     for e in &stored {
         let line: Value = serde_json::from_slice(&e.bytes)
             .map_err(|err| Failure::new(format!("the line of {} is JSON: {err}", e.position)))?;
@@ -142,14 +144,14 @@ async fn an_append_of_more_than_a_block_holds_restores_every_event(
                 e.position
             );
         };
-        let decided = crate::log::derived_id(&event).as_ref() == Some(&e.id);
+        let decided = lakelands_core::log::derived_id(&event).as_ref() == Some(&e.id);
         left_out += usize::from(line.get("id").is_none());
         ensure!(
             ["hash", "position", "prev", "v"]
                 .iter()
                 .all(|m| line.get(*m).is_none())
                 && line.get("id").is_none() == decided
-                && crate::engines::hash_of(event.clone()) == e.hash.0
+                && lakelands_core::engines::hash_of(event.clone()) == e.hash.0
                 && event["id"] == json!(e.id.0)
                 && event["hash"] == json!(e.hash.0),
             "the event at {} is stored as a line leaving out what its block decides, and its \
@@ -205,7 +207,7 @@ async fn the_active_segment_is_sized_by_its_restored_bytes(store: Store, given: 
     for e in stored_from(engine.as_ref(), from, head)? {
         match &e.frame {
             Some(f) if f.first == e.position => {
-                let block = crate::log::block_of(f).and_then(|b| b.ok());
+                let block = lakelands_core::log::block_of(f).and_then(|b| b.ok());
                 let block = block.ok_or_else(|| Failure::new("a stored block names its bytes"))?;
                 (raw, kept) = (raw + block.raw, kept + f.bytes.len() as u64 + 1);
             }
@@ -235,7 +237,7 @@ async fn below(
 ) -> Result<(Store, Arc<dyn EngineOpener>, lakelands_api::Location), Failure> {
     let kept: Arc<Mutex<Option<Arc<dyn EngineOpener>>>> = Arc::default();
     let keep = kept.clone();
-    let wrap: crate::conformance::Wrap = Arc::new(move |inner: Arc<dyn EngineOpener>| {
+    let wrap: crate::Wrap = Arc::new(move |inner: Arc<dyn EngineOpener>| {
         *keep.lock().unwrap_or_else(|e| e.into_inner()) = Some(inner.clone());
         inner
     });
@@ -265,13 +267,13 @@ async fn the_append_that_creates_a_lake_is_stored_whole(store: Store, given: Giv
          {} events of 0 through {made}",
         stored.len()
     );
-    let mut restorer = crate::log::Restorer::default();
+    let mut restorer = lakelands_core::log::Restorer::default();
     for e in &stored {
         let restored = restorer.restore(e);
         let whole = restored.as_ref().is_ok_and(|(r, whole)| {
             *whole
-                && crate::canonical::to_vec(r) == e.bytes
-                && crate::engines::hash_of(r.clone()) == e.hash.0
+                && lakelands_core::canonical::to_vec(r) == e.bytes
+                && lakelands_core::engines::hash_of(r.clone()) == e.hash.0
         });
         ensure!(
             e.frame.is_none() && whole,
@@ -347,13 +349,13 @@ async fn an_append_of_events_that_share_members_is_framed_and_one_event_is_not(
         "the upsert's one event is stored as its line alone, with no frame, and it is stored as \
          {one:?}"
     );
-    let mut restorer = crate::log::Restorer::default();
+    let mut restorer = lakelands_core::log::Restorer::default();
     for e in &stored {
         let restored = restorer.restore(e);
         ensure!(
             restored
                 .as_ref()
-                .is_ok_and(|(r, _)| crate::engines::hash_of(r.clone()) == e.hash.0),
+                .is_ok_and(|(r, _)| lakelands_core::engines::hash_of(r.clone()) == e.hash.0),
             "the event at {} restores to an event of its hash {}, and it restores to {restored:?}",
             e.position,
             e.hash.0

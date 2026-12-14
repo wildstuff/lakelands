@@ -6,9 +6,9 @@
 use lakelands_api::describe::FieldDescription;
 use lakelands_api::principal::Grants;
 
-use crate::conformance::backing::KIND;
-use crate::conformance::fixture::{get_at, order};
-use crate::conformance::prelude::*;
+use crate::backing::KIND;
+use crate::fixture::{get_at, order};
+use crate::prelude::*;
 
 check!(
     COMPUTED_AS_ITS_INPUTS = a_computed_field_is_read_no_further_than_what_it_is_computed_from,

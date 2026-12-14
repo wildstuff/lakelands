@@ -9,8 +9,8 @@
 
 use lakelands_api::Patch;
 
-use crate::conformance::fixture::type_of;
-use crate::conformance::prelude::*;
+use crate::fixture::type_of;
+use crate::prelude::*;
 
 check!(
     VERB_WRITE_REACTS = a_trigger_fires_on_a_verbs_write,

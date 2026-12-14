@@ -9,7 +9,7 @@
 
 use lakelands_api::read::{Find, Order};
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     SORTED_WHOLE_TOLD = what_was_ordered_by_a_whole_sort_is_told,

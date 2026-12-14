@@ -5,16 +5,16 @@
 //! A function above `low` is called only when a reviewer accepts the call:
 //! a write proposes its record's call, a declaration or `recompute` its
 //! sweep's calls as one. The checks count what the suite's scripted
-//! backing ([`crate::conformance::backing`]) was called with, and read the
+//! backing ([`crate::backing`]) was called with, and read the
 //! cause each call named.
 
 use lakelands_api::ontology::Risk;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::write::Outcome;
 
-use crate::conformance::backing::{KIND, causes, made};
-use crate::conformance::fixture::upsert;
-use crate::conformance::prelude::*;
+use crate::backing::{KIND, causes, made};
+use crate::fixture::upsert;
+use crate::prelude::*;
 
 check! { CALL_RUNS_BY_RISK = a_call_above_low_is_proposed_and_made_when_accepted, "064: a write that makes a call of a function above low due proposes that call, whoever writes and at any depth, once for its record while it is pending, and the same call on another record for that record; the backing is called when it is accepted, with the accept as its cause, and fills that record alone; a call the record no longer makes is refused as a conflict; a rejection is recorded as the call's output, and a record that makes its decided call again reads its output without a proposal; declared low again, a call made closes its record's proposal" }
 check! { CALL_DECIDED_ONCE = a_call_is_decided_once_whatever_proposed_it, "064: a decision on a call decides it for its record: one output recorded for a record's call, made or rejected, closes that record's pending proposal of it, so an accept of it is no conflict that leaves it pending and answers no success that makes nothing; another record that makes the same call, of the same type or another, proposes its own, an accept that fails is made once, and a rejection of a call its record left holds for that record when it makes the call again; a lake opened again, rebuilt or imported proposes no call it holds a proposal for and calls no function above low, and an imported lake proposes a new record's call of a decided input", given }
@@ -35,7 +35,7 @@ check! { EXPR_HAS_NO_RISK = an_expr_function_declares_no_risk_and_a_risk_is_desc
 /// The seams a check that opens a second lake gives it.
 fn backed_seams() -> Seams {
     Seams {
-        backings: crate::conformance::backing::backings(),
+        backings: crate::backing::backings(),
         ..Seams::default()
     }
 }
@@ -133,7 +133,7 @@ fn of_key<'p>(listed: &'p [Proposal], key: &str) -> Option<&'p Proposal> {
 /// A reviewer who holds `review` and `restricted`: a sweep is whole to no
 /// other (064).
 fn reviewer(store: &dyn LakeStore, schema: bool) -> Principal {
-    let mut who = crate::conformance::fixture::reviewer(store, schema);
+    let mut who = crate::fixture::reviewer(store, schema);
     who.grants.restricted = true;
     who
 }
@@ -587,7 +587,7 @@ async fn a_call_is_decided_once_whatever_proposed_it(store: Store, given: Given)
     // nothing, and the imported lake reads d2 as filled.
     let scratch = super::export::Scratch::new(given.scratch.clone());
     let from = scratch.dir("from");
-    crate::export::write(store.as_ref(), &from)
+    lakelands_core::export::write(store.as_ref(), &from)
         .await
         .must("exporting the lake")?;
     let seams = backed_seams();
@@ -640,7 +640,7 @@ async fn a_proposed_call_holds_no_value_a_forgotten_source_sealed(
     t.fields
         .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
     l.declare(t).await?;
-    let rec = crate::conformance::fixture::source_record(
+    let rec = crate::fixture::source_record(
         "person",
         "p1",
         json!({"id": "p1", "name": "Alice", "city": "Oslo"}),
@@ -718,7 +718,7 @@ async fn a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record(store: 
         l.upsert("ticket", k, json!({"subject": s})).await?;
     }
     let config = |v: u32| json!({"token": token, "echo": "subject", "v": v});
-    let plain = crate::conformance::fixture::reviewer(store.as_ref(), false);
+    let plain = crate::fixture::reviewer(store.as_ref(), false);
     let mut held = plain.clone();
     held.id = "warden".into();
     held.grants.restricted = true;
@@ -858,7 +858,7 @@ async fn a_sweeps_being_owed_tells_nothing_of_a_record_held(store: Store, given:
             .await
             .must("recomputing `notify`")?;
         let (plain, keeper) = (
-            crate::conformance::fixture::reviewer(lake.as_ref(), false),
+            crate::fixture::reviewer(lake.as_ref(), false),
             reviewer(lake.as_ref(), false),
         );
         let (to_plain, to_keeper) = (sweeps(&l, &plain).await?, sweeps(&l, &keeper).await?);
@@ -909,7 +909,7 @@ async fn a_decision_on_a_held_records_call_tells_nothing_of_it(store: Store, giv
         }
         let (worker, plain) = (
             writer(lake.as_ref()),
-            crate::conformance::fixture::reviewer(lake.as_ref(), false),
+            crate::fixture::reviewer(lake.as_ref(), false),
         );
         let ty = lakelands_api::TypeName::from("ticket");
         let x = [
@@ -1019,7 +1019,7 @@ async fn a_record_made_again_reads_none_of_its_keys_decisions(store: Store, give
         }
         let mut read = Vec::new();
         for (k, _) in keys {
-            let r = crate::conformance::fixture::read(l.cat.as_ref(), &w, "ticket", k).await?;
+            let r = crate::fixture::read(l.cat.as_ref(), &w, "ticket", k).await?;
             read.push((notice_of(&r).cloned(), error_of(&r)));
         }
         let told = |listed: Vec<Proposal>| {
@@ -1270,7 +1270,7 @@ async fn a_held_records_call_is_not_there_to_one_not_answered_it(store: Store) -
     let l = tickets(store.as_ref(), token, Risk::High).await?;
     l.upsert("ticket", "k1", json!({"subject": "x"})).await?;
     restrict(store.as_ref(), "ticket", "k1", "a hold").await?;
-    let plain = crate::conformance::fixture::reviewer(store.as_ref(), false);
+    let plain = crate::fixture::reviewer(store.as_ref(), false);
     let keeper = reviewer(store.as_ref(), false);
     let (to_plain, to_keeper) = (pending(&l, &plain).await?, pending(&l, &keeper).await?);
     ensure!(

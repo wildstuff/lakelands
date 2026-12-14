@@ -12,8 +12,8 @@ use lakelands_api::seam::EmbedBackend;
 use super::embeddings::with_embedder;
 use super::erasable::again;
 use super::links::{approved_by, invoice, link_ok, unlink, walked};
-use crate::conformance::fixture::{find_at, get_at, restrict, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{find_at, get_at, restrict, source_record};
+use crate::prelude::*;
 
 check!(
     VECTOR_BITS_KEPT = a_vector_reads_the_elements_written_at_each_position_bit_for_bit,

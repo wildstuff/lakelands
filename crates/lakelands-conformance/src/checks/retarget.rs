@@ -4,7 +4,7 @@
 use lakelands_api::write::{Outcome, WriteOpts};
 
 use super::only::{de, holder, not_found};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     RETARGET_JUDGES_REFERENCES = a_retarget_converts_a_reference_only_onto_a_live_record,

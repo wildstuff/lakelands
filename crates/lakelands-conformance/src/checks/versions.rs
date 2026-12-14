@@ -3,8 +3,8 @@
 //! `docs/decisions/016-two-write-doors-by-origin.md`, `docs/log-format.md`
 //! §2.3 and §3).
 
-use crate::conformance::fixture::{doors, get_at, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, get_at, owner};
+use crate::prelude::*;
 
 check!(
     VERSIONS_COUNT_CHANGES = versions_start_at_one_and_grow_by_one_with_every_change,
@@ -241,7 +241,7 @@ check!(
 );
 
 async fn a_write_expecting_the_version_before_a_retirement_is_a_conflict(store: Store) -> Held {
-    use crate::conformance::fixture::head_unmoved;
+    use crate::fixture::head_unmoved;
     let l = counter(store.as_ref()).await?;
     let Lake { cat, own } = &l;
     let counter = TypeName::from("counter");

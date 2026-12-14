@@ -5,8 +5,8 @@
 use lakelands_api::Get;
 use lakelands_api::record::Origin;
 
-use crate::conformance::fixture::{get_at, source_record, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, source_record, upsert};
+use crate::prelude::*;
 
 check!(
     VALID_TIME_IS_A_DATE_TIME = a_valid_time_names_a_stored_date_time_field,
@@ -329,7 +329,7 @@ async fn each_record_reads_the_provenance_of_its_own_writes(store: Store, reopen
     // a projection that keeps a base apart only where `engines::SHARED`
     // records of a write name it holds both.
     const _: () = assert!(
-        crate::engines::SHARED <= 3,
+        lakelands_core::engines::SHARED <= 3,
         "the first write shares its base"
     );
     let three = vec![
@@ -353,7 +353,7 @@ async fn each_record_reads_the_provenance_of_its_own_writes(store: Store, reopen
     let events = events_after(store.as_ref(), Position::GENESIS).await?;
     let made = |key: &str| -> Vec<Position> {
         let about = |e: &&Event| {
-            (crate::feed::about(&e.body).iter()).any(|a| {
+            (lakelands_core::feed::about(&e.body).iter()).any(|a| {
                 a.ty.as_ref().is_some_and(|t| t.as_str() == "note")
                     && a.key.as_ref().is_some_and(|k| k.as_str() == key)
             })
@@ -483,7 +483,7 @@ async fn each_record_reads_the_provenance_of_its_own_writes(store: Store, reopen
 }
 
 async fn a_valid_time_names_a_stored_date_time_field(store: Store) -> Held {
-    use crate::conformance::fixture::{derived, migration, reference, refused_on, vector, view_of};
+    use crate::fixture::{derived, migration, reference, refused_on, vector, view_of};
     use lakelands_api::Refusal;
     let l = Lake::of(store.as_ref());
     l.declare(type_decl("payroll", vec![field("code", StorageKind::Text)]))

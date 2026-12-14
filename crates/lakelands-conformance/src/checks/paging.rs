@@ -8,8 +8,8 @@
 
 use lakelands_api::read::{After, Found, Order};
 
-use crate::conformance::fixture::{order, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{order, type_of};
+use crate::prelude::*;
 
 check!(
     EVERY_RECORD_ONCE = paging_through_find_visits_every_record_exactly_once,

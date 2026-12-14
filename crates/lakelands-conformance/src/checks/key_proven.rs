@@ -17,12 +17,12 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::id::KeyId;
 
 use super::erasable::{Keys, again, first, person, read, with};
-use crate::conformance::Lines;
-use crate::conformance::backing::{EMBED_MODEL, KIND, made, plug, plug_text, unplug, unplug_text};
-use crate::conformance::fixture::embedding;
-use crate::conformance::fixture::{canonical_line, source_record};
-use crate::conformance::prelude::*;
-use crate::log::PROOF_PAGE;
+use crate::Lines;
+use crate::backing::{EMBED_MODEL, KIND, made, plug, plug_text, unplug, unplug_text};
+use crate::fixture::embedding;
+use crate::fixture::{canonical_line, source_record};
+use crate::prelude::*;
+use lakelands_core::log::PROOF_PAGE;
 
 check!(
     KEY_OTHER = a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window,
@@ -35,7 +35,7 @@ async fn a_key_given_with_other_bytes_is_refused_at_the_open_and_the_window(
     reopen: Reopen,
 ) -> Held {
     let (keys, store) =
-        crate::conformance::fixture::reopen_with_keys(&reopen, store, "with a key store").await?;
+        crate::fixture::reopen_with_keys(&reopen, store, "with a key store").await?;
     let (lake, crm, erp) = (
         store.lake().clone(),
         SourceId::from("crm"),
@@ -513,7 +513,7 @@ async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
     reopen: Reopen,
 ) -> Held {
     let (keys, store) =
-        crate::conformance::fixture::reopen_with_keys(&reopen, store, "with a key store").await?;
+        crate::fixture::reopen_with_keys(&reopen, store, "with a key store").await?;
     let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
     let l = Lake::of(store.as_ref());
     let (token, kind) = ("key_backed", KIND);
@@ -608,7 +608,7 @@ async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
 ) -> Held {
     let keys = Arc::new(Keys::default());
     let seams = Seams {
-        embed: Some(crate::conformance::backing::embedder()),
+        embed: Some(crate::backing::embedder()),
         ..with(&keys)
     };
     let store = again(&given.reopen, store, seams, "with keys and an embedder").await?;
@@ -726,7 +726,7 @@ async fn an_ingest_window_whose_own_output_meets_a_refused_key_is_answered_after
 ) -> Held {
     let keys = Arc::new(Keys::default());
     let seams = Seams {
-        embed: Some(crate::conformance::backing::embedder()),
+        embed: Some(crate::backing::embedder()),
         ..with(&keys)
     };
     let store = again(&given.reopen, store, seams, "with keys and an embedder").await?;
@@ -750,7 +750,7 @@ async fn an_ingest_window_whose_own_output_meets_a_refused_key_is_answered_after
             json!({"id": "p1", "city": "Oslo"}),
         )]
     };
-    let fed = || crate::conformance::fixture::fed(l.cat.as_ref(), &l.own, "erp", city(), None);
+    let fed = || crate::fixture::fed(l.cat.as_ref(), &l.own, "erp", city(), None);
     let before = store.head().await.must("reading the head")?;
     let (windows, said) = fed().await;
     let after = store.head().await.must("reading the head")?;

@@ -4,7 +4,7 @@
 //! `initial` or null it refuses is one the create must send, and a create
 //! no sender can make hold is told closed.
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     REQUIRED_AT_CREATE = a_constraint_over_what_no_create_sends_is_judged_at_the_declaration_and_one_over_what_it_sends_is_told,
@@ -175,8 +175,7 @@ async fn a_constraint_over_what_no_create_sends_is_judged_at_the_declaration_and
         e.and_then(broken) == Some("positive"),
         "a create that sends no `size` must be refused `constraint_broken` naming `positive`: {made:?}"
     );
-    crate::conformance::fixture::upsert(l.cat.as_ref(), &l.own, "box", "b2", json!({"size": 3}))
-        .await?;
+    crate::fixture::upsert(l.cat.as_ref(), &l.own, "box", "b2", json!({"size": 3})).await?;
     Ok(())
 }
 
@@ -197,7 +196,7 @@ async fn required_at_create_is_told_only_to_a_reader_shown_the_constraint(store:
         names(&owner)
     );
     let blind = field_access(store.as_ref(), "blind", "box", &[("other", Access::None)]);
-    let seen = crate::conformance::fixture::describe_type(l.cat.as_ref(), &blind, "box").await?;
+    let seen = crate::fixture::describe_type(l.cat.as_ref(), &blind, "box").await?;
     ensure!(
         seen.fields.iter().any(|f| f.name == "size") && names(&seen).is_empty(),
         "a reader who reads `size` and not `other` is told no field required: {:?}",
@@ -225,7 +224,7 @@ async fn may_create_says_no_more_than_the_door(store: Store) -> Held {
     .await?;
     for ty in ["crate", "sack"] {
         let field = if ty == "crate" { "seal" } else { "tag" };
-        crate::conformance::fixture::upsert(
+        crate::fixture::upsert(
             l.cat.as_ref(),
             &l.own,
             ty,
@@ -245,7 +244,7 @@ async fn may_create_says_no_more_than_the_door(store: Store) -> Held {
         ("sack", "tag", Access::None, "not_granted"),
     ] {
         let author = who("author", ty, field, access);
-        let told = crate::conformance::fixture::describe_type(l.cat.as_ref(), &author, ty).await?;
+        let told = crate::fixture::describe_type(l.cat.as_ref(), &author, ty).await?;
         ensure!(
             told.may.upsert && !told.may.create && told.may.create_why.is_some(),
             "an author kept from `{field}` ({access:?}) may upsert, not create, and is told why: {:?}",
@@ -299,7 +298,7 @@ async fn may_create_says_no_more_than_the_door(store: Store) -> Held {
         (who("sender", "crate", "seal", Access::Write), "crate"),
         (l.own.clone(), "crate"),
     ] {
-        let told = crate::conformance::fixture::describe_type(l.cat.as_ref(), &author, ty).await?;
+        let told = crate::fixture::describe_type(l.cat.as_ref(), &author, ty).await?;
         ensure!(
             told.may.create && told.may.create_why.is_none(),
             "{} must be told it may create: {:?}",
@@ -313,7 +312,7 @@ async fn may_create_says_no_more_than_the_door(store: Store) -> Held {
         ("note", Access::None),
     ];
     let kept = field_access(s, "kept", "crate", &fields);
-    let told = crate::conformance::fixture::describe_type(l.cat.as_ref(), &kept, "crate").await?;
+    let told = crate::fixture::describe_type(l.cat.as_ref(), &kept, "crate").await?;
     ensure!(
         told.may.create,
         "an author kept from `note`, which no constraint reads, may create: {:?}",
@@ -341,7 +340,7 @@ async fn may_create_says_no_more_than_the_door(store: Store) -> Held {
     );
     // A constraint the author's other fields can satisfy leaves it true.
     let author = field_access(s, "memoer", "free", &[("memo", Access::Write)]);
-    let told = crate::conformance::fixture::describe_type(l.cat.as_ref(), &author, "free").await?;
+    let told = crate::fixture::describe_type(l.cat.as_ref(), &author, "free").await?;
     ensure!(
         told.may.create,
         "`size > 0 or memo = 'free'` is satisfied by `memo`, which the author sends: {:?}",
@@ -409,7 +408,7 @@ async fn may_create_says_no_more_than_the_door(store: Store) -> Held {
         "mark",
         &[("memo", Access::Write), ("flag", Access::None)],
     );
-    let told = crate::conformance::fixture::describe_type(l.cat.as_ref(), &author, "mark").await?;
+    let told = crate::fixture::describe_type(l.cat.as_ref(), &author, "mark").await?;
     let made = try_upsert(l.cat.as_ref(), &author, "mark", "m1", json!({"memo": "m"})).await;
     let refused = made.as_ref().err().and_then(|e| reason(e).cloned());
     ensure!(

@@ -3,7 +3,7 @@ pub(super) mod fixture;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use crate::conformance::fixture::stored_record;
+use crate::tests::stored_record;
 use lakelands_api::engine::{Declared, Scan};
 use lakelands_api::event::{Digest, EventId};
 use lakelands_api::id::Position;

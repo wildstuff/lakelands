@@ -17,11 +17,11 @@ use lakelands_api::seam::{ChangeFeed, FeedBatch};
 use sha2::{Digest as _, Sha256};
 
 use super::rekey;
-use crate::canonical;
-use crate::conformance::fixture::{self, doors, owner, type_of};
-use crate::conformance::prelude::*;
-use crate::export::{self, Manifest};
+use crate::fixture::{self, doors, owner, type_of};
+use crate::prelude::*;
 use lakelands_api::LakeId;
+use lakelands_core::canonical;
+use lakelands_core::export::{self, Manifest};
 
 check!(
     ONE_FILE_PER_SEGMENT = an_export_writes_one_file_per_segment_of_canonical_lines,
@@ -811,7 +811,7 @@ fn as_block(dir: &Path, file: &str, lines: &[Vec<u8>]) -> Held {
             Ok(export::stored_of(&event))
         })
         .collect::<Result<_, Failure>>()?;
-    crate::log::frame_append(&mut events);
+    lakelands_core::log::frame_append(&mut events);
     let frame = events
         .first()
         .and_then(|event| event.frame.clone())
@@ -942,8 +942,8 @@ async fn a_damaged_export_is_refused_naming_the_position(store: Store, scratch: 
 /// the fresh lake of every check has them.
 fn import_seams() -> lakelands_api::seam::Seams {
     lakelands_api::seam::Seams {
-        backings: crate::conformance::backing::backings(),
-        executors: crate::conformance::backing::executors(),
+        backings: crate::backing::backings(),
+        executors: crate::backing::executors(),
         ..lakelands_api::seam::Seams::default()
     }
 }
@@ -961,10 +961,7 @@ fn import_seams() -> lakelands_api::seam::Seams {
 /// the first's output, a second checkpoint and more invoices. Answers
 /// the second writer's handle and a position before the second
 /// checkpoint.
-async fn exported_lake(
-    store: Store,
-    reopen: &crate::conformance::Reopen,
-) -> Result<(Store, Position), Failure> {
+async fn exported_lake(store: Store, reopen: &crate::Reopen) -> Result<(Store, Position), Failure> {
     invoices(store.as_ref(), 0, 3).await?;
     store.checkpoint().await.must("checkpointing")?;
     let writer = reopen(store, import_seams())
@@ -1058,7 +1055,7 @@ async fn exported_lake(
     l.upsert("chore", "c1", json!({"by": "kim"})).await?;
     let kim = json!({"default": "write", "types": {"chore": {"only": {"by": "kim"}}}});
     let kim = serde_json::from_value(kim).expect("grants");
-    let kim = crate::conformance::fixture::principal(store, PrincipalKind::Agent, "kim", kim);
+    let kim = crate::fixture::principal(store, PrincipalKind::Agent, "kim", kim);
     let done = json!({"write": "retire", "type": "chore", "key": "c1"});
     let done = serde_json::from_value(done).expect("a write");
     let proposed = cat.propose(&kim, done, "done".into()).await;
@@ -1066,7 +1063,7 @@ async fn exported_lake(
     // A verb on its type, called with no key.
     l.declare_json(json!({
         "declare": "verb", "name": "print_stamp", "on": "stamp", "scope": "type",
-        "risk": "low", "effect": "external", "executor": crate::conformance::backing::EXECUTOR
+        "risk": "low", "effect": "external", "executor": crate::backing::EXECUTOR
     }))
     .await?;
     cat.call(
@@ -1078,16 +1075,13 @@ async fn exported_lake(
     )
     .await
     .must("calling `print_stamp` on its type")?;
-    let mut read_from = crate::conformance::fixture::source_record(
-        "stamp",
-        "s1",
-        json!({"at": "2028-02-10T08:00:00Z"}),
-    );
+    let mut read_from =
+        crate::fixture::source_record("stamp", "s1", json!({"at": "2028-02-10T08:00:00Z"}));
     read_from.upstream = Some(lakelands_api::Upstream {
         lake: "upstream-lake".into(),
         position: Position(42),
     });
-    let fut = crate::conformance::fixture::ingest(cat.as_ref(), own, "mirror", vec![read_from]);
+    let fut = crate::fixture::ingest(cat.as_ref(), own, "mirror", vec![read_from]);
     fut.await.must("ingesting `s1` with an upstream")?;
     // A set that computes records again, a function
     // and the type in force whose field it computes, appended as one.
@@ -1102,7 +1096,7 @@ async fn exported_lake(
     let set = set.map(|d| serde_json::from_value(d).expect("a declaration"));
     let applied = cat.apply(own, set.into()).await;
     applied.must("applying `tick_at` and `tick`")?;
-    crate::conformance::fixture::two_makes(&l).await?;
+    crate::fixture::two_makes(&l).await?;
     // A value type's values renamed in a record,
     // and a rename proposed.
     l.declare_json(json!({
@@ -1139,7 +1133,7 @@ async fn exported_lake(
     // A field computed over two records that share its
     // input; the sweep's second fill names the first one's output.
     l.declare_json(json!({
-        "declare": "function", "name": "echo", "backing": crate::conformance::backing::KIND,
+        "declare": "function", "name": "echo", "backing": crate::backing::KIND,
         "inputs": [{"name": "word", "type": {"kind": "text"}}],
         "config": {"token": "exported_named_output", "echo": "word"}
     }))
@@ -1210,7 +1204,7 @@ async fn an_export_imported_into_a_fresh_lake_answers_as_the_lake_it_came_from(
     let from = scratch.dir("from");
     write(store.as_ref(), &from).await?;
     let lake = store.lake().clone();
-    let crate::conformance::ImportedLake {
+    let crate::ImportedLake {
         store: imported,
         writer,
         ..
@@ -1626,7 +1620,7 @@ async fn a_lake_another_release_wrote_is_not_opened_and_its_event_is_refused_whe
     store: Store,
     given: Given,
 ) -> Held {
-    use crate::conformance::Lines;
+    use crate::Lines;
     use lakelands_api::engine::OpenMode;
     use lakelands_api::event::{Event, EventId};
     use lakelands_api::seam::Seams;
@@ -1659,7 +1653,7 @@ async fn a_lake_another_release_wrote_is_not_opened_and_its_event_is_refused_whe
                 body: EventBody::LeaseTaken { fence, holder },
                 ..template
             };
-            (vec![crate::conformance::fixture::canonical_line(event)], 0)
+            (vec![crate::fixture::canonical_line(event)], 0)
         })
     };
     let nothing = || -> Lines { Box::new(|_, _| (Vec::new(), 0)) };
@@ -1765,8 +1759,8 @@ async fn a_lake_and_an_export_of_format_22_are_refused_and_nothing_of_them_is_re
     store: Store,
     given: Given,
 ) -> Held {
-    use crate::conformance::Lines;
-    use crate::conformance::fixture::canonical_line;
+    use crate::Lines;
+    use crate::fixture::canonical_line;
     use lakelands_api::engine::OpenMode;
     use lakelands_api::seam::Seams;
     const OLDER: u32 = 22;
@@ -1931,7 +1925,7 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
     let bytes = read(&blocked_from, &blocked_file)?;
     let mut input = bytes.as_slice();
     let mut units = Vec::new();
-    while let Some(unit) = crate::log::read_unit(&mut input).map_err(|f| {
+    while let Some(unit) = lakelands_core::log::read_unit(&mut input).map_err(|f| {
         Failure::new(format!(
             "reading a unit of the block-bearing archive: {f:?}"
         ))
@@ -1941,7 +1935,7 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
     ensure!(
         matches!(
             units.as_slice(),
-            [crate::log::Unit::Line(_), crate::log::Unit::Block(block, v, ..)]
+            [lakelands_core::log::Unit::Line(_), lakelands_core::log::Unit::Block(block, v, ..)]
                 if block.last() == head && *v == u64::from(OLDER)
         ),
         "the block-bearing archive is a whole line and a block of format {OLDER} ending at \
@@ -2002,7 +1996,7 @@ async fn an_archive_of_an_older_format_is_refused_as_a_format_and_nothing_is_wri
                 if let Some(prev) = prev.take() {
                     event.prev = prev;
                 }
-                let line = crate::conformance::fixture::canonical_line(event);
+                let line = crate::fixture::canonical_line(event);
                 prev = Some(line.hash.clone());
                 line
             })
@@ -2099,7 +2093,7 @@ async fn a_verify_reads_no_further_than_it_is_asked(store: Store, given: Given) 
     use lakelands_api::event::{Digest, Event, EventId};
     use lakelands_api::seam::Seams;
     let lake = store.lake().clone();
-    let events = crate::conformance::fixture::log_events(store.as_ref()).await?;
+    let events = crate::fixture::log_events(store.as_ref()).await?;
     let taken = |e: &&Event| matches!(e.body, EventBody::LeaseTaken { .. });
     let (Some(taken), Some(last)) = (events.iter().find(taken), events.last()) else {
         return Err(Failure::new(
@@ -2110,7 +2104,7 @@ async fn a_verify_reads_no_further_than_it_is_asked(store: Store, given: Given) 
     // Two events after the tip: the first in the format before the
     // release's, a fall a reader refuses at its position, and the second in
     // the release's, so the log's end reads as whole on every engine.
-    let lines: crate::conformance::Lines = Box::new(move |(tip, prev), fence| {
+    let lines: crate::Lines = Box::new(move |(tip, prev), fence| {
         let event = |position: Position, prev: Digest, v: u32| Event {
             v,
             position,
@@ -2126,9 +2120,9 @@ async fn a_verify_reads_no_further_than_it_is_asked(store: Store, given: Given) 
         };
         let format = lakelands_api::event::LOG_FORMAT_VERSION;
         let fallen = event(tip.next(), prev, format - 1);
-        let damaged = crate::conformance::fixture::canonical_line(fallen);
+        let damaged = crate::fixture::canonical_line(fallen);
         let after = event(tip.next().next(), damaged.hash.clone(), format);
-        let after = crate::conformance::fixture::canonical_line(after);
+        let after = crate::fixture::canonical_line(after);
         (vec![damaged, after], 0)
     });
     let c = (given.continued)(Some(store), lake, lines, OpenMode::Read, Seams::default());
@@ -2158,7 +2152,7 @@ async fn a_projection_folded_past_its_log_opens_only_for_a_rebuild(
     store: Store,
     given: Given,
 ) -> Held {
-    use crate::conformance::Lines;
+    use crate::Lines;
     use lakelands_api::engine::OpenMode;
     use lakelands_api::error::Part;
     use lakelands_api::seam::Seams;
@@ -2230,10 +2224,7 @@ fn damaged(e: &Error) -> Option<&Flaw> {
 
 /// The error an import was refused with, or a failure naming `what` if
 /// it was imported.
-fn refused(
-    e: Result<crate::conformance::ImportedLake, Error>,
-    what: &str,
-) -> Result<Error, Failure> {
+fn refused(e: Result<crate::ImportedLake, Error>, what: &str) -> Result<Error, Failure> {
     e.map(|_| ())
         .err()
         .ok_or_else(|| Failure::new(format!("{what} must be refused; it was imported")))
@@ -2259,8 +2250,7 @@ async fn a_cycle_of_views_from_an_imported_log_is_refused_on_read(
     l.declare(tally_view("view_c", "tally")).await?;
     // Off the cycle, a view that reads into it, both of its views.
     let mut into = tally_view("view_d", "view_a");
-    into.fields
-        .push(crate::conformance::fixture::field("m", Number));
+    into.fields.push(crate::fixture::field("m", Number));
     if let Some(v) = into.view.as_mut() {
         let merge = json!({"source": "view_b", "group_by": ["k"],
                            "measures": [{"name": "m", "expr": "count()"}]});
@@ -2307,7 +2297,7 @@ async fn a_cycle_of_views_from_an_imported_log_is_refused_on_read(
         return Err(Failure::new(f));
     }
     rewrite(&from, &file, &lines)?;
-    let crate::conformance::ImportedLake {
+    let crate::ImportedLake {
         store: imported, ..
     } = (given.import)(from, store.lake().clone(), None, import_seams())
         .await
@@ -2384,13 +2374,13 @@ pub(super) struct CopyLine {
 pub(super) fn copy_lines(dir: &Path, file: &str) -> Result<Vec<CopyLine>, Failure> {
     let bytes = read(dir, file)?;
     let broken = |e: String| Failure::new(format!("{file} of the export does not restore: {e}"));
-    let mut events = crate::log::Restoring::new(bytes.as_slice(), true);
+    let mut events = lakelands_core::log::Restoring::new(bytes.as_slice(), true);
     let mut out = Vec::new();
     while let Some(read) = events.next_event().map_err(|e| broken(format!("{e:?}")))? {
         let at = bytes.get(read.unit as usize..).unwrap_or_default();
         let first = at.split(|b| *b == b'\n').next().unwrap_or_default();
         let first: Value = serde_json::from_slice(first).map_err(|e| broken(e.to_string()))?;
-        let (line, block) = match crate::log::is_block(&first) {
+        let (line, block) = match lakelands_core::log::is_block(&first) {
             true => (None, Some((read.unit, read.end))),
             false => (Some(first), None),
         };
@@ -2575,12 +2565,13 @@ fn stood(dir: &Path, file: &str) -> Result<Vec<Stood>, Failure> {
     let broken = |e: String| Failure::new(format!("{file} of the export is not read: {e}"));
     let (mut input, mut out) = (bytes.as_slice(), Vec::new());
     while let Some(unit) =
-        crate::log::read_unit(&mut input).map_err(|e| broken(format!("{e:?}")))?
+        lakelands_core::log::read_unit(&mut input).map_err(|e| broken(format!("{e:?}")))?
     {
         out.push(match unit {
-            crate::log::Unit::Line(line) => Stood::Line(line),
-            crate::log::Unit::Block(block, _, head, z) => {
-                let raw = crate::log::inflate(&block, &z).map_err(|f| broken(format!("{f:?}")))?;
+            lakelands_core::log::Unit::Line(line) => Stood::Line(line),
+            lakelands_core::log::Unit::Block(block, _, head, z) => {
+                let raw = lakelands_core::log::inflate(&block, &z)
+                    .map_err(|f| broken(format!("{f:?}")))?;
                 let head = serde_json::from_slice(&head).map_err(|e| broken(e.to_string()))?;
                 let body = raw.strip_suffix(b"\n").unwrap_or(&raw);
                 Stood::Block(
@@ -2654,7 +2645,7 @@ async fn a_framed_export_whose_stored_form_breaks_is_refused_naming_the_flaw(
     let frame: Option<Value> = lines.first().and_then(|l| serde_json::from_slice(l).ok());
     let (Some(p), Some(frame)) = (
         head["block"]["first"].as_u64(),
-        frame.filter(crate::log::is_frame),
+        frame.filter(lakelands_core::log::is_frame),
     ) else {
         fail!(
             "the block of {file} names its first position, and its events, which share \
@@ -2974,7 +2965,7 @@ async fn a_restore_through_a_position_holds_the_lake_at_the_end_of_an_append(
             store.lake().clone(),
             None,
             import_seams(),
-            crate::conformance::Importing {
+            crate::Importing {
                 through: Some(at),
                 by: None,
             },

@@ -14,7 +14,7 @@
 use lakelands_api::describe::TypeDescription;
 use lakelands_api::ontology::{ANNOTATIONS_MAX_BYTES, Annotations};
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     ROUND_TRIP = annotations_round_trip_through_declare_the_feed_and_describe,

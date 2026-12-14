@@ -8,7 +8,7 @@ use lakelands_api::error::Aimless;
 use lakelands_api::query::VectorTerm;
 
 use super::search::doc_search;
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     HIDDEN_MOVES_NO_SCORE = a_record_the_read_may_not_see_moves_no_hybrid_score,

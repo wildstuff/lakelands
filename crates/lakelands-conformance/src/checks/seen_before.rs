@@ -9,8 +9,8 @@ use lakelands_api::IngestOpts;
 
 use super::erasable::{again, first, person, with};
 use super::removed::{acts, at, erased};
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check!(
     SEEN_BEFORE = a_late_delivery_of_old_observations_is_taken_back_by_the_time_seen,

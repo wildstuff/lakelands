@@ -8,8 +8,8 @@
 use lakelands_api::Value;
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{doors, owner, step, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, step, type_of};
+use crate::prelude::*;
 
 check!(
     BOTH_WAYS = a_walk_over_a_derived_relation_finds_exactly_the_matching_records_both_ways,

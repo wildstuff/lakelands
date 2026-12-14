@@ -8,8 +8,8 @@ use lakelands_api::error::RecordName;
 use lakelands_api::write::Committed;
 use lakelands_api::{IngestOpts, ingest_all_with};
 
-use crate::conformance::fixture::{committed, refused_unmoved, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{committed, refused_unmoved, source_record};
+use crate::prelude::*;
 
 check! { ZERO_IS_FREE = expected_version_zero_writes_a_free_key, "125: a record that expects `Version(0)` is written where its key holds none, and refused `conflict` naming `expected` 0 and the version found where one stands, as `upsert` spells it" }
 check! { WRONG_VERSION = a_wrong_expected_version_is_conflict_with_index_and_record, "125: a record whose expected version is not the key's is refused `conflict` with `expected` and `actual`, wrapped with its `index`, `from` and `record` as every ingest refusal is, and its window appends nothing; at the right version it is written and moves the version by one" }

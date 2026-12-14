@@ -9,8 +9,8 @@ use lakelands_api::Value;
 use lakelands_api::query::Depth;
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{doors, order, owner, reference, source_record, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, order, owner, reference, source_record, step};
+use crate::prelude::*;
 
 check!(
     DEGREE_COUNTS = degree_counts_each_records_links_to_ends_it_may_see_highest_first,
@@ -595,7 +595,7 @@ async fn components_with_no_start_type_grow_from_every_linked_record(
     for (max, fits) in [(13, true), (12, false)] {
         let limits = Limits {
             max_graph_nodes: max,
-            ..crate::conformance::fixture::limits()
+            ..crate::fixture::limits()
         };
         let reopened = (given.relimit)(store.clone(), Seams::default(), limits).await;
         let reopened = reopened.doing("reopening the lake")?;
@@ -826,7 +826,7 @@ async fn components_past_the_lakes_max_graph_nodes_are_refused_too_large(
     lake(store.as_ref()).await?;
     let limits = |max_graph_nodes| Limits {
         max_graph_nodes,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits(8));
     let store = store.await.map_err(|e| {
@@ -864,8 +864,7 @@ async fn components_past_the_lakes_max_graph_nodes_are_refused_too_large(
         "components that reach eight records past a cap of 7 are refused as too_large \
          naming 7; it failed with {err:?}"
     );
-    crate::conformance::fixture::head_unmoved(store.as_ref(), before, "a measure past the cap")
-        .await
+    crate::fixture::head_unmoved(store.as_ref(), before, "a measure past the cap").await
 }
 
 async fn a_measure_refuses_depth_where_to_order_by_and_one_way_components(store: Store) -> Held {
@@ -974,7 +973,7 @@ async fn a_measure_is_read_whole_in_one_page_up_to_max_graph_nodes(
         default_limit: 2,
         max_limit: 2,
         max_graph_nodes: 8,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits);
     let store = store.await.map_err(|e| {

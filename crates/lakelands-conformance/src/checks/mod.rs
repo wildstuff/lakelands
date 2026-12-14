@@ -48,7 +48,7 @@ mod derived_relations;
 mod describe;
 mod durations;
 mod embeddings;
-pub(in crate::conformance) mod erasable;
+pub(crate) mod erasable;
 mod erase;
 mod export;
 mod extract;

@@ -1,8 +1,8 @@
 //! A host reads a lake's log format before it opens it
 //! (`lakelands_store::lake_format`, lakelands#2029).
-use crate::conformance::ImportedLake;
-use crate::conformance::Lines;
-use crate::conformance::prelude::*;
+use crate::ImportedLake;
+use crate::Lines;
+use crate::prelude::*;
 use lakelands_api::LakeId;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::error::Situation;
@@ -27,7 +27,7 @@ async fn a_lakes_log_format_is_read_before_an_open_and_nothing_is_made(
     let seams = Seams::default;
     let lake = store.lake().clone();
     Lake::of(store.as_ref())
-        .declare(crate::conformance::fixture::type_of("note", &[]))
+        .declare(crate::fixture::type_of("note", &[]))
         .await?;
     let found = (given.format)(lake.clone(), None, seams());
     ensure!(
@@ -94,7 +94,7 @@ async fn a_lakes_log_format_is_read_before_an_open_and_nothing_is_made(
             body: EventBody::LeaseTaken { fence, holder },
             ..template.clone()
         };
-        (vec![crate::conformance::fixture::canonical_line(event)], 0)
+        (vec![crate::fixture::canonical_line(event)], 0)
     });
     let c = (given.continued)(Some(store), lake.clone(), line, OpenMode::Read, seams());
     c.await.doing("continuing the lake below the store")?;

@@ -4,8 +4,8 @@
 
 use lakelands_api::event::{ChangeKind, DepthBound};
 
-use crate::conformance::fixture::{reference, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{reference, source_record};
+use crate::prelude::*;
 
 check!(
     TRIGGER_DROPPED = a_trigger_past_its_depth_drops_instead_of_firing,

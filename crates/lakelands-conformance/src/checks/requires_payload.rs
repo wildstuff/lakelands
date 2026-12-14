@@ -13,7 +13,7 @@ use lakelands_api::seam::SETTING_TYPE;
 
 use super::only::holder;
 use super::paths::{accept, unlisted};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     PAYLOAD_REQUIRED = a_verbs_requires_reads_the_calls_payload_in_the_write_it_guards,

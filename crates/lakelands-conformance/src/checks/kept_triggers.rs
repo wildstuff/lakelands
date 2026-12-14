@@ -4,7 +4,7 @@
 
 use lakelands_api::event::ChangeKind;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     KEPT_TRIGGER = a_trigger_on_a_kept_view_fires_where_a_groups_row_is_put,
@@ -236,10 +236,9 @@ async fn a_trigger_on_a_view_over_a_kept_view_fires_and_drops_as_at_a_record(sto
         got == want,
         "`i1` of 150 fires {want:?}, `strict` not over a row without `top`; it set off {got:?}"
     );
-    let cat = s.catalog(crate::conformance::fixture::reactive(1, None));
+    let cat = s.catalog(crate::fixture::reactive(1, None));
     let more = json!({"customer": "c1", "amount": "10"});
-    let wrote =
-        crate::conformance::fixture::try_upsert(cat.as_ref(), &l.own, "invoice", "i2", more);
+    let wrote = crate::fixture::try_upsert(cat.as_ref(), &l.own, "invoice", "i2", more);
     let at = wrote.await.must("a reaction at depth 1")?.position();
     let want = vec![row("deep", "all", true), row("lax", "c1", false)];
     let got = set_off(at).await?;
@@ -348,7 +347,7 @@ async fn what_would_unkeep_a_trigger_on_a_view_is_refused(store: Store) -> Held 
         if held {
             l.upsert("invoice", "i9", invoice("c2", "40", "open"))
                 .await?;
-            crate::conformance::fixture::restrict(s, "invoice", "i9", "a hold").await?;
+            crate::fixture::restrict(s, "invoice", "i9", "a hold").await?;
         }
         let (open, key) = (patch(invoice("c2", "5", "open")), key.into());
         let wrote = l.cat.upsert(&only, &ty, &key, open, WriteOpts::default());
@@ -605,7 +604,7 @@ async fn a_trigger_on_a_view_grouped_by_a_term_fires_as_on_its_twin(
         let mut lanes = Vec::new();
         for (source, _, _) in LANES {
             let records = (readings.iter())
-                .map(|(k, f)| crate::conformance::fixture::source_record(source, k, f.clone()))
+                .map(|(k, f)| crate::fixture::source_record(source, k, f.clone()))
                 .collect();
             let from = s.head().await.must("the head")?.next();
             l.ingest("meter", records)
@@ -709,7 +708,7 @@ async fn a_trigger_on_a_view_grouped_by_a_term_fires_as_on_its_twin(
     for (source, _, end) in LANES {
         let records = two
             .iter()
-            .map(|(k, f)| crate::conformance::fixture::source_record(source, k, f.clone()))
+            .map(|(k, f)| crate::fixture::source_record(source, k, f.clone()))
             .collect();
         let r = l.ingest("meter", records).await;
         let named = match &r {
@@ -788,7 +787,7 @@ async fn a_trigger_on_a_view_grouped_by_a_zoned_day_fires_as_on_its_twin(store: 
         let records = (readings.iter())
             .map(|(k, at)| {
                 let f = json!({"meter": "m1", "at": at, "litres": "60"});
-                crate::conformance::fixture::source_record(ty, k, f)
+                crate::fixture::source_record(ty, k, f)
             })
             .collect();
         let from = s.head().await.must("the head")?.next();

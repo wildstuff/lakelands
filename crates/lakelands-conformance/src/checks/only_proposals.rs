@@ -7,8 +7,8 @@ use lakelands_api::ontology::StorageKind::{Number, Text};
 use lakelands_api::write::Outcome;
 
 use super::only::{alice, claims, de, holder, said};
-use crate::conformance::backing::{KIND, plug, unplug};
-use crate::conformance::prelude::*;
+use crate::backing::{KIND, plug, unplug};
+use crate::prelude::*;
 
 check!(
     ONLY_PROPOSES = a_holder_of_only_proposes_its_own_records,
@@ -198,7 +198,7 @@ async fn a_holder_of_only_proposes_its_own_records(store: Store) -> Held {
         ("no key", None, json!({}), &keyless),
         ("an undeclared member", Some(&c1), json!({"x": 1}), &ng),
     ] {
-        let sent = crate::conformance::fixture::patch(payload.clone());
+        let sent = crate::fixture::patch(payload.clone());
         let called = cat.call(&alice, &give, key, sent, Default::default()).await;
         row(&format!("`give` called with {what}"), said(called), want);
         let w = json!({"write": "call", "verb": "give", "key": key, "payload": payload});
@@ -363,14 +363,14 @@ async fn a_holder_of_only_proposes_its_own_records(store: Store) -> Held {
     row("after `bill` is re-keyed", accept(p).await, &moved("k4"));
     // A link is its holder's by its end records: her pinned proposal on
     // the link `c1:t1` is refused once `c1` moved, though the link did not.
-    let on_trip = crate::links::link_type_name(&"claim".into(), &"on_trip".into());
+    let on_trip = lakelands_core::links::link_type_name(&"claim".into(), &"on_trip".into());
     let set = json!([{"field": "label", "value": "'x'"}]);
     l.declare_json(
         json!({"declare": "verb", "name": "relabel", "on": on_trip.as_str(),
                           "risk": "high", "effect": "write", "set": set}),
     )
     .await?;
-    let link = crate::links::link_key(&"c1".into(), &"t1".into());
+    let link = lakelands_core::links::link_key(&"c1".into(), &"t1".into());
     let (none, opts) = (Default::default(), Default::default());
     let relabel = VerbName::from("relabel");
     let proposed = cat.call(&alice, &relabel, Some(&link), none, opts);

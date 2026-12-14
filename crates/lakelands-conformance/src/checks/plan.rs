@@ -5,7 +5,7 @@ use lakelands_api::write::{Change, Plan, ProposedWrite, ValueTypeMigration, Writ
 
 use super::erasable::again as reopened;
 use super::only::{de, holder};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     PLAN_TELLS = a_change_tells_its_plan_before_it_acts,

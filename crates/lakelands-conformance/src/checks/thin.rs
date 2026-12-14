@@ -3,7 +3,7 @@
 //! act or not. The act's reads and writes on every engine are S5's and
 //! S6's rows; this one holds the answers' form for every engine alike.
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     THIN_REFUSALS = a_thinning_refuses_in_six_named_cases,

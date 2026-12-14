@@ -8,8 +8,8 @@
 
 use lakelands_api::write::{Breach, MigrationReport, Outcome, ValueTypeMigration};
 
-use crate::conformance::fixture::{Answer, ingest, reviewer, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{Answer, ingest, reviewer, source_record};
+use crate::prelude::*;
 
 check!(
     CLOCK_JUDGED_AT_THE_WRITE = a_constraint_compares_the_record_with_the_write_s_clock,

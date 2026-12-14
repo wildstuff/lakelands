@@ -4,8 +4,8 @@
 //! history, so a read pinned to an earlier position answers with the
 //! setting of that position, not today's.
 
-use crate::conformance::fixture::derived;
-use crate::conformance::prelude::*;
+use crate::fixture::derived;
+use crate::prelude::*;
 
 check!(
     SETTING_AS_OF = a_setting_is_read_as_it_stood_at_the_position_read,
@@ -173,9 +173,7 @@ check!(
 );
 
 async fn a_view_kept_setting_holds_true_or_false(store: Store) -> Held {
-    use crate::conformance::fixture::{
-        count_view, head_unmoved, invalid_case, refused_on, try_upsert,
-    };
+    use crate::fixture::{count_view, head_unmoved, invalid_case, refused_on, try_upsert};
     use lakelands_api::describe::{Kept, NotKept};
     use lakelands_api::error::Case;
     let l = Lake::of(store.as_ref());
@@ -224,7 +222,7 @@ check!(
 
 async fn describe_tells_the_lake_s_settings_to_a_holder_of_schema(store: Store) -> Held {
     use super::only::holder;
-    use crate::conformance::fixture::{field_access, head_unmoved, invalid_said, try_upsert};
+    use crate::fixture::{field_access, head_unmoved, invalid_said, try_upsert};
     use lakelands_api::error::{Case, Place, Said};
     use lakelands_api::settings::{Layer, PerType, SETTINGS};
     use serde_json::Value;
@@ -318,7 +316,7 @@ check!(
 
 async fn a_setting_record_is_told_as_were_the_hidden_absent(store: Store) -> Held {
     use super::only::{holder, not_found, not_granted};
-    use crate::conformance::fixture::{get_at, head_unmoved, patch};
+    use crate::fixture::{get_at, head_unmoved, patch};
     use lakelands_api::write::{ProposalFilter, ProposedWrite};
     use lakelands_api::{RecordKey, TypeName, WriteOpts};
     let l = Lake::of(store.as_ref());
@@ -465,7 +463,7 @@ check!(
 
 async fn settings_are_paged_counted_and_written_as_told(store: Store, given: Given) -> Held {
     use super::only::holder;
-    use crate::conformance::fixture::{count_view, get_at, patch};
+    use crate::fixture::{count_view, get_at, patch};
     use lakelands_api::query::{Pattern, QueryResult};
     use lakelands_api::{TypeName, Version, WriteOpts};
     use std::collections::BTreeMap;
@@ -674,9 +672,7 @@ async fn conditions_told(
     held: bool,
 ) -> Result<(Vec<String>, Vec<String>), Failure> {
     use super::only::holder;
-    use crate::conformance::fixture::{
-        object_set_on, patch, trigger_on, try_upsert, view_of, write_verb,
-    };
+    use crate::fixture::{object_set_on, patch, trigger_on, try_upsert, view_of, write_verb};
     use lakelands_api::write::{Declaration, Outcome};
     const READ: &str = "setting('sort_index.secret') is not null";
     let l = Lake::of(s);
@@ -837,7 +833,7 @@ async fn a_setting_is_read_on_the_day_asked(store: Store, reopen: Reopen) -> Hel
 async fn vats(store: &dyn LakeStore) -> Result<String, Failure> {
     let l = Lake::of(store);
     let shown = |r: &lakelands_api::Record| {
-        let vat = crate::conformance::fixture::decimal(r.fields.get("vat"));
+        let vat = crate::fixture::decimal(r.fields.get("vat"));
         let vat = vat.map(|d| d.normalize().to_string()).unwrap_or_default();
         format!("{} {vat}", r.key.0)
     };
@@ -1027,7 +1023,7 @@ async fn a_record_keeps_the_period_of_its_write(store: Store, reopen: Reopen) ->
     l.upsert(ty, "vat_rate", corrected).await?;
     let vat = async |store: &dyn LakeStore| {
         let r = Lake::of(store).read("invoice", "july").await?;
-        let d = crate::conformance::fixture::decimal(r.fields.get("vat"));
+        let d = crate::fixture::decimal(r.fields.get("vat"));
         Ok::<_, Failure>(d.map(|d| d.normalize().to_string()))
     };
     let live = vat(store.as_ref()).await?;

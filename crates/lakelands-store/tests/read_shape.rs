@@ -22,7 +22,7 @@ use lakelands_api::principal::TypeGrants;
 use lakelands_api::read::{Find, Found};
 use lakelands_api::write::Migration;
 use lakelands_api::{Access, Error, Grants, LakeStore, Position, PrincipalKind, TypeName};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, computed_by, field, field_access, find_where, principal, read, read_at, reads_all,
     restrict, source_record, sourced, type_decl, type_of, value,
 };
@@ -216,7 +216,7 @@ async fn a_write_a_restriction_a_purge_and_a_kept_state_end_no_range() {
         value(&r, "c").and_then(|v| v.as_f64())
     };
     let found = async |ty: &str| {
-        let all = lakelands_core::conformance::fixture::all(l.cat.as_ref(), &agent, ty);
+        let all = lakelands_conformance::fixture::all(l.cat.as_ref(), &agent, ty);
         let keys = all.await.unwrap().into_iter().map(|r| r.key.to_string());
         keys.collect::<Vec<_>>()
     };

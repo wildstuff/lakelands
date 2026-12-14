@@ -9,8 +9,8 @@ use lakelands_api::error::RecordName;
 use lakelands_api::principal::{Grants, PrincipalKind};
 
 use super::removed::{at, erased};
-use crate::conformance::fixture::{ingest, source_record, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, source_record, upsert};
+use crate::prelude::*;
 
 check!(
     ADMITTED = an_admitted_source_writes_an_authored_field_and_no_other_source_does,

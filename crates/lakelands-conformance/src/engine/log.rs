@@ -21,8 +21,8 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::{EngineHarness, chain, event, seal};
-use crate::conformance::fixture::{Must, is_invalid};
-use crate::conformance::{Failure, Held};
+use crate::fixture::{Must, is_invalid};
+use crate::{Failure, Held};
 
 engine_check! { BYTES_UNCHANGED = appended_bytes_come_back_unchanged, "log format §1.2: the engine keeps each event's canonical bytes and returns them unchanged, so the store can verify the hash chain over what it reads" }
 engine_check! { IMPORT_KEEPS_FENCES = an_import_keeps_each_events_fence_and_the_next_lease_is_greater, "030 and log format §4.1: `import` stores events carried over from another lake with the fences they were written under, which never fall, refuses a fence below the one before it, and the next lease taken is greater than every fence imported" }
@@ -476,7 +476,7 @@ fn a_sealed_segment_is_digested_over_its_events_as_they_restore(engine: &dyn Lak
         file.extend_from_slice(&e.bytes);
         file.push(b'\n');
     }
-    let digest = crate::canonical::hex(&Sha256::digest(&file));
+    let digest = lakelands_core::canonical::hex(&Sha256::digest(&file));
     ensure!(
         sealed.first == Position(0) && sealed.last == Position(2) && sealed.digest.0 == digest,
         "the sealed segment is {sealed:?}; it must run from 0 to 2 with digest {digest}"
@@ -821,7 +821,7 @@ const FORMAT: u64 = lakelands_api::event::LOG_FORMAT_VERSION as u64;
 
 /// `n` chained events of format `v` from position `start`, following
 /// `prev`, under `lease`, sharing `known_at` and their body's `kind`, as
-/// one append stores them (`crate::log::frame_append`), and the events
+/// one append stores them (`lakelands_core::log::frame_append`), and the events
 /// they restore to.
 fn framed(
     v: u64,
@@ -844,7 +844,7 @@ fn framed(
             "prev": prev.0,
             "v": v,
         });
-        let hash = Digest(crate::canonical::sha256_hex(&event));
+        let hash = Digest(lakelands_core::canonical::sha256_hex(&event));
         event["hash"] = json!(hash.0);
         stored.push(CanonicalEvent {
             position: Position(p),
@@ -852,13 +852,13 @@ fn framed(
             prev: prev.clone(),
             hash: hash.clone(),
             fence,
-            bytes: crate::canonical::to_vec(&event),
+            bytes: lakelands_core::canonical::to_vec(&event),
             frame: None,
         });
         events.push(event);
         prev = hash;
     }
-    crate::log::frame_append(&mut stored);
+    lakelands_core::log::frame_append(&mut stored);
     (stored, events)
 }
 
@@ -866,7 +866,7 @@ fn framed(
 fn restored_all(
     stored: &[CanonicalEvent],
 ) -> std::result::Result<Vec<serde_json::Value>, lakelands_api::error::Flaw> {
-    let mut restorer = crate::log::Restorer::default();
+    let mut restorer = lakelands_core::log::Restorer::default();
     stored
         .iter()
         .map(|e| restorer.restore_json(e).map(|(event, _)| event))
@@ -921,7 +921,7 @@ fn an_append_that_holds_a_frame_in_part_is_refused_whole(engine: &dyn LakeEngine
     let lease = engine.take_lease("conformance").must("taking the lease")?;
     let (stored, _) = framed(FORMAT, 0, 3, &Digest::zero(), &lease);
     let refused = |answer: lakelands_api::Result<()>, position: u64, what: &str| -> Held {
-        let case = crate::conformance::fixture::invalid_case(&answer);
+        let case = crate::fixture::invalid_case(&answer);
         ensure!(
             case == Some(&lakelands_api::error::Case::AppendFrame {
                 position: Position(position)
@@ -950,7 +950,7 @@ fn an_append_that_holds_a_frame_in_part_is_refused_whole(engine: &dyn LakeEngine
     // The first event alone, whole, and then the frame's later events.
     let mut whole = stored[0].clone();
     (whole.bytes, whole.frame) = (
-        crate::canonical::to_vec(
+        lakelands_core::canonical::to_vec(
             &restored_all(&stored[..1]).map_err(|f| Failure::new(format!("{f:?}")))?[0],
         ),
         None,
@@ -1014,10 +1014,10 @@ fn a_segment_of_whole_lines_and_framed_ones_is_digested_over_its_events_restored
         .ok_or_else(|| Failure::new("sealing a segment of eight events answered none"))?;
     let mut file = Vec::new();
     for e in &events {
-        file.extend(crate::canonical::to_vec(e));
+        file.extend(lakelands_core::canonical::to_vec(e));
         file.push(b'\n');
     }
-    let digest = crate::canonical::hex(&Sha256::digest(&file));
+    let digest = lakelands_core::canonical::hex(&Sha256::digest(&file));
     ensure!(
         (sealed.first, sealed.last, &sealed.digest.0) == (Position(0), Position(7), &digest),
         "the sealed segment is {sealed:?}; it must run from 0 to 7 with the digest of its events \
@@ -1044,16 +1044,16 @@ fn edit_line(stored: &mut [CanonicalEvent], at: usize, edit: impl FnOnce(&mut Va
     let mut line: Value = serde_json::from_slice(&stored[at].bytes)
         .map_err(|e| Failure::new(format!("a stored line is JSON: {e}")))?;
     edit(&mut line);
-    let edited = crate::canonical::to_vec(&line);
+    let edited = lakelands_core::canonical::to_vec(&line);
     let frame = stored[at]
         .frame
         .clone()
         .ok_or_else(|| broken("is carried"))?;
-    let block = crate::log::block_of(&frame).and_then(|b| b.ok());
+    let block = lakelands_core::log::block_of(&frame).and_then(|b| b.ok());
     let block = block.ok_or_else(|| broken("is one"))?;
     let feed = frame.bytes.iter().position(|b| *b == b'\n').unwrap_or(0);
-    let raw =
-        crate::log::inflate(&block, &frame.bytes[feed + 1..]).map_err(|_| broken("inflates"))?;
+    let raw = lakelands_core::log::inflate(&block, &frame.bytes[feed + 1..])
+        .map_err(|_| broken("inflates"))?;
     let mut lines: Vec<&[u8]> = raw[..raw.len() - 1].split(|b| *b == b'\n').collect();
     let framed = usize::from(
         lines
@@ -1072,7 +1072,7 @@ fn edit_line(stored: &mut [CanonicalEvent], at: usize, edit: impl FnOnce(&mut Va
         .and_then(|()| z.finish())
         .map_err(|_| broken("compresses"))?;
     let (raw, stored_bytes) = (raw.len() as u64, z.len() as u64);
-    let mut bytes = crate::log::Block {
+    let mut bytes = lakelands_core::log::Block {
         raw,
         stored: stored_bytes,
         ..block
@@ -1151,7 +1151,7 @@ fn a_framed_append_that_does_not_restore_comes_back_unchanged_and_is_refused_whe
             .append(&lease, &stored)
             .must(&format!("appending three events framed where {what}"))?;
         let read = engine.read(Position(0), 10).must("reading the log")?;
-        let back = crate::log::restore_json(&read[at as usize]);
+        let back = lakelands_core::log::restore_json(&read[at as usize]);
         ensure!(
             read == stored && back.as_ref().err() == Some(&flaw),
             "where {what}, the log reads back {:?}, as appended, and the event at {at} is \

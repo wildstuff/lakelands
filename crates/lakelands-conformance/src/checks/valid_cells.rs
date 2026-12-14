@@ -5,8 +5,8 @@
 //! merged sources (`docs/decisions/006-grants-not-roles.md`,
 //! `docs/decisions/028-authoring-is-strict-and-whole.md`).
 
-use crate::conformance::fixture::{declared_below, get_at};
-use crate::conformance::prelude::*;
+use crate::fixture::{declared_below, get_at};
+use crate::prelude::*;
 
 /// A read at `day` of 2026, as of `as_of`.
 fn on(day: Option<&str>, as_of: Option<Position>) -> ReadAt {

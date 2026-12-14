@@ -12,8 +12,8 @@
 
 use lakelands_api::write::ProposalKind;
 
-use crate::conformance::fixture::{doors, reviewer, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, reviewer, type_of};
+use crate::prelude::*;
 
 check!(
     DECLARED_ON_ACCEPT = a_proposed_declaration_takes_effect_only_when_accepted,
@@ -330,7 +330,7 @@ async fn a_proposed_migration_is_accepted_only_on_the_shape_it_was_proposed_on(
     ensure!(
         matches!(reason(&refused), Some(Refusal::Invalid(..)))
             && pending(store.as_ref(), true, &drop_title).await?
-            && crate::conformance::fixture::value(&a, "owner") == Some(&json!("ada")),
+            && crate::fixture::value(&a, "owner") == Some(&json!("ada")),
         "a migration proposed before `owner` was added must be refused as invalid when accepted \
          after, stay pending, and leave `owner` with its value; the accept answered {refused:?} \
          and `a` reads {:?}",

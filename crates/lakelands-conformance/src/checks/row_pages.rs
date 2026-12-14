@@ -9,8 +9,8 @@
 use lakelands_api::Value;
 use lakelands_api::id::Cursor;
 
-use crate::conformance::fixture::{order, reference, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{order, reference, step};
+use crate::prelude::*;
 
 check!(
     ROW_PAGES = a_patterns_pages_are_its_rows_read_in_one_page,
@@ -289,7 +289,7 @@ async fn rows_read_whole_past_the_lakes_max_graph_nodes_are_refused(
     family(&l, &store, "h", 40, true, false).await?;
     let limits = Limits {
         max_graph_nodes: 30,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits).await;
     let store = store.doing("opening again with a cap of 30")?;
@@ -319,8 +319,7 @@ async fn rows_read_whole_past_the_lakes_max_graph_nodes_are_refused(
              `{member}`, with a sentence that names the way out ({way}); it failed with {told} \
              ({err:?})"
         );
-        crate::conformance::fixture::head_unmoved(store.as_ref(), before, "rows past the cap")
-            .await?;
+        crate::fixture::head_unmoved(store.as_ref(), before, "rows past the cap").await?;
     }
     // A reader not shown some starts and ends is bounded by the rows it
     // is answered: 27 of 40 invoices, under the cap; the owner's 40 are

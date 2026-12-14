@@ -4,8 +4,8 @@
 use lakelands_api::ontology::StorageKind::{Number, Text};
 use lakelands_api::tools::Door;
 
-use crate::conformance::fixture::type_of;
-use crate::conformance::prelude::*;
+use crate::fixture::type_of;
+use crate::prelude::*;
 
 check!(
     SET_DECLARED_OVER_RECORDS = a_sets_declaration_decides_the_membership_of_the_records_there,
@@ -201,7 +201,7 @@ async fn a_type_declared_again_decides_the_sets_its_computed_fields_move(
     );
     head_unmoved(store.as_ref(), before, "the refused declaration").await?;
     let backed = Seams {
-        backings: crate::conformance::backing::backings(),
+        backings: crate::backing::backings(),
         ..Seams::default()
     };
     let opened = (given.relimit)(store, backed, limits()).await;
@@ -244,7 +244,7 @@ async fn a_type_declared_again_decides_the_sets_its_computed_fields_move(
     // A field computed outside the lake keeps its value through the walk:
     // `ebig` reads `ext`, an echo of `twice`, and nothing moves at the
     // declaration; `t1` leaves where its output lands, `t3` never.
-    let echo = json!({"declare": "function", "name": "echo", "backing": crate::conformance::backing::KIND,
+    let echo = json!({"declare": "function", "name": "echo", "backing": crate::backing::KIND,
         "inputs": [{"name": "twice", "type": {"kind": "number"}}],
         "config": {"token": "set_recomputed", "echo": "twice"}});
     l.declare_json(echo).await?;

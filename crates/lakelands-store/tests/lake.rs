@@ -27,7 +27,7 @@ use lakelands_api::{
     Error, Get, Grants, LakeStore, Location, Patch, Position, Principal, PrincipalKind, ReadAt,
     Refusal, SourceRecord, WriteContext, WriteOpts,
 };
-use lakelands_core::conformance::fixture::{invalid_case, searched};
+use lakelands_conformance::fixture::{invalid_case, searched};
 use lakelands_engine_mem::MemoryOpener;
 use probed::owner;
 use serde_json::json;
@@ -141,7 +141,7 @@ async fn a_read_only_handle_refuses_compact_and_the_writer_compacts_in_place() {
     let head = writer.head().await.unwrap();
     let marks = || {
         let marks = [("acme.llm_scope".into(), json!("cloud"))].into();
-        lakelands_core::conformance::backing::marking("sys.setting", marks)
+        lakelands_conformance::backing::marking("sys.setting", marks)
     };
     for (who, store) in [("a reader", &reader), ("a writer", &writer)] {
         if who == "a writer" {

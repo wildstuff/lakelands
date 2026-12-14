@@ -48,9 +48,9 @@ use lakelands_api::write::WriteOpts;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::conformance::fixture;
-use crate::conformance::fixture::{doors, owner, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture;
+use crate::fixture::{doors, owner, source_record};
+use crate::prelude::*;
 use Door::*;
 use Feature::*;
 use Hidden::*;

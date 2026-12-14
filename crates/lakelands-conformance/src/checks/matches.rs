@@ -10,7 +10,7 @@
 
 use lakelands_api::query::{Hit, MATCH_SPANS, Matched, Span};
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     MATCHES_NAMED = a_search_asked_for_matches_names_each_field_and_span_its_text_matched,

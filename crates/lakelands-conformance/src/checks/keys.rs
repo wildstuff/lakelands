@@ -8,8 +8,8 @@
 //! key alone gets its key fields from it. One more component, `#<n>`, keys
 //! the n-th record with the same key field values apart.
 
-use crate::conformance::fixture::{order, source_record, sourced};
-use crate::conformance::prelude::*;
+use crate::fixture::{order, source_record, sourced};
+use crate::prelude::*;
 
 check!(
     KEY_AND_KEY_FIELDS_AGREE = a_key_that_disagrees_with_its_key_fields_is_refused,

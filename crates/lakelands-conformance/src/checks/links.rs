@@ -14,8 +14,8 @@ use lakelands_api::principal::PrincipalKind;
 use lakelands_api::query::Edge;
 use lakelands_api::write::{Outcome, WriteOpts};
 
-use crate::conformance::fixture::{doors, fed, reference, source_record, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, fed, reference, source_record, step};
+use crate::prelude::*;
 
 check! { WRITTEN_AND_WALKED = a_link_is_written_and_walked_with_its_fields, "035 and §2.3: a relation with neither `via` nor `derived` is carried by link records; the walk follows it out and in, and the edge carries the link's own fields" }
 check! { ONE_PER_PAIR = writing_a_link_again_changes_its_fields_and_keeps_one_link, "035: a link is keyed by its pair, so writing it again changes its fields and advances its version, never adds a second link" }
@@ -299,7 +299,7 @@ async fn a_link_that_would_break_the_relations_cardinality_is_refused(store: Sto
 }
 
 async fn a_verb_on_a_link_type_keeps_what_the_link_door_keeps(store: Store) -> Held {
-    use crate::conformance::fixture::alike_renamed;
+    use crate::fixture::alike_renamed;
     use lakelands_api::write::Declaration;
     let l = lake(store.as_ref()).await?;
     let Lake { cat, own } = &l;
@@ -334,7 +334,7 @@ async fn a_verb_on_a_link_type_keeps_what_the_link_door_keeps(store: Store) -> H
     let date = cat.declare(own, verb("date", "since")).await;
     date.must("declaring `date` on the link type")?;
     let ping = json!({"declare": "verb", "name": "ping", "on": LT, "risk": "low",
-        "effect": "external", "executor": crate::conformance::backing::EXECUTOR});
+        "effect": "external", "executor": crate::backing::EXECUTOR});
     l.declare_json(ping).await?;
     for (p, i) in [("p3", "i3"), ("p4", "i4")] {
         l.upsert("partner", p, json!({"name": p})).await?;
@@ -1101,7 +1101,7 @@ async fn narrowing_a_relations_cardinality_is_refused_while_links_would_break(
 }
 
 async fn a_set_declares_a_relation_and_what_stands_on_its_link_type(store: Store) -> Held {
-    use crate::conformance::fixture::{count_view, invalid_like, object_set_on, trigger_on};
+    use crate::fixture::{count_view, invalid_like, object_set_on, trigger_on};
     use lakelands_api::write::{Declaration, ProposedWrite};
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
@@ -1343,7 +1343,7 @@ async fn a_set_declares_a_relation_and_what_stands_on_its_link_type(store: Store
 }
 
 async fn a_migration_that_removes_a_relation_retires_its_live_links(store: Store) -> Held {
-    use crate::conformance::fixture::{all_found, events_from, find_at, get_at};
+    use crate::fixture::{all_found, events_from, find_at, get_at};
     use lakelands_api::event::EventBody;
     const FED: &str = "sys.link.invoice.fed";
     let l = lake(store.as_ref()).await?;
@@ -1529,9 +1529,7 @@ async fn a_migration_that_removes_a_relation_retires_its_live_links(store: Store
 async fn a_removed_relations_link_type_keeps_its_trigger_its_set_and_its_view(
     store: Store,
 ) -> Held {
-    use crate::conformance::fixture::{
-        all_found, count_view, events_from, get_at, object_set_on, trigger_on,
-    };
+    use crate::fixture::{all_found, count_view, events_from, get_at, object_set_on, trigger_on};
     use lakelands_api::event::EventBody;
     use lakelands_api::write::Declaration;
     const FED: &str = "sys.link.deal.fed";
@@ -1772,7 +1770,7 @@ async fn a_migration_meets_its_link_types_checks(store: Store) -> Held {
             ),
         ];
         for (door, r) in answers {
-            let said = crate::conformance::fixture::invalid_said(&r);
+            let said = crate::fixture::invalid_said(&r);
             let said = said.and_then(|s| serde_json::to_value(s).ok());
             ensure!(
                 said.is_some_and(|v| &v["code"] == code && v.to_string().contains("\"links\"")),
@@ -1791,7 +1789,7 @@ async fn a_migration_meets_its_link_types_checks(store: Store) -> Held {
     // reshaping migration too, at the preflight and at the apply.
     let before = store.head().await.must("reading the head")?;
     let embedded = json!([text("t"), {"name": "v", "type": {"kind": "vector", "dimensions": 3},
-        "authority": "derived", "embed": {"from": ["t"], "model": crate::conformance::backing::EMBED_MODEL}}]);
+        "authority": "derived", "embed": {"from": ["t"], "model": crate::backing::EMBED_MODEL}}]);
     let to = bill("text", "text", Some(embedded), false);
     let unbound = [
         ("preflight", pre(to.clone()).await.map(drop)),
@@ -1807,8 +1805,8 @@ async fn a_migration_meets_its_link_types_checks(store: Store) -> Held {
     head_unmoved(store.as_ref(), before, "an unbound embedding").await?;
     // Proposed with its backend bound, it is refused at the accept once
     // another model's backend is bound in its place.
-    let bind = |model| store.bind_embed(crate::conformance::backing::embedder_as(model, 3));
-    bind(crate::conformance::backing::EMBED_MODEL).must("binding the suite's backend")?;
+    let bind = |model| store.bind_embed(crate::backing::embedder_as(model, 3));
+    bind(crate::backing::EMBED_MODEL).must("binding the suite's backend")?;
     let (migration, report) = (Box::new(migration(to)), Default::default());
     let write = ProposedWrite::Migrate { migration, report };
     let Ok(Outcome::Proposed { proposal, .. }) = l.cat.propose(&l.own, write, "v".into()).await
@@ -1844,7 +1842,7 @@ async fn a_migration_meets_its_link_types_checks(store: Store) -> Held {
     ];
     for (to, code) in order {
         let r = l.try_declare(to).await;
-        let told = crate::conformance::fixture::invalid_said(&r)
+        let told = crate::fixture::invalid_said(&r)
             .and_then(|s| serde_json::to_value(s).ok())
             .is_some_and(|v| v["code"] == code);
         ensure!(

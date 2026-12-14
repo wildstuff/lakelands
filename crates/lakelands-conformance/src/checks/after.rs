@@ -10,8 +10,8 @@
 use lakelands_api::read::Order;
 use lakelands_api::{After, Value};
 
-use crate::conformance::fixture::{type_of, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{type_of, upsert};
+use crate::prelude::*;
 
 check!(
     AFTER_RESUMES = after_resumes_where_the_cursor_would,
@@ -99,7 +99,7 @@ async fn by_after(
 }
 
 fn order(dir: Direction, two: bool) -> Vec<Order> {
-    let by = |f: &str, dir| crate::conformance::fixture::order(f, OrderBy::Value, dir);
+    let by = |f: &str, dir| crate::fixture::order(f, OrderBy::Value, dir);
     let other = match dir {
         Direction::Asc => Direction::Desc,
         Direction::Desc => Direction::Asc,

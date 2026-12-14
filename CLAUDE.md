@@ -20,7 +20,7 @@ Every turn re-reads the whole session, so a lookup that takes one call
 instead of five is the cheapest work there is.
 
 - `scripts/map.sh` names every crate with its size and what it is for;
-  `scripts/map.sh <crate|dir>` (`store`, `core/src/conformance`) lists
+  `scripts/map.sh <crate|dir>` (`store`, `conformance/src/checks`) lists
   its source files with their lines and the first line of their module
   doc. A file of more than a few hundred lines is read by range, never
   whole.

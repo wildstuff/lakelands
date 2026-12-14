@@ -7,8 +7,8 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::principal::Grants;
 use lakelands_api::seam::AGING_RULE_TYPE;
 
-use crate::conformance::fixture::{ingest, reference, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, reference, source_record};
+use crate::prelude::*;
 
 check!(
     SET_ACROSS = a_sets_where_reads_a_field_across_an_edge,
@@ -585,7 +585,7 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
     head_unmoved(s, before, "the aging run that moved nothing").await?;
     // A preflight reads: on a handle that holds no lease it answers the
     // same and appends nothing.
-    let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
+    let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
     let lake = s.lake().clone();
     let c = (given.continued)(Some(store), lake, none, OpenMode::Read, Seams::default());
     let c = c.await.doing("opening the lake read-only")?;
@@ -601,7 +601,7 @@ async fn what_a_far_write_sets_off_is_held_to_the_ceiling(store: Store, given: G
 
 async fn a_set_across_an_edge_is_judged_with_what_it_reads(store: Store, given: Given) -> Held {
     let backed = Seams {
-        backings: crate::conformance::backing::backings(),
+        backings: crate::backing::backings(),
         ..Seams::default()
     };
     let store = (given.relimit)(store, backed, limits())
@@ -610,7 +610,7 @@ async fn a_set_across_an_edge_is_judged_with_what_it_reads(store: Store, given: 
     let (s, l) = (store.as_ref(), lake(&store).await?);
     graded(&l).await?;
     let echo = json!({"declare": "function", "name": "echo",
-        "backing": crate::conformance::backing::KIND,
+        "backing": crate::backing::KIND,
         "inputs": [{"name": "grade", "type": {"kind": "text"}}],
         "config": {"token": "set_across", "echo": "grade"}});
     l.declare_json(echo).await?;
@@ -1061,8 +1061,7 @@ async fn a_log_holding_a_set_that_reads_the_clock_opens_and_replays(
     l.upsert("task", "t2", json!({"owner": "a", "due_on": "2999-01-01"}))
         .await?;
     let late = object_set_on("late", "task", "due_on < now()");
-    let store =
-        crate::conformance::fixture::declared_below(store, &given, vec![late.clone()]).await?;
+    let store = crate::fixture::declared_below(store, &given, vec![late.clone()]).await?;
     let lake = store.lake().clone();
     let members = |l: Lake| async move {
         let rows = l.all_found("task", find_where("in_set('late')")).await?;

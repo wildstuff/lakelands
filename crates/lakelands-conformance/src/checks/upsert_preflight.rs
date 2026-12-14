@@ -8,7 +8,7 @@
 
 use lakelands_api::principal::WriteContext;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     UPSERT_JUDGED_AS_WRITTEN = an_upsert_is_judged_as_it_would_be_written,

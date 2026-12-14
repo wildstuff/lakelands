@@ -8,8 +8,8 @@
 
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{reference, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{reference, source_record};
+use crate::prelude::*;
 
 check!(
     LINK_TRIGGER_FIRES = a_trigger_on_a_link_type_fires_on_link_rewrite_unlink_and_ingest,

@@ -7,10 +7,10 @@ use lakelands_api::error::Missing;
 use lakelands_api::write::{Outcome, WriteOpts};
 
 use super::only::holder;
-use crate::conformance::backing::{EMBED_MODEL, KIND};
-use crate::conformance::fixture;
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::backing::{EMBED_MODEL, KIND};
+use crate::fixture;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check!(
     COMPUTED_REFERENCE = a_reference_a_record_computes_is_judged_as_one_its_writer_sends,

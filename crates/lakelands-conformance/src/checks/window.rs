@@ -4,8 +4,8 @@
 //! `limits.window_keys` and a key page only to `FEW_HOLDERS`; past either,
 //! the read takes the other side and answers the same.
 
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 use lakelands_api::read::Found;
 
 const NARROW: &str = "v >= 100 and v <= 150";

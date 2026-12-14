@@ -8,8 +8,8 @@
 
 use lakelands_api::write::Outcome;
 
-use crate::conformance::fixture::{get_at, said_like, try_upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, said_like, try_upsert};
+use crate::prelude::*;
 
 check!(
     BUNDLE_WHOLE = a_bundle_with_forward_references_is_applied_whole_or_not_at_all,
@@ -207,10 +207,10 @@ async fn a_yaml_bundle_carries_constraints_flags_and_borrows_and_refuses_what_it
         "name: invoice\nfields:\n  amount: number\nconstraints:\n  positive:\n    holds: amount > 0\n    severity: high\n",
     );
     ensure!(
-        crate::bundle::parse(&files(&[borrow, unknown])).is_err(),
+        lakelands_core::bundle::parse(&files(&[borrow, unknown])).is_err(),
         "a constraint carrying a member the bundle does not know must be refused"
     );
-    let bundle = crate::bundle::parse(&files(&[borrow, invoice]))
+    let bundle = lakelands_core::bundle::parse(&files(&[borrow, invoice]))
         .map_err(|e| Failure::new(format!("the bundle must load: {e:?}")))?;
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;

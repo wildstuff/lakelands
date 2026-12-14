@@ -8,8 +8,8 @@
 use super::only::holder;
 use super::quarantine::{fed, kept};
 use super::removed::erased;
-use crate::conformance::fixture::{Answer, ingest, reviewer, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{Answer, ingest, reviewer, source_record};
+use crate::prelude::*;
 
 check! { GUARD_IN_FORCE_FIRES_ON_ITS_OWN_BOUND = a_guard_fires_on_a_tick_above_its_own_bound, "100: `price > in_force(box.hi, box.from <= at, box.symbol = symbol)` declares, and fires on a tick above its symbol's bound, not on one below it, nor on another symbol's tick at the same price" }
 check! { GUARD_IN_FORCE_CROSSING = a_guard_fires_on_the_crossing, "100: with `preceding(price, at, symbol) <= in_force(…)` beside it, the guard fires on the tick that crosses the bound and not on the ticks after it above the bound; both calls read the bound in force at this tick's `at`, so a tick under a later, higher bound crosses it from a price above the bound before" }
@@ -919,9 +919,12 @@ async fn handed(
     key: &str,
     symbol: &str,
 ) -> Result<(u64, String), Failure> {
-    let before = crate::engines::rows_read_in_process();
+    let before = lakelands_core::engines::rows_read_in_process();
     let fired = fires(s, l, &l.own, key, tick(symbol, "12:00", 15.0, "a")).await?;
-    Ok((crate::engines::rows_read_in_process() - before, fired))
+    Ok((
+        lakelands_core::engines::rows_read_in_process() - before,
+        fired,
+    ))
 }
 
 async fn a_guard_reads_its_partition_once(store: Store) -> Held {

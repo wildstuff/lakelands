@@ -16,9 +16,9 @@ use lakelands_api::ontology::{EmbedDecl, FunctionInput, TriggerDecl};
 use lakelands_api::read::Order;
 use lakelands_api::write::{FunctionDecl, ObjectSetDecl};
 
-use crate::conformance::backing::EMBED_MODEL;
-use crate::conformance::fixture::{doors, owner, upsert};
-use crate::conformance::prelude::*;
+use crate::backing::EMBED_MODEL;
+use crate::fixture::{doors, owner, upsert};
+use crate::prelude::*;
 
 check!(
     DESCRIBE_IS_THE_DECLARATION = describe_answers_the_declaration_whole,
@@ -737,7 +737,7 @@ async fn a_reader_beside_the_writer_describes_its_declaration_at_once(
     let l = Lake::of(store.as_ref());
     l.declare(memo(false)).await?;
     let wrote = l.upsert("memo", "m", json!({"a": "x"})).await?.position();
-    let as_is: crate::conformance::Wrap = Arc::new(|inner| inner);
+    let as_is: crate::Wrap = Arc::new(|inner| inner);
     let never = Duration::from_secs(3600);
     let (reader, _standing) = (given.standby)(store.lake().clone(), Seams::default(), never, as_is)
         .await

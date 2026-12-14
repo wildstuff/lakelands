@@ -7,8 +7,8 @@
 //! filters on what it shows.
 
 use super::rekey::{IBANS, lake, to_iban};
-use crate::conformance::fixture::reviewer;
-use crate::conformance::prelude::*;
+use crate::fixture::reviewer;
+use crate::prelude::*;
 
 check!(
     NAMES_AS_THE_READERS_VIEW = a_proposed_shape_names_only_what_its_reader_may_know_of,

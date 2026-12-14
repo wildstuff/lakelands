@@ -11,8 +11,8 @@ use lakelands_api::ontology::StorageKind::*;
 use lakelands_api::principal::Access;
 use rust_decimal::Decimal;
 
-use crate::conformance::fixture::derived;
-use crate::conformance::prelude::*;
+use crate::fixture::derived;
+use crate::prelude::*;
 
 check!(
     DAYS = a_duration_divided_by_a_unit_is_a_number,

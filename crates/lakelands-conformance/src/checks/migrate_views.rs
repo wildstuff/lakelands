@@ -10,8 +10,8 @@
 
 use lakelands_api::write::Migration;
 
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check!(
     MIGRATE_WITH_ITS_VIEWS = a_migration_lands_with_the_views_it_declares_again,

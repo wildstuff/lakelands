@@ -7,9 +7,9 @@ use std::cmp::Ordering;
 use lakelands_api::ontology::ComputedAt;
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{derived, doors, order, owner, source_record};
-use crate::conformance::prelude::*;
-use crate::expr::order::cmp_values;
+use crate::fixture::{derived, doors, order, owner, source_record};
+use crate::prelude::*;
+use lakelands_core::expr::order::cmp_values;
 
 check!(
     DATE_TIME_CANONICAL = date_time_values_read_back_in_their_one_canonical_form,

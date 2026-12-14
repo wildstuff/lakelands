@@ -11,8 +11,8 @@
 //! later than the head, whose event's `known_at` is at or before it
 //! (`docs/log-format.md` §1.3).
 
-use crate::conformance::fixture::{before, doors, get_at, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{before, doors, get_at, owner};
+use crate::prelude::*;
 
 check!(
     POSITION_AT_AN_INSTANT = position_at_answers_the_last_position_at_or_before_an_instant,

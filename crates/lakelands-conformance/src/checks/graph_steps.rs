@@ -7,8 +7,8 @@ use lakelands_api::query::Depth;
 use lakelands_api::query::Walk::{Both, In, Out};
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{doors, order, owner, reference};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, order, owner, reference};
+use crate::prelude::*;
 
 check!(
     ROW_DEPTH = a_row_says_the_hops_each_step_took_and_a_graph_each_nodes_depth,
@@ -349,7 +349,7 @@ async fn a_chain_graph_past_max_graph_nodes_is_refused_too_large(
     ] {
         let limits = Limits {
             max_graph_nodes: max,
-            ..crate::conformance::fixture::limits()
+            ..crate::fixture::limits()
         };
         let opened = (given.relimit)(store, Seams::default(), limits).await;
         store = opened.doing(format!("opening at a cap of {max}"))?;
@@ -363,7 +363,7 @@ async fn a_chain_graph_past_max_graph_nodes_is_refused_too_large(
             "a chain's graph of {what} answers its eleven records under 11 and is refused too_large \
              naming its cap below what it walks; it answered {answer:?}"
         );
-        crate::conformance::fixture::head_unmoved(store.as_ref(), before, what).await?;
+        crate::fixture::head_unmoved(store.as_ref(), before, what).await?;
     }
     Ok(())
 }

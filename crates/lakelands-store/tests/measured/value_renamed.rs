@@ -10,7 +10,7 @@ use std::time::Instant;
 use lakelands_api::LakeStore;
 use lakelands_api::ontology::{StorageKind, ValueTypeDecl};
 use lakelands_api::write::{Declaration, ValueTypeMigration};
-use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use peak_alloc::PeakAlloc;
 use serde_json::json;
 #[global_allocator]

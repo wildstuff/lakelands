@@ -15,9 +15,9 @@ use lakelands_api::write::Outcome;
 use lakelands_api::{RelationName, Value, VerbName};
 use serde::de::DeserializeOwned;
 
-use crate::conformance::backing::EXECUTOR;
-use crate::conformance::fixture::reference;
-use crate::conformance::prelude::*;
+use crate::backing::EXECUTOR;
+use crate::fixture::reference;
+use crate::prelude::*;
 
 check!(
     ONLY_READS = a_grant_admits_only_its_records_at_every_read,
@@ -156,7 +156,7 @@ async fn migrate(
     to: lakelands_api::ontology::TypeDecl,
     renamed: bool,
 ) -> Result<Position, Failure> {
-    let mut m = crate::conformance::fixture::migration(to);
+    let mut m = crate::fixture::migration(to);
     if renamed {
         m.renames = vec![("owner".into(), m.to.fields[0].name.clone())];
     }
@@ -380,7 +380,7 @@ async fn a_view_answers_a_holder_its_own_groups(store: Store) -> Held {
     let by = vec![field("total", Number)];
     l.declare(view_of("top", "spend", &[], by, &[("total", "sum(total)")]))
         .await?;
-    let by_owner = crate::conformance::fixture::count_view("by_owner", "claim", "owner");
+    let by_owner = crate::fixture::count_view("by_owner", "claim", "owner");
     l.declare(by_owner).await?;
     let alice = alice(store.as_ref(), json!({}));
     finds(&l, &alice, VIEWS, Position::GENESIS).await?;
@@ -467,7 +467,7 @@ async fn a_link_is_answered_where_its_ends_are_admitted(store: Store) -> Held {
     finds(&l, &alice, LINKS, Position::GENESIS).await?;
     // A reference to it answers her as one to a link that is not there
     // (lakelands#871).
-    let memo = crate::conformance::fixture::reference("l", "sys.link.claim.on_trip");
+    let memo = crate::fixture::reference("l", "sys.link.claim.on_trip");
     l.declare(type_decl("memo", vec![memo])).await?;
     let (memo, m1, mut said) = ("memo".into(), "m1".into(), Vec::new());
     for k in ["c2:t1", "c9:t1"] {
@@ -616,7 +616,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
     let cat = l.cat.as_ref();
     claims(&l, false).await?;
-    let mut memo = crate::conformance::fixture::reference("claim", "claim");
+    let mut memo = crate::fixture::reference("claim", "claim");
     memo.authority = lakelands_api::ontology::Authority::Shared;
     l.declare(type_decl("memo", vec![memo])).await?;
     let shared = json!({"kind": "text"});
@@ -657,9 +657,9 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     for (ty, key) in [("receipt", "r3"), ("claim", "c4")] {
         l.retire(ty, key).await?;
     }
-    let for_trip = crate::links::link_type_name(&"receipt".into(), &"for_trip".into());
+    let for_trip = lakelands_core::links::link_type_name(&"receipt".into(), &"for_trip".into());
     let link = |from: &str, to: &str| {
-        let key = crate::links::link_key(&from.into(), &to.into());
+        let key = lakelands_core::links::link_key(&from.into(), &to.into());
         let fields = json!({"from": from, "to": to});
         de(json!({"type": for_trip.as_str(), "key": key.as_str(), "fields": fields}))
     };
@@ -770,7 +770,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
         );
     }
     let fed_link = |from: &str| {
-        let fed = crate::conformance::fixture::ingest(cat, &alice, "feed", vec![link(from, "t5")]);
+        let fed = crate::fixture::ingest(cat, &alice, "feed", vec![link(from, "t5")]);
         async move { said(fed.await) }
     };
     let (bobs, free) = (fed_link("r2").await, fed_link("r9").await);
@@ -782,7 +782,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     head_unmoved(store.as_ref(), head, "every refused write by alice").await?;
     let fed = |key: &str, owner: &str| {
         let r = json!({"type": "receipt", "key": key, "fields": {"owner": owner, "sum": 1}});
-        let fed = crate::conformance::fixture::ingest(cat, &alice, "feed", vec![de(r)]);
+        let fed = crate::fixture::ingest(cat, &alice, "feed", vec![de(r)]);
         async move { said(fed.await) }
     };
     row("a re-delivery onto bob's `r2`", fed("r2", "bob").await, &ng);
@@ -856,13 +856,13 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     row("`d2` held by a restricted `c2`", restricted, other);
     // Nor where the link that holds is itself held: two of the owner's
     // links onto alice's claims, each restricted, answer carol alike.
-    let lt = crate::links::link_type_name(desk, held_by);
+    let lt = lakelands_core::links::link_type_name(desk, held_by);
     for (d, c) in [("d3", "c1"), ("d4", "c3")] {
         l.upsert("desk", d, json!({"n": d})).await?;
         let (from, to) = (k(d), k(c));
         let linked = cat.link(&l.own, desk, &from, held_by, &to, none(), opts());
         linked.await.must("the owner's link of a desk")?;
-        let key = crate::links::link_key(&from, &to);
+        let key = lakelands_core::links::link_key(&from, &to);
         restrict(store.as_ref(), lt.as_str(), key, "kept").await?;
     }
     let d3 = held(carol.clone(), k("d3"), "c7").await;
@@ -888,18 +888,18 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     for s in ["s1", "s2", "s3", "s4", "s5"] {
         l.upsert("stub", s, json!({"n": s})).await?;
     }
-    let lt = crate::links::link_type_name(&"stub".into(), &"sent".into());
-    let pair = crate::links::link_type_name(&"stub".into(), &"pair".into());
+    let lt = lakelands_core::links::link_type_name(&"stub".into(), &"sent".into());
+    let pair = lakelands_core::links::link_type_name(&"stub".into(), &"pair".into());
     let only = json!({"only": {"feed": "a"}});
     let types = json!({lt.as_str(): only, pair.as_str(): only});
     let grants = json!({"default": "write", "ingest": true, "types": types});
     let kim = holder(store.as_ref(), "kim", grants);
     let stub = |from: &str, to: &str| {
-        let key = crate::links::link_key(&from.into(), &to.into());
+        let key = lakelands_core::links::link_key(&from.into(), &to.into());
         let fields = json!({"from": from, "to": to, "feed": "a"});
         de(json!({"type": lt.as_str(), "key": key.as_str(), "fields": fields}))
     };
-    let fed = |links| crate::conformance::fixture::ingest(cat, &kim, "feed", links);
+    let fed = |links| crate::fixture::ingest(cat, &kim, "feed", links);
     row("kim's s1 → t1", said(fed(vec![stub("s1", "t1")]).await), ok);
     let again = link_said(fed(vec![stub("s1", "t5")]).await);
     row("kim's s1 → t5", again, "linked to `t1`");
@@ -909,7 +909,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     // from either side, whichever record that end is: the owner's two
     // pairs, fed by another feed, answer her alike.
     let paired = |from: &str, to: &str, feed: &str| {
-        let key = crate::links::link_key(&from.into(), &to.into());
+        let key = lakelands_core::links::link_key(&from.into(), &to.into());
         let fields = json!({"from": from, "to": to, "feed": feed});
         vec![de(
             json!({"type": pair.as_str(), "key": key.as_str(), "fields": fields}),
@@ -993,7 +993,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
         ),
         (
             "`ingest`",
-            crate::conformance::fixture::ingest(cat, &alice, "feed", vec![fed])
+            crate::fixture::ingest(cat, &alice, "feed", vec![fed])
                 .await
                 .map(|_| ()),
         ),
@@ -1039,7 +1039,7 @@ async fn a_holder_of_only_changes_no_shape(store: Store) -> Held {
         json!({"default": "write", "schema": true, "review": true}),
     );
     let head = store.head().await.must("reading the head")?;
-    let m = || crate::conformance::fixture::migration(wider.clone());
+    let m = || crate::fixture::migration(wider.clone());
     let (why, claim) = (|| "mine".to_owned(), TypeName::from("claim"));
     let recompute = lakelands_api::write::Recompute::Type(claim);
     not_granted("`declare`", cat.declare(&alice, de(other.clone())).await)?;
@@ -1256,7 +1256,7 @@ async fn a_grant_that_cannot_be_applied_admits_no_record_at_any_door(store: Stor
     ))
     .await?;
     let before = store.head().await.must("reading the head")?.0.to_string();
-    let memo = crate::conformance::fixture::reference("claim", "claim");
+    let memo = crate::fixture::reference("claim", "claim");
     l.declare(type_decl("memo", vec![memo])).await?;
     let held_by = json!({"name": "held_by", "target": "claim", "cardinality": "many_to_one"});
     l.declare_json(json!({"declare": "type", "name": "desk",
@@ -1376,7 +1376,7 @@ async fn a_grant_that_cannot_be_applied_admits_no_record_at_any_door(store: Stor
                 print(cat.propose(eve, de(gone), "eve's".into()).await.map(drop)),
                 print(cat.retire(eve, &claim, &key, opts()).await.map(drop)),
                 print(
-                    crate::conformance::fixture::ingest(cat, eve, "feed", vec![fed])
+                    crate::fixture::ingest(cat, eve, "feed", vec![fed])
                         .await
                         .map(drop),
                 )
@@ -1491,7 +1491,7 @@ async fn a_grant_that_cannot_be_applied_admits_no_record_at_any_door(store: Stor
     let grants = json!({"default": "read", "types": {"trip": grant}});
     let eve = holder(store.as_ref(), "eve", grants);
     let search = lakelands_api::query::Search {
-        ty: crate::links::link_type_name(&ty, &on),
+        ty: lakelands_core::links::link_type_name(&ty, &on),
         at: de(json!({"as_of": before.0})),
         ..super::search::doc_search(lakelands_api::query::SearchMode::lexical("trip"))
     };
@@ -1564,9 +1564,9 @@ async fn links_onto_links(l: &Lake) -> Result<(), Failure> {
         )];
         l.declare(t).await?;
     }
-    let memo = crate::conformance::fixture::reference("l", tags);
+    let memo = crate::fixture::reference("l", tags);
     l.declare(type_decl("memo", vec![memo])).await?;
-    let tagged = crate::conformance::fixture::count_view("tagged", tags, "label");
+    let tagged = crate::fixture::count_view("tagged", tags, "label");
     l.declare(tagged).await?;
     l.set("view_kept.tagged", json!(true)).await?;
     let seen = json!({"declare": "verb", "name": "seen", "on": tags,
@@ -1935,11 +1935,10 @@ async fn a_link_whose_end_is_a_link_is_answered_where_that_link_is(store: Store)
     let rung = json!({"declare": "verb", "name": "rung", "on": "sys.link.ringa.r",
         "risk": "high", "effect": "write", "set": [{"field": "mark", "value": "'x'"}]});
     l.declare_json(rung).await?;
-    let removal =
-        crate::conformance::fixture::migration(type_decl("ringb", vec![field("name", Text)]));
+    let removal = crate::fixture::migration(type_decl("ringb", vec![field("name", Text)]));
     let removal = cat.migrate(own, removal).await;
     let refused = matches!(
-        crate::conformance::fixture::invalid_case(&removal),
+        crate::fixture::invalid_case(&removal),
         Some(Case::MigrationTakesTarget { .. })
     );
     held.push(said(

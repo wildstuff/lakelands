@@ -8,7 +8,7 @@ use std::path::Path;
 use lakelands_api::engine::Lease;
 use lakelands_api::event::Digest;
 use lakelands_api::id::Position;
-use lakelands_core::conformance::engine::chain;
+use lakelands_conformance::engine::chain;
 
 use super::{COMMITTED, Log, index_path, last_of, segment_path};
 

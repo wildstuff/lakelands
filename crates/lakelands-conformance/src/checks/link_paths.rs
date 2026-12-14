@@ -7,8 +7,8 @@ use lakelands_api::key::link_key;
 
 use super::only::holder;
 use super::paths::{accept, call, proposal_of, unlisted};
-use crate::conformance::fixture::reference;
-use crate::conformance::prelude::*;
+use crate::fixture::reference;
+use crate::prelude::*;
 
 const LT: &str = "sys.link.deal.with";
 

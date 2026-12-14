@@ -1,8 +1,8 @@
 //! A cursor is bound to the position of its first page
 //! (`docs/glossary.md`, `docs/decisions/009-every-response-carries-its-position.md`).
 
-use crate::conformance::fixture::order;
-use crate::conformance::prelude::*;
+use crate::fixture::order;
+use crate::prelude::*;
 
 check!(
     CURSOR_ONE_ANSWER = a_cursor_continues_only_the_answer_it_was_handed_out_for,

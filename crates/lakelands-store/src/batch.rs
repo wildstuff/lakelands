@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lakelands_api::engine::OpenMode;
+use lakelands_api::error::lock;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Outcome;
 use lakelands_api::{LakeStore, Location, Principal, Result, Timestamp, WriteContext, WriteOpts};
@@ -33,14 +34,14 @@ static RECORDED: AtomicBool = AtomicBool::new(false);
 /// Record the order record writes are taken from every queue in, or, at
 /// `false`, stop.
 pub fn record_order(on: bool) {
-    lakelands_core::lock(&ORDER).clear();
+    lock(&ORDER).clear();
     RECORDED.store(on, Ordering::SeqCst);
 }
 
 /// The record writes taken since [`record_order`], each as its caller
 /// asked it; those of the lake `lake` only.
 pub fn order(lake: &str) -> Vec<Asked> {
-    let order = lakelands_core::lock(&ORDER);
+    let order = lock(&ORDER);
     let of = |a: &&Asked| a.1.lake.as_str() == lake;
     order.iter().filter(of).cloned().collect()
 }
@@ -56,7 +57,7 @@ pub(crate) fn taken(jobs: &[Job]) {
                 j.opts.clone(),
             )
         };
-        lakelands_core::lock(&ORDER).extend(jobs.iter().map(asked));
+        lock(&ORDER).extend(jobs.iter().map(asked));
     }
 }
 

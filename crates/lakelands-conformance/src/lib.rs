@@ -29,7 +29,7 @@
 //! into a [`Check`] constant, whose doc is its `about`. Adding a check
 //! is one new file in `checks/` (or one function in an existing file of
 //! the same subject) plus one line in the registry,
-//! [`checks::ALL`](crate::conformance::checks::ALL), in `checks/mod.rs`.
+//! [`checks::ALL`](crate::checks::ALL), in `checks/mod.rs`.
 //! Nothing else registers a check, and nothing else may run one. The
 //! helpers every check needs (principals, a small ontology, reading back)
 //! are in [`fixture`].
@@ -91,7 +91,7 @@ macro_rules! check {
     };
     (@make $konst:ident = $run:ident, $about:expr, $embedding:expr, $call:expr) => {
         #[doc = $about]
-        pub const $konst: $crate::conformance::Check = $crate::conformance::Check {
+        pub const $konst: $crate::Check = $crate::Check {
             name: stringify!($run),
             about: $about,
             run: $call,
@@ -103,9 +103,9 @@ macro_rules! check {
 /// Fails the check with a formatted message unless the condition holds.
 macro_rules! ensure {
     ($cond:expr, $($msg:tt)+) => {{
-        $crate::conformance::tally();
+        $crate::tally();
         if !$cond {
-            return Err($crate::conformance::Failure::new(format!($($msg)+)));
+            return Err($crate::Failure::new(format!($($msg)+)));
         }
     }};
 }
@@ -113,7 +113,7 @@ macro_rules! ensure {
 /// Fails the check at once with a formatted message.
 macro_rules! fail {
     ($($msg:tt)+) => {
-        return Err($crate::conformance::Failure::new(format!($($msg)+)))
+        return Err($crate::Failure::new(format!($($msg)+)))
     };
 }
 
@@ -121,10 +121,10 @@ macro_rules! fail {
 /// then both values: "<claim>: got {got:?}, want {want:?}".
 macro_rules! is {
     ($got:expr, $want:expr, $($claim:tt)+) => {{
-        $crate::conformance::tally();
+        $crate::tally();
         let (got, want) = (&$got, &$want);
         if !(*got == *want) {
-            return Err($crate::conformance::Failure::new(format!(
+            return Err($crate::Failure::new(format!(
                 "{}: got {:?}, want {:?}", format_args!($($claim)+), got, want
             )));
         }
@@ -136,7 +136,7 @@ macro_rules! is {
 /// `refused_as!(what, answer, Case::UnknownField { field, .. } if field == "x")`.
 macro_rules! refused_as {
     ($what:expr, $answer:expr, $case:pat $(if $guard:expr)?) => {
-        $crate::conformance::fixture::refused_as(
+        $crate::fixture::refused_as(
             $what,
             $answer,
             stringify!($case $(if $guard)?),

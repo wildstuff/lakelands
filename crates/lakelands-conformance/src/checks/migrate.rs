@@ -2,8 +2,8 @@
 //! and only when it is lossless
 //! (`docs/decisions/027-shape-changes-are-declared-or-migrated.md`).
 
-use crate::conformance::fixture::{doors, measure, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, measure, owner};
+use crate::prelude::*;
 
 check!(
     FILLED = a_migration_fills_a_fields_initial_into_the_records_that_hold_none,
@@ -523,9 +523,9 @@ async fn a_migration_fills_a_fields_initial_into_the_records_that_hold_none(
     store: Store,
     given: Given,
 ) -> Held {
-    use crate::conformance::checks::export::Scratch;
-    use crate::conformance::checks::report_names::preview;
-    use crate::conformance::fixture::{events_from, field_access, principal, restrict};
+    use crate::checks::export::Scratch;
+    use crate::checks::report_names::preview;
+    use crate::fixture::{events_from, field_access, principal, restrict};
     use lakelands_api::event::EventBody;
     use lakelands_api::principal::{Access, Grants, PrincipalKind};
     use lakelands_api::record::Origin;
@@ -764,7 +764,9 @@ async fn a_migration_fills_a_fields_initial_into_the_records_that_hold_none(
     let rebuilt = read(own.clone(), s).await?;
     let scratch = Scratch::new(given.scratch.clone());
     let from = scratch.dir("from");
-    crate::export::write(s, &from).await.must("exporting")?;
+    lakelands_core::export::write(s, &from)
+        .await
+        .must("exporting")?;
     let copy = (given.import)(from, store.lake().clone(), None, Default::default()).await;
     let copy = copy.doing("importing")?.store;
     let imported = read(owner(copy.as_ref()), copy.as_ref()).await?;
@@ -799,8 +801,8 @@ async fn a_migration_fills_a_fields_initial_into_the_records_that_hold_none(
 }
 
 async fn a_fill_alone_fills_the_type_in_force(store: Store) -> Held {
-    use crate::conformance::checks::report_names::preview;
-    use crate::conformance::fixture::{principal, restrict};
+    use crate::checks::report_names::preview;
+    use crate::fixture::{principal, restrict};
     use lakelands_api::principal::{Grants, PrincipalKind};
     use lakelands_api::record::Origin;
     use lakelands_api::write::{Outcome, ProposedWrite};

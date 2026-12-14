@@ -12,8 +12,8 @@ use lakelands_api::event::Procedure;
 use lakelands_api::seam::AGING_RULE_TYPE;
 use lakelands_api::write::AgeReport;
 
-use crate::conformance::fixture::{derived, reference, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, reference, upsert};
+use crate::prelude::*;
 
 check! { MOVES_WHAT_HOLDS_FROM = a_rule_moves_only_the_records_holding_from_whose_condition_holds, "036: `age` moves every record of the rule's type, restricted ones included, whose field holds `from` and whose `when` holds, and no other" }
 check! { TWICE_IS_ONCE = aging_a_date_twice_appends_nothing_the_second_time, "036 and log-format §3: every move has an id from the rule, the record and the date, and a second `age` for the same date appends nothing" }
@@ -272,7 +272,8 @@ async fn a_move_is_written_by_the_system_as_its_rule(store: Store) -> Held {
         moved.context,
         moved.cause
     );
-    let id = crate::log::aging_id("overdue", &"invoice".into(), &"i1".into(), date(2026, 3, 1));
+    let id =
+        lakelands_core::log::aging_id("overdue", &"invoice".into(), &"i1".into(), date(2026, 3, 1));
     ensure!(
         moved.id == id,
         "the move's id is {:?}, and log-format §3 gives {id:?}",
@@ -358,7 +359,7 @@ async fn a_rule_that_does_not_fit_is_refused_naming_its_field(store: Store) -> H
                 own,
                 &AGING_RULE_TYPE.into(),
                 &"bad".into(),
-                crate::conformance::fixture::patch(fields),
+                crate::fixture::patch(fields),
                 Default::default(),
             )
             .await
@@ -487,7 +488,7 @@ async fn a_rule_needs_write_on_its_field_and_read_on_what_when_reads(store: Stor
     );
     l.declare(ty).await?;
     let fields = |when: &str| {
-        crate::conformance::fixture::patch(json!({"on": "invoice", "field": "status",
+        crate::fixture::patch(json!({"on": "invoice", "field": "status",
             "from": "open", "to": "overdue", "when": when}))
     };
     let before = store.head().await.must("reading the head")?;

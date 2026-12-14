@@ -9,7 +9,7 @@ use lakelands_api::Location;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::ontology::StorageKind::Number;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     LAYOUT_REBUILT = a_writers_open_rebuilds_a_projection_an_older_build_laid_out,
@@ -46,9 +46,9 @@ impl EngineOpener for LaidOut {
         self.inner.open_scratch(at)
     }
     fn open(&self, at: &Location, mode: OpenMode) -> lakelands_api::Result<Box<dyn LakeEngine>> {
-        let laid = crate::lock(&self.laid).take_if(|_| mode != OpenMode::Rebuild);
+        let laid = lakelands_api::error::lock(&self.laid).take_if(|_| mode != OpenMode::Rebuild);
         if let Some(found) = laid {
-            crate::engines::layout(&at.lake, found, 2)?;
+            lakelands_core::engines::layout(&at.lake, found, 2)?;
         }
         let engine = self.inner.open(at, mode)?;
         if mode == OpenMode::Rebuild {
@@ -75,7 +75,7 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out(
     given: Given,
 ) -> Held {
     let (laid, rebuilds): (Laid, _) = (Arc::default(), Arc::new(AtomicU32::new(0)));
-    let wrap: crate::conformance::Wrap = {
+    let wrap: crate::Wrap = {
         let (laid, rebuilds) = (laid.clone(), rebuilds.clone());
         Arc::new(move |inner| {
             let (laid, rebuilds) = (laid.clone(), rebuilds.clone());
@@ -87,7 +87,7 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out(
         })
     };
     let open = |store: Store, found: Option<Option<u64>>| {
-        *crate::lock(&laid) = found;
+        *lakelands_api::error::lock(&laid) = found;
         (given.fault)(store, Seams::default(), wrap.clone())
     };
     let l = Lake::of(store.as_ref());
@@ -104,7 +104,7 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out(
     );
     let (l, at) = (
         Lake::of(store.as_ref()),
-        crate::conformance::fixture::get_at("ghost", None),
+        crate::fixture::get_at("ghost", None),
     );
     let ghost = (l.cat.get(&l.own, &TypeName::from("t"), at).await).map(|r| r.data.fields);
     ensure!(

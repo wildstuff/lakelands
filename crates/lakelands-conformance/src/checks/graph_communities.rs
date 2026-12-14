@@ -7,8 +7,8 @@
 //! `docs/decisions/026-the-store-walks-the-graph.md`).
 
 use super::graph_rank::{PAGES, ring};
-use crate::conformance::fixture::{doors, owner, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, step};
+use crate::prelude::*;
 
 check!(
     COMMUNITIES_PINNED = communities_answer_the_pinned_partition_of_two_dense_groups_and_a_bridge,
@@ -240,7 +240,7 @@ async fn communities_past_max_graph_nodes_are_refused_too_large(
     write(&l, &KEYS, &GROUPS).await?;
     let limits = |max_graph_nodes| Limits {
         max_graph_nodes,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits(9)).await;
     let store = store.doing("reopening the lake")?;
@@ -267,10 +267,5 @@ async fn communities_past_max_graph_nodes_are_refused_too_large(
         "communities of nine pages past a ceiling of 8 are refused too_large naming 8; they \
          failed with {err:?}"
     );
-    crate::conformance::fixture::head_unmoved(
-        store.as_ref(),
-        before,
-        "communities past the ceiling",
-    )
-    .await
+    crate::fixture::head_unmoved(store.as_ref(), before, "communities past the ceiling").await
 }

@@ -4,9 +4,9 @@
 //! each extended): `proposals` shows a proposed value where a read of the
 //! record would show it, and the accept applies the logged write whole.
 
-use crate::conformance::backing::EXECUTOR;
-use crate::conformance::fixture::type_of;
-use crate::conformance::prelude::*;
+use crate::backing::EXECUTOR;
+use crate::fixture::type_of;
+use crate::prelude::*;
 
 check!(
     VALUES_AS_THE_READERS_VIEW =

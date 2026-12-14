@@ -6,9 +6,9 @@
 //! the feed's rows do: a `lease_taken` known at the instant wanted, after
 //! which every append reads that `known_at`.
 
-use crate::conformance::Lines;
-use crate::conformance::fixture::{canonical_line, try_upsert};
-use crate::conformance::prelude::*;
+use crate::Lines;
+use crate::fixture::{canonical_line, try_upsert};
+use crate::prelude::*;
 
 check!(
     ZONE_CUTS_TODAY = today_is_the_day_of_the_lake_s_zone,

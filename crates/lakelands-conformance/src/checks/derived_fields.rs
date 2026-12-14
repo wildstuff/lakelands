@@ -9,8 +9,8 @@
 //! every total built on it quietly short, which is why the check reads
 //! the field back rather than trusting the declaration.
 
-use crate::conformance::fixture::{derived, get_at, read, source_record, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, get_at, read, source_record, type_of};
+use crate::prelude::*;
 
 check!(
     COMPUTED_BY_THE_FOLD = a_derived_field_is_computed_by_the_fold_on_every_write,
@@ -95,8 +95,7 @@ async fn fields_that_list_each_other_are_read_no_further_than_each_other(store: 
         ),
     ] {
         let who = field_access(s, "reader", ty, &grants);
-        let got =
-            shown(&crate::conformance::fixture::describe_type(l.cat.as_ref(), &who, ty).await?);
+        let got = shown(&crate::fixture::describe_type(l.cat.as_ref(), &who, ty).await?);
         let want: Vec<_> = want.iter().map(|(n, a)| (n.to_string(), *a)).collect();
         if got != want {
             red.push(format!(

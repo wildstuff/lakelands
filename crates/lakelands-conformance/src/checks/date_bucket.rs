@@ -11,8 +11,8 @@
 
 use lakelands_api::Value;
 
-use crate::conformance::fixture::{doors, owner, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, type_of};
+use crate::prelude::*;
 
 check!(
     GROUPS = find_groups_records_by_date_bucket_for_every_unit,
@@ -325,8 +325,7 @@ async fn find_groups_records_by_windows_of_a_width_from_an_origin(store: Store) 
         .await?;
     let week = l.read("shift", "s").await?;
     ensure!(
-        crate::conformance::fixture::value(&week, "week")
-            == Some(&json!("2028-01-03T00:00:00.000000Z")),
+        crate::fixture::value(&week, "week") == Some(&json!("2028-01-03T00:00:00.000000Z")),
         "a derived window of seven days from Monday 2027-12-27 holds 2028-01-03 for 2028-01-05; \
          the record holds {:?}",
         week.fields
@@ -440,7 +439,7 @@ async fn a_calendar_bucket_is_cut_at_local_midnight_in_a_named_zone(store: Store
     );
     // A derived field holds the local day; without a zone, the UTC day.
     let c = l.read("entry", "c").await?;
-    let value = |f| crate::conformance::fixture::value(&c, f).cloned();
+    let value = |f| crate::fixture::value(&c, f).cloned();
     ensure!(
         value("local") == Some(json!("2030-03-30T23:00:00.000000Z"))
             && value("utc") == Some(json!("2030-03-31T00:00:00.000000Z")),
@@ -460,7 +459,7 @@ async fn a_calendar_bucket_is_cut_at_local_midnight_in_a_named_zone(store: Store
     let key = lakelands_api::key::key_component(&json!("2030-03-30T23:00:00.000000Z"));
     let day = l.read("daily", &key.unwrap_or_default()).await?;
     ensure!(
-        crate::conformance::fixture::value(&day, "n") == Some(&json!(2)),
+        crate::fixture::value(&day, "n") == Some(&json!(2)),
         "the view grouped by Berlin's days holds two entries on 2030-03-31; it holds {:?}",
         day.fields
     );
@@ -471,7 +470,7 @@ async fn a_calendar_bucket_is_cut_at_local_midnight_in_a_named_zone(store: Store
     l.declare_json(trigger("Europe/Berlin")).await?;
     for (key, fires) in [("c", true), ("d", false)] {
         let at = l.upsert("entry", key, json!({"amount": "2"})).await?;
-        let events = crate::conformance::fixture::events_from(s, at.position()).await?;
+        let events = crate::fixture::events_from(s, at.position()).await?;
         let fired = events.iter().any(|e| {
             matches!(&e.body,
             EventBody::TriggerFired { trigger, .. } if trigger.as_str() == "sunday")
@@ -612,8 +611,7 @@ async fn a_date_is_bucketed_as_the_same_date_in_a_zone(store: Store) -> Held {
     // A derived field holds New York's day of the date.
     let d = l.read("entry", "d").await?;
     ensure!(
-        crate::conformance::fixture::value(&d, "local")
-            == Some(&json!("2030-07-15T04:00:00.000000Z")),
+        crate::fixture::value(&d, "local") == Some(&json!("2030-07-15T04:00:00.000000Z")),
         "`d`, on 2030-07-15, is in New York's day from 2030-07-15T04:00Z; it holds {:?}",
         d.fields
     );
@@ -627,7 +625,7 @@ async fn a_date_is_bucketed_as_the_same_date_in_a_zone(store: Store) -> Held {
     let key = lakelands_api::key::key_component(&json!("2030-07-15T04:00:00.000000Z"));
     let day = l.read("daily", &key.unwrap_or_default()).await?;
     ensure!(
-        crate::conformance::fixture::value(&day, "n") == Some(&json!(1)),
+        crate::fixture::value(&day, "n") == Some(&json!(1)),
         "the view grouped by New York's days holds one entry on 2030-07-15; it holds {:?}",
         day.fields
     );

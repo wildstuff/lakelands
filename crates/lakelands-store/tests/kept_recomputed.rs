@@ -15,7 +15,7 @@ use lakelands_api::engine::{EngineOpener, OpenMode, Scan};
 use lakelands_api::read::{Find, Found, Get, ReadAt};
 use lakelands_api::seam::{Seams, kept_name};
 use lakelands_api::{LakeStore, Location, Position, TypeName};
-use lakelands_core::conformance::fixture::Lake;
+use lakelands_conformance::fixture::Lake;
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::{Value, json};
 

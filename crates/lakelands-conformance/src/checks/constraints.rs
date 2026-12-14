@@ -16,8 +16,8 @@ use lakelands_api::write::{Declaration, Outcome, ProposedWrite};
 
 use super::guard_in_force::broke as broken;
 use super::only::holder;
-use crate::conformance::fixture::{ingest, reviewer, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, reviewer, source_record};
+use crate::prelude::*;
 
 check!(
     CONSTRAINT_HELD_AT_EVERY_DOOR = a_constraint_holds_at_every_write_door,

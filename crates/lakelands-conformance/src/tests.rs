@@ -387,7 +387,7 @@ fn every_check_has_a_unique_sentence_for_a_name_and_says_what_it_is_about() {
 
 #[test]
 fn next_drains_a_stream_in_order_and_then_ends() {
-    use crate::conformance::fixture::{source_record, stream};
+    use crate::fixture::{source_record, stream};
     let mut s = stream(vec![
         source_record("feed", "a", serde_json::json!({})),
         source_record("feed", "b", serde_json::json!({})),

@@ -15,7 +15,6 @@ pub use super::fixture::{
     windows_reach_head, write_verb,
 };
 pub use super::{Failure, Given, Held, Reopen, Store, backing};
-pub use crate::links::{link_key, link_type_name};
 pub use lakelands_api::error::{Case, Place, Printed, Said, Seam, Shape, Situation};
 pub use lakelands_api::event::{Event, EventBody};
 pub use lakelands_api::expr::Condition;
@@ -40,6 +39,7 @@ pub use lakelands_api::{
     Missing, Origin, Outcome, Position, Principal, PrincipalKind, ProposalId, ReadAt, Record,
     RecordKey, Refusal, SourceId, SourceRecord, Timestamp, TypeName, Version, WriteOpts,
 };
+pub use lakelands_core::links::{link_key, link_type_name};
 pub use serde_json::{Value, json};
 pub use std::collections::{BTreeMap, BTreeSet};
 pub use std::path::PathBuf;

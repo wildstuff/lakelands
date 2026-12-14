@@ -7,7 +7,7 @@ use lakelands_api::seam::SETTING_TYPE;
 
 use super::only::holder;
 use super::paths::{accept, call, lake, proposal_of, unlisted, unmet, verb};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     REQUIRES_PART = a_refused_requires_names_the_part_the_record_fails,

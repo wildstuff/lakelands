@@ -14,7 +14,7 @@ use lakelands_api::id::KeyId;
 use lakelands_api::ontology::{FieldDecl, StorageKind::Text};
 use lakelands_api::seam::{DataKey, KeyStore, Seams};
 use lakelands_api::{LakeId, Result, SourceId};
-use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_core::engines::SHARED;
 use lakelands_engine_pg::PgOpener;
 use serde_json::json;

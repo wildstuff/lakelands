@@ -9,8 +9,8 @@
 
 use lakelands_api::read::Found;
 
-use crate::conformance::fixture::{order, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{order, type_of};
+use crate::prelude::*;
 
 check!(
     FLAGS_FOLLOW_THE_STATE = a_retire_a_restriction_and_their_undoing_move_the_count,

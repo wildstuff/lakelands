@@ -77,7 +77,7 @@ pub(crate) const NAME: &str = "pg";
 /// build on the development machine (lakelands#1042).
 pub(crate) const REBUILD_RATE: u64 = 2_500;
 
-pub(crate) use lakelands_core::lock;
+pub(crate) use lakelands_api::error::lock;
 
 /// A failed statement, for the host. Of an error the server sends, only
 /// its severity, SQLSTATE and primary message: its `DETAIL`, `HINT`,

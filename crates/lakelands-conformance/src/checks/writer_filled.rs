@@ -7,8 +7,8 @@ use lakelands_api::write::{Change, ChangeTo};
 
 use super::only::{de, holder};
 use super::paths::accept;
-use crate::conformance::fixture::{ingest, source_record, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, source_record, upsert};
+use crate::prelude::*;
 
 check!(
     WRITER_FILLED = a_record_holds_the_writer_that_made_it,
@@ -455,13 +455,13 @@ async fn a_reaction_import_and_catch_up_hold_the_writer_a_rebuild_does(
     // An import and a standby fold the log as a rebuild does.
     let scratch = super::export::Scratch::new(given.scratch.clone());
     let from = scratch.dir("from");
-    crate::export::write(s, &from)
+    lakelands_core::export::write(s, &from)
         .await
         .must("exporting the lake")?;
     let imported = (given.import)(from, store.lake().clone(), None, Seams::default()).await;
     let imported = imported.doing("importing the export")?;
     let of_import = every(&Lake::of(imported.store.as_ref()), "note", None).await?;
-    let as_is: crate::conformance::Wrap = Arc::new(|inner| inner);
+    let as_is: crate::Wrap = Arc::new(|inner| inner);
     let try_every = Duration::from_millis(20);
     let standby = (given.standby)(store.lake().clone(), Seams::default(), try_every, as_is);
     let (standby, _standing) = standby.await.doing("opening a standby beside the writer")?;

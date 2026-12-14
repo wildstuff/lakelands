@@ -7,8 +7,8 @@
 use lakelands_api::ontology::Precondition;
 use lakelands_api::write::{DecidedAt, ObjectSetDecl};
 
-use crate::conformance::fixture::type_of;
-use crate::conformance::prelude::*;
+use crate::fixture::type_of;
+use crate::prelude::*;
 
 check!(
     SET_AT_READ = a_set_decided_at_the_read_judges_at_the_reads_clock,
@@ -179,7 +179,7 @@ async fn a_set_decided_at_the_read_steps_across_no_reference(store: Store) -> He
     let mut bill = type_decl("bill", vec![field("meta", StorageKind::Json)]);
     bill.fields.push(field("owner", StorageKind::Text));
     bill.fields
-        .push(crate::conformance::fixture::reference("partner", "partner"));
+        .push(crate::fixture::reference("partner", "partner"));
     bill.relations = vec![RelationDecl {
         cardinality: Cardinality::ManyToOne,
         fields: vec![field("note", StorageKind::Text)],
@@ -394,7 +394,7 @@ async fn a_views_merged_source_names_a_set_decided_at_the_read_by_its_where(stor
             source: "refund".into(),
             r#where: Some("in_set('shut')".into()),
             group_by: vec!["status".into()],
-            measures: vec![crate::conformance::fixture::measure("n", "count()")],
+            measures: vec![crate::fixture::measure("n", "count()")],
         }];
     }
     let declared = l.cat.declare(&l.own, Declaration::Type(view)).await;

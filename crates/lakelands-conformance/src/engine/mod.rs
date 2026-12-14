@@ -45,21 +45,19 @@ use super::{Counting, Failure, Held, Report, counting, panic_message};
 macro_rules! engine_check {
     ($konst:ident = reopening $run:ident, $about:expr) => {
         #[doc = $about]
-        pub const $konst: $crate::conformance::engine::EngineCheck =
-            $crate::conformance::engine::EngineCheck {
-                name: stringify!($run),
-                about: $about,
-                run: $run,
-            };
+        pub const $konst: $crate::engine::EngineCheck = $crate::engine::EngineCheck {
+            name: stringify!($run),
+            about: $about,
+            run: $run,
+        };
     };
     ($konst:ident = $run:ident, $about:expr) => {
         #[doc = $about]
-        pub const $konst: $crate::conformance::engine::EngineCheck =
-            $crate::conformance::engine::EngineCheck {
-                name: stringify!($run),
-                about: $about,
-                run: |engine, _| $run(engine),
-            };
+        pub const $konst: $crate::engine::EngineCheck = $crate::engine::EngineCheck {
+            name: stringify!($run),
+            about: $about,
+            run: |engine, _| $run(engine),
+        };
     };
 }
 
@@ -336,7 +334,7 @@ pub fn event_of(position: u64, id: &str, prev: &Digest, fence: u64, body: Value)
         "fence": fence,
         "body": body,
     });
-    let hash = Digest(crate::canonical::sha256_hex(&preimage));
+    let hash = Digest(lakelands_core::canonical::sha256_hex(&preimage));
     let mut whole = preimage;
     whole["hash"] = Value::String(hash.0.clone());
     CanonicalEvent {
@@ -345,7 +343,7 @@ pub fn event_of(position: u64, id: &str, prev: &Digest, fence: u64, body: Value)
         prev: prev.clone(),
         hash,
         fence,
-        bytes: crate::canonical::to_vec(&whole),
+        bytes: lakelands_core::canonical::to_vec(&whole),
         frame: None,
     }
 }

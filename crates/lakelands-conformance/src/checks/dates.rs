@@ -5,8 +5,8 @@
 use lakelands_api::ontology::StorageKind::{Date, DateTime, Number, Text};
 use lakelands_api::{Params, Value};
 
-use crate::conformance::fixture::{bound, derived, order, param, reference};
-use crate::conformance::prelude::*;
+use crate::fixture::{bound, derived, order, param, reference};
+use crate::prelude::*;
 
 check!(
     DATE_KIND = a_date_is_read_as_its_day_and_compares_as_its_midnight,

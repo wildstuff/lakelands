@@ -11,10 +11,8 @@ use lakelands_api::write::{ObjectSetDecl, PurgeReference, PurgeReport};
 use lakelands_api::{DeliveryId, IngestOpts, WriteOrigin, ingest_all_with};
 
 use super::erasable::{again, person, with};
-use crate::conformance::fixture::{
-    derived, get_at, ingest, refused_like, source_record, step, type_of,
-};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, get_at, ingest, refused_like, source_record, step, type_of};
+use crate::prelude::*;
 
 check! { RETIRES_WHAT_IT_BROUGHT = a_purge_retires_every_record_the_source_brought_in_and_no_other, "039: a purge retires, in one append, every live record the source brought in across every type it reached, and leaves other sources' and authored records; the report counts per type" }
 check! { KEEPS_HISTORY = a_purged_record_is_still_read_as_of_before_the_purge, "039 and 007: a purge retires, it does not erase: a read as of before it sees the records, and each retirement continues the record's version" }
@@ -574,7 +572,7 @@ async fn a_co_owned_purge_names_the_count_and_the_first_ten(store: Store) -> Hel
 check! { BACKED_NO_OWNER = a_value_a_backing_filled_makes_no_owner, "039: a backed output is the lake's own computation, like a derived value; it makes no owner, so the source's purge retires the record" }
 
 async fn a_value_a_backing_filled_makes_no_owner(store: Store) -> Held {
-    use crate::conformance::backing::KIND;
+    use crate::backing::KIND;
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
     let function: lakelands_api::write::Declaration = serde_json::from_value(json!({
@@ -589,7 +587,7 @@ async fn a_value_a_backing_filled_makes_no_owner(store: Store) -> Held {
     let name = computed_by("name", StorageKind::Text, "lookup", &["code"]);
     l.declare(type_decl("place", vec![code, name])).await?;
     feed_one(&l, "geo", "place", "at", json!({"code": "AT"})).await?;
-    let filled = crate::conformance::fixture::read(cat.as_ref(), own, "place", "at").await?;
+    let filled = crate::fixture::read(cat.as_ref(), own, "place", "at").await?;
     ensure!(
         filled.fields.get("name") == Some(&json!("AT")),
         "the backing fills `at`'s `name` before the purge; it reads {filled:?}"
@@ -1351,7 +1349,7 @@ async fn a_purge_names_the_records_outside_it_that_refer_into_it(store: Store) -
         l.upsert("bill", key, fields).await?;
     }
     l.retire("bill", "b2").await?;
-    crate::conformance::fixture::restrict(store.as_ref(), "bill", "b3", "hold").await?;
+    crate::fixture::restrict(store.as_ref(), "bill", "b3", "hold").await?;
     // Another source's link at `p1` stays behind; `crm`'s own goes.
     let lt = link_type_name(&"invoice".into(), &"approved_by".into());
     let (theirs, own) = (
@@ -1807,21 +1805,18 @@ async fn a_shared_write_since_its_report_stales_a_purge(store: Store) -> Held {
 /// The line that leaves `crm`'s purge owed: a `source_purged` and
 /// nothing after it, as a writer stopped between the act and its parts
 /// leaves the lake.
-fn stopped(
-    store: &dyn LakeStore,
-    known_at: Timestamp,
-) -> (crate::conformance::Lines, lakelands_api::LakeId) {
+fn stopped(store: &dyn LakeStore, known_at: Timestamp) -> (crate::Lines, lakelands_api::LakeId) {
     use lakelands_api::event::LOG_FORMAT_VERSION;
     use lakelands_api::principal::WriteContext;
     let lake = store.lake().clone();
     let id = lake.clone();
-    let line: crate::conformance::Lines = Box::new(move |(tip, prev), fence| {
+    let line: crate::Lines = Box::new(move |(tip, prev), fence| {
         let position = tip.next();
         let event = Event {
             v: LOG_FORMAT_VERSION,
             lake: id.clone(),
             position,
-            id: crate::log::positional_id(&id, position),
+            id: lakelands_core::log::positional_id(&id, position),
             prev,
             known_at,
             writer: "system:lakelands".into(),
@@ -1843,7 +1838,7 @@ fn stopped(
             },
             hash: lakelands_api::event::Digest::zero(),
         };
-        (vec![crate::conformance::fixture::canonical_line(event)], 0)
+        (vec![crate::fixture::canonical_line(event)], 0)
     });
     (line, lake)
 }

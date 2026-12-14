@@ -1,6 +1,6 @@
 //! A borrowed type answered by its lender
 //! (`docs/decisions/123-a-lake-may-borrow-a-type-of-another-lake-and-that-lake-answers-it.md`,
-//! lakelands#1931): [`crate::borrow::Lender`] reads the borrowed type from
+//! lakelands#1931): [`lakelands_core::borrow::Lender`] reads the borrowed type from
 //! the lender alone, under the lender's rules for the principal the
 //! caller's credential stands for there.
 //!
@@ -19,9 +19,9 @@ use lakelands_api::seam::{Credential, PrincipalResolver};
 use lakelands_api::write::{BorrowDecl, BorrowedKeyField};
 use lakelands_api::{LakeId, WriteContext};
 
-use crate::borrow::Lender;
-use crate::conformance::fixture::{no_such_field, reference, said_like};
-use crate::conformance::prelude::*;
+use crate::fixture::{no_such_field, reference, said_like};
+use crate::prelude::*;
+use lakelands_core::borrow::Lender;
 
 check!(
     ANSWERED_IN_ORDER = a_borrowed_type_is_answered_by_its_lender_one_entry_per_key_in_order,
@@ -858,7 +858,7 @@ async fn swept(store: &Store, who: &Principal, ty: &str, fails: &super::forgotte
     let had = || MANY - fails[16].load(Ordering::SeqCst);
     let began = std::time::Instant::now();
     while had() < 2 && began.elapsed() < std::time::Duration::from_secs(10) {
-        crate::conformance::fixture::pause(std::time::Duration::from_millis(2)).await;
+        crate::fixture::pause(std::time::Duration::from_millis(2)).await;
     }
     let had = MANY - fails[16].swap(0, Ordering::SeqCst);
     match had {

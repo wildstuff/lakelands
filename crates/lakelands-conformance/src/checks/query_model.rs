@@ -4,8 +4,8 @@
 
 use lakelands_api::query::{Axis, VectorTerm};
 
-use crate::conformance::backing::EMBED_MODEL;
-use crate::conformance::prelude::*;
+use crate::backing::EMBED_MODEL;
+use crate::prelude::*;
 
 check!(
     QUERY_MODEL_CHECKED = a_query_vector_of_another_model_than_its_fields_is_refused,

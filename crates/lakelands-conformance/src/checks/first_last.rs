@@ -4,8 +4,8 @@
 
 use lakelands_api::Value;
 
-use crate::conformance::fixture::order;
-use crate::conformance::prelude::*;
+use crate::fixture::order;
+use crate::prelude::*;
 
 check!(
     BY_ORDER = a_first_and_a_last_answer_what_a_find_ordered_by_their_by_answers_first,

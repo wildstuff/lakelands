@@ -9,11 +9,11 @@
 //! again could answer differently, and a backing called twice for one
 //! input costs twice and may act twice; both are why these checks count
 //! the calls the backing received. The checks use the suite's scripted
-//! backing ([`crate::conformance::backing`]), which every harness binds.
+//! backing ([`crate::backing`]), which every harness binds.
 
-use crate::conformance::backing::{KIND, made, plug, unplug};
-use crate::conformance::fixture::{derived, recorded_outputs};
-use crate::conformance::prelude::*;
+use crate::backing::{KIND, made, plug, unplug};
+use crate::fixture::{derived, recorded_outputs};
+use crate::prelude::*;
 
 check!(
     UNBOUND_KIND_REFUSED = a_function_of_a_backing_kind_nobody_bound_is_refused_at_declare,

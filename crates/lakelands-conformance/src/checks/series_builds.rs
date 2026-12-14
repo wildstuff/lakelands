@@ -18,9 +18,9 @@ use lakelands_api::seam::SETTING_TYPE;
 
 use super::builds::{answers, chunked, rows};
 use super::forgotten::{Fails, failing};
-use crate::conformance::fixture::reviewer;
-use crate::conformance::fixture::{doors, owner, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::reviewer;
+use crate::fixture::{doors, owner, type_of};
+use crate::prelude::*;
 
 check!(
     SERIES_SETTING_BUILDS = a_series_setting_fills_its_pair_beside_writes_and_keeps_it,
@@ -195,7 +195,7 @@ async fn a_series_build_stopped_between_turns_is_finished_by_the_next_open(
     drop(store);
     // The next open of the same lake, a new writer: it finds the build
     // owed in the mark and sends it, and waits for no read to ask.
-    let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
+    let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
     let continued = (given.continued)(None, lake, none, OpenMode::Write, Seams::default()).await;
     let continued = continued.doing("opening the lake again")?;
     let store = continued.opened.doing("opening the lake again")?;

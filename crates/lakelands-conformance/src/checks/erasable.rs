@@ -9,11 +9,12 @@
 use std::sync::Mutex;
 
 use lakelands_api::LakeId;
+use lakelands_api::error::lock;
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::DataKey;
 
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check!(
     SEALED_IN_THE_LOG = a_sources_value_of_an_erasable_field_is_sealed_in_the_log_and_read_plain,
@@ -70,7 +71,7 @@ fn made(
     (lake, source): (&LakeId, &SourceId),
     prefix: &str,
 ) -> KeyId {
-    let mut held = crate::lock(held);
+    let mut held = lock(held);
     let versions = held.entry((lake.clone(), source.clone())).or_default();
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -93,7 +94,7 @@ impl KeyStore for Keys {
         id: &KeyId,
     ) -> lakelands_api::Result<Option<DataKey>> {
         for held in [&self.0, &self.1] {
-            let held = crate::lock(held);
+            let held = lock(held);
             let versions = held.get(&(lake.clone(), source.clone()));
             if let Some((_, k)) = versions.and_then(|v| v.iter().find(|(i, _)| i == id)) {
                 return Ok(k.map(DataKey));
@@ -104,7 +105,7 @@ impl KeyStore for Keys {
 
     fn destroy(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<()> {
         for held in [&self.0, &self.1] {
-            let mut held = crate::lock(held);
+            let mut held = lock(held);
             for (_, k) in held.entry((lake.clone(), source.clone())).or_default() {
                 *k = None;
             }
@@ -122,7 +123,7 @@ impl KeyStore for Keys {
         source: &SourceId,
         id: &KeyId,
     ) -> lakelands_api::Result<()> {
-        let mut held = crate::lock(&self.1);
+        let mut held = lock(&self.1);
         let apart = held.entry((lake.clone(), source.clone())).or_default();
         for (_, k) in apart.iter_mut().filter(|(i, _)| i == id) {
             *k = None;
@@ -136,7 +137,7 @@ impl KeyStore for Keys {
         source: &SourceId,
         id: &KeyId,
     ) -> lakelands_api::Result<()> {
-        let mut held = crate::lock(&self.0);
+        let mut held = lock(&self.0);
         let versions = held.entry((lake.clone(), source.clone())).or_default();
         let Some(i) = versions.iter().position(|(i, k)| i == id && k.is_some()) else {
             let (source, key) = (source.clone(), id.clone());
@@ -154,7 +155,7 @@ impl KeyStore for Keys {
     }
 
     fn ids(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<Vec<KeyId>> {
-        let held = crate::lock(&self.0);
+        let held = lock(&self.0);
         let versions = held
             .get(&(lake.clone(), source.clone()))
             .into_iter()
@@ -193,14 +194,14 @@ impl Keys {
 
     /// Whether no key was ever made.
     #[cfg(test)]
-    pub(in crate::conformance) fn is_new(&self) -> bool {
-        crate::lock(&self.0).is_empty() && crate::lock(&self.1).is_empty()
+    pub(crate) fn is_new(&self) -> bool {
+        lock(&self.0).is_empty() && lock(&self.1).is_empty()
     }
 
     /// A copy of every key, as a backup of the key store holds them.
     pub(super) fn backup(&self) -> Keys {
-        let apart = Mutex::new(crate::lock(&self.1).clone());
-        Keys(Mutex::new(crate::lock(&self.0).clone()), apart)
+        let apart = Mutex::new(lock(&self.1).clone());
+        Keys(Mutex::new(lock(&self.0).clone()), apart)
     }
 
     /// Gives `id` of `source`, a version or a key apart, as `bytes`, or
@@ -212,7 +213,7 @@ impl Keys {
         bytes: Option<[u8; 32]>,
     ) {
         for held in [&self.0, &self.1] {
-            let mut held = crate::lock(held);
+            let mut held = lock(held);
             let versions = held.entry((lake.clone(), source.clone())).or_default();
             for (_, k) in versions.iter_mut().filter(|(i, _)| i == id) {
                 *k = bytes;
@@ -223,7 +224,7 @@ impl Keys {
     /// The keys of deliveries sealed apart of `source` it holds, none
     /// destroyed.
     pub(super) fn apart(&self, lake: &LakeId, source: &SourceId) -> Vec<KeyId> {
-        let held = crate::lock(&self.1);
+        let held = lock(&self.1);
         let apart = held.get(&(lake.clone(), source.clone())).into_iter();
         let live = apart.flatten().filter(|(_, k)| k.is_some());
         live.map(|(i, _)| i.clone()).collect()
@@ -242,10 +243,10 @@ pub(super) fn first(keys: &Keys, store: &dyn LakeStore, source: &str) -> Result<
 }
 
 /// Seams with `keys` as the key store, and the suite's backing.
-pub(in crate::conformance) fn with(keys: &Arc<Keys>) -> Seams {
+pub(crate) fn with(keys: &Arc<Keys>) -> Seams {
     Seams {
         keys: Some(keys.clone()),
-        backings: crate::conformance::backing::backings(),
+        backings: crate::backing::backings(),
         ..Seams::default()
     }
 }
@@ -295,7 +296,7 @@ fn boxed(e: &Event) -> Option<&str> {
 /// Whether `e` holds none of `needles` outside its box. The box is random
 /// ciphertext, so a short word can occur in its text by chance; the
 /// plaintext is looked for in everything else the event carries.
-pub(in crate::conformance) fn plain_outside_box(e: &Event, needles: &[&str]) -> bool {
+pub(crate) fn plain_outside_box(e: &Event, needles: &[&str]) -> bool {
     let mut bare = e.clone();
     if let Some(s) = bare.sealed.as_mut() {
         s.boxed = None;
@@ -311,7 +312,7 @@ pub(super) async fn read(l: &Lake, key: &str, f: &str) -> Result<Value, Failure>
 }
 
 /// Opens the lake again with `seams`, naming `what` if that fails.
-pub(in crate::conformance) async fn again(
+pub(crate) async fn again(
     reopen: &Reopen,
     store: Store,
     seams: Seams,
@@ -416,7 +417,7 @@ async fn a_records_sealed_members_are_sealed_in_one_box(store: Store, reopen: Re
     let l = Lake::of(store.as_ref());
     let before = store.head().await.must("reading the head")?;
     l.declare_json(json!({"declare": "function", "name": "shout",
-        "backing": crate::conformance::backing::KIND,
+        "backing": crate::backing::KIND,
         "inputs": [{"name": "name", "type": {"kind": "text"}}],
         "config": {"token": "one_box", "echo": "name"}}))
         .await?;
@@ -651,7 +652,7 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
 ) -> Held {
     let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
-    let kind = crate::conformance::backing::KIND;
+    let kind = crate::backing::KIND;
     let text = json!({"kind": "text"});
     let config = json!({"token": "sealed_output", "echo": "name"});
     l.declare_json(
@@ -676,26 +677,26 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
         erasable: true,
         ..sourced("nick", StorageKind::Text)
     });
-    t.fields.push(crate::conformance::fixture::computed_by(
+    t.fields.push(crate::fixture::computed_by(
         "tagged",
         StorageKind::Text,
         "tag",
         &["name", "note"],
     ));
-    t.fields.push(crate::conformance::fixture::computed_by(
+    t.fields.push(crate::fixture::computed_by(
         "loud",
         StorageKind::Text,
         "shout",
         &["name"],
     ));
-    t.fields.push(crate::conformance::fixture::computed_by(
+    t.fields.push(crate::fixture::computed_by(
         "both",
         StorageKind::Text,
         "pair",
         &["name", "nick"],
     ));
     l.declare(t.clone()).await?;
-    let set = crate::conformance::fixture::object_set_on("tagged_x", "person", "tagged = 'x'");
+    let set = crate::fixture::object_set_on("tagged_x", "person", "tagged = 'x'");
     l.declare_as(set, "declaring the set `tagged_x`").await?;
     let before = store.head().await.must("reading the head")?;
     let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
@@ -733,7 +734,7 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
     };
     let call = json!({"function": "shout", "inputs": {"name": "Ada"}, "config": config});
     ensure!(
-        input.0 != crate::canonical::sha256_hex(&call),
+        input.0 != lakelands_core::canonical::sha256_hex(&call),
         "the input digest is not the SHA-256 of the plaintext call"
     );
     let base64 = output
@@ -785,7 +786,7 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
     );
     // A newer version of the key changes nothing the log holds: a rebuild
     // finds the recorded output again and calls nothing.
-    let calls = crate::conformance::backing::made("sealed_output");
+    let calls = crate::backing::made("sealed_output");
     keys.create(store.lake(), &"crm".into())
         .must("making a second version")?;
     let store = again(
@@ -803,7 +804,7 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
         "after a rebuild under a newer version of the key, `loud` reads Ada; it reads {:?}",
         r.fields.get("loud")
     );
-    let again_calls = crate::conformance::backing::made("sealed_output");
+    let again_calls = crate::backing::made("sealed_output");
     ensure!(
         again_calls == calls,
         "the rebuild called `shout` again: {calls} calls before, {again_calls} after"
@@ -835,10 +836,10 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
         newer.as_ref() != Some(&k) && ingested == [newer.clone()] && shouted == [newer.clone()],
         "p2's value and its output are sealed under the newer version {newer:?}, not {k}; the ingest names {ingested:?}, the output {shouted:?}"
     );
-    let calls = crate::conformance::backing::made("sealed_output");
+    let calls = crate::backing::made("sealed_output");
     store.rebuild().await.must("rebuilding the lake")?;
     let r = l.read("person", "p2").await?;
-    let again_calls = crate::conformance::backing::made("sealed_output");
+    let again_calls = crate::backing::made("sealed_output");
     ensure!(
         r.fields.get("loud") == Some(&json!("Bea")) && again_calls == calls,
         "after a rebuild `loud` of p2 reads Bea and `shout` is not called again; it reads {:?}, {calls} calls before, {again_calls} after",
@@ -846,11 +847,11 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
     );
     // A declaration re-plans p1, whose name the older version sealed: its
     // output is digested under that version still, and found.
-    let calls = crate::conformance::backing::made("sealed_output");
+    let calls = crate::backing::made("sealed_output");
     t.fields.push(field("extra", StorageKind::Text));
     l.declare(t).await?;
     let r = l.read("person", "p1").await?;
-    let again_calls = crate::conformance::backing::made("sealed_output");
+    let again_calls = crate::backing::made("sealed_output");
     ensure!(
         r.fields.get("loud") == Some(&json!("Ada")) && again_calls == calls,
         "a declaration after the newer version re-plans `loud` under the version that sealed Ada, and finds its output; it reads {:?}, {calls} calls before, {again_calls} after",
@@ -876,7 +877,7 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
     // a version first used there: the plan reads the version the fold
     // keeps, so it finds no output another version recorded, and a set
     // over the field moves only once the output is recorded.
-    let set = crate::conformance::fixture::object_set_on("both_cy", "person", "both = 'Cy'");
+    let set = crate::fixture::object_set_on("both_cy", "person", "both = 'Cy'");
     l.declare_as(set, "declaring the set `both_cy`").await?;
     let cy = |key: &str, fields: Value| source_record("person", key, fields);
     let p7 = cy("p7", json!({"id": "p7", "name": "Cy", "nick": "C"}));
@@ -923,7 +924,7 @@ async fn an_output_computed_from_a_sources_erasable_values_is_sealed_under_its_k
     })
     .await?;
     let behind = {
-        let mut held = crate::lock(&keys.0).clone();
+        let mut held = lock(&keys.0).clone();
         held.values_mut().for_each(|v| v.truncate(1));
         Arc::new(Keys(Mutex::new(held), Mutex::default()))
     };
@@ -952,7 +953,7 @@ async fn a_sources_first_sealed_write_is_planned_as_the_fold_computes_it(
     let (_, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
     let token = "first_sealed";
-    let kind = crate::conformance::backing::KIND;
+    let kind = crate::backing::KIND;
     l.declare_json(
         json!({"declare": "function", "name": "yell", "backing": kind,
         "inputs": [{"name": "name", "type": {"kind": "text"}}],
@@ -967,7 +968,7 @@ async fn a_sources_first_sealed_write_is_planned_as_the_fold_computes_it(
             .iter_mut()
             .filter(|f| f.name == "name")
             .for_each(|f| f.erasable = erasable);
-        t.fields.push(crate::conformance::fixture::computed_by(
+        t.fields.push(crate::fixture::computed_by(
             "loud",
             StorageKind::Text,
             "yell",
@@ -976,7 +977,7 @@ async fn a_sources_first_sealed_write_is_planned_as_the_fold_computes_it(
         t
     };
     l.declare(card(false)).await?;
-    let set = crate::conformance::fixture::object_set_on("loud_ada", "card", "loud = 'Ada'");
+    let set = crate::fixture::object_set_on("loud_ada", "card", "loud = 'Ada'");
     l.declare_as(set, "declaring the set `loud_ada`").await?;
     let ada = |k: &str| source_record("card", k, json!({"id": k, "name": "Ada"}));
     l.ingest("crm", vec![ada("c1")])
@@ -985,7 +986,7 @@ async fn a_sources_first_sealed_write_is_planned_as_the_fold_computes_it(
     l.declare(card(true)).await?;
     let (at, calls) = (
         store.head().await.must("reading the head")?,
-        crate::conformance::backing::made(token),
+        crate::backing::made(token),
     );
     l.ingest("crm", vec![ada("c2")])
         .await
@@ -1011,7 +1012,7 @@ async fn a_sources_first_sealed_write_is_planned_as_the_fold_computes_it(
         }
     }
     let r = l.read("card", "c2").await?;
-    let called = crate::conformance::backing::made(token) - calls;
+    let called = crate::backing::made(token) - calls;
     ensure!(
         r.fields.get("loud") == Some(&json!("Ada"))
             && called == 1

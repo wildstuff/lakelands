@@ -6,8 +6,8 @@
 
 use lakelands_api::Value;
 
-use crate::conformance::fixture::{doors, owner, reference, source_record, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, reference, source_record, step};
+use crate::prelude::*;
 
 check!(
     RANK_PINNED = page_rank_answers_the_integer_scores_of_a_small_graph_highest_first,
@@ -328,7 +328,7 @@ async fn page_rank_past_max_graph_nodes_is_refused_too_large(store: Store, given
     lake(store.as_ref()).await?;
     let limits = |max_graph_nodes| Limits {
         max_graph_nodes,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let store = (given.relimit)(store, Seams::default(), limits(6)).await;
     let store = store.doing("reopening the lake")?;
@@ -364,6 +364,5 @@ async fn page_rank_past_max_graph_nodes_is_refused_too_large(store: Store, given
         err.is_ok(),
         "with no start type the five linked pages fit a ceiling of 5; it answered {err:?}"
     );
-    crate::conformance::fixture::head_unmoved(store.as_ref(), before, "PageRank past the ceiling")
-        .await
+    crate::fixture::head_unmoved(store.as_ref(), before, "PageRank past the ceiling").await
 }

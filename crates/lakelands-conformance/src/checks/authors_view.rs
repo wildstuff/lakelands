@@ -3,8 +3,8 @@
 //! `docs/decisions/024-probing-a-field-needs-the-right-to-read-it.md`,
 //! each extended): what the author may not know of is not its to remove.
 
-use crate::conformance::fixture::{derived, reference, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, reference, type_of};
+use crate::prelude::*;
 
 check!(
     DECLARED_SINCE_NOT_TAKEN = a_bundle_takes_no_place_declared_since_it_was_proposed,
@@ -811,7 +811,7 @@ check!(
 async fn a_trigger_or_a_verb_under_a_name_its_author_is_not_shown_is_not_granted(
     store: Store,
 ) -> Held {
-    use crate::conformance::fixture::{
+    use crate::fixture::{
         computed_by, head_unmoved, object_set_on, trigger_on, type_decl, write_verb,
     };
     use lakelands_api::{Error, Missing, Refusal};
@@ -1009,7 +1009,7 @@ check!(
 );
 
 async fn a_tool_name_taken_by_what_its_author_is_not_shown_is_not_granted(store: Store) -> Held {
-    use crate::conformance::fixture::{head_unmoved, write_verb};
+    use crate::fixture::{head_unmoved, write_verb};
     use lakelands_api::{Error, Refusal};
     let (s, l) = (store.as_ref(), Lake::of(store.as_ref()));
     let shape = |name: &str, to: &[(&str, &str)]| {
@@ -1190,7 +1190,7 @@ check!(
 );
 
 async fn no_door_leaves_a_lake_with_a_tool_name_problem(store: Store) -> Held {
-    use crate::conformance::fixture::write_verb;
+    use crate::fixture::write_verb;
     use lakelands_api::tools::{tool_base, tools};
     use lakelands_api::{Error, Refusal};
     let (s, l) = (store.as_ref(), Lake::of(store.as_ref()));
@@ -1343,7 +1343,7 @@ async fn no_door_leaves_a_lake_with_a_tool_name_problem(store: Store) -> Held {
 }
 
 async fn a_bundle_takes_no_place_declared_since_it_was_proposed(store: Store) -> Held {
-    use crate::conformance::fixture::{head_unmoved, object_set_on, trigger_on, write_verb};
+    use crate::fixture::{head_unmoved, object_set_on, trigger_on, write_verb};
     use lakelands_api::error::Naming;
     use lakelands_api::{Error, Missing};
     let (s, l) = (store.as_ref(), Lake::of(store.as_ref()));
@@ -1532,7 +1532,7 @@ async fn a_bundle_takes_no_place_declared_since_it_was_proposed(store: Store) ->
 
 async fn a_link_type_its_author_is_not_shown_takes_no_field_from_it(store: Store) -> Held {
     use super::only::de;
-    use crate::conformance::fixture::head_unmoved;
+    use crate::fixture::head_unmoved;
     let (s, l) = (store.as_ref(), Lake::of(store.as_ref()));
     let t = |n: &str| json!({"name": n, "type": {"kind": "text"}});
     let deal = |fields: serde_json::Value| -> TypeDecl {
@@ -1596,7 +1596,7 @@ async fn a_declaration_in_force_listed_to_no_one_is_declared_again_by_no_one(
     store: Store,
     given: Given,
 ) -> Held {
-    use crate::conformance::fixture::{declared_below, head_unmoved, write_verb};
+    use crate::fixture::{declared_below, head_unmoved, write_verb};
     let l = Lake::of(store.as_ref());
     l.declare(type_of(
         "job",
@@ -1630,7 +1630,7 @@ async fn a_declaration_in_force_listed_to_no_one_is_declared_again_by_no_one(
             ..Default::default()
         },
     );
-    let kept = crate::conformance::fixture::principal(
+    let kept = crate::fixture::principal(
         store.as_ref(),
         lakelands_api::PrincipalKind::Agent,
         "kept",

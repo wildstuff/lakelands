@@ -22,8 +22,8 @@ use lakelands_api::read::GroupKey;
 use lakelands_api::record::FieldMeta;
 use lakelands_api::seam::{VIEW_KEPT_SETTING, kept_name};
 
-use crate::conformance::fixture::{derived, read_at, source_record, sourced};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, read_at, source_record, sourced};
+use crate::prelude::*;
 
 check!(
     KEPT_HEAD_ONLY_EARLIER_READ = a_kept_view_as_of_an_earlier_position_answers_as_computed_there,
@@ -194,7 +194,7 @@ async fn a_kept_zoned_view_cut_under_another_tzdb_copy_is_folded_again_at_a_writ
         twinned(&l, view, "as made", &mut red).await?;
     }
     let armed = Arc::new(AtomicBool::new(true));
-    let wrap: crate::conformance::Wrap = {
+    let wrap: crate::Wrap = {
         let armed = armed.clone();
         Arc::new(move |inner| {
             let armed = armed.clone();

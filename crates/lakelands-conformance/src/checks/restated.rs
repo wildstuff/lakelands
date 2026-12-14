@@ -7,8 +7,8 @@ use lakelands_api::id::ProposalId;
 
 use super::export::Scratch;
 use super::report_names::{preview, refused};
-use crate::conformance::backing::EMBED_MODEL;
-use crate::conformance::prelude::*;
+use crate::backing::EMBED_MODEL;
+use crate::prelude::*;
 
 check!(
     EVERY_MEMBER = a_migration_reports_every_member_its_to_states_otherwise,
@@ -497,14 +497,14 @@ async fn what_a_migration_restates_is_shown_as_its_fields_are_and_holds_at_the_a
     let events = log_events(s).await?;
     let feed = json!(events.into_iter().filter(proposed).collect::<Vec<_>>()).to_string();
     let dir = Scratch::new(scratch).dir("restated");
-    let exported = crate::export::write(s, &dir).await;
+    let exported = lakelands_core::export::write(s, &dir).await;
     exported.must("exporting")?;
     let unread = |e: std::io::Error| Failure::new(format!("reading the export: {e}"));
     // Each file's events restored, as a block stores them compressed.
     let mut export = String::new();
     for file in std::fs::read_dir(dir.join("log")).map_err(unread)? {
         let file = std::fs::File::open(file.map_err(unread)?.path()).map_err(unread)?;
-        let mut events = crate::log::Restoring::new(std::io::BufReader::new(file), true);
+        let mut events = lakelands_core::log::Restoring::new(std::io::BufReader::new(file), true);
         while let Some(read) = events
             .next_event()
             .map_err(|e| Failure::new(format!("restoring the export: {e:?}")))?

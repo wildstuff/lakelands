@@ -2,8 +2,8 @@
 //! matches, or null where it matches none
 //! (`docs/decisions/112-an-expression-extracts-the-text-a-pattern-matches.md`).
 
-use crate::conformance::fixture::derived;
-use crate::conformance::prelude::*;
+use crate::fixture::derived;
+use crate::prelude::*;
 use lakelands_api::ontology::StorageKind::{Number, Text};
 
 check!(

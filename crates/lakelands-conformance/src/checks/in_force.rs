@@ -9,8 +9,8 @@ use lakelands_api::seam::SETTING_TYPE;
 use rust_decimal::Decimal;
 
 use super::only::holder;
-use crate::conformance::fixture::{get_at, order};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, order};
+use crate::prelude::*;
 
 check!(
     IN_FORCE_PAIRED = a_reading_is_paired_with_the_tariff_in_force,

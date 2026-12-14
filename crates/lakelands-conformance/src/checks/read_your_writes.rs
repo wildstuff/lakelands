@@ -10,8 +10,8 @@
 //! idempotency key against the writer that took over, which answers the
 //! first outcome and appends nothing.
 
-use crate::conformance::fixture::{doors, get_at, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, get_at, owner};
+use crate::prelude::*;
 use lakelands_api::engine::OpenMode;
 
 check!(
@@ -102,7 +102,7 @@ async fn a_reach_without_the_lease_follows_the_writers_fold(store: Store, given:
     l.upsert("note", "n1", json!({"text": "one"})).await?;
     let lake = store.lake().clone();
     let open = |store, mode| {
-        let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
+        let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
         (given.continued)(store, lake.clone(), none, mode, Seams::default())
     };
     let reader = (open(Some(store), OpenMode::Read).await)

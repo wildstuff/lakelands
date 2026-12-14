@@ -4,6 +4,7 @@
 //! log; one forgets by the scoped refold and the other by the rebuild its
 //! host asks for, and each read is compared at every position.
 
+use lakelands_api::error::lock;
 use lakelands_api::quarantine::{ClosedWhy, QuarantineId};
 use lakelands_api::read::{Find, ReadAt};
 use lakelands_api::write::ForgetWay;
@@ -11,8 +12,8 @@ use lakelands_api::{DeliveryId, IngestOpts};
 
 use super::erasable::{Keys, person, with};
 use super::forgotten::{Fails, failing};
-use crate::conformance::fixture::{get_at, order, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, order, source_record};
+use crate::prelude::*;
 
 check!(
     SCRUBBED = a_scoped_refold_answers_as_the_rebuild_at_every_position,
@@ -82,7 +83,7 @@ fn people(zip: bool) -> TypeDecl {
                          "derived": "name"});
     t.fields
         .push(serde_json::from_value(initial).expect("a field reads"));
-    t.fields.push(crate::conformance::fixture::computed_by(
+    t.fields.push(crate::fixture::computed_by(
         "loud",
         StorageKind::Text,
         "shout",
@@ -126,7 +127,7 @@ fn orders(paid: bool) -> TypeDecl {
 
 /// The function `shout`, `person` and `order`.
 async fn declared(l: &Lake) -> Held {
-    let kind = crate::conformance::backing::KIND;
+    let kind = crate::backing::KIND;
     let text = json!({"kind": "text"});
     let config = json!({"token": "scrubbed", "echo": "name"});
     l.declare_json(
@@ -887,8 +888,8 @@ async fn a_write_between_two_pages_is_answered_before_the_act_is_whole(
                 .forget_source(&crm, None)
                 .await
                 .must("forgetting crm")?;
-            *crate::lock(&slot) = Some(report);
-            crate::lock(&order).push("act");
+            *lock(&slot) = Some(report);
+            lock(&order).push("act");
             Ok(())
         }
     };
@@ -940,19 +941,19 @@ async fn a_write_between_two_pages_is_answered_before_the_act_is_whole(
             )
             .await
             .must("ingesting from erp between two pages")?;
-            crate::lock(&order).push("write");
+            lock(&order).push("write");
             Ok(())
         }
     };
     let callers: Vec<Caller<'static, Held>> = vec![Box::pin(act), Box::pin(steps), Box::pin(write)];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    let order = crate::lock(&answered).clone();
+    let order = lock(&answered).clone();
     ensure!(
         order == ["write", "act"],
         "a write sent between two pages must be answered before the act is whole; they \
          answered {order:?}"
     );
-    let report = crate::lock(&done).take().expect("the act answered");
+    let report = lock(&done).take().expect("the act answered");
     ensure!(
         report.way.scoped && report.way.why.is_empty(),
         "the act takes the scoped refold, a page a turn, so a write waits for one page: {:?}",
@@ -1128,7 +1129,7 @@ async fn beside_the_walk<T: Send + 'static>(
         Box::pin(async move {
             (g1.reaches("the write beside the act holds the turn", |g| g.holds)).await?;
             g1.watch();
-            *crate::lock(&slot) = Some(act.await?);
+            *lock(&slot) = Some(act.await?);
             Ok(())
         }),
         Box::pin(async move {
@@ -1138,7 +1139,7 @@ async fn beside_the_walk<T: Send + 'static>(
         }),
     ];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    Ok(crate::lock(&answer).take().expect("the act answered"))
+    Ok(lock(&answer).take().expect("the act answered"))
 }
 
 async fn a_write_during_the_sweep_keeps_every_base_a_record_names(
@@ -1194,8 +1195,8 @@ async fn a_write_during_the_sweep_keeps_every_base_a_record_names(
                 .forget_source(&crm, None)
                 .await
                 .must("forgetting crm")?;
-            *crate::lock(&slot) = Some(report);
-            crate::lock(&order).push("act");
+            *lock(&slot) = Some(report);
+            lock(&order).push("act");
             Ok(())
         }
     };
@@ -1232,7 +1233,7 @@ async fn a_write_during_the_sweep_keeps_every_base_a_record_names(
                 .await?;
             loop {
                 settles(30_000, Duration::from_millis(2), || async {
-                    let answered = crate::lock(&done).is_some();
+                    let answered = lock(&done).is_some();
                     ensure!(
                         answered || gate.now().holds,
                         "the act neither answered nor held a turn"
@@ -1240,7 +1241,7 @@ async fn a_write_during_the_sweep_keeps_every_base_a_record_names(
                     Ok(())
                 })
                 .await?;
-                if crate::lock(&done).is_some() {
+                if lock(&done).is_some() {
                     break;
                 }
                 through(gate.clone()).await?;
@@ -1265,19 +1266,19 @@ async fn a_write_during_the_sweep_keeps_every_base_a_record_names(
             l.ingest("erp", written)
                 .await
                 .must("ingesting from erp during the sweep")?;
-            crate::lock(&order).push("write");
+            lock(&order).push("write");
             Ok(())
         }
     };
     let callers: Vec<Caller<'static, Held>> = vec![Box::pin(act), Box::pin(steps), Box::pin(write)];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    let order = crate::lock(&answered).clone();
+    let order = lock(&answered).clone();
     ensure!(
         order == ["write", "act"],
         "a write sent during the sweep must be answered before the act is whole; they \
          answered {order:?}"
     );
-    let report = crate::lock(&done).take().expect("the act answered");
+    let report = lock(&done).take().expect("the act answered");
     ensure!(
         report.way.scoped && report.reclaim_owed.is_none(),
         "the act takes the scoped refold and owes no reclaim: {report:?}"

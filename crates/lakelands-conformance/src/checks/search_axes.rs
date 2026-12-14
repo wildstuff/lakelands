@@ -9,7 +9,7 @@
 //! counts nothing.
 
 use super::fusion::docs;
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     AXES_SAID = a_search_lists_its_axes_and_counts_them_where_it_fuses,

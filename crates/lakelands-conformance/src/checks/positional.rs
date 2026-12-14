@@ -9,7 +9,7 @@ use lakelands_api::strict;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 /// The sentence a struct asked for as a sequence is refused with.
 const REFUSED: &str =

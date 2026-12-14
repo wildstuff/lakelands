@@ -15,7 +15,7 @@ use lakelands_api::principal::PrincipalKind;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::{Migration, Outcome};
 use lakelands_api::{Error, LakeStore, Location, Principal, RecordKey, TypeName};
-use lakelands_core::conformance::fixture::{Lake, principal};
+use lakelands_conformance::fixture::{Lake, principal};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::{Value, json};

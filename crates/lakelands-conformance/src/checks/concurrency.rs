@@ -21,9 +21,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use lakelands_api::Get;
 use lakelands_api::ontology::StorageKind::{Number, Text};
 
-use crate::conformance::backing::made;
-use crate::conformance::fixture::{self, type_of};
-use crate::conformance::prelude::*;
+use crate::backing::made;
+use crate::fixture::{self, type_of};
+use crate::prelude::*;
 
 check!(
     WRITES_LAND_ONCE = concurrent_writes_each_land_once_in_one_order_of_the_log,
@@ -705,7 +705,7 @@ async fn writes_made_while_a_rule_runs_land_before_or_after_its_append(store: St
             let (cat, own, keys) = (cat.clone(), own.clone(), keys.clone());
             let caller: Caller<'static, Held> = Box::pin(async move {
                 for k in &keys {
-                    crate::conformance::fixture::upsert(
+                    crate::fixture::upsert(
                         cat.as_ref(),
                         &own,
                         "task",

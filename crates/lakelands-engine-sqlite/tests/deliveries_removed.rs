@@ -14,7 +14,7 @@ use lakelands_api::ontology::StorageKind;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::{IngestOpts, Selection};
 use lakelands_api::{DeliveryId, LakeStore, Location, SourceId};
-use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

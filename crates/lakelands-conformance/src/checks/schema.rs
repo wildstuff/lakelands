@@ -8,8 +8,8 @@
 use lakelands_api::tools::{Door, GENERIC_TOOLS, MAX_TOOL_NAME, ToolSpec};
 use lakelands_api::write::{DeclarationKind, InForce, Outcome, ValueTypeMigration};
 
-use crate::conformance::fixture::reviewer;
-use crate::conformance::prelude::*;
+use crate::fixture::reviewer;
+use crate::prelude::*;
 
 check!(
     ADD_FIELD_GRANT_FIRST =
@@ -42,7 +42,7 @@ check!(
     "003: every type name starting `sys.` is reserved; an ordinary principal, even the owner, is refused declaring one and nothing is appended"
 );
 
-const VECTOR: &str = include_str!("../../../../../docs/log-format/vectors/29/schema-hash.json");
+const VECTOR: &str = include_str!("../../../../docs/log-format/vectors/29/schema-hash.json");
 
 async fn the_schema_hash_of_the_log_formats_vector_is_the_one_it_pins(store: Store) -> Held {
     let vector: Value =

@@ -8,8 +8,8 @@ use lakelands_api::write::WriteOpts;
 
 use super::only::holder;
 use super::paths::{accept, call, proposal_of};
-use crate::conformance::fixture::{ingest, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, upsert};
+use crate::prelude::*;
 
 check!(
     VERB_ONLY = a_field_only_its_verbs_write_is_refused_at_every_other_door,
@@ -86,7 +86,7 @@ async fn a_field_only_its_verbs_write_is_refused_at_every_other_door(store: Stor
         opts: WriteOpts::default(),
     };
     let proposed = l.cat.propose(&l.own, write, "by hand".into()).await;
-    let record = crate::conformance::fixture::source_record("order", "o1", json!({"status": "x"}));
+    let record = crate::fixture::source_record("order", "o1", json!({"status": "x"}));
     let fed = ingest(l.cat.as_ref(), &l.own, "erp", vec![record]).await;
     let want = verbs_only("status", &["hold", "ship"]);
     ensure!(

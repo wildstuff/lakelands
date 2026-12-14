@@ -12,8 +12,8 @@ use lakelands_api::principal::PrincipalKind::Agent;
 use lakelands_api::seam::Seams;
 
 use super::concurrency::items;
-use crate::conformance::backing::made;
-use crate::conformance::prelude::*;
+use crate::backing::made;
+use crate::prelude::*;
 
 check!(
     ONE_WINNER_ON_A_VERSION =
@@ -231,14 +231,7 @@ async fn writers_each_moving_one_below_the_set_ceiling_all_land(
             let (cat, own) = (l.cat.clone(), l.own.clone());
             let caller: Caller<'static, _> = Box::pin(async move {
                 let fields = json!({"customer": format!("c{w}"), "amount": "150"});
-                crate::conformance::fixture::upsert(
-                    cat.as_ref(),
-                    &own,
-                    "sc_inv",
-                    &format!("i{w}"),
-                    fields,
-                )
-                .await
+                crate::fixture::upsert(cat.as_ref(), &own, "sc_inv", &format!("i{w}"), fields).await
             });
             caller
         })
@@ -267,9 +260,7 @@ async fn concurrent_writes_of_different_inputs_each_read_their_own_fill(store: S
             let caller: Caller<'static, _> = Box::pin(async move {
                 let key = format!("p{w}");
                 let fields = json!({"code": format!("C{w}")});
-                let o =
-                    crate::conformance::fixture::upsert(cat.as_ref(), &own, "place", &key, fields)
-                        .await?;
+                let o = crate::fixture::upsert(cat.as_ref(), &own, "place", &key, fields).await?;
                 Ok((key, o.position()))
             });
             caller
@@ -282,7 +273,7 @@ async fn concurrent_writes_of_different_inputs_each_read_their_own_fill(store: S
             .get(
                 &l.own,
                 &TypeName::from("place"),
-                crate::conformance::fixture::get_at(&key, Some(at)),
+                crate::fixture::get_at(&key, Some(at)),
             )
             .await
             .must(&format!("reading `{key}` as of {at}"))?

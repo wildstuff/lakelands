@@ -13,8 +13,8 @@ use lakelands_api::write::{ForgetReport, Outcome, RemoveReport, WriteOpts};
 
 use super::erasable::{Keys, again, person, with};
 use super::removed::{at, erased};
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check!(
     REMOVED_REKEYED = a_value_taken_back_is_followed_through_a_rekeying,
@@ -537,7 +537,7 @@ async fn fired(store: &Store, act: Act, placed: bool) -> Result<[Vec<Vec<String>
     l.upsert("stop", "s1", json!({"note": "kept", "open": true}))
         .await?;
     l.upsert("call", "c1", json!({"stop": "s1"})).await?;
-    crate::conformance::fixture::pause(std::time::Duration::from_millis(400)).await;
+    crate::fixture::pause(std::time::Duration::from_millis(400)).await;
     // `s2` is `tracker`'s alone: the act retires it, and its own append
     // fires on the retirement over the place it takes.
     let written = ["s1", "s2"].map(|k| {

@@ -5,8 +5,8 @@
 use lakelands_api::error::Missing;
 
 use super::only::holder;
-use crate::conformance::fixture::{derived, get_at, reference, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, get_at, reference, source_record};
+use crate::prelude::*;
 
 check!(
     PATH_STEPS = a_verbs_condition_reads_a_field_of_the_record_a_reference_names,

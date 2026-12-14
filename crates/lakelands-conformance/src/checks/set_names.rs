@@ -10,8 +10,8 @@
 use lakelands_api::ontology::StorageKind::{Json, Number, Text};
 use lakelands_api::principal::Access;
 
-use crate::conformance::fixture::{derived, reference, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, reference, type_of};
+use crate::prelude::*;
 
 check!(
     COMPOSED = a_set_names_a_set_and_follows_it,
@@ -275,7 +275,7 @@ async fn a_named_set_is_read_by_the_right_to_read_what_its_filter_reads(store: S
         .iter()
         .map(|d| d.name.as_str())
         .collect();
-    let more = crate::conformance::fixture::patch(json!({"amount": 600}));
+    let more = crate::fixture::patch(json!({"amount": 600}));
     let ty = TypeName::from(TYPE);
     let wrote = l
         .cat
@@ -300,7 +300,7 @@ async fn a_named_set_is_read_by_the_right_to_read_what_its_filter_reads(store: S
         .iter()
         .map(|d| d.name.as_str())
         .collect();
-    let less = crate::conformance::fixture::patch(json!({"amount": 5}));
+    let less = crate::fixture::patch(json!({"amount": 5}));
     let wrote = l
         .cat
         .upsert(&clerk, &ty, &"i1".into(), less, Default::default())
@@ -392,7 +392,7 @@ async fn a_named_set_is_read_by_the_right_to_read_what_its_filter_reads(store: S
         .declare(&author, object_set_on("open", "partner", "true"))
         .await;
     ensure!(
-        crate::conformance::fixture::reason(&other) == Some(&Refusal::NotGranted)
+        crate::fixture::reason(&other) == Some(&Refusal::NotGranted)
             && other.as_ref().err() == same.as_ref().err()
             && matches!(free, Ok(Outcome::Proposed { .. }))
             && matches!(invalid_case(&retyped), Some(Case::SetRetyped { was, .. }) if was.as_str() == TYPE),
@@ -434,7 +434,7 @@ async fn a_named_set_is_read_by_the_right_to_read_what_its_filter_reads(store: S
     let undeclared = matches!(invalid_case(&none), Some(Case::SetUndeclared { .. }));
     ensure!(
         undeclared
-            && crate::conformance::fixture::reason(&taken) == Some(&Refusal::NotGranted)
+            && crate::fixture::reason(&taken) == Some(&Refusal::NotGranted)
             && taken.as_ref().err() == same.as_ref().err()
             && matches!(free, Ok(Outcome::Proposed { .. })),
         "a trigger that names `ghost` names a set that is not declared ({none:?}), `nok` is \

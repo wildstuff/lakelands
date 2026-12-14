@@ -17,8 +17,8 @@
 
 use lakelands_api::principal::{ASKED_THROUGH_MAX_BYTES, OCCASION_MAX_BYTES, WriteContext};
 
-use crate::conformance::fixture::{ingest, source_record, type_of, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, source_record, type_of, upsert};
+use crate::prelude::*;
 
 check!(
     ON_BEHALF_OF_RECORDED = a_write_made_for_a_person_names_them_beside_its_writer,
@@ -319,7 +319,8 @@ async fn recorded(store: Store, t: Token) -> Held {
         .ok_or_else(|| Failure::new("the ingest of `r3` appends a `record_ingested`"))?;
     let line = serde_json::to_value(e).expect("an event serialises");
     ensure!(
-        line["context"].get(key).is_none() && crate::engines::hash_of(line.clone()) == e.hash.0,
+        line["context"].get(key).is_none()
+            && lakelands_core::engines::hash_of(line.clone()) == e.hash.0,
         "an ingest naming no {key} appends a `record_ingested` whose `context` holds no \
          `{key}` and whose hash is its canonical bytes': {line}"
     );

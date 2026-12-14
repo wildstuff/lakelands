@@ -12,8 +12,8 @@ use lakelands_api::quarantine::{
 use lakelands_api::write::Committed;
 
 use super::only::holder;
-use crate::conformance::fixture::{get_at, restrict, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, restrict, source_record};
+use crate::prelude::*;
 
 check!(
     QUARANTINED_GOES_ON = a_refused_record_is_quarantined_and_the_stream_goes_on,
@@ -140,7 +140,7 @@ async fn a_refused_record_is_quarantined_and_the_stream_goes_on(store: Store) ->
         };
         let windows = fed(&l, &l.own, "erp", opts, three(p)).await.must(&what)?;
         windows_reach_head(store.as_ref(), &windows, &what).await?;
-        let landed = crate::conformance::fixture::committed(&windows);
+        let landed = crate::fixture::committed(&windows);
         ensure!(
             landed == (2, 0) && indexes(&windows) == [1],
             "{what} answered {windows:?}"
@@ -248,7 +248,7 @@ async fn a_quarantine_is_keyed_by_its_records_delivery(store: Store) -> Held {
     let again = vec![inv("r0", json!(0), None), inv("r1", json!(1), None), item()];
     let windows = fed(&l, &l.own, "s", kept("page-2"), again).await;
     let windows = windows.must("`item-4` run again in another call")?;
-    let landed = crate::conformance::fixture::committed(&windows);
+    let landed = crate::fixture::committed(&windows);
     ensure!(
         landed == (2, 1) && indexes(&windows).is_empty(),
         "`item-4` refused alike again is a duplicate: {windows:?}"
@@ -499,7 +499,7 @@ async fn a_refusal_of_the_record_is_quarantined_and_one_of_the_call_ends_the_str
             ..kept(p)
         };
         let got = fed(&l, &l.own, "erp", opts, records).await.must(&what)?;
-        let landed = crate::conformance::fixture::committed(&got);
+        let landed = crate::fixture::committed(&got);
         let closed = [
             closed_as(&l, at).await?,
             closed_as(&l, qid("erp", p, 1)).await?,
@@ -732,7 +732,7 @@ async fn a_refusal_of_the_call_or_its_source_ends_the_stream_as_without_the_opti
         .forget_source(&"gone".into(), None)
         .await
         .must("forgetting `gone`")?;
-    let deep = store.catalog(crate::conformance::fixture::reactive(
+    let deep = store.catalog(crate::fixture::reactive(
         limits().max_reactive_depth + 1,
         None,
     ));
@@ -1204,7 +1204,7 @@ async fn a_quarantined_record_is_sealed_and_closed_by_the_acts_on_its_source(
     // What a verifier without the key reads: the export, every file of it.
     let dir = given.scratch.join("sealed");
     let _ = std::fs::remove_dir_all(&dir);
-    crate::export::write(store.as_ref(), &dir)
+    lakelands_core::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
     for entry in std::fs::read_dir(&dir).doing("reading the export")? {
@@ -1371,7 +1371,7 @@ async fn a_quarantined_record_is_sealed_and_closed_by_the_acts_on_its_source(
     );
     let dir = given.scratch.join("quarantined");
     let _ = std::fs::remove_dir_all(&dir);
-    crate::export::write(store.as_ref(), &dir)
+    lakelands_core::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
     let imported = (given.import)(dir, store.lake().clone(), None, with(&keys))
@@ -1457,7 +1457,7 @@ async fn a_quarantined_record_closes_when_it_lands_or_is_dismissed(store: Store)
         .must("resubmitting `k1` and `k2`")?;
     let (w1, w2) = (closed_as(&l, k1).await?, closed_as(&l, k2).await?);
     ensure!(
-        crate::conformance::fixture::committed(&landed) == (2, 0)
+        crate::fixture::committed(&landed) == (2, 0)
             && w1 == Some(ClosedWhy::Resubmitted)
             && w2 == Some(ClosedWhy::Resubmitted),
         "resubmitted, `k1` and `k2` under its mended key answered {landed:?} and closed \
@@ -1592,7 +1592,7 @@ async fn a_quarantined_record_is_versioned_and_read_as_its_type_is_redeclared(
         let head = store.head().await.must("reading the head")?;
         let again = send(json!(1)).await?;
         ensure!(
-            crate::conformance::fixture::committed(&again) == (0, 1) && indexes(&again).is_empty(),
+            crate::fixture::committed(&again) == (0, 1) && indexes(&again).is_empty(),
             "`v` sent again with `k1` {state} answered {again:?}"
         );
         head_unmoved(store.as_ref(), head, "sending `v` again").await?;

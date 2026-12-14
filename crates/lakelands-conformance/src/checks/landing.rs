@@ -5,7 +5,7 @@
 
 use lakelands_api::Value;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     MEASURE_LANDS = a_measure_its_field_would_not_take_written_refuses_the_read,

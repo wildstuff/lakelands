@@ -16,10 +16,8 @@ use lakelands_api::read::Find;
 use rust_decimal::Decimal;
 
 use super::search::doc_search;
-use crate::conformance::fixture::{
-    delivered, get_at, measure, partner_totals, source_record, step, type_of,
-};
-use crate::conformance::prelude::*;
+use crate::fixture::{delivered, get_at, measure, partner_totals, source_record, step, type_of};
+use crate::prelude::*;
 
 check! { VIEW_KEY_IS_ITS_GROUP = a_view_record_is_keyed_by_its_group_by_fields, "018 and the log format §2.3: a view record's key is made from its `group_by` fields as any record key is, each value with `%` and `:` escaped, joined by `:` in declared order" }
 check! { UNGROUPED_HOLDS_ONE = an_ungrouped_view_holds_one_record_keyed_all_even_over_none, "018, extended: a view without `group_by` holds exactly one record, keyed `all`, the totals over every source record its `where` keeps, even when it keeps none (a count and a sum of none are 0, a minimum null); `get` answers it by that key and no other, and a read's parameters and a merged source measure into the same record" }
@@ -885,7 +883,7 @@ async fn every_door_that_writes_or_holds_a_record_refuses_a_view_alike(store: St
     write_invoice(&l, "i1", "p1", "10.00").await?;
     let (pt, p1) = (TypeName::from("pt"), lakelands_api::RecordKey::from("p1"));
     let opts = lakelands_api::write::WriteOpts::default;
-    let fields = || crate::conformance::fixture::patch(json!({"total": "1"}));
+    let fields = || crate::fixture::patch(json!({"total": "1"}));
     let proposed = |write| cat.propose(own, write, "why".into());
     let head = store.head().await.must("reading the head")?;
     let mut red = Vec::new();
@@ -899,7 +897,7 @@ async fn every_door_that_writes_or_holds_a_record_refuses_a_view_alike(store: St
     must("retire", "pt", retired.map(drop));
     // Before the grants: one who reads it and writes nothing is told it
     // is a view.
-    let reader = crate::conformance::fixture::reads_all(store.as_ref(), "reader");
+    let reader = crate::fixture::reads_all(store.as_ref(), "reader");
     let bare = cat.retire(&reader, &pt, &p1, opts()).await;
     must("retire by one who only reads", "pt", bare.map(drop));
     let r = "r".into();
@@ -954,7 +952,7 @@ async fn every_door_that_writes_or_holds_a_record_refuses_a_view_alike(store: St
 }
 
 async fn a_measure_that_fails_over_a_group_refuses_the_read_of_its_view(store: Store) -> Held {
-    use crate::conformance::fixture::{agg, aggregate, view_of};
+    use crate::fixture::{agg, aggregate, view_of};
     use lakelands_api::error::Said;
     use lakelands_api::read::AggFunc;
     let l = Lake::of(store.as_ref());

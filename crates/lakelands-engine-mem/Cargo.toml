@@ -14,6 +14,7 @@ lakelands-core.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+lakelands-conformance.workspace = true
 lakelands-store.workspace = true
 peak_alloc.workspace = true
 sha2.workspace = true

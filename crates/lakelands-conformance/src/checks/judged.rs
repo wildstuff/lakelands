@@ -9,9 +9,9 @@ use lakelands_api::ontology::StorageKind::{Boolean, DateTime, Number, Text};
 use lakelands_api::seam::AGING_RULE_TYPE;
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::backing::KIND;
-use crate::conformance::fixture::{derived, source_record};
-use crate::conformance::prelude::*;
+use crate::backing::KIND;
+use crate::fixture::{derived, source_record};
+use crate::prelude::*;
 
 check!(
     NO_RECORD_NO_PROVENANCE = provenance_is_refused_where_no_record_stands,
@@ -274,7 +274,7 @@ async fn a_record_is_judged_with_its_provenance_wherever_it_stands(store: Store)
         ("after a backing is called", "j0", json!({"m": 7}), 3),
         ("after a held output is read", "j1", json!({"m": 7}), 4),
     ] {
-        crate::conformance::fixture::pause(std::time::Duration::from_millis(2)).await;
+        crate::fixture::pause(std::time::Duration::from_millis(2)).await;
         l.upsert("job", key, patch).await?;
         wrong.extend(unsettled(&l, when, &EDGES[..asked]).await?);
         // The field a write clears takes that write's instant, not a later
@@ -531,7 +531,7 @@ async fn provenance_is_refused_where_no_record_stands(store: Store) -> Held {
     // the stored type (lakelands#901); ordered by the value, and a `find`
     // of the stored type by a provenance, they answer as before.
     l.upsert("job", "j2", json!({"n": 2})).await?;
-    crate::conformance::fixture::pause(std::time::Duration::from_millis(2)).await;
+    crate::fixture::pause(std::time::Duration::from_millis(2)).await;
     l.upsert("job", "j1", json!({"n": 1})).await?;
     let ordered = |start: &Value, order: Value| {
         let p = json!({"start": start, "order_by": [order]});

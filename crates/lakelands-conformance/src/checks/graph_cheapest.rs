@@ -8,8 +8,8 @@ use lakelands_api::Value;
 use lakelands_api::query::Depth;
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{doors, order, owner, reference, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, order, owner, reference, step};
+use crate::prelude::*;
 
 check!(
     CHEAPEST_TAKES_LEAST = the_cheapest_walk_takes_the_least_cost_over_fewer_hops,
@@ -423,7 +423,7 @@ async fn a_missing_weight_is_refused_naming_the_link_and_a_negative_one_too(stor
         Case::WeightNegative { relation, from, to }
             if relation.as_str() == "road" && from.as_str() == "n1" && to.as_str() == "n2"
     )?;
-    crate::conformance::fixture::head_unmoved(store.as_ref(), before, "a refused weight").await
+    crate::fixture::head_unmoved(store.as_ref(), before, "a refused weight").await
 }
 
 async fn a_weight_on_a_via_or_derived_relation_or_an_undeclared_field_is_refused_before_a_record_is_read(
@@ -552,7 +552,7 @@ async fn a_cheapest_walk_past_max_graph_nodes_is_refused_too_large(
     lake(store.as_ref(), &country()).await?;
     let limits = |max_graph_nodes| Limits {
         max_graph_nodes,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let p = || cheap("a", "b", vec![road(Walk::Both, 3)], "km");
     let store = (given.relimit)(store, Seams::default(), limits(5)).await;

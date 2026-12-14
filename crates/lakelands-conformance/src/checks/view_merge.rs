@@ -9,8 +9,8 @@ use lakelands_api::ontology::{ViewParam, ViewSource};
 use lakelands_api::read::Find;
 use lakelands_api::{Params, Value};
 
-use crate::conformance::fixture::{bound, measure, param};
-use crate::conformance::prelude::*;
+use crate::fixture::{bound, measure, param};
+use crate::prelude::*;
 
 check!(
     MERGED_ON_KEY = a_view_merges_its_sources_on_their_key_and_keeps_a_key_only_one_has,

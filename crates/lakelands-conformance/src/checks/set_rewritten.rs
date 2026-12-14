@@ -6,8 +6,8 @@
 use lakelands_api::ontology::StorageKind::{Boolean, Text};
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{reference, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{reference, type_of};
+use crate::prelude::*;
 
 /// `name` with the required text fields `id` and `code`, keyed by `key`,
 /// and `more` fields.

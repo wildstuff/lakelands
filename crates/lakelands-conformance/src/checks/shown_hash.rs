@@ -4,7 +4,7 @@
 //! report's id is made over what the report shows, so that neither says
 //! that a type has a field its reader may not know of.
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     HASH_OF_THE_SHOWN_SHAPE = a_schema_hash_is_that_of_the_shape_its_reader_is_shown,
@@ -33,7 +33,7 @@ fn account(score: &str, iban: bool, note: bool) -> Value {
 
 fn to(ty: Value) -> Migration {
     let to = serde_json::from_value(ty).expect("the check's type reads");
-    crate::conformance::fixture::migration(to)
+    crate::fixture::migration(to)
 }
 
 /// The hash `describe_type` answers `who` for `ty`, the hash of the
@@ -46,7 +46,7 @@ async fn described(l: &Lake, who: &Principal, ty: &str) -> Result<(String, Strin
     let t =
         json!({"name": d.name, "key": key, "fields": fields, "relations": relations, "view": view});
     let t: TypeDecl = serde_json::from_value(t).expect("a description reads as a declaration");
-    let rebuilt = crate::shape::schema_hash(&t).expect("a described view parses");
+    let rebuilt = lakelands_core::shape::schema_hash(&t).expect("a described view parses");
     Ok((d.lifecycle.schema_hash, rebuilt, d.lifecycle.version))
 }
 
@@ -149,7 +149,7 @@ async fn a_schema_hash_is_that_of_the_shape_its_reader_is_shown(store: Store) ->
     let preview = preview.must("hid's preview")?;
     let (head, report) = (preview.position, preview.data);
     let made = json!({"report": MigrationReport { report_id: String::new(), ..report.clone() }});
-    let sent_hash = crate::shape::schema_hash(&sent.to).expect("no view");
+    let sent_hash = lakelands_core::shape::schema_hash(&sent.to).expect("no view");
     let id = format!("{}-{}", head.0, lakelands_api::canonical::sha256_hex(&made));
     ensure!(
         (report.from_schema_hash == h0 && report.to_schema_hash == sent_hash && !report.more)
@@ -175,7 +175,7 @@ async fn a_schema_hash_is_that_of_the_shape_its_reader_is_shown(store: Store) ->
         EventBody::Migrated { schema_hash, .. } => Some(schema_hash),
         _ => None,
     });
-    let want = crate::shape::schema_hash(&to(account("text", true, true)).to).ok();
+    let want = lakelands_core::shape::schema_hash(&to(account("text", true, true)).to).ok();
     ensure!(
         logged == want && Some(&whole) == want.as_ref() && v1 > v0 && whole != h0,
         "the log and the owner hold the whole hash {want:?}; the log holds {logged:?}, the owner \
@@ -193,7 +193,7 @@ async fn a_schema_hash_is_that_of_the_shape_its_reader_is_shown(store: Store) ->
         let Some((m, r)) = list.into_iter().next() else {
             return Err("hid lists no rename".to_owned());
         };
-        let to = crate::shape::schema_hash(&m.to).unwrap_or_default();
+        let to = lakelands_core::shape::schema_hash(&m.to).unwrap_or_default();
         match r.from_schema_hash == from && r.to_schema_hash == to {
             true => Ok(()),
             false => Err(format!("the rename is listed from {from} to {to}: {r:?}")),
@@ -245,7 +245,7 @@ async fn a_stale_proposal_is_judged_by_the_names_it_was_made_with(store: Store) 
     let Some((m, r)) = listed(&l, &late).await?.pop() else {
         return Err(Failure::new("the reviewer lists the proposal"));
     };
-    let shown = |m: &Migration| crate::shape::schema_hash(&m.to).unwrap_or_default();
+    let shown = |m: &Migration| lakelands_core::shape::schema_hash(&m.to).unwrap_or_default();
     let (from, to) = (
         shown(&ledger(&["number"])),
         shown(&ledger(&["number", "note"])),

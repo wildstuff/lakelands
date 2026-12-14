@@ -4,7 +4,7 @@
 use lakelands_api::write::{Change, ChangeTo, Plan, RecordsPlan};
 
 use super::only::{de, holder};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     CHANGE_PLANNED = a_change_to_records_is_planned_and_enacted_whole,

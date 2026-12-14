@@ -7,7 +7,7 @@ use std::fmt::Debug;
 
 use lakelands_api::read::{Find, Get};
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     SHOWN_AS_READ = a_views_definition_is_shown_to_those_its_read_answers,
@@ -39,7 +39,7 @@ const PARTIAL: [(&str, Access); 2] = [("salary", Access::None), ("body", Access:
 /// `pay` and `named` over it, the same again, `pay` holding no `salary`;
 /// `over`, a view over `by_measure`; and `merged`, over `crew` with
 /// `invoice` merged in by a sum.
-async fn lake(store: &dyn lakelands_api::LakeStore) -> Result<Lake, crate::conformance::Failure> {
+async fn lake(store: &dyn lakelands_api::LakeStore) -> Result<Lake, crate::Failure> {
     let l = Lake::of(store);
     let text = |n: &str| json!({"name": n, "type": {"kind": "text"}});
     let number = |n: &str| json!({"name": n, "type": {"kind": "number"}});

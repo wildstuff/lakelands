@@ -6,8 +6,8 @@
 
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::fixture::{order, reference, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{order, reference, source_record};
+use crate::prelude::*;
 
 check!(
     LATEST_ORDER = find_ordered_by_latest_lists_records_by_their_last_event,

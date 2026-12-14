@@ -7,8 +7,8 @@
 use lakelands_api::error::Missing;
 use lakelands_api::id::ProposalId;
 
-use crate::conformance::fixture::{derived, reference, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, reference, type_of};
+use crate::prelude::*;
 
 check!(
     VERB_READS_AS_A_FILTER = a_verb_that_reads_a_field_its_caller_may_not_read_is_not_its_to_call,

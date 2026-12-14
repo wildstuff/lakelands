@@ -9,13 +9,14 @@
 
 use std::sync::Mutex;
 
+use lakelands_api::error::lock;
 use lakelands_api::seam::{Count, Level, Metered, Spread};
 
 use super::concurrency::items;
 use super::erasable::again;
 use super::forgotten::{Fails, failing};
-use crate::conformance::fixture::{doors, owner, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, type_of};
+use crate::prelude::*;
 
 check!(
     METERED = a_bound_meter_is_told_the_lakes_writes_its_tip_and_its_fold,
@@ -39,11 +40,11 @@ struct Kept(Mutex<Vec<Told>>);
 impl Kept {
     fn keep(&self, at: Metered<'_>, what: &'static str, n: u64) {
         let told = (at.lake.to_string(), at.engine.to_string(), what, n);
-        crate::lock(&self.0).push(told);
+        lock(&self.0).push(told);
     }
 
     fn of(&self, what: &str) -> Vec<u64> {
-        let told = crate::lock(&self.0);
+        let told = lock(&self.0);
         told.iter().filter(|t| t.2 == what).map(|t| t.3).collect()
     }
 }
@@ -145,7 +146,7 @@ async fn a_bound_meter_is_told_the_lakes_writes_its_tip_and_its_fold(
         last(Level::LeaseHeld.name()),
         last(Level::LeaseFence.name())
     );
-    let told = crate::lock(&kept.0);
+    let told = lock(&kept.0);
     let engine = told.first().map(|t| t.1.clone()).unwrap_or_default();
     let alike = told
         .iter()

@@ -5,8 +5,8 @@
 use lakelands_api::SetOff;
 use lakelands_api::ontology::StorageKind::{Number, Text};
 
-use crate::conformance::fixture::{source_record, type_of, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{source_record, type_of, upsert};
+use crate::prelude::*;
 
 /// What a write's answer says it set off.
 fn set_off(o: &Outcome) -> SetOff {
@@ -690,7 +690,7 @@ async fn a_poll_answers_what_its_reader_may_read(store: Store) -> Held {
         let mut want = Vec::new();
         for e in &log {
             let mut admitted = true;
-            for a in crate::feed::about(&e.body) {
+            for a in lakelands_core::feed::about(&e.body) {
                 admitted &= match (&a.ty, &a.key) {
                     (None, _) => false,
                     (Some(ty), None) => {
@@ -880,7 +880,7 @@ async fn a_feed_filtered_by_key_answers_that_records_events_only(store: Store) -
         own,
         &"approve".into(),
         Some(&"INV-1".into()),
-        crate::conformance::fixture::patch(json!({})),
+        crate::fixture::patch(json!({})),
         lakelands_api::WriteOpts::default(),
     )
     .await
@@ -1010,7 +1010,7 @@ pub(super) async fn the_index_answers_the_log(store: &dyn LakeStore, what: &str)
     let (mut types, mut keys, mut pairs, mut typed) = (vec![], vec![], vec![], vec![]);
     for e in &log {
         kinds.push(e.body.kind());
-        for a in crate::feed::about(&e.body) {
+        for a in lakelands_core::feed::about(&e.body) {
             if let Some(ty) = &a.ty {
                 types.push(ty.to_string());
                 typed.push((e.body.kind(), ty.to_string()));
@@ -1048,8 +1048,9 @@ pub(super) async fn the_index_answers_the_log(store: &dyn LakeStore, what: &str)
     }
     let head = store.head().await.must("reading the head")?;
     for f in grid {
-        let admits =
-            |e: &&Event| crate::feed::admits(&f, e.body.kind(), &crate::feed::about(&e.body));
+        let admits = |e: &&Event| {
+            lakelands_core::feed::admits(&f, e.body.kind(), &lakelands_core::feed::about(&e.body))
+        };
         let want: Vec<Event> = log.iter().filter(admits).cloned().collect();
         let got = followed(store, Position::GENESIS, &f).await?;
         ensure!(
@@ -1137,7 +1138,7 @@ async fn a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends(
     store: Store,
     given: Given,
 ) -> Held {
-    use crate::conformance::Lines;
+    use crate::Lines;
     use lakelands_api::engine::OpenMode;
     use lakelands_api::event::EventId;
     use lakelands_api::{DeliveryId, IngestOpts};
@@ -1169,7 +1170,7 @@ async fn a_consumer_groups_the_firings_of_two_ingests_into_their_two_appends(
             body: EventBody::LeaseTaken { fence, holder },
             ..template
         };
-        (vec![crate::conformance::fixture::canonical_line(event)], 0)
+        (vec![crate::fixture::canonical_line(event)], 0)
     });
     let c = (given.continued)(Some(store), lake, line, OpenMode::Write, Seams::default());
     let c = c.await.doing("continuing the lake below the store")?;

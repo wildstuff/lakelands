@@ -4,9 +4,9 @@
 //! part.
 
 use super::embeddings::{reopen_failed, with_embedder};
-use crate::conformance::backing::{EMBED_MODEL, embedder_as};
-use crate::conformance::fixture::{derived, type_of};
-use crate::conformance::prelude::*;
+use crate::backing::{EMBED_MODEL, embedder_as};
+use crate::fixture::{derived, type_of};
+use crate::prelude::*;
 
 check!(
     HIDDEN_READER_STANDS = a_field_a_hidden_part_reads_stands_to_its_author,

@@ -10,11 +10,11 @@ use lakelands_api::principal::TypeGrants;
 use lakelands_api::query::{Projection, Walk};
 use lakelands_api::write::{DeclarationKind, Withdrawal};
 
-use crate::conformance::fixture::{
+use crate::fixture::{
     all_found, derived, field, find_where, get_at, object_set_on, order, pattern, principal,
     reference, searched, step, trigger_on, try_upsert, type_decl, view_of,
 };
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     DECLARED = a_borrowed_type_is_declared_and_a_reference_to_it_is_judged_by_the_shape_of_its_key,

@@ -8,8 +8,8 @@
 //! only source fields, an author only authored ones, and a record or
 //! patch that crosses the line is refused whole.
 
-use crate::conformance::fixture::{committed, delivered, get_at, ingest, read, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{committed, delivered, get_at, ingest, read, source_record};
+use crate::prelude::*;
 
 check! { SAME_CONTENT_TWICE = the_same_content_ingested_twice_appends_nothing_the_second_time, "016 and the log format: ingest is content-addressed, so a redelivery of the same values appends nothing, within one delivery or across two; a record with no field counts as a duplicate for a live key, and is invalid for a new one (016, extended)" }
 check! { SAME_KEY_TWICE = the_same_key_twice_in_one_ingest_with_new_values_advances_the_version, "the log format: every event that changes a record moves its version by one, including two in one delivery" }
@@ -114,7 +114,7 @@ async fn one_ingest_carries_a_delivery_per_record(store: Store) -> Held {
                 from: 0,
                 error,
                 ..
-            } => crate::conformance::fixture::invalid_case(&**error).cloned(),
+            } => crate::fixture::invalid_case(&**error).cloned(),
             _ => None,
         };
         ensure!(
@@ -375,8 +375,7 @@ async fn an_ingested_record_carrying_a_field_the_source_does_not_write_is_refuse
         ..own.clone()
     };
     let nowhere = || vec![source_record("nothing", "", json!({"body": "x"}))];
-    let ungranted =
-        crate::conformance::fixture::ingest(cat.as_ref(), &no_ingest, "bank", nowhere()).await;
+    let ungranted = crate::fixture::ingest(cat.as_ref(), &no_ingest, "bank", nowhere()).await;
     let untyped = l.ingest("bank", nowhere()).await;
     let door = l.ingest(
         "bank",
@@ -469,7 +468,7 @@ async fn ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert(sto
 check! { DUPLICATE_ACROSS_WINDOWS = a_record_delivered_twice_in_two_windows_is_written_once, "016 and the log format: ingest is content-addressed across windows too, so a record delivered again in a later window of the same ingest appends nothing and the feed holds one event" }
 
 async fn a_record_delivered_twice_in_two_windows_is_written_once(store: Store) -> Held {
-    use crate::conformance::fixture::limits;
+    use crate::fixture::limits;
     use lakelands_api::event::EventBody;
     let l = Lake::of(store.as_ref());
     l.declare(feed()).await?;
@@ -544,7 +543,7 @@ async fn an_ingested_record_carries_its_upstream_per_field(store: Store) -> Held
             )
         })
         .ok_or_else(|| Failure::new("the log holds no `record_ingested` event"))?;
-    let id = crate::log::ingest_id(
+    let id = lakelands_core::log::ingest_id(
         &"mirror".into(),
         &TypeName::from("feed"),
         &"r1".into(),
@@ -599,7 +598,7 @@ async fn an_ingested_record_carries_its_upstream_per_field(store: Store) -> Held
 check! { REFUSAL_NAMES = an_ingest_refusal_names_its_record_and_where_its_window_began, "016, extended (lakelands#1043): a record an ingest refuses is named by the refusal, by its type and key as its source sent them, with its place in the stream and the place of the first record of its window, from which nothing was written while every window before it was: for a field the source is not the authority on, an empty record on a free key, a type its writer is not shown and a link past its relation's cardinality within the window, each the refusal it is without the stream, with `index`, `from` and `record` beside it on the wire" }
 
 async fn an_ingest_refusal_names_its_record_and_where_its_window_began(store: Store) -> Held {
-    use crate::conformance::fixture::{limits, principal};
+    use crate::fixture::{limits, principal};
     use lakelands_api::PrincipalKind;
     let l = Lake::of(store.as_ref());
     l.declare(feed()).await?;
@@ -714,7 +713,7 @@ async fn a_delivery_may_ask_its_own_commit_window_up_to_the_lakes_ceiling(
     store: Store,
     given: Given,
 ) -> Held {
-    use crate::conformance::fixture::limits;
+    use crate::fixture::limits;
     use lakelands_api::{IngestOpts, ingest_all_with};
     let l = Lake::of(store.as_ref());
     l.declare(feed()).await?;
@@ -792,7 +791,7 @@ async fn a_delivery_may_ask_its_own_commit_window_up_to_the_lakes_ceiling(
 check! { INSERT_ONLY = an_insert_only_type_is_written_once_by_its_source, "016 and 027, extended (lakelands#1044): a type marked `insert_only` takes a record from its source once: the same record again is a duplicate, other values for a key that holds a record, live or retired, or that the window wrote already, are refused as `written_once`, naming the record and appending nothing, and the pair cut after its first record on a signal is refused alike at its second, the first written and `from` 1 (lakelands#886), while an author still writes its authored fields; a key held from its writer answers as on an unmarked type; `describe_type` says the mark; declared on a type that holds records it is taken with no migration, its version moving and its schema hash not, and taken off, a key moves its version again" }
 
 async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held {
-    use crate::conformance::fixture::{alike_renamed, principal, restrict};
+    use crate::fixture::{alike_renamed, principal, restrict};
     use lakelands_api::error::{Case, RecordName};
     let l = Lake::of(store.as_ref());
     let marked = |name: &str, once: bool| TypeDecl {
@@ -849,7 +848,7 @@ async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held
     // The pair cut on a signal answers alike: its second record refused,
     // the first written, as `from` tells (lakelands#886).
     let pair = ["a", "b"].map(|b| source_record("feed", "c1", json!({"body": b})));
-    let fed = crate::conformance::fixture::fed(l.cat.as_ref(), &l.own, "dev", pair.into(), Some(1));
+    let fed = crate::fixture::fed(l.cat.as_ref(), &l.own, "dev", pair.into(), Some(1));
     let cut = match fed.await {
         (
             done,
@@ -893,9 +892,7 @@ async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held
         step(ty, &[("h1", "a")], 'w').await?;
         restrict(store.as_ref(), ty, "h1", "held").await?;
         let records = vec![source_record(ty, "h1", json!({"body": "b"}))];
-        held.push(
-            crate::conformance::fixture::ingest(l.cat.as_ref(), &feeder, "dev", records).await,
-        );
+        held.push(crate::fixture::ingest(l.cat.as_ref(), &feeder, "dev", records).await);
     }
     match (&held[0], &held[1]) {
         (Err(m), Err(p)) => alike_renamed("a held key", m, p, ("feed", "plain"))?,
@@ -996,10 +993,7 @@ async fn an_ingests_delivery_is_the_callers_or_the_stores_own(store: Store) -> H
         );
         let e = refused_unmoved(store.as_ref(), before, &what, said.await).await?;
         ensure!(
-            matches!(
-                crate::conformance::fixture::invalid_case(&e),
-                Some(Case::DeliveryIdForm)
-            ),
+            matches!(crate::fixture::invalid_case(&e), Some(Case::DeliveryIdForm)),
             "{what} is refused as `delivery_id_form`: {e}"
         );
     }
@@ -1009,7 +1003,7 @@ async fn an_ingests_delivery_is_the_callers_or_the_stores_own(store: Store) -> H
 check! { REFERENCE_WITH_NUL = an_ingested_reference_holding_nul_is_refused_on_its_field, "lakelands#1167: a reference an ingested record writes that holds U+0000 is refused naming the field, alone or among good records, never sent to the engine, as a key holding it is refused" }
 
 async fn an_ingested_reference_holding_nul_is_refused_on_its_field(store: Store) -> Held {
-    use crate::conformance::fixture::reference;
+    use crate::fixture::reference;
     let l = Lake::of(store.as_ref());
     l.declare(feed()).await?;
     let r = lakelands_api::ontology::FieldDecl {

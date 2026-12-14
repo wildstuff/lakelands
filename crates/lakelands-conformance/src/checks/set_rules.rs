@@ -13,8 +13,8 @@ use lakelands_api::error::Beyond;
 use lakelands_api::write::{Migration, MigrationReport};
 
 use super::constraints::{case_of, try_declare, type_of};
-use crate::conformance::fixture::{Answer, head_unmoved, reason};
-use crate::conformance::prelude::*;
+use crate::fixture::{Answer, head_unmoved, reason};
+use crate::prelude::*;
 
 check! { SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE = a_set_rule_reads_its_members_only_in_an_aggregate, "124: a member's field read outside an aggregate in a set rule is refused at the declaration `constraint_reads_beyond`, naming the field (`member_outside_aggregate`)" }
 check! { SET_RULE_OVER_NOT_A_REFERENCE = a_set_rule_over_what_is_no_reference_is_refused, "124: a set rule whose `over` names a field that is no reference of its type, or none at all, is refused `constraint_reads_beyond`, naming the field (`over_not_reference`)" }

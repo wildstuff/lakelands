@@ -7,11 +7,11 @@ use lakelands_api::read::AggMeasure;
 use lakelands_api::tools::Door;
 use lakelands_api::write::Outcome;
 
-use crate::conformance::backing::EMBED_MODEL;
-use crate::conformance::fixture::{
+use crate::backing::EMBED_MODEL;
+use crate::fixture::{
     alike_each, derived, get_at, ingest, nobody, order, read, source_record, step,
 };
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     MASKED_AND_ABSENT = a_masked_field_is_listed_masked_and_an_ungranted_one_is_absent,
@@ -1010,7 +1010,7 @@ async fn a_read_at_a_valid_time_probes_the_types_valid_time_fields(
 }
 
 async fn a_walk_at_a_valid_time_probes_every_type_it_can_meet(store: Store) -> Held {
-    use crate::conformance::fixture::principal;
+    use crate::fixture::principal;
     use lakelands_api::PrincipalKind;
     use lakelands_api::query::{Depth, Step, Walk};
     let l = Lake::of(store.as_ref());
@@ -1521,7 +1521,7 @@ async fn a_type_written_and_not_read(
         let grants = json!({"default": "read", "review": true, "types": types});
         let grants = serde_json::from_value(grants).expect("grants read");
         let agent = lakelands_api::PrincipalKind::Agent;
-        crate::conformance::fixture::principal(store, agent, "clerk", grants)
+        crate::fixture::principal(store, agent, "clerk", grants)
     };
     let k = json!({"fields": {"k": "write_only", "name": "write"}});
     let each = json!({"fields": {"name": "write_only", "bed": "write_only"}});

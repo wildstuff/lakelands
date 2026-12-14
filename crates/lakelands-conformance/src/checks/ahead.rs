@@ -9,8 +9,8 @@ use lakelands_api::Location;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
 
 use super::erasable::{Keys, person, with};
-use crate::conformance::fixture::{doors, owner, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, source_record};
+use crate::prelude::*;
 
 check!(
     BUILT_AHEAD = a_lake_built_ahead_then_written_answers_as_rebuilt,
@@ -128,8 +128,7 @@ async fn upgraded(
 async fn a_lake_built_ahead_then_written_answers_as_rebuilt(store: Store, given: Given) -> Held {
     let keys = Arc::new(Keys::default());
     let seams = || with(&keys);
-    let older: crate::conformance::Wrap =
-        Arc::new(|inner| Arc::new(Older(inner)) as Arc<dyn EngineOpener>);
+    let older: crate::Wrap = Arc::new(|inner| Arc::new(Older(inner)) as Arc<dyn EngineOpener>);
     let older = |store: Store| {
         let open = (given.fault)(store, seams(), older.clone());
         async move { open.await.doing("the older release's open") }

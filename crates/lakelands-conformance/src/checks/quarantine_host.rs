@@ -14,8 +14,8 @@ use super::only::holder;
 use super::quarantine::{
     closed_as, contact, fed, indexes, inv, invoice, kept, kind, listed, of, qid, row_of, told,
 };
-use crate::conformance::fixture::{committed, get_at, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{committed, get_at, source_record};
+use crate::prelude::*;
 
 check!(
     QUARANTINED_BY_HOST = a_record_the_host_refused_is_quarantined,
@@ -539,7 +539,7 @@ async fn a_record_the_host_refused_keeps_its_cells_protected(store: Store, given
     );
     let dir = given.scratch.join("host-sealed");
     let _ = std::fs::remove_dir_all(&dir);
-    crate::export::write(store.as_ref(), &dir)
+    lakelands_core::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
     let files = std::fs::read_dir(&dir).doing("the export")?;

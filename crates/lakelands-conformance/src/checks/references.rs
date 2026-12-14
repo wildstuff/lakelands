@@ -2,8 +2,8 @@
 //! (`docs/decisions/011-storage-kind-and-value-type.md`, the log format
 //! §5: a reference is the target record's key).
 
-use crate::conformance::fixture::{committed, reference, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{committed, reference, source_record};
+use crate::prelude::*;
 
 check!(
     REFERENCE_MUST_RESOLVE = a_write_referencing_a_record_that_does_not_exist_is_refused,

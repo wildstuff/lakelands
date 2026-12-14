@@ -675,9 +675,9 @@ pub fn bm25f(
     let fields: Option<Vec<FieldName>> = fields.map(|f| f.iter().map(|&f| f.into()).collect());
     let weights = weights.iter().map(|&(f, w)| (f.into(), w)).collect();
     let mut counts = lakelands_api::engine::TextCounts::default();
-    crate::engines::text_stats(decl, &heads, ("", None), &mut counts);
-    let counts = crate::engines::Counts::Kept(&counts.fields);
-    let ranked = crate::engines::lexical(
+    lakelands_core::engines::text_stats(decl, &heads, ("", None), &mut counts);
+    let counts = lakelands_core::engines::Counts::Kept(&counts.fields);
+    let ranked = lakelands_core::engines::lexical(
         decl,
         &heads,
         text,
@@ -952,9 +952,9 @@ pub async fn declared_below(
 pub fn canonical_line(event: lakelands_api::event::Event) -> lakelands_api::engine::CanonicalEvent {
     let mut value = serde_json::json!(event);
     value.as_object_mut().map(|m| m.remove("hash"));
-    let hash = lakelands_api::event::Digest(crate::canonical::sha256_hex(&value));
+    let hash = lakelands_api::event::Digest(lakelands_core::canonical::sha256_hex(&value));
     value["hash"] = serde_json::json!(hash);
-    let bytes = crate::canonical::to_vec(&value);
+    let bytes = lakelands_core::canonical::to_vec(&value);
     let (position, id, prev, fence) = (event.position, event.id, event.prev, event.fence);
     lakelands_api::engine::CanonicalEvent {
         position,

@@ -6,9 +6,9 @@
 use lakelands_api::error::RecordName;
 use lakelands_api::write::Outcome;
 
-use crate::conformance::backing::EMBED_MODEL;
-use crate::conformance::fixture::alike_each;
-use crate::conformance::prelude::*;
+use crate::backing::EMBED_MODEL;
+use crate::fixture::alike_each;
+use crate::prelude::*;
 
 check!(
     AUTHOR_READS = a_declaration_reads_only_what_its_author_may_read,
@@ -376,7 +376,7 @@ async fn a_type_its_author_is_not_shown_is_a_type_that_is_not_declared(store: St
     l.upsert("account", "1", json!({"a": "1", "s": "x"}))
         .await?;
     // `blank` holds `schema` and `review` and reads nothing.
-    let mut blank = crate::conformance::fixture::reviewer(s, true);
+    let mut blank = crate::fixture::reviewer(s, true);
     blank.grants.default = Access::None;
     let (c, before) = (&l.cat, s.head().await.must("reading the head")?);
 

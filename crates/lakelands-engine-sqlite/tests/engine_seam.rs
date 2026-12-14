@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::{LakeId, Location};
-use lakelands_core::conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
+use lakelands_conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
 use lakelands_engine_sqlite::SqliteOpener;
 
 struct Sqlite {

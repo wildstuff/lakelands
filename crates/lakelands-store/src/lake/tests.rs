@@ -1,5 +1,6 @@
 use lakelands_api::Version;
 use lakelands_api::engine::EngineOpener;
+use lakelands_api::error::lock;
 use lakelands_api::write::Rekey;
 use serde_json::json;
 
@@ -542,7 +543,7 @@ async fn a_left_shape_is_the_one_the_projection_makes() {
     declare(f("n * 3")).await;
     declare(text_type("t", &["a", "c"])).await;
     let at = lake.head().0;
-    let left = lakelands_core::lock(&lake.shapes)
+    let left = lock(&lake.shapes)
         .held
         .iter()
         .any(|(range, held)| range.contains(&at) && matches!(held, HeldShape::Left(_)));
@@ -579,7 +580,7 @@ async fn a_chain_of_left_shapes_is_bounded_and_unlinked_in_a_loop() {
         declare(text_type(&format!("u{i}"), &["a"])).await;
     }
     let held = |at: u64| {
-        let held = lakelands_core::lock(&lake.shapes);
+        let held = lock(&lake.shapes);
         let left = |(range, held): &(RangeInclusive<u64>, HeldShape)| match held {
             HeldShape::Left(left) if range.contains(&at) => Some(left.links),
             _ => None,
@@ -656,12 +657,12 @@ async fn a_read_before_a_range_ends_keeps_its_own_shape_and_the_ending_is_learnt
     let withdrawn = lake.head().0;
     let learnt = async |key: &str| {
         let head = upserted(&lake, cat.as_ref(), &owner, key).await;
-        let mut shapes = lakelands_core::lock(&lake.shapes);
+        let mut shapes = lock(&lake.shapes);
         shapes.clear();
         assert_eq!(shapes.ended, None, "a clear drops where the ending stands");
         drop(shapes);
         shape_at(&lake, head);
-        lakelands_core::lock(&lake.shapes).ended
+        lock(&lake.shapes).ended
     };
     assert_eq!(learnt("k1").await, Some((withdrawn, withdrawn + 1)));
     let floor = serde_json::from_value(json!({"key": "floor", "value": 3})).unwrap();

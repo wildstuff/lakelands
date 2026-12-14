@@ -14,8 +14,8 @@ use lakelands_api::write::{Outcome, WriteOpts};
 
 use super::only::{claim_with, claims, de, finds, get, hit_keys, holder, node_keys};
 use super::rekey;
-use crate::conformance::fixture::{get_at, ingest, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, ingest, source_record};
+use crate::prelude::*;
 use lakelands_api::describe::{Kept, NotKept};
 
 check!(

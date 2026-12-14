@@ -3,8 +3,8 @@
 
 use lakelands_api::ontology::StorageKind::{Boolean, Text};
 
-use crate::conformance::fixture::type_of;
-use crate::conformance::prelude::*;
+use crate::fixture::type_of;
+use crate::prelude::*;
 
 check!(
     SET_MIGRATED_COMPUTED = a_migration_computes_again_what_it_changes_and_decides_its_sets,
@@ -211,7 +211,7 @@ async fn a_migration_computes_again_what_it_changes_and_decides_its_sets(
     };
     let l = Lake::of(store.as_ref());
     l.declare_json(json!({"declare": "function", "name": "echo",
-        "backing": crate::conformance::backing::KIND,
+        "backing": crate::backing::KIND,
         "inputs": [{"name": "twice", "type": {"kind": "number"}}],
         "config": {"token": "set_migrated_computed", "echo": "twice"}}))
         .await?;
@@ -233,7 +233,7 @@ async fn a_migration_computes_again_what_it_changes_and_decides_its_sets(
     // of one.
     let reopen = |max_set_changes| {
         let seams = Seams {
-            backings: crate::conformance::backing::backings(),
+            backings: crate::backing::backings(),
             ..Seams::default()
         };
         (

@@ -14,9 +14,9 @@ use lakelands_api::seam::Seams;
 
 use super::export::Scratch;
 use super::forgotten::{Fails, failing};
-use crate::conformance::ImportedLake;
-use crate::conformance::fixture::type_of;
-use crate::conformance::prelude::*;
+use crate::ImportedLake;
+use crate::fixture::type_of;
+use crate::prelude::*;
 
 check!(
     SEALED_BY_SIZE = a_segment_past_its_bound_is_sealed_where_the_engine_weighs_it,
@@ -111,7 +111,7 @@ async fn a_segment_past_its_bound_is_sealed_where_the_engine_weighs_it(
     // An import folds the export from its genesis as a catch-up does.
     let scratch = Scratch::new(given.scratch.clone());
     let out = scratch.dir("export");
-    let written = crate::export::write(store.as_ref(), &out);
+    let written = lakelands_core::export::write(store.as_ref(), &out);
     written.await.must("exporting the sealed lake")?;
     let lake = store.lake().clone();
     let imported = (given.import)(out, lake, None, Seams::default()).await;

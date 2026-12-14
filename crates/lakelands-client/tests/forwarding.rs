@@ -682,7 +682,7 @@ async fn the_host_operations_that_need_the_lease_are_read_only() {
         ("age", handle.age(today).await.map(|_| ())),
         (
             "lay_own_marks_again",
-            (handle.lay_own_marks_again(lakelands_core::conformance::backing::marking(
+            (handle.lay_own_marks_again(lakelands_conformance::backing::marking(
                 "sys.setting",
                 [("acme.llm_scope".into(), json!("cloud"))].into(),
             )))

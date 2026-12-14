@@ -7,8 +7,8 @@
 
 use super::constraints::try_declare;
 use super::guard_in_force::broke as broken;
-use crate::conformance::fixture::{Answer, find_where, ingest, source_record, try_upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{Answer, find_where, ingest, source_record, try_upsert};
+use crate::prelude::*;
 
 check!(
     HIGHEST_AND_LOWEST_READ_THE_SERIES = a_constraint_reads_the_highest_and_lowest_of_its_series,

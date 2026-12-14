@@ -5,8 +5,8 @@
 
 use lakelands_api::judge::{Judge, JudgeReport, Rules, Subject, Unjudged, UnjudgedWhy};
 
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check! { JUDGE_WRITES_NOTHING = a_judge_appends_nothing, "113: a judge of stored keys, of candidates, and of a record that breaks a refusing rule appends nothing: the head, the log's length and every field.s meta are what they were, and a write of the same record is still refused" }
 check! { JUDGE_SAYS_WHAT_THE_WRITE_SAYS = a_judge_refuses_as_the_write_does, "113: for a record and a declared rule that refuses, the judge's refusal is the write's, word for word, naming the constraint, the type and the key; where the rule is not judged whole, the breaker it reports for the part it judged is that refusal, the unjudged part named beside it; an admitting rule the record breaks is reported too" }

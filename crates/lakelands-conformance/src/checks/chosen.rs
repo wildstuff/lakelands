@@ -8,8 +8,8 @@
 
 use lakelands_api::read::{Find, Found};
 
-use crate::conformance::fixture::{order, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{order, source_record};
+use crate::prelude::*;
 
 check!(
     CHOSEN_ORDER_INDEX =
@@ -121,7 +121,7 @@ async fn told_of(
     who: &Principal,
     ty: &str,
 ) -> Result<(Vec<String>, Vec<String>, Vec<String>), Failure> {
-    let d = crate::conformance::fixture::describe_type(l.cat.as_ref(), who, ty).await?;
+    let d = crate::fixture::describe_type(l.cat.as_ref(), who, ty).await?;
     let names = |fs: &[lakelands_api::FieldName]| fs.iter().map(|f| f.to_string()).collect();
     let lc = &d.lifecycle;
     let whole = lc

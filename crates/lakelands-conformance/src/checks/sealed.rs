@@ -12,10 +12,10 @@
 
 use lakelands_api::record::Upstream;
 
-use crate::canonical::integer_too_large;
-use crate::conformance::backing::{EMBED_MODEL, EXECUTOR, KIND, VAST, executed};
-use crate::conformance::fixture::{Answer, source_record};
-use crate::conformance::prelude::*;
+use crate::backing::{EMBED_MODEL, EXECUTOR, KIND, VAST, executed};
+use crate::fixture::{Answer, source_record};
+use crate::prelude::*;
+use lakelands_core::canonical::integer_too_large;
 
 check!(
     SEEN_AT_IN_THE_YEARS = an_ingest_whose_seen_at_leaves_the_years_is_refused_naming_it,
@@ -163,7 +163,7 @@ async fn a_declaration_that_holds_an_integer_no_reader_reads_exactly_is_refused_
     };
     // An expression in typed form whose duration literal is `micros`.
     let typed = |text: &str, micros: u64| {
-        let e = crate::expr::parse(text).expect("the check's expression");
+        let e = lakelands_core::expr::parse(text).expect("the check's expression");
         let mut e = serde_json::to_value(e).expect("an expression serialises");
         e["rhs"]["value"]["value"] = json!(micros);
         e

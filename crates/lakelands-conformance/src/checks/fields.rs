@@ -9,8 +9,8 @@
 
 use lakelands_api::ontology::OnInputChange;
 
-use crate::conformance::fixture::{doors, get_at, owner, read, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, get_at, owner, read, upsert};
+use crate::prelude::*;
 
 check!(
     RECORD_CHECKS_IN_ORDER = a_write_breaking_two_record_checks_is_refused_by_the_earlier,
@@ -338,7 +338,7 @@ async fn a_write_breaking_two_record_checks_is_refused_by_the_earlier(store: Sto
     };
     let mut part = field("part", StorageKind::Reference);
     part.ty.target = Some("o".into());
-    let src = crate::conformance::fixture::sourced("src", StorageKind::Number);
+    let src = crate::fixture::sourced("src", StorageKind::Number);
     let mut o = type_decl(
         "o",
         vec![
@@ -457,7 +457,7 @@ async fn a_write_breaking_two_record_checks_is_refused_by_the_earlier(store: Sto
             own,
             &"o".into(),
             &"k4".into(),
-            crate::conformance::fixture::patch(first),
+            crate::fixture::patch(first),
             once.clone(),
         )
         .await;

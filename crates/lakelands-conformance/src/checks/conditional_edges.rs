@@ -5,8 +5,8 @@
 
 use lakelands_api::Value;
 
-use crate::conformance::fixture::{derived, doors, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, doors, step};
+use crate::prelude::*;
 
 check!(
     CONDITIONAL_WALK = a_derived_relation_with_a_where_connects_only_the_pairs_it_holds_for,

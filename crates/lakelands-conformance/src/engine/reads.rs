@@ -28,9 +28,9 @@ use serde_json::{Value, json};
 
 use super::EngineHarness;
 use super::projection::{fold, fold_one, record, view};
-use crate::conformance::fixture::{Must, order, reason};
-use crate::conformance::{Failure, Held};
-use crate::engines::{self as core_engines, Counts};
+use crate::fixture::{Must, order, reason};
+use crate::{Failure, Held};
+use lakelands_core::engines::{self as core_engines, Counts};
 
 engine_check! { COUNT_IS_THE_SCAN = a_count_is_the_number_of_records_its_scan_selects, "seams §ProjectionView and 029: `count` answers the number of records `scan` selects, its flags, `valid_at`, `filter` and `equal` applied and its order, keyset position and limit ignored, at the head and at an earlier position, across more than one batch, a superseded state and a retired record not counted" }
 engine_check! { KEPT_NAME = a_kept_name_answers_as_a_stored_type_holding_the_same_states, "seams §ProjectionStore, lakelands#575 and 098: the same states put under a view's kept name, `sys:kept.<view>`, and under an ordinary one answer alike at the head through `get`, `get_many`, a walk by key from `after` across batches, a page under a filter, in a field's order and under `equal`, and a count under each flag and under a filter, over a key put thousands of times, keys first put after an earlier position between older ones, and a retired and a restricted key; a key ended under the kept name, before that position or after it, answers as one the ordinary name never held, since a kept name keeps no state of an ended key; an output recorded as often is read at the head and at that position" }
@@ -263,7 +263,7 @@ fn a_key_ordered_scan_answers_across_its_batches_as_one_scan(engine: &dyn LakeEn
             .try_for_each(|i| p.put_record(&state(i, 2)))
     })?;
     let ty = TypeName::from("t");
-    let filter = crate::expr::parse("n >= 1000").expect("the check's filter parses");
+    let filter = lakelands_core::expr::parse("n >= 1000").expect("the check's filter parses");
     for at in [Some(Position(1)), None] {
         let view_at = view(engine, at)?;
         let pos = if at.is_some() { 1 } else { 2 };
@@ -352,10 +352,10 @@ fn a_page_by_key_under_an_exact_text_reads_from_after_not_every_match(
     let walk = |mut scan: Scan, what: &str| -> Held {
         let mut read = 0;
         loop {
-            let before = crate::engines::rows_read();
+            let before = lakelands_core::engines::rows_read();
             let page = head.scan(&ty, &scan).must(what)?;
-            read += crate::engines::rows_read() - before;
-            let whole = crate::engines::scan(None, &states, &scan);
+            read += lakelands_core::engines::rows_read() - before;
+            let whole = lakelands_core::engines::scan(None, &states, &scan);
             ensure!(
                 keys(&page) == keys(&whole),
                 "{what}, after {:?}, answered {} rows, first {:?}, last {:?}; one scan over \
@@ -384,7 +384,8 @@ fn a_page_by_key_under_an_exact_text_reads_from_after_not_every_match(
         );
         Ok(())
     };
-    let filter = crate::expr::parse("v = 'a' and n >= 0").expect("the check's filter parses");
+    let filter =
+        lakelands_core::expr::parse("v = 'a' and n >= 0").expect("the check's filter parses");
     let equal = vec![("v".into(), json!("a"))];
     let scan = scan_with(|s| s.filter = Some(filter));
     let paged = |scan: Scan| Scan {
@@ -401,10 +402,10 @@ fn a_page_by_key_under_an_exact_text_reads_from_after_not_every_match(
     let holding = (states.iter())
         .filter(|r| r.fields.get("v") == Some(&json!("a")))
         .count() as u64;
-    let selected = crate::engines::scan(None, &states, &scan).len() as u64;
-    let before = crate::engines::rows_read();
+    let selected = lakelands_core::engines::scan(None, &states, &scan).len() as u64;
+    let before = lakelands_core::engines::rows_read();
     let counted = head.count(&ty, &scan).must("counting under the filter")?;
-    let read = crate::engines::rows_read() - before;
+    let read = lakelands_core::engines::rows_read() - before;
     ensure!(
         counted == selected && read <= holding + BATCH,
         "a count under `v = 'a' and n >= 0` answered {counted} from {read} rows handed to the \
@@ -443,7 +444,7 @@ fn scan_filters_exactly_as_the_evaluator_including_mixed_kinds_and_errors(
         ("v is null", vec!["h"]),
         ("v + 1 > 10", vec!["a", "b", "c"]),
     ] {
-        let expr = crate::expr::parse(filter).expect("the check's filters parse");
+        let expr = lakelands_core::expr::parse(filter).expect("the check's filters parse");
         let got = keys(
             &at.scan(&ty, &scan_with(|s| s.filter = Some(expr.clone())))
                 .must(&format!("scanning with `{filter}`"))?,
@@ -453,9 +454,9 @@ fn scan_filters_exactly_as_the_evaluator_including_mixed_kinds_and_errors(
             .must("scanning everything")?
             .into_iter()
             .filter(|r| {
-                crate::expr::holds(
+                lakelands_core::expr::holds(
                     &expr,
-                    &crate::expr::RecordScope {
+                    &lakelands_core::expr::RecordScope {
                         fields: &r.fields,
                         meta: None,
                         settings: None,
@@ -571,7 +572,7 @@ fn a_count_is_the_number_of_records_its_scan_selects(engine: &dyn LakeEngine) ->
     })?;
     let ty = TypeName::from("t");
     let july = Timestamp::parse("2026-07-01T00:00:00Z").expect("an instant");
-    let tagged = crate::expr::parse("tag = 'x'").expect("the check's filter parses");
+    let tagged = lakelands_core::expr::parse("tag = 'x'").expect("the check's filter parses");
     let scans = [
         ("no flags", scan_all()),
         ("retired", scan_with(|s| s.retired = true)),
@@ -1120,7 +1121,7 @@ fn what_was_replaced_since_a_position_and_what_is_in_force_hold_what_was_then(
         let since = replaced(at, 7)?;
         let mut by: std::collections::BTreeMap<String, &Declared> = Default::default();
         for d in now.iter().chain(&since).filter(|d| d.since.0 <= at) {
-            let k = crate::engines::declaration_key(&d.declaration);
+            let k = lakelands_core::engines::declaration_key(&d.declaration);
             if by.get(&k).is_none_or(|e| e.since < d.since) {
                 by.insert(k, d);
             }
@@ -1188,11 +1189,11 @@ fn a_changed_record_is_found_by_what_it_holds_now_and_read_no_more(
     // search may hand in any superset of its hits, so its rows are not
     // counted.
     let lookup = |filter: &str| -> Result<(Vec<String>, u64), Failure> {
-        let filter = crate::expr::parse(filter).expect("the check's filter parses");
-        let before = crate::engines::rows_read();
+        let filter = lakelands_core::expr::parse(filter).expect("the check's filter parses");
+        let before = lakelands_core::engines::rows_read();
         let scan = scan_with(|s| s.filter = Some(filter));
         let rows = head.scan(&ty, &scan).must("an exact lookup")?;
-        Ok((keys(&rows), crate::engines::rows_read() - before))
+        Ok((keys(&rows), lakelands_core::engines::rows_read() - before))
     };
     let search = |text: &str| -> Result<(Vec<String>, u64), Failure> {
         let hits = lexical(engine, &ty, text, None, 10).must("searching")?;
@@ -1287,7 +1288,7 @@ fn a_transaction_of_many_puts_leaves_what_putting_them_one_by_one_leaves(
         member(p, true, 1)?;
         (0..N).try_for_each(|i| p.put_record(&state(i, 1)))?;
         let (during, third) = (engine.view(None)?, RecordKey::from(key(3)));
-        let holds = crate::expr::parse("v = '0003'").expect("the check's filter parses");
+        let holds = lakelands_core::expr::parse("v = '0003'").expect("the check's filter parses");
         open = Some((
             during.get(&ty, &third)?.map(|r| r.key),
             keys(&during.scan(&ty, &scan_with(|s| s.filter = Some(holds)))?),
@@ -1329,7 +1330,7 @@ fn a_transaction_of_many_puts_leaves_what_putting_them_one_by_one_leaves(
         let from = [RecordKey::from(key(5))];
         let out = lakelands_api::query::Walk::Out;
         let edges = head.edges(&ty, &from, None, out).must("reading edges")?;
-        let exact = crate::expr::parse("v = '1099'").expect("the check's filter parses");
+        let exact = lakelands_core::expr::parse("v = '1099'").expect("the check's filter parses");
         let exact = head.scan(&ty, &scan_with(|s| s.filter = Some(exact)));
         let largest = [key(0), key(N + 9), key(N + 8)];
         let by_v = scan_with(|s| {
@@ -1407,7 +1408,7 @@ fn a_transaction_of_many_puts_leaves_what_putting_them_one_by_one_leaves(
     fold(engine, 9, |_| Ok(()))?;
     let left = view(engine, None)?.get(&ty, &RecordKey::from("r0000"));
     ensure!(
-        crate::conformance::fixture::is_invalid(&late) && left.must("reading")?.is_none(),
+        crate::fixture::is_invalid(&late) && left.must("reading")?.is_none(),
         "a commit through 6 of states valid from 9 answered {late:?}; it must be refused, \
          and none of its {N} records stay"
     );
@@ -2222,7 +2223,7 @@ fn lexical_finds_every_token_the_pipeline_makes_beyond_ascii(engine: &dyn LakeEn
             "searching `{query}` answered {:?}; the pipeline's tokens are {:?}, and every record \
              holding one of them is a hit: {expected:?}",
             hit_keys(&hits),
-            crate::engines::tokens(query, "")
+            lakelands_core::engines::tokens(query, "")
         );
     }
     Ok(())
@@ -2271,9 +2272,9 @@ fn edges_over_a_link_relation_come_from_the_live_link_records_at_the_views_posit
                        "fields": [{"name": "since", "type": {"kind": "date_time"}}]}]
     }));
     let t = type_of(&invoice);
-    let lt = crate::links::link_types_of(t).remove(0);
+    let lt = lakelands_core::links::link_types_of(t).remove(0);
     let link = |from: &str, to: &str, since: &str, at: u64| {
-        let key = crate::links::link_key(&from.into(), &to.into());
+        let key = lakelands_core::links::link_key(&from.into(), &to.into());
         record(
             lt.name.as_str(),
             key.as_str(),
@@ -2508,8 +2509,8 @@ fn walk_field_orders(
 ) -> Held {
     let ty = TypeName::from("t");
     let by = |field: &str, dir| order(field, OrderBy::Value, dir);
-    let filters =
-        ["w != 'b'", "w = 'a'"].map(|f| crate::expr::parse(f).expect("the check's filter parses"));
+    let filters = ["w != 'b'", "w = 'a'"]
+        .map(|f| lakelands_core::expr::parse(f).expect("the check's filter parses"));
     let decl = type_of(decl);
     // A record first put after `pos` is not among its states there.
     let states: Vec<StoredRecord> = (0..n)
@@ -2535,7 +2536,7 @@ fn walk_field_orders(
                         restricted: flags,
                         ..Scan::default()
                     };
-                    let expected = keys(&crate::engines::scan(
+                    let expected = keys(&lakelands_core::engines::scan(
                         Some(decl),
                         &states,
                         &Scan {
@@ -2632,7 +2633,7 @@ fn sorted_page_reads(engine: &dyn LakeEngine, name: &str, kept: bool, from: u64)
             ..Scan::default()
         };
         if continued {
-            let first = crate::engines::scan(Some(t), &states, &scan);
+            let first = lakelands_core::engines::scan(Some(t), &states, &scan);
             let last = first.last().expect("a first page");
             scan.after = Some(After {
                 values: vec![last.fields.get("v").cloned().unwrap_or(Value::Null)],
@@ -2640,14 +2641,14 @@ fn sorted_page_reads(engine: &dyn LakeEngine, name: &str, kept: bool, from: u64)
             });
         }
         let view = view(engine, None)?;
-        let before = crate::engines::rows_read();
+        let before = lakelands_core::engines::rows_read();
         let rows = view
             .scan(&ty, &scan)
             .must("scanning a page ordered by `v`")?;
-        let read = crate::engines::rows_read() - before;
+        let read = lakelands_core::engines::rows_read() - before;
         Ok((
             read,
-            keys(&rows) == keys(&crate::engines::scan(Some(t), &states, &scan)),
+            keys(&rows) == keys(&lakelands_core::engines::scan(Some(t), &states, &scan)),
         ))
     };
     // No setting; the setting on `v`; retired; on `v` again; on nothing.
@@ -2745,7 +2746,7 @@ fn a_page_at_an_earlier_position_reads_the_head_index_and_the_keys_changed_since
     fold_one(engine, 2, sort_setting(json!(["v"]), 2))?;
     let ty = TypeName::from("t");
     let asc = |dir| scan_with(|s| s.order_by = vec![by("v", dir)]);
-    let first = keys(&crate::engines::scan(
+    let first = keys(&lakelands_core::engines::scan(
         Some(t),
         &states,
         &asc(Direction::Asc),
@@ -2764,10 +2765,10 @@ fn a_page_at_an_earlier_position_reads_the_head_index_and_the_keys_changed_since
     })?;
     let pinned = view(engine, Some(Position(2)))?;
     let page = |scan: &Scan, changed: u64, what: &str| -> Result<Vec<StoredRecord>, Failure> {
-        let before = crate::engines::rows_read();
+        let before = lakelands_core::engines::rows_read();
         let rows = pinned.scan(&ty, scan).must(what)?;
-        let read = crate::engines::rows_read() - before;
-        let whole = crate::engines::scan(Some(t), &states, scan);
+        let read = lakelands_core::engines::rows_read() - before;
+        let whole = lakelands_core::engines::scan(Some(t), &states, scan);
         ensure!(
             keys(&rows) == keys(&whole),
             "{what} at position 2 answers {:?}, not {:?}, what one scan over the states there \
@@ -2831,7 +2832,7 @@ fn a_records_edges_at_the_head_read_its_links_not_the_type(engine: &dyn LakeEngi
         ]
     }));
     let t = type_of(&invoice);
-    let lt = crate::links::link_types_of(t).remove(0);
+    let lt = lakelands_core::links::link_types_of(t).remove(0);
     let partner_of = |i: u64| format!("p{:03}", i % 250);
     fold(engine, 1, |p| {
         p.put_declaration(&partner, 1, None, Position(0))?;
@@ -2840,7 +2841,7 @@ fn a_records_edges_at_the_head_read_its_links_not_the_type(engine: &dyn LakeEngi
         (0..N).try_for_each(|i| {
             let (inv, to) = (format!("i{i:04}"), partner_of(i));
             p.put_record(&record("invoice", &inv, json!({"billed": to}), 1))?;
-            let key = crate::links::link_key(&inv.as_str().into(), &to.as_str().into());
+            let key = lakelands_core::links::link_key(&inv.as_str().into(), &to.as_str().into());
             p.put_record(&record(
                 lt.name.as_str(),
                 key.as_str(),
@@ -2855,7 +2856,7 @@ fn a_records_edges_at_the_head_read_its_links_not_the_type(engine: &dyn LakeEngi
         ("invoice", "i0007", "approved_by", Walk::Out, 1),
         ("partner", "p007", "billed_by", Walk::In, 4),
     ] {
-        let before = crate::engines::links_read();
+        let before = lakelands_core::engines::links_read();
         let edges = view
             .edges(
                 &TypeName::from(ty),
@@ -2865,7 +2866,7 @@ fn a_records_edges_at_the_head_read_its_links_not_the_type(engine: &dyn LakeEngi
             )
             .must("reading edges")?
             .remove(0);
-        let read = crate::engines::links_read() - before;
+        let read = lakelands_core::engines::links_read() - before;
         ensure!(
             edges.len() == want,
             "{walk:?} over `{relation}` at `{ty}` `{key}` answered {} edges, not {want}",
@@ -3057,7 +3058,7 @@ fn a_kept_name_answers_as_a_stored_type_holding_the_same_states(engine: &dyn Lak
     let some: Vec<RecordKey> = ["a", "k0000", "k0001", "k0100", "k0200", "none"]
         .map(RecordKey::from)
         .to_vec();
-    let filter = crate::expr::parse("n >= 1000").expect("the check's filter parses");
+    let filter = lakelands_core::expr::parse("n >= 1000").expect("the check's filter parses");
     for (as_of, at) in [(Some(then), then), (None, STATES)] {
         let v = view(engine, as_of.map(Position))?;
         let recorded = v.output(seam, &input).must("reading the output")?;
@@ -3287,7 +3288,7 @@ fn a_chosen_field_a_writer_without_it_folded_past_is_read_by_no_view(
         let at = view(opened, None)?;
         let page = at.scan(&ty, &scan).must("scanning a page ordered by `v`")?;
         ensure!(
-            keys(&page) == keys(&crate::engines::scan(Some(t), states, &scan)),
+            keys(&page) == keys(&lakelands_core::engines::scan(Some(t), states, &scan)),
             "{when}, a page ordered by `v` is not what one scan over every state answers: it read the rows a writer without the chosen field left"
         );
         let chosen = at.chosen(&ty).must("reading the chosen fields")?;
@@ -3532,12 +3533,12 @@ fn a_chosen_order_index_is_built_beside_the_fold_and_read_only_once_it_is_kept(
             ..Scan::default()
         };
         let at = view(engine, None)?;
-        let before = crate::engines::rows_read();
+        let before = lakelands_core::engines::rows_read();
         let rows = at.scan(&ty, &scan).must("scanning a page ordered by `v`")?;
-        let read = crate::engines::rows_read() - before;
+        let read = lakelands_core::engines::rows_read() - before;
         Ok((
             read,
-            keys(&rows) == keys(&crate::engines::scan(Some(t), states, &scan)),
+            keys(&rows) == keys(&lakelands_core::engines::scan(Some(t), states, &scan)),
         ))
     };
     let sorts = |what: &str, states: &[StoredRecord]| -> Held {
@@ -3729,7 +3730,7 @@ fn rows_walked_counts_the_index_rows_each_road_walks(engine: &dyn LakeEngine) ->
     let head = view(engine, None)?;
     let ty = TypeName::from("t");
     let page = |text: &str, limit: u32, counting: bool, dir: Direction| {
-        let filter = crate::expr::parse(text).expect("the check's filter parses");
+        let filter = lakelands_core::expr::parse(text).expect("the check's filter parses");
         let scan = scan_with(|s| {
             s.order_by = vec![by("v", dir)];
             s.filter = Some(filter);
@@ -3740,7 +3741,7 @@ fn rows_walked_counts_the_index_rows_each_road_walks(engine: &dyn LakeEngine) ->
             keys(&rows),
             walked,
             read,
-            crate::engines::scan(Some(t), &states, &scan),
+            lakelands_core::engines::scan(Some(t), &states, &scan),
         ))
     };
     // A pure range read walks what it hands.
@@ -3834,7 +3835,7 @@ fn a_page_bounded_on_its_order_field_reads_its_rows(engine: &dyn LakeEngine) -> 
     let head = view(engine, None)?;
     let ty = TypeName::from("t");
     let page = |head: &dyn ProjectionView, filter: &str, dir: Direction, limit: u32, what: &str| {
-        let filter = crate::expr::parse(filter).expect("the check's filter parses");
+        let filter = lakelands_core::expr::parse(filter).expect("the check's filter parses");
         let scan = scan_with(|s| {
             s.order_by = vec![by("v", dir)];
             s.filter = Some(filter);
@@ -3845,7 +3846,7 @@ fn a_page_bounded_on_its_order_field_reads_its_rows(engine: &dyn LakeEngine) -> 
             keys(&rows),
             walked,
             read,
-            crate::engines::scan(Some(t), &states, &scan),
+            lakelands_core::engines::scan(Some(t), &states, &scan),
         ))
     };
     // No exact text: the order index inside the window, both directions.
@@ -3924,7 +3925,7 @@ fn a_page_bounded_on_its_order_field_reads_its_rows(engine: &dyn LakeEngine) -> 
     // A cursor outside the window reads nothing, as a seek into the window
     // does: above it going up, below it going down.
     for (dir, value) in [(Direction::Asc, 5000_u64), (Direction::Desc, 900_u64)] {
-        let filter = crate::expr::parse(bound).expect("the check's filter parses");
+        let filter = lakelands_core::expr::parse(bound).expect("the check's filter parses");
         let scan = scan_with(|s| {
             s.order_by = vec![by("v", dir)];
             s.filter = Some(filter);
@@ -3983,11 +3984,11 @@ fn a_page_bounded_on_its_order_field_reads_its_rows(engine: &dyn LakeEngine) -> 
     // reads one record per key and admits it, never the type.
     let field = FieldName::from("v");
     let bound = "v >= 1000 and v <= 1030";
-    let filter = crate::expr::parse(bound).expect("the check's filter parses");
+    let filter = lakelands_core::expr::parse(bound).expect("the check's filter parses");
     let window = core_engines::window(&filter, &field, &StorageKind::Number)
         .expect("the check's filter opens a window");
     let scan = scan_with(|s| s.filter = Some(filter));
-    let whole = crate::engines::scan(Some(t), &states, &scan);
+    let whole = lakelands_core::engines::scan(Some(t), &states, &scan);
     let (keys_read, records, walked, read) =
         window_road(head.as_ref(), &ty, t, &scan, &window, u64::MAX)?
             .expect("the engine keeps the window's index");
@@ -4145,13 +4146,13 @@ fn a_window_holds_every_value_the_comparison_admits(engine: &dyn LakeEngine) -> 
                 .filter(|r| r.ty.as_str() == name)
                 .cloned()
                 .collect();
-            let filter = crate::expr::parse(filter).expect("the check's filter parses");
+            let filter = lakelands_core::expr::parse(filter).expect("the check's filter parses");
             let scan = scan_with(|s| {
                 s.order_by = vec![by("x", dir)];
                 s.filter = Some(filter);
             });
             let rows = head.scan(&ty, &scan).must(what)?;
-            let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+            let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
             ensure!(
                 keys(&rows) == whole,
                 "{what} (`{what}` on `{name}`) answered {:?}; one scan over every state answers \
@@ -4320,13 +4321,13 @@ fn a_bound_of_one_rank_alone_narrows_the_window(engine: &dyn LakeEngine) -> Held
             "a bound written with the literal on the left",
         ),
     ] {
-        let filter = crate::expr::parse(filter).expect("the check's filter parses");
+        let filter = lakelands_core::expr::parse(filter).expect("the check's filter parses");
         let scan = scan_with(|s| {
             s.order_by = vec![by(field, Direction::Asc)];
             s.filter = Some(filter);
         });
         let rows = head.scan(&ty, &scan).must(what)?;
-        let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
         is!(
             keys(&rows),
             whole,
@@ -4360,7 +4361,8 @@ fn a_short_window_walks_no_record_without_the_field(engine: &dyn LakeEngine) -> 
     fold_one(engine, 2, sort_setting(json!(["v"]), 2))?;
     let head = view(engine, None)?;
     let ty = TypeName::from("t");
-    let filter = crate::expr::parse("v >= 100 and v <= 130").expect("the check's filter parses");
+    let filter =
+        lakelands_core::expr::parse("v >= 100 and v <= 130").expect("the check's filter parses");
     let scan = scan_with(|s| {
         s.order_by = vec![by("v", Direction::Asc)];
         s.filter = Some(filter);
@@ -4420,10 +4422,12 @@ fn a_window_takes_its_road_only_when_it_is_the_smaller_side(engine: &dyn LakeEng
     let ty = TypeName::from("t");
     let field = FieldName::from("v");
     let scan_of = |text: &str| {
-        scan_with(|s| s.filter = Some(crate::expr::parse(text).expect("the check's filter parses")))
+        scan_with(|s| {
+            s.filter = Some(lakelands_core::expr::parse(text).expect("the check's filter parses"))
+        })
     };
     let window_of = |text: &str| {
-        let filter = crate::expr::parse(text).expect("the check's filter parses");
+        let filter = lakelands_core::expr::parse(text).expect("the check's filter parses");
         core_engines::window(&filter, &field, &StorageKind::Number)
             .expect("the check's filter opens a window")
     };
@@ -4491,7 +4495,7 @@ fn a_window_takes_its_road_only_when_it_is_the_smaller_side(engine: &dyn LakeEng
     let rare = window_of("v >= 1000 and v <= 1030 and rare = 'rare'");
     let rare_scan = scan_with(|s| {
         s.filter = Some(
-            crate::expr::parse("v >= 1000 and v <= 1030 and rare = 'rare'")
+            lakelands_core::expr::parse("v >= 1000 and v <= 1030 and rare = 'rare'")
                 .expect("the filter parses"),
         );
         // The exact text reaches the engine as the scan's own: a filter's
@@ -4502,7 +4506,7 @@ fn a_window_takes_its_road_only_when_it_is_the_smaller_side(engine: &dyn LakeEng
     let wide_text = "v >= 1000 and v <= 2030 and rare = 'rare'";
     let rare_wide = window_of(wide_text);
     let rare_wide_scan = scan_with(|s| {
-        s.filter = Some(crate::expr::parse(wide_text).expect("the filter parses"));
+        s.filter = Some(lakelands_core::expr::parse(wide_text).expect("the filter parses"));
         s.equal = vec![(FieldName::from("rare"), json!("rare"))];
     });
     match (
@@ -4596,16 +4600,16 @@ fn a_window_read_admits_every_record_it_reads_as_a_page_does(engine: &dyn LakeEn
     let ty = TypeName::from("t");
     let bound = "v >= 20 and v <= 120";
     let window = core_engines::window(
-        &crate::expr::parse(bound).expect("the check's filter parses"),
+        &lakelands_core::expr::parse(bound).expect("the check's filter parses"),
         &FieldName::from("v"),
         &StorageKind::Number,
     )
     .expect("the check's filter opens a window");
     let page = scan_with(|s| {
-        s.filter = Some(crate::expr::parse(bound).expect("the check's filter parses"));
+        s.filter = Some(lakelands_core::expr::parse(bound).expect("the check's filter parses"));
         s.valid_at = Some(Timestamp::parse("2026-06-01T00:00:00Z").expect("an instant"));
     });
-    let whole = crate::engines::scan(Some(t), &states, &page);
+    let whole = lakelands_core::engines::scan(Some(t), &states, &page);
     let (keys_read, records, _, read) =
         window_road(head.as_ref(), &ty, t, &page, &window, u64::MAX)?
             .expect("the engine keeps the window's index");
@@ -4624,7 +4628,7 @@ fn a_window_read_admits_every_record_it_reads_as_a_page_does(engine: &dyn LakeEn
     // Under an exact text the window's keys are the text's records.
     let mut held = page.clone();
     held.equal = vec![(FieldName::from("s"), json!("hit"))];
-    let promised = crate::engines::scan(Some(t), &states, &held);
+    let promised = lakelands_core::engines::scan(Some(t), &states, &held);
     ensure!(
         !promised.is_empty() && promised.len() < whole.len(),
         "the exact text must narrow the window's page to some of its {} rows, but one scan \
@@ -4658,7 +4662,7 @@ fn a_window_read_admits_every_record_it_reads_as_a_page_does(engine: &dyn LakeEn
         vec![(FieldName::from("s"), json!("hit"))],
         vec![(FieldName::from("s"), json!("go"))],
     ];
-    let both = crate::engines::scan(Some(t), &states, &some);
+    let both = lakelands_core::engines::scan(Some(t), &states, &some);
     ensure!(
         !both.is_empty() && both.len() < whole.len(),
         "two of `s`'s three values must narrow the window's page to some of its {} rows, \
@@ -4752,7 +4756,7 @@ fn a_window_walk_answers_each_key_once_in_its_indexs_order(engine: &dyn LakeEngi
     let head = view(engine, None)?;
     let ty = TypeName::from("t");
     let bound = "v >= 40 and v <= 80";
-    let filter = crate::expr::parse(bound).expect("the check's filter parses");
+    let filter = lakelands_core::expr::parse(bound).expect("the check's filter parses");
     let window = core_engines::window(&filter, &FieldName::from("v"), &StorageKind::Number)
         .expect("the check's filter opens a window");
     let scan = scan_with(|s| s.filter = Some(filter));
@@ -4836,11 +4840,11 @@ fn a_window_walk_answers_each_key_once_in_its_indexs_order(engine: &dyn LakeEngi
     // A key page's first ten are the scan's first ten by key.
     let first: Vec<RecordKey> = sorted.iter().take(10).cloned().collect();
     let page = head.get_many(&ty, &first).must("a key page's records")?;
-    let whole = crate::engines::scan(
+    let whole = lakelands_core::engines::scan(
         Some(t),
         &states,
         &scan_with(|s| {
-            s.filter = Some(crate::expr::parse(bound).expect("the check's filter parses"));
+            s.filter = Some(lakelands_core::expr::parse(bound).expect("the check's filter parses"));
             s.limit = 10;
         }),
     );
@@ -4949,7 +4953,7 @@ fn a_number_read_under_the_lookup_is_handed_its_holders(engine: &dyn LakeEngine)
     let ty = TypeName::from("t");
     let roads = [
         (
-            scan_with(|s| s.filter = Some(crate::expr::parse("v = 7").expect("parses"))),
+            scan_with(|s| s.filter = Some(lakelands_core::expr::parse("v = 7").expect("parses"))),
             "a filter `= 7`",
         ),
         (
@@ -4961,14 +4965,16 @@ fn a_number_read_under_the_lookup_is_handed_its_holders(engine: &dyn LakeEngine)
             "`equal_any` of 7",
         ),
         (
-            scan_with(|s| s.filter = Some(crate::expr::parse("v in (7)").expect("parses"))),
+            scan_with(|s| {
+                s.filter = Some(lakelands_core::expr::parse("v in (7)").expect("parses"))
+            }),
             "a filter `in (7)`",
         ),
     ];
     for (scan, what) in roads {
         let (rows, _, read) = walks_of(head.as_ref(), &ty, &scan, false, what)?;
         let got = keys(&rows);
-        let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
         ensure!(
             got == whole,
             "{what} answered {:?} of {N} records; one scan over every state answers {:?}",
@@ -5000,11 +5006,11 @@ fn a_number_read_under_the_lookup_is_handed_its_holders(engine: &dyn LakeEngine)
         .chain(states.iter().skip(2).cloned())
         .collect();
     let ask = |text: &str, what: &str| -> Result<(Vec<String>, u64), Failure> {
-        let filter = crate::expr::parse(text).expect("the check's filter parses");
+        let filter = lakelands_core::expr::parse(text).expect("the check's filter parses");
         let scan = scan_with(|s| s.filter = Some(filter));
         let (rows, _, read) = walks_of(head.as_ref(), &ty, &scan, false, what)?;
         let got = keys(&rows);
-        let whole = keys(&crate::engines::scan(Some(t), &held, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &held, &scan));
         is!(got, whole, "{what}; one scan over every state");
         Ok((got, read))
     };
@@ -5065,10 +5071,10 @@ fn a_number_field_is_looked_up_by_one_token(engine: &dyn LakeEngine) -> Held {
     let head = view(engine, None)?;
     let ty = TypeName::from("t");
     let find = |text: &str| {
-        let filter = crate::expr::parse(text).expect("the check's filter parses");
+        let filter = lakelands_core::expr::parse(text).expect("the check's filter parses");
         let scan = scan_with(|s| s.filter = Some(filter));
         let rows = head.scan(&ty, &scan).must(text)?;
-        let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
         let got = keys(&rows);
         is!(got, whole, "`{text}`; one scan over every state");
         Ok(got)
@@ -5131,8 +5137,9 @@ fn a_number_field_outside_the_setting_reads_as_today(engine: &dyn LakeEngine) ->
         states.iter().try_for_each(|r| p.put_record(r))
     })?;
     let asks = || {
-        let text =
-            |text: &str| scan_with(|s| s.filter = Some(crate::expr::parse(text).expect("parses")));
+        let text = |text: &str| {
+            scan_with(|s| s.filter = Some(lakelands_core::expr::parse(text).expect("parses")))
+        };
         [
             (text("v = 3"), "`v = 3`"),
             (text("v in (3, 4)"), "`v in (3, 4)`"),
@@ -5154,7 +5161,7 @@ fn a_number_field_outside_the_setting_reads_as_today(engine: &dyn LakeEngine) ->
             .into_iter()
             .map(|(scan, what)| {
                 let rows = keys(&head.scan(&ty, &scan).must(what)?);
-                let want = keys(&crate::engines::scan(Some(t), &states, &scan));
+                let want = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
                 is!(rows, want, "{what}; one scan over every state");
                 Ok(rows)
             })
@@ -5273,12 +5280,13 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
     let page = |filter: &str, dir: Direction, limit: u32, retired: bool, what: &str| {
         let scan = scan_with(|s| {
             s.order_by = vec![by("at", dir)];
-            s.filter = Some(crate::expr::parse(filter).expect("the check's filter parses"));
+            s.filter =
+                Some(lakelands_core::expr::parse(filter).expect("the check's filter parses"));
             s.limit = limit;
             s.retired = retired;
         });
         let (rows, walked, read) = walks_of(head.as_ref(), &ty, &scan, true, what)?;
-        let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
         Ok::<_, Failure>((keys(&rows), whole, walked, read))
     };
     let covered = "sym = 'x' and at >= 1000 and at <= 1999";
@@ -5388,7 +5396,7 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
     );
     // The count and the aggregate: the window's keys walked and its
     // records read, the text's 6 000 neither.
-    let filter = crate::expr::parse(covered).expect("the check's filter parses");
+    let filter = lakelands_core::expr::parse(covered).expect("the check's filter parses");
     let window = core_engines::window(&filter, &at, &StorageKind::Number)
         .expect("a bound on `at` opens a window");
     let scan = scan_with(|s| {
@@ -5400,7 +5408,7 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
             .expect("the engine keeps the pair's window");
     let mut got = keys(&records);
     got.sort();
-    let mut want = keys(&crate::engines::scan(Some(t), &states, &scan));
+    let mut want = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
     want.sort();
     ensure!(
         got == want && keys_read.len() == 1_000 && walked == 1_000 && read == 1_000,
@@ -5412,7 +5420,7 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
     // A window of the pair's 6 000 that is no short batch: the choice
     // glances at the rows outside it, counts its rows and three times
     // them outside it, and takes it.
-    let wide = crate::expr::parse("sym = 'x' and at >= 1000 and at <= 2099")
+    let wide = lakelands_core::expr::parse("sym = 'x' and at >= 1000 and at <= 2099")
         .expect("the check's filter parses");
     let wide_window = core_engines::window(&wide, &at, &StorageKind::Number)
         .expect("a bound on `at` opens a window");
@@ -5439,7 +5447,7 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
             .expect("the engine keeps the pair's window");
     let mut got = keys(&records);
     got.sort();
-    let mut want = keys(&crate::engines::scan(Some(t), &states, &wide_scan));
+    let mut want = keys(&lakelands_core::engines::scan(Some(t), &states, &wide_scan));
     want.sort();
     ensure!(
         got == want && keys_read.len() == 1_100 && walked == 1_100 && read == 1_100,
@@ -5450,7 +5458,8 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
         records.len()
     );
     // The whole of `x` in a window is told in a row or two (lakelands#1780).
-    let whole = crate::expr::parse("sym = 'x' and at >= 0 and at <= 59999").expect("it parses");
+    let whole =
+        lakelands_core::expr::parse("sym = 'x' and at >= 0 and at <= 59999").expect("it parses");
     let win = core_engines::window(&whole, &at, &StorageKind::Number).expect("`at` opens it");
     let all = scan_with(|s| s.filter = Some(whole));
     let before = core_engines::rows_walked();
@@ -5500,7 +5509,9 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
     let nty = TypeName::from("v");
     let nscan = scan_with(|s| {
         s.order_by = vec![by("at", Direction::Asc)];
-        s.filter = Some(crate::expr::parse("sym = 7 and at >= 100 and at <= 199").expect("parses"));
+        s.filter = Some(
+            lakelands_core::expr::parse("sym = 7 and at >= 100 and at <= 199").expect("parses"),
+        );
         s.limit = 100;
     });
     let (rows, walked, read) = walks_of(
@@ -5510,7 +5521,7 @@ fn a_read_naming_a_series_seeks_the_pairs_window(engine: &dyn LakeEngine) -> Hel
         true,
         "a page over a number series",
     )?;
-    let whole = keys(&crate::engines::scan(Some(nt), &nstates, &nscan));
+    let whole = keys(&lakelands_core::engines::scan(Some(nt), &nstates, &nscan));
     ensure!(
         keys(&rows) == whole && walked == 100 && read == 100,
         "a page over a number series answered {} records for a scan's {}, walked {walked} and \
@@ -5577,12 +5588,13 @@ fn a_series_read_puts_its_records_without_a_value_last(engine: &dyn LakeEngine) 
     let whole_series = |filter: &str, dir: Direction, retired: bool, what: &str| {
         let scan = scan_with(|s| {
             s.order_by = vec![by("seen", dir)];
-            s.filter = Some(crate::expr::parse(filter).expect("the check's filter parses"));
+            s.filter =
+                Some(lakelands_core::expr::parse(filter).expect("the check's filter parses"));
             s.limit = 100;
             s.retired = retired;
         });
         let (rows, walked, read) = walks_of(head.as_ref(), &ty, &scan, true, what)?;
-        let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
         is!(
             keys(&rows),
             whole,
@@ -5674,11 +5686,12 @@ fn an_in_of_texts_merges_their_windows_into_one_page(engine: &dyn LakeEngine) ->
     let page = |filter: &str, dir: Direction, limit: u32, what: &str| {
         let scan = scan_with(|s| {
             s.order_by = vec![by("at", dir)];
-            s.filter = Some(crate::expr::parse(filter).expect("the check's filter parses"));
+            s.filter =
+                Some(lakelands_core::expr::parse(filter).expect("the check's filter parses"));
             s.limit = limit;
         });
         let (rows, walked, read) = walks_of(head.as_ref(), &ty, &scan, true, what)?;
-        let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
         ensure!(
             keys(&rows) == whole,
             "{what}, {dir:?}, answered {} records; one scan over every state answers {}",
@@ -5709,7 +5722,7 @@ fn an_in_of_texts_merges_their_windows_into_one_page(engine: &dyn LakeEngine) ->
     );
     // The count and the aggregate under the `in`: each text's window
     // walked and its records read.
-    let filter = crate::expr::parse(&windowed).expect("the check's filter parses");
+    let filter = lakelands_core::expr::parse(&windowed).expect("the check's filter parses");
     let window = core_engines::window(&filter, &at, &StorageKind::Number)
         .expect("a bound on `at` opens a window");
     let scan = scan_with(|s| s.filter = Some(filter));
@@ -5718,7 +5731,7 @@ fn an_in_of_texts_merges_their_windows_into_one_page(engine: &dyn LakeEngine) ->
             .expect("the engine keeps the pair's window");
     let mut got = keys(&records);
     got.sort();
-    let mut want = keys(&crate::engines::scan(Some(t), &states, &scan));
+    let mut want = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
     want.sort();
     ensure!(
         got == want && keys_read.len() == 500 && walked == 500 && read == 500,
@@ -5728,8 +5741,8 @@ fn an_in_of_texts_merges_their_windows_into_one_page(engine: &dyn LakeEngine) ->
         keys_read.len()
     );
     // A window longer than a batch, walked a text after another.
-    let long =
-        crate::expr::parse(&format!("{listed} and at >= 3000")).expect("the check's filter parses");
+    let long = lakelands_core::expr::parse(&format!("{listed} and at >= 3000"))
+        .expect("the check's filter parses");
     let long_window = core_engines::window(&long, &at, &StorageKind::Number)
         .expect("a bound on `at` opens a window");
     let long_scan = scan_with(|s| s.filter = Some(long));
@@ -5791,7 +5804,8 @@ fn an_in_of_texts_merges_their_windows_into_one_page(engine: &dyn LakeEngine) ->
     let uscan = |dir: Direction, after: Option<After>, limit: u32| {
         scan_with(|s| {
             s.order_by = vec![by("at", dir)];
-            s.filter = Some(crate::expr::parse(&ulisted).expect("the check's filter parses"));
+            s.filter =
+                Some(lakelands_core::expr::parse(&ulisted).expect("the check's filter parses"));
             s.limit = limit;
             s.after = after;
         })
@@ -5832,7 +5846,7 @@ fn an_in_of_texts_merges_their_windows_into_one_page(engine: &dyn LakeEngine) ->
         );
         let mut joined = keys(&first);
         joined.extend(keys(&second));
-        let whole = keys(&crate::engines::scan(
+        let whole = keys(&lakelands_core::engines::scan(
             Some(ut),
             &ustates,
             &uscan(dir, None, 500),
@@ -5847,7 +5861,7 @@ fn an_in_of_texts_merges_their_windows_into_one_page(engine: &dyn LakeEngine) ->
     }
     // A count and an aggregate under the uneven `in`: each text's window
     // walked once.
-    let ufilter = crate::expr::parse(&format!("{ulisted} and at >= 500 and at <= 999"))
+    let ufilter = lakelands_core::expr::parse(&format!("{ulisted} and at >= 500 and at <= 999"))
         .expect("the check's filter parses");
     let uwindow = core_engines::window(&ufilter, &at, &StorageKind::Number)
         .expect("a bound on `at` opens a window");
@@ -5907,12 +5921,13 @@ fn a_kept_pair_is_read_without_an_index_on_its_order_field(engine: &dyn LakeEngi
     let page = |filter: &str, dir: Direction, limit: u32, retired: bool, what: &str| {
         let scan = scan_with(|s| {
             s.order_by = vec![by("at", dir)];
-            s.filter = Some(crate::expr::parse(filter).expect("the check's filter parses"));
+            s.filter =
+                Some(lakelands_core::expr::parse(filter).expect("the check's filter parses"));
             s.limit = limit;
             s.retired = retired;
         });
         let (rows, walked, read) = walks_of(head.as_ref(), &ty, &scan, true, what)?;
-        let whole = keys(&crate::engines::scan(Some(t), &states, &scan));
+        let whole = keys(&lakelands_core::engines::scan(Some(t), &states, &scan));
         ensure!(
             keys(&rows) == whole,
             "{what}, {dir:?}, answered {} records; one scan over every state answers {}",
@@ -5961,7 +5976,7 @@ fn a_kept_pair_is_read_without_an_index_on_its_order_field(engine: &dyn LakeEngi
          {read}; the pair's {HELD} rows are walked once, the retired ones left out of the answer"
     );
     // A count and an aggregate: the pair's window, not a whole scan.
-    let filter = crate::expr::parse("sym = 'x' and at >= 100 and at <= 199")
+    let filter = lakelands_core::expr::parse("sym = 'x' and at >= 100 and at <= 199")
         .expect("the check's filter parses");
     let window = core_engines::window(&filter, &at, &StorageKind::Number)
         .expect("a bound on `at` opens a window");

@@ -10,8 +10,8 @@ use lakelands_api::write::WriteOpts;
 
 use super::only::holder;
 use super::paths::{accept, call, proposal_of};
-use crate::conformance::fixture::{get_at, ingest, source_record, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, ingest, source_record, upsert};
+use crate::prelude::*;
 
 check!(
     RETIRED_BY_VERBS = a_type_only_its_verbs_retire_is_refused_at_retire,

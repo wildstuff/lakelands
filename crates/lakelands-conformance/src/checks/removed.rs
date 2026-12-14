@@ -5,11 +5,12 @@
 //! hand is retired, and a record another hand also wrote keeps that
 //! hand's values.
 
+use lakelands_api::error::lock;
 use lakelands_api::write::RemoveReport;
 use lakelands_api::{DeliveryId, IngestOpts};
 
-use crate::conformance::fixture::{get_at, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, source_record};
+use crate::prelude::*;
 
 check! { REMOVED_BEFORE = a_sources_values_before_a_time_read_as_erased_at_every_position, "065: `remove_values_preflight` of what `tracker` wrote before the first event of the second day names the events selected and the first position it does not reach, the records holding a value it takes, the values per field, the two records `tracker` alone wrote as retired, the one with an author's `note` as kept, and not one an author retired and another source made again with nothing but its key, the derived field and the kept view computed again, the record left breaking an admitting constraint over the taken field and one over the field derived from it, and the `tour` whose reference names a record it retires, said as left naming a retired one; `remove_values` with that report appends one `values_removed`, the two retirements and one `act_whole`, and names that `tour` as its preflight did; after it the record made again stays, a record `web` also wrote a value on before the cut is kept, not retired, and keeps `web`'s value, which is not `tracker`'s and so not taken, a reference `tracker` wrote stays, as a field that identifies a record, the kept view counts what is left, and the report says what is computed again; the kept record holds its `note` and no `duration` nor what is derived from it, its provenance saying `erased` and naming `tracker`, at the head and `as_of` before the act, the second day's records keep theirs, and a rebuild answers the same; a field that is not erasable is taken all the same; a report under an id whose head a write moved past is taken: a write elsewhere since leaves its id good, and a time past the year 9999 is refused; a repeat appends nothing, and a selection of nothing appends nothing; a field declared `required` that the act leaves empty is listed among the breaches, naming the field, and said, and the act is not refused for it, though the author's next write of that record is" }
 check! { REMOVED_DELIVERY = a_delivery_taken_back_reads_as_erased_and_a_later_one_stays, "065: `remove_values` of one delivery, by the caller's id or by the store's own, takes what its events wrote and nothing else: a record the same source wrote again in a later delivery keeps those values from that event on and reads as erased before it, a record only that delivery wrote is retired, a redelivery of the same values under another id appended nothing and so selects nothing, and a later delivery under the same id stays, until the act is asked again, which takes that delivery and only it; a set of deliveries is one act that takes each as its single act would, an id the log never held selecting nothing and the empty set nothing at all, appending nothing" }
@@ -362,7 +363,7 @@ async fn a_sources_values_before_a_time_read_as_erased_at_every_position(store: 
             &l.own,
             &"badge".into(),
             &"b1".into(),
-            crate::conformance::fixture::patch(json!({"note": "again"})),
+            crate::fixture::patch(json!({"note": "again"})),
             Default::default(),
         )
         .await;
@@ -700,7 +701,7 @@ async fn a_value_taken_from_a_hidden_field_is_told_as_one_never_written(
                 let find = Find {
                     total: true,
                     filter: filter.map(Into::into),
-                    ..crate::conformance::fixture::find_at(at_p)
+                    ..crate::fixture::find_at(at_p)
                 };
                 let found = l.cat.find(&reader, &"visit".into(), find).await;
                 said.push(format!(
@@ -798,7 +799,7 @@ fn timeless(said: &[String]) -> Vec<String> {
 
 async fn a_version_whose_values_are_all_taken_is_destroyed_and_the_rest_redacted(
     store: Store,
-    reopen: crate::conformance::Reopen,
+    reopen: crate::Reopen,
 ) -> Held {
     use super::erasable::{again, person, with};
     use lakelands_api::seam::KeyStore;
@@ -984,7 +985,7 @@ async fn a_shredding_act_imports_erased_and_destroys_a_backups_versions(
     );
     let base = given.scratch.clone();
     let _ = std::fs::remove_dir_all(&base);
-    crate::export::write(store.as_ref(), &base)
+    lakelands_core::export::write(store.as_ref(), &base)
         .await
         .must("exporting")?;
     let lake = store.lake().clone();
@@ -1030,7 +1031,7 @@ async fn a_shredding_act_imports_erased_and_destroys_a_backups_versions(
     let bob = source_record("person", "p2", json!({"id": "p2", "name": "Bob"}));
     l.ingest("crm", vec![bob]).await.must("ingesting p2")?;
     let _ = std::fs::remove_dir_all(&base);
-    crate::export::write(store.as_ref(), &base)
+    lakelands_core::export::write(store.as_ref(), &base)
         .await
         .must("exporting again")?;
     let live = import(Default::default()).await.map(drop);
@@ -1080,7 +1081,7 @@ impl lakelands_api::seam::KeyStore for Whole {
 
 async fn a_key_store_that_destroys_only_whole_sources_shreds_nothing(
     store: Store,
-    reopen: crate::conformance::Reopen,
+    reopen: crate::Reopen,
 ) -> Held {
     use super::erasable::{Keys, again, person};
     use lakelands_api::seam::{KeyStore, Seams};
@@ -1088,7 +1089,7 @@ async fn a_key_store_that_destroys_only_whole_sources_shreds_nothing(
     let keys = Arc::new(Keys::default());
     let seams = || Seams {
         keys: Some(Arc::new(Whole(keys.clone()))),
-        backings: crate::conformance::backing::backings(),
+        backings: crate::backing::backings(),
         ..Seams::default()
     };
     let store = again(&reopen, store, seams(), "with a whole key store").await?;
@@ -1128,10 +1129,10 @@ async fn a_key_store_that_destroys_only_whole_sources_shreds_nothing(
 
 async fn what_is_computed_from_a_taken_value_goes_with_it(
     store: Store,
-    reopen: crate::conformance::Reopen,
+    reopen: crate::Reopen,
 ) -> Held {
-    use crate::conformance::backing::{self, EMBED_MODEL};
-    use crate::conformance::fixture::{find_at, object_set_on};
+    use crate::backing::{self, EMBED_MODEL};
+    use crate::fixture::{find_at, object_set_on};
     const TOKEN: &str = "removed_computed";
     let seams = super::embeddings::with_embedder(Some(backing::embedder()));
     let store = super::erasable::again(&reopen, store, seams, "with the suite's embedder").await?;
@@ -1225,10 +1226,10 @@ async fn what_is_computed_from_a_taken_value_goes_with_it(
 
 async fn an_output_of_a_later_version_replays_after_an_earlier_one_is_destroyed(
     store: Store,
-    reopen: crate::conformance::Reopen,
+    reopen: crate::Reopen,
 ) -> Held {
     use super::erasable::{again, person, with};
-    use crate::conformance::backing;
+    use crate::backing;
     use lakelands_api::ontology::StorageKind;
     use lakelands_api::seam::KeyStore;
 
@@ -1253,8 +1254,7 @@ async fn an_output_of_a_later_version_replays_after_an_earlier_one_is_destroyed(
     // `loud` declared over the two: one output carried, and the other
     // fill naming it by `output_at`.
     let mut t = person();
-    let loud =
-        crate::conformance::fixture::computed_by("loud", StorageKind::Text, "shout", &["name"]);
+    let loud = crate::fixture::computed_by("loud", StorageKind::Text, "shout", &["name"]);
     t.fields.push(loud);
     l.declare(t).await?;
     keys.create(store.lake(), &crm)
@@ -1819,7 +1819,7 @@ async fn a_removal_leaves_an_event_of_its_delivery_written_after_it(
                 .remove_values(&tracker, &sel, false, None)
                 .await
                 .must("the act")?;
-            *crate::lock(&answer) = Some(done);
+            *lock(&answer) = Some(done);
             Ok(())
         }),
         Box::pin(async move {
@@ -1837,7 +1837,7 @@ async fn a_removal_leaves_an_event_of_its_delivery_written_after_it(
         }),
     ];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    let done = crate::lock(&slot).take().expect("the act answered");
+    let done = lock(&slot).take().expect("the act answered");
     let v7 = at(&l, "visit", "v7", None).await?;
     let v1 = at(&l, "visit", "v1", None).await?;
     store.rebuild().await.must("rebuilding")?;
@@ -1893,11 +1893,11 @@ pub(super) struct Gate {
 
 impl Gate {
     pub(super) fn now(&self) -> Gated {
-        *crate::lock(&self.at)
+        *lock(&self.at)
     }
 
     fn set(&self, how: impl FnOnce(&mut Gated)) {
-        how(&mut crate::lock(&self.at));
+        how(&mut lock(&self.at));
         self.moved.notify_all();
     }
 
@@ -1955,7 +1955,7 @@ impl lakelands_api::seam::Meter for Gate {
         if n != lakelands_api::seam::Level::Queued {
             return;
         }
-        let mut at = crate::lock(&self.at);
+        let mut at = lock(&self.at);
         if at.holds && at.watching && depth > 0 {
             at.behind = true;
         }
@@ -2049,7 +2049,7 @@ async fn a_tail_event_before_the_time_is_taken_and_one_after_is_not(
                 .remove_values(&tracker, &sel, false, None)
                 .await
                 .must("the act")?;
-            *crate::lock(&answer) = Some(done);
+            *lock(&answer) = Some(done);
             Ok(())
         }),
         Box::pin(async move {
@@ -2063,7 +2063,7 @@ async fn a_tail_event_before_the_time_is_taken_and_one_after_is_not(
         }),
     ];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    let done = crate::lock(&slot).take().expect("the act answered");
+    let done = lock(&slot).take().expect("the act answered");
     let early = at(&l, "visit", "early", None).await?;
     let late = at(&l, "visit", "late", None).await?;
     // The report is of the records the act judged again at its first turn,
@@ -2113,7 +2113,7 @@ async fn an_unselected_tail_write_keeps_the_version_it_was_sealed_under(
                 .remove_values(&source, &sel, false, None)
                 .await
                 .must("the act")?;
-            *crate::lock(&answer) = Some(done);
+            *lock(&answer) = Some(done);
             Ok(())
         }),
         Box::pin(async move {
@@ -2129,7 +2129,7 @@ async fn an_unselected_tail_write_keeps_the_version_it_was_sealed_under(
         }),
     ];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    let done = crate::lock(&slot).take().expect("the act answered");
+    let done = lock(&slot).take().expect("the act answered");
     let held = keys
         .ids(store.lake(), &tracker)
         .must("listing tracker's keys")?;
@@ -2377,25 +2377,25 @@ async fn a_report_before_the_first_act_is_stale_only_on_the_overlap(
             let done = s1
                 .remove_values(&source1, &tue_first_choice, false, Some(&pre_tue.report_id))
                 .await;
-            *crate::lock(&tue_in) = Some(done);
+            *lock(&tue_in) = Some(done);
             Ok(())
         }),
         Box::pin(async move {
             let done = s2
                 .remove_values(&source2, &wed, false, Some(&pre_wed.report_id))
                 .await;
-            *crate::lock(&wed_in) = Some(done);
+            *lock(&wed_in) = Some(done);
             Ok(())
         }),
     ];
     join_all(callers).await.into_iter().collect::<Held>()?;
-    let tue_first = crate::lock(&tue_slot).take().expect("tue answered");
+    let tue_first = lock(&tue_slot).take().expect("tue answered");
     refused_like(
         "tue's act under a report read before mon's",
         tue_first,
         &json!({"code": "remove_report_stale"}),
     )?;
-    let wed_done = crate::lock(&wed_slot)
+    let wed_done = lock(&wed_slot)
         .take()
         .expect("wed answered")
         .must("the act for wed, under the report read before mon's")?;

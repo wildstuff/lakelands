@@ -22,8 +22,8 @@ use lakelands_api::seam::SETTING_TYPE;
 
 use super::builds::{First, chunked, rows, until_appended, until_first, until_logged};
 use super::export::Scratch;
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 /// The setting the checks write.
 const KEPT: &str = "view_kept.by_s";
@@ -356,7 +356,7 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
     drop(store);
     // The next open of the same lake, a new writer: it finds the build owed
     // in the mark and sends it, and does not wait for it.
-    let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
+    let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
     let continued = (given.continued)(None, lake, none, OpenMode::Write, Seams::default()).await;
     let continued = continued.doing("opening the lake again")?;
     let store = continued.opened.doing("opening the lake again")?;
@@ -942,7 +942,7 @@ async fn a_copy_taken_beside_a_kept_build_imports_kept(store: Store, given: Give
                 until_logged(l, s, KEPT).await?,
                 "`{KEPT}` was never appended, so no build began"
             );
-            crate::export::write(s, &dir)
+            lakelands_core::export::write(s, &dir)
                 .await
                 .must("exporting the lake beside the kept build")?;
             Ok::<_, Failure>(())

@@ -10,8 +10,8 @@ use lakelands_api::ontology::StorageKind::{Number, Text};
 use lakelands_api::write::{Change, ChangeTo, Outcome, ProposedWrite};
 
 use super::only::{de, finds, get, hit_keys, holder};
-use crate::conformance::fixture::{derived, reference, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, reference, step};
+use crate::prelude::*;
 
 check! { HIDDEN_NOT_ANSWERED = a_field_hidden_where_a_condition_holds_is_not_answered_on_those_records, "006: a field a grant's `hide_where` lowers to `none` is not answered on a record whose condition field holds one of its values, nor is a derived field built from it; one lowered to `masked` is named masked there; on any other record the type's access stands" }
 check! { HIDDEN_NOT_TOLD = a_field_hidden_where_a_condition_holds_tells_nothing_through_a_filter_order_or_aggregate, "006: a `where`, an order, a total and a measure over a field hidden on the selected records read it there as null, and a filter over a field no hiding lowers still answers those records" }
@@ -538,7 +538,7 @@ async fn a_read_as_of_a_position_judges_a_hiding_by_the_condition_then(store: St
         !body(None).await?,
         "k1 is secret at the head: ann must not be answered its body"
     );
-    let mut m = crate::conformance::fixture::migration(chunk("kind"));
+    let mut m = crate::fixture::migration(chunk("kind"));
     m.renames = vec![("doc".into(), "kind".into())];
     let report = l
         .cat
@@ -674,9 +674,9 @@ async fn a_search_as_of_a_position_matches_no_field_hidden_on_a_record_selected_
         searchable("text"),
         vector("v", 2),
     ];
-    let mut m = crate::conformance::fixture::migration(type_decl("note", text));
+    let mut m = crate::fixture::migration(type_decl("note", text));
     m.renames = vec![("body".into(), "text".into())];
-    let mut seen_saw = crate::conformance::fixture::migration(seen("saw"));
+    let mut seen_saw = crate::fixture::migration(seen("saw"));
     seen_saw.relation_renames = vec![("seen".into(), "saw".into())];
     // And `seen` is `saw`, its link type with it.
     for m in [m, seen_saw] {

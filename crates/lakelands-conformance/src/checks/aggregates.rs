@@ -4,7 +4,7 @@
 use lakelands_api::Value;
 use lakelands_api::read::ReadAt;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     COUNT_IS_THE_WALK = a_count_answers_as_many_records_as_a_full_find_walk,
@@ -212,9 +212,7 @@ async fn a_group_key_reads_a_setting_as_a_where_reads_it(store: Store) -> Held {
 }
 
 async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held {
-    use crate::conformance::fixture::{
-        field_access, invalid_case, principal, reason, reference, step,
-    };
+    use crate::fixture::{field_access, invalid_case, principal, reason, reference, step};
     use lakelands_api::error::Case;
     use lakelands_api::principal::{PrincipalKind, TypeGrants};
     use lakelands_api::{Access, ontology::RelationDecl, query::Walk};
@@ -380,7 +378,7 @@ async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held
     // `find`'s is.
     for access in [Access::Masked, Access::WriteOnly] {
         let who = field_access(store.as_ref(), "half", "bill", &[("amount", access)]);
-        let mut find = crate::conformance::fixture::aggregate(Vec::new());
+        let mut find = crate::fixture::aggregate(Vec::new());
         find.aggregate = serde_json::from_value(named("amount > 10")).ok();
         let found = l.cat.find(&who, &TypeName::from("bill"), find).await;
         let a = serde_json::from_value(named("bill.amount > 10")).doing("reading the aggregate")?;
@@ -521,7 +519,7 @@ async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held
         Ok(QueryResult::Groups { rows }) => grouped(&rows),
         other => vec![format!("{other:?}")],
     };
-    let mut find = crate::conformance::fixture::aggregate(Vec::new());
+    let mut find = crate::fixture::aggregate(Vec::new());
     find.aggregate = serde_json::from_value(by("key")).ok();
     let found = match l
         .cat
@@ -546,7 +544,7 @@ async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held
         Projection::Rows { fields: Vec::new() },
     );
     let up = |f: &str| {
-        crate::conformance::fixture::order(
+        crate::fixture::order(
             f,
             lakelands_api::read::OrderBy::Value,
             lakelands_api::read::Direction::Asc,
@@ -580,7 +578,7 @@ async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held
     let rows = |start: &str, steps: Steps, fields: &[&str], by: &str, read: &str| {
         let fields = fields.iter().map(|f| f.to_string()).collect();
         let mut p = pattern(start, None, steps, Projection::Rows { fields });
-        p.order_by = vec![crate::conformance::fixture::order(
+        p.order_by = vec![crate::fixture::order(
             by,
             lakelands_api::read::OrderBy::Value,
             lakelands_api::read::Direction::Desc,
@@ -713,7 +711,7 @@ async fn a_pattern_aggregate_reads_its_rows_by_their_paths(store: Store) -> Held
         }
     }
     let flag = over("flag", &l.own, named("flag.key + 1")).await;
-    let mut find = crate::conformance::fixture::aggregate(Vec::new());
+    let mut find = crate::fixture::aggregate(Vec::new());
     find.aggregate = serde_json::from_value(named("key + 1")).ok();
     let found = l.cat.find(&l.own, &TypeName::from("flag"), find).await;
     let kind_sides = |c: Option<&Case>| matches!(c, Some(Case::KindSides { .. }));

@@ -20,7 +20,7 @@ use lakelands_api::ontology::StorageKind;
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Thin;
 use lakelands_api::{LakeStore, Location, Timestamp, TypeName};
-use lakelands_core::conformance::fixture::{Lake, field, type_decl};
+use lakelands_conformance::fixture::{Lake, field, type_decl};
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

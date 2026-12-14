@@ -18,7 +18,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::location::{EngineConfig, Location};
 use lakelands_api::seam::Seams;
 use lakelands_cli::Opening;
-use lakelands_core::conformance::fixture;
+use lakelands_conformance::fixture;
 
 fn block_on<F: Future>(f: F) -> F::Output {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -50,7 +50,7 @@ struct Shell {
     backend: Backend,
     lakes: Arc<Mutex<BTreeMap<String, Arc<dyn LakeStore>>>>,
     /// How many of the engine's next reclaims fail (the suite's harness).
-    fails: lakelands_core::conformance::checks::Fails,
+    fails: lakelands_conformance::checks::Fails,
 }
 
 struct Said {
@@ -77,7 +77,7 @@ impl Shell {
     /// Open a lake once per shell, as the binary opens it once per process.
     fn open(&self, l: Location, mode: OpenMode, host: Seams) -> Opening {
         let (lakes, backend) = (self.lakes.clone(), self.backend);
-        let failing = lakelands_core::conformance::checks::failing(&self.fails);
+        let failing = lakelands_conformance::checks::failing(&self.fails);
         Box::pin(async move {
             let name = l.lake.to_string();
             if let Some(store) = lakes.lock().unwrap().get(&name) {

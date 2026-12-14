@@ -3,7 +3,7 @@
 //! `013-verbs-run-by-declared-risk.md`, each extended).
 
 use super::only::{de, holder};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     DECIDED_AS_LISTED = an_entry_is_decided_as_its_reviewer_is_listed_it,

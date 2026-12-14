@@ -11,9 +11,9 @@
 use lakelands_api::ontology::VerbScope;
 use lakelands_api::principal::Access;
 
-use crate::conformance::backing::{EXECUTOR, executed};
-use crate::conformance::fixture::{owner, reviewer};
-use crate::conformance::prelude::*;
+use crate::backing::{EXECUTOR, executed};
+use crate::fixture::{owner, reviewer};
+use crate::prelude::*;
 
 check!(
     VERB_EVENTS_UNTYPED = a_feed_filtered_by_type_passes_none_of_a_verbs_events,

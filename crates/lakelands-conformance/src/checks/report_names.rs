@@ -5,8 +5,8 @@
 //! extended): in a listing, in a preview, and in the refusal of a
 //! migration that is not lossless, whoever proposes, applies or accepts it.
 
-use crate::conformance::fixture::reviewer;
-use crate::conformance::prelude::*;
+use crate::fixture::reviewer;
+use crate::prelude::*;
 
 check!(
     NAMED_IN_KEY_ORDER = the_keys_a_report_names_stand_in_the_order_of_the_new_key,

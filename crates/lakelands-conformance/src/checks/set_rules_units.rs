@@ -11,8 +11,8 @@ use super::only::holder;
 use super::set_rules::{entry, line, needs_migrate, posting};
 use lakelands_api::principal::WriteContext;
 
-use crate::conformance::fixture::{head_unmoved, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{head_unmoved, source_record};
+use crate::prelude::*;
 
 check! { SET_BROKEN_NAMES_RULE_AND_PARENT = a_write_leaving_a_set_broken_is_refused_naming_rule_and_parent, "124: a write leaving a set broken is refused `set_rule_broken`, naming the rule, the member type and the parent, and no value; nothing is appended" }
 check! { SET_BROKEN_FIRST_IN_KEY_ORDER = the_first_parent_in_key_order_is_named, "124: of several parents a unit leaves broken, the first in key order is named" }

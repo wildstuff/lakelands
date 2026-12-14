@@ -23,7 +23,7 @@ use lakelands_api::Location;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, Lease, OpenMode};
 use lakelands_api::event::Digest;
 use lakelands_api::id::Position;
-use lakelands_core::conformance::engine::{event, seal};
+use lakelands_conformance::engine::{event, seal};
 use lakelands_engine_sqlite::SqliteOpener;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde_json::json;
@@ -98,7 +98,7 @@ struct Scene {
 
 impl Scene {
     fn new(name: &str) -> Scene {
-        let _alone = lakelands_core::lock(&ONE_AT_A_TIME);
+        let _alone = lakelands_api::error::lock(&ONE_AT_A_TIME);
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

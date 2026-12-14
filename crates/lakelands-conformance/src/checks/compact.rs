@@ -31,10 +31,10 @@ use lakelands_api::write::CompactReport;
 use serde::Serialize;
 
 use super::rekey;
-use crate::conformance::backing::{EMBED_MODEL, made, plug, unplug};
-use crate::conformance::fixture::{get_at, partner_totals, step, upsert};
-use crate::conformance::prelude::*;
-use crate::export;
+use crate::backing::{EMBED_MODEL, made, plug, unplug};
+use crate::fixture::{get_at, partner_totals, step, upsert};
+use crate::prelude::*;
+use lakelands_core::export;
 
 check!(
     ANSWERS_AS_BEFORE = a_compacted_lake_answers_every_read_as_before,
@@ -214,7 +214,7 @@ async fn churned(store: &dyn LakeStore, embedded: bool, token: &str) -> Result<L
     fut.await.must("tightening `account_kind`")?;
     rekey::apply(store).await?;
     store.rebuild().await.must("rebuilding the projection")?;
-    crate::conformance::fixture::two_makes(&l).await?;
+    crate::fixture::two_makes(&l).await?;
     Ok(l)
 }
 

@@ -7,8 +7,8 @@ use lakelands_api::tools::Door;
 
 use super::only::holder;
 use super::paths::{accept, call, lake, proposal_of, unlisted, verb};
-use crate::conformance::fixture::upsert;
-use crate::conformance::prelude::*;
+use crate::fixture::upsert;
+use crate::prelude::*;
 
 check!(
     VERB_GRANTED = a_verb_declared_granted_is_kept_to_the_callers_granted_it,

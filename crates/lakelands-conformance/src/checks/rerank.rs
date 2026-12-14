@@ -7,7 +7,7 @@
 use lakelands_api::seam::{RerankCall, Reranker};
 use lakelands_api::write::WriteOpts;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     RERANK_REORDERS_THE_WINDOW =
@@ -584,7 +584,7 @@ async fn a_search_is_refused_when_its_second_stage_is_not_there_or_fails_or_asks
             backing::RERANK_MODEL
         );
     }
-    let max = crate::conformance::fixture::limits().max_rerank_top;
+    let max = crate::fixture::limits().max_rerank_top;
     let vector =
         json!({"mode": "vector", "field": "v", "vector": [1.0, 0.0], "rerank": {"top": 3}});
     for (what, asked, want) in [
@@ -615,7 +615,7 @@ async fn a_search_is_refused_when_its_second_stage_is_not_there_or_fails_or_asks
     head_unmoved(store.as_ref(), head, "a reranked search").await?;
     let none = lakelands_api::location::Limits {
         max_rerank_top: 0,
-        ..crate::conformance::fixture::limits()
+        ..crate::fixture::limits()
     };
     let err = (given.relimit)(store, Seams::default(), none).await;
     let err = err.err().ok_or_else(|| {
@@ -647,14 +647,14 @@ impl Reranker for Writing {
     async fn rerank(&self, call: &RerankCall) -> lakelands_api::Result<Vec<f64>> {
         let writes = std::mem::take(&mut *self.writes.lock().unwrap_or_else(|p| p.into_inner()));
         let (cat, own) = (
-            crate::conformance::fixture::doors(self.store.as_ref()),
-            crate::conformance::fixture::owner(self.store.as_ref()),
+            crate::fixture::doors(self.store.as_ref()),
+            crate::fixture::owner(self.store.as_ref()),
         );
         for (key, body) in writes {
             let (ty, key) = (&"doc".into(), &key.into());
             match body {
                 Some(fields) => {
-                    let patch = crate::conformance::fixture::patch(fields);
+                    let patch = crate::fixture::patch(fields);
                     cat.upsert(&own, ty, key, patch, WriteOpts::default())
                         .await?;
                 }
@@ -774,7 +774,7 @@ async fn a_holder_of_only_is_answered_every_hit_it_was_scored_whatever_lands_aft
         },
     );
     let kind = lakelands_api::principal::PrincipalKind::Agent;
-    let holder = crate::conformance::fixture::principal(store.as_ref(), kind, "holder", grants);
+    let holder = crate::fixture::principal(store.as_ref(), kind, "holder", grants);
     // During the call: `d1`, scored, is retired, and `d2`, scored, is moved
     // out of the holder's `only`.
     let writing = Writing {
@@ -851,7 +851,7 @@ async fn a_reranked_hybrid_search_embeds_its_text_on_the_first_page_alone(store:
         .must("binding the suite's embedding backend")?;
     bound(store.as_ref())?;
     let l = Lake::of(store.as_ref());
-    let v = crate::conformance::fixture::embedding("v", 2, &["body"], backing::EMBED_MODEL);
+    let v = crate::fixture::embedding("v", 2, &["body"], backing::EMBED_MODEL);
     l.declare(type_decl("doc", vec![searchable("body"), v]))
         .await?;
     for (key, body) in [

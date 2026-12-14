@@ -21,8 +21,8 @@ use lakelands_api::read::{Find, Found};
 use lakelands_api::seam::SETTING_TYPE;
 
 use super::export::Scratch;
-use crate::conformance::fixture::{get_at, order, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, order, source_record};
+use crate::prelude::*;
 
 check!(
     BUILD_READ_ANSWERS_AS_BEFORE = a_setting_that_builds_in_parts_changes_no_answer_either_kind,
@@ -901,7 +901,7 @@ async fn a_build_stopped_between_turns_is_finished_by_the_next_open(
     drop(store);
     // The next open of the same lake, a new writer: it finds the build
     // owed in the mark and sends it, and does not wait for it.
-    let none: crate::conformance::Lines = Box::new(|_, _| (Vec::new(), 0));
+    let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
     let continued = (given.continued)(None, lake, none, OpenMode::Write, Seams::default()).await;
     let continued = continued.doing("opening the lake again")?;
     let store = continued.opened.doing("opening the lake again")?;
@@ -991,7 +991,7 @@ async fn a_copy_taken_beside_the_build_imports_whole(store: Store, given: Given)
                 until_logged(l, s, "sort_index.row").await?,
                 "`sort_index.row` was never appended, so no build began"
             );
-            crate::export::write(s, &dir)
+            lakelands_core::export::write(s, &dir)
                 .await
                 .must("exporting the lake beside the build")?;
             Ok::<_, Failure>(())

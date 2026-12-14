@@ -2,7 +2,7 @@
 //! refusal names every one of them, so the author declares them in one
 //! round.
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     UNDECLARED_TARGETS = a_declaration_naming_undeclared_types_is_refused_once_with_all_of_them,

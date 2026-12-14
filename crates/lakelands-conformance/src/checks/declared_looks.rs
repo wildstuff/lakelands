@@ -13,9 +13,9 @@
 //! what `looked_up_by` names answers a read from the index it kept, so
 //! a type the mirror leaves out is looked up by less than it should be.
 
-use crate::conformance::engine::relook::decl;
-use crate::conformance::prelude::*;
-use crate::engines::{self, DeclaredFor};
+use crate::engine::relook::decl;
+use crate::prelude::*;
+use lakelands_core::engines::{self, DeclaredFor};
 
 check!(
     EACH_DECLARATION_LOOKS_ITS_TYPE_UP =

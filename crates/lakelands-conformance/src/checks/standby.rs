@@ -21,9 +21,9 @@ use lakelands_api::engine::{
 use lakelands_api::event::{Digest, SegmentDigest};
 use lakelands_api::location::Location;
 
-use crate::conformance::Standing;
-use crate::conformance::fixture::{doors, get_at, owner};
-use crate::conformance::prelude::*;
+use crate::Standing;
+use crate::fixture::{doors, get_at, owner};
+use crate::prelude::*;
 
 check!(
     STANDBY = a_standby_takes_the_lease_once_the_writer_is_gone,
@@ -63,7 +63,7 @@ async fn writer(store: Store, given: &Given) -> Result<(Store, Taken), Failure> 
 
 /// Let the writer's lock go behind its back, and answer its lease.
 fn let_go(taken: &Taken) -> Result<Lease, Failure> {
-    let held = crate::lock(taken).take();
+    let held = lakelands_api::error::lock(taken).take();
     let (engine, lease) = held.ok_or_else(|| Failure::new("the writer took no lease"))?;
     engine
         .release_lease(&lease)
@@ -103,7 +103,7 @@ async fn a_standby_takes_the_lease_once_the_writer_is_gone(store: Store, given: 
         .upsert("note", "n1", json!({"text": "one"}))
         .await?
         .position();
-    let as_is: crate::conformance::Wrap = Arc::new(|inner| inner);
+    let as_is: crate::Wrap = Arc::new(|inner| inner);
     let (standby, mut standing) =
         (given.standby)(writer.lake().clone(), Seams::default(), TRY, as_is)
             .await
@@ -225,7 +225,7 @@ async fn a_standby_whose_takeover_fails_answers_why_and_tries_no_more(
          took the lease {took} times, and it is a writer: {}",
         standby.is_writer()
     );
-    let as_is: crate::conformance::Wrap = Arc::new(|inner| inner);
+    let as_is: crate::Wrap = Arc::new(|inner| inner);
     let next = (given.fault)(writer, Seams::default(), as_is).await;
     ensure!(
         next.as_ref().is_ok_and(|n| n.is_writer()),
@@ -264,7 +264,7 @@ impl Planted {
     }
 
     /// The wrap that opens through this.
-    fn wrap(&self) -> crate::conformance::Wrap {
+    fn wrap(&self) -> crate::Wrap {
         let planted = self.clone();
         Arc::new(move |inner| {
             let planted = planted.clone();
@@ -331,7 +331,8 @@ impl LakeEngine for Let {
     fn take_lease(&self, holder: &str) -> lakelands_api::Result<Lease> {
         let lease = self.inner.take_lease(holder)?;
         self.planted.takes.fetch_add(1, Ordering::SeqCst);
-        *crate::lock(&self.planted.taken) = Some((self.inner.clone(), lease.clone()));
+        *lakelands_api::error::lock(&self.planted.taken) =
+            Some((self.inner.clone(), lease.clone()));
         Ok(lease)
     }
     fn release_lease(&self, lease: &Lease) -> lakelands_api::Result<()> {

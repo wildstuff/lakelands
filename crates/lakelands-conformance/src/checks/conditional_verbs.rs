@@ -6,7 +6,7 @@
 use super::conditional_edges::{DISCOUNTABLE, LATER, by_terms, invoice, lake, terms};
 use super::only::holder;
 use super::paths::{accept, call, proposal_of, unlisted, unmet};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     SKONTO = a_verb_reads_a_conditional_edge_onto_its_targets_key,

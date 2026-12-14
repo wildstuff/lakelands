@@ -9,8 +9,8 @@ use lakelands_api::record::{StoredRecord, Value};
 use lakelands_api::write::Declaration;
 use serde_json::json;
 
-use crate::conformance::fixture::stored_record;
-use crate::engines;
+use crate::fixture::stored_record;
+use lakelands_core::engines;
 
 /// The records the lake holds: a declared `v` of every kind the rulebook
 /// ranks, missing from every seventh, and a declared `w` of three values.
@@ -43,6 +43,8 @@ pub fn states() -> Vec<StoredRecord> {
         .collect()
 }
 
+/// The type `t` the order index is asked for, with the text fields `v`
+/// and `w`.
 pub fn declaration() -> Declaration {
     serde_json::from_value(json!({
         "declare": "type", "name": "t",

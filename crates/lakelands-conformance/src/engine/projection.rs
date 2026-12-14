@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::conformance::fixture::stored_record;
+use crate::fixture::stored_record;
 use lakelands_api::Refusal;
 use lakelands_api::engine::{LakeEngine, OpenMode, ProjectionStore, ProjectionView};
 use lakelands_api::error::Situation;
@@ -26,8 +26,8 @@ use lakelands_api::write::Declaration;
 use serde_json::{Value, json};
 
 use super::EngineHarness;
-use crate::conformance::fixture::{Must, is_invalid, reason};
-use crate::conformance::{Failure, Held};
+use crate::fixture::{Must, is_invalid, reason};
+use crate::{Failure, Held};
 
 engine_check! { VIEW_AT_A_POSITION = a_view_at_a_position_sees_the_states_then, "seams §Engine: the projection keeps every superseded state, so a view at an earlier position reads the lake as it was right after folding it" }
 engine_check! { PAST_THE_FOLD = a_view_past_the_folded_position_is_refused, "seams §Engine: a view at a position the projection has not folded is refused as out of range, naming the head" }
@@ -889,9 +889,9 @@ fn billing_with_links(engine: &dyn LakeEngine) -> Held {
     let Declaration::Type(t) = &invoice else {
         unreachable!("declared as a type")
     };
-    let lt = crate::links::link_types_of(t).remove(0);
+    let lt = lakelands_core::links::link_types_of(t).remove(0);
     let link = |from: &str, to: &str, at: u64| {
-        let key = crate::links::link_key(&from.into(), &to.into());
+        let key = lakelands_core::links::link_key(&from.into(), &to.into());
         record(
             lt.name.as_str(),
             key.as_str(),
@@ -1097,9 +1097,9 @@ fn a_head_only_name_keeps_one_state_for_each_key(engine: &dyn LakeEngine) -> Hel
         limit: 1,
         ..Default::default()
     };
-    let before = crate::engines::rows_read();
+    let before = lakelands_core::engines::rows_read();
     let page = v.scan(&ty, &scan).must("reading a page after k001")?;
-    let read = crate::engines::rows_read() - before;
+    let read = lakelands_core::engines::rows_read() - before;
     let keys: Vec<&str> = page.iter().map(|r| r.key.as_str()).collect();
     ensure!(
         (keys.as_slice(), read) == (["k003"].as_slice(), 1),
@@ -1146,7 +1146,7 @@ fn a_head_only_name_keeps_one_state_for_each_key(engine: &dyn LakeEngine) -> Hel
         counts == (1_100, 1)
             && first.is_none()
             && doc.is_some()
-            && crate::conformance::fixture::is_invalid(&refused),
+            && crate::fixture::is_invalid(&refused),
         "a transaction put 1 500 keys, ended the name and put 1 100: the name counts {} where \
          1 100 remain, p0000 reads {first:?}; the sibling `sys:order.vx` counts {} where its \
          one key remains; ending the stored type `doc` answered {refused:?}, which must be \

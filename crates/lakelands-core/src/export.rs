@@ -47,7 +47,7 @@ use std::path::{Path, PathBuf};
 
 use lakelands_api::catalog::Verification;
 use lakelands_api::engine::CanonicalEvent;
-use lakelands_api::error::{Case, Detail, Doing, Flaw, Part};
+use lakelands_api::error::{self, Case, Detail, Doing, Flaw, Part};
 use lakelands_api::event::{Digest, Event, EventBody, LOG_FORMAT_VERSION};
 use lakelands_api::seam::{ChangeFeed, FeedFilter};
 use lakelands_api::{Error, LakeId, LakeStore, Position, Principal, Refusal, Result};
@@ -94,11 +94,11 @@ pub struct Manifest {
 /// The export's files failed `doing`; the path is the operator's, not
 /// the answer's.
 fn io(doing: Doing, _: &Path, e: std::io::Error) -> Error {
-    crate::io_failed(doing, Part::Export, &e)
+    error::io_failed(doing, Part::Export, &e)
 }
 
 fn damaged<T>(position: impl Into<Position>, flaw: Flaw) -> Result<T> {
-    Err(crate::damaged(Part::Export, Some(position.into()), flaw))
+    Err(error::damaged(Part::Export, Some(position.into()), flaw))
 }
 
 /// The name of the file a segment starting at `first` is kept in.
@@ -232,7 +232,8 @@ impl Segment {
 
 /// The event at the engine seam an event's canonical value is, as the
 /// store hands it to the writer's form.
-pub(crate) fn stored_of(event: &Value) -> CanonicalEvent {
+#[doc(hidden)]
+pub fn stored_of(event: &Value) -> CanonicalEvent {
     let text = |name: &str| event[name].as_str().unwrap_or_default().to_owned();
     CanonicalEvent {
         position: Position(event["position"].as_u64().unwrap_or_default()),
@@ -293,7 +294,7 @@ async fn copy(
             if event.position != next {
                 let (expected, found) = (next, Some(event.position));
                 let flaw = Flaw::Position { expected, found };
-                return Err(crate::damaged(Part::Feed, Some(next), flaw));
+                return Err(error::damaged(Part::Feed, Some(next), flaw));
             }
             // A checkpoint starts the segment after the one it seals.
             if open.is_none() || matches!(event.body, EventBody::Checkpoint { .. }) {
@@ -311,12 +312,12 @@ async fn copy(
     }
     let Some(segment) = open else {
         let flaw = Flaw::NoEvent { position: next };
-        return Err(crate::damaged(Part::Feed, None, flaw));
+        return Err(error::damaged(Part::Feed, None, flaw));
     };
     segments.push(segment.finish()?);
     if next != through.next() {
         let flaw = Flaw::EndsBefore { position: through };
-        return Err(crate::damaged(Part::Feed, Some(next), flaw));
+        return Err(error::damaged(Part::Feed, Some(next), flaw));
     }
     let log = dir.join("log");
     File::open(&log)

@@ -6,8 +6,8 @@
 use lakelands_api::seam::AGING_RULE_TYPE;
 
 use super::sets_across::{next, rows};
-use crate::conformance::fixture::{ingest, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, source_record};
+use crate::prelude::*;
 
 check!(
     KEPT_SET = a_set_of_a_kept_view_moves_in_the_append_of_every_write_that_moves_its_group,
@@ -464,7 +464,7 @@ async fn what_would_unkeep_a_set_of_a_view_is_refused(store: Store, given: Given
     let r = l.cat.migrate_value_type(own, renamed).await.map(drop);
     refusals.push(("`state` renamed under `invoice.status`", r, stepped));
     for (what, r, want) in refusals {
-        crate::conformance::fixture::refused_like(what, r, &want)?;
+        crate::fixture::refused_like(what, r, &want)?;
     }
     head_unmoved(s, before, "the refused writes").await?;
     // A source's field the view reads, computed again.
@@ -487,7 +487,7 @@ async fn what_would_unkeep_a_set_of_a_view_is_refused(store: Store, given: Given
     let want = json!({"code": "view_source_stepped", "source": "item",
         "at": [{"code": "object_set", "name": "dear"}]});
     let what = "`item` declared again so that `cost`, which `costs` reads, computes otherwise";
-    crate::conformance::fixture::refused_like(what, r, &want)?;
+    crate::fixture::refused_like(what, r, &want)?;
     head_unmoved(s, before, "the refused writes").await
 }
 

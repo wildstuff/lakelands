@@ -9,7 +9,7 @@
 
 use lakelands_api::read::Group;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     AS_WRITTEN = a_decimal_reads_back_exactly_as_it_was_written,

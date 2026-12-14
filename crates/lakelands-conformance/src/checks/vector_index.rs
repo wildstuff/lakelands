@@ -22,9 +22,9 @@
 use lakelands_api::query::VectorTerm;
 
 use super::search::doc_search;
-use crate::conformance::fixture;
-use crate::conformance::fixture::doors;
-use crate::conformance::prelude::*;
+use crate::fixture;
+use crate::fixture::doors;
+use crate::prelude::*;
 
 check!(
     VECTOR_INDEX_RECALL = an_indexed_vector_field_answers_its_index_set_at_the_engines_recall_floor,
@@ -200,7 +200,7 @@ fn keys(hits: &Paged) -> Vec<String> {
 
 async fn deliver(store: &dyn LakeStore, own: &Principal, records: Vec<SourceRecord>) -> Held {
     let what = format!("ingesting {} points", records.len());
-    crate::conformance::fixture::ingest(doors(store).as_ref(), own, SOURCE, records)
+    crate::fixture::ingest(doors(store).as_ref(), own, SOURCE, records)
         .await
         .must(&what)?;
     Ok(())
@@ -227,7 +227,7 @@ fn reference(
         })
         .map(|(p, v)| (p.key.as_str().into(), lakelands_api::query::cosine(q, v)))
         .collect();
-    crate::engines::rank(&mut all, k);
+    lakelands_core::engines::rank(&mut all, k);
     all.into_iter().map(|(key, _)| key.0).collect()
 }
 
@@ -352,7 +352,7 @@ async fn an_indexed_vector_field_answers_its_index_set_at_the_engines_recall_flo
                         .iter()
                         .map(|h| (h.record.key.clone(), h.score))
                         .collect();
-                    crate::engines::rank(&mut ranked, u32::MAX);
+                    lakelands_core::engines::rank(&mut ranked, u32::MAX);
                     ensure!(
                         ranked
                             .iter()
@@ -703,7 +703,7 @@ async fn a_reader_holding_only_is_ranked_exactly_over_its_pairs(store: Store) ->
             fixture::source_record(SIDED, &format!("s{i:05}"), json!({"v": v, "side": side(i)}))
         })
         .collect();
-    crate::conformance::fixture::ingest(doors(store.as_ref()).as_ref(), &l.own, SOURCE, records)
+    crate::fixture::ingest(doors(store.as_ref()).as_ref(), &l.own, SOURCE, records)
         .await
         .must("ingesting sided points")?;
     l.set("lookup_index.sided", json!(["side"])).await?;
@@ -733,7 +733,7 @@ async fn a_reader_holding_only_is_ranked_exactly_over_its_pairs(store: Store) ->
                 )
             })
             .collect();
-        crate::engines::rank(&mut all, 120);
+        lakelands_core::engines::rank(&mut all, 120);
         let want: Paged = all.into_iter().map(|(k, s)| (k.0, s.to_bits())).collect();
         let (mut got, mut cursor) = (Vec::new(), None);
         for _ in 0..12 {

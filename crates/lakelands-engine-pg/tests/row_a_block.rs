@@ -12,7 +12,7 @@ use lakelands_api::canonical;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, OpenMode};
 use lakelands_api::event::{Digest, EventId, LOG_FORMAT_VERSION};
 use lakelands_api::id::Position;
-use lakelands_core::conformance::engine::{chain, seal};
+use lakelands_conformance::engine::{chain, seal};
 use lakelands_engine_pg::PgOpener;
 use serde_json::json;
 

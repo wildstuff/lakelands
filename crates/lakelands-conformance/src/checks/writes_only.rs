@@ -13,8 +13,8 @@ use lakelands_api::{RelationName, VerbName};
 
 use super::change::line;
 use super::only::{de, holder, not_granted, said};
-use crate::conformance::fixture::{ingest, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, source_record};
+use crate::prelude::*;
 
 check!(
     WRITES_ONLY_DOORS = a_holder_of_writes_only_writes_its_records_alone,
@@ -586,7 +586,7 @@ async fn a_change_or_a_proposal_is_judged_as_the_write_is(store: Store) -> Held 
     let applied = cat.apply(&wes, vec![de(other.clone())]).await;
     not_granted("`apply`", applied)?;
     not_granted("`declare`", cat.declare(&wes, de(other)).await)?;
-    let m = crate::conformance::fixture::migration(wider);
+    let m = crate::fixture::migration(wider);
     not_granted("`migrate`", cat.migrate(&wes, m).await)?;
     let rule = json!({"on": "job", "field": "state", "from": "open", "to": "shut", "when": "true"});
     let rules = TypeName::from(lakelands_api::seam::AGING_RULE_TYPE);

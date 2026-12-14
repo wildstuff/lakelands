@@ -9,8 +9,8 @@
 //! gives it up, through the harness's fault wrap.
 
 use super::forgotten::{Fails, failing};
-use crate::conformance::fixture::{doors, owner, type_of};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, type_of};
+use crate::prelude::*;
 
 check!(
     TAKEN_LEASE = a_handle_whose_lease_another_writer_took_is_no_writer,

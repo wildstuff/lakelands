@@ -8,6 +8,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
+use lakelands_api::error::lock;
 use lakelands_api::event::Sealed;
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::DataKey;
@@ -15,8 +16,8 @@ use lakelands_api::{IngestOpts, LakeId};
 
 use super::erasable::{Keys, again, first, person, with};
 use super::removed::{Whole, acts, at, erased};
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check! { APART_SHREDDED = a_delivery_sealed_apart_is_shredded_alone, "065 (lakelands#1214): `crm` writes `p1` under its first version, then the delivery `late`, sealed apart, writes `p2` and `p3`: each of its events names that version and one key of its own in `sealed.apart`, and `p1` none; after a second version `p4` is sealed under it alone; the preflight of taking `late` back names no version and that key, and counts `name` 2 redacted, 2 shredded and none redacted only; with `require_shredded` the act appends a `values_removed` naming the key in `apart` and no version, and the key store holds both versions and no key apart; `p2` reads its name erased and keeps its note, `p3`, which only `late` wrote, is retired, at the head and before the act, while `p1` and `p4`, under the older and the newer version, read Ada and Dee; a writer opened again and a rebuild each answer the same, the values erased, not lost; and forgetting `crm` destroys the key of a later delivery sealed apart with its versions", reopens }
 check! { APART_OUTPUT = an_output_over_an_apart_value_dies_with_either_key, "065 (lakelands#1214): `both` is computed from `name` and `nick` by the suite's backing, answering the nick; `crm` writes `c1`'s and `c2`'s names in ordinary deliveries, `c1`'s under its first version and `c2`'s under its second, and their nicks each in a delivery sealed apart under the second: the output over `c1`'s values is sealed under the first version and `nicks`'s key, `c2`'s under the second alone before `nicks2` and with `nicks2`'s key after it, and `both` reads each nick; taking `nicks2` back destroys its key alone, and `c2` holds no `both` while its name reads Bea; taking back what `crm` wrote before `nicks` destroys the first version alone, and `c1` holds no `both` while its nick reads Countess under the second version and `nicks`'s key, which the key store still holds; no call is made again, after either act, after a reopen and after a rebuild", reopens }
@@ -276,7 +277,7 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
         (0..6).map(each).collect()
     };
     let call = async |window: u32, records: Vec<SourceRecord>| {
-        crate::lock(&counted.asked).clear();
+        lock(&counted.asked).clear();
         let opts = IngestOpts {
             sealed_apart: true,
             commit_window: Some(window),
@@ -284,7 +285,7 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
         };
         let crm = SourceId::from("crm");
         let said = lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &crm, opts, records);
-        (said.await, crate::lock(&counted.asked).clone())
+        (said.await, lock(&counted.asked).clone())
     };
     for (window, at, want) in [(6, "a", vec![Some(6)]), (2, "b", vec![Some(2); 3])] {
         let (said, asked) = call(window, six(at)).await;
@@ -321,7 +322,7 @@ async fn a_window_asks_for_its_keys_apart_in_one_request(store: Store, reopen: R
          under a key apart of its own: asked {asked:?}, sealed {sealed:?}"
     );
     counted.fails.store(true, Ordering::SeqCst);
-    *crate::lock(&counted.alone) = Some(3);
+    *lock(&counted.alone) = Some(3);
     let (said, _) = call(2, six("e")).await;
     let refused = matches!(
         &said,
@@ -426,13 +427,13 @@ async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen
         vec![p("p1"), p("p2")]
     };
     apart(&l, "late", records()).await?;
-    let asked = crate::lock(&counted.asked).clone();
+    let asked = lock(&counted.asked).clone();
     ensure!(asked == [Some(1)], "`late` asks for one key: {asked:?}");
     let dup = async |store: &Store, by: &str| {
-        crate::lock(&counted.asked).clear();
+        lock(&counted.asked).clear();
         let head = store.head().await.must("reading the head")?;
         apart(&Lake::of(store.as_ref()), "late", records()).await?;
-        let asked = crate::lock(&counted.asked).clone();
+        let asked = lock(&counted.asked).clone();
         let now = store.head().await;
         ensure!(
             asked.is_empty() && now.as_ref().ok() == Some(&head),
@@ -444,13 +445,13 @@ async fn a_call_of_duplicates_asks_for_no_key_apart(store: Store, reopen: Reopen
     dup(&store, "the same handle").await?;
     let store = again(&reopen, store, seams(), "before the duplicates").await?;
     dup(&store, "a writer opened again").await?;
-    crate::lock(&counted.asked).clear();
+    lock(&counted.asked).clear();
     counted.unread.store(true, Ordering::SeqCst);
     let head = store.head().await.must("reading the head")?;
     let p3 = source_record("person", "p3", json!({"id": "p3", "name": "p3"}));
     let said = apart(&Lake::of(store.as_ref()), "late", vec![p3]).await;
     counted.unread.store(false, Ordering::SeqCst);
-    let asked = crate::lock(&counted.asked).clone();
+    let asked = lock(&counted.asked).clone();
     let now = store.head().await;
     ensure!(
         said.is_err() && asked.is_empty() && now.as_ref().ok() == Some(&head),
@@ -656,7 +657,7 @@ impl KeyStore for FailingApart {
         source: &SourceId,
         id: &KeyId,
     ) -> lakelands_api::Result<Option<DataKey>> {
-        if crate::lock(&self.apart).contains(id) {
+        if lock(&self.apart).contains(id) {
             self.reads.fetch_add(1, Ordering::SeqCst);
             if self.unread.load(Ordering::SeqCst) {
                 let lake = "the key store".to_owned();
@@ -683,14 +684,14 @@ impl KeyStore for FailingApart {
         self.keys.ids(lake, source)
     }
     fn create_apart(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
-        crate::lock(&self.asked).push(None);
-        match crate::lock(&self.alone).as_mut() {
+        lock(&self.asked).push(None);
+        match lock(&self.alone).as_mut() {
             Some(0) => return Err(Error::unbound(Seam::KeyApart)),
             Some(n) => *n -= 1,
             None => {}
         }
         let id = self.keys.create_apart(lake, source)?;
-        crate::lock(&self.apart).insert(id.clone());
+        lock(&self.apart).insert(id.clone());
         Ok(id)
     }
     fn create_apart_many(
@@ -698,13 +699,13 @@ impl KeyStore for FailingApart {
         lake: &LakeId,
         sources: &[SourceId],
     ) -> lakelands_api::Result<Vec<(KeyId, DataKey)>> {
-        crate::lock(&self.asked).push(Some(sources.len()));
+        lock(&self.asked).push(Some(sources.len()));
         self.failed()?;
         let mut made = self.keys.create_apart_many(lake, sources)?;
         if self.short.load(Ordering::SeqCst) {
             made.pop();
         }
-        crate::lock(&self.apart).extend(made.iter().map(|(id, _)| id.clone()));
+        lock(&self.apart).extend(made.iter().map(|(id, _)| id.clone()));
         Ok(made)
     }
     fn destroy_apart(
@@ -912,7 +913,7 @@ async fn a_delivery_sealed_apart_is_shredded_alone(store: Store, reopen: Reopen)
 }
 
 async fn an_output_over_an_apart_value_dies_with_either_key(store: Store, reopen: Reopen) -> Held {
-    use crate::conformance::fixture::computed_by;
+    use crate::fixture::computed_by;
     use lakelands_api::ontology::{FieldDecl, StorageKind};
     const TOKEN: &str = "apart_output";
     let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
@@ -927,7 +928,7 @@ async fn an_output_over_an_apart_value_dies_with_either_key(store: Store, reopen
     let mut t = person();
     t.fields.push(FieldDecl {
         erasable: true,
-        ..crate::conformance::fixture::sourced("nick", StorageKind::Text)
+        ..crate::fixture::sourced("nick", StorageKind::Text)
     });
     t.fields.push(computed_by(
         "both",
@@ -1057,7 +1058,7 @@ async fn an_output_reads_the_keys_apart_of_the_events_that_wrote_its_values(
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    use crate::conformance::fixture::{computed_by, sourced};
+    use crate::fixture::{computed_by, sourced};
     use lakelands_api::ontology::{FieldDecl, StorageKind};
     const TOKEN: &str = "apart_read";
     let (keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
@@ -1089,7 +1090,7 @@ async fn an_output_reads_the_keys_apart_of_the_events_that_wrote_its_values(
         "c2",
         json!({"id": "c2", "nick": "Countess", "city": "Rome"}),
     );
-    let set = crate::conformance::fixture::object_set_on("countess", "person", "both = 'Countess'");
+    let set = crate::fixture::object_set_on("countess", "person", "both = 'Countess'");
     l.declare_as(set, "declaring the set `countess`").await?;
     l.ingest("crm", vec![c2]).await.must("ingesting c2")?;
     let before = store.head().await.must("reading the head")?;
@@ -1373,7 +1374,7 @@ impl futures_core::Stream for Gate {
         self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<SourceRecord>> {
-        let held = &mut *crate::lock(&self.0);
+        let held = &mut *lock(&self.0);
         if let Some(r) = held.first.next() {
             return std::task::Poll::Ready(Some(r));
         }
@@ -1494,7 +1495,7 @@ async fn a_call_writing_past_an_act_takes_a_new_key_apart(store: Store, reopen: 
     );
     let mark = store.head().await.must("reading the head")?;
     {
-        let held = &mut *crate::lock(&gate);
+        let held = &mut *lock(&gate);
         held.released = true;
         if let Some(w) = held.waker.take() {
             w.wake();
@@ -1697,7 +1698,7 @@ async fn a_delivery_sealed_apart_is_shredded_after_a_crash_and_an_import(
     );
     let base = given.scratch.clone();
     let _ = std::fs::remove_dir_all(&base);
-    crate::export::write(store.as_ref(), &base)
+    lakelands_core::export::write(store.as_ref(), &base)
         .await
         .must("exporting")?;
     let lake = store.lake().clone();
@@ -2048,7 +2049,7 @@ struct PerSource {
 impl PerSource {
     /// The suite's id of `source`'s key `id`.
     fn inner(&self, source: &SourceId, id: &KeyId) -> KeyId {
-        let ids = crate::lock(&self.ids);
+        let ids = lock(&self.ids);
         (ids.get(&(source.clone(), id.clone()))).map_or_else(|| id.clone(), Clone::clone)
     }
 }
@@ -2084,7 +2085,7 @@ impl KeyStore for PerSource {
     }
     fn create_apart(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
         let inner = self.keys.create_apart(lake, source)?;
-        let mut ids = crate::lock(&self.ids);
+        let mut ids = lock(&self.ids);
         let n = ids.keys().filter(|(s, _)| s == source).count() + 1;
         let id = KeyId::from(format!("s{n}"));
         ids.insert((source.clone(), id.clone()), inner);

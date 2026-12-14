@@ -5,8 +5,8 @@
 //! it.
 
 use super::only::holder;
-use crate::conformance::fixture;
-use crate::conformance::prelude::*;
+use crate::fixture;
+use crate::prelude::*;
 
 check!(
     HOST_SETTING_KIND = a_declared_setting_holds_its_kind,

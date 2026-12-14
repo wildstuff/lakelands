@@ -9,7 +9,7 @@ mod common;
 
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::event::Digest;
-use lakelands_core::conformance::engine::{chain, seal};
+use lakelands_conformance::engine::{chain, seal};
 use lakelands_engine_pg::PgOpener;
 
 /// Statements on the test server, on a connection of their own.

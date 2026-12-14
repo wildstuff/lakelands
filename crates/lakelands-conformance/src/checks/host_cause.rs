@@ -11,8 +11,8 @@
 
 use lakelands_api::principal::WriteContext;
 
-use crate::conformance::fixture::{ingest, nobody, source_record, upsert};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, nobody, source_record, upsert};
+use crate::prelude::*;
 
 check!(
     CAUSE_ON_OWN_EVENTS = a_reactive_write_with_a_cause_carries_it_on_each_of_its_events,
@@ -245,7 +245,7 @@ async fn the_reactive_ceiling_holds_on_every_door_that_writes(store: Store) -> H
     }
     // A function of the suite's backing, for `recompute` to append.
     l.declare_json(json!({"declare": "function", "name": "echo",
-        "backing": crate::conformance::backing::KIND,
+        "backing": crate::backing::KIND,
         "inputs": [{"name": "n", "type": {"kind": "text"}}], "config": {}}))
         .await?;
     // A job, and two desks, the first linked to it: a link to write and

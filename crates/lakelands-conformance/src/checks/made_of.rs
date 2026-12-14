@@ -7,8 +7,8 @@ use lakelands_api::read::Get;
 use lakelands_api::write::WriteOpts;
 
 use super::links::{SEPT, lake, link_ok};
-use crate::conformance::fixture::{get_at, order, source_record, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, order, source_record, step};
+use crate::prelude::*;
 
 const LINKS: &str = "sys.link.invoice.approved_by";
 
@@ -899,7 +899,7 @@ async fn a_pattern_names_no_type_its_reader_is_not_shown(store: Store) -> Held {
 async fn a_view_keyed_by_a_field_its_reader_may_not_know_of_at_its_sources_is_not_shown(
     store: Store,
 ) -> Held {
-    use crate::conformance::fixture::invalid_said;
+    use crate::fixture::invalid_said;
     use lakelands_api::error::{Case, Place, Said};
     let l = Lake::of(store.as_ref());
     let f = |name: &str, kind: &str| json!({"name": name, "type": {"kind": kind}});
@@ -1521,10 +1521,8 @@ async fn a_reference_to_a_type_its_reader_is_not_shown_is_a_field_it_may_not_kno
     source.grants.ingest = true;
     let mut fed = Vec::new();
     for name in ["payee", "zz"] {
-        let record =
-            crate::conformance::fixture::source_record("fed", "f1", json!({"no": "1", name: "p1"}));
-        let answer =
-            crate::conformance::fixture::ingest(l.cat.as_ref(), &source, "src", vec![record]).await;
+        let record = crate::fixture::source_record("fed", "f1", json!({"no": "1", name: "p1"}));
+        let answer = crate::fixture::ingest(l.cat.as_ref(), &source, "src", vec![record]).await;
         fed.push(format!("{:?}", answer.map(drop)).replace(name, "N"));
     }
     if fed[0] != fed[1] {

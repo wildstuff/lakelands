@@ -48,7 +48,7 @@
 //! cursor keeps out of the walk: a page at its earlier position reads the
 //! head's index and the keys changed since (lakelands#382). Each of these
 //! pages is also held to the rows the engine reads for it, counted by
-//! [`crate::engines::rows_read_in_process`]: its page, the one row more the
+//! [`lakelands_core::engines::rows_read_in_process`]: its page, the one row more the
 //! store asks for, three more, two per key changed since, and the lake's
 //! settings, which the store reads by key for every read. And the rebuild, which folds the log a page
 //! at a time (lakelands#130), and the reopen, which reads the log a page at a time
@@ -136,11 +136,11 @@ use lakelands_api::event::Digest;
 use lakelands_api::seam::{FEED_EXAMINED, SETTING_TYPE, VIEW_KEPT_SETTING};
 use sha2::{Digest as _, Sha256};
 
-use crate::conformance::backing::EMBED_MODEL;
-use crate::conformance::fixture::{doors, ingest, order, owner, source_record, step};
-use crate::conformance::prelude::*;
-use crate::conformance::{Meter, next};
-use crate::export;
+use crate::backing::EMBED_MODEL;
+use crate::fixture::{doors, ingest, order, owner, source_record, step};
+use crate::prelude::*;
+use crate::{Meter, next};
+use lakelands_core::export;
 
 check!(
     STREAMS =
@@ -829,7 +829,7 @@ impl Size<'_> {
             let find = Find {
                 filter: Some(filter.into()),
                 aggregate: Some(lakelands_api::read::Aggregate {
-                    measures: vec![crate::conformance::fixture::agg(
+                    measures: vec![crate::fixture::agg(
                         "n",
                         lakelands_api::read::AggFunc::Count,
                         None,
@@ -1283,12 +1283,12 @@ impl Size<'_> {
                 );
             }
             let m = Measure::start(&self.given.meter, false);
-            let before = crate::engines::rows_read_in_process();
+            let before = lakelands_core::engines::rows_read_in_process();
             let reply = cat
                 .find(&self.own, &TypeName::from(TY), find.clone())
                 .await
                 .must(&format!("finding page {page} of `reading` by `note`"))?;
-            let read = crate::engines::rows_read_in_process() - before;
+            let read = lakelands_core::engines::rows_read_in_process() - before;
             let (heap, _) = m.stop();
             if let Some(h) = heap
                 && worst.is_none_or(|w| h.held() > w.held())

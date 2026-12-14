@@ -5,8 +5,8 @@
 
 use lakelands_api::seam::SETTING_TYPE;
 
-use crate::conformance::fixture::{order, source_record, sourced};
-use crate::conformance::prelude::*;
+use crate::fixture::{order, source_record, sourced};
+use crate::prelude::*;
 
 check!(
     ABSENT_NEVER_MATCHES = absent_fields_never_match_not_even_not_equal,

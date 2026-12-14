@@ -16,8 +16,8 @@ use super::erasable::{again, person, with};
 use super::only::holder;
 use super::quarantine::{closed_as, fed, inv, invoice, kept, qid, quarantine_at, resubmitting};
 use super::removed::{at, erased, tracked, visits};
-use crate::conformance::fixture::{refused_as, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{refused_as, source_record};
+use crate::prelude::*;
 
 check! { ERASE_RECORD = an_erase_by_record_erases_it_at_every_position, "115: an erase by record erases every value of the record, authored and sourced, and no read returns one at the head or at an earlier position" }
 check! { ERASE_FIELD = an_erase_by_field_leaves_the_other_values, "115: an erase by field erases that field's values and leaves the record's other values standing" }
@@ -339,7 +339,7 @@ async fn an_apart_key_is_destroyed(store: Store, given: Given) -> Held {
     );
     let base = given.scratch.clone();
     let _ = std::fs::remove_dir_all(&base);
-    crate::export::write(store.as_ref(), &base.join("x"))
+    lakelands_core::export::write(store.as_ref(), &base.join("x"))
         .await
         .must("exporting")?;
     let imported = (given.import)(base.join("x"), lake, None, with(&keys)).await;
@@ -432,7 +432,7 @@ async fn export_import_and_reopen_answer_the_erased_values(store: Store, given: 
     let here = read_v1(&l).await?;
     let base = given.scratch.clone();
     let _ = std::fs::remove_dir_all(&base);
-    crate::export::write(store.as_ref(), &base.join("x"))
+    lakelands_core::export::write(store.as_ref(), &base.join("x"))
         .await
         .must("exporting")?;
     let lake = store.lake().clone();
@@ -459,10 +459,10 @@ async fn an_export_with_values_erased_verifies(store: Store, given: Given) -> He
     erase(store.as_ref(), &rec("visit", "v1", None)).await?;
     let dir = given.scratch.join("x");
     let _ = std::fs::remove_dir_all(&given.scratch);
-    crate::export::write(store.as_ref(), &dir)
+    lakelands_core::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
-    let verified = crate::export::verify(&dir);
+    let verified = lakelands_core::export::verify(&dir);
     ensure!(
         verified.is_ok(),
         "the export verifies; it answered {:?}",
@@ -505,7 +505,7 @@ async fn a_values_removed_of_a_record_is_damage(store: Store, given: Given) -> H
     erase(store.as_ref(), &rec("visit", "v1", None)).await?;
     let dir = given.scratch.join("x");
     let _ = std::fs::remove_dir_all(&given.scratch);
-    crate::export::write(store.as_ref(), &dir)
+    lakelands_core::export::write(store.as_ref(), &dir)
         .await
         .must("exporting")?;
     let file = files(&dir)?
@@ -524,7 +524,7 @@ async fn a_values_removed_of_a_record_is_damage(store: Store, given: Given) -> H
         matches!(e.and_then(Error::situation),
             Some(Situation::Damaged { flaw: Flaw::RemovedSelection { selection }, .. }) if selection == "record")
     };
-    let verified = crate::export::verify(&dir).err();
+    let verified = lakelands_core::export::verify(&dir).err();
     ensure!(
         damaged(verified.as_ref()),
         "a verifier refuses it as damage; it answered {verified:?}"
@@ -546,7 +546,7 @@ async fn a_values_erased_in_the_oldest_format_is_damage(store: Store, given: Giv
     erase(store.as_ref(), &rec("visit", "v1", None)).await?;
     let head = store.head().await.must("reading the head")?;
     let _ = std::fs::remove_dir_all(&given.scratch);
-    let write = crate::export::write(store.as_ref(), &dir);
+    let write = lakelands_core::export::write(store.as_ref(), &dir);
     write.await.must("exporting")?;
     let file = files(&dir)?.pop();
     let file = file.ok_or_else(|| Failure::new("it has a log file"))?;
@@ -556,9 +556,9 @@ async fn a_values_erased_in_the_oldest_format_is_damage(store: Store, given: Giv
         matches!(e.and_then(Error::situation),
             Some(Situation::Damaged { position: Some(p), flaw: Flaw::KindSince { kind, v, since }, .. })
                 if *p == head && kind == "values_erased" && *v == oldest
-                    && *since == crate::log::ERASURE_SINCE)
+                    && *since == lakelands_core::log::ERASURE_SINCE)
     };
-    let e = crate::export::verify(&dir).err();
+    let e = lakelands_core::export::verify(&dir).err();
     ensure!(damaged(e.as_ref()), "a verifier refuses it as damage {e:?}");
     let import = (given.import)(dir, store.lake().clone(), None, Seams::default());
     let e = import.await.err();

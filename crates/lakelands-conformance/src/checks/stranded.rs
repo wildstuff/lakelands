@@ -6,9 +6,9 @@
 //! appends the act's part below the store, as the walk would.
 
 use super::erasable::{Keys, again, with};
-use crate::conformance::Lines;
-use crate::conformance::fixture::{canonical_line, source_record, try_upsert};
-use crate::conformance::prelude::*;
+use crate::Lines;
+use crate::fixture::{canonical_line, source_record, try_upsert};
+use crate::prelude::*;
 use lakelands_api::ontology::FieldType;
 use lakelands_api::seam::{SETTING_TYPE, VIEW_KEPT_SETTING};
 use lakelands_api::write::{DeclarationKind, Withdrawal};

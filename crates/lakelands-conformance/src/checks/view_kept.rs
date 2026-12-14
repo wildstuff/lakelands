@@ -28,9 +28,9 @@ use lakelands_api::seam::{SETTING_TYPE, SORT_INDEX_SETTING, VIEW_KEPT_SETTING};
 use lakelands_api::{Reply, Value};
 
 use super::export::Scratch;
-use crate::conformance::ImportedLake;
-use crate::conformance::fixture::{doors, get_at, ingest, order, owner, source_record, step};
-use crate::conformance::prelude::*;
+use crate::ImportedLake;
+use crate::fixture::{doors, get_at, ingest, order, owner, source_record, step};
+use crate::prelude::*;
 
 check!(
     KEPT_SHAPES = a_kept_view_of_each_shape_answers_every_read_as_its_twin_computes,
@@ -743,7 +743,7 @@ async fn twin(store: Store, given: Given, table: &str) -> Held {
     t.everywhere(s, "at the end", [1, 1, 2]).await;
     let scratch = Scratch::new(given.scratch.clone());
     let from = scratch.dir("from");
-    let exported = crate::export::write(s, &from).await;
+    let exported = lakelands_core::export::write(s, &from).await;
     exported.must("exporting the lake")?;
     let (mut copy, before) = (t.clone(), t.red.len());
     s.rebuild().await.must("rebuilding the projection")?;
@@ -1713,9 +1713,9 @@ async fn ticks(store: Store) -> Result<Lake, Failure> {
 
 /// What `view` answers to `find`, and the rows the read walked.
 async fn walked_read(l: &Lake, view: &str, find: Find) -> (String, u64) {
-    let before = crate::engines::rows_walked_in_process();
+    let before = lakelands_core::engines::rows_walked_in_process();
     let reply = l.cat.find(&l.own, &TypeName::from(view), find).await;
-    let walked = crate::engines::rows_walked_in_process() - before;
+    let walked = lakelands_core::engines::rows_walked_in_process() - before;
     (told(reply), walked)
 }
 
@@ -2150,13 +2150,13 @@ async fn pokes(store: Store) -> Result<Lake, Failure> {
 /// The keys of one page of `view` read `find`, and the rows the read
 /// walked in this process.
 async fn keys_walked(l: &Lake, view: &str, find: Find) -> Result<(Vec<String>, u64), Failure> {
-    let before = crate::engines::rows_walked_in_process();
+    let before = lakelands_core::engines::rows_walked_in_process();
     let reply = l
         .cat
         .find(&l.own, &TypeName::from(view), find)
         .await
         .must("a page of a kept view")?;
-    let walked = crate::engines::rows_walked_in_process() - before;
+    let walked = lakelands_core::engines::rows_walked_in_process() - before;
     match reply.data {
         Found::Records { rows, .. } => Ok((
             rows.iter().map(|r| r.key.as_str().to_owned()).collect(),

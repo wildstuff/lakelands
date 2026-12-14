@@ -17,7 +17,7 @@ use lakelands_api::describe::TypeDescription;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::ontology::StorageKind::{Number, Text};
 use lakelands_api::{Access, FieldName, LakeStore, Position, Principal, ReadAt, Reply};
-use lakelands_core::conformance::fixture::{Lake, field_access, read_at, type_of};
+use lakelands_conformance::fixture::{Lake, field_access, read_at, type_of};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener, open};
 use serde_json::json;

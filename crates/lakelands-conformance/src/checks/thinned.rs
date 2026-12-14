@@ -18,10 +18,10 @@ use lakelands_api::write::{DeclarationKind, Thin, ThinReport, Withdrawal};
 
 use super::forgotten::{Fails, failing};
 use super::stranded::{HORIZON, answers, daily, stranded, tick, tick_at};
-use crate::conformance::Lines;
-use crate::conformance::fixture::{canonical_line, get_at, invalid_case, source_record, sourced};
-use crate::conformance::prelude::*;
-use crate::export;
+use crate::Lines;
+use crate::fixture::{canonical_line, get_at, invalid_case, source_record, sourced};
+use crate::prelude::*;
+use lakelands_core::export;
 
 check! { THIN_TAKES_THE_RAW_ROWS = a_thinning_takes_the_rows_before_its_horizon, "102 (lakelands#1747): of `t1` to `t3`, before the horizon, `t4` after it, `t5` with no instant and `t6` retired before it, the preflight counts four and appends nothing; the act takes the same four in one part and its `act_whole`, `find` of the type then finds `t4` and `t5` alone, at the head and as of the position before the act, `t1` is not read, and a thinning by a field of text is refused `thin_by`", given }
 check! { THIN_KEPT_VIEW_ANSWERS_AS_BEFORE = a_kept_view_answers_as_before_the_act, "102 (lakelands#1747): the kept `daily` over `tick` answers each group after the act as it did before it, and again after a rebuild", given }
@@ -405,7 +405,7 @@ async fn a_zoned_views_stranded_groups_keep_the_copy_that_cut_them(
     thinned(&store, false).await?;
     let was = answers(&l, "daily", &["c", "t"]).await?;
     let marks = Arc::new(Marks::default());
-    let wrap: crate::conformance::Wrap = {
+    let wrap: crate::Wrap = {
         let marks = marks.clone();
         Arc::new(move |inner| Arc::new(Marked(inner, marks.clone())) as Arc<dyn EngineOpener>)
     };

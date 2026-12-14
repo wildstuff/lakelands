@@ -7,9 +7,9 @@ use lakelands_api::write::Outcome;
 
 use super::computed_inputs::told;
 use super::export::Scratch;
-use crate::conformance::ImportedLake;
-use crate::conformance::fixture::{get_at, ingest, recorded_outputs, reviewer, source_record};
-use crate::conformance::prelude::*;
+use crate::ImportedLake;
+use crate::fixture::{get_at, ingest, recorded_outputs, reviewer, source_record};
+use crate::prelude::*;
 
 check!(
     GRANT_FOLLOWS = a_grant_holds_a_field_under_every_name_it_has_borne,
@@ -337,7 +337,7 @@ async fn a_grant_holds_a_field_under_every_name_it_has_borne(store: Store, given
     let log = log_events(s).await?;
     let scratch = Scratch::new(given.scratch.clone());
     let from = scratch.dir("from");
-    let fut = crate::export::write(s, &from);
+    let fut = lakelands_core::export::write(s, &from);
     fut.await.must("exporting the lake")?;
     let lake = store.lake().clone();
     let imported = (given.import)(from, lake, None, Seams::default()).await;

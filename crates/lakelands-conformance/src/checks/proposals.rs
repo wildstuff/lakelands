@@ -7,9 +7,9 @@ use lakelands_api::error::Naming;
 use lakelands_api::principal::WriteContext;
 
 use super::only::{alice, claim_with, claims, de, holder};
-use crate::conformance::backing::EXECUTOR;
-use crate::conformance::fixture::{doors, owner, read, reviewer};
-use crate::conformance::prelude::*;
+use crate::backing::EXECUTOR;
+use crate::fixture::{doors, owner, read, reviewer};
+use crate::prelude::*;
 
 check! { VERB_BY_RISK = a_low_verb_runs_and_a_higher_one_is_proposed, "013: a `low` verb that writes authored fields runs at once; any other risk is recorded as a proposal and runs only when accepted; a call is refused for its payload before its record, for its record before its version, and a retry answers before the grants (013, extended); a payload member the verb does not declare, even a field of its type, is refused naming the verb and the member, not as a field the type lacks (lakelands#656)" }
 check! { EXTERNAL_UNBOUND = an_external_verb_without_an_executor_is_unbound, "013 and 015: a verb whose effect reaches outside the lake runs only through a bound executor; `describe` names the executor and says beforehand that it is not bound; without one, calling it at any risk or proposing a call of it answers `unbound` naming the executor, after the grant and before the payload (013, extended), and nothing is appended" }
@@ -205,7 +205,7 @@ async fn an_external_verb_without_an_executor_is_unbound(store: Store) -> Held {
         opts: WriteOpts::default(),
     };
     let propose = |verb: &str, payload| cat.propose(own, proposed(verb, payload), "later".into());
-    let reader = crate::conformance::fixture::reads_all(store.as_ref(), "reader");
+    let reader = crate::fixture::reads_all(store.as_ref(), "reader");
     let ungranted = call(store.as_ref(), &reader, "remind", json!({})).await;
     ensure!(
         matches!(reason(&ungranted), Some(Refusal::NotGranted)),
@@ -890,14 +890,14 @@ async fn a_proposal_on_a_type_its_reviewer_is_not_shown_is_not_there(store: Stor
     let mut unlinked = claim_with("owner");
     unlinked.relations.clear();
     let dropping = propose(json!({"write": "migrate", "migration": {"to": unlinked}})).await?;
-    let on_trip = crate::links::link_type_name(&"claim".into(), &"on_trip".into());
+    let on_trip = lakelands_core::links::link_type_name(&"claim".into(), &"on_trip".into());
     let set = json!([{"field": "label", "value": "'x'"}]);
     l.declare_json(
         json!({"declare": "verb", "name": "relabel", "on": on_trip.as_str(),
                           "risk": "high", "effect": "write", "set": set}),
     )
     .await?;
-    let link = crate::links::link_key(&"c1".into(), &"t1".into());
+    let link = lakelands_core::links::link_key(&"c1".into(), &"t1".into());
     let relabel = async |who: &Principal| {
         let (verb, none, opts) = ("relabel".into(), Default::default(), Default::default());
         let called = l.cat.call(who, &verb, Some(&link), none, opts).await;
@@ -1119,7 +1119,7 @@ check! { EXECUTOR_RECORDED = an_external_verbs_output_or_failure_is_recorded_and
 async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position(
     store: Store,
 ) -> Held {
-    use crate::conformance::backing::executed;
+    use crate::backing::executed;
     use lakelands_api::IdempotencyKey;
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
@@ -1247,7 +1247,7 @@ check! { EXECUTOR_DECLINES = an_executors_error_is_recorded_in_its_wire_form_and
 async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_says_so(
     store: Store,
 ) -> Held {
-    use crate::conformance::backing::executed;
+    use crate::backing::executed;
     use lakelands_api::IdempotencyKey;
     use lakelands_api::error::{Detail, Place, Said};
     let l = Lake::of(store.as_ref());
@@ -1566,7 +1566,7 @@ async fn a_retried_proposed_call_answers_its_proposal_after_it_is_accepted(store
 }
 
 async fn an_accept_sent_again_answers_by_the_verb_as_it_was_accepted(store: Store) -> Held {
-    use crate::conformance::backing::executed;
+    use crate::backing::executed;
     let l = jobs(store.as_ref(), "medium", "again-ext").await?;
     let verb = |name: &str, effect: serde_json::Value| {
         let mut verb = json!({"declare": "verb", "name": name, "on": "job", "risk": "medium"});
@@ -1614,8 +1614,8 @@ async fn an_accept_sent_again_answers_by_the_verb_as_it_was_accepted(store: Stor
 type Tries<'a> = Vec<(&'a str, lakelands_api::Result<Outcome>)>;
 
 async fn a_call_sent_again_while_its_executor_runs_is_unanswered(store: Store) -> Held {
-    use crate::conformance::backing::{executed, release};
-    use crate::conformance::fixture::{Caller, join_all, pause};
+    use crate::backing::{executed, release};
+    use crate::fixture::{Caller, join_all, pause};
     let l = Lake::of(store.as_ref());
     l.declare_json(json!({"declare": "type", "name": "held",
         "fields": [{"name": "n", "type": {"kind": "text"}}],

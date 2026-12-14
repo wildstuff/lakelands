@@ -10,8 +10,8 @@ use lakelands_api::ontology::ViewDecl;
 use lakelands_api::read::{Find, Found, Get};
 use lakelands_api::{Params, Value};
 
-use crate::conformance::fixture::{bound, param, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{bound, param, step};
+use crate::prelude::*;
 
 check!(
     TWO_ANCHORS = the_same_view_read_at_two_anchors_answers_two_windows,

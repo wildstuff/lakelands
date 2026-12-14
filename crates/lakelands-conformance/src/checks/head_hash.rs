@@ -4,8 +4,8 @@
 
 use lakelands_api::{hash_at, head_hash};
 
-use crate::conformance::fixture::reason;
-use crate::conformance::prelude::*;
+use crate::fixture::reason;
+use crate::prelude::*;
 
 check!(
     HEAD_HASH_AS_VERIFIED = the_hash_of_the_head_is_the_one_a_verify_of_it_finds,

@@ -12,8 +12,8 @@
 //! field's weight winning over the setting's (lakelands#1237), judged as
 //! the setting's are, at the search.
 
-use crate::conformance::fixture::get_at;
-use crate::conformance::prelude::*;
+use crate::fixture::get_at;
+use crate::prelude::*;
 
 check!(
     WEIGHTS_TEXT = a_types_text_fields_weigh_each_fields_matches,

@@ -6,8 +6,8 @@
 use lakelands_api::query::Depth;
 use lakelands_api::query::Walk::{Both, Out};
 
-use crate::conformance::fixture::{doors, order, owner, reference};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, order, owner, reference};
+use crate::prelude::*;
 
 check!(
     TREE_BRANCH = a_step_walks_from_a_name_bound_before_it_and_a_join_closes_a_cycle,
@@ -431,9 +431,8 @@ async fn an_absent_step_keeps_its_row_only_where_it_has_no_match(store: Store) -
          an absent step's `where` is judged as a step's; it answered {no_contact:?} and {no_dan:?}"
     );
     // Carol held: to a reader not shown her, b1 has no contact.
-    crate::conformance::fixture::restrict(store.as_ref(), "person", "carol", "a held person")
-        .await?;
-    let eve = crate::conformance::fixture::reads_all(store.as_ref(), "eve");
+    crate::fixture::restrict(store.as_ref(), "person", "carol", "a held person").await?;
+    let eve = crate::fixture::reads_all(store.as_ref(), "eve");
     let (seen, shown) = (
         rows(cat, &eve, none(None), &["bill.key"]).await,
         rows(cat, own, none(None), &["bill.key"]).await,
@@ -588,7 +587,7 @@ async fn a_page_of_one_tree_never_continues_another(store: Store) -> Held {
             ..p
         };
         let answer = cat.query(own, p).await;
-        let case = crate::conformance::fixture::invalid_case(&answer);
+        let case = crate::fixture::invalid_case(&answer);
         ensure!(
             matches!(case, Some(Case::CursorOtherRead { .. })),
             "a cursor of one tree is refused as one of another read on one with {what}; it \
@@ -624,7 +623,7 @@ async fn a_page_of_one_tree_never_continues_another(store: Store) -> Held {
             ..p
         };
         let answer = cat.query(own, p).await;
-        let case = crate::conformance::fixture::invalid_case(&answer);
+        let case = crate::fixture::invalid_case(&answer);
         ensure!(
             matches!(case, Some(Case::CursorOtherRead { .. })),
             "a cursor of one tree is refused as one of another read on one that differs in \
@@ -649,7 +648,7 @@ async fn a_tree_read_whole_past_max_graph_nodes_is_refused_too_large(
     for max in [4, 3] {
         let limits = Limits {
             max_graph_nodes: max,
-            ..crate::conformance::fixture::limits()
+            ..crate::fixture::limits()
         };
         let opened = (given.relimit)(store, Seams::default(), limits).await;
         store = opened.doing(format!("opening at a cap of {max}"))?;
@@ -678,7 +677,7 @@ async fn a_tree_is_refused_for_what_it_says_before_a_record_is_read(store: Store
     let cat = cat.as_ref();
     let said = |p: Pattern| async move {
         let answer = cat.query(own, p).await;
-        let said = crate::conformance::fixture::invalid_said(&answer).cloned();
+        let said = crate::fixture::invalid_said(&answer).cloned();
         said.ok_or_else(|| format!("{answer:?}"))
     };
     let step_at = |step: usize, relation: &str| Place::Step {

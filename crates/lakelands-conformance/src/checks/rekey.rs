@@ -8,8 +8,8 @@
 //! account's `owner` is a `person`, carried by link records keyed by both
 //! ends.
 
-use crate::conformance::fixture::{get_at, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{get_at, step};
+use crate::prelude::*;
 
 check! { PREFLIGHT_COUNTS = a_rekeys_preflight_counts_what_moves_with_it_and_appends_nothing, "027: the preflight of a re-key counts the records it moves, retired and restricted included, the types keyed by a reference to them, their link records, and the reference values it rewrites, and appends nothing" }
 check! { OCCURRENCE = a_rekey_carries_a_records_occurrence_to_its_new_key, "027 and the log format: a re-key keeps the occurrence a record's key ends in, on its own new key and on every key made of it" }
@@ -47,7 +47,7 @@ async fn a_rekey_that_removes_a_relation_is_refused(store: Store) -> Held {
         ("the apply", applied.map(drop)),
     ]
     .into_iter()
-    .filter(|(_, a)| !crate::conformance::fixture::invalid_like(a, &case))
+    .filter(|(_, a)| !crate::fixture::invalid_like(a, &case))
     .map(|(what, a)| format!("{what}: {a:?}"))
     .collect();
     ensure!(

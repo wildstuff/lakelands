@@ -6,7 +6,7 @@
 //! write, records each vector as `output_recorded` under `embed:<model>`,
 //! and fills the field from the record, never from a second call. The
 //! checks use the suite's embedding backend
-//! ([`crate::conformance::backing::embedder`]), bound in the lakes of the
+//! ([`crate::backing::embedder`]), bound in the lakes of the
 //! checks that ask for it. It makes every text `(1, 0)` and counts how often
 //! each text was sent; each check uses texts of its own.
 
@@ -15,13 +15,11 @@ use std::sync::atomic::AtomicBool;
 use lakelands_api::VerbName;
 
 use super::search::doc_search;
-use crate::conformance::backing::{
+use crate::backing::{
     EMBED_MODEL, EXECUTOR, UNREACHABLE, embedded, executed, plug_text, release, unplug_text,
 };
-use crate::conformance::fixture::{
-    derived, doors, get_at, owner, read, recorded_outputs, source_record,
-};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, doors, get_at, owner, read, recorded_outputs, source_record};
+use crate::prelude::*;
 
 check! { VECTOR_COVERAGE = vector_coverage_counts_embedded_and_due_records_at_the_head, "022, extended, and lakelands#147: vector_coverage answers, per embedding field at the head, the live records holding a vector and those whose text is not embedded (never embedded, failed or waiting for a retry), not counting a record without text; a redeclaration's retry and a retire move the counts; an unknown type is not found and a type without embeddings answers none", embedding }
 check! { VECTOR_COVERAGE_ASKED = a_principals_coverage_counts_what_it_is_answered, "022, extended, and 116 (lakelands#1595): a principal asks vector_coverage at the door and is answered the counts of the records it is answered, over the embedding fields it reads: a reader of everything is answered the host's counts, a holder of `only` its own records', one with a record's vector hidden that record as due, one that may not read the field no field, and a type it is not shown, declared `secret` (120), is not found", embedding }
@@ -134,7 +132,7 @@ async fn a_vector_the_log_holds_is_named_by_its_position_not_carried_again(
     all_east(store.as_ref(), "opened again without a backend").await?;
     let scratch = super::export::Scratch::new(given.scratch.clone());
     let dir = scratch.dir("named");
-    crate::export::write(store.as_ref(), &dir)
+    lakelands_core::export::write(store.as_ref(), &dir)
         .await
         .must("exporting the lake")?;
     let lake = store.lake().clone();
@@ -552,7 +550,7 @@ async fn came<F: std::future::Future<Output = bool>>(done: impl Fn() -> F) -> bo
         if done().await {
             return true;
         }
-        crate::conformance::fixture::pause(std::time::Duration::from_millis(5)).await;
+        crate::fixture::pause(std::time::Duration::from_millis(5)).await;
     }
     false
 }
@@ -975,7 +973,7 @@ async fn settled(store: &dyn LakeStore) -> Result<lakelands_api::read::VectorCov
         if vec.due == 0 || asked == 600 {
             return Ok(vec);
         }
-        crate::conformance::fixture::pause(std::time::Duration::from_millis(50)).await;
+        crate::fixture::pause(std::time::Duration::from_millis(50)).await;
     }
 }
 
@@ -1493,7 +1491,7 @@ async fn a_text_the_backend_refuses_fails_alone_in_its_batch(store: Store) -> He
 }
 
 async fn weather_fails_every_text_its_request_had_not_answered(store: Store) -> Held {
-    use crate::conformance::backing::WEATHER;
+    use crate::backing::WEATHER;
     let l = Lake::of(store.as_ref());
     let titles = ["Weather pier 0", UNREACHABLE, WEATHER, "Weather pier 3"];
     let titles = titles.map(|t| format!("{t} quay"));
@@ -1922,7 +1920,7 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
         (holder(s, "mine", mine), Ok((1, 0))),
         (holder(s, "lowered", lowered), Ok((1, 2))),
         (
-            crate::conformance::fixture::field_access(s, "blind", "note", &[("vec", Access::None)]),
+            crate::fixture::field_access(s, "blind", "note", &[("vec", Access::None)]),
             Err("[]".to_owned()),
         ),
     ] {

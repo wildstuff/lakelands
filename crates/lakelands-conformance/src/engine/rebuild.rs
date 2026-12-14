@@ -18,8 +18,8 @@ use serde_json::json;
 
 use super::projection::{fold_one, record, view};
 use super::{EngineHarness, chain};
-use crate::conformance::fixture::Must;
-use crate::conformance::{Failure, Held};
+use crate::fixture::Must;
+use crate::{Failure, Held};
 
 engine_check!(
     BUILT_BESIDE = reopening a_rebuild_leaves_the_projection_answering_until_the_swap,

@@ -12,8 +12,8 @@
 use lakelands_api::ontology::TriggerDecl;
 use lakelands_api::principal::WriteContext;
 
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::fixture::source_record;
+use crate::prelude::*;
 
 check!(
     TRANSITION = a_transition_guard_fires_on_open_to_closed_only,

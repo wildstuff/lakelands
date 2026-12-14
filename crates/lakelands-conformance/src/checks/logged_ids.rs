@@ -5,8 +5,8 @@
 //! Each is refused as invalid at every door that takes it, and nothing
 //! is appended; a source id is refused empty too, as a key is.
 
-use crate::conformance::fixture::{ingest, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{ingest, source_record};
+use crate::prelude::*;
 
 check!(
     NO_NUL_IN_A_LOGGED_ID = a_logged_id_holding_nul_is_refused,

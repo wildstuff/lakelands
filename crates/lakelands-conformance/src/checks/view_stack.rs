@@ -7,7 +7,7 @@ use lakelands_api::read::{Find, Found};
 use lakelands_api::seam::{SETTING_TYPE, VIEW_KEPT_SETTING};
 
 use super::only::holder;
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     VIEW_STACK = a_stack_of_views_over_views_is_read_in_time_its_views_take,

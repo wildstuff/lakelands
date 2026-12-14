@@ -7,8 +7,8 @@ use lakelands_api::read::Found;
 use lakelands_api::write::{Carried, Carrier, Outcome, RelationRename, WriteOpts};
 
 use super::links::{SEPT, dated, invoice, lake, link_ok, pairs};
-use crate::conformance::fixture::{derived, get_at, reference, source_record, step};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, get_at, reference, source_record, step};
+use crate::prelude::*;
 
 const OLD: &str = "sys.link.invoice.approved_by";
 const NEW: &str = "sys.link.invoice.signed_by";
@@ -559,7 +559,7 @@ async fn a_trigger_and_a_set_on_the_link_type_follow_the_rename(store: Store) ->
     let declared: Vec<String> = (events_after(store.as_ref(), before).await?.iter())
         .filter_map(|e| match &e.body {
             EventBody::Declared { declaration, .. } => {
-                Some(crate::engines::declaration_key(declaration))
+                Some(lakelands_core::engines::declaration_key(declaration))
             }
             _ => None,
         })

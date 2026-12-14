@@ -6,7 +6,7 @@ use lakelands_api::write::Declaration;
 use lakelands_api::{Reply, Result as Answer};
 
 use super::only::{claims, de, holder};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     MAY_READ_AS_GET = may_read_answers_as_a_get_of_any_key_would,

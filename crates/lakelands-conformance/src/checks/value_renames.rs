@@ -14,8 +14,8 @@
 
 use lakelands_api::write::{Outcome, ValueTypeMigration, ValueTypeReport};
 
-use crate::conformance::fixture::{derived, get_at, reviewer};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, get_at, reviewer};
+use crate::prelude::*;
 
 check! { RENAMES_IN_ONE_STEP = a_value_type_migration_renames_a_value_in_every_record_in_one_event, "027, extended (lakelands#553): a value type's migration with `renames` is preflighted through them, counting per field the values each pair rewrites, and applied as one `value_type_migrated` at the value type's next version, naming the types that use it; a record that held the old value holds the new one from that position, with its version and its field's provenance as they were, and as of the position before it holds the old; a record that held none is unchanged; a later write of the old value is refused" }
 check! { RENAMES_EVERY_RECORD = a_value_rename_reaches_retired_and_restricted_records_and_leaves_them_so, "027, extended (lakelands#553): a value type's renames reach every stored record, retired and restricted ones included, in every field of every type that uses the value type, and leave a retired record retired and a restricted one restricted" }
@@ -227,7 +227,7 @@ async fn a_value_rename_reaches_retired_and_restricted_records_and_leaves_them_s
          preflight says {after:?}"
     );
     let retired = l.cat.get(&l.own, &"task".into(), get_at("t1", None)).await;
-    let reader = crate::conformance::fixture::reads_all(store.as_ref(), "plain");
+    let reader = crate::fixture::reads_all(store.as_ref(), "plain");
     let held = l.cat.get(&reader, &"task".into(), get_at("t2", None)).await;
     ensure!(
         retired.is_err() && held.is_err(),
@@ -445,7 +445,7 @@ async fn a_value_rename_decides_set_membership_in_its_append(store: Store, given
     let said = said.await;
     ensure!(
         reason(&said) == Some(&Refusal::TooLarge { max: 1 })
-            && crate::conformance::fixture::refused_on(&said).is_some_and(|(f, _)| f == "finished"),
+            && crate::fixture::refused_on(&said).is_some_and(|(f, _)| f == "finished"),
         "two memberships past a ceiling of one are refused `too_large`, naming `finished`; it \
          answered {said:?}"
     );
@@ -669,7 +669,7 @@ async fn a_rename_report_lists_the_declarations_and_rules_that_may_name_an_old_v
     for d in [
         object_set_on("opened", "task", "state = 'open'"),
         trigger_on("reopened", "task", Some("state = 'open'")),
-        crate::conformance::fixture::write_verb("reopen", "task", "state", "'open'"),
+        crate::fixture::write_verb("reopen", "task", "state", "'open'"),
         object_set_on("finished", "task", "state = 'done'"),
     ] {
         l.declare_as(d, "declaring what names a value").await?;
@@ -960,9 +960,9 @@ async fn a_rename_report_names_a_type_by_what_its_reader_is_described_of_it(stor
 
 async fn a_kept_view_over_a_renamed_value_counts_by_the_new_one(store: Store) -> Held {
     let l = lake(store.as_ref(), &["open", "done"], vec![]).await?;
-    let mut by = crate::conformance::fixture::count_view("by_state", "task", "state");
+    let mut by = crate::fixture::count_view("by_state", "task", "state");
     by.fields[0].ty.value_type = Some("status".into());
-    let mut twin = crate::conformance::fixture::count_view("by_state_twin", "task", "state");
+    let mut twin = crate::fixture::count_view("by_state_twin", "task", "state");
     twin.fields[0].ty.value_type = Some("status".into());
     l.declare(by).await?;
     l.declare(twin).await?;
@@ -1006,12 +1006,12 @@ async fn a_kept_view_over_a_renamed_value_counts_by_the_new_one(store: Store) ->
 async fn an_embedding_over_a_renamed_value_is_embedded_again_caused_by_the_rename(
     store: Store,
 ) -> Held {
-    use crate::conformance::backing::{EMBED_MODEL, embedded};
+    use crate::backing::{EMBED_MODEL, embedded};
     let (old, new) = ("renames-553-open", "renames-553-active");
     let l = Lake::of(store.as_ref());
     let decl = Declaration::ValueType(status(&[old, "renames-553-done"]));
     l.declare_as(decl, "declaring `status`").await?;
-    let vec = crate::conformance::fixture::embedding("vec", 2, &["state"], EMBED_MODEL);
+    let vec = crate::fixture::embedding("vec", 2, &["state"], EMBED_MODEL);
     l.declare(type_decl("task", vec![of_status("state"), vec]))
         .await?;
     l.upsert("task", "t1", json!({ "state": old })).await?;
@@ -1019,8 +1019,7 @@ async fn an_embedding_over_a_renamed_value_is_embedded_again_caused_by_the_renam
     let m = renamed(&[new, "renames-553-done"], &[(old, new)]);
     let (_, events) = apply(store.as_ref(), &l, m).await?;
     let at = events.first().map(|e| e.position);
-    let recorded =
-        crate::conformance::fixture::outputs_from(store.as_ref(), Position::GENESIS).await?;
+    let recorded = crate::fixture::outputs_from(store.as_ref(), Position::GENESIS).await?;
     let caused: Vec<_> = (recorded.iter())
         .filter(|e| at.is_some_and(|at| e.position > at) && e.cause == at)
         .collect();
@@ -1036,7 +1035,7 @@ async fn an_embedding_over_a_renamed_value_is_embedded_again_caused_by_the_renam
 }
 
 async fn a_backed_answer_that_holds_an_old_value_is_a_misfit_of_the_rename(store: Store) -> Held {
-    use crate::conformance::backing::KIND;
+    use crate::backing::KIND;
     let l = Lake::of(store.as_ref());
     let decl = Declaration::ValueType(status(&["open", "done"]));
     l.declare_as(decl, "declaring `status`").await?;
@@ -1046,12 +1045,8 @@ async fn a_backed_answer_that_holds_an_old_value_is_a_misfit_of_the_rename(store
         "backing": KIND, "config": {"token": "renames_553", "echo": "state"}
     }))
     .await?;
-    let mut echoed = crate::conformance::fixture::computed_by(
-        "echoed",
-        StorageKind::Text,
-        "echo_state",
-        &["state"],
-    );
+    let mut echoed =
+        crate::fixture::computed_by("echoed", StorageKind::Text, "echo_state", &["state"]);
     echoed.ty.value_type = Some("status".into());
     l.declare(type_decl("task", vec![of_status("state"), echoed]))
         .await?;
@@ -1092,10 +1087,10 @@ const RETRIED: [(&str, &str, &str, &str); 7] = [
 
 async fn a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_again(
     store: Store,
-    reopen: crate::conformance::Reopen,
+    reopen: crate::Reopen,
 ) -> Held {
     use super::embeddings::{reopen_failed, with_embedder};
-    use crate::conformance::backing::{
+    use crate::backing::{
         EMBED_MODEL, KIND, embedded, embedder, made, plug, plug_text, unplug, unplug_text,
     };
     let bound = || with_embedder(Some(embedder()));
@@ -1116,7 +1111,7 @@ async fn a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_a
         let mut fields = vec![state];
         fields.extend(["code", "title", "note"].map(|f| field(f, StorageKind::Text)));
         if ty == "embeds" {
-            let vec = crate::conformance::fixture::embedding("out", 2, &[reads], EMBED_MODEL);
+            let vec = crate::fixture::embedding("out", 2, &[reads], EMBED_MODEL);
             fields.push(vec);
         } else {
             l.declare_json(json!({

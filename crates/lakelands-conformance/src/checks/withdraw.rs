@@ -7,8 +7,8 @@
 use lakelands_api::ontology::{FunctionInput, TriggerDecl};
 use lakelands_api::write::{DeclarationKind, FunctionDecl, InForce, Withdrawal, WriteOpts};
 
-use crate::conformance::fixture::{reference, reviewer};
-use crate::conformance::prelude::*;
+use crate::fixture::{reference, reviewer};
+use crate::prelude::*;
 
 check!(
     WITHDRAWN_TRIGGER = a_withdrawn_trigger_stops_firing_and_is_seen_as_of_before,
@@ -870,7 +870,7 @@ async fn a_verb_or_set_withdrawal_tells_a_reader_not_shown_it_nothing(store: Sto
             "{what} must be not granted, naming nothing: {wire}"
         );
     }
-    crate::conformance::fixture::head_unmoved(s, before, "the withdrawals not shown").await
+    crate::fixture::head_unmoved(s, before, "the withdrawals not shown").await
 }
 
 /// Whether `who` is listed proposal `id`, under a filter by `ty` if any.
@@ -977,8 +977,7 @@ async fn a_withdrawal_tells_a_reader_not_shown_its_type_nothing(store: Store) ->
             "withdrawing `double` by `{door}` must be not granted, naming nothing: {wire}"
         );
     }
-    crate::conformance::fixture::head_unmoved(store.as_ref(), before, "withdrawing `watch`")
-        .await?;
+    crate::fixture::head_unmoved(store.as_ref(), before, "withdrawing `watch`").await?;
     let write = ProposedWrite::Declare {
         declarations: vec![withdraw(DeclarationKind::Trigger, "watch")],
         plan: None,

@@ -7,8 +7,8 @@
 use lakelands_api::ontology::StorageKind::{Json, Text};
 use lakelands_api::write::Outcome;
 
-use crate::conformance::fixture::{derived, said_like};
-use crate::conformance::prelude::*;
+use crate::fixture::{derived, said_like};
+use crate::prelude::*;
 
 /// A place a case is said at, on the wire: a declaration by its kind
 /// (`type`, `object_set`, `trigger`, `verb`) and its name.
@@ -274,7 +274,7 @@ async fn a_relation_stays_while_a_verb_is_declared_on_its_link_type(store: Store
     )?;
     ensure!(!told, "{what}, must name neither verb");
     head_unmoved(store.as_ref(), before, "a refused removal of a relation").await?;
-    let key = crate::links::link_key(&from, &to);
+    let key = lakelands_core::links::link_key(&from, &to);
     let approve = "approve".into();
     let called = cat.call(
         own,
@@ -312,7 +312,7 @@ check!(
 );
 
 async fn a_relation_stays_while_another_relation_targets_its_link_type(store: Store) -> Held {
-    use crate::conformance::fixture::get_at;
+    use crate::fixture::get_at;
     const LT: &str = "sys.link.doc.signed_by";
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
@@ -348,7 +348,7 @@ async fn a_relation_stays_while_another_relation_targets_its_link_type(store: St
     l.upsert("signer", "s1", json!({"name": "s"})).await?;
     l.upsert("doc", "d1", json!({"n": "1"})).await?;
     l.upsert("minute", "m1", json!({"t": "1"})).await?;
-    let signed = crate::links::link_key(&"d1".into(), &"s1".into());
+    let signed = lakelands_core::links::link_key(&"d1".into(), &"s1".into());
     let link = |ty: &'static str, from: &'static str, rel: &'static str, to: &str| {
         let (ty, from, rel, to) = (ty.into(), from.into(), rel.into(), to.into());
         let (cat, own) = (cat.clone(), own.clone());
@@ -443,7 +443,7 @@ async fn a_relation_stays_while_another_relation_targets_its_link_type(store: St
     // A reference field into the link type refuses it as a relation does:
     // named to the owner, unnamed to one kept from the link type.
     let memo = |fields: Vec<_>| type_decl("memo", fields);
-    let about = crate::conformance::fixture::reference("about", LT);
+    let about = crate::fixture::reference("about", LT);
     l.declare(memo(vec![field("t", Text), about])).await?;
     let at_field = json!({"code": "migration_takes_target", "unnamed": false,
         "relation": "signed_by", "type": LT,
@@ -459,7 +459,7 @@ async fn a_relation_stays_while_another_relation_targets_its_link_type(store: St
     l.migrate(memo(vec![field("t", Text)])).await?;
     // So does one on another relation's link records: `minute`'s `seen`,
     // whose link to `s1` names the link `d1:s1` in `pref`.
-    let pref = crate::conformance::fixture::reference("pref", LT);
+    let pref = crate::fixture::reference("pref", LT);
     let seen = |fields: Vec<_>| {
         let mut t = minute(&[]);
         t.relations = vec![RelationDecl {
@@ -470,7 +470,7 @@ async fn a_relation_stays_while_another_relation_targets_its_link_type(store: St
     };
     l.migrate(seen(vec![pref])).await?;
     let (ty, from, rel, to) = ("minute".into(), "m1".into(), "seen".into(), "s1".into());
-    let pref = crate::conformance::fixture::patch(json!({"pref": signed.as_str()}));
+    let pref = crate::fixture::patch(json!({"pref": signed.as_str()}));
     let linked = cat.link(own, &ty, &from, &rel, &to, pref, Default::default());
     linked
         .await
@@ -494,8 +494,8 @@ async fn a_relation_stays_while_another_relation_targets_its_link_type(store: St
     cat.migrate_apply(own, both, &report.report_id)
         .await
         .must("removing `signed_by` and `cites` together")?;
-    let cited = crate::links::link_key(&"d1".into(), &signed);
-    let lt = |r: &str| crate::links::link_type_name(&"doc".into(), &r.into());
+    let cited = lakelands_core::links::link_key(&"d1".into(), &signed);
+    let lt = |r: &str| lakelands_core::links::link_type_name(&"doc".into(), &r.into());
     let gone = |r: &'static str, key: &lakelands_api::RecordKey| {
         let (cat, own, get) = (cat.clone(), own.clone(), get_at(key.as_str(), None));
         async move { cat.get(&own, &lt(r), get).await.is_err() }

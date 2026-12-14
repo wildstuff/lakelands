@@ -1,7 +1,7 @@
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::write::Declaration;
 use lakelands_api::{Location, error::Case};
-use lakelands_core::conformance::fixture::invalid_case;
+use lakelands_conformance::fixture::invalid_case;
 use serde_json::json;
 
 use super::*;

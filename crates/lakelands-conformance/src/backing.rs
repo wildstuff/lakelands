@@ -490,7 +490,7 @@ async fn hold(key: &str) {
         if lock(released()).contains(key) {
             break;
         }
-        crate::conformance::fixture::pause(std::time::Duration::from_millis(5)).await;
+        crate::fixture::pause(std::time::Duration::from_millis(5)).await;
     }
 }
 

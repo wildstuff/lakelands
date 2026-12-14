@@ -16,8 +16,8 @@
 
 use lakelands_api::ontology::ConstraintDecl;
 
-use crate::conformance::fixture::{doors, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner};
+use crate::prelude::*;
 
 check!(
     HOST_TYPES_AT_OPEN = a_host_type_is_declared_when_a_writer_opens_the_lake,
@@ -200,7 +200,7 @@ async fn a_host_type_that_gains_a_field_is_declared_again_at_a_writers_open(
     l.upsert(NOTE, "n", json!({"text": "kept"})).await?;
     let held = l.describe_type(NOTE).await?.lifecycle.version;
     let lake = store.lake().clone();
-    let none = || -> crate::conformance::Lines { Box::new(|_, _| (Vec::new(), 0)) };
+    let none = || -> crate::Lines { Box::new(|_, _| (Vec::new(), 0)) };
     let read = (given.continued)(
         Some(store),
         lake.clone(),
@@ -719,10 +719,7 @@ async fn a_host_external_verb_on_its_own_system_type_is_admitted(
         }
     }
     let reserved = |a: &lakelands_api::Result<()>| {
-        matches!(
-            crate::conformance::fixture::reason(a),
-            Some(Refusal::Reserved)
-        )
+        matches!(crate::fixture::reason(a), Some(Refusal::Reserved))
     };
     let before = store.head().await.must("reading the head")?;
     for d in [
@@ -760,7 +757,7 @@ async fn a_host_external_verb_on_its_own_system_type_is_admitted(
             "a verb named as {taken:?}, a tool of `{ON}`: {clash:?}"
         ));
     }
-    crate::conformance::fixture::head_unmoved(store.as_ref(), before, "a reserved verb").await?;
+    crate::fixture::head_unmoved(store.as_ref(), before, "a reserved verb").await?;
     ensure!(red.is_empty(), "{}", red.join("; "));
     // Called: at risk low the executor runs and the output is answered; at
     // risk high the call is proposed and its accept runs it.

@@ -5,7 +5,7 @@ use lakelands_api::engine::{EngineOpener, LakeEngine, Lease, OpenMode, Rankings}
 use lakelands_api::id::{LakeId, Position, RecordKey, TypeName};
 use lakelands_api::location::{Location, SqliteTuning};
 use lakelands_api::record::StoredRecord;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_core::engines::pool::Pool;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Error, StatementStatus, ffi, params};
@@ -154,7 +154,7 @@ fn a_many_holders_walk_is_counted_only_when_a_check_asks() {
     use lakelands_api::engine::Scan;
     use lakelands_api::read::{Direction, OrderBy};
     use lakelands_api::write::Declaration;
-    use lakelands_core::conformance::fixture::order;
+    use lakelands_conformance::fixture::order;
 
     let dir = std::env::temp_dir().join(format!("lakelands-walked-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

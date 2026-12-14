@@ -4,8 +4,8 @@
 //! `docs/decisions/025-full-text-match-sets-are-the-same-on-every-engine.md`).
 
 use super::search::{doc_search, keys, masking, refused};
-use crate::conformance::fixture::{doors, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner};
+use crate::prelude::*;
 
 check!(
     FIELDS_NARROW_THE_MATCH = a_search_limited_to_named_fields_matches_and_ranks_in_those_only,
@@ -329,7 +329,7 @@ async fn naming_an_undeclared_unsearchable_or_unreadable_field_is_refused(store:
 async fn a_hybrid_search_limited_to_named_fields_still_probes_what_its_vector_is_embedded_from(
     store: Store,
 ) -> Held {
-    use crate::conformance::backing::EMBED_MODEL;
+    use crate::backing::EMBED_MODEL;
 
     let l = Lake::of(store.as_ref());
     let vec = embedding("vec", 2, &["secret"], EMBED_MODEL);

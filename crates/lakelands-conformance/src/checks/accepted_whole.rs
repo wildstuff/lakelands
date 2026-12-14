@@ -4,7 +4,7 @@
 //! `027-shape-changes-are-declared-or-migrated.md`, each extended).
 
 use super::only::{de, holder};
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 
 check!(
     ACCEPTED_WHOLE = a_reviewer_accepts_only_what_it_is_listed_whole,

@@ -1,7 +1,7 @@
 //! The kept lakes (record 054): the lake v0.38.0 made through its doors (`docs/log-format/lakes/28/`), the lake v0.37.0 made through its doors (`docs/log-format/lakes/27/`), the lake v0.36.0 made through its doors (`docs/log-format/lakes/26/`), the lake v0.32.0 made through its doors (`docs/log-format/lakes/25/`), the lake v0.24.0 made through its doors (`docs/log-format/lakes/24/`) and the lake v0.23.0 made (`docs/log-format/lakes/23/`), each imported as an export and read on every engine; each is carried up to this release's format by the writer's open that appends its first event of that format (lakelands#1824).
-use crate::conformance::ImportedLake;
-use crate::conformance::fixture::{doors, get_at, owner};
-use crate::conformance::prelude::*;
+use crate::ImportedLake;
+use crate::fixture::{doors, get_at, owner};
+use crate::prelude::*;
 use lakelands_api::event::LOG_FORMAT_VERSION;
 
 check!(

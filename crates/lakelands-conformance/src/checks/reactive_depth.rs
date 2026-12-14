@@ -10,8 +10,8 @@
 
 use lakelands_api::principal::{WriteContext, WriteOrigin};
 
-use crate::conformance::fixture::{doors, owner};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner};
+use crate::prelude::*;
 
 check!(
     TOO_DEEP = a_chain_of_reactions_past_the_lakes_ceiling_is_refused_too_deep_and_appends_nothing,

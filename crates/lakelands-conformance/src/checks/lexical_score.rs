@@ -5,8 +5,8 @@
 
 use super::only::{de, holder};
 use super::search::doc_search;
-use crate::conformance::fixture::{doors, owner, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{doors, owner, source_record};
+use crate::prelude::*;
 
 check!(
     LEXICAL_BITS = a_lexical_score_is_the_one_functions_bits_on_every_engine,

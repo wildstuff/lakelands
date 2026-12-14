@@ -6,7 +6,7 @@
 
 use lakelands_api::write::Outcome;
 
-use crate::conformance::prelude::*;
+use crate::prelude::*;
 use lakelands_api::ontology::StorageKind::{Date, Decimal, Number, Text};
 
 check!(

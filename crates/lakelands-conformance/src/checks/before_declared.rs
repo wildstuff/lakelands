@@ -4,8 +4,8 @@
 //! the lake existed is read as any other instant is.
 
 use super::links::{lake, link_ok};
-use crate::conformance::fixture::step;
-use crate::conformance::prelude::*;
+use crate::fixture::step;
+use crate::prelude::*;
 
 check!(
     BEFORE_DECLARED = a_read_at_a_valid_time_before_the_declaration_is_read_as_any_instant_is,

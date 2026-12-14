@@ -13,8 +13,8 @@
 
 use lakelands_api::write::ValueTypeReport;
 
-use crate::conformance::fixture::reviewer;
-use crate::conformance::prelude::*;
+use crate::fixture::reviewer;
+use crate::prelude::*;
 
 check!(
     VERSIONS_KEY_A_TYPE = a_value_types_version_is_answered_with_the_types_that_use_it,
@@ -356,7 +356,7 @@ async fn stored(store: &dyn LakeStore) -> Result<Lake, Failure> {
         &"t1".into(),
         &"raised_by".into(),
         &"i1".into(),
-        crate::conformance::fixture::patch(json!({"status": "late"})),
+        crate::fixture::patch(json!({"status": "late"})),
         WriteOpts::default(),
     )
     .await

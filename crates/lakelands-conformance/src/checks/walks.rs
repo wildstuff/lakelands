@@ -6,8 +6,8 @@
 use lakelands_api::Value;
 use lakelands_api::query::Depth;
 
-use crate::conformance::fixture::{cites, learnings, reference, walked};
-use crate::conformance::prelude::*;
+use crate::fixture::{cites, learnings, reference, walked};
+use crate::prelude::*;
 
 check! { UNDECLARED_RELATION = a_step_over_a_relation_the_type_does_not_declare_is_refused, "018: the planner knows the ontology; a step over an undeclared relation is refused, not answered empty" }
 check! { TOO_DEEP = a_step_deeper_than_the_lakes_limit_is_refused, "018 and the location's limits: on a lake opened with the default limits, a step whose depth exceeds `max_depth` is refused rather than walked" }
@@ -56,7 +56,7 @@ fn step(relation: &str, walk: Walk, min: u32, max: u32) -> Step {
     let depth = Depth { min, max };
     Step {
         depth,
-        ..crate::conformance::fixture::step(relation, walk)
+        ..crate::fixture::step(relation, walk)
     }
 }
 
@@ -190,9 +190,7 @@ async fn a_step_naming_an_inverse_walks_the_relation_the_other_way(store: Store)
 }
 
 async fn a_row_binds_each_record_under_its_name(store: Store) -> Held {
-    use crate::conformance::fixture::{
-        field_access, invalid_case, invalid_said, no_such_field, order,
-    };
+    use crate::fixture::{field_access, invalid_case, invalid_said, no_such_field, order};
     use lakelands_api::Access;
     use lakelands_api::error::{Case, Naming, Place, Said};
     use lakelands_api::query::Projection;
@@ -328,7 +326,7 @@ async fn a_rows_projection_holds_a_start_only_where_a_match_begins(store: Store)
 /// Bills and quotes, each `of` a customer, whose `bills` the bills alone
 /// are; a bill is `by` a seller and a quote `by` a ware.
 async fn trade(store: &dyn LakeStore) -> Result<Lake, Failure> {
-    use crate::conformance::fixture::type_of;
+    use crate::fixture::type_of;
     let l = Lake::of(store);
     let paper = |name: &str, own: &str, by: (&str, &str)| {
         let fields = vec![
@@ -392,7 +390,7 @@ async fn answered(
     p: Pattern,
     read: &[&str],
 ) -> String {
-    use crate::conformance::fixture::invalid_said;
+    use crate::fixture::invalid_said;
     let cell = |v: Option<&Value>| v.map_or("-".into(), |v| v.to_string());
     let said = cat.query(who, p).await;
     match said.as_ref().map(|r| &r.data) {
@@ -409,9 +407,7 @@ async fn answered(
 }
 
 async fn a_step_whose_records_a_row_binds_reaches_one_type(store: Store) -> Held {
-    use crate::conformance::fixture::{
-        alike_renamed, field_access, order, pattern, principal, refused_on,
-    };
+    use crate::fixture::{alike_renamed, field_access, order, pattern, principal, refused_on};
     use lakelands_api::error::{Case, Place, Said};
     use lakelands_api::principal::{Grants, PrincipalKind, TypeGrants};
     use lakelands_api::query::Projection::{self, Graph};
@@ -898,7 +894,7 @@ check! { PATTERN_SAYS = a_pattern_is_refused_for_what_it_says_and_a_step_reads_w
 async fn a_pattern_is_refused_for_what_it_says_and_a_step_reads_what_it_keeps(
     store: Store,
 ) -> Held {
-    use crate::conformance::fixture::{
+    use crate::fixture::{
         alike_renamed, field_access, invalid_said, migration, order, pattern, principal, refused_on,
     };
     use lakelands_api::error::{Case, Place, Said};
@@ -1298,7 +1294,7 @@ async fn a_pattern_is_refused_for_what_it_says_and_a_step_reads_what_it_keeps(
 }
 
 async fn a_last_step_over_several_types_reads_the_lakes_columns_alone(store: Store) -> Held {
-    use crate::conformance::fixture::principal;
+    use crate::fixture::principal;
     use lakelands_api::principal::{Grants, PrincipalKind, TypeGrants};
     use lakelands_api::{Access, Principal};
     let l = Lake::of(store.as_ref());
@@ -1580,7 +1576,7 @@ async fn a_last_step_over_several_types_reads_the_lakes_columns_alone(store: Sto
 }
 
 async fn a_step_over_several_types_reads_the_fields_they_declare_alike(store: Store) -> Held {
-    use crate::conformance::fixture::principal;
+    use crate::fixture::principal;
     use lakelands_api::error::{Case, Names, Place, Said};
     use lakelands_api::principal::{Grants, PrincipalKind, TypeGrants};
     use lakelands_api::{Access, Principal};
@@ -1992,7 +1988,7 @@ async fn a_rewrite_of_an_array_of_keys_moves_its_edges_at_its_position(store: St
 }
 
 async fn every_reader_of_the_graph_sees_one_edge_per_key_of_an_array(store: Store) -> Held {
-    use crate::conformance::fixture::order;
+    use crate::fixture::order;
     let l = Lake::of(store.as_ref());
     let cited = [
         ("a", Value::Null),

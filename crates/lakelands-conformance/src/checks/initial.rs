@@ -5,8 +5,8 @@
 use lakelands_api::record::{FieldMeta, Origin, SourceRecord, Upstream};
 use lakelands_api::write::Outcome;
 
-use crate::conformance::fixture::{committed, reviewer, source_record};
-use crate::conformance::prelude::*;
+use crate::fixture::{committed, reviewer, source_record};
+use crate::prelude::*;
 
 check!(
     FILLED_AT_CREATION = a_record_takes_its_initial_values_when_it_comes_to_exist,

@@ -5,11 +5,11 @@
 //! version was left behind; then its values read as no value, not as
 //! erased, and the source seals on under a new version.
 
-use crate::conformance::Leaving;
-use crate::conformance::checks::erasable::{Keys, again, first, person, read, with};
-use crate::conformance::checks::quarantine::fed;
-use crate::conformance::fixture::source_record;
-use crate::conformance::prelude::*;
+use crate::Leaving;
+use crate::checks::erasable::{Keys, again, first, person, read, with};
+use crate::checks::quarantine::fed;
+use crate::fixture::source_record;
+use crate::prelude::*;
 use lakelands_api::IngestOpts;
 
 check!(
@@ -212,7 +212,7 @@ async fn a_sources_keys_left_behind_read_as_no_value_and_it_seals_on(
     );
     let dir = given.scratch.join("left");
     let _ = std::fs::remove_dir_all(&dir);
-    (crate::export::write(store.as_ref(), &dir).await).must("exporting after the act")?;
+    (lakelands_core::export::write(store.as_ref(), &dir).await).must("exporting after the act")?;
     let imported = (given.import_through)(
         dir,
         store.lake().clone(),
@@ -430,12 +430,12 @@ async fn an_import_that_says_the_keys_were_left_behind_appends_one_block(
         .unwrap_or(0);
     let dir = given.scratch.join("left-import");
     let _ = std::fs::remove_dir_all(&dir);
-    (crate::export::write(store.as_ref(), &dir).await).must("exporting")?;
+    (lakelands_core::export::write(store.as_ref(), &dir).await).must("exporting")?;
     drop(l);
     let lake = store.lake().clone();
     let other = Arc::new(Keys::default());
     let import = |seams: Seams, through: Option<Position>, by: Option<&Principal>| {
-        let options = crate::conformance::Importing {
+        let options = crate::Importing {
             through,
             by: by.cloned(),
         };

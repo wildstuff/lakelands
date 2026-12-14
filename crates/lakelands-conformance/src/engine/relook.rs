@@ -6,13 +6,15 @@ use lakelands_api::record::StoredRecord;
 use lakelands_api::write::Declaration;
 use serde_json::{Value, json};
 
-use crate::conformance::fixture::stored_record;
-use crate::engines;
+use crate::fixture::stored_record;
+use lakelands_core::engines;
 
+/// The declaration this JSON states.
 pub fn decl(v: Value) -> Declaration {
     serde_json::from_value(v).unwrap()
 }
 
+/// The type `name` with these text fields.
 pub fn ty(name: &str, fields: &[&str]) -> Declaration {
     let fields: Vec<_> = (fields.iter())
         .map(|f| json!({"name": f, "type": {"kind": "text"}}))
@@ -20,10 +22,12 @@ pub fn ty(name: &str, fields: &[&str]) -> Declaration {
     decl(json!({"declare": "type", "name": name, "fields": fields}))
 }
 
+/// The object set `s` of the records of `of` that `filter` holds for.
 pub fn set(of: &str, filter: &str) -> Declaration {
     decl(json!({"declare": "object_set", "name": "s", "of": of, "where": filter}))
 }
 
+/// A record of `ty` as an engine holds it, its fields from this JSON.
 pub fn record(ty: &str, key: &str, fields: Value, at: u64) -> StoredRecord {
     stored_record(ty, key, serde_json::from_value(fields).unwrap(), at)
 }
