@@ -938,6 +938,7 @@ pub const ALL: &[Check] = &[
     key_versions::KEY_PERIOD_TOLD,
     keys_left_behind::KEYS_LEFT_BEHIND,
     keys_left_behind::KEYS_LEFT_BEHIND_TWO,
+    keys_left_behind::KEYS_LEFT_BEHIND_IMPORT,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
     forgotten::FORGET_GROUPS_BY_ACT,

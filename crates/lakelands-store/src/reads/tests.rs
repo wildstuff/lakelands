@@ -137,6 +137,9 @@ fn only_a_reads_open_reads_the_wall_clock() {
     let expected: BTreeMap<String, usize> = [
         // The expression backing's own call, outside any read or fold.
         ("store/backing.rs", 1),
+        // The block an import with keys left behind appends: no earlier
+        // than the export's last event, outside any read.
+        ("store/import.rs", 1),
         // The wall clock itself (its two names), a writer's first clock,
         // and a draft's stamp.
         ("store/lake.rs", 4),

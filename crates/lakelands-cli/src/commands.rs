@@ -1421,7 +1421,7 @@ pub async fn import(
     seams: lakelands_api::seam::Seams,
     dir: &Path,
     restoring: bool,
-    through: Option<lakelands_api::Position>,
+    options: lakelands_store::ImportOptions,
 ) -> Result<Result<(), Failure>, Failure> {
     if location.engine == lakelands_api::EngineConfig::Memory {
         return Err(Failure::new(
@@ -1432,7 +1432,7 @@ pub async fn import(
             "import into a lake kept on disk: SQLite (`lakelands lake new <id>`), or PostgreSQL",
         ));
     }
-    let imported = lakelands_store::import_through(location, seams, dir.to_owned(), through)
+    let imported = lakelands_store::import_with(location, seams, dir.to_owned(), options)
         .await
         .map_err(|e| {
             // An archive of another release's log format is the operator's
@@ -1484,11 +1484,13 @@ pub async fn import(
                     if restoring {
                         "the lake's sealed values need its keys: name the keyring in the keys \
                          section of the configuration, and restore with --keys-from the keys \
-                         file the backup copied"
+                         file the backup copied; where they are lost, restore with \
+                         --keys-left-behind"
                     } else {
                         "the lake's sealed values need its keys: name the keyring in the keys \
                          section of the configuration, put the keys file in the keyring's place \
-                         there, and import again"
+                         there, and import again; where they are lost, import with \
+                         --keys-left-behind"
                     }
                 }
                 _ if restoring => {
@@ -1510,11 +1512,62 @@ pub async fn import(
             };
             Failure::new(said, todo)
         })?;
-    Ok(put(
+    let said = left(out, &imported.left, "left behind");
+    Ok(said.and_then(|()| {
+        put(
+            out,
+            format!(
+                "imported lake `{}`: {} event(s) from {} file(s), head {}, hash {}",
+                imported.lake, imported.events, imported.files, imported.through, imported.hash.0
+            ),
+        )
+    }))
+}
+
+/// One line per source whose keys are, or would be, said left behind.
+fn left(out: Out<'_>, left: &[lakelands_store::LeftBehind], did: &str) -> Result<(), Failure> {
+    for l in left {
+        let names = |keys: &[lakelands_api::id::KeyId]| {
+            keys.iter()
+                .map(|k| k.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let apart = match l.apart.is_empty() {
+            true => String::new(),
+            false => format!("; its keys apart {}", names(&l.apart)),
+        };
+        put(
+            out,
+            format!(
+                "{}: {did} its key versions {}{apart}",
+                l.source,
+                names(&l.keys)
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+/// `keys-left-behind`: the keys the key store does not give said left
+/// behind, of one source or of the lake, by `by`; with `preflight` only
+/// what the act would say, nothing appended.
+pub async fn keys_left_behind(
+    out: Out<'_>,
+    location: lakelands_api::Location,
+    seams: lakelands_api::seam::Seams,
+    source: Option<SourceId>,
+    by: Principal,
+    preflight: bool,
+) -> Result<(), Failure> {
+    let said = lakelands_store::keys_left_behind(location, seams, source, by, preflight).await?;
+    left(
         out,
-        format!(
-            "imported lake `{}`: {} event(s) from {} file(s), head {}, hash {}",
-            imported.lake, imported.events, imported.files, imported.through, imported.hash.0
-        ),
-    ))
+        &said,
+        if preflight {
+            "would leave behind"
+        } else {
+            "left behind"
+        },
+    )
 }

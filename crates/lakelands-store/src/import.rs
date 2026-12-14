@@ -52,6 +52,19 @@
 //! The projection is folded under the import's lease as a rebuild folds
 //! it, and nothing is appended: the head is the export's. No segment is
 //! sealed by size.
+//!
+//! **A host may say the keys were left behind.** An import asked with
+//! [`ImportOptions::left_behind_by`] lists, per source, the keys its check
+//! would refuse as missing instead of refusing them, and once the export's
+//! events are carried appends one block, all or nothing: its own
+//! `lease_taken`, under a lease taken again after the carry so its fence
+//! is above every fence the export holds, then one `keys_left_behind` a
+//! listed source, by the principal given, a human or a service. The block
+//! is in the log before the fold, which reads the values under those keys
+//! as no value; the head is the export's (or the position a restore stops
+//! at) plus one plus one a listed source. Nothing missing, nothing is
+//! appended
+//! (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
 //! The lease is given up, and the host opens the lake as always; that
 //! open takes a lease greater than every fence in the log and continues
 //! it, and may seal a segment past its bound
@@ -73,7 +86,7 @@
 //! naming its head. The host removes it (its file or schema) and imports
 //! again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -81,15 +94,19 @@ use std::sync::Arc;
 
 use lakelands_api::engine::{CanonicalEvent, Lease, OpenMode};
 use lakelands_api::error::{Case, Detail, Doing, Flaw, Part, Said, Situation};
-use lakelands_api::event::Digest;
+use lakelands_api::event::{Digest, EventBody};
+use lakelands_api::id::KeyId;
 use lakelands_api::location::Location;
 use lakelands_api::seam::Seams;
-use lakelands_api::{Error, LakeId, Position, Result, SourceId};
+use lakelands_api::{Error, LakeId, Position, Principal, Result, SourceId};
 use lakelands_core::log::Fault;
 use serde::Deserialize as _;
 use sha2::{Digest as _, Sha256};
 
+use crate::LeftBehind;
 use crate::lake::Lake;
+use crate::left::Saying;
+use crate::log::Draft;
 
 /// How many bytes of events an import hands the engine at a time, each
 /// event counted by its line and the id and hashes it carries beside it:
@@ -164,12 +181,26 @@ fn appends(
     })
 }
 
+/// How an import is asked: by default the whole export, every key it
+/// names given by the key store.
+#[derive(Clone, Debug, Default)]
+pub struct ImportOptions {
+    /// The position the lake's head is, where given, and nothing past it
+    /// is read (077 § A restore may stop at a position).
+    pub through: Option<Position>,
+    /// Who says the keys the key store does not give were left behind
+    /// (module doc), a human or a service; with none such a key is
+    /// refused `KeyMissing`.
+    pub left_behind_by: Option<Principal>,
+}
+
 /// What an import made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Imported {
     /// The lake.
     pub lake: LakeId,
-    /// Its head: the export's last position.
+    /// Its head: the export's last position, or the last of the block an
+    /// import with [`ImportOptions::left_behind_by`] appended.
     pub through: Position,
     /// The hash of the event at `through`.
     pub hash: Digest,
@@ -177,6 +208,9 @@ pub struct Imported {
     pub events: u64,
     /// How many segment files it came from.
     pub files: usize,
+    /// What the block said left behind, a source at a time in id order;
+    /// empty where nothing was appended.
+    pub left: Vec<LeftBehind>,
 }
 
 /// A refusal of the import as asked: the export or the target is not
@@ -331,23 +365,43 @@ fn events(
 /// and so do those under a key an act of removal destroyed, a version or
 /// one of a delivery sealed apart, though their other keys are gone too
 /// (065).
-/// Answers each file's digest, over the events it restores.
+/// Answers each file's digest, over the events it restores, and, where
+/// `listing`, the keys the store does not give instead of their refusal,
+/// each source's in the act's order (`LeftBehind::ordered`), the sources
+/// in id order (129).
 fn check(
     files: &[PathBuf],
     lake: &LakeId,
     keys: Option<&dyn lakelands_api::seam::KeyStore>,
     through: Option<Position>,
-) -> Result<Vec<Digest>> {
-    let (digests, needed) = scan(files, lake, through)?;
+    listing: bool,
+) -> Result<(Vec<Digest>, Vec<LeftBehind>)> {
+    let (digests, needed, firsts) = scan(files, lake, through)?;
+    // Of each source, its versions with where the export first used them,
+    // and its keys apart.
+    type Missing = (Vec<(Position, KeyId)>, Vec<KeyId>);
+    let mut missing: BTreeMap<SourceId, Missing> = BTreeMap::new();
     for (source, key) in needed {
         let Some(keys) = keys else {
             return Err(Error::unbound(lakelands_api::error::Seam::KeyStore));
         };
-        if keys.key(lake, &source, &key)?.is_none() {
+        if keys.key(lake, &source, &key)?.is_some() {
+            continue;
+        }
+        if !listing {
             return Err(Error::unavailable(Situation::KeyMissing { source, key }));
         }
+        let first = firsts.get(&(source.clone(), key.clone())).copied();
+        let (versions, apart) = missing.entry(source).or_default();
+        match first {
+            Some(at) => versions.push((at, key)),
+            None => apart.push(key),
+        }
     }
-    Ok(digests)
+    let left = missing.into_iter();
+    let left =
+        left.filter_map(|(source, (versions, apart))| LeftBehind::ordered(source, versions, apart));
+    Ok((digests, left.collect()))
 }
 
 /// Every event in the export in `dir` checked as an import checks it, for
@@ -358,18 +412,23 @@ pub fn check_events(dir: &Path, lake: &LakeId, through: Option<Position>) -> Res
     scan(&files, lake, through).map(drop)
 }
 
-type Needed = BTreeSet<(SourceId, lakelands_api::id::KeyId)>;
+type Needed = BTreeSet<(SourceId, KeyId)>;
 
-/// Each file's digest, and the keys the export's sealed values need.
+/// Of each version of a source's key, the position of its first use.
+type Firsts = BTreeMap<(SourceId, KeyId), Position>;
+
+/// Each file's digest, the keys the export's sealed values need, and
+/// where each version was first used.
 fn scan(
     files: &[PathBuf],
     lake: &LakeId,
     through: Option<Position>,
-) -> Result<(Vec<Digest>, Needed)> {
+) -> Result<(Vec<Digest>, Needed, Firsts)> {
     let (mut sealed, mut forgot, mut shredded) =
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let (mut erased, mut left) = (BTreeSet::new(), BTreeSet::new());
     let mut fence = 0;
+    let mut firsts = Firsts::new();
     let mut digests = Vec::with_capacity(files.len());
     for path in files {
         // Over the events it restores, as an engine digests a segment
@@ -398,6 +457,8 @@ fn scan(
                 && let Some(source) = s.source.clone().or_else(|| event.source.clone())
             {
                 let keys: Vec<_> = std::iter::once(&s.key).chain(&s.apart).cloned().collect();
+                let version = (source.clone(), s.key.clone());
+                firsts.entry(version).or_insert(event.position);
                 sealed.insert((source, keys));
             }
             if event.body.kind == "source_forgotten" {
@@ -448,7 +509,7 @@ fn scan(
         }
         digests.push(Digest(lakelands_core::canonical::hex(&hasher.finalize())));
     }
-    let kept = |(s, ks): &(SourceId, Vec<lakelands_api::id::KeyId>)| {
+    let kept = |(s, ks): &(SourceId, Vec<KeyId>)| {
         !forgot.contains(s)
             && !ks
                 .iter()
@@ -458,21 +519,31 @@ fn scan(
         .flat_map(|(s, ks)| ks.into_iter().map(move |k| (s.clone(), k)))
         .filter(|k| !left.contains(k))
         .collect();
-    Ok((digests, needed))
+    Ok((digests, needed, firsts))
 }
 
-/// Import the export in `dir` as a new lake at `location` (module doc),
-/// through `through` where it is given: the lake's head is then that
-/// position, and nothing past it is read.
+/// Import the export in `dir` as a new lake at `location` (module doc), as
+/// `options` asks: through its position where it gives one, the lake's
+/// head then that position, and nothing past it read; with the block of
+/// keys left behind where it names who says so and a key is missing.
 pub fn import(
     location: &Location,
     seams: Seams,
     dir: &Path,
-    through: Option<Position>,
+    options: &ImportOptions,
 ) -> Result<Imported> {
+    let through = options.through;
+    // Refused before anything is read, by the act's own rule.
+    let saying = options
+        .left_behind_by
+        .as_ref()
+        .map(Saying::judged)
+        .transpose()?;
     let verified = lakelands_core::export::verify_through(dir, through)?;
     let files = lakelands_core::export::prefix_files(dir, through)?;
-    let digests = check(&files, &location.lake, seams.keys.as_deref(), through)?;
+    let listing = saying.is_some();
+    let keys = seams.keys.as_deref();
+    let (digests, left) = check(&files, &location.lake, keys, through, listing)?;
     let opener = crate::lake::opener(location, &seams)?;
     if let Some(ends) = opener.log_ends(location)? {
         crate::log::one_format(&location.lake, Some(&ends))?;
@@ -485,7 +556,8 @@ pub fn import(
     // is asked before the lease is taken, as an open asks it: taking the
     // lease may cut the log.
     crate::lake::ends(engine.as_ref())?;
-    let lease = engine.take_lease(&format!("lakelands import {}", std::process::id()))?;
+    let mut lease = engine.take_lease(&format!("lakelands import {}", std::process::id()))?;
+    let mut head = (verified.through, verified.hash.clone());
     let written = (|| {
         // A lake another writer made since the ends were asked for.
         if let (_, Some((head, _))) = crate::lake::ends(engine.as_ref())? {
@@ -493,6 +565,16 @@ pub fn import(
             return Err(precondition(Case::ImportNotEmpty { lake, head }));
         }
         carry(engine.as_ref(), &lease, &files, &digests, location, through)?;
+        if let Some(saying) = saying.as_ref().filter(|_| !left.is_empty()) {
+            head = block(
+                engine.as_ref(),
+                &mut lease,
+                &location.lake,
+                &head,
+                &left,
+                saying,
+            )?;
+        }
         let mut lake = Lake::assemble(location, seams.clone(), engine.clone(), Some(lease.clone()));
         let lake = lake.turn();
         lake.catch_up().map_err(|e| {
@@ -509,13 +591,60 @@ pub fn import(
     written?;
     released?;
     drop(engine);
+    let (through, hash) = head;
     Ok(Imported {
         lake: location.lake.clone(),
-        through: verified.through,
-        hash: verified.hash,
-        events: verified.through.0 + 1,
+        through,
+        hash,
+        events: through.0 + 1,
         files: files.len(),
+        left,
     })
+}
+
+/// Append the block of keys left behind after `head`, the import's
+/// carried log (module doc): the lease is given up and taken again, its
+/// fence then above every fence the engine was handed, and the block is
+/// sealed under it and appended in one append. Answers the new head.
+fn block(
+    engine: &dyn lakelands_api::engine::LakeEngine,
+    lease: &mut Lease,
+    lake: &LakeId,
+    head: &(Position, Digest),
+    left: &[LeftBehind],
+    saying: &Saying,
+) -> Result<(Position, Digest)> {
+    // No later than the export's last event, so the log's time runs on.
+    let last = engine.read(head.0, 1)?;
+    let since = last.first().map(crate::log::open).transpose()?;
+    let clock = crate::lake::wall_clock();
+    let now = since.map_or(clock, |e| clock.max(e.known_at));
+    // INTERIM: lakelands#2117 — the engine cannot raise a held lease's
+    // fence above the fences a carry appended, so the lease is given up
+    // and taken again. Record 129 holds it for the import only: in the gap
+    // another opener may take it, and the import then fails after the
+    // carry, the log without its block. Ends when the `LakeEngine` seam
+    // can raise a held lease's fence in place.
+    engine.release_lease(lease)?;
+    *lease = engine.take_lease(&lease.holder.clone())?;
+    let (fence, holder) = (lease.fence, lease.holder.clone());
+    let acts = saying.drafts(now, left);
+    let taken = Draft::system(now, EventBody::LeaseTaken { fence, holder });
+    let (mut position, mut prev) = (head.0, head.1.clone());
+    let mut stored = Vec::with_capacity(left.len() + 1);
+    for draft in std::iter::once(taken).chain(acts) {
+        position = position.next();
+        let (event, sealed, fault, _) =
+            crate::log::seal_judged(lake, position, &prev, fence, draft);
+        if let Some(case) = fault {
+            return Err(Error::invalid(case));
+        }
+        prev = event.hash;
+        stored.push(sealed);
+    }
+    lakelands_core::log::frame_append(&mut stored);
+    engine.append(lease, &stored)?;
+    Ok((position, prev))
 }
 
 /// Hand every file's events to the engine a batch at a time; the first
