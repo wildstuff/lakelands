@@ -275,9 +275,14 @@ fn set_rule_in(
     (types.iter()).any(|t| t.constraints.iter().any(named))
 }
 
-/// Whether a constraint's `holds` steps through a reference (128).
+/// Whether a constraint's `holds` steps through a reference as format 29
+/// brought it (128): any step but a set rule's through its own `over` to
+/// its parent, which is 124's and as old as the set rule itself
+/// (lakelands#2159).
 fn steps(c: &lakelands_api::ontology::ConstraintDecl) -> bool {
-    c.holds.parsed().is_ok_and(|e| !e.steps().is_empty())
+    c.holds
+        .parsed()
+        .is_ok_and(|e| e.steps().iter().any(|(r, _)| c.over.as_ref() != Some(r)))
 }
 
 /// Whether this release reads an event written in log format `v`: from
