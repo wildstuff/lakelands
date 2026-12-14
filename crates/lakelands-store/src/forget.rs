@@ -71,6 +71,7 @@ use crate::exec::Turn;
 use crate::lake::{Lake, Staged, Writer, every, forgotten_list, indexed};
 use crate::log::Draft;
 use crate::ontology::Ontology;
+use crate::preflight::{self, Act as Of, Window};
 use crate::purge::{brought_by, co_owned, made_by};
 use crate::remove::{Link, Removal};
 use crate::road::{self, Job, Reach, Turned};
@@ -748,31 +749,12 @@ fn selection_events(
     Ok(seen)
 }
 
-/// The digest of a report over the sources of `set`, the position it was
+/// What a report over the sources of `set` selected: the position it was
 /// read at, and the events of theirs it selected there that no earlier
-/// act selects.
-fn digest_of(set: &[SourceId], through: Position, seen: &BTreeSet<Position>) -> String {
+/// act selects (099).
+fn reported(set: &[SourceId], through: Position, seen: &BTreeSet<Position>) -> serde_json::Value {
     let events: Vec<u64> = seen.iter().map(|p| p.0).collect();
-    let of = serde_json::json!({"forget": set, "through": through.0, "events": events});
-    lakelands_core::canonical::sha256_hex(&of)
-}
-
-/// The id of a report: the position it was read at, then the digest of
-/// what it selected there (099).
-fn token(set: &[SourceId], through: Position, seen: &BTreeSet<Position>) -> String {
-    format!("{}-{}", through.0, digest_of(set, through, seen))
-}
-
-/// The window a `report_id` names; a string that is not one is a report of
-/// no forgetting this lake reads.
-fn window_of(id: &str) -> Result<Window> {
-    let stale = || Error::invalid(Case::ForgetReportStale);
-    let (through, digest) = id.split_once('-').ok_or_else(stale)?;
-    let through: u64 = through.parse().map_err(|_| stale())?;
-    Ok(Window::Report {
-        through: Position(through),
-        digest: digest.to_owned(),
-    })
+    serde_json::json!({"forget": set, "through": through.0, "events": events})
 }
 
 /// The sources `sources` names, in id order: refused when it names none,
@@ -891,7 +873,7 @@ fn preflight_of(lake: &Lake, set: &[SourceId], known: bool) -> Result<ForgetSetR
     let through = lake
         .report_head(view.position())?
         .unwrap_or(Position::GENESIS);
-    report.report_id = token(set, through, &g.seen);
+    report.report_id = preflight::id(through, &reported(set, through, &g.seen));
     report.expected_ms = (report.expected_ms).saturating_add(crate::lake::elapsed_ms(began));
     settle(&mut report);
     Ok(report)
@@ -928,17 +910,6 @@ enum Next {
     Nothing,
     More,
     Whole,
-}
-
-/// How a report names the selection it read.
-enum Window {
-    /// No report: everything the set selects.
-    Whole,
-    /// A report read at `through`, whose digest is of what it selected
-    /// there.
-    Report { through: Position, digest: String },
-    /// An act the log began, taken up again.
-    Act,
 }
 
 /// One forgetting on the road: the act over `set`, in parts of at most
@@ -1007,7 +978,7 @@ pub(crate) fn owed(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn
             set: act.sources,
             known: false,
             report_id: None,
-            window: Window::Act,
+            window: Window::Act { at: act.at },
             pending: Vec::new(),
             shape: None,
             erasable: BTreeMap::new(),
@@ -1060,7 +1031,7 @@ impl Job for Forget {
                 .into_iter()
                 .find(|a| !a.whole && a.sources.iter().any(|s| self.set.contains(s)))
         {
-            self.window = Window::Act;
+            self.window = Window::Act { at: open.at };
             self.act = Some(open.at);
             let mut set = open.sources;
             set.extend(self.set.iter().cloned());
@@ -1071,19 +1042,14 @@ impl Job for Forget {
         if self.act.is_none()
             && let Some(id) = &self.report_id
         {
-            let window = window_of(id)?;
-            if let Window::Report { through, digest } = &window {
-                if *through > head.unwrap_or(Position::GENESIS) {
-                    return Err(Error::invalid(Case::ForgetReportStale));
-                }
+            let window = preflight::window_of(id, Of::Forget)?;
+            if let Some(through) = &preflight::through(&window, head, Of::Forget)? {
                 let past = lake.engine.view(Some(*through))?;
                 // A removal act written after the report selects what it
                 // counted, wherever it came: what is left moves (099).
                 let earlier = crate::remove::acts(lake, view)?;
                 let seen = selection_events(lake, past.as_ref(), &self.set, &earlier)?;
-                if digest_of(&self.set, *through, &seen) != *digest {
-                    return Err(Error::invalid(Case::ForgetReportStale));
-                }
+                preflight::same(&window, &reported(&self.set, *through, &seen), Of::Forget)?;
                 self.window = window;
             }
         }
@@ -1223,7 +1189,7 @@ impl Forget {
         set.sort();
         set.dedup();
         self.set = set;
-        self.window = Window::Act;
+        self.window = Window::Act { at };
         self.act = Some(at);
         self.first = false;
         self.rewalk(lake, view)
@@ -1410,7 +1376,7 @@ impl Forget {
     /// so the id over what is left moves, and the act under it is refused
     /// (099).
     fn window_again(&self, lake: &Lake, view: &dyn ProjectionView) -> Result<()> {
-        let Window::Report { through, digest } = &self.window else {
+        let Window::Report { through, .. } = &self.window else {
             return Ok(());
         };
         let all = crate::remove::acts(lake, view)?;
@@ -1419,10 +1385,11 @@ impl Forget {
         }
         let past = lake.engine.view(Some(*through))?;
         let seen = selection_events(lake, past.as_ref(), &self.set, &all)?;
-        if digest_of(&self.set, *through, &seen) != *digest {
-            return Err(Error::invalid(Case::ForgetReportStale));
-        }
-        Ok(())
+        preflight::same(
+            &self.window,
+            &reported(&self.set, *through, &seen),
+            Of::Forget,
+        )
     }
 
     /// A turn of the first phase: a `source_forgotten` for as many of the

@@ -53,6 +53,7 @@ use crate::forget::{History, count, counted, each_of, named_now};
 use crate::lake::{Lake, Staged, Writer, owing_now};
 use crate::log::Draft;
 use crate::ontology::Ontology;
+use crate::preflight::{self, Act, Window};
 use crate::purge::{made_by, no_owner};
 use crate::road::{Job, Reach, Turned};
 use crate::writes::{self, Judging, Walked};
@@ -1013,36 +1014,18 @@ fn relating(ontology: &Ontology) -> bool {
     })
 }
 
-/// The id of a report: the position it was read at, then the digest of the
-/// records it selected, by the `made` position of each (099).
-fn token(
+/// What a report of `selection` of `source` selected: each row of `j`
+/// whose type is `shown`, and whether the act retires it (099).
+fn selected(
     source: &SourceId,
     selection: &Selection,
-    through: Position,
-    made: &BTreeSet<Position>,
-) -> String {
-    let made: Vec<u64> = made.iter().map(|p| p.0).collect();
-    let of = serde_json::json!({"remove": source, "selection": selection, "made": made});
-    format!(
-        "{}-{}",
-        through.0,
-        lakelands_core::canonical::sha256_hex(&of)
-    )
-}
-
-/// The window a `report_id` names; a string that is not one is a report of
-/// no removal this lake reads.
-fn window_of(id: &str) -> Result<Window> {
-    let (through, digest) = id
-        .split_once('-')
-        .ok_or_else(|| Error::invalid(Case::RemoveReportStale))?;
-    let through: u64 = through
-        .parse()
-        .map_err(|_| Error::invalid(Case::RemoveReportStale))?;
-    Ok(Window::Report {
-        through: Position(through),
-        digest: digest.to_owned(),
-    })
+    j: &Judged,
+    shown: impl Fn(&TypeName) -> bool,
+) -> serde_json::Value {
+    let rows = (j.holders.iter().filter(|(t, _)| shown(t)))
+        .flat_map(|(_, at)| at.values())
+        .map(|h| (&h.r, !h.holds && j.made.contains(&h.r.made)));
+    serde_json::json!({"remove": source, "selection": selection, "rows": preflight::rows(rows)})
 }
 
 /// `selection` as the act takes it, a time the log cannot write, one
@@ -1119,7 +1102,7 @@ pub(crate) fn whole_from(
 /// type the source may bring a value into and holds `whole_sets_only` or
 /// `key_or_listing_only` there is refused, before a row is taken, as a
 /// purge naming no type is. The report names only
-/// what `who` reads, and its id is the host's (092, 116).
+/// what `who` reads, and its id is of the rows `who` is shown (092, 116).
 pub fn preflight(
     lake: &Lake,
     source: &SourceId,
@@ -1155,7 +1138,7 @@ pub fn preflight(
     }
     // A principal's answer is counted as if the source had written no
     // record of a type it is not shown, so no number in it moves with one
-    // (116). The id stays the act's, whose rows it binds.
+    // (116), and so is its id.
     let unseen = |t: &&TypeName| sees.as_ref().is_some_and(|s| s.ty(t).is_err());
     let hidden: BTreeSet<TypeName> = ontology.types.keys().filter(unseen).cloned().collect();
     let mut shown = None;
@@ -1187,12 +1170,14 @@ pub fn preflight(
         let refs = crate::purge::report(view.as_ref(), &ontology, at, &retire, Vec::new())?;
         report.references = refs.references;
         narrowed(&mut report, r);
-        report.beyond_sight = crate::purge::beyond_sight(s, &ontology, source)?;
+        let at = (s, &ontology, view.as_ref());
+        report.beyond_sight = preflight::beyond_sight(lake, at, source, Some(selection))?;
     }
+    // A principal's id is of the rows it is shown; the act's digest is of
+    // its whole, so an id never takes a row it was not shown (116).
     let through = view.position().unwrap_or(Position::GENESIS);
-    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
-    // included, as the act checks it against what it takes.
-    report.report_id = token(source, selection, through, &judged.made);
+    let shown = |t: &TypeName| sees.as_ref().is_none_or(|s| s.ty(t).is_ok());
+    report.report_id = preflight::id(through, &selected(source, selection, judged_shown, shown));
     report.expected_ms = (report.expected_ms).saturating_add(crate::lake::elapsed_ms(began));
     Ok(report)
 }
@@ -1291,17 +1276,6 @@ enum Next {
     Whole,
 }
 
-/// How a report names the selection it read.
-enum Window {
-    /// No report: the whole of what the selection takes.
-    Whole,
-    /// A report read at `through`, whose digest is of the records it
-    /// selected there.
-    Report { through: Position, digest: String },
-    /// An act the log began, taken up again.
-    Act,
-}
-
 /// One remove on the road: the act of taking `selection` of `source`
 /// back, in parts of at most `part_events` (099).
 pub(crate) struct Remove {
@@ -1375,7 +1349,7 @@ pub(crate) fn owed(lake: &Lake, view: &dyn ProjectionView) -> Result<Vec<Box<dyn
             selection: act.selection.clone(),
             shredded: false,
             report_id: None,
-            window: Window::Act,
+            window: Window::Act { at: act.at },
             gathered: None,
             judged: Judged::default(),
             named: BTreeMap::new(),
@@ -1502,7 +1476,7 @@ impl Job for Remove {
         if self.act.is_none()
             && let Some(at) = self.owing(&all, view)?
         {
-            self.window = Window::Act;
+            self.window = Window::Act { at };
             self.act = Some(at);
         }
         let (at, earlier) = match self.act {
@@ -1526,11 +1500,8 @@ impl Job for Remove {
         if self.act.is_none()
             && let Some(id) = &self.report_id
         {
-            let window = window_of(id)?;
-            if let Window::Report { through, digest } = &window {
-                if *through > head.unwrap_or(Position::GENESIS) {
-                    return Err(Error::invalid(Case::RemoveReportStale));
-                }
+            let window = preflight::window_of(id, Act::Remove)?;
+            if let Some(through) = &preflight::through(&window, head, Act::Remove)? {
                 let past = lake.engine.view(Some(*through))?;
                 let past_ontology = Ontology::at(past.as_ref())?;
                 let past_acts = acts(lake, past.as_ref())?;
@@ -1544,10 +1515,8 @@ impl Job for Remove {
                     (through.next(), &earlier),
                 )?;
                 let past_j = Judged::of(lake, past.as_ref(), &past_ontology, &past_g)?;
-                let id = token(&self.source, &self.selection, *through, &past_j.made);
-                if id.split_once('-').map(|(_, d)| d) != Some(digest.as_str()) {
-                    return Err(Error::invalid(Case::RemoveReportStale));
-                }
+                let of = selected(&self.source, &self.selection, &past_j, |_| true);
+                preflight::same(&window, &of, Act::Remove)?;
                 self.named = (past_j.retirable())
                     .map(|h| ((h.r.ty.clone(), h.r.key.clone()), h.r.made))
                     .collect();
@@ -1714,7 +1683,7 @@ impl Remove {
         if self.act.is_none()
             && let Some(at) = self.owing(&acts(lake, view.as_ref())?, view.as_ref())?
         {
-            self.window = Window::Act;
+            self.window = Window::Act { at };
             self.act = Some(at);
             self.gathered = None;
         }
@@ -1965,7 +1934,7 @@ impl Remove {
                 crate::lake::forgotten_list(view, &Staged::default())?.contains_key(&self.source);
             let changed = self.judged.again(lake, view, &w.ontology, g, &moved)?;
             if !self.named.is_empty() && self.stale() {
-                return Err(Error::invalid(Case::RemoveReportStale));
+                return Err(Act::Remove.stale());
             }
             // The walk's report and closes stand where nothing since
             // reaches what they state, and only what the writer states is

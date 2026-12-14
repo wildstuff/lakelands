@@ -37,6 +37,7 @@ mod left;
 pub mod log;
 mod ontology;
 mod parts;
+mod preflight;
 mod purge;
 mod quarantine;
 mod reads;
