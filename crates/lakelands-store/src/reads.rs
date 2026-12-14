@@ -1176,11 +1176,7 @@ impl<'a> Reader<'a> {
     /// `whole_sets_only` (006).
     fn named_type(&self, ty: &TypeName) -> Result<&TypeDecl> {
         let decl = self.visible_type(ty)?;
-        self.sight.check_only(decl)?;
-        self.sight.check_hidings(decl)?;
-        if decl.view.is_some() {
-            self.sight.check_whole_set(ty)?;
-        }
+        readable(self.sight, decl)?;
         Ok(decl)
     }
 
@@ -1330,6 +1326,19 @@ impl<'a> Reader<'a> {
 /// A type's declarations, newest first, each with its position and the
 /// fields it is keyed by.
 type KeyChain = Vec<(Position, Vec<FieldName>)>;
+
+/// Whether `sight` may read `decl`, shown to it: refused where its `only`
+/// on it, or a hiding, cannot be applied (051, 006), and of a view over a
+/// type it may read only part of under `whole_sets_only` (006). The rule
+/// [`Reader::may_read`] and [`crate::may_read_declared`] both judge by.
+pub(crate) fn readable(sight: &Sight<'_>, decl: &TypeDecl) -> Result<()> {
+    sight.check_only(decl)?;
+    sight.check_hidings(decl)?;
+    if decl.view.is_some() {
+        sight.check_whole_set(&decl.name)?;
+    }
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests;
