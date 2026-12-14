@@ -212,7 +212,9 @@ pub async fn discard_ahead(location: Location, seams: Seams) -> Result<bool> {
 /// the live gate judges by (lakelands#1917). Admitted, a type kept from
 /// `who` refused by name, and one declared `secret`, or resting on one,
 /// not there. Nothing is read, so no position is answered, and no lake is
-/// named: `who` is judged by its grants alone.
+/// named: `who` is judged by its grants alone. The model is judged, not
+/// checked: one `declare` would refuse is answered all the same, so a host
+/// asks of the model it declares.
 pub fn may_read_declared(who: &Principal, ty: &TypeName, model: &[Declaration]) -> Result<()> {
     let declared: Vec<_> = (model.iter().cloned())
         .map(|declaration| lakelands_api::engine::Declared {
