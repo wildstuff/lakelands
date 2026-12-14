@@ -430,26 +430,47 @@ fn short(_: &Path) -> lakelands_api::Error {
 /// hash its index line names, or its block where the line leaves it to
 /// the block. A crash can leave a commit line ahead of
 /// the bytes it commits (module doc).
-fn whole(dir: &Path, first: u64, group: Vec<Entry>) -> Result<bool> {
+fn whole(
+    dir: &Path,
+    first: u64,
+    group: Vec<Entry>,
+    held: &mut Option<Inflated>,
+) -> Result<bool> {
     let reading = |e| io_error(Doing::Read, Part::Log, e);
     let file = File::open(segment_path(dir, first)).map_err(reading)?;
-    let held = file.metadata().map_err(reading)?.len();
+    let len = file.metadata().map_err(reading)?.len();
     for e in &group {
-        if e.offset.saturating_add(e.len) >= held
+        if e.offset.saturating_add(e.len) >= len
             || bytes_at(&file, e.offset + e.len, 1).map_err(reading)? != b"\n"
         {
             return Ok(false);
         }
     }
-    let events = match events_at((&file, first), group, &mut None) {
-        Err(e) if matches!(e.situation(), Some(Situation::Damaged { .. })) => return Ok(false),
-        read => read?,
-    };
     let mut restorer = lakelands_core::log::Restorer::default();
-    for event in events {
-        let restored = restorer.restore_json(&event);
-        if !restored.is_ok_and(|(r, _)| lakelands_core::engines::hash_of(r) == event.hash.0) {
-            return Ok(false);
+    // One block's entries at a time, so that the block each restored from
+    // is the one `held` keeps when its events are checked, and stays held
+    // for the read that follows an open.
+    let mut group = group.into_iter().peekable();
+    while let Some(head) = group.next() {
+        let mut unit = vec![head];
+        while let Some(next) = group.next_if(|n| n.offset == unit[0].offset) {
+            unit.push(next);
+        }
+        let events = match events_at((&file, first), unit, held) {
+            Err(e) if matches!(e.situation(), Some(Situation::Damaged { .. })) => return Ok(false),
+            read => read?,
+        };
+        // An event of a block that restored has its `hash` from the block,
+        // which the index line's was held to: restoring it again proves
+        // nothing more.
+        let restored = |e: &CanonicalEvent| {
+            e.frame.is_some() && held.as_ref().is_some_and(|h| h.events.is_ok() && h.frame == e.frame.clone().expect("framed"))
+        };
+        for event in events.iter().filter(|e| !restored(e)) {
+            let restored = restorer.restore_json(event);
+            if !restored.is_ok_and(|(r, _)| lakelands_core::engines::hash_of(r) == event.hash.0) {
+                return Ok(false);
+            }
         }
     }
     Ok(true)
@@ -1105,7 +1126,12 @@ impl Log {
                 match parsed? {
                     Line::Commit => {
                         if segment.unproven {
-                            if !whole(&self.dir, segment.first, std::mem::take(&mut group))? {
+                            if !whole(
+                                &self.dir,
+                                segment.first,
+                                std::mem::take(&mut group),
+                                &mut self.held,
+                            )? {
                                 break;
                             }
                             (segment.unproven, group) = (false, Vec::new());
@@ -1200,10 +1226,10 @@ impl Log {
         {
             return;
         }
-        let hash = match active.end {
-            0 => Some(Sha256::new()),
-            _ => hash_of(&self.dir, active).ok(),
-        };
+        // A segment already holding events is not read here: its digest is
+        // left to the seal, which reads it whole where it is asked for, as
+        // it does one that did not restore.
+        let hash = (active.end == 0).then(Sha256::new);
         active.running = Some(Running {
             through: active.end,
             hash,
