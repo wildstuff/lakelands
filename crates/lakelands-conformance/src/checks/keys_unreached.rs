@@ -258,12 +258,6 @@ async fn a_key_the_host_said_was_left_behind_is_never_sealed_under_again(
     let l = Lake::of(store.as_ref());
     let bob = source_record("person", "p2", json!({"id": "p2", "name": "Bob"}));
     l.ingest("crm", vec![bob]).await.must("ingesting p2")?;
-    let sealed = |e: Event| match e.body {
-        EventBody::RecordIngested { .. } => e.sealed.map(|s| s.key),
-        _ => None,
-    };
-    let tail = events_after(store.as_ref(), store.head().await.must("head")?).await?;
-    drop(tail);
     let ids = left.now.ids(store.lake(), &"crm".into()).must("ids")?;
     let named = ids.iter().filter(|i| **i != left.version).count();
     let name = read(&l, "p2", "name").await?;
@@ -272,7 +266,6 @@ async fn a_key_the_host_said_was_left_behind_is_never_sealed_under_again(
         "with `{}` given back, `crm`'s next ingest seals under a new version beside it, which the key store holds as {ids:?}, and reads `name` Bob; it reads {name}",
         left.version
     );
-    let _ = sealed;
     let sue = source_record("person", "s", json!({"id": "s", "name": "Sue"}));
     (fed(&l, &l.own, "crm", own(), vec![sue]).await).must("ingesting s apart")?;
     let apart = left.now.apart(store.lake(), &"crm".into());
@@ -490,14 +483,13 @@ async fn a_migration_keeps_what_a_key_left_behind_sealed_as_left_behind(
 }
 
 check!(
-    KEY_WINDOW_OWED =
-        an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_recompute,
-    "058: an ingest window that applied and was answered `key_missing` leaves its embedding call owed: sent again it is a duplicate and `vec` is still absent; with the key given back a `recompute` of the type makes the call and `p1` reads its vector",
+    KEY_WINDOW_OWED = an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_drain,
+    "058: an ingest window that applied and was answered `key_missing` leaves its embedding call owed: sent again it is a duplicate and `vec` is still absent; with the key given back the next drain, an unrelated write's, makes the call and `p1` reads its vector",
     given,
     embedding
 );
 
-async fn an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_recompute(
+async fn an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_drain(
     store: Store,
     given: Given,
 ) -> Held {
@@ -543,14 +535,14 @@ async fn an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_
         again.is_none() && owed.as_array().is_none(),
         "the window sent again is a duplicate and its call stays owed, `vec` absent; it answered {again:?}, `vec` reads {owed}"
     );
-    l.cat
-        .recompute(&l.own, Recompute::Type("person".into()))
+    let other = source_record("person", "p2", json!({"id": "p2", "city": "Rome"}));
+    l.ingest("erp", vec![other])
         .await
-        .must("recomputing with the key given back")?;
+        .must("ingesting p2, whose write drains the owed call")?;
     let made = read(&l, "p1", "vec").await?;
     ensure!(
         made.as_array().is_some_and(|a| a.len() == 2),
-        "with the key given back, a recompute makes the owed call; `vec` reads {made}"
+        "with the key given back, the next write's drain makes the owed call; `vec` reads {made}"
     );
     Ok(())
 }
