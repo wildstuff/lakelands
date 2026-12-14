@@ -745,10 +745,12 @@ impl Call<'_> {
             .map(|f| f.name.clone())
             .collect();
         let shape = record::Plans::default().get(&after, &m.to);
-        // Judged, and granted, by the part a walk judges alone (lakelands#1552).
+        // Judged, and granted, by the part a walk judges alone (lakelands#1552),
+        // and every field it reads through a reference, on the type named.
         let told = |c: &record::Constraint| {
-            let reads = c.walked.as_ref().map_or(&c.reads, |w| &w.reads);
-            reads.iter().all(|f| sees.reads_both(&before, m, f))
+            let (reads, holds) =
+                (c.walked.as_ref()).map_or((&c.reads, &c.holds), |w| (&w.reads, &w.holds));
+            reads.iter().all(|f| sees.reads_both(&before, m, f)) && sees.reads_far(&m.to, holds)
         };
         let reaches = |c: &&record::Constraint| {
             (c.walked.as_ref()).is_some_and(|w| !w.fed.is_disjoint(&moved))
@@ -796,8 +798,10 @@ impl Call<'_> {
             };
             for (_, e, records, samples, any) in breaking.iter_mut() {
                 // What it reads through a reference, at the head, as a
-                // write reads it (128).
-                let steps = across::read_steps(view, None, &m.to, e, &is.fields)?;
+                // write reads it (128); a record whose far one its reader
+                // is not told is not counted.
+                let read = across::read_steps(view, None, &m.to, e, &is.fields, Some(&sees))?;
+                let Some(steps) = read else { continue };
                 let scope = across::Stepped {
                     inner: scope(),
                     steps: &steps,
@@ -1026,7 +1030,7 @@ impl Call<'_> {
                     // A rewritten reference names the record its old key
                     // named, which moves with it: judged by the old key.
                     unlived.note((r, r), &sees);
-                    walked.judge((r, &is), (w, judged_at), &shown, (view, decl))
+                    walked.judge((r, &is), (w, judged_at), &shown, (view, decl, &sees))
                 })?;
                 let unlive = unlived.counted(view, &sees, &decl.name)?;
                 if !unlive.is_empty() {
@@ -1770,7 +1774,7 @@ impl Call<'_> {
                         (&r, again.as_ref().unwrap_or(&is)),
                         at,
                         &shown,
-                        (view, decl),
+                        (view, decl, &sees),
                     )?;
                 }
                 let Some(now) = now.filter(|_| !sets.is_empty()) else {

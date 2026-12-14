@@ -883,7 +883,12 @@ fn report_of(
         if !moving.is_empty() {
             let mut walked = Walked::of(ontology, decl, &moving, (&sight, Judging::Proposal))?;
             for (was, is, _) in &judged_here {
-                walked.judge((was, is), (w, w.last_known_at), &|_| Ok(true), (view, decl))?;
+                walked.judge(
+                    (was, is),
+                    (w, w.last_known_at),
+                    &|_| Ok(true),
+                    (view, decl, &sight),
+                )?;
             }
             breaches.extend(walked.kept(Judging::Proposal)?.0);
         }

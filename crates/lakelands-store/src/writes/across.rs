@@ -974,14 +974,17 @@ pub(crate) fn referred(
 
 /// What `holds`, a constraint of `on`, reads one step through a reference
 /// of `fields`, each field of the record [`referred`] names. Grants are
-/// the caller's.
+/// the caller's; with `told`, none where its principal is not answered a
+/// record named or has the field lowered there, as [`Decide::stepped`]
+/// refuses it.
 pub(crate) fn read_steps(
     view: &dyn ProjectionView,
     written: Option<&Pending>,
     on: &TypeDecl,
     holds: &lakelands_api::expr::Expr,
     fields: &BTreeMap<FieldName, Value>,
-) -> Result<Steps> {
+    told: Option<&Sight<'_>>,
+) -> Result<Option<Steps>> {
     let mut steps = Steps::new();
     for (r, f) in holds.steps() {
         let t = on.field(&r).and_then(|d| d.ty.target.as_ref());
@@ -989,10 +992,15 @@ pub(crate) fn read_steps(
             Some(t) => referred(view, written, t, fields, &r)?,
             None => None,
         };
+        if let (Some(s), Some(t), Some(x)) = (told, t, &found)
+            && !(s.answers(t, x) && !s.lowered(t, &x.fields).contains_key(&f))
+        {
+            return Ok(None);
+        }
         let v = found.and_then(|x| x.fields.get(&f).cloned());
         steps.insert((r, f), v.filter(|v| !v.is_null()));
     }
-    Ok(steps)
+    Ok(Some(steps))
 }
 
 impl Decide<'_> {
@@ -1148,7 +1156,9 @@ impl Decide<'_> {
             on,
             &c.holds,
             &rec.fields,
-        )?;
+            None,
+        )?
+        .unwrap_or_default();
         let inner = self.scope(None, rec, &preceding);
         let scope = Stepped {
             inner,

@@ -16,7 +16,7 @@ use lakelands_api::write::{Declaration, Outcome, ProposedWrite};
 
 use super::guard_in_force::broke as broken;
 use super::only::holder;
-use crate::fixture::{ingest, reviewer, source_record};
+use crate::fixture::{ingest, restrict, reviewer, source_record};
 use crate::prelude::*;
 
 check!(
@@ -917,6 +917,9 @@ check! { STEP_REFERRING_WRITE = the_referring_write_reads_the_record_at_head_wit
 check! { STEP_REFERRED_WRITE = a_write_of_the_referred_record_steps_back_to_its_legs, "128: a write moving a field a step reads judges every live record that refers to it, by upsert, a verb, a proposal and its accept: the first leg it breaks is named, the account and its legs moved in one append are taken, a move every leg holds is taken, a retired leg is not judged, a field no step reads moves freely, and the legs judged count against `max_set_changes`, past it refused `too_large` on the constraint and at it judged", given }
 check! { STEP_RIGHTS = a_step_is_granted_on_both_sides, "128: a writer of the leg not reading the reference or the account's field, withheld the account or kept from its field where hidden is `not_granted`, whatever the value, and one outside the account's `only` cannot name it, `not_live`; a writer of the account is granted the step back only holding `restricted`, with no `only` on the leg's type, and reading every field the constraint reads, else `not_granted`, naming nothing; a proposal of that write, by an upsert or a verb, is granted so at its propose" }
 check! { STEP_ACTS = acts_leave_the_leg_standing_and_report_it, "128, 065, 115 and 039: erasing, taking back and purging the field a leg reads, an authored one among them, are not refused; the leg stands, the act's report lists it under `breaches`, and the next write judged against it, or a move of another record it reads, is refused" }
+check! { STEP_VALUE_TYPE_TOLD = a_value_type_migration_tells_a_step_to_a_reader_of_its_far_field, "128: a value type's migration tells a constraint reading a field through a reference only to a principal who reads that field on the type it names: one kept or masked from the account's unit is listed no breach of it and no key, while the owner is listed the leg the renames would leave breaking it" }
+check! { STEP_VALUE_TYPE_REFUSED = a_value_type_migration_under_a_refusing_step_is_not_granted_unread, "128: where such a constraint refuses, a value type's migration that may move a field it reads is `not_granted` to a principal kept or masked from the account's unit, whatever the account holds, and never `constraint_left_broken` nor taken" }
+check! { STEP_VALUE_TYPE_ROWS = a_value_type_migration_counts_a_leg_only_where_its_account_is_answered, "128: a leg whose account its principal is not answered, a restricted one to a principal without `restricted`, or whose account's field is lowered to it, is neither counted nor sampled under `breaches` of a value type's migration; a leg whose account it is answered, field and all, is" }
 
 /// The insert-only `book_account` (or `name`), `unit` of `authority`,
 /// admitting `wire` where `admits`.
@@ -1857,6 +1860,161 @@ async fn acts_leave_the_leg_standing_and_report_it(store: Store) -> Held {
     ensure!(
         step_broke(moved.as_ref().err(), "pair_leg", "P-1"),
         "a move stepping back to a leg whose contra was purged is refused; it answered {moved:?}"
+    );
+    Ok(())
+}
+
+/// `book_account` (and `n`) `A-7` in EUR, `A-8` in USD and `A-9` in
+/// `nine`, each with `note` `mine` but `A-9`; the value type `cur` (and
+/// `n`) of EUR and USD; and `leg_w` (and `n`) holding `legs`, each a key,
+/// its account and its unit, to which the owner adds `same_unit: unit =
+/// account.unit`, `at_ingest`, by a migration.
+async fn wire_books(
+    store: &Store,
+    n: &str,
+    (at_ingest, nine): (&str, &str),
+    legs: &[(&str, &str, &str)],
+) -> Result<Lake, Failure> {
+    let l = Lake::of(store.as_ref());
+    let (account, cur) = (format!("book_account{n}"), format!("cur{n}"));
+    l.declare_json(account_type(&account, "authored", false))
+        .await?;
+    l.declare_json(
+        json!({"declare": "value_type", "name": cur, "kind": "text", "one_of": ["EUR", "USD"]}),
+    )
+    .await?;
+    let mut leg = json!({"declare": "type", "name": format!("leg_w{n}"), "key": ["id"], "fields": [
+        {"name": "id", "type": {"kind": "text"}},
+        {"name": "account", "type": {"kind": "reference", "target": account}},
+        {"name": "unit", "type": {"kind": "text", "value_type": cur}}]});
+    l.declare_json(leg.clone()).await?;
+    let accounts = [
+        ("A-7", "EUR", "mine"),
+        ("A-8", "USD", "mine"),
+        ("A-9", nine, "theirs"),
+    ];
+    for (a, unit, note) in accounts {
+        l.upsert(&account, a, json!({"unit": unit, "note": note}))
+            .await?;
+    }
+    for (w, a, unit) in legs {
+        l.upsert(&format!("leg_w{n}"), w, json!({"account": a, "unit": unit}))
+            .await?;
+    }
+    leg["constraints"] =
+        json!([{"name": "same_unit", "holds": "unit = account.unit", "at_ingest": at_ingest}]);
+    let m = Migration::to(type_of(leg)?);
+    let shown = l.cat.migrate(&l.own, m.clone()).await;
+    let shown = shown.must("previewing `same_unit` on `leg_w`")?.data;
+    let applied = l.cat.migrate_apply(&l.own, m, &shown.report_id).await;
+    applied.must("applying `same_unit` on `leg_w`")?;
+    Ok(l)
+}
+
+/// `cur` (and `n`) of USD alone, EUR renamed USD.
+fn to_usd(n: &str) -> Result<lakelands_api::write::ValueTypeMigration, Failure> {
+    let to = json!({"name": format!("cur{n}"), "kind": "text", "one_of": ["USD"]});
+    Ok(lakelands_api::write::ValueTypeMigration {
+        to: serde_json::from_value(to).map_err(|e| Failure::new(e.to_string()))?,
+        renames: vec![("EUR".into(), "USD".into())],
+    })
+}
+
+/// What `who` is listed of `same_unit` by `to_usd`: its count and keys.
+async fn same_unit_listed(l: &Lake, who: &Principal) -> Result<Vec<(u64, Vec<String>)>, Failure> {
+    let shown = l.cat.migrate_value_type(who, to_usd("")?).await;
+    let shown = shown.must("previewing `cur` of USD alone")?.data;
+    let b = shown.breaches.iter();
+    let b = b.filter(|b| b.constraint.as_str() == "same_unit");
+    let keys = |b: &[RecordKey]| b.iter().map(|k| k.to_string()).collect();
+    Ok(b.map(|b| (b.records, keys(&b.sample_keys))).collect())
+}
+
+/// `who`, reading every field, with `schema` and `restricted`, and
+/// `book_account{n}.unit` of `unit`.
+fn wire_reader(store: &Store, who: &str, n: &str, unit: Access) -> Principal {
+    let account = format!("book_account{n}");
+    let mut p = field_access(store.as_ref(), who, &account, &[("unit", unit)]);
+    (p.grants.schema, p.grants.restricted) = (true, true);
+    p
+}
+
+async fn a_value_type_migration_tells_a_step_to_a_reader_of_its_far_field(store: Store) -> Held {
+    let legs = [("W-8", "A-8", "USD"), ("W-9", "A-9", "EUR")];
+    let l = wire_books(&store, "", ("admit", "EUR"), &legs).await?;
+    let owner = same_unit_listed(&l, &l.own).await?;
+    ensure!(
+        owner == [(1, vec!["W-9".to_owned()])],
+        "the owner is listed `W-9` breaking `same_unit` once EUR is USD: {owner:?}"
+    );
+    for (what, a) in [("kept", Access::None), ("masked", Access::Masked)] {
+        let listed = same_unit_listed(&l, &wire_reader(&store, what, "", a)).await?;
+        ensure!(
+            listed.is_empty(),
+            "one {what} from the account's unit is listed nothing of `same_unit`: {listed:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn a_value_type_migration_under_a_refusing_step_is_not_granted_unread(store: Store) -> Held {
+    // Once EUR is USD, `W-9` breaks `same_unit` where `A-9` and it are in
+    // EUR, and holds where both are in USD.
+    for (n, nine) in [("", "EUR"), ("_held", "USD")] {
+        let legs = [("W-8", "A-8", "USD"), ("W-9", "A-9", nine)];
+        let l = wire_books(&store, n, ("refuse", nine), &legs).await?;
+        let owner = l.cat.migrate_value_type(&l.own, to_usd(n)?).await;
+        let judged = if nine == "EUR" {
+            left_broken(&owner, ("same_unit", &format!("leg_w{n}"), 1))
+        } else {
+            owner.is_ok()
+        };
+        ensure!(
+            judged,
+            "the owner's renames over `A-9` in {nine} are judged; it answered {owner:?}"
+        );
+        for (what, a) in [("kept", Access::None), ("masked", Access::Masked)] {
+            let who = wire_reader(&store, &format!("{what}{n}"), n, a);
+            let a = l.cat.migrate_value_type(&who, to_usd(n)?).await;
+            ensure!(
+                matches!(reason(&a), Some(Refusal::NotGranted)),
+                "one {what} from the account's unit, `A-9` in {nine}, is `not_granted`; it answered {a:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+async fn a_value_type_migration_counts_a_leg_only_where_its_account_is_answered(
+    store: Store,
+) -> Held {
+    let legs = [
+        ("W-7", "A-7", "EUR"),
+        ("W-8", "A-8", "USD"),
+        ("W-9", "A-9", "EUR"),
+    ];
+    let l = wire_books(&store, "", ("admit", "EUR"), &legs).await?;
+    let owner = same_unit_listed(&l, &l.own).await?;
+    ensure!(
+        owner == [(2, vec!["W-7".to_owned(), "W-9".to_owned()])],
+        "the owner is listed `W-7` and `W-9` breaking `same_unit`: {owner:?}"
+    );
+    // `A-9`'s unit is lowered to one who reads it elsewhere.
+    let g = json!({"default": "read", "schema": true, "restricted": true,
+        "types": {"book_account": {"hide_where": [
+        {"field": "note", "values": ["theirs"], "fields": {"unit": "none"}}]}}});
+    let listed = same_unit_listed(&l, &holder(store.as_ref(), "lowered", g)).await?;
+    ensure!(
+        listed == [(1, vec!["W-7".to_owned()])],
+        "one told `A-9` without its unit is listed `W-7` alone: {listed:?}"
+    );
+    // Restricted, `A-9` is not answered to one without `restricted`.
+    restrict(store.as_ref(), "book_account", "A-9", "a hold").await?;
+    let g = json!({"default": "read", "schema": true});
+    let listed = same_unit_listed(&l, &holder(store.as_ref(), "unheld", g)).await?;
+    ensure!(
+        listed == [(1, vec!["W-7".to_owned()])],
+        "one not answered `A-9` is listed `W-7` alone: {listed:?}"
     );
     Ok(())
 }
