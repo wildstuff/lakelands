@@ -907,8 +907,9 @@ async fn a_migration_lists_the_records_its_constraints_would_find_broken(store: 
 }
 
 check! { STEP_WALK = a_leg_reads_the_unit_of_its_insert_only_account, "128: a constraint may read a stored field of the insert-only record its reference names: a leg in its account's unit is taken, one in another unit is refused `constraint_broken` naming the constraint, the leg's type and key and no value, and appends nothing; moving the account's unit while a leg stands in it is refused, and with no leg it is taken" }
-check! { STEP_MIGRATION = a_migration_judges_a_leg_with_its_account_read_at_the_head, "128: a migration of the referring type judges each live record with the field its reference names read at the head: adding a step constraint to a type holding sound legs lists no breach and applies, adding another constraint to a type already holding it lists no breach, and a leg written before the constraint in another unit than its account's is the one `breaches` lists" }
+check! { STEP_MIGRATION = a_migration_judges_a_leg_with_its_account_read_at_the_head, "128: a migration of the referring type judges each live record with the field its reference names read at the head: adding a step constraint to a type holding sound legs lists no breach and applies, adding another constraint to a type already holding it lists no breach" }
 check! { STEP_MIGRATION_LISTS = a_migration_lists_the_leg_its_account_does_not_agree_with, "128: a leg written before the constraint in another unit than its account's is the one a migration's preflight lists under `breaches`, and the migration is not lossless" }
+check! { STEP_WALK_RECOMPUTED = a_declaration_computing_a_leg_again_reads_its_account_at_the_head, "128: a declaration that computes the records of a type again judges a constraint reading a field of the record its reference names with that field read at the head: legs in their account's unit are not left broken by it, and it is taken" }
 check! { STEP_OVER_STORED = a_step_reads_a_source_an_authored_an_admitted_and_a_shared_field, "128: the field a step reads may be the referred type's source field, an authored one, one admitting a source, or a shared one, each judged as written" }
 check! { STEP_REFUSED_AT_DECLARATION = a_step_beyond_a_stored_field_is_refused_at_its_declaration, "128: a constraint reading past one step, through a reference to a type not insert-only, to a borrowed type, onto a field a verb moves or the store fills, or through a reference inside one write's reading, is refused `constraint_reads_beyond` naming the part; a field the referred type does not declare is `unknown_field`, and an author not reading it is `not_granted`" }
 check! { STEP_REFERRED_DECLARATIONS = a_change_of_the_referred_type_keeps_what_a_step_reads, "128: a change of the referred type that keeps what a step reads is taken; one that turns it off insert-only, fills the field a step reads, retypes it or drops it is refused `constraint_reads_beyond` with `step_moved`, and `not_granted` to an author not told the constraint" }
@@ -1128,6 +1129,33 @@ async fn a_migration_lists_the_leg_its_account_does_not_agree_with(store: Store)
         entry.collect::<Vec<_>>() == [("same_unit".to_owned(), 1, vec!["L-2".to_owned()])]
             && !shown.lossless,
         "the preflight lists `L-2` alone breaking `same_unit`: {shown:?}"
+    );
+    Ok(())
+}
+
+async fn a_declaration_computing_a_leg_again_reads_its_account_at_the_head(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(account_type("book_account", "authored", false))
+        .await?;
+    let leg = |twice: &str| {
+        let mut leg = leg_type("leg", "book_account", "rest >= 0 and unit = account.unit");
+        leg["fields"].as_array_mut().unwrap().push(json!({
+            "name": "rest", "type": {"kind": "number"}, "authority": "derived",
+            "derived": twice, "depends_on": ["amount"]}));
+        leg
+    };
+    l.declare_json(leg("amount * 2")).await?;
+    l.upsert("book_account", "A-1", json!({"unit": "EUR"}))
+        .await?;
+    for k in ["L-1", "L-2"] {
+        put_leg(&l, k, json!("A-1"), "EUR")
+            .await
+            .must("a sound leg")?;
+    }
+    let again = l.declare_json(leg("amount * 3")).await;
+    ensure!(
+        again.is_ok(),
+        "computing sound legs again is taken, as no leg leaves breaking `same_unit`: {again:?}"
     );
     Ok(())
 }

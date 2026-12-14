@@ -972,7 +972,7 @@ impl Call<'_> {
                         n += u64::from(!sight.withheld(r));
                         let is = computed_again(with, r, event, &w.settings)?;
                         unlived.note((r, &is), &sight);
-                        walked.judge((r, &is), (w, now), &shown)
+                        walked.judge((r, &is), (w, now), &shown, (v, decl))
                     })?;
                     n
                 }),

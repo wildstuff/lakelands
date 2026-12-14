@@ -258,6 +258,7 @@ impl Walked {
         (was, is): (&StoredRecord, &StoredRecord),
         (w, now): (&Writer, Timestamp),
         shown: &dyn Fn(&StoredRecord) -> Result<bool>,
+        (view, on): (&dyn ProjectionView, &TypeDecl),
     ) -> Result<()> {
         let moved = |f: &FieldName| was.fields.get(f) != is.fields.get(f);
         for (c, b) in self.plan.constraints.iter().zip(&mut self.broken) {
@@ -268,15 +269,20 @@ impl Walked {
             let Some(walk) = c.walked.as_ref().filter(|w| w.reads.iter().any(moved)) else {
                 continue;
             };
-            let scope = WriteScope {
-                after: &is.fields,
-                before: Some(&is.fields),
-                retiring: false,
-                meta: Some(&is.meta),
-                settings: Some(&w.settings),
-                preceding: None,
-                paired: None,
-                now,
+            // What it reads through a reference, at the head (128).
+            let steps = across::read_steps(view, None, on, &walk.holds, &is.fields)?;
+            let scope = across::Stepped {
+                inner: WriteScope {
+                    after: &is.fields,
+                    before: Some(&is.fields),
+                    retiring: false,
+                    meta: Some(&is.meta),
+                    settings: Some(&w.settings),
+                    preceding: None,
+                    paired: None,
+                    now,
+                },
+                steps: &steps,
             };
             if !expr::holds(&walk.holds, &scope).unwrap_or(false) {
                 *all += 1;

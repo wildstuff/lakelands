@@ -1026,7 +1026,7 @@ impl Call<'_> {
                     // A rewritten reference names the record its old key
                     // named, which moves with it: judged by the old key.
                     unlived.note((r, r), &sees);
-                    walked.judge((r, &is), (w, judged_at), &shown)
+                    walked.judge((r, &is), (w, judged_at), &shown, (view, decl))
                 })?;
                 let unlive = unlived.counted(view, &sees, &decl.name)?;
                 if !unlive.is_empty() {
@@ -1766,7 +1766,12 @@ impl Call<'_> {
                     let again =
                         record::rederive(&computing, &is, &event, &w.settings, &mut outputs)?;
                     let at = (w, now.unwrap_or(w.last_known_at));
-                    walked.judge((&r, again.as_ref().unwrap_or(&is)), at, &shown)?;
+                    walked.judge(
+                        (&r, again.as_ref().unwrap_or(&is)),
+                        at,
+                        &shown,
+                        (view, decl),
+                    )?;
                 }
                 let Some(now) = now.filter(|_| !sets.is_empty()) else {
                     return Ok(());

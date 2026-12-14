@@ -371,6 +371,7 @@ pub const ALL: &[Check] = &[
     constraints::STEP_ACTS,
     constraints::STEP_MIGRATION,
     constraints::STEP_MIGRATION_LISTS,
+    constraints::STEP_WALK_RECOMPUTED,
     constraints_extremes::HIGHEST_AND_LOWEST_READ_THE_SERIES,
     set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
     set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
