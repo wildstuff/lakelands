@@ -2,8 +2,12 @@
 
 ## What is decided
 
-**Proposed** on lakelands#1851, in the epic lakelands#2125. The operator
-accepts it or sends it back. Nothing here is built until then.
+**Accepted** on lakelands#1851 (2026-12-14, by the operator), in the epic
+lakelands#2125. Its open questions are answered as recommended: `holds`
+is declared per relation and false by default; a value take-back that
+retires a record obeys the same rule in the same build, a forgetting
+does not; and the `unshown` flag stays beside the shown counts. It is
+built in 0.40.0, with lakelands#1907.
 
 A purge retires every live record one source brought in
 (`docs/decisions/039-a-source-is-retracted-as-one.md`). The records of
@@ -289,7 +293,9 @@ cut is `PURGE_STRANDS_COUNTS_ONLY_SHOWN`, folded into
 `PURGE_STRANDS_WHOEVER_ASKS` as a second asker. That saves about 60
 lines.
 
-## Open questions
+## Questions the operator answered
+
+Each was answered as recommended (2026-12-14):
 
 1. **Declared per relation, or every stored relation holds?** The other
    answer drops `holds` and makes every relation with a stored carrier
@@ -361,3 +367,6 @@ counter of records the person may not read.
   in its own review, that it judged stranding on the host-wide report
   because a principal's report drops references the principal cannot
   see. The neighbouring rule for the refusal's count is lakelands#1907.
+
+Accepted by the operator on 2026-12-14, with the three open questions
+answered as recommended. Built in 0.40.0 with lakelands#1907.
