@@ -586,3 +586,34 @@ async fn a_read_made_again_at_its_rankings_position_computes_a_kept_view() {
         "`sums` at {then:?} answers as its twin computed there"
     );
 }
+
+/// Two readers held through `SqliteHolding` in `Seams.engines` are both
+/// open; `release_idle` closes one of an open lake and the last of a
+/// closed one (lakelands#1964). No kinds are owed: the look at what the
+/// lake owes runs after the open answers, unawaited, and takes a reader
+/// of its own while the test counts; under load it held the last one
+/// through the close (lakelands#2142).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_holds_two_readers_and_release_idle_closes_one() {
+    use lakelands_api::LakeId;
+    use lakelands_engine_sqlite::SqliteHolding;
+    let dir = std::env::temp_dir().join(format!("lakelands-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (lake, holding) = (LakeId::from("held"), Arc::new(SqliteHolding::default()));
+    let seams = Seams {
+        engines: vec![holding.clone()],
+        ..Seams::default()
+    };
+    let location = Location::sqlite("held", &dir);
+    let opened = opened_owing(location, seams, OpenMode::Create, &[]).await;
+    let store = Store::new(opened.expect("the lake opens"));
+    let (a, b) = (holding.hold(&lake).unwrap(), holding.hold(&lake).unwrap());
+    drop((a, b));
+    assert_eq!(holding.readers(&lake), 2, "both held readers were open");
+    assert_eq!(store.release_idle(Duration::ZERO).await.unwrap(), 1);
+    assert_eq!(holding.readers(&lake), 1, "an open lake keeps one");
+    store.close().await.unwrap();
+    assert_eq!(store.release_idle(Duration::ZERO).await.unwrap(), 1);
+    assert_eq!(holding.readers(&lake), 0, "a closed lake keeps none");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -869,6 +869,50 @@ fn a_step_is_refused_before_format_29() {
     assert_eq!(misplaced(&in_format(STEP_SINCE, declared)), None);
 }
 
+/// A set rule's step through its own `over` to its parent is 124's, which
+/// format 28 brought with the set rule: an event of format 28 carries it,
+/// outside an aggregate and inside one. Through any other reference the
+/// step is 128's, refused before format 29 in a set rule as in a plain
+/// constraint, also beside a step to the parent (lakelands#2159).
+#[test]
+fn a_set_rule_reads_its_parent_in_format_28_and_no_other_record() {
+    let declared = |holds: &str| {
+        json!({"kind": "declared", "version": 1, "declaration": {"declare": "type", "name": "posting",
+        "fields": [{"name": "entry", "type": {"kind": "reference", "target": "entry"}},
+            {"name": "account", "type": {"kind": "reference", "target": "book_account"}},
+            {"name": "unit", "type": {"kind": "text"}}],
+        "constraints": [{"name": "legs_count", "over": "entry", "holds": holds}]}})
+    };
+    for parent in [
+        "count() = entry.legs and count() >= 2",
+        "sum(if(unit = entry.unit, 0, 1)) = 0",
+    ] {
+        assert_eq!(
+            misplaced(&in_format(SET_RULE_SINCE, declared(parent))),
+            None,
+            "`{parent}` in format 28"
+        );
+        match misplaced(&in_format(SET_RULE_SINCE - 1, declared(parent))) {
+            Some(Flaw::MemberSince { member, since, .. }) => {
+                assert_eq!((member.as_str(), since), ("over", SET_RULE_SINCE));
+            }
+            other => panic!("`over` before format 28 is refused; it answered {other:?}"),
+        }
+    }
+    for other in [
+        "sum(if(unit = account.unit, 0, 1)) = 0",
+        "count() = entry.legs and sum(if(unit = account.unit, 0, 1)) = 0",
+    ] {
+        match misplaced(&in_format(STEP_SINCE - 1, declared(other))) {
+            Some(Flaw::MemberSince { member, since, .. }) => {
+                assert_eq!((member.as_str(), since), ("holds", STEP_SINCE));
+            }
+            flaw => panic!("`{other}` before format 29 is refused; it answered {flaw:?}"),
+        }
+        assert_eq!(misplaced(&in_format(STEP_SINCE, declared(other))), None);
+    }
+}
+
 /// Framed from the values its events' bytes read as, an append is the
 /// one its bytes frame: a block of two or more, a line of one.
 #[test]

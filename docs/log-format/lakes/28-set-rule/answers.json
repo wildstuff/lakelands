@@ -1,0 +1,51 @@
+{
+  "erasable": [],
+  "events": [
+    "0 lake_created",
+    "1 lease_taken",
+    "2 declared",
+    "3 declared",
+    "4 declared",
+    "5 declared",
+    "6 record_ingested",
+    "7 record_ingested",
+    "8 record_ingested"
+  ],
+  "head": 8,
+  "made_by": "0.38.1",
+  "records": [
+    [
+      "entry",
+      "e1",
+      {
+        "id": "e1",
+        "legs": 2
+      },
+      false
+    ],
+    [
+      "posting",
+      "p1",
+      {
+        "amount": 60,
+        "entry": "e1",
+        "id": "p1"
+      },
+      false
+    ],
+    [
+      "posting",
+      "p2",
+      {
+        "amount": -60,
+        "entry": "e1",
+        "id": "p2"
+      },
+      false
+    ]
+  ],
+  "types": [
+    "entry",
+    "posting"
+  ]
+}
