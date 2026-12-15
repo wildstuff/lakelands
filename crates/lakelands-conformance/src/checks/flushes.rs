@@ -25,7 +25,7 @@ use crate::prelude::*;
 
 check!(
     SURVIVES_A_POWER_CUT = a_returned_append_survives_a_power_cut,
-    "132: a record whose upsert returned reads back after a power cut that drops every byte not flushed",
+    "132: a record whose upsert returned reads back after a power cut that drops every byte not flushed, its index lines among them",
     given
 );
 check!(
@@ -44,8 +44,8 @@ check!(
     given
 );
 check!(
-    ONE_FLUSH_PAIR_PER_APPEND = an_append_flushes_its_segment_and_index_once,
-    "132: an append flushes its segment and its index once each, one after the other",
+    ONE_FLUSH_PER_APPEND = an_append_flushes_its_segment_once,
+    "132: an append flushes its segment once, its commit line in it, and its index not at all",
     given
 );
 
@@ -358,7 +358,7 @@ async fn a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past(
     Ok(())
 }
 
-async fn an_append_flushes_its_segment_and_index_once(store: Store, given: Given) -> Held {
+async fn an_append_flushes_its_segment_once(store: Store, given: Given) -> Held {
     let Some(dirs) = noted(&store, &given).await? else {
         return Ok(());
     };
@@ -368,8 +368,8 @@ async fn an_append_flushes_its_segment_and_index_once(store: Store, given: Given
         .await?;
     let append = flushes(&dirs.0) - from;
     ensure!(
-        append == 2,
-        "an append flushed {append} times, not its segment and index once each"
+        append == 1,
+        "an append flushed {append} times, not its segment once"
     );
     Ok(())
 }

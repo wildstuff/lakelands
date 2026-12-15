@@ -310,7 +310,10 @@ fn what_a_crash_before_the_rename_left_is_read_by_nobody() {
                 .flat_map(|e| e.bytes.iter().copied().chain(*b"\n"))
                 .collect();
             let segment = dir.join("log").join(file(6, "jsonl"));
-            assert_eq!(std::fs::read(segment).unwrap(), lines);
+            let held = std::fs::read(segment).unwrap();
+            // Its events, and the commit line that closes their group.
+            assert_eq!(held[..lines.len()], lines);
+            assert!(held[lines.len()..].starts_with(b"[\"c\","));
             assert_eq!(names(&dir, "log"), [file(0, "jsonl"), file(6, "jsonl")]);
         } else {
             writer.append(&lease, &next).unwrap();
@@ -328,8 +331,8 @@ fn what_a_crash_before_the_rename_left_is_read_by_nobody() {
 
 /// An error after the rename says that the seal stands. Here the handle
 /// cannot read on: while the seal runs, the index of the segment it
-/// closes gains a line that is no index line, and a commit line after it,
-/// which make it damage, not a crash's tear. The seal answers that the
+/// closes gains a line that names another position, and a commit line
+/// after it, which make it damage, not a crash's tear. The seal answers that the
 /// segment is sealed and the next one in the log's files, and it is: the
 /// directory lists it, with its event's line. Once the index reads again
 /// the handle reads the sealed segment and the event that begins the next.
@@ -342,7 +345,7 @@ fn an_error_after_the_rename_says_that_the_seal_stands() {
     let whole = std::fs::read(&index).unwrap();
     let next = chain(6, 1, &events[5].hash, &lease);
     let failed = writer.seal_segment(&lease, false, &mut |_| {
-        let damage: &[u8] = b"no index line\n[\"c\"]\n";
+        let damage: &[u8] = b"[\"e\",99,1,0,9,\"x\",\"y\",\"z\"]\n[\"c\"]\n";
         std::fs::write(&index, [&whole[..], damage].concat()).unwrap();
         Ok(next.clone())
     });
@@ -353,7 +356,7 @@ fn an_error_after_the_rename_says_that_the_seal_stands() {
     );
     assert_eq!(names(&dir, "log"), [file(0, "jsonl"), file(6, "jsonl")]);
     let segment = std::fs::read(dir.join("log").join(file(6, "jsonl"))).unwrap();
-    assert_eq!(segment, [&next[0].bytes[..], b"\n"].concat());
+    assert!(segment.starts_with(&[&next[0].bytes[..], b"\n[\"c\","].concat()));
 
     std::fs::write(&index, &whole).unwrap();
     assert_eq!(writer.tip().unwrap().unwrap().0, Position(6), "{failed}");

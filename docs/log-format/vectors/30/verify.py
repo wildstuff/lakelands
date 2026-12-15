@@ -745,6 +745,9 @@ def units(raw, need):
         end = raw.find(b"\n", at)
         need(end >= 0, "the file ends inside a line")
         line, at = raw[at:end], end + 1
+        # A group's commit line (log-format §4.2) holds no event.
+        if line.startswith(b'["c",'):
+            continue
         if not line.startswith(b'{"block":'):
             yield line, None
             continue

@@ -84,13 +84,13 @@ async fn verify_refuses_a_fence_that_falls_below_the_engine() {
             format!("\"fence\":{low},\"hash\":\"{hash}\""),
         )],
     );
-    replace(
-        only("index"),
-        &[
-            (format!("[\"e\",{p},{high},"), format!("[\"e\",{p},{low},")),
-            (format!("\"{old}\"]"), format!("\"{hash}\"]")),
-        ],
-    );
+    // The index line, and the commit line in the segment that holds it (132).
+    let line = [
+        (format!("[\"e\",{p},{high},"), format!("[\"e\",{p},{low},")),
+        (format!("\"{old}\"]"), format!("\"{hash}\"]")),
+    ];
+    replace(only("index"), &line);
+    replace(only("log"), &line);
     let store = lakelands_store::open(at, seams(), OpenMode::Read)
         .await
         .unwrap();

@@ -1073,6 +1073,19 @@ exactly these files. An export
 may write an `export.json` manifest beside `log/`; it is optional, not
 part of the format, and never trusted.
 
+**A group's commit line.** A file-based engine may close each append in
+the segment with one line of its own after the append's events:
+`["c",[…]]`, a JSON array whose first element is the string `"c"`. It
+holds no event: a verifier, a digest, a segment's size and a seal skip
+every line that begins `["c",` (§1.2 lines begin `{`), and a copy of the
+log (below) writes none. What its second element holds is the engine's
+(the sqlite engine: the append's index lines), so that one flush of the
+segment makes the append durable and the engine can rebuild what it
+keeps beside `log/` from the segment alone
+(`docs/decisions/132-an-append-flushes-the-disk-once-and-a-clean-open-flushes-nothing.md`).
+A segment of format 29 or older has none, and a segment may hold groups
+with and without one.
+
 A segment's **digest** is SHA-256 over the canonical bytes of its events
 as restored (§1.2, §1.5), in order, each followed by one line feed,
 and nothing else; never over a block's stored bytes. A segment that
@@ -1314,7 +1327,8 @@ format 28 or older refuses it on an event of that format as damage
 (`kind_since`, naming `keys_left_behind`).
 
 **Format 30** adds a recorded failure's `refused` (§2.5): the second
-member of a failure that a backend reported as permanent. Nothing else
+member of a failure that a backend reported as permanent, and a group's
+commit line in a segment (§4.2), which holds no event. Nothing else
 changes, so an event of format 23 to 29 reads as format 30 reads it, and
 none may carry a failure with `refused`: a reader refuses it on an event
 of an earlier format as damage (`member_since`, naming `refused`). Lakes of

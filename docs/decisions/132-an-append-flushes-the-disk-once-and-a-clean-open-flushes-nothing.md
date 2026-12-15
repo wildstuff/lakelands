@@ -171,7 +171,9 @@ filesystem was not joining the two. 060 declined it for the format
 cost. It stays declined, unless the Linux column shows two `fdatasync`s
 side by side costing clearly more than one. On the measured Linux disk
 it does (12.2 ms against 6.1 ms), so that condition is met there and D
-is open question 5; this record does not reopen it by itself.
+is open question 5; this record does not reopen it by itself. The
+operator took D in (question 5's second answer); its build is "D as
+built".
 
 **E — Linux `sync_file_range` of the segment, `fdatasync` of the
 index.** It is rejected: `sync_file_range` writes neither the segment's
@@ -656,8 +658,57 @@ operator's.
    Linux disk first ("Linux measurement, second disk" above). Then the
    operator decided: the Linux bar is the macOS rule. **SQLite durable ≤
    memory + 3 ms + one `fdatasync` median**, measured in the same run,
-   and **the open of an empty lake ≤ 5 ms wall with zero flushes**. D
-   stays declined.
+   and **the open of an empty lake ≤ 5 ms wall with zero flushes**.
+
+   *Answer, second (2026-12-15):* D is in, in 0.41.0. The bar stays as
+   the first answer set it, and the bar needs an append that waits for
+   one flush, which only D gives on Linux: B is two flushes in a row
+   there. Format 30 has not shipped, and a release writes one format, so
+   D extends format 30 and adds no format of its own. How D is built is
+   "D as built" below.
+
+## D as built
+
+**The layout.** After each append's events, its segment holds the
+group's commit line: `["c",[<the group's index lines>]]`, one line,
+each index line as the index holds it, without its line feed, joined by
+commas (`docs/log-format.md` §4.2). The index keeps its lines and its
+own commit line as before. An append writes the segment's group with
+its commit line, then the index's lines, and flushes the segment alone:
+one `fdatasync` on Linux, one `F_FULLFSYNC` on macOS. The index is owed
+a flush, which the next seal pays. A release records the log's end
+without it: the segment, flushed, holds the index's lines, so a power
+cut after the release costs the next writer's open one derive, not
+every release one flush, and a clean open still flushes nothing. A
+failed flush is written again as 060 says, both files then.
+
+**What an open proves does not shrink.** A group is committed in the
+segment when its commit line follows its events whole and names exactly
+the index lines that end there. A handle reads the index first, as
+before, and checks a group's commit line in the segment against the
+index lines it read. A commit line that is missing after a group that
+had one, torn, or naming another end is the case of a torn tail today:
+the group was never answered, every handle reads the log before it, and
+the next writer cuts it off. A segment's group with no commit line after
+a group with none (a segment of format 29 or older, carried up in place)
+is read as before, by its index alone; so is the first group of a
+segment, whose events are whole, where its commit line is missing: the
+last group's digest check decides it, as today.
+
+**The index is derived from the segment.** A power cut may keep the
+segment's group and its commit line and take the index's lines back. A
+writer's open then reads the active segment past the index's end and,
+for each whole commit line whose events are whole at the offsets it
+names and pass the check of their hashes, writes those lines and the
+index's commit line to the index and flushes it, before it cuts and
+takes the lease. A reader does not derive: it reads what the index
+commits, which is the log before such a group, until a writer opens.
+The answered group is never lost: its commit line was flushed with it.
+
+**The power-cut checks** in `checks/flushes.rs` hold the single flush:
+an append flushes the segment once and the index not at all, and a
+power cut that keeps the segment and takes the index's last lines back
+reopens to the full log.
 
 ## How it came to be
 
@@ -674,3 +725,5 @@ operator's.
 - Question 5 answered the same day, after the second disk: the Linux
   bar is the macOS rule. Built in lakelands#2176, with the five checks
   in the conformance suite (`checks/flushes.rs`).
+- The same day the operator took D into 0.41.0 (question 5's second
+  answer), built on the same branch.
