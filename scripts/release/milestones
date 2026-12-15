@@ -7,9 +7,10 @@
 # scripts/release/notes.sh reads it, and refuses a minor release whose
 # milestones are missing, misshapen or another release's
 # (docs/development.md, Releasing). A patch release has none.
-release 0.39.0
-- 🔑 **A key apart lives and dies with its delivery.** A delivery sealed apart keeps one key across its calls, and an erase destroys the key it empties.
-- 🗝️ **A host can say that a source's keys were left behind.** The act is recorded, and the source seals on under a new version.
-- 📐 **The book states its rules in the lake.** `highest` and `lowest`, a set rule per group, a set rule that reads its parent's field, and a constraint that reads a record it refers to.
-- 🔎 **A read is judged before its model is declared.** `may_read_declared` answers by the live gate's rule.
-- ⚠️ **Log format 29.** A lake of format 28 is not read; a host can read a lake's log format before it opens the lake.
+release 0.40.0
+- 🧷 **A relation may hold its target.** A purge that would strand a record over a holding relation is refused, whoever asks.
+- 💾 **An append flushes the disk once.** A clean open flushes nothing, and a writer's sync policy is stated in one record.
+- 🔒 **A lease's holder renews it in place.** A take by its holder renews the lease, and a lost handle's take is stale for any holder.
+- 🔎 **A host reads the declarations at the log's tip beside a writer.** The read folds only the tail and writes nothing.
+- ⚖️ **A principal's preflight has one core.** A migration's preflight reads the field a step names, and candidates are judged against a proposed declaration.
+- 🧪 **The conformance suite is a crate of its own.** `lakelands-conformance` holds the specification every engine runs.
