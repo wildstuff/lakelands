@@ -498,14 +498,13 @@ fn selected(source: &SourceId, ty: Option<&TypeName>, rows: &[StoredRecord]) -> 
 /// by a `via` field or as a link record with an end inside. Each type
 /// that can refer is read once, a page at a time. Asked by a principal,
 /// it names only what that principal is shown and answered (116).
-pub(crate) fn report<'a>(
+pub(crate) fn report(
     view: &dyn ProjectionView,
-    ontology: &'a Ontology,
+    ontology: &Ontology,
     (source, ty, sees): (&SourceId, Option<&TypeName>, Option<&Sight>),
     purged: &[StoredRecord],
     unsearched: Vec<TypeName>,
 ) -> Result<PurgeReport> {
-    let taken: BTreeSet<(&TypeName, &RecordKey)> = purged.iter().map(|r| (&r.ty, &r.key)).collect();
     let mut types: Vec<TypeRetired> = Vec::new();
     for r in purged {
         match types.last_mut() {
@@ -542,81 +541,11 @@ pub(crate) fn report<'a>(
             }
         }
     }
-    // A field names a record the purge takes alone or as any element of
-    // its array, and its record is counted once however many it names.
-    let inside = |target: &TypeName, v: Option<&Value>| {
-        let keys = v.map(lakelands_core::engines::keys_of).unwrap_or_default();
-        keys.into_iter()
-            .any(|k| taken.contains(&(target, &RecordKey::from(k))))
-    };
-    let reached = |target: &TypeName| types.iter().any(|t| &t.ty == target);
-    let mut references = Vec::new();
-    for (name, entry) in &ontology.types {
-        // What names a record here: a relation's `via` field, or, in a
-        // link type, the link's two ends. Only what can name a record
-        // the purge takes is read.
-        let decl = &entry.decl;
-        let mut found: Vec<(PurgeReference, Names<'a>)> = Vec::new();
-        let mut names = |ty: TypeName, relation: RelationName, fields: Names<'a>| {
-            if fields.iter().any(|(_, target)| reached(target)) {
-                let at = PurgeReference {
-                    ty,
-                    relation,
-                    records: 0,
-                    first: Vec::new(),
-                };
-                found.push((at, fields));
-            }
-        };
-        if let Some((owner, relation)) = links::link_type_parts(name) {
-            let ends = (decl.fields.iter())
-                .filter(|f| [links::FROM, links::TO].contains(&f.name.as_str()))
-                .filter_map(|f| Some((&f.name, f.ty.target.as_ref()?)));
-            names(owner, relation, ends.collect());
-        }
-        for r in &decl.relations {
-            if let Some(via) = &r.via {
-                names(name.clone(), r.name.clone(), vec![(via, &r.target)]);
-            }
-        }
-        if found.is_empty() || sees.is_some_and(|s| s.ty(name).is_err()) {
-            continue;
-        }
-        writes::live(view, name, |r| {
-            let hid =
-                |s: &Sight| Ok::<_, Error>(!crate::reads::answered_rows(view, s, decl, &[r])?[0]);
-            if taken.contains(&(name, &r.key)) || sees.map(hid).transpose()? == Some(true) {
-                return Ok(());
-            }
-            for (at, fields) in &mut found {
-                if fields.iter().any(|(f, t)| inside(t, r.fields.get(*f))) {
-                    at.records += 1;
-                    if at.first.len() < NAMED {
-                        at.first.push(RecordRef {
-                            ty: r.ty.clone(),
-                            key: r.key.clone(),
-                        });
-                    }
-                }
-            }
-            Ok(())
-        })?;
-        references.extend(found.into_iter().map(|f| f.0).filter(|f| f.records > 0));
-    }
-    references.sort_by(|a, b| (&a.ty, &a.relation).cmp(&(&b.ty, &b.relation)));
+    let (references, _) = referring(view, ontology, purged, sees, false)?;
     let (_, mut quarantined) = closes(view, source, ty)?;
     let mut moved: Vec<PurgeMoved> = taken_moved.into_values().collect();
-    let (mut unsearched, mut references) = (unsearched, references);
+    let mut unsearched = unsearched;
     if let Some(s) = sees {
-        let shown = |s: &Sight, f: &PurgeReference| {
-            let d = s.ty(&f.ty).ok();
-            d.is_some_and(|d| {
-                d.relations
-                    .iter()
-                    .any(|r| r.name == f.relation && s.relation(d, r))
-            })
-        };
-        references.retain(|f| shown(s, f));
         moved.retain(|m| s.reads(&m.ty, &m.field));
         unsearched.retain(|t| s.ty(t).is_ok());
         quarantined.retain(|q| s.ty(&q.ty).is_ok());
@@ -637,6 +566,136 @@ pub(crate) fn report<'a>(
         beyond_sight: false,
         breaches: Vec::new(),
     })
+}
+
+/// Per relation, the live records `purged` leaves that refer into it, by a
+/// `via` field or as a link record with an end inside, over every relation
+/// or, where `holding`, those that hold their target (131); and whether a
+/// record was left out. Each type that can refer is read once, a page at a
+/// time. Asked by a principal, an entry keeps only the records it is
+/// answered, of a type and over a relation it is shown (116); one it is
+/// not is left out, and only its being there is said.
+fn referring<'a>(
+    view: &dyn ProjectionView,
+    ontology: &'a Ontology,
+    purged: &[StoredRecord],
+    sees: Option<&Sight>,
+    holding: bool,
+) -> Result<(Vec<PurgeReference>, bool)> {
+    let taken: BTreeSet<(&TypeName, &RecordKey)> = purged.iter().map(|r| (&r.ty, &r.key)).collect();
+    // A field names a record the purge takes alone or as any element of
+    // its array, and its record is counted once however many it names.
+    let inside = |target: &TypeName, v: Option<&Value>| {
+        let keys = v.map(lakelands_core::engines::keys_of).unwrap_or_default();
+        keys.into_iter()
+            .any(|k| taken.contains(&(target, &RecordKey::from(k))))
+    };
+    let reached = |target: &TypeName| purged.iter().any(|r| &r.ty == target);
+    let holds = |owner: &TypeName, relation: &RelationName| {
+        let d = ontology.ty(owner).ok();
+        d.is_some_and(|d| d.relations.iter().any(|r| &r.name == relation && r.holds))
+    };
+    let shown = |s: &Sight, f: &PurgeReference| {
+        let d = s.ty(&f.ty).ok();
+        d.is_some_and(|d| (d.relations.iter()).any(|r| r.name == f.relation && s.relation(d, r)))
+    };
+    let (mut references, mut unshown) = (Vec::new(), false);
+    for (name, entry) in &ontology.types {
+        // What names a record here: a relation's `via` field, or, in a
+        // link type, the link's two ends. Only what can name a record
+        // the purge takes is read.
+        let decl = &entry.decl;
+        let mut found: Vec<(PurgeReference, Names<'a>, bool)> = Vec::new();
+        let mut names = |ty: TypeName, relation: RelationName, fields: Names<'a>| {
+            if fields.iter().any(|(_, target)| reached(target)) {
+                let at = PurgeReference {
+                    ty,
+                    relation,
+                    records: 0,
+                    first: Vec::new(),
+                };
+                let told = sees.is_none_or(|s| shown(s, &at));
+                found.push((at, fields, told));
+            }
+        };
+        if let Some((owner, relation)) = links::link_type_parts(name)
+            && (!holding || holds(&owner, &relation))
+        {
+            let ends = (decl.fields.iter())
+                .filter(|f| [links::FROM, links::TO].contains(&f.name.as_str()))
+                .filter_map(|f| Some((&f.name, f.ty.target.as_ref()?)));
+            names(owner, relation, ends.collect());
+        }
+        for r in decl.relations.iter().filter(|r| !holding || r.holds) {
+            if let Some(via) = &r.via {
+                names(name.clone(), r.name.clone(), vec![(via, &r.target)]);
+            }
+        }
+        // A type the asker is not shown is read only where what it holds
+        // may refuse the act.
+        let seen = sees.is_none_or(|s| s.ty(name).is_ok());
+        if found.is_empty() || !(seen || holding) {
+            continue;
+        }
+        writes::live(view, name, |r| {
+            if taken.contains(&(name, &r.key)) {
+                return Ok(());
+            }
+            let mut answered = None;
+            for (at, fields, told) in &mut found {
+                if !fields.iter().any(|(f, t)| inside(t, r.fields.get(*f))) {
+                    continue;
+                }
+                let answered = match (answered, sees) {
+                    (Some(a), _) => a,
+                    (None, None) => true,
+                    (None, Some(s)) => {
+                        let a = seen && crate::reads::answered_rows(view, s, decl, &[r])?[0];
+                        *answered.insert(a)
+                    }
+                };
+                if !(answered && *told) {
+                    unshown = true;
+                    continue;
+                }
+                at.records += 1;
+                if at.first.len() < NAMED {
+                    let (ty, key) = (r.ty.clone(), r.key.clone());
+                    at.first.push(RecordRef { ty, key });
+                }
+            }
+            Ok(())
+        })?;
+        references.extend(found.into_iter().map(|f| f.0).filter(|f| f.records > 0));
+    }
+    references.sort_by(|a, b| (&a.ty, &a.relation).cmp(&(&b.ty, &b.relation)));
+    Ok((references, unshown))
+}
+
+/// Refuse a purge of `source` taking `purged` that would leave a live
+/// record naming one it takes over a relation that holds its target,
+/// judged over every live record whoever asks: the act's own judgement,
+/// and both preflights'. Asked by a principal, the refusal counts and
+/// names only what that principal is shown and answered, and says of the
+/// rest only that there is some (131).
+pub(crate) fn strands(
+    view: &dyn ProjectionView,
+    ontology: &Ontology,
+    (source, ty, sees): (&SourceId, Option<&TypeName>, Option<&Sight>),
+    purged: &[StoredRecord],
+) -> Result<()> {
+    let (held, unshown) = referring(view, ontology, purged, sees, true)?;
+    if held.is_empty() && !unshown {
+        return Ok(());
+    }
+    let (source, ty) = (source.clone(), ty.cloned());
+    let case = Case::PurgeStrands {
+        source,
+        ty,
+        held,
+        unshown,
+    };
+    Err(Error::invalid(case))
 }
 
 /// The closes of the open quarantined records of `source`, of `ty` alone
@@ -799,6 +858,14 @@ pub fn preflight(
         out.shared.retain(seen);
     }
     judged(&out, (source, ty), &window)?;
+    // Stranding is judged over every live record, whoever asks: only what
+    // the refusal says is cut to the asker (131).
+    strands(
+        view.as_ref(),
+        &w.ontology,
+        (source, ty, reads.as_ref()),
+        &out.taken,
+    )?;
     let shown_only: Vec<StoredRecord>;
     let rows = if shown.len() == out.taken.len() {
         &out.taken[..]
@@ -1036,6 +1103,10 @@ impl Purge {
             &self.window,
         )?;
         judged(&out, (&self.source, self.ty.as_ref()), &self.window)?;
+        if !matches!(self.window, Window::Act { .. }) {
+            let asked = (&self.source, self.ty.as_ref(), None);
+            strands(view, &ontology, asked, &out.taken)?;
+        }
         let mut report = report(
             view,
             &ontology,
@@ -1195,6 +1266,11 @@ impl Purge {
             // beginning. A purge that takes nothing appends nothing.
             self.see_the_tail(lake, view.as_ref(), &w.ontology)?;
             self.refuse()?;
+            // What strands is judged again against the head: a reference
+            // written since the report refuses the act, not stales it (131).
+            let taken: Vec<StoredRecord> = self.taken.values().cloned().collect();
+            let asked = (&self.source, self.ty.as_ref(), None);
+            strands(view.as_ref(), &w.ontology, asked, &taken)?;
             let now = lake.clock(w);
             let (shut, _) = closes(view.as_ref(), &self.source, self.ty.as_ref())?;
             self.closes.extend(shut);

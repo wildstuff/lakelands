@@ -4,14 +4,22 @@
 //! its stranded groups
 //! (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`). Each row
 //! appends the act's part below the store, as the walk would.
+//!
+//! And the records a purge would strand: a live record the purge does not
+//! take that names one it would retire, over a relation that holds its
+//! target, refuses the purge, its preflights and a take-back of values
+//! that retires the record, whoever asks, each asker counted only what it
+//! is shown
+//! (`docs/decisions/131-a-relation-may-hold-its-target-and-a-purge-that-would-strand-it-is-refused-whoever-asks.md`).
 
 use super::erasable::{Keys, again, with};
+use super::only::holder;
 use crate::Lines;
 use crate::fixture::{canonical_line, source_record, try_upsert};
 use crate::prelude::*;
 use lakelands_api::ontology::FieldType;
 use lakelands_api::seam::{SETTING_TYPE, VIEW_KEPT_SETTING};
-use lakelands_api::write::{DeclarationKind, Withdrawal};
+use lakelands_api::write::{DeclarationKind, PurgeReference, Withdrawal};
 
 check!(
     THIN_GROUP_STRANDED = a_group_a_taken_record_held_is_stranded_and_answers_as_before,
@@ -411,4 +419,338 @@ async fn migrated(l: &Lake, to: TypeDecl) -> lakelands_api::Result<()> {
     let m = migration(to);
     let report = l.cat.migrate(&l.own, m.clone()).await?.data.report_id;
     l.cat.migrate_apply(&l.own, m, &report).await.map(|_| ())
+}
+
+check!(
+    PURGE_REFUSED_WHERE_IT_STRANDS = a_purge_that_would_strand_a_held_record_is_refused,
+    "131 (lakelands#1851): a purge of `crm` while an author's bill names its partner `p1` over `billed_to`, which holds its target, is refused `purge_strands`, naming the relation and the one bill, and the head does not move; so is the take-back of `crm`'s values that would retire `p1`. Once the bill is retired the purge runs, and its report lists a memo naming `p1` over `noted`, which does not hold (039)"
+);
+
+check!(
+    PURGE_STRANDS_WHOEVER_ASKS = a_bill_the_asker_is_not_answered_still_refuses_its_purge,
+    "131 (lakelands#1851): a bill naming `p1` over a holding relation that the asking principal is not answered, its rows narrowed or its type unshown, still refuses that principal's preflight of `crm`: the refusal sets `unshown`, holds nothing in `held`, and says no key of the bill. The host's preflight and the purge are refused with the bill counted"
+);
+
+check!(
+    PURGE_STRANDS_COUNTS_ONLY_SHOWN = a_principals_refusal_counts_only_the_bills_it_is_answered,
+    "131 (lakelands#1907): with one bill naming `p1` over a holding relation that the principal is answered and one it is not, its preflight's refusal counts one, names only the first, and sets `unshown`, its message saying the rest as records it is not shown; the host's counts two"
+);
+
+check!(
+    PURGE_STRANDS_AFTER_ITS_REPORT = a_reference_written_after_the_report_refuses_the_purge,
+    "131: a clean preflight's id, repeated after a bill comes to name `p1` over a holding relation, is refused `purge_strands`, not `purge_report_stale`, and the head does not move; repeated after the bill is retired, the purge runs"
+);
+
+check!(
+    PURGE_TAKES_WHAT_IT_HOLDS = what_the_purge_takes_itself_strands_nothing,
+    "131: a reference from a bill `crm` brought in, from a retired bill, over a derived relation, and a link `crm` brought in strand nothing, and the purge of `crm` runs, naming no reference; a purge of `crm` from `partner` alone is refused for its own bill and link that name a partner over a holding relation"
+);
+
+check!(
+    RELATION_HOLDS_A_STORED_CARRIER = only_a_relation_with_a_stored_carrier_holds,
+    "131: `holds` on a derived relation, and on a relation to a borrowed type, is refused `relation_cannot_hold` naming the type and the relation, and the head does not move; on a `via` relation and on a relation carried by links it is declared, and the type's schema hash does not move"
+);
+
+/// `partner`, of which `crm` brings in `p1` (`Harbor`) and `p2`
+/// (`Cedar`), and `bill`: an `owner`, a `name` matched to a partner's over
+/// the derived `same_name`, a `partner_id`, which sources and authors both
+/// write, naming one over `billed_to`, and links to one over
+/// `approved_by`. `billed_to` and `approved_by` hold their target.
+async fn billed(store: &dyn LakeStore) -> Result<Lake, Failure> {
+    let l = Lake::of(store);
+    l.declare(type_decl(
+        "partner",
+        vec![sourced("name", StorageKind::Text)],
+    ))
+    .await?;
+    l.declare(bill("bill", true)).await?;
+    let partners = [("p1", "Harbor"), ("p2", "Cedar")];
+    let partners = partners.map(|(k, n)| source_record("partner", k, json!({"name": n})));
+    l.ingest("crm", partners.into())
+        .await
+        .must("feeding `crm`'s partners")?;
+    Ok(l)
+}
+
+/// The type `name` [`billed`] declares as `bill`, its relations holding
+/// where `holds`.
+fn bill(name: &str, holds: bool) -> TypeDecl {
+    let mut partner_id = field("partner_id", StorageKind::Text);
+    partner_id.authority = Authority::Shared;
+    let fields = ["owner", "name"].map(|f| field(f, StorageKind::Text));
+    let mut bill = type_decl(name, [vec![partner_id], fields.into()].concat());
+    let by_name = Derived {
+        pairs: vec![MatchPair {
+            from: "name".into(),
+            to: "name".into(),
+        }],
+        filter: None,
+    };
+    bill.relations = vec![
+        RelationDecl {
+            via: Some("partner_id".into()),
+            holds,
+            ..RelationDecl::to("billed_to", "partner")
+        },
+        RelationDecl {
+            derived: Some(by_name),
+            ..RelationDecl::to("same_name", "partner")
+        },
+        RelationDecl {
+            authority: Authority::Source,
+            holds,
+            ..RelationDecl::to("approved_by", "partner")
+        },
+    ];
+    bill
+}
+
+/// What a refusal as `purge_strands` holds, each reference as
+/// `<type>.<relation> <count>: <first>, ...`, and whether it says some
+/// are not shown.
+fn strands(e: &Error) -> Option<(Vec<String>, bool)> {
+    let Some(Case::PurgeStrands { held, unshown, .. }) = invalid_case(e) else {
+        return None;
+    };
+    let one = |r: &PurgeReference| {
+        let first: Vec<String> = r
+            .first
+            .iter()
+            .map(|f| format!("{} {}", f.ty, f.key))
+            .collect();
+        format!(
+            "{}.{} {}: {}",
+            r.ty,
+            r.relation,
+            r.records,
+            first.join(", ")
+        )
+    };
+    Some((held.iter().map(one).collect(), *unshown))
+}
+
+/// `e` must be a refusal as `purge_strands` holding `held`, `unshown` set
+/// where asked.
+fn strands_as(what: &str, e: &Error, held: &[&str], unshown: bool) -> Held {
+    let want = Some((held.iter().map(|h| (*h).to_owned()).collect(), unshown));
+    let got = strands(e);
+    ensure!(
+        got == want,
+        "{what} must be refused `purge_strands` holding {held:?}, `unshown` {unshown}; it \
+         answered {e:?}"
+    );
+    Ok(())
+}
+
+/// Every value `source` wrote.
+fn everything() -> Selection {
+    Selection::WrittenBefore(Timestamp::from_date(9999, 1, 1).expect("a date"))
+}
+
+async fn a_purge_that_would_strand_a_held_record_is_refused(store: Store) -> Held {
+    let s = store.as_ref();
+    let l = billed(s).await?;
+    let mut memo = type_decl("memo", vec![field("partner_id", StorageKind::Text)]);
+    memo.relations = vec![RelationDecl {
+        via: Some("partner_id".into()),
+        ..RelationDecl::to("noted", "partner")
+    }];
+    l.declare(memo).await?;
+    l.upsert("bill", "b1", json!({"partner_id": "p1"})).await?;
+    l.upsert("memo", "m1", json!({"partner_id": "p1"})).await?;
+    let (crm, before) = (
+        SourceId::from("crm"),
+        s.head().await.must("reading the head")?,
+    );
+    let what = "a purge of `crm` while an author's bill names `p1` over `billed_to`, which holds";
+    let e = refused_unmoved(s, before, what, s.purge_source(&crm, None, None).await).await?;
+    strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)?;
+    let what = "taking back `crm`'s values, which would retire `p1`";
+    let taken = s.remove_values(&crm, &everything(), false, None).await;
+    let e = refused_unmoved(s, before, what, taken).await?;
+    strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)?;
+    l.retire("bill", "b1").await?;
+    let done = s.purge_source(&crm, None, None).await;
+    let done = done.must("the purge of `crm` once its bill is retired")?;
+    let named: Vec<(&str, &str, u64)> = (done.references.iter())
+        .map(|r| (r.ty.as_str(), r.relation.as_str(), r.records))
+        .collect();
+    ensure!(
+        done.retired == 2 && named == [("memo", "noted", 1)],
+        "the purge of `crm` once its bill is retired must take both partners and list the memo \
+         naming `p1` over `noted`, which does not hold; it took {} and listed {named:?}",
+        done.retired
+    );
+    Ok(())
+}
+
+/// A principal whose `bill`s are those it owns.
+fn narrowed(store: &dyn LakeStore) -> Principal {
+    let only = json!({"default": "write", "types": {"bill": {"only": {"owner": "me"}}}});
+    holder(store, "narrowed", only)
+}
+
+async fn a_bill_the_asker_is_not_answered_still_refuses_its_purge(store: Store) -> Held {
+    let s = store.as_ref();
+    let l = billed(s).await?;
+    let fields = json!({"partner_id": "p1", "owner": "other"});
+    l.upsert("bill", "b1", fields).await?;
+    let crm = SourceId::from("crm");
+    let unshown = json!({"default": "write", "types": {"bill": {"default": "none"}}});
+    let unshown = holder(s, "unshown", unshown);
+    for (who, how) in [
+        (narrowed(s), "is not answered"),
+        (unshown, "is not shown the type of"),
+    ] {
+        let what = format!(
+            "`{}`'s preflight of `crm` while a bill it {how} names `p1`",
+            who.id
+        );
+        let e = l
+            .cat
+            .purge_preflight(&who, &crm, None)
+            .await
+            .must_fail(&what)?;
+        strands_as(&what, &e, &[], true)?;
+        let said = e.to_string();
+        ensure!(
+            !said.contains("b1"),
+            "{what} must say no key of the bill; it said {said:?}"
+        );
+    }
+    let what = "the host's preflight of `crm`";
+    let e = s.purge_preflight(&crm, None).await.must_fail(what)?;
+    strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)?;
+    let before = s.head().await.must("reading the head")?;
+    let what = "the purge of `crm`";
+    let e = refused_unmoved(s, before, what, s.purge_source(&crm, None, None).await).await?;
+    strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)
+}
+
+async fn a_principals_refusal_counts_only_the_bills_it_is_answered(store: Store) -> Held {
+    let s = store.as_ref();
+    let l = billed(s).await?;
+    for (key, owner) in [("b1", "other"), ("b2", "me")] {
+        let fields = json!({"partner_id": "p1", "owner": owner});
+        l.upsert("bill", key, fields).await?;
+    }
+    let crm = SourceId::from("crm");
+    let what = "`narrowed`'s preflight of `crm` while it is answered one of two bills naming `p1`";
+    let e = l.cat.purge_preflight(&narrowed(s), &crm, None).await;
+    let e = e.must_fail(what)?;
+    strands_as(what, &e, &["bill.billed_to 1: bill b2"], true)?;
+    let said = e.to_string();
+    ensure!(
+        said.contains("and records you are not shown") && !said.contains("b1"),
+        "{what} must say the bill it is not answered only as records it is not shown; it said \
+         {said:?}"
+    );
+    let what = "the host's preflight of `crm`";
+    let e = s.purge_preflight(&crm, None).await.must_fail(what)?;
+    strands_as(what, &e, &["bill.billed_to 2: bill b1, bill b2"], false)
+}
+
+async fn a_reference_written_after_the_report_refuses_the_purge(store: Store) -> Held {
+    let s = store.as_ref();
+    let l = billed(s).await?;
+    let crm = SourceId::from("crm");
+    let clean = s.purge_preflight(&crm, None).await;
+    let id = clean.must("the preflight of `crm`")?.report_id;
+    l.upsert("bill", "b1", json!({"partner_id": "p1"})).await?;
+    let before = s.head().await.must("reading the head")?;
+    let what = "the purge of `crm` under its clean preflight's id, once a bill names `p1`";
+    let again = s.purge_source(&crm, None, Some(&id)).await;
+    let e = refused_unmoved(s, before, what, again).await?;
+    strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)?;
+    l.retire("bill", "b1").await?;
+    let done = s.purge_source(&crm, None, Some(&id)).await;
+    let done = done.must("the purge of `crm` under that id once the bill is retired")?;
+    ensure!(
+        done.retired == 2,
+        "the purge of `crm` once the bill is retired must take both partners; it took {}",
+        done.retired
+    );
+    Ok(())
+}
+
+async fn what_the_purge_takes_itself_strands_nothing(store: Store) -> Held {
+    let s = store.as_ref();
+    let l = billed(s).await?;
+    // `crm`'s own bill names `p1`, and its own link `p2`; a retired bill
+    // names `p1`, and another only shares `p2`'s name.
+    let lt = link_type_name(&"bill".into(), &"approved_by".into());
+    let link = link_key(&"b0".into(), &"p2".into());
+    let own = vec![
+        source_record("bill", "b0", json!({"partner_id": "p1"})),
+        source_record(
+            lt.as_str(),
+            link.as_str(),
+            json!({"from": "b0", "to": "p2"}),
+        ),
+    ];
+    l.ingest("crm", own)
+        .await
+        .must("feeding `crm`'s bill and link")?;
+    l.upsert("bill", "b2", json!({"partner_id": "p1"})).await?;
+    l.retire("bill", "b2").await?;
+    l.upsert("bill", "b4", json!({"name": "Cedar"})).await?;
+    let (crm, partner) = (SourceId::from("crm"), TypeName::from("partner"));
+    let before = s.head().await.must("reading the head")?;
+    let what = "a purge of `crm` from `partner` alone";
+    let one = s.purge_source(&crm, Some(&partner), None).await;
+    let e = refused_unmoved(s, before, what, one).await?;
+    let link_held = format!("bill.approved_by 1: {lt} {link}");
+    strands_as(what, &e, &[&link_held, "bill.billed_to 1: bill b0"], false)?;
+    let done = s.purge_source(&crm, None, None).await;
+    let done = done.must("the purge of `crm`")?;
+    ensure!(
+        done.retired == 4 && done.references.is_empty(),
+        "the purge of `crm` must take its two partners, its bill and its link and name no \
+         reference; it took {} and named {:?}",
+        done.retired,
+        done.references
+    );
+    Ok(())
+}
+
+async fn only_a_relation_with_a_stored_carrier_holds(store: Store) -> Held {
+    let s = store.as_ref();
+    let l = billed(s).await?;
+    let borrow = json!({"declare": "borrow", "name": "stock", "lender": "north",
+        "key": [{"name": "id", "kind": "text"}]});
+    l.declare_json(borrow).await?;
+    let mut derived = bill("slip", false);
+    derived.relations[1].holds = true;
+    let mut borrowed = type_decl("slip", vec![field("stock_id", StorageKind::Text)]);
+    borrowed.relations = vec![RelationDecl {
+        via: Some("stock_id".into()),
+        holds: true,
+        ..RelationDecl::to("drawn_from", "stock")
+    }];
+    for (decl, relation, how) in [
+        (derived, "same_name", "a derived relation"),
+        (borrowed, "drawn_from", "a relation to a borrowed type"),
+    ] {
+        let before = s.head().await.must("reading the head")?;
+        let what = format!("`holds` on {how}");
+        let e = refused_unmoved(s, before, &what, l.try_declare(decl).await).await?;
+        let refused = matches!(invalid_case(&e),
+            Some(Case::RelationCannotHold { ty, relation: r }) if ty.as_str() == "slip" && r.as_str() == relation);
+        ensure!(
+            refused,
+            "{what} must be refused `relation_cannot_hold` naming `slip` and `{relation}`; it \
+             answered {e:?}"
+        );
+    }
+    l.declare(bill("slip", false)).await?;
+    let hash = |d: lakelands_api::describe::TypeDescription| d.lifecycle.schema_hash;
+    let unheld = hash(l.describe_type("slip").await?);
+    l.declare(bill("slip", true)).await?;
+    let held = hash(l.describe_type("slip").await?);
+    ensure!(
+        held == unheld,
+        "`holds` declared on `slip`'s `via` and link relations must leave its schema hash \
+         {unheld:?}; it moved to {held:?}"
+    );
+    Ok(())
 }

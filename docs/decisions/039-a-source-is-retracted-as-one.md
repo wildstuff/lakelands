@@ -86,9 +86,13 @@ every retraction (lakelands#473).
   A restricted record counts; the report is the host's. A retired
   record, a record the purge takes itself, and a relation derived from
   matching values, which stores nothing, do not.
-- **A reference is reported, never a refusal.** A retraction a host owes
-  is not held back by a record of another hand. A host with the stricter
-  rule reads the report and does not purge.
+- **A reference is reported, never a refusal, unless its relation holds
+  its target**
+  (`docs/decisions/131-a-relation-may-hold-its-target-and-a-purge-that-would-strand-it-is-refused-whoever-asks.md`).
+  A retraction a host owes is not held back by a record of another hand.
+  A host with the stricter rule declares `holds` on the relation, and the
+  purge is then refused `purge_strands` while a live record it does not
+  take names a record it would retire over that relation, whoever asks.
 - **The report lists the constraints the purge leaves broken.** A
   record of another type whose constraint reads, through a reference, a
   field of a record the purge retires (`docs/decisions/128-a-constraint-may-read-a-stored-field-of-the-insert-only-record-its-reference-names.md`) reads it as not there, so

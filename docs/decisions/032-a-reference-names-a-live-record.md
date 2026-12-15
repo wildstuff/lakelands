@@ -141,6 +141,11 @@ for the partner to be committed.
   reference field, the live records it would leave naming no live record
   (`unlive`, `docs/decisions/062-a-change-plans-before-it-acts.md`,
   lakelands#1140). The act is never refused for them.
+- It does not refuse a retirement for the records that name its target,
+  with one exception: a purge, or a take-back of values that retires a
+  record, over a relation that holds its target is refused while a live
+  record it does not take names one it would retire
+  (`docs/decisions/131-a-relation-may-hold-its-target-and-a-purge-that-would-strand-it-is-refused-whoever-asks.md`).
 
 ## How it came to be
 

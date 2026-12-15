@@ -377,6 +377,7 @@ What a refusal is about.
 | `derived_reads_itself` | `field` (FieldName) | derived field `{field}` reads itself | A derived field that reads itself. |
 | `derived_where_path` | `path` (String) | `{path}`: a derived relation's `where` reads `from.<field>` and `to.<field>`, a field of the owner's record or of the target's, one step | A derived relation's `where` reading a path that is no field of one of its two records. |
 | `derived_stores_edge` | — | a derived relation stores no edge, so it has no `via`, no fields and no link authority | A derived relation with a carrier of its own. |
+| `relation_cannot_hold` | `type` (TypeName), `relation` (RelationName) | `{relation}` of `{type}` cannot hold its target: a relation holds what a `via` field or link records it stores name, and its target is an own type of this lake | A relation that holds its target with no stored carrier, or with a borrowed target (131). |
 | `dimensions_not_vector` | — | only a vector names dimensions | Dimensions on what is no vector. |
 | `embed_also_computed` | — | a field is an embedding, derived from an expression or computed by a function, only one | An embedding that is also derived or computed. |
 | `embed_depends_on` | — | an embedding depends on its `from` fields; `depends_on` is not written beside it | An embedding with a `depends_on`. |
@@ -738,6 +739,7 @@ What a refusal is about.
 | `proposal_plans_nothing` | `proposal` (ProposalId) | the proposal `{proposal}` changes no declaration, so it has no plan; accept it without one | A proposal accepted against a plan that changes no declaration. |
 | `purge_report_stale` | — | that report is not of this purge at its position; run the preflight again | A purge's report of another purge, or of a selection the log has moved past. |
 | `purge_shared` | `source` (SourceId), `type` (TypeName, optional), `count` (usize), `first` (list of RecordName) | the purge of `{source}`[ from `{type}`] is refused whole: {count} record(s) it brought in were made or also written by another hand (a principal, or another source), and a purge never half-removes a record; retire them, clear the fields another hand wrote on those the source made, or take the source's values off them with `remove_values`; then purge again. First: {first} | A purge of records another hand made or wrote too. |
+| `purge_strands` | `source` (SourceId), `type` (TypeName, optional), `held` (list of PurgeReference), `unshown` (bool) | what `{source}` brought in[ to `{type}`] is not retired: live records left behind name it over a relation that holds its target: [{held}[{?unshown}, and records you are not shown]\|records you are not shown]; retire or repoint the referring records, take the `holds` off the relation, or purge again once they are gone | A purge, or a take-back that retires records, that would leave live records naming what it takes over a relation that holds its target; `held` names what the asker is shown, `unshown` the rest (131). |
 | `remove_not_shredded` | `source` (SourceId), `count` (u64) | {count} value(s) of erasable fields of `{source}` the removal takes would be redacted only, not shredded: in plaintext, or sealed under a version of its key that also seals values outside the selection; nothing is removed | A removal asked to shred that would redact values of erasable fields only. |
 | `remove_report_stale` | — | that report is not of this removal at its position; run the preflight again | A removal's report of another removal, or of a selection the log has moved past. |
 | `remove_erases` | — | a selection of a record, a field of one, or a quarantined entry is an erase, not a removal; erase it with `erase_values` | A removal whose selection is a record's or a quarantined entry's: that is an erase (115). |
@@ -1411,6 +1413,9 @@ its own sentence. The other types:
   string;
 - **`RecordRef`**: a record by its type and key, an object with `type`
   and `key`, said "`t` `k`";
+- **`PurgeReference`**: the records that name what a purge takes over one
+  relation, an object with `type`, `relation`, `records` (how many) and
+  `first` (a list of `RecordRef`), said "2 over `r` of `t` (`t` `k`)";
 - **`Error`**: a nested error, as the error's own JSON;
 - **`bool`**: a flag, said only by the segment it switches.
 

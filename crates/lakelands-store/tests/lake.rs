@@ -617,6 +617,7 @@ async fn the_door_refuses_what_this_release_does_not_hold() {
         fields: vec![field("since", StorageKind::DateTime)],
         authority: Default::default(),
         description: None,
+        holds: false,
     });
     assert!(matches!(
         cat.declare(&o, Declaration::Type(linked)).await,

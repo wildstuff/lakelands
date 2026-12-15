@@ -423,6 +423,7 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
                 fields,
                 authority: r.authority,
                 description: r.description,
+                holds: r.holds,
             }
         })
         .collect();

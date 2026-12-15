@@ -173,6 +173,11 @@
    "code": "derived_stores_edge"
   },
   {
+   "code": "relation_cannot_hold",
+   "relation": "r",
+   "type": "t"
+  },
+  {
    "code": "dimensions_not_vector"
   },
   {
@@ -1801,6 +1806,25 @@
    ],
    "source": "src",
    "type": "t"
+  },
+  {
+   "code": "purge_strands",
+   "held": [
+    {
+     "first": [
+      {
+       "key": "k",
+       "type": "t"
+      }
+     ],
+     "records": 1,
+     "relation": "r",
+     "type": "t"
+    }
+   ],
+   "source": "src",
+   "type": "t",
+   "unshown": true
   },
   {
    "code": "remove_not_shredded",

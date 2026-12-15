@@ -926,6 +926,30 @@ fn undeclared_targets(o: &Ontology, t: &TypeDecl, owner: &[Place]) -> Result<()>
     }
 }
 
+/// Refuse a relation that holds its target with no stored carrier or
+/// across to a borrowed type: a derived relation stores no edge to leave
+/// naming a retired record, and a borrowed target is a record this lake
+/// never purges (131).
+fn cannot_hold(o: &Ontology, t: &TypeDecl) -> Result<()> {
+    let unheld = |r: &&RelationDecl| r.derived.is_some() || o.borrowed.contains_key(&r.target);
+    match t.relations.iter().filter(|r| r.holds).find(unheld) {
+        Some(r) => {
+            let (ty, relation) = (t.name.clone(), r.name.clone());
+            let on = [
+                of_type(&t.name),
+                Place::Relation {
+                    name: r.name.clone(),
+                },
+            ];
+            Err(Error::invalid(at(
+                &on,
+                Case::RelationCannotHold { ty, relation },
+            )))
+        }
+        None => Ok(()),
+    }
+}
+
 /// Refuse what would step through a reference to a borrowed type, a record
 /// of another lake this lake never reads: an own type under a borrowed
 /// name, a relation to a borrowed type, a computed or key field that is
@@ -1033,6 +1057,7 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
         return Err(Error::invalid_at(&field, why));
     }
     undeclared_targets(o, t, &owner)?;
+    cannot_hold(o, t)?;
     borrowed_use(o, t, &owner)?;
     for f in &t.fields {
         if !seen.insert(&f.name) {

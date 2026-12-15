@@ -174,6 +174,9 @@ pub(super) struct RelationDoc {
     pub annotations: Annotations,
     /// Instead of a carrier: the fields whose values connect (044).
     pub derived: Option<lakelands_api::ontology::Derived>,
+    /// The relation holds its target (131).
+    #[serde(default)]
+    pub holds: bool,
 }
 
 /// A view type's definition.
