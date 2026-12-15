@@ -329,14 +329,21 @@ blocks: `scripts/release/surface-held.sh` refuses a change of the host
 surface that is neither an addition, nor the removal of an item the last
 release deprecated, nor a line of `scripts/release/surface-accepted`
 (`docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md`).
-The notes of a minor release name what the list holds; once its tag
-stands, the next pull request sets the file's `baseline` to it and
-empties the list, and `scripts/release/surface-baseline.sh` (the first
-step of the `host-surface` job) refuses a baseline that is not the newest
-minor tag merged into the branch; a tag at the commit itself is the
-release being cut and does not count; `surface-baseline-test.sh` holds
-it to a throwaway repository. After each minor tag the job is red on
-every pull request until the one that bumps the baseline merges. The job pins `cargo-semver-checks` and its compiler
+The notes of a minor release name what the list holds. The baseline
+the check judges against is the newest minor release tag merged into
+the branch (`vX.Y.0`, no suffix; a tag at the commit itself, or one
+whose tree is the commit's, is the release being cut and does not count;
+`scripts/release/surface-lib.sh`), so nothing moves by hand when a tag is
+cut. The file's `baseline` line says which release the entries below it
+were accepted against. When it names an older release the entries are
+spent: `surface-held.sh` prints one line, ignores them, and judges every
+change as if the list were empty. A pull request that needs an entry sets
+the line to the newest tag, drops the spent entries and adds its own.
+`scripts/release/surface-baseline.sh` (the first step of the
+`host-surface` job) exits 0 with the same notice for a spent list and
+exits 1 for a line that names no tag, or one newer than the newest;
+`surface-baseline-test.sh` and `surface-held-test.sh` hold both to a
+throwaway repository and a fixture. The job pins `cargo-semver-checks` and its compiler
 (the one `rust-toolchain.toml` pins) together (`ci.yml`, `host-surface`):
 the tool reads only the rustdoc formats it ships, so one moves with the
 other, in one pull request that shows the job green on both. The job
