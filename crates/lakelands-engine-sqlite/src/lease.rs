@@ -63,9 +63,8 @@ struct Recorded {
     /// importing must go on matching.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     import_fence: Option<u64>,
-    /// Where the log ended, `[first, end]` of its active segment, flushed,
-    /// when the last holder released the lease: a taker that finds it
-    /// there writes nothing again.
+    /// Where the log ended, flushed, at the last release (`[first, end]` of
+    /// its active segment): a taker that finds it there writes nothing again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     end: Option<[u64; 2]>,
 }
@@ -263,12 +262,8 @@ impl LeaseFile {
             }
         }
         let mut recorded = read(&mut file)?;
-        let floor = floor()?;
-        recorded.fence = recorded
-            .fence
-            .max(recorded.import_fence.unwrap_or(0))
-            .max(floor)
-            + 1;
+        let floor = floor()?.max(recorded.import_fence.unwrap_or(0));
+        recorded.fence = recorded.fence.max(floor) + 1;
         recorded.holder = holder.to_owned();
         let ended = recorded.end.take().map(|[first, end]| (first, end));
         write(&mut file, &recorded, false)?;

@@ -176,14 +176,11 @@ fn make(conn: &Connection, leased: bool) -> Result<()> {
     Ok(())
 }
 
-/// The statements that drop the projection's tables and make them again
-/// at this build's layout, marked with it.
+/// The statements that drop the projection's tables and make them again.
 fn remade() -> String {
-    let dropped: String = projection::TABLES
-        .iter()
-        .map(|t| format!("DROP TABLE IF EXISTS {t};"))
-        .collect();
-    format!("{dropped} {} {}", projection::SCHEMA, projection::mark())
+    let dropped = projection::TABLES.map(|t| format!("DROP TABLE IF EXISTS {t};"));
+    let (schema, mark) = (projection::SCHEMA, projection::mark());
+    format!("{} {schema} {mark}", dropped.concat())
 }
 
 /// Hold the projection in `dir` against a swap: a shared lock on the
@@ -253,9 +250,8 @@ impl SqliteLake {
                 // names the holder at once.
                 if projection::made(&conn)? {
                     engines::layout(&lake, projection::layout(&conn)?, projection::LAYOUT)?;
-                    // A projection past the log is made again under the
-                    // writer's lock (a failure drops the connection, and
-                    // the transaction with it); the store folds anew.
+                    // A projection past the log is made again under the writer's
+                    // lock (a failure drops it with the connection); the store refolds.
                     if projection::past_log(&conn, &dir)? {
                         conn.execute_batch("BEGIN IMMEDIATE").map_err(sql)?;
                         if projection::past_log(&conn, &dir)? {
@@ -625,9 +621,8 @@ impl LakeEngine for SqliteLake {
             let (fence, current) = self.lease_file.recorded(h)?;
             return Err(engines::lease_stale(h.lease.fence, current, fence));
         }
-        // What a writer that ended mid-append left uncommitted is cut off
-        // before this one appends, and its last group is written again
-        // unless the last release flushed it; the token is past the log's.
+        // A writer's uncommitted tail is cut off before this one appends, its last
+        // group written again unless a release flushed it; the token is past the log's.
         let mut log = lock(&self.log);
         let taken = self.lease_file.take(holder, || {
             log.recover()?;
@@ -661,23 +656,19 @@ impl LakeEngine for SqliteLake {
     fn release_lease(&self, lease: &Lease) -> Result<()> {
         let mut held = lock(&self.held);
         if held.as_ref().is_some_and(|h| h.lease == *lease) {
-            // A `lease_taken` still owed its flush is flushed before the
-            // projection's journal is checkpointed past it, and its mark
-            // goes: a log that ends before it now is damaged, not cut.
+            // A `lease_taken` owed its flush is flushed before the journal is
+            // checkpointed past it, and its mark goes: a log ending before it
+            // is damaged, not cut. The journal is truncated, not waiting for
+            // a reader's snapshot (the next release or `compact` does it), and
+            // begun again with one page, its header and directory flushed now.
             let ended = self.ended();
-            let begun = match ended {
-                Some(_) => "DELETE FROM meta WHERE k = 'owed'; PRAGMA user_version = 0",
-                None => "PRAGMA user_version = 0",
-            };
-            // The journal is truncated, not waiting for a reader's snapshot
-            // (the next release or `compact` does it then), and begun again
-            // with one page: its header and directory are flushed now, not
-            // at the next open's first commit.
+            let owed = ended.map_or("", |_| "DELETE FROM meta WHERE k = 'owed';");
             let _ = self.write(|conn| {
                 conn.busy_timeout(Duration::ZERO).map_err(sql)?;
                 let truncated = truncate_journal(conn);
                 conn.busy_timeout(BUSY).map_err(sql)?;
-                conn.execute_batch(begun).map_err(sql)?;
+                conn.execute_batch(&format!("{owed} PRAGMA user_version = 0"))
+                    .map_err(sql)?;
                 truncated
             });
             // A closed lake writes nothing until a lease is taken again: its

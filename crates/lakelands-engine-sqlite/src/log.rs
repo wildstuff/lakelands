@@ -1548,9 +1548,8 @@ impl Log {
             (segment_path.as_path(), &lines[..], active.end),
             (index_path.as_path(), &index[..], active.index_read),
         ];
-        // A failed sync is written again, from a group owed its flush where
-        // one is, and synced once more; a second failure stops the handle.
-        // A lone `lease_taken` is not flushed: the next flush carries it.
+        // A failed sync is written again (from an owed group, where one is) and
+        // synced once more; a second stops the handle. A lone `lease_taken` waits.
         let lone = fence.is_some() && events.len() == 1 && lease_taken(&events[0]);
         let mut written = self.put(parts, !lone);
         let again = matches!(written, Err((_, true)));
@@ -1617,9 +1616,8 @@ impl Log {
         Ok(())
     }
 
-    /// Write the active segment's last group again from where it was
-    /// checked, then `after`, the segment's bytes and the index's, and
-    /// flush both.
+    /// Write the active segment's last group again from where it was checked,
+    /// then `after` (the segment's bytes, the index's), and flush both.
     fn again(&self, after: [&[u8]; 2]) -> Put {
         let Some(active) = self.segments.last() else {
             return Ok(());
@@ -1641,10 +1639,9 @@ impl Log {
         self.put(parts, true)
     }
 
-    /// Write the active segment's last group again and sync it, as a
-    /// writer takes the lease: bytes whose sync failed may be held in
-    /// memory as written, where the check found them (module doc); not
-    /// where the last release recorded the log `ended` there, checked.
+    /// Write the active segment's last group again and sync it as a writer
+    /// takes the lease (bytes whose sync failed may be held in memory, module
+    /// doc), unless the last release recorded the log `ended` there, checked.
     pub(crate) fn settle(&self, ended: Option<(u64, u64)>) -> Result<()> {
         let Some(active) = self.segments.last() else {
             return Ok(());
