@@ -5,12 +5,21 @@
 **Accepted** on lakelands#2093, in the epic lakelands#2125 (2026-12-15,
 by the operator, who answered questions 1 to 4 as recommended, and
 question 5 the same day after a second Linux disk). It extends
-`docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. 060's
-rules stay: the segment and the index are both on disk before an append
-returns, a failed sync writes the group again and a second failure stops
-the handle, and every open checks the last group's digest. This record
-changes how the two files reach the disk, and what a writer's open
-writes and flushes. The build is lakelands#2176.
+`docs/decisions/060-an-append-syncs-its-two-files-at-once.md`, and
+as built (option D, "D as built" below) it **narrows** 060's first
+rule. Before an append returns, the segment is on disk, and it holds
+the group's index lines in its commit line; the index is not. The
+index is owed a flush, which the next seal pays, and a writer's open
+writes it again from the segment. 060's other rules stay: a failed sync
+writes the group again and a second failure stops the handle, and
+every open checks the last group's digest. Record 060 itself is not
+edited in lakelands#2176; marking it extended is a status change left to
+its maintainers. This record changes how the files reach the disk, and
+what a writer's open writes and flushes. The build is lakelands#2176.
+Question 5's second answer, which took D in, reached the build through
+the fleet's leader and is recorded on no issue (see "The operator's
+answers"); D stands on it until a maintainer confirms it on
+lakelands#2176.
 
 ### What it costs today
 
@@ -417,10 +426,20 @@ leaves every written byte in place.
    is greater, the log reads without it, a seal taken before any append
    flushes it first, and a projection that kept its fold is made again
    at the next open.
-5. The flush count: one per append on macOS (two `fdatasync`s on
-   Linux), and none for a clean open.
+5. The flush count: one per append, the segment's (one `F_FULLFSYNC`
+   on macOS, one `fdatasync` on Linux, the index none), and none for a
+   clean open (`an_append_flushes_its_segment_once`).
 
 ### The size of the build, a first reckoning
+
+*Stale:* this was reckoned before D. As built, against `develop` at
+the branch's last merge: the SQLite engine's `src` (its `tests.rs`
+left out) +489 −256 lines, net +233; the core +20 −2 for the commit
+line's skip (`log/block.rs`, `export.rs`); no line in the store facade
+or the engine traits. The specification: `checks/flushes.rs` 375 lines,
+its registration in `checks/mod.rs` 7, and the engine's own tests +169
+−151. The product base was raised 126 500 → 127 000 for it
+(`docs/budgets.md`). The first reckoning follows as it was written.
 
 - **Product:** about 220 lines in the SQLite engine, with nothing new
   in the store facade or the engine traits:
@@ -660,7 +679,9 @@ operator's.
    memory + 3 ms + one `fdatasync` median**, measured in the same run,
    and **the open of an empty lake ≤ 5 ms wall with zero flushes**.
 
-   *Answer, second (2026-12-15):* D is in, in 0.41.0. The bar stays as
+   *Answer, second (2026-12-15), relayed to the build by the fleet's
+   leader and recorded on no issue (not lakelands#2176, lakelands#2093
+   or lakelands#2125):* D is in, in 0.41.0. The bar stays as
    the first answer set it, and the bar needs an append that waits for
    one flush, which only D gives on Linux: B is two flushes in a row
    there. Format 30 has not shipped, and a release writes one format, so
@@ -726,4 +747,5 @@ reopens to the full log.
   bar is the macOS rule. Built in lakelands#2176, with the five checks
   in the conformance suite (`checks/flushes.rs`).
 - The same day the operator took D into 0.41.0 (question 5's second
-  answer), built on the same branch.
+  answer), built on the same branch. That answer was relayed to the
+  build by the fleet's leader; no issue records it yet.

@@ -1086,6 +1086,14 @@ keeps beside `log/` from the segment alone
 A segment of format 29 or older has none, and a segment may hold groups
 with and without one.
 
+**A verifier does not check a commit line.** No hash covers one, and a
+verifier skips it unparsed, so a verification of a lake directory alone
+(`lakelands verify`) cannot see bytes changed inside a commit line, nor
+bytes hidden in any line that begins `["c",`. The engine that wrote it
+checks each group's commit line against what it keeps beside `log/` when
+it opens (132). An export and a backup write none, so a copy of the log
+holds no such line to hide bytes in. No vector of format 30 holds one.
+
 A segment's **digest** is SHA-256 over the canonical bytes of its events
 as restored (§1.2, §1.5), in order, each followed by one line feed,
 and nothing else; never over a block's stored bytes. A segment that
