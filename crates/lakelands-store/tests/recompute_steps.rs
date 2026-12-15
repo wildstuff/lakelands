@@ -192,6 +192,7 @@ fn stamped(n: u32, who: &str, position: Position, version: Option<&str>) -> Fiel
         upstream: Some(upstream(n)),
         error: None,
         erased: false,
+        refused: false,
         left_behind: false,
         on_behalf_of: None,
     }

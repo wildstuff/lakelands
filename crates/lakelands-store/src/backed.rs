@@ -588,12 +588,13 @@ fn apart_of(
 }
 
 /// The metadata of a value an output filled, or of a field it cleared.
-fn meta(event: &Event, computer: &Computer, error: Option<String>) -> FieldMeta {
+fn meta(event: &Event, computer: &Computer, error: Option<String>, refused: bool) -> FieldMeta {
     FieldMeta {
         upstream: None,
         procedure: Some(computer.name().to_owned()),
         procedure_version: Some(computer.version()),
         error,
+        refused,
         ..crate::record::meta_of(event, Origin::Derived)
     }
 }
@@ -615,8 +616,11 @@ fn put(
     let old = metas.get(&field.name);
     // The field holds the value and no error, or no value and this error.
     let (value, error) = (answer.as_ref().ok(), answer.as_ref().err());
+    let refused = error.is_some() && is_refused(output);
     let same = fields.get(&field.name) == value
-        && old.is_some_and(|m| m.error.as_ref() == error && computer.same_version(m));
+        && old.is_some_and(|m| {
+            m.error.as_ref() == error && m.refused == refused && computer.same_version(m)
+        });
     if same {
         return false;
     }
@@ -630,7 +634,7 @@ fn put(
             Some(why)
         }
     };
-    metas.insert(field.name.clone(), meta(event, &computer, error));
+    metas.insert(field.name.clone(), meta(event, &computer, error, refused));
     true
 }
 
@@ -760,7 +764,7 @@ pub(crate) fn settle_fields(
                     .is_some_and(|m| m.error.is_none() && computer.same_version(m));
             if !already {
                 fields.remove(&name);
-                metas.insert(name.clone(), meta(event, &computer, None));
+                metas.insert(name.clone(), meta(event, &computer, None, false));
                 changed.push(name.clone());
             }
             continue;
@@ -779,7 +783,7 @@ pub(crate) fn settle_fields(
             two @ (Input::Two | Input::Keyless) => {
                 fields.remove(&name);
                 let error = matches!(two, Input::Two).then(|| TWO_SOURCES.to_owned());
-                metas.insert(name.clone(), meta(event, &computer, error));
+                metas.insert(name.clone(), meta(event, &computer, error, false));
                 changed.push(name.clone());
                 continue;
             }

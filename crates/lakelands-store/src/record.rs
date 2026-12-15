@@ -363,6 +363,7 @@ pub(crate) fn meta_of(event: &Event, origin: Origin) -> FieldMeta {
         procedure_version: event.procedure.as_ref().map(|p| p.version.clone()),
         error: None,
         erased: false,
+        refused: false,
         left_behind: false,
     }
 }
