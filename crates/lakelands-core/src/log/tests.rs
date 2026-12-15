@@ -930,3 +930,31 @@ fn an_append_framed_from_its_values_is_the_one_framed_from_its_bytes() {
         assert_eq!(framed(&given), framed(&read));
     }
 }
+
+/// A recorded failure that says it is refused for good is a format 30
+/// line: in an earlier format the log refuses it, naming `refused`, and
+/// the one-member form and any other output are read in every format.
+#[test]
+fn a_refused_failure_is_refused_before_format_30() {
+    let recorded = |output: serde_json::Value| json!({"kind": "output_recorded", "seam": "embed:m", "input": "0".repeat(64), "output": output});
+    let refused = recorded(json!({"error": "x", "refused": true}));
+    match misplaced(&in_format(REFUSED_SINCE - 1, refused.clone())) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("refused", REFUSED_SINCE));
+        }
+        other => panic!("`refused` before format 30 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(REFUSED_SINCE, refused)), None);
+    for output in [
+        json!({"error": "x"}),
+        json!({"refused": true}),
+        json!({"error": "x", "other": 1}),
+        json!({"error": "x", "refused": false}),
+        json!({"error": 1, "refused": true}),
+        json!({"error": "x", "refused": true, "more": 1}),
+        json!([1]),
+    ] {
+        let body = recorded(output);
+        assert_eq!(misplaced(&in_format(REFUSED_SINCE - 1, body)), None);
+    }
+}

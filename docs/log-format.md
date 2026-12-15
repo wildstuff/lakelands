@@ -1,6 +1,6 @@
 # The log format
 
-**Format version 29.** Reviewed so that a verifier can be written from
+**Format version 30.** Reviewed so that a verifier can be written from
 this document alone (lakelands#14). A release writes one format version,
 this one, and reads the formats from 23 to it: a new lake carries this
 one from position 0, a lake of an older of them is carried up by a
@@ -388,7 +388,7 @@ is taken as given. So a wrong key store fails at the open or the write,
 not at a later rebuild. A key apart is not proven yet: other bytes under
 one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/29/` holds
+each sealed member, or of its box. `docs/log-format/vectors/30/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -863,7 +863,15 @@ and `input` is
 `6ff3bba9eed9f7899ca52fb42794fb32c315850b3bc9470dab44481773826ed0`.
 
 A seam that failed is recorded with the output `{"error": "<why>"}`,
-an object whose one member is `error`, a string; a verb's executor that
+an object whose one member is `error`, a string, or, from format 30, where
+the backend refused the input for good (an invalid input, which asking
+again would not change), `{"error": "<why>", "refused": true}`, an
+object of exactly those two members. Any other object of two or more
+members is an output, not a failure. A reader of an event of format 29 or
+earlier refuses an output of the second form as damage (`member_since`,
+naming `refused`). A forced re-declare does not ask the backend again
+for an input whose recorded output is the second form under the same input
+digest; a failure of the first form is asked again; a verb's executor that
 failed is recorded as its error's wire form, `error`, `reason` where it
 is a refusal, and `message` (lakelands#812). It is recorded in the
 one-member form, its sentence, where that wire form holds an integer
@@ -1305,6 +1313,13 @@ the host's act writes it, and a fold reads it as the table in §2.3 says. It joi
 format 28 or older refuses it on an event of that format as damage
 (`kind_since`, naming `keys_left_behind`).
 
+**Format 30** adds a recorded failure's `refused` (§2.5): the second
+member of a failure that a backend reported as permanent. Nothing else
+changes, so an event of format 23 to 29 reads as format 30 reads it, and
+none may carry a failure with `refused`: a reader refuses it on an event
+of an earlier format as damage (`member_since`, naming `refused`). Lakes of
+formats 23 to 29 are read, and carried up to 30 by a writer's open.
+
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
 first line, or, for a lake carried up, on its newest. A backup is the way back.
@@ -1618,7 +1633,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/29/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/30/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration

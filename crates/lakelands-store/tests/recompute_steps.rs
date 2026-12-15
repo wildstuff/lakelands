@@ -1099,6 +1099,71 @@ async fn row_16_the_recompute_door_calls_again_for_a_recorded_failure() {
     );
 }
 
+/// A backing that refuses every call, for good or as weather, and counts.
+struct Refuser(bool, AtomicUsize);
+
+#[async_trait]
+impl FunctionBacking for Refuser {
+    fn kind(&self) -> &str {
+        "refuser"
+    }
+
+    async fn call(&self, _: &FunctionCall) -> lakelands_api::Result<Value> {
+        self.1.fetch_add(1, Ordering::SeqCst);
+        Err(if self.0 {
+            Error::invalid(lakelands_api::error::Case::EmbeddingRefused {
+                model: "m".into(),
+                status: None,
+            })
+        } else {
+            Error::unavailable(lakelands_api::error::Situation::Remote {
+                remote: lakelands_api::error::Remote::Embedding { model: "m".into() },
+                exchange: lakelands_api::error::Exchange::Status { status: 503 },
+            })
+        })
+    }
+}
+
+/// Calls made to a function backing by a record, then by the recompute door.
+async fn refused_calls(for_good: bool) -> (usize, usize) {
+    let backing = Arc::new(Refuser(for_good, AtomicUsize::new(0)));
+    let seams = Seams {
+        engines: vec![Arc::new(MemoryOpener::new())],
+        backings: vec![backing.clone()],
+        ..Seams::default()
+    };
+    let location = Location::memory(if for_good {
+        "refused-good"
+    } else {
+        "refused-weather"
+    });
+    let store: Arc<dyn LakeStore> = lakelands_store::open(location, seams, OpenMode::Create)
+        .await
+        .expect("a lake");
+    let l = fixture::Lake::of(store.as_ref());
+    let f = json!({"declare": "function", "name": "f", "backing": "refuser",
+                   "inputs": [{"name": "title", "type": {"kind": "text"}}]});
+    l.declare_json(f).await.unwrap();
+    l.declare(summed("doc")).await.unwrap();
+    l.upsert("doc", "a", json!({"title": "A"})).await.unwrap();
+    let first = backing.1.load(Ordering::SeqCst);
+    let again = (l.cat).recompute(&l.own, Recompute::Function("f".into()));
+    again.await.unwrap();
+    (first, backing.1.load(Ordering::SeqCst))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_function_backing_refused_for_good_is_not_called_again_by_the_recompute_door() {
+    let (first, then) = refused_calls(true).await;
+    assert_eq!((first, then), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_function_backing_that_failed_as_weather_is_called_again_by_the_recompute_door() {
+    let (first, then) = refused_calls(false).await;
+    assert_eq!((first, then), (1, 2));
+}
+
 #[test]
 fn row_17_a_step_that_changed_one_record_of_the_first_page_is_kept() {
     let mut l = many("recompute-17", |i| if i == 3 { 3 } else { 0 });

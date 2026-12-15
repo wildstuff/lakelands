@@ -1423,7 +1423,7 @@ async fn no_request_carries_more_than_sixty_four_texts(store: Store, reopen: Reo
     Ok(())
 }
 
-check! { EMBED_REFUSED_ALONE = a_text_the_backend_refuses_fails_alone_in_its_batch, "lakelands#658 and seams, EmbedBackend: a request the backend refuses for what it carries is asked again in halves, so only the text refused alone records the refusal and the others in its batch are embedded; a later record with one of their texts reads its vector, and `recompute` sends the refused text alone", embedding }
+check! { EMBED_REFUSED_ALONE = a_text_the_backend_refuses_fails_alone_in_its_batch, "lakelands#658 and seams, EmbedBackend: a request the backend refuses for what it carries is asked again in halves, so only the text refused alone records the refusal and the others in its batch are embedded; a later record with one of their texts reads its vector, and `recompute` does not send the refused text again, for the refusal is recorded for good (lakelands#2144)", embedding }
 check! { EMBED_WEATHER = weather_fails_every_text_its_request_had_not_answered, "lakelands#658 and seams, EmbedBackend: a failure that is not a refusal ends the asking and is recorded for every text not answered yet, while the texts answered before it keep their vectors and a text refused alone its refusal", embedding }
 
 /// Declare `pier` with records of `titles` (`p0`, `p1`, …), then its
@@ -1483,9 +1483,9 @@ async fn a_text_the_backend_refuses_fails_alone_in_its_batch(store: Store) -> He
     fut.await.must("computing `pier` again")?;
     let calls = backing::embed_calls() - before;
     ensure!(
-        p8.as_deref() == Some("east") && calls == 1 && embedded(&titles[5]) == sent + 1,
+        p8.as_deref() == Some("east") && calls == 0 && embedded(&titles[5]) == sent,
         "a later record with `p0`'s text reads its vector without a call, and `recompute` \
-         sends the refused text alone: one request in all, not {calls}; `p8` reads {p8:?}"
+         does not send the refused text again, for it is recorded as refused for good: no request, not {calls}; `p8` reads {p8:?}"
     );
     Ok(())
 }

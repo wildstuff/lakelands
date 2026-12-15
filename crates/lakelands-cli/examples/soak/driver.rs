@@ -598,20 +598,35 @@ async fn paused(killer: &mut tokio::task::JoinHandle<()>, server: &mut Server) -
     }
 }
 
-/// Opens the lake in this process, as a host's next process would.
+/// Opens the lake in this process, as a host's next process would. On
+/// PostgreSQL the killed server's session can outlive its process: the
+/// server notices the closed connection only when the statement it runs
+/// ends, and until then the lease's lock is held. So the next process
+/// does what the refusal says and retries while the lock is held, for up
+/// to `EXITING`; a lock still held then is a red.
 async fn open_here(at: &Location, mode: OpenMode) -> Result<Arc<dyn LakeStore>, String> {
-    let engines: Vec<Arc<dyn EngineOpener>> = vec![
-        Arc::new(lakelands_engine_sqlite::SqliteOpener),
-        #[cfg(feature = "pg")]
-        Arc::new(lakelands_engine_pg::PgOpener),
-    ];
-    let seams = Seams {
-        engines,
-        ..Seams::default()
-    };
-    lakelands_store::open(at.clone(), seams, mode)
-        .await
-        .map_err(|e| format!("opening the lake: {e}"))
+    let t = Instant::now();
+    loop {
+        let engines: Vec<Arc<dyn EngineOpener>> = vec![
+            Arc::new(lakelands_engine_sqlite::SqliteOpener),
+            #[cfg(feature = "pg")]
+            Arc::new(lakelands_engine_pg::PgOpener),
+        ];
+        let seams = Seams {
+            engines,
+            ..Seams::default()
+        };
+        match lakelands_store::open(at.clone(), seams, mode).await {
+            Ok(store) => return Ok(store),
+            Err(e)
+                if matches!(e.situation(), Some(Situation::LeaseLocked { .. }))
+                    && t.elapsed() < EXITING =>
+            {
+                tokio::time::sleep(Duration::from_millis(200)).await
+            }
+            Err(e) => return Err(format!("opening the lake: {e}")),
+        }
+    }
 }
 
 /// The lake's size in bytes: the files under its root on SQLite, its

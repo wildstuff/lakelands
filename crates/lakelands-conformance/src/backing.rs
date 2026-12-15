@@ -25,9 +25,10 @@
 //! with [`NOWHERE`], which becomes the vector of zeros, one starting with
 //! [`NORTH`], which becomes `(0, 1)`, and one starting with [`VAST`],
 //! which becomes `(1e16, 0)`. A call fails
-//! when one of its texts starts with [`UNREACHABLE`], or was unplugged
-//! ([`unplug_text`], until [`plug_text`]): it refuses the request as
-//! `Invalid`, so the store asks again in halves until the text is alone.
+//! when one of its texts starts with [`UNREACHABLE`]: it refuses the request as
+//! `Invalid`, so the store asks again in halves until the text is alone, and
+//! records the refusal for good. A text unplugged ([`unplug_text`], until
+//! [`plug_text`]) fails as `Unavailable`, as [`WEATHER`] does.
 //! A request with a text starting with [`WEATHER`] and none refused is
 //! `Unavailable`, which the store records for every text it had not
 //! answered. A search fails on either. A request with a text starting
@@ -210,7 +211,11 @@ impl EmbedBackend for Embedder {
             for t in texts {
                 *e.texts.entry(t.clone()).or_default() += 1;
             }
-            (texts.iter()).any(|t| t.starts_with(UNREACHABLE) || e.unplugged.contains(t))
+            (texts.iter()).any(|t| t.starts_with(UNREACHABLE))
+        };
+        let unplugged = {
+            let e = lock(embeds());
+            texts.iter().any(|t| e.unplugged.contains(t))
         };
         if let Some(held) = texts.iter().find(|t| t.starts_with("held-")) {
             hold(held).await;
@@ -219,7 +224,7 @@ impl EmbedBackend for Embedder {
             let (model, status) = (self.model.clone(), None);
             return Err(Error::invalid(Case::EmbeddingRefused { model, status }));
         }
-        if texts.iter().any(|t| t.starts_with(WEATHER)) {
+        if unplugged || texts.iter().any(|t| t.starts_with(WEATHER)) {
             let model = self.model.clone();
             return Err(fail(Remote::Embedding { model }));
         }
