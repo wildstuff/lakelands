@@ -269,8 +269,11 @@ flushes like any append (8 ms on macOS, 4 ms under B).
 
 **T-b — its flush rides on the next one.** `lease_taken` is written,
 group and commit line, and not flushed. The handle's next flush carries
-it: the first append, a seal, or a release. A backup, an export and a
-seal flush first, so none of them copies a group that is not durable.
+it: the first append, a seal, or a release. The flush hangs on those
+two: a seal flushes what is owed before it seals, and the end a release
+records is written only after the owed flush, so a recorded end never
+names a group that is not durable. No engine path backs up or exports
+the log's files apart from these; one that is added flushes first.
 A crash before that flush loses at most `lease_taken`. The next take's
 fence still comes out greater (L-c), and the log reads without it, as a
 lake whose open never finished. While it stands unflushed, a reader on
@@ -308,6 +311,30 @@ the open of an empty lake 39.2 → ≈ 3.5 ms, 0 flushes (its CPU is 3.2 ms).
   log durable and said where it ended. The fence can be derived from
   what is durable, and `lease_taken` is durable as soon as anything is
   answered after it.
+- **The projection's journal is begun again at the release.** SQLite
+  starts a truncated journal again at the next commit, and flushes its
+  header and its directory as it does, so the fold of the open's own
+  `lease_taken` cost two flushes. A release now truncates the journal
+  and begins it again with one page, paying those flushes at the
+  release; the next open reads one page of journal and its commits
+  append to it without a flush (`synchronous = NORMAL`). Keeping the
+  journal instead was refused: SQLite reads a kept journal in full at
+  the next open, and an empty lake's is already 764 KB. A power cut may
+  take back the projection's last commits; the open folds them again
+  from the log, as after any cut.
+- **A projection past the log is made again at the open.** The fold of
+  an unflushed `lease_taken` commits to the projection's journal, and a
+  power cut may keep that commit and take back the event: the store's
+  open would then find the projection folded past the log's end and
+  refuse the lake as damaged, a failure it did not have before. The
+  fold marks such a commit `owed` at the position it folded through. A
+  writer's open that finds the mark standing at the fold, and the log
+  ending before it (read after the mark: a holder appends before it
+  folds), drops the projection and makes it again under the writer's
+  lock, and the store folds the log anew. The release clears the mark
+  once it has flushed the owed group, so a log cut after a clean
+  release is still refused. Only a writer's open repairs;
+  a reader's open is not judged against the log's end.
 - **Each skip falls back to today.** A lost clean-release record
   settles. A lost lease record is outvoted by the log. A lost
   `lease_taken` leaves a lake that reads as one whose open did not
@@ -385,8 +412,9 @@ leaves every written byte in place.
    that differs from the log (shorter, longer, another segment)
    settles. Both count flushes through the sync hook.
 4. A `lease_taken` that is lost before its flush: the next take's fence
-   is greater, the log reads without it, and a backup or seal taken
-   before any append flushes it first.
+   is greater, the log reads without it, a seal taken before any append
+   flushes it first, and a projection that kept its fold is made again
+   at the next open.
 5. The flush count: one per append on macOS (two `fdatasync`s on
    Linux), and none for a clean open.
 
@@ -398,7 +426,7 @@ leaves every written byte in place.
   - the settle's skip, about 30;
   - the lease file in place with the derived fence, about 60;
   - the recorded end at release, about 25;
-  - the deferred `lease_taken` and the flush before a backup or seal,
+  - the deferred `lease_taken` and its flush at a seal or the end,
     about 80.
 - **Specification:** about 500 lines: the five checks, about 350, and
   the power-cut sync hook, about 150.
@@ -580,8 +608,8 @@ operator's.
 2. **Can `lease_taken` stand unflushed until the next flush (T-b)?** A
    reader on the same machine can see it before a power cut takes it
    back. *Recommended:* yes. It is the writer's own bookkeeping; the
-   fence does not depend on it under L-c; and a backup, an export and a
-   seal flush first.
+   fence does not depend on it under L-c; and a seal and the recorded
+   end flush it first.
    *Answer (2026-12-15):* yes, as recommended (T-b).
 
 3. **Where is acceptance judged?** *Recommended:* the issue's numbers

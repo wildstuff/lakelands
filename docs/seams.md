@@ -218,8 +218,12 @@ syncs again
 (lakelands#623; the engine's `tests/sealed_in_one_step.rs`). **The journal:** a writer
 that gives its lease up (`close`) truncates the projection's journal,
 `projection.db-wal`, which otherwise stays as large as it once grew
-until a `compact`. It does not wait for a reader that holds a snapshot
-of the journal, and leaves it then for the next release. The engine's `tests/log_index.rs` holds these: what an open
+until a `compact`, and begins it again with one page: a truncated
+journal starts again at the next commit, which flushes its header and
+its directory, and that commit would be the next open's fold of its
+`lease_taken` (lakelands#2176). The truncate does not
+wait for a reader that holds a snapshot of the journal, and leaves it
+then for the next release. The engine's `tests/log_index.rs` holds these: what an open
 answers after each thing a crash leaves, reads from every position and
 across a seal, the bytes an open and a read take from the files, the
 read calls a handle makes beside many sealed segments, and the journal.

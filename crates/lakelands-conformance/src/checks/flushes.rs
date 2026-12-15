@@ -4,8 +4,9 @@
 //! A harness whose engine keeps its log in files installs [`recording`]
 //! as the engine's flush hook. The hook counts each flush and keeps what
 //! the flushed file then held; a power cut puts back only that, drops the
-//! projection, which is rebuilt from the log, and the lease file, which
-//! is never flushed unless imported, and opens the lake again. Without
+//! lease file, which is never flushed, and the projection, rebuilt from
+//! the log, or keeps it as a journal that reached the disk would, and
+//! opens the lake again. Without
 //! the hook, or on an engine without a log in files, every check holds.
 
 use std::collections::HashMap;
@@ -39,7 +40,7 @@ check!(
 );
 check!(
     LOST_LEASE_TAKEN = a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past,
-    "132: a `lease_taken` lost in a power cut before its flush leaves the log without it and the next fence past the log's; a seal before any append flushes it first",
+    "132: a `lease_taken` lost in a power cut before its flush, its fold kept, leaves the log without it and the next fence past the log's; a seal before any append flushes it first",
     given
 );
 check!(
@@ -125,19 +126,37 @@ fn flushes(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+/// A plain reopen (`None`), or a power cut that keeps the projection
+/// (`Some(true)`) or drops it.
+type Power = Option<bool>;
+
 /// Opens the lake again; with `power`, as a power cut at this moment
-/// leaves it, else keeping the lease file as the close left it.
-async fn cut(store: Store, given: &Given, dirs: &(PathBuf, PathBuf), power: bool) -> Result<Store> {
+/// leaves it (the projection as it stands now, before the close), else
+/// keeping the lease file as the close left it.
+async fn cut(
+    store: Store,
+    given: &Given,
+    dirs: &(PathBuf, PathBuf),
+    power: Power,
+) -> Result<Store> {
     let (dir, projection) = dirs.clone();
-    if power && let Some(d) = lock(&DISK).as_mut() {
+    let files = ["projection.db", "projection.db-wal", "projection.db-shm"].map(|name| {
+        let path = projection.join(name);
+        let kept = power == Some(true) && name != "projection.db-shm";
+        let bytes = kept.then(|| std::fs::read(&path).ok()).flatten();
+        (path, bytes)
+    });
+    if power.is_some()
+        && let Some(d) = lock(&DISK).as_mut()
+    {
         d.frozen.push(dir.clone());
     }
     let wrap: Wrap = Arc::new(move |inner| {
-        let (dir, projection, done) = (dir.clone(), projection.clone(), AtomicBool::new(false));
+        let (dir, files, done) = (dir.clone(), files.clone(), AtomicBool::new(false));
         let cut = Cut {
             inner,
             dir,
-            projection,
+            files,
             power,
             done,
         };
@@ -149,8 +168,8 @@ async fn cut(store: Store, given: &Given, dirs: &(PathBuf, PathBuf), power: bool
 struct Cut {
     inner: Arc<dyn EngineOpener>,
     dir: PathBuf,
-    projection: PathBuf,
-    power: bool,
+    files: [(PathBuf, Option<Vec<u8>>); 3],
+    power: Power,
     done: AtomicBool,
 }
 
@@ -164,7 +183,7 @@ impl Cut {
             return self.inner.as_ref();
         };
         let lease = self.dir.join("lease");
-        if !self.power {
+        if self.power.is_none() {
             disk.kept.insert(lease.clone(), keep(&lease));
             return self.inner.as_ref();
         }
@@ -178,8 +197,11 @@ impl Cut {
                 Some((_, Some(bytes))) => std::fs::write(&path, bytes),
             };
         }
-        for name in ["projection.db", "projection.db-wal", "projection.db-shm"] {
-            let _ = std::fs::remove_file(self.projection.join(name));
+        for (path, bytes) in &self.files {
+            let _ = match bytes {
+                Some(bytes) => std::fs::write(path, bytes),
+                None => std::fs::remove_file(path),
+            };
         }
         disk.frozen.retain(|d| *d != self.dir);
         self.inner.as_ref()
@@ -230,7 +252,7 @@ async fn a_returned_append_survives_a_power_cut(store: Store, given: Given) -> H
     Lake::of(store.as_ref())
         .upsert("note", "n2", json!({ "text": "two" }))
         .await?;
-    let store = cut(store, &given, &dirs, true)
+    let store = cut(store, &given, &dirs, Some(false))
         .await
         .doing("opening after a power cut")?;
     Lake::of(store.as_ref()).read("note", "n2").await?;
@@ -245,7 +267,7 @@ async fn rolled_back(store: Store, given: &Given) -> Result<Option<Rolled>, Fail
         return Ok(None);
     };
     let from = flushes(&dirs.0);
-    let store = cut(store, given, &dirs, false)
+    let store = cut(store, given, &dirs, None)
         .await
         .doing("opening the lake again")?;
     let clean = flushes(&dirs.0) - from;
@@ -254,7 +276,7 @@ async fn rolled_back(store: Store, given: &Given) -> Result<Option<Rolled>, Fail
         .await?;
     let before = fences(store.as_ref()).await?;
     let from = flushes(&dirs.0);
-    let store = cut(store, given, &dirs, true)
+    let store = cut(store, given, &dirs, Some(false))
         .await
         .doing("opening after a power cut")?;
     let settled = flushes(&dirs.0) - from;
@@ -282,12 +304,8 @@ async fn a_clean_open_flushes_nothing_and_a_rolled_back_end_settles(
         return Ok(());
     };
     ensure!(
-        clean == 0,
-        "closing and opening a lake cleanly flushed {clean} times"
-    );
-    ensure!(
-        settled > 0,
-        "an open over a lease with a shorter end flushed nothing"
+        clean == 0 && settled > 0,
+        "a clean open flushed {clean} times, one over a shorter end {settled}"
     );
     Ok(())
 }
@@ -303,7 +321,7 @@ async fn a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past(
         .await
         .doing("opening again")?;
     let lost = fences(store.as_ref()).await?;
-    let store = cut(store, &given, &dirs, true)
+    let store = cut(store, &given, &dirs, Some(true))
         .await
         .doing("opening after a power cut")?;
     let after = fences(store.as_ref()).await?;
@@ -327,7 +345,7 @@ async fn a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past(
         .await
         .doing("opening to seal")?;
     let taken = fences(store.as_ref()).await?;
-    let store = cut(store, &given, &dirs, true)
+    let store = cut(store, &given, &dirs, Some(false))
         .await
         .doing("opening after a power cut")?;
     let kept = fences(store.as_ref()).await?;

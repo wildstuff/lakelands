@@ -126,6 +126,9 @@ pub(crate) fn connect(
     // at each run (lakelands#1378).
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)
         .map_err(sql)?;
+    // The journal a release leaves outlives the connection (`release_lease`).
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .map_err(sql)?;
     conn.execute_batch(&format!(
         "PRAGMA cache_size = -{cache};
          PRAGMA mmap_size = {};",
@@ -171,6 +174,16 @@ fn make(conn: &Connection, leased: bool) -> Result<()> {
         projection::catch_up_text_stats(conn)?;
     }
     Ok(())
+}
+
+/// The statements that drop the projection's tables and make them again
+/// at this build's layout, marked with it.
+fn remade() -> String {
+    let dropped: String = projection::TABLES
+        .iter()
+        .map(|t| format!("DROP TABLE IF EXISTS {t};"))
+        .collect();
+    format!("{dropped} {} {}", projection::SCHEMA, projection::mark())
 }
 
 /// Hold the projection in `dir` against a swap: a shared lock on the
@@ -240,6 +253,16 @@ impl SqliteLake {
                 // names the holder at once.
                 if projection::made(&conn)? {
                     engines::layout(&lake, projection::layout(&conn)?, projection::LAYOUT)?;
+                    // A projection past the log is made again under the
+                    // writer's lock (a failure drops the connection, and
+                    // the transaction with it); the store folds anew.
+                    if projection::past_log(&conn, &dir)? {
+                        conn.execute_batch("BEGIN IMMEDIATE").map_err(sql)?;
+                        if projection::past_log(&conn, &dir)? {
+                            conn.execute_batch(&remade()).map_err(sql)?;
+                        }
+                        conn.execute_batch("COMMIT").map_err(sql)?;
+                    }
                 } else {
                     make(&conn, false)?;
                 }
@@ -639,16 +662,22 @@ impl LakeEngine for SqliteLake {
         let mut held = lock(&self.held);
         if held.as_ref().is_some_and(|h| h.lease == *lease) {
             // A `lease_taken` still owed its flush is flushed before the
-            // projection's journal is checkpointed past it.
+            // projection's journal is checkpointed past it, and its mark
+            // goes: a log that ends before it now is damaged, not cut.
             let ended = self.ended();
-            // The writer leaves an empty journal behind. It does not wait
-            // for a reader that holds a snapshot of it, and a journal it
-            // could not truncate is no failure of the release: the next
-            // release, or `compact`, truncates it.
+            let begun = match ended {
+                Some(_) => "DELETE FROM meta WHERE k = 'owed'; PRAGMA user_version = 0",
+                None => "PRAGMA user_version = 0",
+            };
+            // The journal is truncated, not waiting for a reader's snapshot
+            // (the next release or `compact` does it then), and begun again
+            // with one page: its header and directory are flushed now, not
+            // at the next open's first commit.
             let _ = self.write(|conn| {
                 conn.busy_timeout(Duration::ZERO).map_err(sql)?;
                 let truncated = truncate_journal(conn);
                 conn.busy_timeout(BUSY).map_err(sql)?;
+                conn.execute_batch(begun).map_err(sql)?;
                 truncated
             });
             // A closed lake writes nothing until a lease is taken again: its
@@ -865,6 +894,7 @@ impl ProjectionStore for SqliteLake {
     }
 
     fn commit(&self, through: Position) -> Result<()> {
+        let owed = lock(&self.log).owed;
         let mut transaction = lock(&self.transaction);
         let t = transaction
             .take()
@@ -887,7 +917,7 @@ impl ProjectionStore for SqliteLake {
             for (ty, at) in &t.redeclared {
                 projection::index_older(conn, ty, *at)?;
             }
-            projection::set_folded(conn, through)?;
+            projection::set_folded(conn, through, owed)?;
             projection::mark_sorted(conn, folded, through)?;
             projection::mark_text_stats(conn, folded, through)?;
             conn.execute_batch("COMMIT").map_err(sql)?;
@@ -1088,9 +1118,7 @@ impl ProjectionStore for SqliteLake {
         self.stage(applied.at, |conn, _| {
             if applied.id.of_form() {
                 let insert = "INSERT OR IGNORE INTO applied (id, at) VALUES (unhex(?1), ?2)";
-                conn.prepare_cached(insert)
-                    .and_then(|mut s| s.execute(params![applied.id.0, at]))
-                    .map_err(sql)?;
+                projection::run(conn, insert, params![applied.id.0, at])?;
             }
             let mut route = conn
                 .prepare_cached(
@@ -1122,15 +1150,9 @@ impl ProjectionStore for SqliteLake {
         *lock(&self.transaction) = None;
         self.write(|conn| {
             abandon(conn)?;
-            let dropped: String = projection::TABLES
-                .iter()
-                .map(|t| format!("DROP TABLE IF EXISTS {t};"))
-                .collect();
-            let (schema, mark) = (projection::SCHEMA, projection::mark());
-            conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {dropped} {schema} {mark} COMMIT;"
-            ))
-            .map_err(sql)
+            let remade = remade();
+            conn.execute_batch(&format!("BEGIN IMMEDIATE; {remade} COMMIT;"))
+                .map_err(sql)
         })
     }
 

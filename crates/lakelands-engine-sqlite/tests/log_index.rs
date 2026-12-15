@@ -645,11 +645,13 @@ fn an_index_written_before_the_open_read_its_end_is_read_the_same() {
 }
 
 #[test]
-fn a_writer_that_gives_its_lease_up_leaves_the_journal_empty() {
+fn a_writer_that_gives_its_lease_up_leaves_one_page_in_the_journal() {
     let dir = scratch("journal");
     let engine = open(&dir, OpenMode::Create);
     let (db, journal) = (dir.join("projection.db"), dir.join("projection.db-wal"));
     let len = || std::fs::metadata(&journal).map_or(0, |m| m.len());
+    // Its header and one frame of one page, begun at the release.
+    let one_page = || (1..=4096 + 56).contains(&len());
     let fold = |at: u64| {
         let p = engine.projection();
         p.begin().unwrap();
@@ -666,7 +668,7 @@ fn a_writer_that_gives_its_lease_up_leaves_the_journal_empty() {
     fold(1);
     assert!(len() > 0, "the fold wrote to the journal");
     engine.release_lease(&lease).unwrap();
-    assert_eq!(len(), 0, "the release truncated it");
+    assert!(one_page(), "the release truncated it, to {} bytes", len());
     assert_eq!(
         engine.projection().folded_through().unwrap(),
         Some(Position(1))
@@ -683,14 +685,14 @@ fn a_writer_that_gives_its_lease_up_leaves_the_journal_empty() {
     let _: i64 = reader
         .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
         .unwrap();
-    let asked = std::time::Instant::now();
+    let (held, asked) = (len(), std::time::Instant::now());
     engine.release_lease(&lease).unwrap();
     assert!(asked.elapsed().as_secs() < 5, "the release did not wait");
-    assert!(len() > 0, "the journal a reader holds is left");
+    assert!(len() >= held, "the journal a reader holds is left");
     reader.execute_batch("COMMIT").unwrap();
     let lease = engine.take_lease("writer").unwrap();
     engine.release_lease(&lease).unwrap();
-    assert_eq!(len(), 0, "the next release truncates it");
+    assert!(one_page(), "the next release truncates it");
     assert_eq!(
         engine.projection().folded_through().unwrap(),
         Some(Position(2))

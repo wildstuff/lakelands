@@ -874,7 +874,7 @@ pub(crate) struct Log {
     unsynced: bool,
     /// Whether the active segment's last group, a lone `lease_taken`, is
     /// written and not flushed (module doc).
-    owed: bool,
+    pub(crate) owed: bool,
     /// The block the last read inflated, which the next read most often
     /// goes on in.
     held: Option<Inflated>,
@@ -1507,10 +1507,8 @@ impl Log {
         let Some(active) = self.segments.last().filter(|_| self.owed) else {
             return Ok(());
         };
-        for path in [
-            segment_path(&self.dir, active.first),
-            index_path(&self.dir, active.first),
-        ] {
+        let first = active.first;
+        for path in [segment_path(&self.dir, first), index_path(&self.dir, first)] {
             if let Err(e) = File::open(&path).and_then(|f| (self.sync)(&path, &f)) {
                 self.unsynced = true;
                 return Err(io_error(Doing::Sync, Part::Log, e));
@@ -1655,11 +1653,9 @@ impl Log {
         if active.end <= active.checked.0 || clean && (!active.unproven || active.count == 0) {
             return Ok(());
         }
+        let doing = |flushing: bool| if flushing { Doing::Sync } else { Doing::Read };
         self.again([&[], &[]])
-            .map_err(|(e, flushing)| match flushing {
-                true => io_error(Doing::Sync, Part::Log, e),
-                false => io_error(Doing::Read, Part::Log, e),
-            })
+            .map_err(|(e, flushing)| io_error(doing(flushing), Part::Log, e))
     }
 
     /// Refuse `events` unless they continue the log as this handle has
