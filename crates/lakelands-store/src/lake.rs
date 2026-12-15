@@ -1777,10 +1777,15 @@ impl Lake {
     /// still on the road stops at its next step, and what it left stays
     /// owed in the log for the next open.
     pub(crate) fn let_go(&self) {
-        let lease = {
+        let (lease, unreleased) = {
             let mut w = lock(&self.writer);
-            w.lease.take()
+            (w.lease.take(), w.unreleased.take())
         };
+        // A lost lease a release was refused for is tried once more, so
+        // the handle a job keeps is not left refusing takes as stale.
+        if let Some(lost) = unreleased {
+            let _ = self.engine.release_lease(&lost);
+        }
         if let Some(lease) = lease {
             self.unleased();
             let _ = self.engine.release_lease(&lease);
@@ -1796,7 +1801,7 @@ impl Drop for Lake {
             .writer
             .get_mut()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(lease) = w.lease.take() {
+        for lease in [w.unreleased.take(), w.lease.take()].into_iter().flatten() {
             let _ = self.engine.release_lease(&lease);
         }
     }
