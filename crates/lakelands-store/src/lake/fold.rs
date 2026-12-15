@@ -1783,9 +1783,9 @@ pub(crate) enum Beside {
 /// What `e` does to the ontology, the only effect a declaring event has
 /// on it: the fold puts it in force through this, and so does the read of
 /// a log's tail that answers the declarations at its tip
-/// ([`Lake::declared_at_tip`]), so the two never differ. Answers whether
-/// `e` declared.
-pub(crate) fn declared_by(ontology: &mut Ontology, e: &Event) -> bool {
+/// ([`Lake::declared_at_tip`]), so the two never differ. An event that
+/// declares nothing is left alone.
+pub(crate) fn declared_by(ontology: &mut Ontology, e: &Event) {
     let (declaration, version, hash) = match &e.body {
         EventBody::Declared {
             declaration,
@@ -1807,10 +1807,9 @@ pub(crate) fn declared_by(ontology: &mut Ontology, e: &Event) -> bool {
             version,
             ..
         } => (Declaration::ValueType(declaration.clone()), *version, None),
-        _ => return false,
+        _ => return,
     };
     ontology.put_at(declaration, version, hash, e.position);
-    true
 }
 
 /// The declarations in force at a log's tip, and what it took to find them.

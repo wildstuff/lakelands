@@ -1324,6 +1324,7 @@ pub const ALL: &[Check] = &[
     ahead::BUILT_AHEAD,
     declared_tip::DECLARED_AT_TIP,
     declared_tip::DECLARED_AT_TIP_MIGRATED,
+    declared_tip::DECLARED_AT_TIP_VALUE_TYPE,
     declared_tip::DECLARED_AT_TIP_BESIDE_WRITER,
     verb_written::VERB_ONLY,
     verb_written::VERB_ONLY_TOLD,

@@ -1818,6 +1818,7 @@ belongs in the suite, not beside one engine:
 
 - `the_declarations_at_the_tip_fold_only_the_tail` — lakelands#2163: after an unclean stop that left the projection behind the log by two `declared` events, the read-only door for the declarations at the log's tip answers those a full fold of the log gives, folding the two events of the tail and not the log; it writes nothing, and its answer begins at the projection's position and ends at the log's tip
 - `the_declarations_at_the_tip_fold_a_migrated_tail` — lakelands#2163: with a `migrated` event in the tail, after a `declared` one, the declarations at the log's tip are those a full fold gives, the migrated type in its new shape and at its new version, and only the two events of the tail are folded
+- `the_declarations_at_the_tip_fold_a_value_type_migrated_tail` — lakelands#2163: with a `value_type_migrated` event in the tail, after the `declared` one of the value type, the declarations at the log's tip are those a full fold gives, the value type at its new version, and only the two events of the tail are folded
 - `the_declarations_at_the_tip_are_read_beside_a_writer` — lakelands#2163: while a writer holds the lake's lease the door answers the declarations at the log's tip, as the writer has them, folding no event once the writer has folded the tail; before the writer's open it folds the tail alone
 
 **verb written**

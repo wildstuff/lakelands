@@ -8,7 +8,7 @@ use lakelands_api::event::EventBody;
 use lakelands_api::write::{Declaration, Migration};
 
 use super::stranded::{tick, tick_at};
-use crate::fixture::{appended_below, field, type_decl};
+use crate::fixture::{appended_below, field, type_decl, value_type};
 use crate::prelude::*;
 use crate::{DeclaredAtTip, Given};
 
@@ -21,6 +21,12 @@ check!(
 check!(
     DECLARED_AT_TIP_MIGRATED = the_declarations_at_the_tip_fold_a_migrated_tail,
     "lakelands#2163: with a `migrated` event in the tail, after a `declared` one, the declarations at the log's tip are those a full fold gives, the migrated type in its new shape and at its new version, and only the two events of the tail are folded",
+    given
+);
+
+check!(
+    DECLARED_AT_TIP_VALUE_TYPE = the_declarations_at_the_tip_fold_a_value_type_migrated_tail,
+    "lakelands#2163: with a `value_type_migrated` event in the tail, after the `declared` one of the value type, the declarations at the log's tip are those a full fold gives, the value type at its new version, and only the two events of the tail are folded",
     given
 );
 
@@ -62,6 +68,25 @@ fn migrates() -> EventBody {
         version: 2,
         report_id: "tip".to_owned(),
         rekeyed: Vec::new(),
+    }
+}
+
+fn declares_value_type() -> EventBody {
+    EventBody::Declared {
+        declaration: Declaration::ValueType(value_type("grade", StorageKind::Text)),
+        schema_hash: None,
+        version: 1,
+        with_the_set: false,
+    }
+}
+
+fn migrates_value_type() -> EventBody {
+    EventBody::ValueTypeMigrated {
+        declaration: value_type("grade", StorageKind::Text),
+        version: 2,
+        renames: Vec::new(),
+        report_id: "tip".to_owned(),
+        types: Vec::new(),
     }
 }
 
@@ -152,6 +177,22 @@ async fn the_declarations_at_the_tip_fold_a_migrated_tail(store: Store, given: G
     ensure!(
         ticks.clone().any(|d| d.version == 2),
         "the door's `tick` is at the migration's version 2, as the tail has it"
+    );
+    agrees(store, &tip, &given).await?;
+    Ok(())
+}
+
+async fn the_declarations_at_the_tip_fold_a_value_type_migrated_tail(
+    store: Store,
+    given: Given,
+) -> Held {
+    let tail = vec![declares_value_type(), migrates_value_type()];
+    let (store, tip, _) = tipped(store, &given, tail).await?;
+    let grade =
+        |d: &&Declared| matches!(&d.declaration, Declaration::ValueType(v) if v.name == "grade");
+    ensure!(
+        tip.declared.iter().filter(grade).any(|d| d.version == 2),
+        "the door's `grade` is at the migration's version 2, as the tail has it"
     );
     agrees(store, &tip, &given).await?;
     Ok(())
