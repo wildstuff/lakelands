@@ -78,7 +78,10 @@ pub(crate) fn renew(db: &mut Db, names: &Names, held: &Lease) -> Result<Option<(
 }
 
 /// Record `holder` under a token above every one, imported too, where the
-/// row records `renewing` for `holder`, or always where that is `None`.
+/// row records `renewing` for `holder`, or always where that is `None`. A
+/// renewal only updates the row: one that finds none was lost with it, and
+/// beginning the lease anew at 1 would hand out a fence the log may hold
+/// already (lakelands#2170).
 fn upsert(
     db: &mut Db,
     names: &Names,
@@ -86,18 +89,25 @@ fn upsert(
     renewing: Option<u64>,
 ) -> Result<Option<(Lease, Carried)>> {
     db.transaction("BEGIN ISOLATION LEVEL READ COMMITTED", |db| {
-        let row = db.query_opt(
-            &format!(
-                "INSERT INTO {t} (one, fence, holder) VALUES (1, 1, $1) \
-                 ON CONFLICT (one) DO UPDATE SET fence = greatest({t}.fence, \
-                 (SELECT n FROM {m} WHERE k = 'import_fence')) + 1, holder = $1 \
-                 WHERE $2::bigint IS NULL OR ({t}.fence = $2 AND {t}.holder = $1) \
-                 RETURNING fence",
-                t = names.t("lease"),
-                m = names.t("meta")
-            ),
-            &[&holder, &renewing.map(|f| f as i64)],
-        )?;
+        let (t, m) = (names.t("lease"), names.t("meta"));
+        let next = format!("greatest({t}.fence, (SELECT n FROM {m} WHERE k = 'import_fence')) + 1");
+        let row = match renewing {
+            None => db.query_opt(
+                &format!(
+                    "INSERT INTO {t} (one, fence, holder) VALUES (1, 1, $1) \
+                     ON CONFLICT (one) DO UPDATE SET fence = {next}, holder = $1 \
+                     RETURNING fence"
+                ),
+                &[&holder],
+            )?,
+            Some(fence) => db.query_opt(
+                &format!(
+                    "UPDATE {t} SET fence = {next} \
+                     WHERE one = 1 AND fence = $2 AND holder = $1 RETURNING fence"
+                ),
+                &[&holder, &(fence as i64)],
+            )?,
+        };
         let Some(fence) = row.map(|r| r.get::<_, i64>(0) as u64) else {
             return Ok(None);
         };

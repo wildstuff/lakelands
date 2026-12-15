@@ -578,7 +578,15 @@ impl LakeEngine for SqliteLake {
         let mut held = lock(&self.held);
         if let Some(h) = held.as_mut() {
             // A renewal under the kept lock has nothing to recover.
+            // A take for another holder is refused as held while this
+            // handle's lease stands, and as stale once it was lost: the
+            // handle still keeps the lock, and no other may take it until
+            // it lets the lost lease go (lakelands#2170).
             if h.lease.holder != holder {
+                let (fence, current) = self.lease_file.recorded(h)?;
+                if fence != h.lease.fence {
+                    return Err(engines::lease_stale(h.lease.fence, current, fence));
+                }
                 return Err(engines::lease_held(&h.lease.holder, h.lease.fence));
             }
             if self.lease_file.renew(h)? {

@@ -827,10 +827,15 @@ impl LakeEngine for PgLake {
         }
         drop((transaction, lease, projection));
         if let Some(h) = held.as_ref() {
+            let mut db = lock(&writing.lease);
+            // A lease no longer current is stale whoever the take is for.
             if h.holder != holder {
+                let (fence, current) = lease::recorded(&mut db, &self.names)?;
+                if (fence, current.as_str()) != (h.fence, h.holder.as_str()) {
+                    return Err(engines::lease_stale(h.fence, current, fence));
+                }
                 return Err(engines::lease_held(&h.holder, h.fence));
             }
-            let mut db = lock(&writing.lease);
             let Some((renewed, carried)) = lease::renew(&mut db, &self.names, h)? else {
                 let (fence, current) = lease::recorded(&mut db, &self.names)?;
                 return Err(engines::lease_stale(h.fence, current, fence));
