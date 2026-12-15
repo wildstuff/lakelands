@@ -183,6 +183,11 @@ unique_held { unique, type, key, holder: Option<RecordKey>, unshown: bool }
 - `holder` names the record in force that holds the values, if the
   caller may read it. If the caller may not, `holder` is absent and
   `unshown` is true, as `purge_strands` tells the unseen apart (131).
+- **An unshown holder still tells something.** A caller who may not read
+  the field learns that some record in force holds the values it chose.
+  This is the sight rule of 131 as it stands, which also lets a caller
+  learn that an unseen record exists; the refusal reveals no key and no
+  value beyond the caller's own.
 - **The value is never named.** It is the caller's own, and naming it
   would turn the refusal into a read of a field the caller may not see.
 
@@ -242,6 +247,12 @@ declaration admits only text and reference fields into the set, and a
 number or decimal field comes in only through the `lookup_index.<type>`
 setting. A uniqueness admits a number or decimal field too, because the
 type asked for it.
+
+A type whose key is a single text field keeps no rows for that field:
+`text_key` makes the value the key itself, and `looked_up` leaves it out
+of the set. A uniqueness over that field alone gets no rows either and
+needs none. It says only what the key already says, since no two records
+in force share a key, and the judge reads the head at that key.
 
 The rows are filled as 057 fills them, once, at the commit that puts the
 declaration. They live in the projection only, so the uniqueness has no
@@ -338,9 +349,12 @@ delivery of
 `docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-apart-under-a-key-of-its-own.md`
 is unchanged; it seals under the resolved key.
 
-**The ingest id is made from the resolved key**, not from the candidate
-(`log::ingest_id` and `boxed_ingest_id` in
-`crates/lakelands-store/src/ingest.rs` take the record's key). A
+**The ingest id is made from the resolved key**, not from the candidate.
+`log::ingest_id` and `log::boxed_ingest_id`
+(`crates/lakelands-core/src/log.rs`) take a record key already, and their
+inputs do not change. What changes is the key their call sites in
+`crates/lakelands-store/src/ingest.rs` pass them: today the record's own
+`r.key`, after this record the key the address resolved to. A
 redelivery that mints a fresh candidate therefore finds the holder and
 answers as a duplicate, or as held, exactly as if it had carried the
 holder's key. This is an acceptance check of the build.
@@ -474,7 +488,9 @@ acceptance and the paths it owns.
   - A quarantined addressed record keeps its `by`.
 - Owns: `crates/lakelands-api/src/write*`,
   `crates/lakelands-api/src/record*`,
-  `crates/lakelands-store/src/ingest*`, the store's upsert path.
+  `crates/lakelands-store/src/ingest*`, the store's upsert path. Not
+  `crates/lakelands-core/src/log.rs`: the inputs of `ingest_id` and
+  `boxed_ingest_id` do not change, only the key the call sites pass.
 
 **E. The doors.**
 - Acceptance:
