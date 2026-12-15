@@ -78,7 +78,8 @@
 //! the first event's line, and refuse a lake of 23 by it.
 //!
 //! **All or none.** An append writes its lines to the segment, then its
-//! index lines and the commit line, and syncs the two files at once. Only
+//! index lines and the commit line, and flushes the segment, then the
+//! index: one flush each, in a row, not side by side. Only
 //! events before the last commit line exist, and a handle checks the
 //! active segment's last group against its hashes as it first reads it;
 //! what a crash left past it, or a group the check refuses, the next
@@ -89,7 +90,10 @@
 //! check from it ([`Proven`]). Bytes that differ in one byte are checked
 //! again, so damage is refused as before. How a failed sync, a crash
 //! during the syncs and the lease's rewrite of the last group go is
-//! `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`.
+//! `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. A lone
+//! `lease_taken` is flushed by the handle's next flush, and a writer
+//! finding the log where a release recorded it ended writes nothing again
+//! (`docs/decisions/132-an-append-flushes-the-disk-once-and-a-clean-open-flushes-nothing.md`).
 //!
 //! **Nothing is written behind bytes that are no event.** A write can
 //! fail after it wrote, as on a full disk, and the handle goes on under
@@ -166,7 +170,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use lakelands_api::engine::{CanonicalEvent, Frame};
 use lakelands_api::error::Result;
@@ -815,6 +819,45 @@ fn line_near(path: &Path, mut file: &File, segment: &Segment, start: u64) -> Res
     Ok(found)
 }
 
+/// What a harness has called with each path flushed ([`on_flush`]).
+static FLUSHED: OnceLock<fn(&Path)> = OnceLock::new();
+
+/// Have `hook` called with each file and directory of a log a flush made
+/// durable, for the process, as the conformance suite counts them.
+#[doc(hidden)]
+pub fn on_flush(hook: fn(&Path)) {
+    let _ = FLUSHED.set(hook);
+}
+
+/// Say that `path` was flushed ([`on_flush`]).
+pub(crate) fn flushed(path: &Path) {
+    if let Some(hook) = FLUSHED.get() {
+        hook(path);
+    }
+}
+
+/// Flush a file of the log; on macOS a segment's without the drive's
+/// cache, the index's full flush after it carrying both to the medium.
+fn flush(path: &Path, file: &File) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if path.extension() == Some("jsonl".as_ref()) {
+        return rustix::fs::fsync(file).map_err(io::Error::from);
+    }
+    let _ = path;
+    file.sync_data()
+}
+
+/// Whether `event` is a `lease_taken`, whose flush the next one carries.
+fn lease_taken(event: &CanonicalEvent) -> bool {
+    event.frame.is_none()
+        && event.bytes.windows(13).any(|w| w == b"\"lease_taken\"")
+        && serde_json::from_slice::<serde_json::Value>(&event.bytes)
+            .is_ok_and(|v| v["body"]["kind"] == "lease_taken")
+}
+
+/// A write of the log's files; an error says whether a flush failed.
+type Put = std::result::Result<(), (io::Error, bool)>;
+
 /// One lake's log, as this handle has read it.
 #[derive(Debug)]
 pub(crate) struct Log {
@@ -829,6 +872,9 @@ pub(crate) struct Log {
     /// Whether a sync failed on this handle and writing it again failed
     /// too: it writes nothing more (module doc).
     unsynced: bool,
+    /// Whether the active segment's last group, a lone `lease_taken`, is
+    /// written and not flushed (module doc).
+    owed: bool,
     /// The block the last read inflated, which the next read most often
     /// goes on in.
     held: Option<Inflated>,
@@ -1100,8 +1146,9 @@ impl Log {
             dir: dir.to_owned(),
             segments: Vec::new(),
             sealed: 0,
-            sync: |_, file| file.sync_data(),
+            sync: flush,
             unsynced: false,
+            owed: false,
             held: None,
             proven: prove.then_some(None),
         };
@@ -1124,11 +1171,13 @@ impl Log {
                 .append(true)
                 .open(&path)
                 .and_then(|f| f.sync_all())
-                .map_err(|e| io_error(Doing::Create, Part::Log, e))?;
+                .map_err(|e| io_error(Doing::Create, Part::Log, e))
+                .map(|()| flushed(&path))?;
         }
         ["log", "index"].iter().try_for_each(|sub| {
             let dir = self.dir.join(sub);
-            sync_dir(&dir).map_err(|e| io_error(Doing::Sync, Part::Log, e))
+            let synced = sync_dir(&dir).map_err(|e| io_error(Doing::Sync, Part::Log, e));
+            synced.map(|()| flushed(&dir))
         })
     }
 
@@ -1422,6 +1471,7 @@ impl Log {
                 file.set_len(len)
                     .and_then(|()| file.sync_all())
                     .map_err(|e| io_error(Doing::Truncate, Part::Log, e))?;
+                flushed(&path);
             }
         }
         Ok(())
@@ -1443,6 +1493,32 @@ impl Log {
             .iter()
             .rev()
             .find_map(|s| Some((Position(s.last()?), Digest(s.last_hash.clone()?))))
+    }
+
+    /// Where the log ends, `(first, end)`, unless anything is unflushed.
+    pub(crate) fn end(&self) -> Option<(u64, u64)> {
+        let active = self.segments.last()?;
+        (!self.unsynced && !self.owed).then_some((active.first, active.end))
+    }
+
+    /// Flush the last group where it is owed its flush, before anything
+    /// copies it or the lease is given up; a failure stops the handle.
+    pub(crate) fn flush_owed(&mut self) -> Result<()> {
+        let Some(active) = self.segments.last().filter(|_| self.owed) else {
+            return Ok(());
+        };
+        for path in [
+            segment_path(&self.dir, active.first),
+            index_path(&self.dir, active.first),
+        ] {
+            if let Err(e) = File::open(&path).and_then(|f| (self.sync)(&path, &f)) {
+                self.unsynced = true;
+                return Err(io_error(Doing::Sync, Part::Log, e));
+            }
+            flushed(&path);
+        }
+        self.owed = false;
+        Ok(())
     }
 
     /// Append `events`, whose lease the caller checked: each carrying
@@ -1474,19 +1550,24 @@ impl Log {
             (segment_path.as_path(), &lines[..], active.end),
             (index_path.as_path(), &index[..], active.index_read),
         ];
-        // A failed sync is written again and synced once more; where that
-        // second write fails in any way, the handle writes nothing more
-        // (`docs/decisions/060-an-append-syncs-its-two-files-at-once.md`).
-        let mut written = self.put(parts);
+        // A failed sync is written again, from a group owed its flush where
+        // one is, and synced once more; a second failure stops the handle.
+        // A lone `lease_taken` is not flushed: the next flush carries it.
+        let lone = fence.is_some() && events.len() == 1 && lease_taken(&events[0]);
+        let mut written = self.put(parts, !lone);
         let again = matches!(written, Err((_, true)));
         if again {
-            written = self.put(parts);
+            written = match self.owed {
+                true => self.again([&lines, &index]),
+                false => self.put(parts, true),
+            };
         }
         if let Err((e, _)) = written {
             let e = self.failed(events, &e, again);
             self.unsynced = again;
             return Err(e);
         }
+        self.owed = lone;
         let active = self.segments.last_mut().expect("checked above");
         // A group this handle wrote needs no check.
         (active.checked, active.unproven) = ((active.end, active.index_read), false);
@@ -1519,9 +1600,9 @@ impl Log {
     }
 
     /// Write each of `parts`, a file of the log, its bytes and the offset
-    /// they begin at, the segment first, then sync the files at once. An
-    /// error says whether it was a sync that failed.
-    fn put(&self, parts: [(&Path, &[u8], u64); 2]) -> std::result::Result<(), (io::Error, bool)> {
+    /// they begin at, the segment first, then, where `sync`, flush them in
+    /// that order, one after the other.
+    fn put(&self, parts: [(&Path, &[u8], u64); 2], sync: bool) -> Put {
         let mut files = Vec::new();
         for (path, bytes, at) in parts {
             let fail = |e| (e, false);
@@ -1531,47 +1612,54 @@ impl Log {
                 .map_err(fail)?;
             files.push(file);
         }
-        let sync = self.sync;
-        let (synced, indexed) = std::thread::scope(|s| {
-            // Where no thread can be made, the segment is synced here.
-            let segment = || sync(parts[0].0, &files[0]);
-            let synced = std::thread::Builder::new().spawn_scoped(s, segment);
-            let indexed = sync(parts[1].0, &files[1]);
-            let panicked = |_| Err(io::Error::other("the sync's thread panicked"));
-            let synced = match synced {
-                Ok(thread) => thread.join().unwrap_or_else(panicked),
-                Err(_) => segment(),
-            };
-            (synced, indexed)
-        });
-        synced.and(indexed).map_err(|e| (e, true))
+        for ((path, ..), file) in parts.iter().zip(&files).filter(|_| sync) {
+            (self.sync)(path, file).map_err(|e| (e, true))?;
+            flushed(path);
+        }
+        Ok(())
     }
 
-    /// Write the active segment's last group again and sync it, as a
-    /// writer takes the lease: bytes whose sync failed may be held in
-    /// memory as written, where the check found them (module doc).
-    pub(crate) fn settle(&self) -> Result<()> {
+    /// Write the active segment's last group again from where it was
+    /// checked, then `after`, the segment's bytes and the index's, and
+    /// flush both.
+    fn again(&self, after: [&[u8]; 2]) -> Put {
         let Some(active) = self.segments.last() else {
             return Ok(());
         };
         let (from, indexed) = active.checked;
-        if active.end <= from {
-            return Ok(());
-        }
         let (lines, index) = (
             segment_path(&self.dir, active.first),
             index_path(&self.dir, active.first),
         );
         let read = |path: &Path, from: u64, to: u64| bytes_at(&File::open(path)?, from, to - from);
-        let reading = |e| io_error(Doing::Read, Part::Log, e);
-        let bytes = read(&lines, from, active.end).map_err(reading)?;
-        let entries = read(&index, indexed, active.index_read).map_err(reading)?;
+        let mut bytes = read(&lines, from, active.end).map_err(|e| (e, false))?;
+        let mut entries = read(&index, indexed, active.index_read).map_err(|e| (e, false))?;
+        bytes.extend_from_slice(after[0]);
+        entries.extend_from_slice(after[1]);
         let parts = [
             (lines.as_path(), &bytes[..], from),
             (index.as_path(), &entries[..], indexed),
         ];
-        self.put(parts)
-            .map_err(|(e, _)| io_error(Doing::Sync, Part::Log, e))
+        self.put(parts, true)
+    }
+
+    /// Write the active segment's last group again and sync it, as a
+    /// writer takes the lease: bytes whose sync failed may be held in
+    /// memory as written, where the check found them (module doc); not
+    /// where the last release recorded the log `ended` there, checked.
+    pub(crate) fn settle(&self, ended: Option<(u64, u64)>) -> Result<()> {
+        let Some(active) = self.segments.last() else {
+            return Ok(());
+        };
+        let clean = ended == Some((active.first, active.end));
+        if active.end <= active.checked.0 || clean && (!active.unproven || active.count == 0) {
+            return Ok(());
+        }
+        self.again([&[], &[]])
+            .map_err(|(e, flushing)| match flushing {
+                true => io_error(Doing::Sync, Part::Log, e),
+                false => io_error(Doing::Read, Part::Log, e),
+            })
     }
 
     /// Refuse `events` unless they continue the log as this handle has
@@ -1615,7 +1703,7 @@ impl Log {
     }
 
     /// The fence of the event at `position`.
-    fn fence_at(&mut self, position: u64) -> Result<u64> {
+    pub(crate) fn fence_at(&mut self, position: u64) -> Result<u64> {
         self.read(Position(position), 1)?
             .first()
             .map(|e| e.fence)
@@ -1700,6 +1788,7 @@ impl Log {
         first: &mut dyn FnMut(&SegmentDigest) -> Result<Vec<CanonicalEvent>>,
     ) -> Result<Option<SegmentDigest>> {
         self.recover()?;
+        self.flush_owed()?;
         let Some(active) = self.segments.last() else {
             return Ok(None);
         };
@@ -1735,12 +1824,14 @@ impl Log {
             File::create(path)
                 .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
                 .map_err(|e| io_error(Doing::Write, part, e))
+                .map(|()| flushed(path))
         };
         let (log, beside) = (self.dir.join("log"), self.dir.join("index"));
         // The index and its name are durable before the segment's name
         // exists: a segment that is listed has its events committed.
         let written = write(&index_path, Part::LogIndex, &index)
             .and_then(|()| sync_dir(&beside).map_err(|e| io_error(Doing::Sync, Part::LogIndex, e)))
+            .map(|()| flushed(&beside))
             .and_then(|()| write(&partial, Part::Segment, &lines))
             .and_then(|()| {
                 fs::rename(&partial, &segment).map_err(|e| io_error(Doing::Rename, Part::Log, e))
@@ -1757,6 +1848,7 @@ impl Log {
             let detail = Detail::io(&e);
             Error::unavailable(Situation::SealUnsure { detail })
         })?;
+        flushed(&log);
         self.refresh().map_err(|e| {
             let (last, cause) = (Position(last), Box::new(e));
             Error::unavailable(Situation::SealedNotRead { last, cause })

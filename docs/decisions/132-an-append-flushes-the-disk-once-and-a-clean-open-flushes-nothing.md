@@ -3,15 +3,14 @@
 ## What is decided
 
 **Accepted** on lakelands#2093, in the epic lakelands#2125 (2026-12-15,
-by the operator, who answered questions 1 to 4 as recommended; question
-5 stays open on a second Linux disk). It extends
+by the operator, who answered questions 1 to 4 as recommended, and
+question 5 the same day after a second Linux disk). It extends
 `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. 060's
 rules stay: the segment and the index are both on disk before an append
 returns, a failed sync writes the group again and a second failure stops
 the handle, and every open checks the last group's digest. This record
 changes how the two files reach the disk, and what a writer's open
-writes and flushes. The build (lakelands#2093) does not start until the
-Linux bar is decided (question 5).
+writes and flushes. The build is lakelands#2176.
 
 ### What it costs today
 
@@ -322,10 +321,10 @@ first apply, and the open of an empty lake ≤ 5 ms wall.**
 - **On Linux**, the Linux column shows the durable bar cannot be met on
   the measured disk: one flush is 6.1 ms, above the 3 ms margin by
   itself (SQLite 15.1 ms against memory 3.0 ms). The open bar can be met
-  (3.2 ms of CPU, zero flushes). The proposed Linux bar is the macOS
-  rule: **durable ≤ memory + 3 ms + one `fdatasync` median**, measured
-  in the same run, and the open bar unchanged. Whether that or D is
-  right is open question 5.
+  (3.2 ms of CPU, zero flushes). The Linux bar is the macOS rule
+  (question 5): **SQLite durable ≤ memory + 3 ms + one `fdatasync`
+  median**, measured in the same run, and **the open of an empty lake
+  ≤ 5 ms wall with zero flushes**.
 - **On macOS with `F_FULLFSYNC`**, the durable bar cannot be met by any
   option that keeps 060's promise: one flush is 4.0 ms, above the 3 ms
   margin on its own. The proposed macOS bar is **durable ≤ memory + 3 ms
@@ -625,14 +624,12 @@ operator's.
      + one flush median here too (the same rule as macOS), or whether
      D is reopened.
 
-   *Answer (2026-12-15), open:* before the build, the Linux numbers are
-   measured on a second Linux disk. The Linux bar is decided with the
-   operator after that measurement, and the record gains the second
-   column and the bar then. Until then the durable bar on Linux stays
-   open and the build does not start.
-
-   The second disk's numbers are in "Linux measurement, second disk"
-   above; the bar is still the operator's.
+   *Answer (2026-12-15):* the Linux numbers were measured on a second
+   Linux disk first ("Linux measurement, second disk" above). Then the
+   operator decided: the Linux bar is the macOS rule. **SQLite durable ≤
+   memory + 3 ms + one `fdatasync` median**, measured in the same run,
+   and **the open of an empty lake ≤ 5 ms wall with zero flushes**. D
+   stays declined.
 
 ## How it came to be
 
@@ -646,3 +643,6 @@ operator's.
   run.
 - Accepted on 2026-12-15 by the operator: questions 1 to 4 as
   recommended, question 5 open on a second Linux disk.
+- Question 5 answered the same day, after the second disk: the Linux
+  bar is the macOS rule. Built in lakelands#2176, with the five checks
+  in the conformance suite (`checks/flushes.rs`).

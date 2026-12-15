@@ -186,6 +186,13 @@ fn hold(dir: &std::path::Path) -> Result<File> {
 }
 
 impl SqliteLake {
+    /// Where the log ends, flushed, as a release records it.
+    fn ended(&self) -> Option<(u64, u64)> {
+        let mut log = lock(&self.log);
+        log.flush_owed().ok()?;
+        log.end()
+    }
+
     pub(crate) fn open(
         lake: LakeId,
         (dir, projection): (PathBuf, PathBuf),
@@ -545,7 +552,7 @@ impl Drop for SqliteLake {
     /// is marked built through the position it is folded through.
     fn drop(&mut self) {
         if let Some(held) = lock(&self.held).take() {
-            let _ = self.lease_file.release(held);
+            let _ = self.lease_file.release(held, self.ended());
         }
         if let Some(mut building) = lock(&self.building).take() {
             self.disconnect();
@@ -595,12 +602,15 @@ impl LakeEngine for SqliteLake {
             let (fence, current) = self.lease_file.recorded(h)?;
             return Err(engines::lease_stale(h.lease.fence, current, fence));
         }
-        let taken = self.lease_file.take(holder)?;
         // What a writer that ended mid-append left uncommitted is cut off
-        // before this one appends, and its last group is written again.
+        // before this one appends, and its last group is written again
+        // unless the last release flushed it; the token is past the log's.
         let mut log = lock(&self.log);
-        log.recover()?;
-        log.settle()?;
+        let taken = self.lease_file.take(holder, || {
+            log.recover()?;
+            log.tip().map_or(Ok(0), |(at, _)| log.fence_at(at.0))
+        })?;
+        log.settle(taken.ended)?;
         log.sweep()?;
         // A scratch an earlier builder left unfit to swap in is removed by
         // the next writer once it holds the lease: an open the lease then
@@ -628,6 +638,9 @@ impl LakeEngine for SqliteLake {
     fn release_lease(&self, lease: &Lease) -> Result<()> {
         let mut held = lock(&self.held);
         if held.as_ref().is_some_and(|h| h.lease == *lease) {
+            // A `lease_taken` still owed its flush is flushed before the
+            // projection's journal is checkpointed past it.
+            let ended = self.ended();
             // The writer leaves an empty journal behind. It does not wait
             // for a reader that holds a snapshot of it, and a journal it
             // could not truncate is no failure of the release: the next
@@ -644,7 +657,7 @@ impl LakeEngine for SqliteLake {
             *lock(&self.heads) = None;
             drop(lock(&self.writer).take());
             self.lease_file
-                .release(held.take().expect("checked above"))?;
+                .release(held.take().expect("checked above"), ended)?;
         }
         Ok(())
     }

@@ -223,7 +223,7 @@ fn a_failed_sync_is_written_again_and_a_second_failure_stops_the_handle() {
         assert_eq!(again.read(Position(0), 9).unwrap(), events[..6], "{file}");
         again.sync = flaky;
         let asked = ASKED.load(SeqCst);
-        again.settle().unwrap();
+        again.settle(None).unwrap();
         let synced = ASKED.load(SeqCst) - asked;
         assert_eq!(synced, 2, "{file}: the last group synced again");
         again.append(Some(1), &events[6..]).unwrap();

@@ -9,12 +9,15 @@ fn scratch(name: &str) -> std::path::PathBuf {
 fn a_dropped_lease_is_released_while_a_copy_of_its_descriptor_lives() {
     let dir = scratch("dropped");
     let lease = super::LeaseFile::new(&dir);
-    let held = lease.take("first").unwrap();
+    let held = lease.take("first", || Ok(0)).unwrap();
     let copy = held.file.try_clone().unwrap();
-    assert!(lease.take("second").is_err(), "the lease is held once");
+    assert!(
+        lease.take("second", || Ok(0)).is_err(),
+        "the lease is held once"
+    );
     drop(held);
     assert!(
-        lease.take("third").is_ok(),
+        lease.take("third", || Ok(0)).is_ok(),
         "the lock outlived the dropped lease"
     );
     drop(copy);
@@ -30,8 +33,8 @@ fn a_dropped_lease_is_released_while_a_copy_of_its_descriptor_lives() {
 fn a_take_while_another_handle_holds_the_lease_answers_held() {
     let dir = scratch("held");
     let lease = super::LeaseFile::new(&dir);
-    let first = lease.take("first").unwrap();
-    let told = match lease.take("second") {
+    let first = lease.take("first", || Ok(0)).unwrap();
+    let told = match lease.take("second", || Ok(0)) {
         Ok(_) => panic!("the lease was taken twice"),
         Err(e) => e.to_string(),
     };
@@ -65,7 +68,7 @@ fn a_read_refused_by_another_handles_lock_names_no_holder() {
 fn a_held_lease_is_read_through_the_file_it_holds() {
     let dir = scratch("read-held");
     let lease = super::LeaseFile::new(&dir);
-    let mut held = lease.take("holder").unwrap();
+    let mut held = lease.take("holder", || Ok(0)).unwrap();
     let fence = held.lease.fence;
     std::fs::rename(dir.join("lease"), dir.join("lease.moved")).unwrap();
     assert_eq!(
@@ -103,7 +106,7 @@ fn a_record_read_while_it_is_overwritten_is_the_old_one_the_new_one_or_refused()
             holder: "holder".to_owned(),
             ..Default::default()
         };
-        super::write(&mut file, &recorded).unwrap();
+        super::write(&mut file, &recorded, true).unwrap();
         std::fs::read(&path).unwrap()
     };
     for (was, is) in [(19, 20), (99, 100), (5, 61)] {
@@ -129,7 +132,7 @@ fn a_record_read_while_it_is_overwritten_is_the_old_one_the_new_one_or_refused()
 fn a_reader_beside_a_renewing_holder_reads_a_fence_it_had() {
     let dir = scratch("renewing");
     let lease = super::LeaseFile::new(&dir);
-    let mut held = lease.take("holder").unwrap();
+    let mut held = lease.take("holder", || Ok(0)).unwrap();
     let first = held.lease.fence;
     let renewals = 40;
     std::thread::scope(|s| {
