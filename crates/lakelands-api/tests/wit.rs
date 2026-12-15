@@ -1924,10 +1924,10 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
         ("purge_moved", members(&purge_moved())),
         (
             "vector_coverage",
-            members(&lakelands_api::read::VectorCoverage {
-                field: "vec".into(),
-                embedded: 3,
-                due: 1,
+            members(&{
+                let mut c = lakelands_api::read::VectorCoverage::of("vec".into());
+                (c.embedded, c.due, c.refused) = (3, 1, 2);
+                c
             }),
         ),
         (

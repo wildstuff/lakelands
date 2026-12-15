@@ -1962,6 +1962,7 @@ interface types {
         field: field-name,
         embedded: u64,
         due: u64,
+        refused: u64,
     }
 
     /// What one compact measured of the projection's storage, in bytes,

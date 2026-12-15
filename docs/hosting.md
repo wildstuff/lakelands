@@ -1875,7 +1875,15 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   own `max_batch`, so a halving sends again the requests that had
   succeeded; and a fault in one item of a `2xx` reply (wrong dimensions,
   a value that is not finite, a wrong count) is `Unavailable` and still
-  fails the texts beside it.
+  fails the texts beside it. `vector_coverage` keeps the two apart
+  (lakelands#2189): `due` counts the texts still to embed, `refused`
+  the live records whose text the backend refused for good. A refused
+  text is not due, and `refused` never falls by itself, so a host waits
+  on `due` alone and reads `refused` as the count it has to act on.
+  What a host does about one: shorten or split the text, or write it
+  again changed. The record is due again, and embedded by the next
+  write that owes a call or by `recompute`. An older server's answer
+  carries no `refused`; it reads as 0.
 - **A write that changes nothing is still a write.** An upsert of the
   values a record already holds appends an event and raises the version:
   it says who vouches for the values and when, a trigger reacts to it,

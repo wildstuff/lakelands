@@ -55,6 +55,13 @@ a principal, and each appends nothing.**
   counted embedded where its field holds a vector and due where it
   holds text to embed but no vector. The counts then match what that
   principal's search reaches.
+- A text the embedder refused for good is neither embedded nor due: it
+  is counted in `refused`, over the same records the other two are. Due
+  is what a later call can still make; a refusal of the text does not
+  fall until the text changes, so a host that waits on `due == 0`
+  would otherwise wait forever. A changed text is due again, or
+  embedded, and leaves `refused`. A failure that may pass (weather)
+  stays due.
 
 ### A purge's report is refused where the purge would be
 

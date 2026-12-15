@@ -521,16 +521,37 @@ impl<'de> Deserialize<'de> for Get {
 }
 
 /// How much of one embedding field is embedded, as
-/// `LakeStore::vector_coverage` answers it at the head.
+/// `LakeStore::vector_coverage` answers it at the head. A host waits on
+/// `due` alone: `refused` never falls by itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VectorCoverage {
     /// The field.
     pub field: FieldName,
     /// Live records whose field holds a vector.
     pub embedded: u64,
     /// Live records whose field holds no vector although its `embed.from`
-    /// fields hold text: never embedded, failed, or waiting for a retry.
+    /// fields hold text: never embedded, failed and waiting for a retry. A
+    /// text refused for good is not due.
     pub due: u64,
+    /// Live records whose `embed.from` text the embedder refused for good
+    /// (`Refusal::Invalid`, recorded as `{"error": …, "refused": true}` for
+    /// the record's current input). The record gets no vector unless that
+    /// text changes, and then it is due again.
+    #[serde(default)]
+    pub refused: u64,
+}
+
+impl VectorCoverage {
+    /// No record counted yet for `field`.
+    pub fn of(field: FieldName) -> Self {
+        VectorCoverage {
+            field,
+            embedded: 0,
+            due: 0,
+            refused: 0,
+        }
+    }
 }
 
 #[cfg(test)]

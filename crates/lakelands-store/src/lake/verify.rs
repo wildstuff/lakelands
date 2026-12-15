@@ -177,11 +177,7 @@ impl Lake {
         let read = |f: &&FieldDecl| f.embed.is_some() && sees.is_none_or(|s| s.reads(ty, &f.name));
         let fields: Vec<&FieldDecl> = decl.fields.iter().filter(read).collect();
         let mut out: Vec<_> = (fields.iter())
-            .map(|f| lakelands_api::read::VectorCoverage {
-                field: f.name.clone(),
-                embedded: 0,
-                due: 0,
-            })
+            .map(|f| lakelands_api::read::VectorCoverage::of(f.name.clone()))
             .collect();
         let narrowed = sees.filter(|s| !s.sees_all() || s.narrows(ty));
         let embed = |f: &FieldDecl, r: &StoredRecord| {
