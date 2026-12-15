@@ -328,7 +328,7 @@ jobs:
 
   # The host surface changes only by its rule
   # (docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md):
-  # against the release scripts/release/surface-accepted names, each change
+  # against the newest minor release tag merged into the branch, each change
   # the tool finds is an addition, a removal the release deprecated, or a
   # line of that list. Blocking. The tool and the compiler are pinned
   # together: the tool reads only the rustdoc formats it ships, so a
@@ -348,6 +348,8 @@ jobs:
         with:
           tool: cargo-semver-checks@0.50.0
       - run: scripts/release/surface-baseline-test.sh
+        if: github.event_name != 'merge_group'
+      - run: scripts/release/surface-fresh-test.sh
         if: github.event_name != 'merge_group'
       - run: scripts/release/surface-baseline.sh
         if: github.event_name != 'merge_group'

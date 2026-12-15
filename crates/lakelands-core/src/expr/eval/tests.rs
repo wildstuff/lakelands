@@ -458,6 +458,7 @@ fn settings_and_provenance_come_from_the_scope() {
             procedure_version: None,
             error: None,
             erased: false,
+            refused: false,
             left_behind: false,
             on_behalf_of: None,
         },

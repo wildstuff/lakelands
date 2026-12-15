@@ -55,6 +55,15 @@ a principal, and each appends nothing.**
   counted embedded where its field holds a vector and due where it
   holds text to embed but no vector. The counts then match what that
   principal's search reaches.
+- A text the embedder refused for good is neither embedded nor due: it
+  is counted in `refused`, over the same records the other two are. Due
+  is what a later call can still make; a refusal of the text does not
+  fall until the text changes, so a host that waits on `due == 0`
+  would otherwise wait forever. A changed text is due again, or
+  embedded, and leaves `refused`. A failure that may pass (weather)
+  stays due. Which records are refused a read `with_meta` says: the
+  field's meta carries `refused: true` beside `error` (decision 010),
+  and the count follows that flag.
 
 ### A purge's report is refused where the purge would be
 
@@ -138,8 +147,15 @@ a principal, and each appends nothing.**
   where the selection can reach such a type by the declaration: the
   source may bring a value into it and, for what was written before a
   time, it was declared before that time (under the name it bears now).
-  The flag reads the declaration as it stood, never the rows, so it
-  says nothing a principal could not learn from the ontology. Its events,
+  A set of no delivery reaches no type, nor does what was seen before
+  the first instant a `seen_at` may state (the start of year 0). Any
+  other selection of deliveries, or of what was seen before a time,
+  reaches every type the source may bring: no declaration bounds which
+  types a delivery's windows wrote, and a `seen_at` is the source's
+  word, not the lake's clock. A purge naming no type is judged the
+  same way. The flag reads the declaration as it stood, never the
+  rows, so it says nothing a principal could not learn from the
+  ontology. Its events,
   deliveries, keys and fields are counted as if the source had written
   no record of such a type; `log_events` stays the log's length, which
   `position` already states.
@@ -223,4 +239,6 @@ for the person; the lake carries no text.
   id is the digest of the rows it is shown, never the host's over rows
   it is not, and the act refuses it stale where a row is hidden; a
   take-back's `beyond_sight` is narrowed by the types its time reaches
-  in the declaration.
+  in the declaration; one of no delivery, or of what was seen before
+  year 0, raises none, and a delivery, a later `seen_at` and a purge
+  are judged by what the source may bring.

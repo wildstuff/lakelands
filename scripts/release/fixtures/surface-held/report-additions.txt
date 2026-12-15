@@ -1,0 +1,7 @@
+=== lakelands-api
+--- failure enum_variant_added: enum variant added on exhaustive enum ---
+
+Failed in:
+  variant Case:New in /work/crates/lakelands-api/src/error.rs:3
+
+=== own

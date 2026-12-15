@@ -54,18 +54,21 @@ is none of these:
 It also refuses a line of the list that no change answers.
 
 The list is the reviewed exception: a change the pull request names,
-and the next release's notes name. Once a release is tagged, the
-baseline becomes the new tag and the list empties. That step is checked,
-not remembered: `scripts/release/surface-baseline.sh` refuses a baseline
-that is not the newest minor tag merged into the branch (a tag at the
-commit itself is the release being cut and does not count), and
-`scripts/release/surface-baseline-test.sh` holds it to a throwaway
-repository.
+and the next release's notes name. The baseline is the newest minor tag
+merged into the branch, found by `scripts/release/surface-lib.sh`; no
+pull request moves it. The list's `baseline` line says which release its
+entries were accepted against. Once a newer release is tagged the entries
+are spent: `surface-held.sh` ignores them with a notice, and
+`scripts/release/surface-baseline.sh` passes with the same notice, while
+a line that names no tag, or one newer than the newest, is refused. A pull
+request that needs an entry sets the line to the newest tag, drops the
+spent entries and adds its own. `scripts/release/surface-baseline-test.sh`
+holds the check to a throwaway repository.
 
 The job judges a pull request against develop as it stood when its CI
 ran. Two merges may each hold alone and break develop together, so a
 pull request merges only on a judgement that is still current
-(`scripts/release/surface-fresh.sh`). `scripts/release/surface-held-test.sh`
+(`scripts/release/surface-fresh.sh`), which counts a minor release tag cut since the run as a change, since the tag moves the baseline with no commit. `scripts/release/surface-held-test.sh`
 holds the judgement to a fixture.
 
 ## Why

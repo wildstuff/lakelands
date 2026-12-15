@@ -1597,6 +1597,144 @@ async fn vector_coverage_counts_embedded_and_due_records_at_the_head(store: Stor
     Ok(())
 }
 
+check! { VECTOR_COVERAGE_REFUSED = vector_coverage_counts_a_text_refused_for_good_apart_from_due, "022, extended, lakelands#2189 and 116: vector_coverage answers, per embedding field, the records whose text the embedder refused for good (`refused`) apart from those still due: a text that fails transiently stays due, a refused one is not due, and a refused record whose text changes is due again, or embedded once the backend takes the new text; a principal whose sight narrows the type is answered the same counts over the records it is answered", embedding }
+/// `(embedded, due, refused)` of `vec` in a coverage answer.
+fn triple(c: &[lakelands_api::read::VectorCoverage]) -> Result<(u64, u64, u64), String> {
+    match c {
+        [one] if one.field.as_str() == "vec" => Ok((one.embedded, one.due, one.refused)),
+        other => Err(format!("{other:?}")),
+    }
+}
+
+async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: Store) -> Held {
+    use super::only::holder;
+    let l = Lake::of(store.as_ref());
+    l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
+    let (refused, failing) = (format!("{UNREACHABLE} coverage"), "Refused harbour failing");
+    unplug_text(failing);
+    for (key, title) in [
+        ("n1", "Refused harbour one"),
+        ("n2", "Refused harbour two"),
+        ("n3", failing),
+        ("n4", refused.as_str()),
+        ("n0", ""),
+    ] {
+        l.upsert("note", key, json!({"title": title})).await?;
+    }
+    let note = TypeName::from("note");
+    let asked = l.cat.vector_coverage(&l.own, &note).await;
+    let got = triple(&asked.must("asking vector_coverage of `note`")?.data);
+    ensure!(
+        got == Ok((2, 1, 1)),
+        "two notes are embedded, one fails with weather and one holds a refusal for good:          (embedded, due, refused) is (2, 1, 1), and vector_coverage answered {got:?}"
+    );
+    // The record says it too: a refusal for good carries `error` and
+    // `refused`; weather carries `error` alone; a vector carries neither.
+    let marks = |key: &str, r: &Record| {
+        let m = r.meta.get("vec");
+        (
+            key.to_owned(),
+            m.is_some_and(|m| m.error.is_some()),
+            m.is_some_and(|m| m.refused),
+        )
+    };
+    let mut got = Vec::new();
+    for key in ["n4", "n3", "n1"] {
+        got.push(marks(key, &l.read("note", key).await?));
+    }
+    ensure!(
+        got == [
+            ("n4".to_owned(), true, true),
+            ("n3".to_owned(), true, false),
+            ("n1".to_owned(), false, false)
+        ],
+        "read with provenance, the refused note's `vec` meta holds `error` and `refused`, the note \
+         that failed with weather `error` alone, and the embedded one neither; (key, error, \
+         refused) read {got:?}"
+    );
+    let s = store.as_ref();
+    for (who, only, key, want) in [
+        ("sees_refused", refused.as_str(), "n4", (0, 0, 1)),
+        ("sees_failing", failing, "n3", (0, 1, 0)),
+        ("sees_one", "Refused harbour one", "n1", (1, 0, 0)),
+    ] {
+        let sight = json!({"default": "read", "types": {"note": {"only": {"title": only}}}});
+        let who = holder(s, who, sight);
+        let seen = crate::fixture::read(l.cat.as_ref(), &who, "note", key).await?;
+        let seen = marks(key, &seen);
+        let marked = (seen.1, seen.2) == (want.1 + want.2 == 1 && key != "n1", want.2 == 1);
+        ensure!(
+            marked,
+            "`{}`, answered `note` `{key}`, reads its `vec` meta as (error, refused) {:?}; it \
+             is the record's marker, as the owner reads it",
+            who.id,
+            (seen.1, seen.2)
+        );
+        let asked = l.cat.vector_coverage(&who, &note).await;
+        let got = triple(
+            &asked
+                .must("a narrowed principal asking vector_coverage")?
+                .data,
+        );
+        ensure!(
+            got == Ok(want),
+            "`{}`, answered the one note titled {only:?}, asked vector_coverage: (embedded, due, \
+             refused) is {want:?}, and it was answered {got:?}",
+            who.id
+        );
+    }
+    // New content is a new input: the refused note is due again, and the
+    // backend takes this text.
+    let better = "Refused harbour shortened";
+    l.upsert("note", "n4", json!({"title": better})).await?;
+    plug_text(failing);
+    recomputed(&l).await?;
+    let now = l.read("note", "n4").await?;
+    ensure!(
+        now.meta
+            .get("vec")
+            .is_some_and(|m| !m.refused && m.error.is_none()),
+        "a refused note whose text changed holds the new output and no `refused`; its `vec` meta \
+         reads {:?}",
+        now.meta.get("vec")
+    );
+    let asked = l.cat.vector_coverage(&l.own, &note).await;
+    let got = triple(
+        &asked
+            .must("asking vector_coverage after the new text")?
+            .data,
+    );
+    ensure!(
+        got == Ok((4, 0, 0)),
+        "a refused note whose text changed is embedded once the backend takes it, and the \
+         retry makes the failing one: (4, 0, 0) is expected, and vector_coverage answered {got:?}"
+    );
+    // A new text that is refused again is refused, not due.
+    let again = format!("{UNREACHABLE} coverage again");
+    l.upsert("note", "n4", json!({"title": again})).await?;
+    let asked = l.cat.vector_coverage(&l.own, &note).await;
+    let got = triple(
+        &asked
+            .must("asking vector_coverage after a second refusal")?
+            .data,
+    );
+    ensure!(
+        got == Ok((3, 0, 1)),
+        "a note whose new text is refused again is refused, and no longer embedded: (3, 0, 1) \
+         is expected, and vector_coverage answered {got:?}"
+    );
+    let again = l.read("note", "n4").await?;
+    ensure!(
+        again
+            .meta
+            .get("vec")
+            .is_some_and(|m| m.refused && m.error.is_some()),
+        "a note whose new text is refused again is marked `refused`; its `vec` meta reads {:?}",
+        again.meta.get("vec")
+    );
+    Ok(())
+}
+
 check! { EMBED_DEFERRED = a_write_that_defers_its_computed_fields_answers_before_them, "022, extended: a write made with `defer_computed_fields` answers at its own position while its embedding is being made: there its record reads with its text and a `vec` holding no value and no error, a lexical search finds it at once and a vector search leaves it out without failing; a task of the lake's own then makes the embedding, no later write asked, and the vector search finds it; a write without the option answers with its vector filled", embedding }
 check! { EMBED_DEFERRED_UPDATE = a_record_written_again_while_its_deferred_embedding_is_made_ends_with_its_latest_text, "022, extended: a record written again with `defer_computed_fields` holds no vector of its earlier text while its new text's embedding is made, and one written again while that embedding is in flight ends with the vector of its latest text, though that vector was recorded before the earlier text's answer, or its latest text's call waited behind the one in flight", embedding }
 check! { EMBED_DEFERRED_VERB = a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_waits, "022, extended: a call of a verb that writes made with `defer_computed_fields` answers at its own position, the embedding of the text it wrote holding no value and no error there, and a task of the lake's own makes it; a call that hands an external verb to its executor waits for the executor as without the option and answers with its output", embedding }

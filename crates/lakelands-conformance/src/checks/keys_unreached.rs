@@ -242,7 +242,7 @@ impl Left {
 
 check!(
     KEYS_GIVEN_BACK = a_key_the_host_said_was_left_behind_is_never_sealed_under_again,
-    "129: after the host said `crm`'s keys were left behind, a key store that gives them back again is not sealed under: `crm`'s next ingest seals under a new version and reads `name` Bob, a later window of `r`'s delivery seals apart under a new key and reads Sue, a rebuild and a lake opened again read `p1`'s `name` as no value, left behind and not erased, and its computed `loud` as no value, while its `city` reads Oslo",
+    "129: after the host said `crm`'s keys were left behind, a key store that gives them back again is not sealed under: `crm`'s next ingest seals under a new version and reads `name` Bob, a later window of `r`'s delivery seals apart under a new key and reads Sue, a rebuild and a lake opened again read `p1`'s `name` as no value, left behind and not erased, and its computed `loud`, whose output was sealed under `crm`'s version, as no value, while its `city` reads Oslo",
     given
 );
 

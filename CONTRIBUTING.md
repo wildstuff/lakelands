@@ -176,7 +176,9 @@ the maintainers decide and size the raise. Do not add the row yourself.
   `#[deprecated(since = "0.X.0", note = "<what to use instead>")]`: a
   pull request that would remove one deprecates it instead, and names
   what replaces it. A break that cannot wait is a line of
-  `scripts/release/surface-accepted`, named in the pull request; the
+  `scripts/release/surface-accepted`, named in the pull request, with
+  the file's `baseline` line set to the newest minor release tag and the
+  entries of older releases dropped (they are spent); the
   `host-surface` job refuses any other.
 - The on-disk format is a specification. A change to it is a change to
   the spec document first, with a version bump, and to the code second.

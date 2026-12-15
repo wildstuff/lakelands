@@ -2,7 +2,11 @@
 # change the next release's notes name: `<crate>`, the lint and the item
 # as `cargo semver-checks` names it (a constant with its file), apart by
 # tabs. scripts/release/surface-held.sh refuses
-# any other, and any line here that no change answers. At a release the
-# baseline becomes the new tag and the list empties
+# any other, and any line here that no change answers. The baseline line
+# names the release the entries below were accepted against; the check
+# itself judges against the newest minor release tag, and entries under an
+# older line are spent and ignored. A pull request that needs an entry sets
+# the line to the newest tag and drops the spent entries
 # (docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md).
 baseline v0.40.0
+lakelands-api	struct_marked_non_exhaustive	struct VectorCoverage
