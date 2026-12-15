@@ -848,6 +848,7 @@ const PROVEN_KEPT: usize = 4;
 
 /// The groups handles that read a log's ends checked whole, which the
 /// next handle on the same directory takes.
+// INTERIM: lakelands#2091 — goes when the store passes its handle on from the ends read.
 static PROVEN: Mutex<Vec<Proven>> = Mutex::new(Vec::new());
 
 /// A group of the active segment that a handle checked whole ([`whole`]):
