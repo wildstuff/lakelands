@@ -964,12 +964,7 @@ impl Lake {
                     }
                 }
                 replacing(w, staged, declaration);
-                w.ontology.put_at(
-                    declaration.clone(),
-                    *version,
-                    schema_hash.clone(),
-                    e.position,
-                );
+                declared_by(&mut w.ontology, e);
                 projection.put_declaration(
                     declaration,
                     *version,
@@ -1001,12 +996,7 @@ impl Lake {
                 let decl = Declaration::Type(migration.to.clone());
                 let again = computing_changed(&before, &migration.to);
                 replacing(w, staged, &decl);
-                w.ontology.put_at(
-                    decl.clone(),
-                    *version,
-                    Some(schema_hash.clone()),
-                    e.position,
-                );
+                declared_by(&mut w.ontology, e);
                 projection.put_declaration(&decl, *version, Some(schema_hash), e.position)?;
                 // The lake's list of renames takes the fields this migration
                 // renames, and each link type a renamed relation moves.
@@ -1060,7 +1050,7 @@ impl Lake {
                 }
                 let decl = Declaration::ValueType(declaration.clone());
                 replacing(w, staged, &decl);
-                w.ontology.put_at(decl.clone(), *version, None, e.position);
+                declared_by(&mut w.ontology, e);
                 projection.put_declaration(&decl, *version, None, e.position)?;
                 let step = Values::new(&w.ontology, e.position, &declaration.name, renames);
                 // What reads a renamed value is computed again, as of this
@@ -1788,6 +1778,53 @@ pub(crate) enum Beside {
     /// The whole log, told the acts of removal the projection lists, as
     /// [`Turn::rebuild`] folds.
     Rebuild,
+}
+
+/// What `e` does to the ontology, the only effect a declaring event has
+/// on it: the fold puts it in force through this, and so does the read of
+/// a log's tail that answers the declarations at its tip
+/// ([`Lake::declared_at_tip`]), so the two never differ. Answers whether
+/// `e` declared.
+pub(crate) fn declared_by(ontology: &mut Ontology, e: &Event) -> bool {
+    let (declaration, version, hash) = match &e.body {
+        EventBody::Declared {
+            declaration,
+            schema_hash,
+            version,
+            ..
+        } => (declaration.clone(), *version, schema_hash.clone()),
+        EventBody::Migrated {
+            migration,
+            schema_hash,
+            version,
+            ..
+        } => {
+            let decl = Declaration::Type(migration.to.clone());
+            (decl, *version, Some(schema_hash.clone()))
+        }
+        EventBody::ValueTypeMigrated {
+            declaration,
+            version,
+            ..
+        } => (Declaration::ValueType(declaration.clone()), *version, None),
+        _ => return false,
+    };
+    ontology.put_at(declaration, version, hash, e.position);
+    true
+}
+
+/// The declarations in force at a log's tip, and what it took to find them.
+pub struct Tipped {
+    /// The ontology the log's declarations make, as a fold of the whole
+    /// log makes it, without the tool names a writer gives it.
+    pub ontology: Ontology,
+    /// Where the projection stood, and the read went on from; none for a
+    /// projection that holds nothing.
+    pub from: Option<Position>,
+    /// The log's last event; none for a log that holds none.
+    pub through: Option<Position>,
+    /// How many events the read went through: the log's tail.
+    pub events: u64,
 }
 
 /// What a build beside the projection folded.

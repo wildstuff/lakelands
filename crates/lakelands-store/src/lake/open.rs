@@ -310,6 +310,35 @@ impl Lake {
         })
     }
 
+    /// The declarations in force at the log's tip, read beside any writer:
+    /// the projection opened to read holds those at its position, and the
+    /// log's tail after it is read, its declaring events put in force as
+    /// the fold puts them ([`fold::declared_by`]). It writes nothing, takes
+    /// no lease and costs the tail, not the log. A projection of another
+    /// layout is refused as a read of it is.
+    pub(crate) fn declared_at_tip(location: &Location, seams: Seams) -> Result<fold::Tipped> {
+        let opened = opened(location, &seams, OpenMode::Read)?;
+        let view = opened.engine.view(None)?;
+        let from = view.position();
+        let mut ontology = Ontology::at(view.as_ref())?;
+        drop(view);
+        let lake = Lake::assemble(location, seams, opened.engine, None);
+        let (mut through, mut events) = (from, 0);
+        for page in lake.pages(from.map_or(Position::GENESIS, Position::next)) {
+            for e in page? {
+                fold::declared_by(&mut ontology, &e);
+                through = Some(e.position);
+                events += 1;
+            }
+        }
+        Ok(fold::Tipped {
+            ontology,
+            from,
+            through,
+            events,
+        })
+    }
+
     /// Remove the scratch built ahead beside the lake at `location`, of
     /// this release's layout or another's: what a build ahead left that no
     /// writer's open will swap in is the operator's to remove (071).
