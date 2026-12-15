@@ -497,6 +497,11 @@ What ran, and on what:
   so that one `use` line and its dependency were changed in the
   measuring checkout only (nothing of this is committed). The `open.lease`
   and `open.leased` rows are not measured, as on the first disk.
+- **The filesystem.** This disk is ext4 again, so it does not meet the
+  issue's ask for a different filesystem. No XFS disk was available;
+  the operator's standing decision (board question 15080233) accepted
+  ext4 on this disk. What this section adds is a second device, not a
+  second filesystem.
 - **Load.** The host is shared. Each series waited for a one-minute load
   under 4. The apply series ran at 3.6 to 3.7 (five runs). The first
   primitive series ran at 2.9, 3.7, 4.2, 4.5 and 4.8: the first two
@@ -531,12 +536,13 @@ row (12.70 ms) is far under the rest; the others are 20.7 to 21.0 ms.
 Against the first disk, row by row: one flush is 11.0 ms here against
 6.1 ms on the NVMe, nearly twice as long, with `fsync` and `fdatasync`
 alike. Two `fdatasync`s side by side cost 20.7 ms against 11.0 ms for
-one, so they were **not joined** on this disk either (two flushes, as
-on the NVMe: 12.2 against 6.1 ms); in the repeat they cost 23.9 ms.
+one, so they were **not joined in four of the five runs** (two flushes, as
+on the NVMe: 12.2 against 6.1 ms); the fifth run, at 12.7 ms, looks
+joined once. The repeat's median was 23.9 ms.
 Two in a row cost 16.0 ms, less than side by side as on the NVMe, but
 by a smaller share (23% here, 35% there), and one file that carries
 both costs 11.5 ms, the same as one flush, as there. The lease written
-in place costs 4.8 ms against 10.9 ms for today's, a saving of 6.1 ms
+in place costs 4.8 ms against 10.9 ms for today's, a saving of 6.0 ms
 against 4.4 ms on the NVMe, and in place it costs less than one flush
 on both disks. The durable step is 38.4 ms in SQLite against 6.0 ms in
 memory (a difference of 32.4 ms), against 12.1 ms on the NVMe; the
