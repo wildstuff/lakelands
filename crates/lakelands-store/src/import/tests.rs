@@ -111,3 +111,47 @@ fn an_import_hands_each_frame_of_its_export_on_as_one_append() {
         ]
     );
 }
+
+/// The block left behind is sealed under the lease the import renewed
+/// for it, above every fence the log was handed before: renewed after the
+/// seal, its events would carry the fence the import began with
+/// (lakelands#2171).
+#[test]
+fn the_block_left_behind_is_sealed_under_the_renewed_lease() {
+    use lakelands_api::engine::{EngineOpener as _, OpenMode};
+    let opener = lakelands_engine_mem::MemoryOpener::new();
+    let location = lakelands_api::Location::memory("block-renewed");
+    let engine = opener.open(&location, OpenMode::Create).expect("a lake");
+    let lake: LakeId = "block-renewed".into();
+    let mut lease = engine.take_lease("an import").expect("the lease");
+    let began = lease.fence;
+    let first = Draft::system(
+        crate::lake::wall_clock(),
+        EventBody::LeaseTaken {
+            fence: began,
+            holder: lease.holder.clone(),
+        },
+    );
+    // The first position is the lake's own, under no fence.
+    let (event, canon) = crate::log::seal(&lake, Position(0), &Digest::zero(), 0, first);
+    engine.append(&lease, &[canon]).expect("the carried log");
+    let by = lakelands_api::Principal {
+        kind: lakelands_api::principal::PrincipalKind::Human,
+        id: "owner".into(),
+        ..lakelands_api::Principal::store(&lake)
+    };
+    let saying = Saying::judged(&by).expect("an owner says");
+    let head = (Position(0), event.hash);
+    let (end, _) =
+        block(engine.as_ref(), &mut lease, &lake, &head, &[], &saying).expect("the block");
+    assert!(lease.fence > began, "the lease is renewed: {lease:?}");
+    let appended = engine.read(Position(1), 1).expect("the block");
+    let taken = crate::log::open(&appended[0]).expect("an event");
+    assert_eq!((end, taken.fence), (Position(1), lease.fence));
+    let named = matches!(taken.body, EventBody::LeaseTaken { fence, .. } if fence == lease.fence);
+    assert!(
+        named,
+        "the block begins with the renewed lease: {:?}",
+        taken.body
+    );
+}

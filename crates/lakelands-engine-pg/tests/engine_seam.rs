@@ -71,6 +71,18 @@ impl EngineHarness for Pg {
         true
     }
 
+    fn forget_lease(&self, lake: &LakeId) -> bool {
+        let schema = self.schemas.lock().unwrap()[lake.as_str()].clone();
+        let url = self.url.clone();
+        let forgot = std::thread::spawn(move || {
+            let mut db = postgres::Client::connect(&url, postgres::NoTls)?;
+            db.batch_execute(&format!("DELETE FROM \"{schema}\".lease"))
+        });
+        let forgot = forgot.join().expect("the forgetting thread");
+        forgot.expect("clearing the lease's record");
+        true
+    }
+
     fn lose_lease(&self, lake: &LakeId) -> bool {
         let schema = self.schemas.lock().unwrap()[lake.as_str()].clone();
         let url = self.url.clone();

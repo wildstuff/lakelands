@@ -58,10 +58,12 @@ impl Log {
     /// the handle's, in place where `holder` is its own, and refuses it
     /// as stale where it is no longer current.
     pub(crate) fn take_lease(&mut self, holder: &str, held: Option<&Lease>) -> Result<Lease> {
-        let renewing = held.filter(|h| h.holder == holder);
-        if let Some(lost) = renewing.filter(|h| self.lease.as_ref() != Some(*h)) {
+        // A handle whose lease is no longer current is told so, whoever
+        // it asks for: it takes afresh once it released that lease.
+        if let Some(lost) = held.filter(|h| self.lease.as_ref() != Some(*h)) {
             return Err(self.stale(lost));
         }
+        let renewing = held.filter(|h| h.holder == holder);
         if let (None, Some(current)) = (renewing, &self.lease) {
             return Err(lakelands_core::engines::lease_held(
                 &current.holder,
