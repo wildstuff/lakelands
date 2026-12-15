@@ -745,10 +745,12 @@ impl Call<'_> {
             .map(|f| f.name.clone())
             .collect();
         let shape = record::Plans::default().get(&after, &m.to);
-        // Judged, and granted, by the part a walk judges alone (lakelands#1552).
+        // Judged, and granted, by the part a walk judges alone (lakelands#1552),
+        // and every field it reads through a reference, on the type named.
         let told = |c: &record::Constraint| {
-            let reads = c.walked.as_ref().map_or(&c.reads, |w| &w.reads);
-            reads.iter().all(|f| sees.reads_both(&before, m, f))
+            let (reads, holds) =
+                (c.walked.as_ref()).map_or((&c.reads, &c.holds), |w| (&w.reads, &w.holds));
+            reads.iter().all(|f| sees.reads_both(&before, m, f)) && sees.reads_far(&m.to, holds)
         };
         let reaches = |c: &&record::Constraint| {
             (c.walked.as_ref()).is_some_and(|w| !w.fed.is_disjoint(&moved))
@@ -767,24 +769,29 @@ impl Call<'_> {
         let parse =
             |c: &ConstraintDecl| declare::typed(&c.holds, Eval::Constraint).map_err(Error::invalid);
         // The records told of (a held one only to a holder of
-        // `restricted`, 062), the first keys, and whether any breaks it.
+        // `restricted`, 062), the first keys, whether any breaks it, and
+        // whether, refusing, it reaches a record its author is not told of.
         type Breaking<'c> = (
             &'c ConstraintDecl,
             lakelands_api::expr::Expr,
             u64,
             Vec<RecordKey>,
             bool,
+            bool,
         );
         // A set rule is judged over each set, below (124).
         let breaking =
             (m.to.constraints.iter()).filter(|c| !untold.contains(&c.name) && c.over.is_none());
-        let breaking =
-            breaking.map(|c| Ok(parse(c)?.walked().map(|e| (c, e, 0, Vec::new(), false))));
+        let breaking = breaking.map(|c| {
+            Ok(parse(c)?
+                .walked()
+                .map(|e| (c, e, 0, Vec::new(), false, false)))
+        });
         let breaking = breaking.filter_map(Result::transpose);
         let mut breaking: Vec<Breaking<'_>> = breaking.collect::<Result<_>>()?;
         // A live record counted against each, as the migration leaves it.
         let tally = |breaking: &mut Vec<Breaking<'_>>, r: &StoredRecord, is: &StoredRecord| {
-            let scope = WriteScope {
+            let scope = || WriteScope {
                 after: &is.fields,
                 before: Some(&is.fields),
                 retiring: false,
@@ -794,7 +801,21 @@ impl Call<'_> {
                 paired: None,
                 now: judged_at,
             };
-            for (_, e, records, samples, any) in breaking.iter_mut() {
+            for (c, e, records, samples, any, unread) in breaking.iter_mut() {
+                // What it reads through a reference, at the head, as a
+                // write reads it (128). A record whose far one its reader
+                // is not answered, or not told the field of, is judged by
+                // nothing it holds: neither counted nor sampled, it is
+                // noted where the constraint refuses.
+                let read = across::read_steps(view, None, &m.to, e, &is.fields, Some(&sees))?;
+                let Some(steps) = read else {
+                    *unread |= c.at_ingest.refuses();
+                    continue;
+                };
+                let scope = across::Stepped {
+                    inner: scope(),
+                    steps: &steps,
+                };
                 if !expr::holds(e, &scope).unwrap_or(false) {
                     *any = true;
                     *records += u64::from(!sees.withheld(r));
@@ -871,7 +892,7 @@ impl Call<'_> {
         if !breaking.is_empty() && !plan.moves.is_empty() {
             breaking
                 .iter_mut()
-                .for_each(|b| (b.2, b.3, b.4) = (0, Vec::new(), false));
+                .for_each(|b| (b.2, b.3, b.4, b.5) = (0, Vec::new(), false, false));
             crate::lake::walk(view, &before.name, true, |r| match r.retired {
                 true => Ok(()),
                 false => tally(
@@ -881,7 +902,12 @@ impl Call<'_> {
                 ),
             })?;
         }
-        for (c, _, records, sample_keys, _) in breaking.into_iter().filter(|b| b.4) {
+        // Made, the migration is not granted where a constraint that
+        // refuses reaches a record its author is not told of, whatever
+        // that record holds, as a write is not (`Decide::stepped`); a
+        // preview only tells, of the records it is told of.
+        granted(now.is_none() || judging.tells() || !breaking.iter().any(|b| b.5))?;
+        for (c, _, records, sample_keys, ..) in breaking.into_iter().filter(|b| b.4) {
             // A proposal only tells: a record held from its proposer moves
             // nothing it is answered, so it makes the report lossy only at
             // the accept, which judges every record (062).
@@ -1019,7 +1045,7 @@ impl Call<'_> {
                     // A rewritten reference names the record its old key
                     // named, which moves with it: judged by the old key.
                     unlived.note((r, r), &sees);
-                    walked.judge((r, &is), (w, judged_at), &shown)
+                    walked.judge((r, &is), (w, judged_at), &shown, (view, decl, &sees))
                 })?;
                 let unlive = unlived.counted(view, &sees, &decl.name)?;
                 if !unlive.is_empty() {
@@ -1759,7 +1785,12 @@ impl Call<'_> {
                     let again =
                         record::rederive(&computing, &is, &event, &w.settings, &mut outputs)?;
                     let at = (w, now.unwrap_or(w.last_known_at));
-                    walked.judge((&r, again.as_ref().unwrap_or(&is)), at, &shown)?;
+                    walked.judge(
+                        (&r, again.as_ref().unwrap_or(&is)),
+                        at,
+                        &shown,
+                        (view, decl, &sees),
+                    )?;
                 }
                 let Some(now) = now.filter(|_| !sets.is_empty()) else {
                     return Ok(());

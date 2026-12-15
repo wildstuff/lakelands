@@ -43,6 +43,7 @@ mod dates;
 mod decided_as_listed;
 mod decimals;
 mod declared_looks;
+mod declared_tip;
 mod derived_fields;
 mod derived_relations;
 mod describe;
@@ -86,6 +87,7 @@ mod key_proven;
 mod key_versions;
 mod keys;
 mod keys_left_behind;
+mod keys_unreached;
 mod lake_format;
 mod landing;
 mod latest;
@@ -369,6 +371,13 @@ pub const ALL: &[Check] = &[
     constraints::STEP_REFERRED_WRITE,
     constraints::STEP_RIGHTS,
     constraints::STEP_ACTS,
+    constraints::STEP_MIGRATION,
+    constraints::STEP_MIGRATION_LISTS,
+    constraints::STEP_MIGRATION_LOWERED,
+    constraints::STEP_WALK_RECOMPUTED,
+    constraints::STEP_VALUE_TYPE_TOLD,
+    constraints::STEP_VALUE_TYPE_REFUSED,
+    constraints::STEP_VALUE_TYPE_ROWS,
     constraints_extremes::HIGHEST_AND_LOWEST_READ_THE_SERIES,
     set_rules::SET_RULE_READS_MEMBERS_IN_AN_AGGREGATE,
     set_rules::SET_RULE_OVER_NOT_A_REFERENCE,
@@ -947,6 +956,11 @@ pub const ALL: &[Check] = &[
     keys_left_behind::KEYS_LEFT_BEHIND_IMPORT,
     keys_left_behind::KEYS_LEFT_BEHIND_REBUILT,
     keys_left_behind::KEYS_LEFT_BEHIND_AHEAD,
+    keys_unreached::KEYS_GIVEN_BACK,
+    keys_unreached::KEY_NAMED_AGAIN,
+    keys_unreached::KEY_REFUSED_FROM,
+    keys_unreached::KEYS_LEFT_BEHIND_MIGRATED,
+    keys_unreached::KEY_WINDOW_OWED,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
     forgotten::FORGET_GROUPS_BY_ACT,
@@ -1010,6 +1024,8 @@ pub const ALL: &[Check] = &[
     removed::ACT_ERASES_IN_ITS_FIRST_TURN,
     removed::REMOVE_TAKES_A_DELIVERY_THAT_GREW,
     removed::REMOVE_LEAVES_A_LATER_DELIVERY,
+    removed::REMOVE_ID_OF_SHOWN,
+    removed::REMOVE_BEYOND_SIGHT_BY_DECLARATION,
     removed::REMOVE_WRITTEN_BEFORE_JUDGED_AT_ITS_FIRST_TURN,
     removed::REMOVE_TAIL_WRITE_KEEPS_ITS_VERSION,
     removed::REMOVE_TAKEN_IN_UNDER_A_KEPT_VERSION_IS_NOT_SHREDDED,
@@ -1320,6 +1336,10 @@ pub const ALL: &[Check] = &[
     search::TEXT_AS_OF_DECLARED_THEN,
     upgrade::LAYOUT_REBUILT,
     ahead::BUILT_AHEAD,
+    declared_tip::DECLARED_AT_TIP,
+    declared_tip::DECLARED_AT_TIP_MIGRATED,
+    declared_tip::DECLARED_AT_TIP_VALUE_TYPE,
+    declared_tip::DECLARED_AT_TIP_BESIDE_WRITER,
     verb_written::VERB_ONLY,
     verb_written::VERB_ONLY_TOLD,
     writer_filled::WRITER_FILLED,
@@ -1430,6 +1450,7 @@ pub const ALL: &[Check] = &[
     purge::PREFLIGHT_WHOLE_SETS,
     purge::VALUE_PREFLIGHT_WHOLE_SETS,
     purge::PREFLIGHT_LISTING_BY_DECLARATION,
+    purge::PREFLIGHT_ID_OF_SHOWN,
     purge::ONE_TYPE,
     purge::CO_OWNED_IN_TYPE,
     purge::OWN_REFERENCES,

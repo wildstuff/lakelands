@@ -92,11 +92,7 @@ pub(crate) fn erase(
         return Err(Error::invalid(Case::EraseNotShredded { count }));
     }
     let digest = serde_json::json!({"erase": selection, "versions": t.versions});
-    let through = at.0.saturating_sub(1);
-    let token = format!(
-        "{through}-{}",
-        lakelands_core::canonical::sha256_hex(&digest)
-    );
+    let token = crate::preflight::id(Position(at.0.saturating_sub(1)), &digest);
     if id.is_some_and(|id| id != token) {
         return Err(Error::invalid(Case::EraseReportStale));
     }

@@ -231,7 +231,7 @@ async fn the_active_segment_is_sized_by_its_restored_bytes(store: Store, given: 
 /// `store`'s lake opened again through the harness's engine opener, the
 /// opener, and the lake's location: the log is read below the store
 /// through them.
-async fn below(
+pub(super) async fn below(
     store: Store,
     given: &Given,
 ) -> Result<(Store, Arc<dyn EngineOpener>, lakelands_api::Location), Failure> {

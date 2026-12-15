@@ -80,3 +80,76 @@ fn a_held_lease_is_read_through_the_file_it_holds() {
     drop(held);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What a reader without the lock reads while a renewal overwrites the
+/// file in place: the new record's first bytes over the old one's rest,
+/// cut anywhere. It is told the old record, the new one, or that the file
+/// is damaged, never a fence and holder neither of them records
+/// (lakelands#2170).
+#[test]
+fn a_record_read_while_it_is_overwritten_is_the_old_one_the_new_one_or_refused() {
+    let dir = scratch("torn");
+    let path = dir.join("lease");
+    let written = |fence: u64| {
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .unwrap();
+        let recorded = super::Recorded {
+            fence,
+            holder: "holder".to_owned(),
+            ..Default::default()
+        };
+        super::write(&mut file, &recorded).unwrap();
+        std::fs::read(&path).unwrap()
+    };
+    for (was, is) in [(19, 20), (99, 100), (5, 61)] {
+        let (old, new) = (written(was), written(is));
+        for cut in 0..=new.len() {
+            let mut torn = new[..cut].to_vec();
+            torn.extend(old.get(cut..).unwrap_or_default());
+            let text = String::from_utf8(torn).unwrap();
+            if let Ok((fence, holder)) = super::answer(Ok(text.clone())) {
+                assert!(
+                    [(was, "holder"), (is, "holder")].contains(&(fence, holder.as_str())),
+                    "{text:?}, cut at {cut} renewing {was} to {is}, was read as fence {fence} held by {holder:?}"
+                );
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A reader without the lock, reading while the holder renews over and
+/// over, is told the holder and a fence the holder had.
+#[test]
+fn a_reader_beside_a_renewing_holder_reads_a_fence_it_had() {
+    let dir = scratch("renewing");
+    let lease = super::LeaseFile::new(&dir);
+    let mut held = lease.take("holder").unwrap();
+    let first = held.lease.fence;
+    let renewals = 40;
+    std::thread::scope(|s| {
+        let reader = s.spawn(|| {
+            for _ in 0..renewals {
+                let (fence, holder) = lease.current().expect("a read beside a renewal");
+                // Windows' lock covers the file's bytes: a read beside the
+                // holder is refused there and names no holder.
+                let refused = cfg!(windows) && (fence, holder.as_str()) == (0, "");
+                assert!(
+                    refused || (holder == "holder" && (first..=first + renewals).contains(&fence)),
+                    "read fence {fence} held by {holder:?} beside renewals from {first}"
+                );
+            }
+        });
+        for _ in 0..renewals {
+            assert!(lease.renew(&mut held).unwrap());
+        }
+        reader.join().unwrap();
+    });
+    drop(held);
+    let _ = std::fs::remove_dir_all(&dir);
+}

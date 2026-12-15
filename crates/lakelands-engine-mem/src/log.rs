@@ -22,7 +22,7 @@
 //! its first events, in one change.
 
 use lakelands_api::engine::{CanonicalEvent, Lease};
-use lakelands_api::error::{Case, Error, Part, Result, Situation};
+use lakelands_api::error::{Case, Error, Part, Result};
 use lakelands_api::event::{Digest, SegmentDigest};
 use lakelands_api::id::Position;
 use lakelands_core::log::Digesting;
@@ -54,12 +54,20 @@ impl Log {
             .zip(self.events.last().cloned())
     }
 
-    /// Takes the lease for `holder`, or says who holds it.
-    pub(crate) fn take_lease(&mut self, holder: &str) -> Result<Lease> {
-        if let Some(held) = &self.lease {
+    /// Takes the lease for `holder`, or says who holds it; renews `held`,
+    /// the handle's, in place where `holder` is its own, and refuses it
+    /// as stale where it is no longer current.
+    pub(crate) fn take_lease(&mut self, holder: &str, held: Option<&Lease>) -> Result<Lease> {
+        // A handle whose lease is no longer current is told so, whoever
+        // it asks for: it takes afresh once it released that lease.
+        if let Some(lost) = held.filter(|h| self.lease.as_ref() != Some(*h)) {
+            return Err(self.stale(lost));
+        }
+        let renewing = held.filter(|h| h.holder == holder);
+        if let (None, Some(current)) = (renewing, &self.lease) {
             return Err(lakelands_core::engines::lease_held(
-                &held.holder,
-                held.fence,
+                &current.holder,
+                current.fence,
             ));
         }
         self.last_fence += 1;
@@ -89,13 +97,17 @@ impl Log {
     fn check_lease(&self, lease: &Lease) -> Result<()> {
         match &self.lease {
             Some(current) if current == lease => Ok(()),
-            current => Err(Error::unavailable(Situation::LeaseStale {
-                fence: lease.fence,
-                holder: current.as_ref().map(|c| c.holder.clone()),
-                current: current.as_ref().map(|c| c.fence),
-                undone: None,
-            })),
+            _ => Err(self.stale(lease)),
         }
+    }
+
+    /// The refusal of `lease`, which is not the current one.
+    fn stale(&self, lease: &Lease) -> Error {
+        let (holder, fence) = self
+            .lease
+            .clone()
+            .map_or_else(Default::default, |c| (c.holder, c.fence));
+        lakelands_core::engines::lease_stale(lease.fence, holder, fence)
     }
 
     /// The last event's position and hash.

@@ -51,6 +51,36 @@ impl EngineHarness for Sqlite {
         true
     }
 
+    fn forget_lease(&self, lake: &LakeId) -> bool {
+        let path = self.root.join(lake.as_str()).join("lease");
+        std::fs::write(&path, "").expect("clearing the lease file");
+        true
+    }
+
+    fn lose_lease(&self, lake: &LakeId) -> bool {
+        let path = self.root.join(lake.as_str()).join("lease");
+        let text = std::fs::read_to_string(&path).expect("reading the lease file");
+        let fence: u64 = text
+            .split("\"fence\":")
+            .nth(1)
+            .and_then(|t| t.split([',', '}']).next())
+            .and_then(|n| n.trim().parse().ok())
+            .expect("the lease file's fence");
+        let taken = format!(
+            "{{\"fence\":{},\"holder\":\"a writer that took over\"}}",
+            fence + 1
+        );
+        std::fs::write(
+            &path,
+            format!(
+                "{taken:<width$}\n",
+                width = text.len().max(taken.len() + 1) - 1
+            ),
+        )
+        .expect("writing the lease file");
+        true
+    }
+
     fn fold_as_before(&self, lake: &LakeId) -> bool {
         let path = self.root.join(lake.as_str()).join("projection.db");
         rusqlite::Connection::open(path)

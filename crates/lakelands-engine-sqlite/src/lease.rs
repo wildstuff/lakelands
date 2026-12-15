@@ -20,6 +20,12 @@
 //! lease it holds locked from the check to the end of the write, so it
 //! cannot give the lease up between them, and the file's lock, held from
 //! the take to the release, keeps every other handle from taking it.
+//!
+//! A handle that does not hold the lock reads the file without it, and
+//! may read it while the holder overwrites it: the record carries a check
+//! of its own bytes, so a read that mixes the old record with the new one
+//! is refused, never taken for a record, and the reader reads again
+//! (lakelands#2170).
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -29,14 +35,21 @@ use fs4::{FileExt, TryLockError};
 use lakelands_api::engine::Lease;
 use lakelands_api::error::Result;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 
 use lakelands_api::error::{Detail, Doing, Flaw, Part};
 
 use crate::{damaged, io_error};
 
 /// What the lease file records.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Recorded {
+    /// The first sixteen hex digits of the SHA-256 of the record written
+    /// without it: what tells a whole record from one read half
+    /// overwritten. A record written before it carried one is read as it
+    /// says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    check: Option<String>,
     fence: u64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     holder: String,
@@ -77,6 +90,9 @@ pub(crate) struct LeaseFile {
 /// costs nothing on either.
 const LOCK_VIOLATION: i32 = 33;
 
+/// How many times a read beside an overwrite is read again.
+const REREADS: u32 = 8;
+
 fn read_text(file: &mut File) -> std::io::Result<String> {
     let mut text = String::new();
     file.seek(SeekFrom::Start(0))?;
@@ -84,16 +100,38 @@ fn read_text(file: &mut File) -> std::io::Result<String> {
     Ok(text)
 }
 
+/// The check of a record: the first sixteen hex digits of the SHA-256 of
+/// its JSON without one.
+fn check_of(recorded: &Recorded) -> String {
+    let unchecked = Recorded {
+        check: None,
+        ..recorded.clone()
+    };
+    let json = serde_json::to_string(&unchecked).expect("a lease serialises");
+    let digest = Sha256::digest(json.as_bytes());
+    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn parse(text: &str) -> Result<Recorded> {
     if text.trim().is_empty() {
         return Ok(Recorded::default());
     }
-    serde_json::from_str(text).map_err(|e| {
+    let recorded: Recorded = serde_json::from_str(text).map_err(|e| {
         let flaw = Flaw::NotJson {
             detail: Detail::json(&e),
         };
         damaged(Part::LeaseFile, None, flaw)
-    })
+    })?;
+    match &recorded.check {
+        Some(check) if *check != check_of(&recorded) => {
+            let flaw = Flaw::Unreadable {
+                what: "a lease record".to_owned(),
+                detail: Detail::scrubbed("its check is not the check of its bytes"),
+            };
+            Err(damaged(Part::LeaseFile, None, flaw))
+        }
+        _ => Ok(recorded),
+    }
 }
 
 fn read(file: &mut File) -> Result<Recorded> {
@@ -115,12 +153,22 @@ fn answer(asked: std::io::Result<String>) -> Result<(u64, String)> {
     }
 }
 
+/// Overwritten in place and padded to its old length, never truncated: a
+/// handle reading without the lock reads the old record, the new one, or
+/// a mix of the two that its check refuses — never an empty file that
+/// names no holder.
 fn write(file: &mut File, recorded: &Recorded) -> Result<()> {
-    let mut text = serde_json::to_string(recorded).expect("a lease serialises");
-    text.push('\n');
-    file.set_len(0)
-        .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(text.as_bytes()))
+    let checked = Recorded {
+        check: Some(check_of(recorded)),
+        ..recorded.clone()
+    };
+    let json = serde_json::to_string(&checked).expect("a lease serialises");
+    file.metadata()
+        .map(|m| format!("{:<1$}", json + "\n", m.len() as usize))
+        .and_then(|text| {
+            file.seek(SeekFrom::Start(0))
+                .and_then(|_| file.write_all(text.as_bytes()))
+        })
         .and_then(|()| file.sync_all())
         .map_err(|e| io_error(Doing::Write, Part::LeaseFile, e))
 }
@@ -145,8 +193,21 @@ impl LeaseFile {
     /// Who the file says holds the lease, and with which token: no holder
     /// when another handle's lock refuses the read, which is all a caller
     /// that does not hold the lease can be told.
+    ///
+    /// A failed read is read again, a few times: the holder may have been
+    /// overwriting the file under it, and the next read finds the whole
+    /// record. A read still failing after them answers its error.
     pub(crate) fn current(&self) -> Result<(u64, String)> {
-        answer(read_text(&mut self.open()?))
+        let mut tries = 0;
+        loop {
+            match answer(read_text(&mut self.open()?)) {
+                Err(_) if tries < REREADS => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                answered => return answered,
+            }
+        }
     }
 
     /// Who the file says holds the lease, and with which token, read
@@ -203,6 +264,19 @@ impl LeaseFile {
         Ok(Held { lease, file })
     }
 
+    /// Renew a held lease in place under the lock it keeps, the token
+    /// above every one; false where the file says that lease was lost.
+    pub(crate) fn renew(&self, held: &mut Held) -> Result<bool> {
+        let mut recorded = read(&mut held.file)?;
+        if recorded.fence != held.lease.fence {
+            return Ok(false);
+        }
+        recorded.fence = recorded.fence.max(recorded.import_fence.unwrap_or(0)) + 1;
+        write(&mut held.file, &recorded)?;
+        held.lease.fence = recorded.fence;
+        Ok(true)
+    }
+
     /// The last position an import appended, while the log holds nothing
     /// else.
     pub(crate) fn imported(&self, held: &mut Held) -> Result<Option<u64>> {
@@ -223,10 +297,13 @@ impl LeaseFile {
     /// and the lock is released. The lock is released whatever happens; a
     /// failure to clear the holder is reported after it.
     pub(crate) fn release(&self, mut held: Held) -> Result<()> {
-        // The file keeps the greatest token and what an import recorded.
+        // The file keeps the greatest token and what an import recorded,
+        // and the holder of a lease that is no longer this one.
         let cleared = read(&mut held.file).and_then(|mut recorded| {
-            recorded.fence = recorded.fence.max(held.lease.fence);
-            recorded.holder.clear();
+            if recorded.fence <= held.lease.fence {
+                recorded.fence = held.lease.fence;
+                recorded.holder.clear();
+            }
             write(&mut held.file, &recorded)
         });
         let unlocked =

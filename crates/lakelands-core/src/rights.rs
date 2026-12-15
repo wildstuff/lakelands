@@ -235,9 +235,15 @@ impl Sight<'_> {
     /// reads: those of `on`, and each `f` a step `r.f` reads on the type
     /// `r` names (`docs/decisions/128-*`).
     pub fn reads_stepping(&self, on: &TypeDecl, e: &lakelands_api::expr::Expr) -> bool {
+        e.fields_read().into_iter().all(|n| self.reads(&on.name, n)) && self.reads_far(on, e)
+    }
+
+    /// Whether its principal reads each `f` a step `r.f` of `e`, a
+    /// constraint of `on`, reads on the type `r` names.
+    pub fn reads_far(&self, on: &TypeDecl, e: &lakelands_api::expr::Expr) -> bool {
         let target = |r: &FieldName| on.field(r).and_then(|d| d.ty.target.clone());
         let far = |(r, f): &(FieldName, FieldName)| target(r).is_some_and(|t| self.reads(&t, f));
-        e.fields_read().into_iter().all(|n| self.reads(&on.name, n)) && e.steps().iter().all(far)
+        e.steps().iter().all(far)
     }
 
     /// Whether its principal may move a field that `e`, a constraint of

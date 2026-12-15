@@ -57,7 +57,7 @@
 //! [`ImportOptions::left_behind_by`] lists, per source, the keys its check
 //! would refuse as missing instead of refusing them, and once the export's
 //! events are carried appends one block, all or nothing: its own
-//! `lease_taken`, under a lease taken again after the carry so its fence
+//! `lease_taken`, under the lease renewed in place after the carry so its fence
 //! is above every fence the export holds, then one `keys_left_behind` a
 //! listed source, by the principal given, a human or a service. The block
 //! is in the log before the fold, which reads the values under those keys
@@ -204,7 +204,9 @@ pub struct Imported {
     pub through: Position,
     /// The hash of the event at `through`.
     pub hash: Digest,
-    /// How many events it holds.
+    /// How many events it holds: the export's, and the block an import
+    /// with [`ImportOptions::left_behind_by`] appended after them, its
+    /// `lease_taken` and its `keys_left_behind`.
     pub events: u64,
     /// How many segment files it came from.
     pub files: usize,
@@ -599,9 +601,9 @@ pub fn import(
 }
 
 /// Append the block of keys left behind after `head`, the import's
-/// carried log (module doc): the lease is given up and taken again, its
-/// fence then above every fence the engine was handed, and the block is
-/// sealed under it and appended in one append. Answers the new head.
+/// carried log (module doc): the lease is renewed in place, its fence then
+/// above every fence the engine was handed, and the block is sealed under
+/// it and appended in one append. Answers the new head.
 fn block(
     engine: &dyn lakelands_api::engine::LakeEngine,
     lease: &mut Lease,
@@ -615,13 +617,6 @@ fn block(
     let since = last.first().map(crate::log::open).transpose()?;
     let clock = crate::lake::wall_clock();
     let now = since.map_or(clock, |e| clock.max(e.known_at));
-    // INTERIM: lakelands#2117 — the engine cannot raise a held lease's
-    // fence above the fences a carry appended, so the lease is given up
-    // and taken again. Record 129 holds it for the import only: in the gap
-    // another opener may take it, and the import then fails after the
-    // carry, the log without its block. Ends when the `LakeEngine` seam
-    // can raise a held lease's fence in place.
-    engine.release_lease(lease)?;
     *lease = engine.take_lease(&lease.holder.clone())?;
     let (fence, holder) = (lease.fence, lease.holder.clone());
     let acts = saying.drafts(now, left);

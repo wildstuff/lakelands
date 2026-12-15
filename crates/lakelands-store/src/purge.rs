@@ -68,6 +68,7 @@ use crate::exec::Turn;
 use crate::lake::{Lake, PAGE, Staged, Writer, every, owing_now};
 use crate::log::Draft;
 use crate::ontology::Ontology;
+use crate::preflight::{self, Act, Window};
 use crate::road::{Job, Reach, Turned};
 use crate::writes;
 
@@ -289,20 +290,6 @@ fn scope_of(ontology: &Ontology, ty: Option<&TypeName>) -> Result<BTreeSet<TypeN
         .collect())
 }
 
-/// The stretch of the log a purge takes: the whole selection, or the
-/// selection up to a report's position, or up to an act's first event.
-#[derive(Clone, Debug)]
-enum Window {
-    /// Every record the source brought in, as the act writes without a
-    /// report.
-    Whole,
-    /// A preflight's position, and the digest of the selection up to it.
-    Report { through: Position, digest: String },
-    /// The position of the act's first event: a purge a writer's open
-    /// takes up again.
-    Act { at: Position },
-}
-
 /// A record the window's selection would have had, and the position of
 /// the write that made it: at or before a report's position, which makes
 /// the report stale, or after it, which is the act's own selection grown
@@ -320,8 +307,11 @@ struct Settled {
     taken: Vec<StoredRecord>,
     unsearched: Vec<TypeName>,
     /// The `made` positions of the records taken that were made inside
-    /// the window, which the digest is of.
+    /// the window.
     made: BTreeSet<Position>,
+    /// The records a report's selection held at its position, which its
+    /// digest is of; none outside a report's window.
+    past: Vec<StoredRecord>,
     /// The records the report named that another hand now holds or that
     /// have gone.
     lost: Vec<Lost>,
@@ -360,12 +350,7 @@ fn settled(
     (source, ty): (&SourceId, Option<&TypeName>),
     window: &Window,
 ) -> Result<Settled> {
-    if let Window::Report { through, .. } = window {
-        // An id that names a position the log has not reached is no
-        // report this lake can read: stale, not the engine's out-of-range.
-        if *through > view.position().unwrap_or(Position::GENESIS) {
-            return Err(Error::invalid(Case::PurgeReportStale));
-        }
+    if let Some(through) = &preflight::through(window, view.position(), Act::Purge)? {
         let at = lake.engine.view(Some(*through))?;
         let past = settle_at(lake, at.as_ref(), ontology, (source, ty), &|_: Position| {
             true
@@ -389,6 +374,7 @@ fn settled(
             taken: now.taken,
             unsearched: now.unsearched,
             made: past.made,
+            past: past.taken,
             lost,
             shared,
         });
@@ -416,6 +402,7 @@ fn settle_at(
         taken: Vec::new(),
         unsearched: Vec::new(),
         made: BTreeSet::new(),
+        past: Vec::new(),
         lost: Vec::new(),
         shared: Vec::new(),
     };
@@ -474,10 +461,10 @@ fn judged(
                 }))
             }
         }
-        Window::Report { digest, .. } => {
-            let ours = digest_of(source, ty, &out.made);
-            if !out.lost.is_empty() || ours != *digest {
-                return Err(Error::invalid(Case::PurgeReportStale));
+        Window::Report { .. } => {
+            preflight::same(window, &selected(source, ty, &out.past), Act::Purge)?;
+            if !out.lost.is_empty() {
+                return Err(Act::Purge.stale());
             }
             if out.shared.is_empty() {
                 return Ok(());
@@ -500,39 +487,10 @@ fn shared(source: &SourceId, ty: Option<&TypeName>, mut first: Vec<RecordName>) 
     }))
 }
 
-/// The digest of a selection the purge takes, by the `made` position of
-/// each record it retires: what a report names the position of, and what
-/// the act compares at that position.
-fn digest_of(source: &SourceId, ty: Option<&TypeName>, made: &BTreeSet<Position>) -> String {
-    let made: Vec<u64> = made.iter().map(|p| p.0).collect();
-    let of = serde_json::json!({"purge": source, "type": ty, "made": made});
-    lakelands_core::canonical::sha256_hex(&of)
-}
-
-/// A preflight's `report_id`: the position the report was read at, then
-/// the digest of the selection up to it.
-fn token(
-    source: &SourceId,
-    ty: Option<&TypeName>,
-    through: Position,
-    made: &BTreeSet<Position>,
-) -> String {
-    format!("{}-{}", through.0, digest_of(source, ty, made))
-}
-
-/// The window a `report_id` names; a string that is not one is a report
-/// of no purge this lake reads.
-fn window_of(id: &str) -> Result<Window> {
-    let (through, digest) = id
-        .split_once('-')
-        .ok_or_else(|| Error::invalid(Case::PurgeReportStale))?;
-    let through: u64 = through
-        .parse()
-        .map_err(|_| Error::invalid(Case::PurgeReportStale))?;
-    Ok(Window::Report {
-        through: Position(through),
-        digest: digest.to_owned(),
-    })
+/// What a report of a purge digests: the act, and the rows it selected.
+fn selected(source: &SourceId, ty: Option<&TypeName>, rows: &[StoredRecord]) -> serde_json::Value {
+    let rows = preflight::rows(rows.iter().map(|r| (r, true)));
+    serde_json::json!({"purge": source, "type": ty, "rows": rows})
 }
 
 /// The report of a purge that takes `purged`: what it retires per type,
@@ -725,16 +683,6 @@ pub(crate) fn shown_reach(
     Ok(reach.into_iter().filter(|t| s.ty(t).is_ok()).collect())
 }
 
-/// Whether the act on `source` naming no type may reach a type the
-/// principal of `s` is not shown: one [`may_bring`] names that
-/// [`shown_reach`] passes over. Its rows are left out of the report, which
-/// says only this, so the answer is the same whatever the source brought
-/// into that type; the grant and the declaration alone decide it (116).
-pub(crate) fn beyond_sight(s: &Sight<'_>, ontology: &Ontology, source: &SourceId) -> Result<bool> {
-    let reach = may_bring(ontology, source)?;
-    Ok(reach.iter().any(|t| s.ty(t).is_err()))
-}
-
 /// Refuse, before a row is taken, a preflight asked by the principal of
 /// `s` of a type its grant narrows and answers only as a whole set, or by
 /// key or listing: the report counts what the source brought into the type
@@ -861,8 +809,13 @@ pub fn preflight(
     let asked = (source, ty, reads.as_ref());
     let mut report = report(view.as_ref(), &w.ontology, asked, rows, out.unsearched)?;
     if let (Some(s), None) = (&sees, ty) {
-        report.beyond_sight = beyond_sight(s, &w.ontology, source)?;
+        let at = (s, &w.ontology, view.as_ref());
+        report.beyond_sight = preflight::beyond_sight(lake, at, source, None)?;
     }
+    let through = view.position().unwrap_or(Position::GENESIS);
+    // A principal's id is of the rows it is shown; the act's digest is of
+    // its whole, so an id never takes a row it was not shown (116).
+    report.report_id = preflight::id(through, &selected(source, ty, rows));
     let now = w.last_known_at;
     report.breaches = breaches(&w, view.as_ref(), &out.taken)?;
     // A principal is told what retiring the rows it is shown sets off; the
@@ -879,10 +832,6 @@ pub fn preflight(
             |b: &lakelands_api::write::Breach| s.ty(&b.ty).is_ok() && writes::breach_told(s, b);
         report.breaches.retain(told);
     }
-    let through = view.position().unwrap_or(Position::GENESIS);
-    // INTERIM: lakelands#1903 the id binds the whole act, hidden rows
-    // included, as the act checks it against what it takes.
-    report.report_id = token(source, ty, through, &out.made);
     Ok(report)
 }
 
@@ -1020,7 +969,7 @@ impl Job for Purge {
             self.window = Window::Act { at };
             self.act = Some(at);
         } else if let Some(id) = &self.report_id {
-            self.window = window_of(id)?;
+            self.window = preflight::window_of(id, Act::Purge)?;
         }
         self.judge(lake, view)
     }
@@ -1192,7 +1141,7 @@ impl Purge {
         match &self.window {
             Window::Report { .. } => {
                 if !self.lost.is_empty() {
-                    return Err(Error::invalid(Case::PurgeReportStale));
+                    return Err(Act::Purge.stale());
                 }
                 if self.shared.is_empty() {
                     Ok(())

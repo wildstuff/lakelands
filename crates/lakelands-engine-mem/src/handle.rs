@@ -114,8 +114,9 @@ impl LakeEngine for MemoryLake {
 
     fn take_lease(&self, holder: &str) -> Result<Lease> {
         self.writable()?;
-        let lease = lock(&self.shared).log.take_lease(holder)?;
-        *lock(&self.held) = Some(lease.clone());
+        let mut held = lock(&self.held);
+        let lease = lock(&self.shared).log.take_lease(holder, held.as_ref())?;
+        *held = Some(lease.clone());
         Ok(lease)
     }
 
