@@ -350,7 +350,7 @@ other, in one pull request that shows the job green on both. The job
 judges a pull request merged into develop as develop stood when its CI
 ran, so before a merge
 `scripts/release/surface-fresh.sh <n>` asks whether that judgement still
-stands. It is stale when the run has no `host-surface` job (its merge
+stands. It is stale when the run predates the newest minor release tag (the tag moves the baseline with no commit), when it has no `host-surface` job (its merge
 ref predates the job, and a re-run keeps that ref), or when a merge
 since touched the surface crates' sources or manifests, the list or
 `surface-held.sh`. A stale pull request is closed and reopened, or

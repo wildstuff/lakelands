@@ -20,6 +20,10 @@ baseline="$(awk '$1 == "baseline" { print $2; exit }' "$LIST")"
 newest="$(newest_minor_tag)" ||
     { echo "surface-baseline: cannot run: no minor tag is merged into HEAD (fetch the tags)" >&2; exit 2; }
 
+if ! [[ "$baseline" =~ ^v[0-9]+\.[0-9]+\.0$ ]]; then
+    echo "surface-baseline: $LIST names baseline $baseline, which is not a minor release vX.Y.0" >&2
+    exit 1
+fi
 if [ "$baseline" != "$newest" ]; then
     if git rev-parse -q --verify "refs/tags/$baseline" >/dev/null &&
         [ "$(printf '%s\n%s\n' "$baseline" "$newest" | sort -V | tail -n 1)" = "$newest" ]; then

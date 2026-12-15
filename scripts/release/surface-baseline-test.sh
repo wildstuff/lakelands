@@ -21,7 +21,15 @@ cp "$repo/scripts/release/surface-baseline.sh" "$repo/scripts/release/surface-li
 baseline() { printf 'baseline %s\n' "$1" > scripts/release/surface-accepted; }
 commit() { git add -A; git commit -q -m "$1"; }
 change() { date +%s%N >> churn; commit "$1"; }
-fail() { echo "surface-baseline-test: $*" >&2; exit 1; }
+fail() { # A pre-release or patch tag is no baseline, whatever it sorts as.
+baseline v0.4.0-rc.1; commit pre
+expect 1 "a pre-release baseline is refused"
+# The lookup takes a revision: surface-fresh.sh asks it of origin/develop.
+. scripts/release/surface-lib.sh
+[ "$(newest_minor_tag v0.4.0)" = v0.3.0 ] || fail "newest_minor_tag v0.4.0 is not v0.3.0 (the tag's own commit answers to the release before)"
+[ "$(newest_minor_tag HEAD)" = v0.4.0 ] || fail "newest_minor_tag HEAD is not v0.4.0"
+
+echo "surface-baseline-test: $*" >&2; exit 1; }
 # expect <status> <what>: the script's exit status
 expect() {
     local want="$1" status=0

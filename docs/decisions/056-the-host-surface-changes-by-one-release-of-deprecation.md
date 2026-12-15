@@ -68,7 +68,7 @@ holds the check to a throwaway repository.
 The job judges a pull request against develop as it stood when its CI
 ran. Two merges may each hold alone and break develop together, so a
 pull request merges only on a judgement that is still current
-(`scripts/release/surface-fresh.sh`). `scripts/release/surface-held-test.sh`
+(`scripts/release/surface-fresh.sh`), which counts a minor release tag cut since the run as a change, since the tag moves the baseline with no commit. `scripts/release/surface-held-test.sh`
 holds the judgement to a fixture.
 
 ## Why
