@@ -67,8 +67,8 @@ pub(crate) mod scrub;
 mod standby;
 mod verify;
 pub(crate) use described::{Answered, Described};
-pub use fold::Built;
 use fold::{Beside, Migrated, Recomputed, Step, Swapped};
+pub use fold::{Built, Tipped};
 pub(crate) use fold::{
     computes, computes_again, computing_changed, fields_again, renamed_fields, using_types,
 };

@@ -15,9 +15,9 @@ use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_conformance::checks::ALL;
 use lakelands_conformance::{
-    Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
-    ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen, Standby,
-    Twin, below, continue_below, run_all, run_one,
+    Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Fault, Formatted, FreshLake, Harness,
+    ImportThrough, ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit,
+    Reopen, Standby, Tipper, Twin, below, continue_below, run_all, run_one,
 };
 use lakelands_engine_sqlite::SqliteOpener;
 use peak_alloc::PeakAlloc;
@@ -232,6 +232,21 @@ impl Harness for Sqlite {
                     ahead: built.ahead,
                     through: built.through,
                     events: built.events,
+                })
+            })
+        })
+    }
+
+    fn tipper(&self) -> Tipper {
+        Arc::new(move |location, host| {
+            Box::pin(async move {
+                let seams = engine(Arc::new(SqliteOpener), host);
+                let tipped = lakelands_store::declared_at_tip(location, seams).await?;
+                Ok(DeclaredAtTip {
+                    declared: tipped.ontology.declared(),
+                    from: tipped.from,
+                    through: tipped.through,
+                    events: tipped.events,
                 })
             })
         })

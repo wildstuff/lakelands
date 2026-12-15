@@ -200,6 +200,17 @@ pub async fn room_ahead(location: Location, seams: Seams) -> Result<u64> {
     exec::run(move || crate::lake::opener(&location, &seams)?.room(&location)).await
 }
 
+/// The declarations in force at the log's tip, read beside any writer: the
+/// projection's own at its position, and the declaring events of the log
+/// after it put in force as the fold puts them. A host that opens a writer
+/// after an unclean stop reads them before the open for the cost of the
+/// tail, not of the log, as a build ahead would. It writes nothing, takes
+/// no lease, and refuses a projection of another layout
+/// ([`Lake::declared_at_tip`]).
+pub async fn declared_at_tip(location: Location, seams: Seams) -> Result<crate::lake::Tipped> {
+    exec::run(move || Lake::declared_at_tip(&location, seams)).await
+}
+
 /// Remove the scratch built ahead beside the lake at `location`
 /// ([`Lake::discard_ahead`]).
 pub async fn discard_ahead(location: Location, seams: Seams) -> Result<bool> {
