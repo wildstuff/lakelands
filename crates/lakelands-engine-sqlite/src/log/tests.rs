@@ -5,7 +5,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use lakelands_api::engine::Lease;
+use lakelands_api::engine::{CanonicalEvent, Lease};
 use lakelands_api::event::Digest;
 use lakelands_api::id::Position;
 use lakelands_conformance::engine::chain;
@@ -60,7 +60,7 @@ fn an_append_that_failed_never_cuts_a_commit_line_that_is_whole() {
 
 /// A lake whose log holds `events` in groups of two, as one writer
 /// appended them, in a directory of its own.
-fn appended(name: &str, events: &[lakelands_api::engine::CanonicalEvent]) -> std::path::PathBuf {
+fn appended(name: &str, events: &[CanonicalEvent]) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("lakelands-log-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut writer = Log::open(&dir, true).unwrap();
@@ -81,9 +81,7 @@ fn appended(name: &str, events: &[lakelands_api::engine::CanonicalEvent]) -> std
 fn a_last_group_whose_bytes_are_not_whole_was_never_answered() {
     let (fence, holder) = (1, "writer".into());
     let events = chain(0, 8, &Digest::zero(), &Lease { fence, holder });
-    let len = |e: &[lakelands_api::engine::CanonicalEvent]| -> u64 {
-        e.iter().map(|e| e.bytes.len() as u64 + 1).sum()
-    };
+    let len = |e: &[CanonicalEvent]| -> u64 { e.iter().map(|e| e.bytes.len() as u64 + 1).sum() };
     type Break = fn(&mut Vec<u8>, usize);
     let cases: [(&str, usize, Break); 5] = [
         ("short", 6, |bytes, from| bytes.truncate(from + 9)),
@@ -344,7 +342,7 @@ fn a_torn_line_past_the_group_the_check_passes_is_a_crash() {
 
 /// `n` chained events from position 0 in the format this build writes,
 /// hashed as the log hashes them, as an append hands them over.
-fn versioned(n: u64) -> Vec<lakelands_api::engine::CanonicalEvent> {
+fn versioned(n: u64) -> Vec<CanonicalEvent> {
     let mut prev = Digest::zero();
     let event = |p: u64, prev: &Digest| {
         let mut event = serde_json::json!({
@@ -358,7 +356,7 @@ fn versioned(n: u64) -> Vec<lakelands_api::engine::CanonicalEvent> {
         });
         let hash = Digest(lakelands_core::canonical::sha256_hex(&event));
         event["hash"] = serde_json::json!(hash.0);
-        lakelands_api::engine::CanonicalEvent {
+        CanonicalEvent {
             position: Position(p),
             id: lakelands_api::event::EventId(format!("{p:032x}")),
             prev: prev.clone(),
@@ -406,15 +404,10 @@ fn a_blocks_events_are_indexed_thin_and_read_from_the_block() {
         assert_eq!(one.unwrap(), events[at as usize..][..1], "at {at}");
     }
     let hash = format!(",\"\",\"\",\"{}\"]", "0".repeat(64));
-    std::fs::write(
-        index_path(&dir, 0),
-        index.replacen(",\"\",\"\",\"\"]", &hash, 1),
-    )
-    .unwrap();
-    let e = Log::open(&dir, false)
-        .unwrap()
-        .read(Position(0), 9)
-        .unwrap_err();
+    let damaged = index.replacen(",\"\",\"\",\"\"]", &hash, 1);
+    std::fs::write(index_path(&dir, 0), damaged).unwrap();
+    let mut reader = Log::open(&dir, false).unwrap();
+    let e = reader.read(Position(0), 9).unwrap_err();
     assert!(e.to_string().contains("damaged"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -436,10 +429,8 @@ fn a_block_handed_other_than_it_restores_is_indexed_whole_and_read_as_handed() {
     let lines = index.lines().map(|l| serde_json::from_str(l).unwrap());
     let lines: Vec<serde_json::Value> = lines.filter(|l: &serde_json::Value| l[0] == "e").collect();
     let named: Vec<_> = lines.iter().map(|l| (l[5] != "", l[7] != "")).collect();
-    assert_eq!(
-        named,
-        [(false, true), (true, true), (true, true), (true, true)]
-    );
+    let whole = (true, true);
+    assert_eq!(named, [(false, true), whole, whole, whole]);
     assert_eq!(writer.read(Position(0), 9).unwrap(), events);
     let mut reader = Log::open(&dir, false).unwrap();
     assert_eq!(reader.read(Position(2), 1).unwrap(), events[2..3]);
@@ -447,12 +438,7 @@ fn a_block_handed_other_than_it_restores_is_indexed_whole_and_read_as_handed() {
 }
 
 /// A lake whose last group is a block, in a directory of its own.
-fn blocked(
-    name: &str,
-) -> (
-    std::path::PathBuf,
-    Vec<lakelands_api::engine::CanonicalEvent>,
-) {
+fn blocked(name: &str) -> (std::path::PathBuf, Vec<CanonicalEvent>) {
     let dir = std::env::temp_dir().join(format!("lakelands-log-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut events = versioned(5);
@@ -487,16 +473,31 @@ fn rehashed(dir: &Path, at: usize, hash: &str) {
 }
 
 /// A block that restores is not hashed again event by event at open, but
-/// the index line of its last event is still held to the block: a line
-/// that names another hash refuses the group, which is then no part of the
-/// log.
+/// the index line of its last event is still held to the block. The handle
+/// takes the check of the group from the read of the ends before it over
+/// the same lines and bytes alone: an index line that names another hash,
+/// or one byte of the block changed since, refuses the group.
 #[test]
 fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
-    let (dir, events) = blocked("named");
-    rehashed(&dir, 4, &"0".repeat(64));
-    let mut reader = Log::open(&dir, false).unwrap();
-    assert_eq!(reader.read(Position(0), 9).unwrap(), events[..1]);
-    let _ = std::fs::remove_dir_all(&dir);
+    let kept = |dir: &Path| super::PROVEN.lock().unwrap().iter().any(|p| p.dir == dir);
+    for damage in ["kept", "named", "byte"] {
+        let (dir, events) = blocked(damage);
+        assert!(super::ends(&dir).unwrap().is_some() && kept(&dir));
+        let segment = segment_path(&dir, 0);
+        let mut bytes = std::fs::read(&segment).unwrap();
+        let at = bytes.len() - 8;
+        bytes[at] ^= 1;
+        match damage {
+            "named" => rehashed(&dir, 4, &"0".repeat(64)),
+            "byte" => std::fs::write(&segment, bytes).unwrap(),
+            _ => {}
+        }
+        let mut reader = Log::open(&dir, false).unwrap();
+        assert!(!kept(&dir), "the handle took the check or dropped it");
+        let n = if damage == "kept" { 5 } else { 1 };
+        assert_eq!(reader.read(Position(0), 9).unwrap(), events[..n]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 /// An event that is a line of its own, not a block's, is hashed at open

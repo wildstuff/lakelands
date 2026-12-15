@@ -82,8 +82,13 @@
 //! events before the last commit line exist, and a handle checks the
 //! active segment's last group against its hashes as it first reads it;
 //! what a crash left past it, or a group the check refuses, the next
-//! writer cuts off. How a failed sync, a crash during the syncs and the
-//! lease's rewrite of the last group go is
+//! writer cuts off. An open reads the log twice, its ends before the
+//! handle, and checks the group once: the handle that read the ends keeps
+//! the bytes of the group it checked, and the next handle on the
+//! directory that finds the same lines over the same bytes takes the
+//! check from it ([`Proven`]). Bytes that differ in one byte are checked
+//! again, so damage is refused as before. How a failed sync, a crash
+//! during the syncs and the lease's rewrite of the last group go is
 //! `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`.
 //!
 //! **Nothing is written behind bytes that are no event.** A write can
@@ -161,7 +166,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use lakelands_api::engine::{CanonicalEvent, Frame};
 use lakelands_api::error::Result;
@@ -191,7 +196,7 @@ const COMMITTED: &[u8] = b"\n[\"c\"]\n";
 const PARTIAL: &str = "jsonl.partial";
 
 /// One event's index line, as read from the file.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Entry {
     position: u64,
     fence: u64,
@@ -827,6 +832,122 @@ pub(crate) struct Log {
     /// The block the last read inflated, which the next read most often
     /// goes on in.
     held: Option<Inflated>,
+    /// Where it is `Some`, the handle keeps there the group its refresh
+    /// checked whole, for the next handle on its directory ([`ends`]).
+    proven: Option<Option<Proven>>,
+}
+
+/// The most bytes a group can span and be kept as [`Proven`]: a larger
+/// one is checked again.
+const PROVEN_BYTES: u64 = 4 << 20;
+
+/// How many groups are kept as [`Proven`] at once, of as many
+/// directories: an ends read whose open never followed leaves its group
+/// behind, and the oldest goes.
+const PROVEN_KEPT: usize = 4;
+
+/// The groups handles that read a log's ends checked whole, which the
+/// next handle on the same directory takes.
+static PROVEN: Mutex<Vec<Proven>> = Mutex::new(Vec::new());
+
+/// A group of the active segment that a handle checked whole ([`whole`]):
+/// the directory and the segment, the group's index lines, and the
+/// segment's bytes they span, from byte `from` up to the line feed after
+/// the last. The check is a function of those lines and bytes alone, so a
+/// handle that finds both again needs it no more; the block the handle
+/// read last, where it lies among those bytes, is taken with it.
+#[derive(Debug)]
+struct Proven {
+    dir: PathBuf,
+    first: u64,
+    group: Vec<Entry>,
+    from: u64,
+    bytes: Vec<u8>,
+    held: Option<Inflated>,
+}
+
+impl Proven {
+    /// The bytes of the segment beginning at `first` that `group` spans,
+    /// where they are few enough to keep and all there.
+    fn span(dir: &Path, first: u64, group: &[Entry]) -> Option<(u64, Vec<u8>)> {
+        let from = group.iter().map(|e| e.offset).min()?;
+        let to = group.iter().map(|e| e.offset + e.len + 1).max()?;
+        if to - from > PROVEN_BYTES {
+            return None;
+        }
+        let file = File::open(segment_path(dir, first)).ok()?;
+        Some((from, bytes_at(&file, from, to - from).ok()?))
+    }
+
+    /// Keep `self` for the next handle on its directory, in place of any
+    /// one kept for it before.
+    fn keep(self) {
+        let mut kept = PROVEN.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|p| p.dir != self.dir);
+        if kept.len() >= PROVEN_KEPT {
+            kept.remove(0);
+        }
+        kept.push(self);
+    }
+
+    /// Whether a handle on `dir` checked `group` of the segment beginning
+    /// at `first` whole over the bytes it spans now, and if so the block
+    /// it read last among them. What is kept for `dir` is taken either
+    /// way: it serves one handle.
+    fn take(dir: &Path, first: u64, group: &[Entry]) -> Option<Option<Inflated>> {
+        let proven = {
+            let mut kept = PROVEN.lock().unwrap_or_else(|e| e.into_inner());
+            let at = kept.iter().position(|p| p.dir == dir)?;
+            kept.remove(at)
+        };
+        if proven.first != first || proven.group != group {
+            return None;
+        }
+        let (from, bytes) = Proven::span(dir, first, group)?;
+        if from != proven.from || bytes != proven.bytes {
+            return None;
+        }
+        let to = from + bytes.len() as u64;
+        let among = |h: &Inflated| h.at.0 == first && (from..to).contains(&h.at.1);
+        Some(proven.held.filter(among))
+    }
+}
+
+/// Whether `group` of the segment beginning at `first` is whole
+/// ([`whole`]), taken from a handle on `dir` that checked the same lines
+/// over the same bytes where one did ([`Proven`]). One checked here is
+/// kept in `proven` where it is `Some`.
+fn proved(
+    (dir, first): (&Path, u64),
+    group: Vec<Entry>,
+    held: &mut Option<Inflated>,
+    proven: Option<&mut Option<Proven>>,
+) -> Result<bool> {
+    if let Some(block) = Proven::take(dir, first, &group) {
+        if block.is_some() {
+            *held = block;
+        }
+        return Ok(true);
+    }
+    let kept = proven.is_some().then(|| group.clone());
+    if !whole(dir, first, group, held)? {
+        return Ok(false);
+    }
+    if let (Some(proven), Some(group)) = (proven, kept)
+        && let Some((from, bytes)) = Proven::span(dir, first, &group)
+    {
+        let dir = dir.to_owned();
+        let held = None;
+        *proven = Some(Proven {
+            dir,
+            first,
+            group,
+            from,
+            bytes,
+            held,
+        });
+    }
+    Ok(true)
 }
 
 fn segment_path(dir: &Path, first: u64) -> PathBuf {
@@ -879,12 +1000,17 @@ pub(crate) fn ends(dir: &Path) -> Result<Option<(CanonicalEvent, CanonicalEvent)
     if !kept(dir)? {
         return Ok(None);
     }
-    let mut log = Log::open(dir, false)?;
+    let mut log = Log::opened(dir, false, true)?;
     let Some((tip, _)) = log.tip() else {
         return Ok(None);
     };
     let mut at = |position| log.read(position, 1).map(|mut e| e.pop());
-    Ok(at(Position(0))?.zip(at(tip)?))
+    let ends = at(Position(0))?.zip(at(tip)?);
+    if let Some(mut proven) = log.proven.take().flatten() {
+        proven.held = log.held.take();
+        proven.keep();
+    }
+    Ok(ends)
 }
 
 /// The lines `events` add to a segment file from byte `offset` on, each
@@ -963,6 +1089,12 @@ impl Log {
     /// empty segment: it is asked only where `dir` holds no segment file
     /// ([`kept`]), so nothing is made beside a log that is there.
     pub(crate) fn open(dir: &Path, make: bool) -> Result<Log> {
+        Log::opened(dir, make, false)
+    }
+
+    /// The log in `dir`, as [`Log::open`] gives it, keeping the group its
+    /// refresh checks whole where `prove` ([`Proven`]).
+    fn opened(dir: &Path, make: bool, prove: bool) -> Result<Log> {
         let mut log = Log {
             dir: dir.to_owned(),
             segments: Vec::new(),
@@ -970,6 +1102,7 @@ impl Log {
             sync: |_, file| file.sync_data(),
             unsynced: false,
             held: None,
+            proven: prove.then_some(None),
         };
         if make {
             for sub in ["log", "index"] {
@@ -1125,15 +1258,12 @@ impl Log {
                 match parsed? {
                     Line::Commit => {
                         if segment.unproven {
-                            if !whole(
-                                &self.dir,
-                                segment.first,
-                                std::mem::take(&mut group),
-                                &mut self.held,
-                            )? {
+                            let taken = std::mem::take(&mut group);
+                            let at = (self.dir.as_path(), segment.first);
+                            if !proved(at, taken, &mut self.held, self.proven.as_mut())? {
                                 break;
                             }
-                            (segment.unproven, group) = (false, Vec::new());
+                            segment.unproven = false;
                         }
                         segment.checked = (segment.end, segment.index_read);
                         segment.count += pending;

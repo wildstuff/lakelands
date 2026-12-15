@@ -1289,10 +1289,10 @@ pub(crate) fn mark_sorted(
 }
 
 pub(crate) fn set_folded(conn: &Connection, through: Position) -> Result<()> {
-    conn.execute(
+    conn.prepare_cached(
         "INSERT INTO meta (k, v) VALUES ('folded', ?1) ON CONFLICT (k) DO UPDATE SET v = ?1",
-        params![through.0 as i64],
     )
+    .and_then(|mut s| s.execute(params![through.0 as i64]))
     .map(|_| ())
     .map_err(sql)
 }
@@ -1319,12 +1319,40 @@ pub(crate) fn type_at(
             .and_then(|mut s| s.query_row(params![ident], |r| r.get(0)).optional()),
     }
     .map_err(sql)?;
-    Ok(state.and_then(
-        |s| match serde_json::from_str::<Declared>(&s).ok()?.declaration {
-            Declaration::Type(t) => Some(t),
-            _ => None,
-        },
-    ))
+    Ok(state.and_then(|s| decoded(s, None)))
+}
+
+/// The type a declaration's stored state holds, decoded once a thread for
+/// the same bytes: an apply asks for a type it declares when it puts the
+/// declaration and again when its commit indexes the records under it,
+/// and decoding the declaration was the larger part of both. The state is
+/// the key, whole, so a declaration put again under the same name is a
+/// different key and is decoded; `known` is the type the caller already
+/// holds for these bytes, from the declaration it serialised to them.
+fn decoded(state: String, known: Option<&TypeDecl>) -> Option<TypeDecl> {
+    /// The states a thread keeps decoded before it starts over.
+    const KEPT: usize = 256;
+    thread_local! {
+        static DECODED: std::cell::RefCell<std::collections::HashMap<String, Option<TypeDecl>>> =
+            Default::default();
+    }
+    DECODED.with_borrow_mut(|kept| {
+        if let Some(t) = kept.get(&state) {
+            return t.clone();
+        }
+        let t = match known {
+            Some(t) => Some(t.clone()),
+            None => match serde_json::from_str::<Declared>(&state).ok()?.declaration {
+                Declaration::Type(t) => Some(t),
+                _ => None,
+            },
+        };
+        if kept.len() >= KEPT {
+            kept.clear();
+        }
+        kept.insert(state, t.clone());
+        t
+    })
 }
 
 /// Put the entry of the order `name` at `key`, or delete the one there
@@ -2424,7 +2452,18 @@ pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<
     let Declaration::Type(t) = &d.declaration else {
         return Ok(None);
     };
-    if type_at(conn, &t.name, None)?.as_ref() != Some(t) {
+    // The head is this declaration where it holds the bytes just put, and
+    // then is `t` without being decoded; a later one is decoded and
+    // compared, as before.
+    let head: Option<String> = conn
+        .prepare_cached("SELECT state FROM declarations WHERE ident = ?1 AND until IS NULL")
+        .and_then(|mut s| s.query_row([&ident], |r| r.get(0)).optional())
+        .map_err(sql)?;
+    let head = head.and_then(|h| match h == state {
+        true => decoded(h, Some(t)),
+        false => decoded(h, None),
+    });
+    if head.as_ref() != Some(t) {
         return Ok(None);
     }
     // The rows go whole: the declaration may have dropped a field the index
