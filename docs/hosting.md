@@ -1879,7 +1879,10 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   (lakelands#2189): `due` counts the texts still to embed, `refused`
   the live records whose text the backend refused for good. A refused
   text is not due, and `refused` never falls by itself, so a host waits
-  on `due` alone and reads `refused` as the count it has to act on.
+  on `due` alone and reads `refused` as the count it has to act on. A
+  read `with_meta` tells which records: a refused field holds no value
+  and its meta has `error` and `refused: true`; a pending or transiently
+  failed one has no `refused`.
   What a host does about one: shorten or split the text, or write it
   again changed. The record is due again, and embedded by the next
   write that owes a call or by `recompute`. An older server's answer

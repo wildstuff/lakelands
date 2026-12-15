@@ -184,6 +184,10 @@ impl Lake {
             let embed = f.embed.as_ref().expect("an embedding field");
             crate::backed::embed_text(embed, &r.fields).is_some()
         };
+        // A text the embedder refused for good is `refused`, not due: the
+        // field's meta says so.
+        let refused =
+            |f: &FieldDecl, r: &StoredRecord| r.meta.get(&f.name).is_some_and(|m| m.refused);
         if let Some(sees) = narrowed
             && !fields.is_empty()
         {
@@ -191,12 +195,15 @@ impl Lake {
                 if !crate::reads::answered_rows(view, sees, decl, &[&r])?[0] {
                     return Ok(());
                 }
-                let r = sees.told(&r).expect("an answered record is told");
+                let told = sees.told(&r).expect("an answered record is told");
                 for (f, n) in fields.iter().zip(out.iter_mut()) {
-                    if r.fields.get(&f.name).is_some_and(|v| !v.is_null()) {
+                    if told.fields.get(&f.name).is_some_and(|v| !v.is_null()) {
                         n.embedded += 1;
-                    } else if embed(f, &r) {
-                        n.due += 1;
+                    } else if embed(f, &told) {
+                        match refused(f, &r) {
+                            true => n.refused += 1,
+                            false => n.due += 1,
+                        }
                     }
                 }
                 Ok(())
@@ -219,7 +226,12 @@ impl Lake {
             };
             loop {
                 let rows = view.scan(ty, &scan)?;
-                n.due += rows.iter().filter(|r| embed(f, r)).count() as u64;
+                for r in rows.iter().filter(|r| embed(f, r)) {
+                    match refused(f, r) {
+                        true => n.refused += 1,
+                        false => n.due += 1,
+                    }
+                }
                 match rows.last() {
                     Some(last) if rows.len() == PAGE as usize => {
                         scan.after = Some(lakelands_api::engine::After {

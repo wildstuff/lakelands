@@ -566,6 +566,7 @@ fn field_meta() -> FieldMeta {
         procedure: Some("summarise".into()),
         procedure_version: Some("1".into()),
         error: Some("the backing failed".into()),
+        refused: true,
         erased: true,
         on_behalf_of: Some("human:b".into()),
         left_behind: true,

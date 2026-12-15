@@ -1628,16 +1628,54 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
         got == Ok((2, 1, 1)),
         "two notes are embedded, one fails with weather and one holds a refusal for good:          (embedded, due, refused) is (2, 1, 1), and vector_coverage answered {got:?}"
     );
+    // The record says it too: a refusal for good carries `error` and
+    // `refused`; weather carries `error` alone; a vector carries neither.
+    let marks = |key: &str, r: &Record| {
+        let m = r.meta.get("vec");
+        (
+            key.to_owned(),
+            m.is_some_and(|m| m.error.is_some()),
+            m.is_some_and(|m| m.refused),
+        )
+    };
+    let mut got = Vec::new();
+    for key in ["n4", "n3", "n1"] {
+        got.push(marks(key, &l.read("note", key).await?));
+    }
+    ensure!(
+        got == [
+            ("n4".to_owned(), true, true),
+            ("n3".to_owned(), true, false),
+            ("n1".to_owned(), false, false)
+        ],
+        "read with provenance, the refused note's `vec` meta holds `error` and `refused`, the note \
+         that failed with weather `error` alone, and the embedded one neither; (key, error, \
+         refused) read {got:?}"
+    );
     let s = store.as_ref();
-    for (who, only, want) in [
-        ("sees_refused", refused.as_str(), (0, 0, 1)),
-        ("sees_failing", failing, (0, 1, 0)),
-        ("sees_one", "Refused harbour one", (1, 0, 0)),
+    for (who, only, key, want) in [
+        ("sees_refused", refused.as_str(), "n4", (0, 0, 1)),
+        ("sees_failing", failing, "n3", (0, 1, 0)),
+        ("sees_one", "Refused harbour one", "n1", (1, 0, 0)),
     ] {
         let sight = json!({"default": "read", "types": {"note": {"only": {"title": only}}}});
         let who = holder(s, who, sight);
+        let seen = crate::fixture::read(l.cat.as_ref(), &who, "note", key).await?;
+        let seen = marks(key, &seen);
+        let marked = (seen.1, seen.2) == (want.1 + want.2 == 1 && key != "n1", want.2 == 1);
+        ensure!(
+            marked,
+            "`{}`, answered `note` `{key}`, reads its `vec` meta as (error, refused) {:?}; it \
+             is the record's marker, as the owner reads it",
+            who.id,
+            (seen.1, seen.2)
+        );
         let asked = l.cat.vector_coverage(&who, &note).await;
-        let got = triple(&asked.must("a narrowed principal asking vector_coverage")?.data);
+        let got = triple(
+            &asked
+                .must("a narrowed principal asking vector_coverage")?
+                .data,
+        );
         ensure!(
             got == Ok(want),
             "`{}`, answered the one note titled {only:?}, asked vector_coverage: (embedded, due, \
@@ -1651,8 +1689,21 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
     l.upsert("note", "n4", json!({"title": better})).await?;
     plug_text(failing);
     recomputed(&l).await?;
+    let now = l.read("note", "n4").await?;
+    ensure!(
+        now.meta
+            .get("vec")
+            .is_some_and(|m| !m.refused && m.error.is_none()),
+        "a refused note whose text changed holds the new output and no `refused`; its `vec` meta \
+         reads {:?}",
+        now.meta.get("vec")
+    );
     let asked = l.cat.vector_coverage(&l.own, &note).await;
-    let got = triple(&asked.must("asking vector_coverage after the new text")?.data);
+    let got = triple(
+        &asked
+            .must("asking vector_coverage after the new text")?
+            .data,
+    );
     ensure!(
         got == Ok((4, 0, 0)),
         "a refused note whose text changed is embedded once the backend takes it, and the \
@@ -1662,11 +1713,24 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
     let again = format!("{UNREACHABLE} coverage again");
     l.upsert("note", "n4", json!({"title": again})).await?;
     let asked = l.cat.vector_coverage(&l.own, &note).await;
-    let got = triple(&asked.must("asking vector_coverage after a second refusal")?.data);
+    let got = triple(
+        &asked
+            .must("asking vector_coverage after a second refusal")?
+            .data,
+    );
     ensure!(
         got == Ok((3, 0, 1)),
         "a note whose new text is refused again is refused, and no longer embedded: (3, 0, 1) \
          is expected, and vector_coverage answered {got:?}"
+    );
+    let again = l.read("note", "n4").await?;
+    ensure!(
+        again
+            .meta
+            .get("vec")
+            .is_some_and(|m| m.refused && m.error.is_some()),
+        "a note whose new text is refused again is marked `refused`; its `vec` meta reads {:?}",
+        again.meta.get("vec")
     );
     Ok(())
 }

@@ -61,7 +61,9 @@ a principal, and each appends nothing.**
   fall until the text changes, so a host that waits on `due == 0`
   would otherwise wait forever. A changed text is due again, or
   embedded, and leaves `refused`. A failure that may pass (weather)
-  stays due.
+  stays due. Which records are refused a read `with_meta` says: the
+  field's meta carries `refused: true` beside `error` (decision 010),
+  and the count follows that flag.
 
 ### A purge's report is refused where the purge would be
 

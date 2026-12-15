@@ -63,6 +63,7 @@ fn stored() -> StoredRecord {
         procedure_version: None,
         error: None,
         erased: false,
+        refused: false,
         left_behind: false,
         on_behalf_of: None,
     };
