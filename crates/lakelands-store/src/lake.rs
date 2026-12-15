@@ -67,8 +67,8 @@ pub(crate) mod scrub;
 mod standby;
 mod verify;
 pub(crate) use described::{Answered, Described};
-pub use fold::Built;
 use fold::{Beside, Migrated, Recomputed, Step, Swapped};
+pub use fold::{Built, Tipped};
 pub(crate) use fold::{
     computes, computes_again, computing_changed, fields_again, renamed_fields, using_types,
 };
@@ -789,6 +789,11 @@ impl Lake {
             e.situation(),
             Some(Situation::LeaseNotHeld { .. } | Situation::LeaseStale { .. })
         ) {
+            // The error is dropped safely: the seam releases the lease
+            // always, and a failure it reports is only that of clearing
+            // the holder's record, after the release (`docs/seams.md`,
+            // `release_lease`), so the next take is not refused as stale
+            // by it (lakelands#2171).
             if let Some(lost) = w.lease.take() {
                 let _ = self.engine.release_lease(&lost);
             }

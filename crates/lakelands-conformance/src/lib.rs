@@ -295,6 +295,19 @@ pub trait Harness: Send + Sync {
         })
     }
 
+    /// How this harness reads the declarations at a lake's tip: the
+    /// [`Tipper`] a check of that door is given. A harness without one
+    /// answers `unbound`.
+    fn tipper(&self) -> Tipper {
+        Arc::new(|_, _| {
+            Box::pin(async {
+                let op = "declared_at_tip".to_owned();
+                let seam = lakelands_api::error::Seam::Operation { op };
+                Err(lakelands_api::Error::unbound(seam))
+            })
+        })
+    }
+
     /// How this harness reads a lake's log format before an open: the
     /// [`Formatted`] a check of the format is given. A harness without one
     /// answers `unbound`.
@@ -398,6 +411,8 @@ pub struct Given {
     pub location: Option<lakelands_api::Location>,
     /// How the harness builds a lake's projection ahead.
     pub ahead: Ahead,
+    /// How the harness reads the declarations at a lake's tip.
+    pub tip: Tipper,
     /// How the harness says a lake's keys were left behind.
     pub leave: Leave,
     /// How the harness marks a lake's projection one layout back.
@@ -501,6 +516,28 @@ pub type Ahead = Arc<dyn Fn(lakelands_api::Location, Seams) -> AheadFuture + Sen
 /// The future an [`Ahead`] answers.
 pub type AheadFuture =
     Pin<Box<dyn Future<Output = lakelands_api::Result<BuiltAhead>> + Send + 'static>>;
+
+/// Reads the declarations in force at the tip of the lake at a location of
+/// the harness's engine, beside any writer
+/// (`lakelands_store::declared_at_tip`).
+pub type Tipper = Arc<dyn Fn(lakelands_api::Location, Seams) -> TipFuture + Send + Sync>;
+
+/// The future a [`Tipper`] answers.
+pub type TipFuture =
+    Pin<Box<dyn Future<Output = lakelands_api::Result<DeclaredAtTip>> + Send + 'static>>;
+
+/// What a [`Tipper`] read.
+#[derive(Clone, Debug)]
+pub struct DeclaredAtTip {
+    /// The declarations in force at the tip.
+    pub declared: Vec<lakelands_api::engine::Declared>,
+    /// Where the projection stood, and the read went on from.
+    pub from: Option<lakelands_api::Position>,
+    /// The log's last event.
+    pub through: Option<lakelands_api::Position>,
+    /// The events the read went through.
+    pub events: u64,
+}
 
 /// What an [`Ahead`] folded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -932,6 +969,7 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         fault: harness.faulter(),
         location: harness.location(store.lake()),
         ahead: harness.aheader(),
+        tip: harness.tipper(),
         leave: harness.leaver(),
         lower: harness.lowerer(),
         standby: harness.standbyer(),

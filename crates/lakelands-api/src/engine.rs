@@ -135,9 +135,11 @@ pub trait LakeEngine: Send + Sync {
     /// place, its fence above every fence, imported ones included, never
     /// free between; the old lease is stale, refused for an append and a
     /// no-op to release. On a handle whose lease is no longer current, a
-    /// take for the same holder is refused `LeaseStale`, naming the
-    /// current holder; the handle takes afresh once it released that
-    /// lease. Refused on a handle opened [`OpenMode::Read`].
+    /// take for any holder — the same or another — is refused
+    /// `LeaseStale`, naming the current holder, or none where the lake
+    /// keeps no record of the lease: a renewal never begins the lease
+    /// anew (lakelands#2170). The handle takes afresh once it released
+    /// that lease. Refused on a handle opened [`OpenMode::Read`].
     fn take_lease(&self, holder: &str) -> Result<Lease>;
 
     /// Give the lease up. A later `take_lease` gets a greater token.

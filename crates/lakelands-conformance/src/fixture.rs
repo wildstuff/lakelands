@@ -911,19 +911,33 @@ pub async fn declared_below(
     declared: Vec<Declaration>,
 ) -> Result<super::Store, Failure> {
     use lakelands_api::engine::OpenMode;
-    use lakelands_api::event::{Event, EventBody, EventId};
+    use lakelands_api::event::EventBody;
+    let bodies = declared.into_iter().map(|declaration| EventBody::Declared {
+        declaration,
+        schema_hash: None,
+        version: 1,
+        with_the_set: false,
+    });
+    appended_below(store, given, bodies.collect(), OpenMode::Write).await
+}
+
+/// Appends `bodies` below the store, each an event after the last as
+/// another writer's log holds it, and opens the lake again through the
+/// store in `mode`: in `Read` the projection stays where it was, behind
+/// the log.
+pub async fn appended_below(
+    store: super::Store,
+    given: &super::Given,
+    bodies: Vec<lakelands_api::event::EventBody>,
+    mode: lakelands_api::engine::OpenMode,
+) -> Result<super::Store, Failure> {
+    use lakelands_api::event::{Event, EventId};
     let template = log_events(store.as_ref()).await?.pop();
     let template = template.ok_or_else(|| Failure::new("the lake holds a log"))?;
     let lines: super::Lines = Box::new(move |(mut tip, mut prev), fence| {
         let mut lines = Vec::new();
-        for declaration in declared {
+        for body in bodies {
             let position = tip.next();
-            let body = EventBody::Declared {
-                declaration,
-                schema_hash: None,
-                version: 1,
-                with_the_set: false,
-            };
             let line = canonical_line(Event {
                 position,
                 id: EventId(format!("{:032x}", position.0)),
@@ -940,7 +954,7 @@ pub async fn declared_below(
     });
     let lake = store.lake().clone();
     let seams = lakelands_api::seam::Seams::default();
-    let c = (given.continued)(Some(store), lake, lines, OpenMode::Write, seams);
+    let c = (given.continued)(Some(store), lake, lines, mode, seams);
     let c = c
         .await
         .map_err(|e| Failure::new(format!("continuing the lake below the store: {e}")))?;

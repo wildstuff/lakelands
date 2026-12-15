@@ -100,3 +100,7 @@ once keeps both promises and buys most of what one sync would.
 
 - The PostgreSQL projection's commit, named here as considered and not
   taken, was taken in its own record, 061 (lakelands#1129).
+- How the two files reach the disk, and what a writer's open flushes, is
+  weighed again with measurements in
+  `docs/decisions/132-an-append-flushes-the-disk-once-and-a-clean-open-flushes-nothing.md`
+  (proposed, lakelands#2093). Until it is accepted, this record stands.

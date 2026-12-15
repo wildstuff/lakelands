@@ -131,6 +131,14 @@ pub trait EngineHarness: Send + Sync {
         false
     }
 
+    /// Leave the lake `lake` names with no record of its lease, as a store
+    /// cleared beside the holder would, while the handle that held it keeps
+    /// its lock. `false` for an engine where a second handle's release does
+    /// that.
+    fn forget_lease(&self, _lake: &LakeId) -> bool {
+        false
+    }
+
     /// A handle onto the scratch beside the projection of the lake `lake`
     /// names, as `EngineOpener::open_scratch` opens it in a second process;
     /// unbound, as this default answers, for an engine that keeps none.
@@ -176,6 +184,7 @@ pub const ENGINE_CHECKS: &[EngineCheck] = &[
     log::STALE_LEASE,
     log::HELD_LEASE,
     log::RENEWED_IN_PLACE,
+    log::RENEWAL_WITHOUT_RECORD,
     log::GREATER_FENCE,
     log::WHOLE_OR_NOTHING,
     log::SEGMENT_DIGEST,

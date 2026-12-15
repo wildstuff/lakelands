@@ -30,6 +30,7 @@ crates/lakelands-engine-pg/src/lib.rs|a server error as its severity, SQLSTATE a
 crates/lakelands-engine-pg/src/connect.rs|TLS and PEM setup errors, about certificates the location names; an error of the URL parser, which names a parameter of the URL the operator wrote, never its value
 crates/lakelands-engine-sqlite/src/lib.rs|SQLite messages name a failed constraint by its columns or its check, never a row
 crates/lakelands-engine-sqlite/src/handle.rs|a failed VACUUM, in SQLite words that name no row
+crates/lakelands-engine-sqlite/src/lease.rs|a fixed sentence of its own, that the check of a lease record is not the check of its bytes, naming no key, value or path
 crates/lakelands-store/src/exec.rs|only whether the work panicked or was cancelled, never what a panic said
 crates/lakelands-core/src/borrow.rs|a fixed sentence of its own, that a lender answered a find of keys with groups, naming no key or value
 crates/lakelands-core/src/engines/pool.rs|a fixed sentence of its own, that the pool is shut, naming no key, value or path

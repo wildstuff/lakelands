@@ -51,6 +51,12 @@ impl EngineHarness for Sqlite {
         true
     }
 
+    fn forget_lease(&self, lake: &LakeId) -> bool {
+        let path = self.root.join(lake.as_str()).join("lease");
+        std::fs::write(&path, "").expect("clearing the lease file");
+        true
+    }
+
     fn lose_lease(&self, lake: &LakeId) -> bool {
         let path = self.root.join(lake.as_str()).join("lease");
         let text = std::fs::read_to_string(&path).expect("reading the lease file");

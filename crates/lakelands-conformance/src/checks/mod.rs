@@ -43,6 +43,7 @@ mod dates;
 mod decided_as_listed;
 mod decimals;
 mod declared_looks;
+mod declared_tip;
 mod derived_fields;
 mod derived_relations;
 mod describe;
@@ -1334,6 +1335,10 @@ pub const ALL: &[Check] = &[
     search::TEXT_AS_OF_DECLARED_THEN,
     upgrade::LAYOUT_REBUILT,
     ahead::BUILT_AHEAD,
+    declared_tip::DECLARED_AT_TIP,
+    declared_tip::DECLARED_AT_TIP_MIGRATED,
+    declared_tip::DECLARED_AT_TIP_VALUE_TYPE,
+    declared_tip::DECLARED_AT_TIP_BESIDE_WRITER,
     verb_written::VERB_ONLY,
     verb_written::VERB_ONLY_TOLD,
     writer_filled::WRITER_FILLED,
