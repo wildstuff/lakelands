@@ -349,6 +349,8 @@ jobs:
           tool: cargo-semver-checks@0.50.0
       - run: scripts/release/surface-baseline-test.sh
         if: github.event_name != 'merge_group'
+      - run: scripts/release/surface-fresh-test.sh
+        if: github.event_name != 'merge_group'
       - run: scripts/release/surface-baseline.sh
         if: github.event_name != 'merge_group'
       - run: scripts/release/surface-held-test.sh

@@ -342,8 +342,8 @@ the line to the newest tag, drops the spent entries and adds its own.
 `scripts/release/surface-baseline.sh` (the first step of the
 `host-surface` job) exits 0 with the same notice for a spent list and
 exits 1 for a line that names no tag, or one newer than the newest;
-`surface-baseline-test.sh` and `surface-held-test.sh` hold both to a
-throwaway repository and a fixture. The job pins `cargo-semver-checks` and its compiler
+`surface-baseline-test.sh`, `surface-held-test.sh` and `surface-fresh-test.sh` hold the three to a
+throwaway repository, a fixture and a stub `gh`. The job pins `cargo-semver-checks` and its compiler
 (the one `rust-toolchain.toml` pins) together (`ci.yml`, `host-surface`):
 the tool reads only the rustdoc formats it ships, so one moves with the
 other, in one pull request that shows the job green on both. The job
