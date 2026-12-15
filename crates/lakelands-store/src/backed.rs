@@ -330,6 +330,13 @@ fn is_refused(output: &Value) -> bool {
     is_failure(output) && output.as_object().is_some_and(|m| m.len() == 2)
 }
 
+/// Whether a settle asks the backend again for an input whose recorded
+/// output is `recorded`: only a settle forced by a declaration, not one
+/// that renames, and only for a failure that is not one for good.
+fn retries(force: bool, renames: bool, recorded: Option<&Value>) -> bool {
+    force && !renames && recorded.is_some_and(|o| is_failure(o) && !is_refused(o))
+}
+
 /// The output of a backing that failed with `e`: `{"error": "<why>"}`, and
 /// `"refused": true` besides where the backend refuses input it can never
 /// take.
@@ -794,11 +801,7 @@ pub(crate) fn settle_fields(
         // A failure for good is no call's retry: this input, the digest of
         // this content, is one the backend can never take.
         let renames = matches!(event.body, EventBody::ValueTypeMigrated { .. });
-        let retry = force
-            && !renames
-            && recorded
-                .as_ref()
-                .is_some_and(|o| is_failure(o) && !is_refused(o));
+        let retry = retries(force, renames, recorded.as_ref());
         if let (Some(output), false) = (recorded, retry) {
             let filled = put(
                 ontology, decl, field, computer, &output, event, fields, metas,

@@ -441,7 +441,11 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
         && output
             .as_ref()
             .and_then(|o| o.as_object())
-            .is_some_and(|m| m.contains_key("error") && m.contains_key("refused"))
+            .is_some_and(|m| {
+                m.len() == 2
+                    && m.get("error").is_some_and(|e| e.is_string())
+                    && m.get("refused") == Some(&serde_json::Value::Bool(true))
+            })
     {
         return Some(Flaw::MemberSince {
             member: "refused".to_owned(),

@@ -151,3 +151,19 @@ fn only_an_invalid_refusal_is_recorded_as_refused() {
     });
     assert_eq!(failed(&down), json!({"error": down.said()}));
 }
+
+/// A forced re-declare asks again for a transient failure, and for no
+/// failure for good, no output, no value, and none at all when it renames
+/// or is not forced.
+#[test]
+fn a_forced_redeclare_asks_again_only_for_a_transient_failure() {
+    let weather = json!({ "error": "503" });
+    let refused = json!({ "error": "too long", "refused": true });
+    let value = json!([0.5]);
+    assert!(retries(true, false, Some(&weather)));
+    assert!(!retries(true, false, Some(&refused)));
+    assert!(!retries(true, false, Some(&value)));
+    assert!(!retries(true, false, None));
+    assert!(!retries(false, false, Some(&weather)));
+    assert!(!retries(true, true, Some(&weather)));
+}

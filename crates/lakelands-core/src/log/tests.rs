@@ -949,6 +949,9 @@ fn a_refused_failure_is_refused_before_format_30() {
         json!({"error": "x"}),
         json!({"refused": true}),
         json!({"error": "x", "other": 1}),
+        json!({"error": "x", "refused": false}),
+        json!({"error": 1, "refused": true}),
+        json!({"error": "x", "refused": true, "more": 1}),
         json!([1]),
     ] {
         let body = recorded(output);
