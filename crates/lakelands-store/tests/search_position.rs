@@ -23,7 +23,7 @@ use lakelands_api::query::{Projection, Search, SearchMode, Walk};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::{Migration, WriteOpts};
 use lakelands_api::{Access, Cursor, LakeStore, Location, Position, Principal, PrincipalKind};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, doors, field, field_access, field_writer, owner, patch, pattern, principal, read_at,
     restrict, searchable, searched, step, type_decl, vector,
 };
@@ -566,7 +566,7 @@ async fn a_link_type_renamed_between_the_head_and_the_rankings_is_asked_again() 
 async fn a_write_inside_a_reranked_searchs_window_read_loses_no_scored_hit() {
     let (store, probe) = lake("rerank-mid-window").await;
     store
-        .bind_rerank(lakelands_core::conformance::backing::reranker())
+        .bind_rerank(lakelands_conformance::backing::reranker())
         .unwrap();
     for (code, body) in [
         ("a1", "invoice overdue"),
@@ -577,7 +577,7 @@ async fn a_write_inside_a_reranked_searchs_window_read_loses_no_scored_hit() {
     ] {
         put(store.as_ref(), code, code, body, [1.0, 0.0], 0).await;
     }
-    let before = lakelands_core::conformance::backing::rerank_calls().len();
+    let before = lakelands_conformance::backing::rerank_calls().len();
     pause(&probe, 1, &store, |s| async move {
         put(
             s.as_ref(),
@@ -618,7 +618,7 @@ async fn a_write_inside_a_reranked_searchs_window_read_loses_no_scored_hit() {
             break;
         }
     }
-    let calls = lakelands_core::conformance::backing::rerank_calls().split_off(before);
+    let calls = lakelands_conformance::backing::rerank_calls().split_off(before);
     assert_eq!(calls.len(), 1, "one call for the search");
     let window: Vec<&str> = calls[0].candidates.iter().map(|c| c.key.as_str()).collect();
     assert_eq!(

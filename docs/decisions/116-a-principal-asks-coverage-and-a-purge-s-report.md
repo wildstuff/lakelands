@@ -135,16 +135,28 @@ a principal, and each appends nothing.**
   Anything that fails refuses the whole report `not_granted`. A type
   reached that the principal is not shown, and every record of it, is
   passed over as a purge's is, and the report raises `beyond_sight`
-  where the source may bring a value into such a type. Its events,
+  where the selection can reach such a type by the declaration: the
+  source may bring a value into it and, for what was written before a
+  time, it was declared before that time (under the name it bears now).
+  The flag reads the declaration as it stood, never the rows, so it
+  says nothing a principal could not learn from the ontology. Its events,
   deliveries, keys and fields are counted as if the source had written
   no record of such a type; `log_events` stays the log's length, which
   `position` already states.
 - An answered report names only what the principal is shown, narrowed
-  as a purge's is. Its report id is the host's: the id names the act
-  and the selection, not who asked, so a principal's answer and the
-  host's for the same lake state cite the same report. It binds the
-  whole act, rows not shown included, and tells nothing the head in it
-  does not: no row changes without the head moving (lakelands#1903).
+  as a purge's is.
+- A principal's report id, a purge's and a take-back's alike, is the
+  digest of the rows it is shown, each named by its type, key and the
+  position that made it, at the position the report read. Two lakes at
+  one head that differ only in rows the principal is not shown answer
+  it one id, so the id tells nothing of those rows. The act is the
+  host's and checks the id against the digest of its whole selection:
+  where the principal is shown every row, its id is the host's; where a
+  row is hidden from it, the act refuses the id as stale, as it refuses
+  an id of a lake that has moved. An id never takes a row its principal
+  was not shown (lakelands#1903). One core in the store makes the id,
+  reads its window and refuses it stale for the purge, the take-back
+  and the forgetting alike.
 
 ## Why
 
@@ -207,3 +219,8 @@ for the person; the lake carries no text.
   report raises `beyond_sight` where the act may reach one; every
   count in the answer is of the shown rows, and a record of such a
   type that another hand shares does not refuse the preflight.
+- Amended at lakelands#1903 and lakelands#1905: a principal's report
+  id is the digest of the rows it is shown, never the host's over rows
+  it is not, and the act refuses it stale where a row is hidden; a
+  take-back's `beyond_sight` is narrowed by the types its time reaches
+  in the declaration.

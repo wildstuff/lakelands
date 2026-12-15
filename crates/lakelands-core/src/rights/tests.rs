@@ -1,5 +1,5 @@
 use super::*;
-use crate::conformance::fixture::stored_record;
+use crate::tests::stored_record;
 use lakelands_api::engine::Declared;
 use lakelands_api::ontology::{RelationDecl, StorageKind};
 use lakelands_api::principal::{Grants, PrincipalKind, TypeGrants};

@@ -25,11 +25,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
-use lakelands_api::error::{Part, Situation};
+use lakelands_api::error::{Part, Situation, lock};
 use lakelands_api::event::Digest;
 use lakelands_api::id::Position;
 use lakelands_api::{LakeStore, Location, Principal, WriteContext};
-use lakelands_core::conformance::engine::{chain, seal};
+use lakelands_conformance::engine::{chain, seal};
 use lakelands_engine_sqlite::SqliteOpener;
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use serde_json::{Value, json};
@@ -46,7 +46,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn owner() -> Principal {
-    lakelands_core::conformance::fixture::owner_of("ledger")
+    lakelands_conformance::fixture::owner_of("ledger")
 }
 
 async fn put(store: &dyn LakeStore, key: &str) {
@@ -145,7 +145,7 @@ async fn whole(store: &Arc<dyn LakeStore>, base: &Path, through: u64, when: &str
 /// on this handle and on the next writer's.
 #[test]
 fn a_checkpoint_whose_write_is_cut_short_has_sealed_nothing() {
-    let _alone = lakelands_core::lock(&ONE_AT_A_TIME);
+    let _alone = lock(&ONE_AT_A_TIME);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -249,7 +249,7 @@ fn six(name: &str) -> (PathBuf, Box<dyn LakeEngine>, lakelands_api::engine::Leas
 /// closes all of it as one.
 #[test]
 fn a_seal_that_fails_before_its_rename_leaves_nothing() {
-    let _alone = lakelands_core::lock(&ONE_AT_A_TIME);
+    let _alone = lock(&ONE_AT_A_TIME);
     let (dir, writer, lease) = six("refused");
     let events = writer.read(Position(0), 10).unwrap();
     let in_the_way = dir.join("index").join(file(6, "idx"));
@@ -282,7 +282,7 @@ fn a_seal_that_fails_before_its_rename_leaves_nothing() {
 /// position, the next writer removes them as it takes the lease.
 #[test]
 fn what_a_crash_before_the_rename_left_is_read_by_nobody() {
-    let _alone = lakelands_core::lock(&ONE_AT_A_TIME);
+    let _alone = lock(&ONE_AT_A_TIME);
     for then in ["a seal at that position", "the next writer's lease"] {
         let (dir, writer, lease) = six("crashed");
         let events = writer.read(Position(0), 10).unwrap();
@@ -335,7 +335,7 @@ fn what_a_crash_before_the_rename_left_is_read_by_nobody() {
 /// the handle reads the sealed segment and the event that begins the next.
 #[test]
 fn an_error_after_the_rename_says_that_the_seal_stands() {
-    let _alone = lakelands_core::lock(&ONE_AT_A_TIME);
+    let _alone = lock(&ONE_AT_A_TIME);
     let (dir, writer, lease) = six("stands");
     let events = writer.read(Position(0), 10).unwrap();
     let index = dir.join("index").join(file(0, "idx"));
@@ -371,7 +371,7 @@ fn an_error_after_the_rename_says_that_the_seal_stands() {
 /// the writer appends.
 #[test]
 fn a_leftover_that_cannot_be_removed_refuses_no_lease() {
-    let _alone = lakelands_core::lock(&ONE_AT_A_TIME);
+    let _alone = lock(&ONE_AT_A_TIME);
     let (dir, writer, lease) = six("kept");
     let events = writer.read(Position(0), 10).unwrap();
     writer.release_lease(&lease).unwrap();

@@ -21,7 +21,7 @@ use lakelands_api::{Catalog, Error, LakeStore, Principal, WriteContext};
 use serde_json::json;
 
 fn owner(lake: &str) -> Principal {
-    lakelands_core::conformance::fixture::owner_of(lake)
+    lakelands_conformance::fixture::owner_of(lake)
 }
 
 /// Held by each test while it runs: [`drop_connections`] ends the readers

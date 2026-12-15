@@ -15,7 +15,7 @@ impl<'a> Reader<'a> {
         let found = self.find_ordered(ty, find);
         if let (Some(field), Ok(_)) = (whole, &found) {
             let micros = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-            let mut tally = lakelands_core::lock(&self.lake.sorted_whole);
+            let mut tally = lakelands_api::error::lock(&self.lake.sorted_whole);
             let (pages, took) = tally.entry((ty.clone(), field.clone())).or_default();
             (*pages, *took) = (*pages + 1, took.saturating_add(micros));
             drop(tally);

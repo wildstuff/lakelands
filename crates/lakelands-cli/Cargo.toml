@@ -37,6 +37,7 @@ http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 lakelands-client = { path = "../lakelands-client" }
+lakelands-conformance.workspace = true
 lakelands-test-pg.workspace = true
 postgres = "0.19"
 rusqlite.workspace = true

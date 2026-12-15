@@ -14,7 +14,7 @@ use lakelands_api::seam::{FeedFilter, Seams};
 use lakelands_api::write::Declaration;
 use lakelands_api::{LakeId, LakeStore, Location, Position};
 use lakelands_backings::deliver::{DeliverConfig, deliverers, sign};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     declare, doors, field, ingest, owner, source_record, sourced, trigger_on, type_decl, upsert,
 };
 use serde_json::{Value, json};
@@ -249,7 +249,7 @@ async fn fired_triggers_go_in_log_order_as_the_feed_holds_them_signed_over_the_r
     assert_eq!(fired.len(), 2, "i1 overdue, i3 paid");
     let want: Vec<String> = fired
         .iter()
-        .map(|e| String::from_utf8(lakelands_core::canonical::of(e)).unwrap())
+        .map(|e| String::from_utf8(lakelands_api::canonical::of(e)).unwrap())
         .collect();
     assert_eq!(f.bodies(), want, "the feed's bytes, in log order");
     for (request, event) in f.requests().iter().zip(fired) {

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::{LakeId, Location};
-use lakelands_core::conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
+use lakelands_conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
 use lakelands_engine_pg::PgOpener;
 
 struct Pg {
@@ -68,6 +68,20 @@ impl EngineHarness for Pg {
         });
         let marked = marked.join().expect("the marking thread");
         marked.expect("marking the projection");
+        true
+    }
+
+    fn lose_lease(&self, lake: &LakeId) -> bool {
+        let schema = self.schemas.lock().unwrap()[lake.as_str()].clone();
+        let url = self.url.clone();
+        let lost = std::thread::spawn(move || {
+            let mut db = postgres::Client::connect(&url, postgres::NoTls)?;
+            db.batch_execute(&format!(
+                "UPDATE \"{schema}\".lease SET fence = fence + 1, holder = 'a writer that took over'"
+            ))
+        });
+        let lost = lost.join().expect("the losing thread");
+        lost.expect("taking the lease over");
         true
     }
 

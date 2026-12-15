@@ -34,7 +34,7 @@ async fn an_import_finds_a_digest_that_differs_before_anything_is_sealed() {
     let store = lakelands_store::open(from, seams(MemoryOpener::new()), OpenMode::Create)
         .await
         .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
+    let owner = lakelands_conformance::fixture::owner_of("ledger");
     let cat = store.catalog(WriteContext::default());
     let declared = json!({"declare": "type", "name": "entry",
         "fields": [{"name": "note", "type": {"kind": "text"}}]});

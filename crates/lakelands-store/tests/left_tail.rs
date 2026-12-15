@@ -22,8 +22,13 @@
 //!
 //! | build                          | N = 40, tail 400 | N = 160, tail 400 |
 //! |--------------------------------|------------------|-------------------|
-//! | what the fold learnt is kept   |             4.0  |              4.0  |
+//! | what the fold learnt is kept   |             2.0  |              2.0  |
 //! | each value looks ahead again   |           114.4  |            409.5  |
+//! | three look aheads (before)     |             4.0  |              4.0  |
+//!
+//! The open reads the log twice: the fold's own pass and one look ahead,
+//! which finds the removals, the forgetting and the acts that left
+//! versions behind in the same pass.
 
 mod probed;
 
@@ -37,7 +42,7 @@ use lakelands_api::ontology::{FieldDecl, StorageKind::Text, TypeDecl};
 use lakelands_api::seam::{DataKey, KeyStore, Seams};
 use lakelands_api::write::{Declaration, IngestOpts};
 use lakelands_api::{LakeId, Location, Result, SourceId};
-use lakelands_core::conformance::fixture::{Lake, owner_of, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, owner_of, source_record, sourced, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;
@@ -146,7 +151,7 @@ async fn an_open_after_the_act_reads_the_log_a_bounded_number_of_times() {
         let (read, length) = read_after_the_act(n, 400).await;
         println!("n = {n}: {read} events read, a log of {length}");
         assert!(
-            read <= 6 * length,
+            read <= 2 * length,
             "the open after the act read {read} events of a log of about {length}, \
              {n} values under the left version: each value looked ahead again"
         );

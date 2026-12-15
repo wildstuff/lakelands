@@ -491,7 +491,7 @@ async fn person_lake(
             lakelands_engine_mem::MemoryOpener::new(),
         )],
         keys: Some(keys),
-        backings: lakelands_core::conformance::backing::backings(),
+        backings: lakelands_conformance::backing::backings(),
         ..Seams::default()
     };
     let lake = crate::lake::Lake::open(&Location::memory(name), seams, OpenMode::Create);
@@ -501,7 +501,7 @@ async fn person_lake(
         owns: false,
     };
     let cat = doors.catalog(WriteContext::default());
-    let owner = lakelands_core::conformance::fixture::owner_of(name);
+    let owner = lakelands_conformance::fixture::owner_of(name);
     let person = serde_json::from_value(json!({
         "declare": "type", "name": "person", "key": ["id"], "fields": [
             {"name": "id", "type": {"kind": "text"}, "authority": "source"},
@@ -596,7 +596,7 @@ async fn a_lake_holds_no_key_apart() {
         let fed = lakelands_api::ingest_all_with(cat.as_ref(), &owner, &crm, opts, records);
         fed.await.unwrap();
     }
-    let held = lakelands_core::lock(&lake.keys.held);
+    let held = lakelands_api::error::lock(&lake.keys.held);
     assert_eq!((held.by.len(), held.lent.len()), (1, 0));
 }
 
@@ -703,7 +703,7 @@ impl KeyStore for Apiece {
 #[tokio::test]
 async fn an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row() {
     use lakelands_api::write::{IngestOpts, Selection};
-    use lakelands_core::conformance::backing;
+    use lakelands_conformance::backing;
     let keys = std::sync::Arc::new(Apiece::default());
     let (lake, cat, owner) = person_lake("apart", keys.clone()).await;
     let text = json!({"kind": "text"});

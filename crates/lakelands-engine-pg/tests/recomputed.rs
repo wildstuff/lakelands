@@ -21,7 +21,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::ontology::StorageKind::{Decimal, Number, Text};
 use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     Lake, computed_by, derived, source_record, sourced, type_decl,
 };
 use lakelands_engine_pg::PgOpener;

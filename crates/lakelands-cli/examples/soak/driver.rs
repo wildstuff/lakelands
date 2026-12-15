@@ -84,8 +84,9 @@ const HELD: &str = "p0002";
 pub enum Engine {
     /// On disk, in the scratch root.
     Sqlite,
-    /// In a PostgreSQL database that nothing else uses: the soak drops
-    /// every connection to it once an hour.
+    /// In schemas of its own (`lakelands_soak_<pid>_*`) in a PostgreSQL
+    /// database that may be shared: once an hour the soak drops the
+    /// connections its own lake holds, no other.
     Postgres {
         /// The connection URL, naming the database.
         url: String,
@@ -111,7 +112,8 @@ pub struct Plan {
     pub kill_every: (Duration, Duration),
     /// How often the deep check runs (export, verify, import, compare).
     pub deep_every: Duration,
-    /// Where the scratch root goes.
+    /// Where the scratch root goes; a relative path is taken from the
+    /// working directory the run starts in.
     pub scratch: PathBuf,
     /// Where the report goes, if anywhere.
     pub json: Option<PathBuf>,
@@ -302,6 +304,8 @@ struct Server {
     stdin: Option<ChildStdin>,
     pid: u32,
     addr: std::net::SocketAddr,
+    /// When this process was started: a reading's age.
+    started: Instant,
 }
 
 fn principals() -> Vec<Entry> {
@@ -494,6 +498,7 @@ impl Server {
             stdin,
             pid,
             addr,
+            started: Instant::now(),
         })
     }
 
@@ -562,9 +567,11 @@ impl Server {
     }
 
     /// The server's resident memory in KiB: the whole, what is its own
-    /// (`RssAnon`: the heap, the engine's page cache) and what maps a file
-    /// (`RssFile`: the binary, a projection read through `mmap`). Read from
-    /// `/proc`, so on Linux only: elsewhere each field is null.
+    /// (`RssAnon`: the heap, the engine's page cache), what maps a file
+    /// (`RssFile`: the binary, a projection read through `mmap`) and the
+    /// most it was resident at since its start (`VmHWM`), with the age of
+    /// the process at the reading. Read from `/proc`, so on Linux only:
+    /// elsewhere each field but the age is null.
     fn memory(&self) -> serde_json::Value {
         let status = std::fs::read_to_string(format!("/proc/{}/status", self.pid));
         let status = status.unwrap_or_default();
@@ -572,7 +579,8 @@ impl Server {
             let line = status.lines().find(|l| l.starts_with(field))?;
             line.split_whitespace().nth(1)?.parse::<u64>().ok()
         };
-        json!({"rss_kib": kib("VmRSS:"), "anon_kib": kib("RssAnon:"), "file_kib": kib("RssFile:")})
+        json!({"rss_kib": kib("VmRSS:"), "anon_kib": kib("RssAnon:"), "file_kib": kib("RssFile:"),
+            "hwm_kib": kib("VmHWM:"), "age_s": self.started.elapsed().as_secs()})
     }
 }
 
@@ -607,9 +615,11 @@ async fn open_here(at: &Location, mode: OpenMode) -> Result<Arc<dyn LakeStore>, 
 }
 
 /// The lake's size in bytes: the files under its root on SQLite, its
-/// database on PostgreSQL (the soak's own, which nothing else uses). The
-/// PostgreSQL client blocks, and asks on a thread that may.
-async fn size(plan: &Plan, root: &std::path::Path) -> Option<u64> {
+/// live schema on PostgreSQL (the database may be shared). On PostgreSQL
+/// also how many of the soak's schemas the database holds at the reading:
+/// the live one, and any copy an import check left. The PostgreSQL client
+/// blocks, and asks on a thread that may.
+async fn size(plan: &Plan, root: &std::path::Path) -> (Option<u64>, Option<u64>) {
     fn files(dir: &std::path::Path) -> u64 {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
         let size = |e: std::fs::DirEntry| match e.file_type() {
@@ -619,22 +629,42 @@ async fn size(plan: &Plan, root: &std::path::Path) -> Option<u64> {
         entries.map(size).sum()
     }
     match &plan.engine {
-        Engine::Sqlite => Some(files(root)),
+        Engine::Sqlite => (Some(files(root)), None),
         Engine::Postgres { url, .. } => {
             let url = url.clone();
             let asked = tokio::task::spawn_blocking(move || {
-                let mut client = postgres::Client::connect(&url, postgres::NoTls).ok()?;
-                // The lake's own schema: the database may be shared.
+                let Ok(mut client) = postgres::Client::connect(&url, postgres::NoTls) else {
+                    return (None, None);
+                };
                 let sql = "SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint \
                            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
                            WHERE n.nspname = $1 AND c.relkind IN ('r', 'm')";
                 let schema = format!("lakelands_soak_{}_live", std::process::id());
-                let bytes: i64 = client.query_one(sql, &[&schema]).ok()?.get(0);
-                u64::try_from(bytes).ok()
+                let bytes = client.query_one(sql, &[&schema]).ok();
+                let bytes = bytes.and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok());
+                let mine = format!("lakelands_soak_{}_", std::process::id());
+                let sql = "SELECT count(*) FROM pg_namespace WHERE starts_with(nspname, $1)";
+                let schemas = client.query_one(sql, &[&mine]).ok();
+                (
+                    bytes,
+                    schemas.and_then(|r| u64::try_from(r.get::<_, i64>(0)).ok()),
+                )
             });
-            asked.await.ok()?
+            asked.await.unwrap_or((None, None))
         }
     }
+}
+
+/// The machine's load average over 1, 5 and 15 minutes at a reading, from
+/// `/proc/loadavg` (null elsewhere): the hosts a soak runs on may be shared.
+fn load() -> Value {
+    let read = std::fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    let mut avg = read.split_whitespace().map(|v| v.parse::<f64>().ok());
+    json!([
+        avg.next().flatten(),
+        avg.next().flatten(),
+        avg.next().flatten()
+    ])
 }
 
 /// Drops the connections the soak's lake holds on the server `url`
@@ -683,7 +713,7 @@ impl Timings {
             let at = |q: usize| all[(all.len() - 1) * q / 100].as_secs_f64() * 1000.0;
             out.insert(
                 what.into(),
-                json!({"n": all.len(), "p50_ms": at(50), "p99_ms": at(99)}),
+                json!({"n": all.len(), "p10_ms": at(10), "p50_ms": at(50), "p90_ms": at(90), "p99_ms": at(99)}),
             );
         }
         Value::Object(out)
@@ -1357,14 +1387,39 @@ async fn deep(plan: &Plan, dir: &Path, root: &Path, desk: &Desk, n: u64) -> Resu
     drop(imported);
     let _ = std::fs::remove_dir_all(&export);
     let _ = std::fs::remove_dir_all(&other);
+    // On PostgreSQL the copy is a schema, not a directory: dropped alike.
+    if let EngineConfig::Postgres { url, schema, .. } = &at.engine {
+        let (url, schema) = (url.clone(), schema.clone().unwrap_or_default());
+        tokio::task::spawn_blocking(move || {
+            lakelands_test_pg::drop_schema(&url, &schema)
+                .map_err(|e| format!("dropping {schema}, the import's copy: {e}"))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    }
     Ok(json!({"head": head.0, "verified_through": v.through.0, "compared_at": earlier}))
 }
 
 // ------------------------------------------------------------------- run
 
-/// The run: until its length is out or the first red.
-pub async fn run(plan: Plan) -> Report {
+/// The run: until its length is out or the first red. A run without a
+/// red removes its scratch root and, on PostgreSQL, drops its schemas; a
+/// red keeps both for a look.
+pub async fn run(mut plan: Plan) -> Report {
     let mut report = Report::default();
+    // The root is named to `lakelands` and written into its locations,
+    // which a process resolves against its own directory, not this one's:
+    // so a relative scratch is made absolute first.
+    match std::path::absolute(&plan.scratch) {
+        Ok(p) => plan.scratch = p,
+        Err(e) => {
+            report.fail(format!(
+                "the scratch root {} cannot be made absolute ({e}): give it as an absolute path",
+                plan.scratch.display()
+            ));
+            return report;
+        }
+    }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -1375,6 +1430,11 @@ pub async fn run(plan: Plan) -> Report {
     if let Err(e) = result {
         report.fail(e);
     }
+    if report.red.is_none()
+        && let Err(e) = drop_schemas(&plan).await
+    {
+        report.fail(e);
+    }
     if report.red.is_some() {
         report.kept = Some(dir.clone());
         eprintln!("soak: the scratch root is kept at {}", dir.display());
@@ -1382,6 +1442,33 @@ pub async fn run(plan: Plan) -> Report {
         let _ = std::fs::remove_dir_all(&dir);
     }
     report
+}
+
+/// On PostgreSQL, drops every schema of this run (`lakelands_soak_<pid>_*`):
+/// the live lake's and any copy an import check left.
+async fn drop_schemas(plan: &Plan) -> Result<(), String> {
+    let Engine::Postgres { url, .. } = &plan.engine else {
+        return Ok(());
+    };
+    let url = url.clone();
+    let dropped = tokio::task::spawn_blocking(move || {
+        let mut client =
+            postgres::Client::connect(&url, postgres::NoTls).map_err(|e| e.to_string())?;
+        let mine = format!("lakelands_soak_{}_", std::process::id());
+        let rows = client
+            .query(
+                "SELECT nspname::text FROM pg_namespace WHERE starts_with(nspname, $1)",
+                &[&mine],
+            )
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let schema: String = row.get(0);
+            lakelands_test_pg::drop_schema_on(&mut client, &schema)
+                .map_err(|e| format!("dropping {schema} at the end: {e}"))?;
+        }
+        Ok(())
+    });
+    dropped.await.map_err(|e| e.to_string())?
 }
 
 async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), String> {
@@ -1572,13 +1659,19 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
         if last_deep.elapsed() >= plan.deep_every && paused(&mut killer, &mut server).await {
             last_deep = Instant::now();
             deeps += 1;
+            // The server's memory before the check and after it: the
+            // check's export runs beside the server, and its compare reads
+            // every record through it at four positions.
+            let before = server.memory();
+            let t = Instant::now();
             sums_hold(&desk, &book).await?;
-            let deep = deep(plan, dir, &root, &desk, deeps).await?;
-            let size = size(plan, &root).await;
+            let mut deep = deep(plan, dir, &root, &desk, deeps).await?;
+            deep["secs"] = json!(t.elapsed().as_secs_f64());
+            let (size, schemas) = size(plan, &root).await;
             report.line(
                 "check",
                 json!({"elapsed_s": t0.elapsed().as_secs(), "day": book.day, "kills": kills, "stops": stops, "drops": drops,
-                    "records": desk.ledger.len(), "resent": desk.resent, "restricted": book.restricted.len(), "memory": server.memory(), "size_bytes": size, "deep": deep, "timings": desk.timings.take()}),
+                    "records": desk.ledger.len(), "resent": desk.resent, "restricted": book.restricted.len(), "memory_before": before, "memory": server.memory(), "load": load(), "size_bytes": size, "schemas": schemas, "deep": deep, "timings": desk.timings.take()}),
             );
             killer = arm(&server, &mut rng);
         }

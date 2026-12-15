@@ -8,7 +8,7 @@ use std::path::Path;
 use lakelands_api::engine::Lease;
 use lakelands_api::event::Digest;
 use lakelands_api::id::Position;
-use lakelands_core::conformance::engine::chain;
+use lakelands_conformance::engine::chain;
 
 use super::{COMMITTED, Log, index_path, last_of, segment_path};
 
@@ -443,5 +443,138 @@ fn a_block_handed_other_than_it_restores_is_indexed_whole_and_read_as_handed() {
     assert_eq!(writer.read(Position(0), 9).unwrap(), events);
     let mut reader = Log::open(&dir, false).unwrap();
     assert_eq!(reader.read(Position(2), 1).unwrap(), events[2..3]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A lake whose last group is a block, in a directory of its own.
+fn blocked(
+    name: &str,
+) -> (
+    std::path::PathBuf,
+    Vec<lakelands_api::engine::CanonicalEvent>,
+) {
+    let dir = std::env::temp_dir().join(format!("lakelands-log-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut events = versioned(5);
+    lakelands_core::log::frame_append(&mut events[1..5]);
+    let mut writer = Log::open(&dir, true).unwrap();
+    writer.append(Some(1), &events[..1]).unwrap();
+    writer.append(Some(1), &events[1..]).unwrap();
+    (dir, events)
+}
+
+/// Names `hash` for the index line of the event at `at` where its line names
+/// one now.
+fn rehashed(dir: &Path, at: usize, hash: &str) {
+    let path = index_path(dir, 0);
+    let index = std::fs::read_to_string(&path).unwrap();
+    let mut seen = 0;
+    let lines: Vec<String> = index
+        .lines()
+        .map(|l| match serde_json::from_str::<serde_json::Value>(l) {
+            Ok(v) if v[0] == "e" => {
+                seen += 1;
+                match (seen - 1 == at, v[7].as_str()) {
+                    (true, Some(h)) if !h.is_empty() => l.replace(h, hash),
+                    _ => l.to_owned(),
+                }
+            }
+            _ => l.to_owned(),
+        })
+        .collect();
+    assert_ne!(lines.join("\n") + "\n", index, "a line was changed");
+    std::fs::write(path, lines.join("\n") + "\n").unwrap();
+}
+
+/// A block that restores is not hashed again event by event at open, but
+/// the index line of its last event is still held to the block: a line
+/// that names another hash refuses the group, which is then no part of the
+/// log.
+#[test]
+fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
+    let (dir, events) = blocked("named");
+    rehashed(&dir, 4, &"0".repeat(64));
+    let mut reader = Log::open(&dir, false).unwrap();
+    assert_eq!(reader.read(Position(0), 9).unwrap(), events[..1]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An event that is a line of its own, not a block's, is hashed at open
+/// as the last group's: an index line that names another hash for it
+/// refuses the group.
+#[test]
+fn a_last_line_whose_index_names_another_hash_is_refused_at_open() {
+    let lease = Lease {
+        fence: 1,
+        holder: "writer".into(),
+    };
+    let events = chain(0, 3, &Digest::zero(), &lease);
+    let dir = appended("line", &events);
+    rehashed(&dir, 2, &"0".repeat(64));
+    let mut reader = Log::open(&dir, false).unwrap();
+    assert_eq!(reader.read(Position(0), 9).unwrap(), events[..2]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A line after a block that restored is hashed itself: the block held from
+/// before vouches for its own events only.
+#[test]
+fn a_last_line_after_a_block_is_hashed_at_open() {
+    let name = format!("lakelands-log-after-{}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut events = versioned(5);
+    lakelands_core::log::frame_append(&mut events[1..4]);
+    let mut writer = Log::open(&dir, true).unwrap();
+    writer.append(Some(1), &events[..1]).unwrap();
+    writer.append(Some(1), &events[1..4]).unwrap();
+    writer.append(Some(1), &events[4..]).unwrap();
+    rehashed(&dir, 4, &"0".repeat(64));
+    let mut reader = Log::open(&dir, false).unwrap();
+    assert_eq!(reader.read(Position(0), 9).unwrap(), events[..4]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the writer seals is the digest of the segment's events whichever
+/// way it came by it: kept running through its own appends, or, for a
+/// handle that opened a segment already holding events, read whole at the
+/// seal, and again where another handle appended since.
+#[test]
+fn a_seal_after_an_open_holds_the_digest_the_appends_wrote() {
+    let lease = Lease {
+        fence: 1,
+        holder: "writer".into(),
+    };
+    let events = chain(0, 8, &Digest::zero(), &lease);
+    let next = |_: &lakelands_api::event::SegmentDigest| Ok(events[6..].to_vec());
+    // The handle that appended seals with the digest it kept running.
+    let dir =
+        std::env::temp_dir().join(format!("lakelands-log-sealed-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut writer = Log::open(&dir, true).unwrap();
+    events[..6]
+        .chunks(2)
+        .for_each(|group| writer.append(Some(1), group).unwrap());
+    let kept = writer.seal(Some(1), &mut { next }).unwrap();
+    let kept = kept.expect("a segment sealed").digest;
+    let _ = std::fs::remove_dir_all(&dir);
+    // Opened over events another handle appended.
+    let dir = appended("sealed-opened", &events[..6]);
+    let mut opened = Log::open(&dir, false).unwrap();
+    let sealed = opened.seal(Some(1), &mut { next }).unwrap().unwrap();
+    assert_eq!(sealed.digest, kept, "read whole at the seal");
+    let _ = std::fs::remove_dir_all(&dir);
+    // Opened, then appended to by another handle before it seals.
+    let dir = appended("sealed-behind", &events[..4]);
+    let mut behind = Log::open(&dir, false).unwrap();
+    behind.recover().unwrap();
+    let mut other = Log::open(&dir, false).unwrap();
+    other.recover().unwrap();
+    other.append(Some(1), &events[4..6]).unwrap();
+    let sealed = behind.seal(Some(1), &mut { next }).unwrap().unwrap();
+    assert_eq!(
+        sealed.digest, kept,
+        "read whole where another handle appended"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

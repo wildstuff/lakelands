@@ -48,7 +48,7 @@ async fn a_lake_directory_verifies_from_its_segment_files_alone() {
     let store = lakelands_store::open(location.clone(), seams.clone(), OpenMode::Create)
         .await
         .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
+    let owner = lakelands_conformance::fixture::owner_of("ledger");
     let cat = store.catalog(WriteContext::default());
     let note = FieldDecl {
         annotations: Default::default(),
@@ -248,7 +248,7 @@ async fn a_lake_directory_verifies_from_its_segment_files_alone() {
 #[test]
 fn an_append_cut_short_by_a_crash_is_not_there_and_the_next_writer_cuts_it_off() {
     use lakelands_api::engine::EngineOpener;
-    use lakelands_core::conformance::engine::chain;
+    use lakelands_conformance::engine::chain;
     use std::io::Write;
 
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -321,7 +321,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn a_fence_raised_in_the_lease_file_refuses_the_holders_next_append_and_seal() {
     use lakelands_api::engine::EngineOpener;
-    use lakelands_core::conformance::engine::chain;
+    use lakelands_conformance::engine::chain;
 
     let dir = scratch("fence-moved");
     let engine = SqliteOpener
@@ -344,7 +344,7 @@ fn a_fence_raised_in_the_lease_file_refuses_the_holders_next_append_and_seal() {
         "{refused:?}"
     );
     assert!(matches!(
-        lakelands_core::conformance::engine::seal(engine.as_ref(), &lease, &more),
+        lakelands_conformance::engine::seal(engine.as_ref(), &lease, &more),
         Err(lakelands_api::Error::Unavailable { .. })
     ));
     assert_eq!(engine.tip().unwrap().map(|t| t.0.0), Some(1));
@@ -355,7 +355,7 @@ fn a_fence_raised_in_the_lease_file_refuses_the_holders_next_append_and_seal() {
 #[test]
 fn a_segment_whose_index_was_never_created_is_recovered_by_the_next_writer() {
     use lakelands_api::engine::EngineOpener;
-    use lakelands_core::conformance::engine::chain;
+    use lakelands_conformance::engine::chain;
 
     let dir = scratch("missing-index");
     let location = Location::sqlite("indexless", &dir);
@@ -432,7 +432,7 @@ fn a_read_only_open_leaves_the_directory_as_it_was() {
 fn an_index_line_naming_another_position_is_a_damaged_index() {
     use lakelands_api::engine::EngineOpener;
     use lakelands_api::id::Position;
-    use lakelands_core::conformance::engine::chain;
+    use lakelands_conformance::engine::chain;
 
     let dir = scratch("damaged-index");
     let location = Location::sqlite("damaged", &dir);

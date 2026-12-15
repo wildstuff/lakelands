@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::id::{Position, RecordKey, TypeName};
 use lakelands_api::write::ProposalFilter;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_pg::{LAKE_READERS, PgOpener};
 
 /// A lake in a fresh schema holding one record, `t` `a`.

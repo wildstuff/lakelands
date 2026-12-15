@@ -747,7 +747,7 @@ async fn every_host_operation_is_unbound_naming_it() {
         ("compact", remote.compact().await.map(|_| ())),
         (
             "bind_embed",
-            remote.bind_embed(lakelands_core::conformance::backing::embedder()),
+            remote.bind_embed(lakelands_conformance::backing::embedder()),
         ),
         (
             "position_at",
@@ -760,7 +760,7 @@ async fn every_host_operation_is_unbound_naming_it() {
         (
             "lay_own_marks_again",
             remote
-                .lay_own_marks_again(lakelands_core::conformance::backing::marking(
+                .lay_own_marks_again(lakelands_conformance::backing::marking(
                     "sys.setting",
                     [("acme.llm_scope".into(), serde_json::json!("cloud"))].into(),
                 ))
@@ -1317,7 +1317,7 @@ async fn an_ingests_sealed_apart_goes_over_the_wire() {
     use lakelands_api::ontology::{FieldDecl, StorageKind};
     use lakelands_api::seam::Seams;
     use lakelands_api::write::IngestOpts;
-    use lakelands_core::conformance::fixture::{self as fx, Lake};
+    use lakelands_conformance::fixture::{self as fx, Lake};
     let keys = Arc::new(Held::default());
     let seams = Seams {
         engines: vec![Arc::new(lakelands_engine_mem::MemoryOpener::new())],
@@ -1374,7 +1374,7 @@ async fn an_ingests_sealed_apart_goes_over_the_wire() {
 async fn an_ingests_commit_window_goes_over_the_wire() {
     use lakelands_api::ontology::StorageKind;
     use lakelands_api::write::IngestOpts;
-    use lakelands_core::conformance::fixture::{self as fx, Lake};
+    use lakelands_conformance::fixture::{self as fx, Lake};
     let store = common::memory_lake("window", Limits::default()).await;
     let feed = fx::type_decl("feed", vec![fx::sourced("body", StorageKind::Text)]);
     Lake::of(store.as_ref()).declare(feed).await.unwrap();

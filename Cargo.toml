@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/lakelands-api",
     "crates/lakelands-core",
+    "crates/lakelands-conformance",
     "crates/lakelands-store",
     "crates/lakelands-engine-sqlite",
     "crates/lakelands-engine-pg",
@@ -74,6 +75,7 @@ zeroize = "1"
 unicode-normalization = "0.1"
 lakelands-api = { path = "crates/lakelands-api" }
 lakelands-backings = { path = "crates/lakelands-backings" }
+lakelands-conformance = { path = "crates/lakelands-conformance" }
 lakelands-cypher = { path = "crates/lakelands-cypher" }
 lakelands-door-checks = { path = "crates/lakelands-door-checks" }
 # The teardown of the schemas a PostgreSQL test makes, shared by every

@@ -11,7 +11,7 @@ use std::sync::atomic::Ordering;
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::seam::{SETTING_TYPE, Seams};
 use lakelands_api::{LakeStore, Location, ReadAt, Timestamp};
-use lakelands_core::conformance::fixture::Lake;
+use lakelands_conformance::fixture::Lake;
 use lakelands_engine_mem::MemoryOpener;
 use lakelands_store::batch;
 use probed::{Probe, ProbedOpener};

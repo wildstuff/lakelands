@@ -59,7 +59,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use lakelands_api::engine::{CanonicalEvent, Frame, Lease};
-use lakelands_api::error::{Act, Case, Doing, Error, Flaw, Part, Result, Situation};
+use lakelands_api::error::{
+    Act, Case, Doing, Error, Flaw, Part, Result, Situation, damaged, io_failed,
+};
 use lakelands_api::event::{Digest, EventId, SegmentDigest};
 use lakelands_api::id::Position;
 use lakelands_core::log::{Digesting, Restoring};
@@ -530,7 +532,7 @@ fn events_of(row: &Row) -> Result<Vec<CanonicalEvent>> {
     let at = Some(Position(row.position as u64));
     row.events()
         .map(|(events, _)| events)
-        .map_err(|flaw| lakelands_core::damaged(Part::Log, at, flaw))
+        .map_err(|flaw| damaged(Part::Log, at, flaw))
 }
 
 /// At most `limit` events from `from` on, as appended.
@@ -584,7 +586,7 @@ fn digest_of(db: &mut Db, names: &Names, first: i64) -> Result<Digest> {
     })?;
     digesting
         .digest()
-        .map_err(|(at, flaw)| lakelands_core::damaged(Part::Log, Some(at), flaw))
+        .map_err(|(at, flaw)| damaged(Part::Log, Some(at), flaw))
 }
 
 /// Close the active segment, if it holds any event, and begin the next
@@ -610,9 +612,7 @@ pub(crate) fn seal(
             return Ok((None, at));
         };
         let digest = match at.digesting.as_ref().map(Digesting::digest) {
-            Some(running) => {
-                running.map_err(|(at, flaw)| lakelands_core::damaged(Part::Log, Some(at), flaw))?
-            }
+            Some(running) => running.map_err(|(at, flaw)| damaged(Part::Log, Some(at), flaw))?,
             None => digest_of(db, names, active)?,
         };
         let sealed = SegmentDigest {
@@ -687,15 +687,14 @@ pub(crate) fn segments(db: &mut Db, names: &Names) -> Result<Vec<SegmentDigest>>
 /// a new lake's first segment, still empty, has no file.
 pub(crate) fn export(db: &mut Db, names: &Names, dir: &Path) -> Result<()> {
     let log = dir.join("log");
-    std::fs::create_dir_all(&log)
-        .map_err(|e| lakelands_core::io_failed(Doing::Create, Part::Export, &e))?;
+    std::fs::create_dir_all(&log).map_err(|e| io_failed(Doing::Create, Part::Export, &e))?;
     for (first, next, _) in firsts(db, names)? {
         // Written as the rows arrive, under a temporary name that becomes
         // the file's once it is whole and synced: a failed export leaves
         // no file short of its segment. A segment with no row has none.
         let path = log.join(format!("{first:020}.jsonl"));
         let partial = log.join(format!("{first:020}.jsonl.partial"));
-        let failed = |e: std::io::Error| lakelands_core::io_failed(Doing::Write, Part::Export, &e);
+        let failed = |e: std::io::Error| io_failed(Doing::Write, Part::Export, &e);
         let mut file: Option<std::io::BufWriter<std::fs::File>> = None;
         let (which, [a, b]) = of_segment(first, next);
         rows(db, names, which, &[&a, &b], |row| {

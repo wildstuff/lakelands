@@ -10,7 +10,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::ontology::StorageKind::Text;
 use lakelands_api::seam::{FeedFilter, Seams};
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::fixture::{Lake, type_of};
+use lakelands_conformance::fixture::{Lake, type_of};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 

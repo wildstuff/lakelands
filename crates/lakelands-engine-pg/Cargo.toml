@@ -22,6 +22,7 @@ tokio = { workspace = true, features = ["rt", "rt-multi-thread"] }
 tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["ring"] }
 
 [dev-dependencies]
+lakelands-conformance.workspace = true
 serde_json.workspace = true
 lakelands-test-pg.workspace = true
 lakelands-store.workspace = true

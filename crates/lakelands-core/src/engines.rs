@@ -3145,6 +3145,19 @@ pub fn lease_held(holder: &str, fence: u64) -> Error {
     Error::unavailable(lakelands_api::error::Situation::LeaseHeld { holder, fence })
 }
 
+/// The refusal of a lease with `fence` that is no longer the lake's:
+/// `holder` holds it now under `current`, or no one does where `holder`
+/// is empty.
+pub fn lease_stale(fence: u64, holder: String, current: u64) -> Error {
+    let named = !holder.is_empty();
+    Error::unavailable(lakelands_api::error::Situation::LeaseStale {
+        fence,
+        current: named.then_some(current),
+        holder: named.then_some(holder),
+        undone: None,
+    })
+}
+
 /// Refuses a projection of `lake` laid out by another build: `found`,
 /// where the engine's layout is `wanted`. Such a projection is never
 /// read, since a table it lacks or holds otherwise would answer wrongly
@@ -3469,7 +3482,7 @@ pub fn decode<T: serde::de::DeserializeOwned>(state: &str, what: &str) -> Result
 
 fn unreadable(what: &str, e: &serde_json::Error) -> Error {
     let (what, detail) = (what.to_owned(), Detail::json(e));
-    crate::damaged(Part::Projection, None, Flaw::Unreadable { what, detail })
+    lakelands_api::error::damaged(Part::Projection, None, Flaw::Unreadable { what, detail })
 }
 
 /// A record as an engine keeps it: its provenance once, where its fields

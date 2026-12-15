@@ -26,7 +26,7 @@ use lakelands_api::id::{Position, RecordKey, TypeName};
 use lakelands_api::read::{Direction, Order};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::seam::{kept_name, order_name};
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_pg::{PgOpener, range_statements, read_statements};
 use postgres::types::ToSql;
 use serde_json::json;
@@ -550,7 +550,7 @@ fn an_order_entry_is_kept_apart_from_the_records() {
 async fn the_fold_keeps_an_extremes_order_apart_from_the_records() {
     use lakelands_api::ontology::StorageKind;
     use lakelands_api::seam::{Seams, VIEW_KEPT_SETTING};
-    use lakelands_core::conformance::fixture::{Lake, field, type_decl, view_of};
+    use lakelands_conformance::fixture::{Lake, field, type_decl, view_of};
     use std::sync::Arc;
 
     let Some(url) = common::url_or_skip("the pg test of the fold's order entries") else {

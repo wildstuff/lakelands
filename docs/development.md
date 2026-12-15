@@ -253,7 +253,7 @@ rest) and reports there:
   engine; and `conformance (mem, plain)`, which checks out, builds and
   runs `scripts/conformance.sh mem` on the queue's tree exactly as on a
   pull request, so two pull requests that pass alone are tested together
-  before they land. Its time in the queue: <!-- INTERIM: #2126 fill in from this pull request's own queue run --> not yet measured.
+  before they land. Its time in the queue: about 11.5 minutes (merge_group run 49333043064).
 - **Reports without building:** `clippy`, `msrv`, `nextest`, the
   `conformance (sqlite, plain)`, `conformance (pg, plain)` and
   `conformance (pg, pgvector)` legs, `pg-live`, `sqlite-lease-windows`,
@@ -350,6 +350,38 @@ since touched the surface crates' sources or manifests, the list or
 rebased, before it merges; a run still going cannot tell yet (exit 2). A
 pre-release `vX.Y.Z-<suffix>` may be tagged on any branch to rehearse
 one. Nothing is published to crates.io yet.
+
+### Milestones
+
+The notes of a minor release open with its milestones, under
+`## Milestones`: four or five lines that say what the release is, for a
+reader who goes no further. The list of pull requests below them stays
+complete; the milestones add to it and replace nothing. Each is one
+line:
+
+```
+- 🔑 **A key apart lives and dies with its delivery.** A delivery sealed apart keeps one key across its calls, and an erase destroys the key it empties.
+```
+
+One emoji that fits the subject, then the title in bold with its full
+stop, then one sentence. They are the lines of
+`scripts/release/milestones`, under a line `release X.Y.0` that names
+the release they belong to. The release pull request rewrites the file
+in the commit that moves the version, so the milestones are reviewed
+with the release and stand in the tree the tag names; `notes.sh` reads
+them from the tag. It writes no notes for a minor release whose file is
+missing, names another release, holds fewer than three milestones or
+more than six, or holds a line of another shape, so such a tag publishes
+nothing. `scripts/release/notes.sh --milestones` holds the working tree
+to the same rule against the workspace version, and the
+`conformance-page` job runs it on every pull request: a release pull
+request that moves the version and leaves the last release's milestones
+is red. Of the emoji the script checks only that the line begins with a
+sign that is neither ASCII nor a Latin letter; that it is one, and that
+it fits, is the reviewer's to see. A pre-release rehearses the
+milestones of its release. A patch release has none: it carries fixes
+(`docs/decisions/068-a-patch-carries-fixes-and-anything-new-is-a-minor.md`),
+and its notes begin with what it fixes.
 
 ### A patch release
 

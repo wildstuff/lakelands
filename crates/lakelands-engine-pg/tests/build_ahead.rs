@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use lakelands_api::engine::OpenMode;
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::fixture::{Lake, get_at, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, get_at, source_record, sourced, type_decl};
 use serde_json::json;
 
 async fn open(location: &Location, mode: OpenMode) -> lakelands_api::Result<Arc<dyn LakeStore>> {

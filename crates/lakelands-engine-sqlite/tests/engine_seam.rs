@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::{LakeId, Location};
-use lakelands_core::conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
+use lakelands_conformance::engine::{ENGINE_CHECKS, EngineHarness, run_engine_checks};
 use lakelands_engine_sqlite::SqliteOpener;
 
 struct Sqlite {
@@ -48,6 +48,30 @@ impl EngineHarness for Sqlite {
             }
         });
         marked.expect("marking the projection");
+        true
+    }
+
+    fn lose_lease(&self, lake: &LakeId) -> bool {
+        let path = self.root.join(lake.as_str()).join("lease");
+        let text = std::fs::read_to_string(&path).expect("reading the lease file");
+        let fence: u64 = text
+            .split("\"fence\":")
+            .nth(1)
+            .and_then(|t| t.split([',', '}']).next())
+            .and_then(|n| n.trim().parse().ok())
+            .expect("the lease file's fence");
+        let taken = format!(
+            "{{\"fence\":{},\"holder\":\"a writer that took over\"}}",
+            fence + 1
+        );
+        std::fs::write(
+            &path,
+            format!(
+                "{taken:<width$}\n",
+                width = text.len().max(taken.len() + 1) - 1
+            ),
+        )
+        .expect("writing the lease file");
         true
     }
 

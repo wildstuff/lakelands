@@ -131,7 +131,13 @@ pub trait LakeEngine: Send + Sync {
     /// Take the writer lease with a fencing token greater than any
     /// before. Fails at once, never waits, when another process holds
     /// it, with an `Unavailable` error whose message names the holder.
-    /// Refused on a handle opened [`OpenMode::Read`].
+    /// The holding handle's take for the same holder renews the lease in
+    /// place, its fence above every fence, imported ones included, never
+    /// free between; the old lease is stale, refused for an append and a
+    /// no-op to release. On a handle whose lease is no longer current, a
+    /// take for the same holder is refused `LeaseStale`, naming the
+    /// current holder; the handle takes afresh once it released that
+    /// lease. Refused on a handle opened [`OpenMode::Read`].
     fn take_lease(&self, holder: &str) -> Result<Lease>;
 
     /// Give the lease up. A later `take_lease` gets a greater token.

@@ -27,6 +27,7 @@ zeroize.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
+lakelands-conformance.workspace = true
 lakelands-engine-mem = { path = "../lakelands-engine-mem" }
 # The road's unit tests run on every engine (`src/road/tests.rs`).
 lakelands-engine-pg = { path = "../lakelands-engine-pg" }

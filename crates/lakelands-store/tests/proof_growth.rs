@@ -38,7 +38,7 @@ use lakelands_api::seam::{DataKey, KeyStore, Seams};
 use lakelands_api::write::Declaration;
 use lakelands_api::write::{IngestOpts, Selection};
 use lakelands_api::{LakeId, Location, Result, SourceId};
-use lakelands_core::conformance::fixture::{Lake, source_record, sourced, type_decl};
+use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use serde_json::json;
 use stats_alloc::{INSTRUMENTED_SYSTEM, Region, StatsAlloc};

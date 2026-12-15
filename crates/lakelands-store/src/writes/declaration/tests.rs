@@ -6,7 +6,7 @@ use lakelands_api::ontology::{
     Cardinality, FieldDecl, FunctionInput, RelationDecl, StorageKind, TypeDecl,
 };
 use lakelands_api::write::{Declaration, DeclarationKind, FunctionDecl, Withdrawal};
-use lakelands_core::conformance::fixture::{
+use lakelands_conformance::fixture::{
     computed_by, object_set_on, trigger_on, value_type, write_verb,
 };
 use lakelands_core::links::link_types_of;

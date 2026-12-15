@@ -14,7 +14,7 @@ use lakelands_api::id::{FieldName, Position, TypeName, Version};
 use lakelands_api::record::{StoredRecord, Value};
 use lakelands_api::seam;
 use lakelands_api::write::Declaration;
-use lakelands_core::conformance::fixture::stored_record;
+use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
 

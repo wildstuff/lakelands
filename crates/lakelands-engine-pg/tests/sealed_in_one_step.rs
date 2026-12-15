@@ -53,7 +53,7 @@ async fn a_checkpoint_whose_event_the_server_refuses_has_sealed_nothing() {
     let store = lakelands_store::open(location, seams(), OpenMode::Create)
         .await
         .unwrap();
-    let owner = lakelands_core::conformance::fixture::owner_of("ledger");
+    let owner = lakelands_conformance::fixture::owner_of("ledger");
     let declared = json!({"declare": "type", "name": "entry",
         "fields": [{"name": "note", "type": {"kind": "text"}}]});
     let cat = store.catalog(WriteContext::default());

@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use lakelands_api::engine::{CanonicalEvent, Frame};
-use lakelands_api::error::{Case, Detail, Error, Flaw, Part, Result, Situation};
+use lakelands_api::error::{Case, Detail, Error, Flaw, Part, Result, Situation, damaged};
 use lakelands_api::event::{
     Digest, Event, EventBody, EventId, LOG_FORMAT_VERSION, OLDEST_LOG_FORMAT,
 };
@@ -228,7 +228,8 @@ pub fn positional_id(lake: &LakeId, position: Position) -> EventId {
 /// says format 23 lacks. A later format keeps them, so this is a floor of its
 /// own rather than [`LOG_FORMAT_VERSION`], which moves as releases write on
 /// (`docs/log-format.md` §6).
-pub(crate) const ERASURE_SINCE: u32 = 24;
+#[doc(hidden)]
+pub const ERASURE_SINCE: u32 = 24;
 
 /// The log format that brought `context.asked_through`
 /// (`docs/decisions/122-a-write-may-name-the-door-it-was-asked-through.md`).
@@ -275,9 +276,14 @@ fn set_rule_in(
     (types.iter()).any(|t| t.constraints.iter().any(named))
 }
 
-/// Whether a constraint's `holds` steps through a reference (128).
+/// Whether a constraint's `holds` steps through a reference as format 29
+/// brought it (128): any step but a set rule's through its own `over` to
+/// its parent, which is 124's and as old as the set rule itself
+/// (lakelands#2159).
 fn steps(c: &lakelands_api::ontology::ConstraintDecl) -> bool {
-    c.holds.parsed().is_ok_and(|e| !e.steps().is_empty())
+    c.holds
+        .parsed()
+        .is_ok_and(|e| e.steps().iter().any(|(r, _)| c.over.as_ref() != Some(r)))
 }
 
 /// Whether this release reads an event written in log format `v`: from
@@ -534,7 +540,7 @@ pub fn one_format(
     if let (Some(line), Some(format)) = (first.and_then(number), created.and_then(Value::as_u64))
         && line != format
     {
-        return Err(crate::damaged(
+        return Err(damaged(
             Part::Log,
             Some(at.0),
             Flaw::CreatedInAnother { format, reads },
@@ -551,7 +557,7 @@ pub fn one_format(
             },
             false => Flaw::FormatOther { v: last, reads },
         };
-        return Err(crate::damaged(Part::Log, Some(at.1), flaw));
+        return Err(damaged(Part::Log, Some(at.1), flaw));
     }
     let said = [
         first.map(format_of),

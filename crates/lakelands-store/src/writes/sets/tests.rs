@@ -48,7 +48,7 @@ async fn opened(name: &str) -> (Principal, Arc<dyn Catalog>, Store) {
         owns: false,
     };
     let cat = Store { lake, owns: false }.catalog(WriteContext::default());
-    let owner = lakelands_core::conformance::fixture::owner_of(name);
+    let owner = lakelands_conformance::fixture::owner_of(name);
     for d in [
         json!({"declare": "type", "name": "invoice", "fields": [
             {"name": "limit", "type": {"kind": "number"}}]}),

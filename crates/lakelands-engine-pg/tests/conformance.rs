@@ -2,7 +2,7 @@
 //! engine, through the store.
 //!
 //! The suite is the specification: every registered check in
-//! `lakelands_core::conformance` runs here, each on a fresh lake in a
+//! `lakelands_conformance` runs here, each on a fresh lake in a
 //! schema of its own on the server `LAKELANDS_TEST_PG_URL` names.
 
 mod common;
@@ -14,9 +14,9 @@ use lakelands_api::engine::EngineOpener;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
-use lakelands_core::conformance::Check;
-use lakelands_core::conformance::checks::ALL;
-use lakelands_core::conformance::{
+use lakelands_conformance::Check;
+use lakelands_conformance::checks::ALL;
+use lakelands_conformance::{
     Ahead, BuiltAhead, Continue, Continued, Fault, Formatted, FreshLake, Harness, ImportThrough,
     ImportedLake, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen, Standby, Twin,
     below, continue_below, run_checks, run_one,

@@ -70,7 +70,7 @@ def files():
     for top in SCANNED:
         for path in sorted((ROOT / top).rglob("*.rs")):
             rel = path.relative_to(ROOT).as_posix()
-            if path.name == "tests.rs" or "/tests/" in rel or "/conformance/" in rel:
+            if path.name == "tests.rs" or "/tests/" in rel or rel.startswith("crates/lakelands-conformance/"):
                 continue
             if rel.endswith("/strict.rs"):
                 continue

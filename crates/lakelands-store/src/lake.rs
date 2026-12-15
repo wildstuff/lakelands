@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use lakelands_api::engine::{
     CanonicalEvent, Compact, LakeEngine, Lease, OpenMode, ProjectionView, Reclaimed, StatesOf,
 };
-use lakelands_api::error::{Detail, Flaw, Part, Seam, Situation};
+use lakelands_api::error::{Detail, Flaw, Part, Seam, Situation, damaged, lock};
 use lakelands_api::event::{Digest, Event, EventBody, LOG_FORMAT_VERSION, SegmentDigest};
 use lakelands_api::location::{EngineConfig, Limits, Location};
 use lakelands_api::ontology::{FieldDecl, StorageKind, TypeDecl};
@@ -47,8 +47,8 @@ use lakelands_api::{
     SourceId, Timestamp, TypeName, Value, ValueTypeName, Version, WriteContext,
 };
 use lakelands_core::log::Restorer;
+use lakelands_core::shape;
 use lakelands_core::sight::{InForce, Sight};
-use lakelands_core::{damaged, shape};
 
 use crate::backed::{Due, Of, Outputs, Owed, Recorded};
 use crate::declare::Held;
@@ -636,7 +636,7 @@ impl<'l> Turn<'l> {
     /// tip lives only as long as the hold it was stamped under, so a hold
     /// a panic gave up leaves none behind.
     pub fn writer(&self) -> MutexGuard<'l, Writer> {
-        let mut w = lakelands_core::lock(&self.lake().writer);
+        let mut w = lock(&self.lake().writer);
         w.staged = None;
         w
     }
@@ -740,7 +740,7 @@ impl Lake {
         self.set_head(w.tip.as_ref().map_or(0, |t| t.0.0));
         let holds = w.lease.is_some() && !w.lost;
         if self.holds_lease.swap(holds, Ordering::AcqRel) != holds {
-            lakelands_core::lock(&self.shapes).described.drop_all();
+            lock(&self.shapes).described.drop_all();
         }
         self.level(Level::Tip, w.tip.as_ref().map_or(0, |t| t.0.0));
         self.level(Level::LeaseHeld, u64::from(holds));
@@ -760,35 +760,39 @@ impl Lake {
 
     /// The embedding backend bound now, if any.
     pub(crate) fn embed(&self) -> Option<Arc<dyn EmbedBackend>> {
-        lakelands_core::lock(&self.embed).clone()
+        lock(&self.embed).clone()
     }
 
     /// Bind `backend` in place of the one bound now. A batch holds the
     /// backend it read when it asked, so this reaches the next batch.
     pub(crate) fn bind_embed(&self, backend: Arc<dyn EmbedBackend>) {
-        *lakelands_core::lock(&self.embed) = Some(backend);
+        *lock(&self.embed) = Some(backend);
     }
 
     /// The reranker bound now, if any.
     pub(crate) fn rerank(&self) -> Option<Arc<dyn Reranker>> {
-        lakelands_core::lock(&self.rerank).clone()
+        lock(&self.rerank).clone()
     }
 
     /// Bind `backend` in place of the reranker bound now.
     pub(crate) fn bind_rerank(&self, backend: Arc<dyn Reranker>) {
-        *lakelands_core::lock(&self.rerank) = Some(backend);
+        *lock(&self.rerank) = Some(backend);
     }
 
     /// Marks the writer lost where the engine said its lease is not held
     /// (lakelands#979) or stale, another writer's now or no one's
     /// (lakelands#1385): the lease goes, and the handle is no writer until
-    /// it takes one again.
+    /// it takes one again. The engine is told to let the lost lease go, as
+    /// its holder's take of it is refused as stale (lakelands#2117).
     fn lose(&self, w: &mut Writer, e: &Error) {
         if matches!(
             e.situation(),
             Some(Situation::LeaseNotHeld { .. } | Situation::LeaseStale { .. })
         ) {
-            (w.lost, w.lease) = (true, None);
+            if let Some(lost) = w.lease.take() {
+                let _ = self.engine.release_lease(&lost);
+            }
+            w.lost = true;
             self.unleased();
         }
     }
@@ -797,7 +801,7 @@ impl Lake {
     /// lock, and told the meter, held 0 and its fence 0.
     pub(crate) fn unleased(&self) {
         self.holds_lease.store(false, Ordering::Release);
-        lakelands_core::lock(&self.shapes).described.drop_all();
+        lock(&self.shapes).described.drop_all();
         self.level(Level::LeaseHeld, 0);
         self.level(Level::LeaseFence, 0);
     }
@@ -944,7 +948,7 @@ impl Lake {
     /// projection, and is kept only in its own place.
     pub(crate) fn shape(&self, view: &dyn ProjectionView) -> Result<Arc<Shape>> {
         let at = view.position().map_or(0, |p| p.0);
-        let held = lakelands_core::lock(&self.shapes);
+        let held = lock(&self.shapes);
         let left = match held.holding(at).cloned() {
             Some(HeldShape::Built(shape)) => return Ok(shape),
             Some(HeldShape::Left(left)) => Some(left),
@@ -955,7 +959,7 @@ impl Lake {
         // dropped meanwhile.
         if let Some(left) = left {
             let shape = Arc::new(left.build());
-            let mut held = lakelands_core::lock(&self.shapes);
+            let mut held = lock(&self.shapes);
             for (_, kept) in held.held.iter_mut() {
                 if matches!(kept, HeldShape::Left(l) if Arc::ptr_eq(l, &left)) {
                     *kept = HeldShape::Built(shape.clone());
@@ -979,7 +983,7 @@ impl Lake {
         // Read under the lock: a rebuild moves the count before it takes
         // the lock to drop the shapes, so a shape put here is either seen
         // to be stale or dropped after.
-        let mut held = lakelands_core::lock(&self.shapes);
+        let mut held = lock(&self.shapes);
         if self.rebuilds.load(Ordering::SeqCst) != rebuilds || folded.is_none_or(|f| f.0 < at) {
             return Ok(shape);
         }
@@ -1274,7 +1278,7 @@ impl Lake {
     /// How the last forgetting this handle finished restated the
     /// projection, where one did since this was last asked.
     pub(crate) fn forget_way(&self) -> Option<lakelands_api::write::ForgetWay> {
-        lakelands_core::lock(&self.way).take()
+        lock(&self.way).take()
     }
 
     /// Finish what a forgetting (058) or a removal (065) left owed, as the
@@ -1503,7 +1507,7 @@ impl Lake {
         }
         // A compact that fails with no act waiting owes nothing.
         if waiting || reclaimed.is_ok() {
-            *lakelands_core::lock(&self.reclaim_owed) = reclaimed.as_ref().err().map(Error::said);
+            *lock(&self.reclaim_owed) = reclaimed.as_ref().err().map(Error::said);
         }
         let reclaimed = match reclaimed {
             Ok(r) => r,
@@ -1604,7 +1608,7 @@ impl Lake {
     /// writer's open goes on without it (lakelands#1161); the next open, a
     /// repeat of the act or a compact that runs clears it.
     pub(crate) fn reclaim_owed(&self) -> Option<String> {
-        lakelands_core::lock(&self.reclaim_owed).clone()
+        lock(&self.reclaim_owed).clone()
     }
 
     /// Why the writer's open rebuilt the projection, where it did.
@@ -1671,20 +1675,19 @@ impl Lake {
         before: Timestamp,
         at: Position,
     ) {
-        lakelands_core::lock(&self.thinning).insert((ty.clone(), by.clone(), before, at));
+        lock(&self.thinning).insert((ty.clone(), by.clone(), before, at));
     }
 
     /// The thinning of `ty` by `by` before `before` is whole: every key it
     /// took has its tombstone, and a write reads the fold alone again.
     pub(crate) fn thinning_whole(&self, ty: &TypeName, by: &FieldName, before: Timestamp) {
-        lakelands_core::lock(&self.thinning)
-            .retain(|(t, b, h, _)| !(t == ty && b == by && h == &before));
+        lock(&self.thinning).retain(|(t, b, h, _)| !(t == ty && b == by && h == &before));
     }
 
     /// The thinning acts on `ty` this handle knows the log still owes, as
     /// the field and horizon of each and the position it began at.
     pub(crate) fn thinnings_owed(&self, ty: &TypeName) -> Vec<(FieldName, Timestamp, Position)> {
-        lakelands_core::lock(&self.thinning)
+        lock(&self.thinning)
             .iter()
             .filter(|(t, _, _, _)| t == ty)
             .map(|(_, by, before, at)| (by.clone(), *before, *at))
@@ -1757,7 +1760,7 @@ impl Lake {
     /// owed in the log for the next open.
     pub(crate) fn let_go(&self) {
         let lease = {
-            let mut w = lakelands_core::lock(&self.writer);
+            let mut w = lock(&self.writer);
             w.lease.take()
         };
         if let Some(lease) = lease {

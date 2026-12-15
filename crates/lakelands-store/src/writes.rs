@@ -43,6 +43,7 @@ use lakelands_api::error::{
     Case, Flaw, Named, Naming, Part, Place, Printed, RecordName, Retry, Said, Seam, Situation,
 };
 use lakelands_api::event::{ChangeKind, Digest, Event, EventBody, EventId, Procedure};
+use lakelands_api::judge::ProposedDeclaration;
 use lakelands_api::ontology::{
     Assignment, Authority, ConstraintDecl, EmbedDecl, FieldDecl, RelationDecl, Risk, TriggerDecl,
     TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect,
@@ -177,6 +178,8 @@ pub(crate) struct Walked {
     /// Per constraint, whether its reader reads every field it reads: one
     /// that admits is reported only to such a reader (lakelands#1119).
     told: Vec<bool>,
+    /// As made, or as a proposal's plan.
+    judging: Judging,
 }
 
 /// How a change is judged.
@@ -215,9 +218,11 @@ impl Walked {
         let reaches = |c: &crate::record::Constraint| {
             (c.walked.as_ref()).is_some_and(|w| !w.fed.is_disjoint(moving))
         };
+        // And every field it reads through a reference, on the type named.
         let reads = |c: &crate::record::Constraint| {
-            let reads = c.walked.as_ref().map_or(&c.reads, |w| &w.reads);
-            reads.iter().all(|f| sight.reads_from(&decl.name, f))
+            let (reads, holds) =
+                (c.walked.as_ref()).map_or((&c.reads, &c.holds), |w| (&w.reads, &w.holds));
+            reads.iter().all(|f| sight.reads_from(&decl.name, f)) && sight.reads_far(decl, holds)
         };
         for c in (plan.constraints.iter()).filter(|c| reaches(c) && c.decl.at_ingest.refuses()) {
             granted(judging.tells() || reads(c))?;
@@ -234,6 +239,7 @@ impl Walked {
             broken,
             held,
             told,
+            judging,
         })
     }
 
@@ -258,6 +264,7 @@ impl Walked {
         (was, is): (&StoredRecord, &StoredRecord),
         (w, now): (&Writer, Timestamp),
         shown: &dyn Fn(&StoredRecord) -> Result<bool>,
+        (view, on, sight): (&dyn ProjectionView, &TypeDecl, &Sight<'_>),
     ) -> Result<()> {
         let moved = |f: &FieldName| was.fields.get(f) != is.fields.get(f);
         for (c, b) in self.plan.constraints.iter().zip(&mut self.broken) {
@@ -268,15 +275,27 @@ impl Walked {
             let Some(walk) = c.walked.as_ref().filter(|w| w.reads.iter().any(moved)) else {
                 continue;
             };
-            let scope = WriteScope {
-                after: &is.fields,
-                before: Some(&is.fields),
-                retiring: false,
-                meta: Some(&is.meta),
-                settings: Some(&w.settings),
-                preceding: None,
-                paired: None,
-                now,
+            // What it reads through a reference, at the head (128). A
+            // record whose far one its reader is not answered, or not told
+            // the field of, is not judged for it: one that refuses is not
+            // granted, as a write is not (`Decide::stepped`).
+            let read = across::read_steps(view, None, on, &walk.holds, &is.fields, Some(sight))?;
+            let Some(steps) = read else {
+                granted(self.judging.tells() || !c.decl.at_ingest.refuses())?;
+                continue;
+            };
+            let scope = across::Stepped {
+                inner: WriteScope {
+                    after: &is.fields,
+                    before: Some(&is.fields),
+                    retiring: false,
+                    meta: Some(&is.meta),
+                    settings: Some(&w.settings),
+                    preceding: None,
+                    paired: None,
+                    now,
+                },
+                steps: &steps,
             };
             if !expr::holds(&walk.holds, &scope).unwrap_or(false) {
                 *all += 1;
