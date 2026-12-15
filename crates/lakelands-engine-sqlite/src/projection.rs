@@ -2512,7 +2512,7 @@ fn bare(conn: &Connection, t: &TypeDecl) -> Result<bool> {
 pub(crate) fn index_older(conn: &Connection, ty: &TypeName, at: Position) -> Result<()> {
     // A type without a record has nothing to rewrite, nor an index to read.
     let any = "SELECT EXISTS (SELECT 1 FROM keys WHERE ty = ?1)";
-    if one(conn, any, [ty.as_str()])?.map_or(true, |any: bool| !any) {
+    if one(conn, any, [ty.as_str()])?.is_none_or(|any: bool| !any) {
         return Ok(());
     }
     let (head, sorted, looked, _) = indexed(conn, ty)?;

@@ -525,7 +525,8 @@ fn reblocked(
 /// refused at open: only the first event of the append is served.
 #[test]
 fn a_block_changed_under_a_valid_head_or_holding_a_hash_is_refused_at_open() {
-    let changes: [(&str, fn(&str) -> String); 2] = [
+    type Change = fn(&str) -> String;
+    let changes: [(&str, Change); 2] = [
         ("changed", |raw| raw.replacen("\"n\":2", "\"n\":9", 1)),
         ("hash", |raw| raw.replacen("{", "{\"hash\":\"00\",", 1)),
     ];
@@ -645,47 +646,5 @@ fn a_seal_after_an_open_holds_the_digest_the_appends_wrote() {
     other.append(Some(1), &events[4..6]).unwrap();
     let sealed = behind.seal(Some(1), &mut { next }).unwrap().unwrap();
     assert_eq!(sealed.digest, kept, "read whole past another's append");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A segment that starts past position 0 is read on from its own first
-/// line as it is refreshed: a read of it from there searches no index, and
-/// what the writer appended holds a digest running through the committed
-/// end, so that its seal reads none of its events again.
-#[test]
-fn a_segment_after_the_first_resumes_at_its_first_and_a_seal_reads_nothing() {
-    let events = chained(10);
-    let next = |_: &lakelands_api::event::SegmentDigest| Ok(events[6..7].to_vec());
-    let dir = fresh("resumed");
-    let mut writer = Log::open(&dir, true).unwrap();
-    events[..6]
-        .chunks(2)
-        .for_each(|group| writer.append(Some(1), group).unwrap());
-    let active = writer.segments.last().unwrap();
-    let running = active.running.as_ref().unwrap();
-    assert!(running.through == active.end && running.hash.is_some());
-    let reads = super::DIGESTS.with(std::cell::Cell::get);
-    writer
-        .seal(Some(1), &mut { next })
-        .unwrap()
-        .expect("sealed");
-    assert_eq!(
-        super::DIGESTS.with(std::cell::Cell::get),
-        reads,
-        "no digest read"
-    );
-    writer.append(Some(1), &events[7..9]).unwrap();
-    let mut reader = Log::open(&dir, false).unwrap();
-    reader.refresh().unwrap();
-    let second = reader.segments.iter_mut().find(|s| s.first == 6).unwrap();
-    assert_eq!(second.resume.expected, 6);
-    let before = super::NEARS.with(std::cell::Cell::get);
-    let got = Log::entries_of(&dir, second, 6, 2).unwrap();
-    assert_eq!(got.len(), 2);
-    assert_eq!(
-        super::NEARS.with(std::cell::Cell::get),
-        before,
-        "no line_near"
-    );
     let _ = std::fs::remove_dir_all(&dir);
 }

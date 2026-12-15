@@ -577,14 +577,15 @@ async fn a_catch_up_takes_the_shape_and_a_damaged_block_still_fails_the_open() {
     let key = "floor".into();
     let set = cat.upsert(&owner, &ty, &key, floor, Default::default());
     set.await.unwrap();
-    let mut w = lock(&lake.writer);
-    lake.catch_up_in(&mut w).unwrap();
-    let view = lake.engine.view(None).unwrap();
-    let o = Ontology::at(view.as_ref()).unwrap();
-    assert_eq!(w.ontology, o.clone().named());
-    assert_eq!(w.settings, settings_in(view.as_ref(), &o).unwrap());
-    assert_eq!(w.settings.get("floor"), Some(&json!(3)));
-    drop((w, view));
+    {
+        let mut w = lock(&lake.writer);
+        lake.catch_up_in(&mut w).unwrap();
+        let view = lake.engine.view(None).unwrap();
+        let o = Ontology::at(view.as_ref()).unwrap();
+        assert_eq!(w.ontology, o.clone().named());
+        assert_eq!(w.settings, settings_in(view.as_ref(), &o).unwrap());
+        assert_eq!(w.settings.get("floor"), Some(&json!(3)));
+    }
     // On disk.
     let name = format!("caught-{}", std::process::id());
     let dir = std::env::temp_dir().join(format!("lakelands-{name}"));
