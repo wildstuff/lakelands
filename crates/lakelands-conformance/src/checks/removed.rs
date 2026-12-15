@@ -2606,6 +2606,7 @@ async fn a_removal_reaches_beyond_sight_only_where_its_time_reaches_a_hidden_typ
         (&signer, Selection::WrittenBefore(cut), true),
         (&signer, Selection::WrittenBefore(first), false),
         (&who, Selection::Deliveries(vec![]), false),
+        (&who, Selection::Deliveries(vec!["d1".into()]), true),
         (&who, Selection::Delivery("d1".into()), true),
         (&who, Selection::SeenBefore(year_0), false),
         (&who, Selection::SeenBefore(far_on()), true),
