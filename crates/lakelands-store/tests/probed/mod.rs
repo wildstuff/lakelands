@@ -62,7 +62,8 @@ pub struct Probe {
     pub asked: Mutex<Vec<Asked>>,
     /// A commit to refuse: the n-th from now, counted from 1.
     pub refuse_commit: Mutex<Option<usize>>,
-    /// A release of the lease to refuse: the n-th from now, counted from 1.
+    /// A release of the lease to answer as failed, after releasing it: the
+    /// n-th from now, counted from 1.
     pub refuse_release: Mutex<Option<usize>>,
     /// The leases the engine handed out, in order.
     pub leases: Mutex<Vec<Lease>>,
@@ -410,6 +411,9 @@ impl LakeEngine for Probed {
         Ok(lease)
     }
     fn release_lease(&self, lease: &Lease) -> Result<()> {
+        // A refused release still releases, as the seam promises: the
+        // planted failure is that of clearing the holder's record.
+        let released = self.inner.release_lease(lease);
         if Probe::refused(&self.probe.refuse_release) {
             return Err(lakelands_api::Error::unavailable(
                 lakelands_api::error::Situation::Storage {
@@ -421,7 +425,7 @@ impl LakeEngine for Probed {
                 },
             ));
         }
-        self.inner.release_lease(lease)
+        released
     }
     fn tip(&self) -> Result<Option<(Position, Digest)>> {
         self.inner.tip()

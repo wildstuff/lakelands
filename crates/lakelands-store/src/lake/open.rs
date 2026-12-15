@@ -145,7 +145,6 @@ impl Writer {
             answers: Vec::new(),
             plans: record::Plans::default(),
             lost: false,
-            unreleased: None,
             forgotten: BTreeSet::new(),
             removals: Vec::new(),
             ahead: BTreeSet::new(),

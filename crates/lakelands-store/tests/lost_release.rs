@@ -1,9 +1,9 @@
-//! A writer that lost its lease and whose engine refused to let the lost
-//! lease go keeps it, and lets it go before it takes the lease again: its
-//! next write takes the lease and lands, where a dropped release would
-//! leave the handle refused as stale at every write (lakelands#2171). The
-//! engine is the memory engine behind the wrapper of `probed`, which
-//! refuses one release.
+//! A writer that lost its lease drops the error its engine reports for
+//! letting the lost lease go: the seam releases the lease always and
+//! reports only that it could not clear the holder's record, so the
+//! writer's next write takes the lease again and lands (lakelands#2171).
+//! The engine is the memory engine behind the wrapper of `probed`, which
+//! releases one lease and answers its release as failed.
 
 mod probed;
 
@@ -18,7 +18,7 @@ use probed::{Probe, ProbedOpener};
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lost_lease_whose_release_was_refused_is_released_before_the_next_take() {
+async fn a_lost_lease_whose_release_reports_a_failure_keeps_no_write_out() {
     let (probe, opener) = (Arc::new(Probe::default()), MemoryOpener::new());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(opener.clone(), probe.clone()))],
@@ -67,13 +67,13 @@ async fn a_lost_lease_whose_release_was_refused_is_released_before_the_next_take
     assert_eq!(
         *probe.refuse_release.lock().unwrap(),
         None,
-        "the lost lease's release was asked for and refused"
+        "the lost lease's release was asked for and answered as failed"
     );
 
     let again = l.upsert("doc", "d2", json!({"n": "b"})).await;
     assert!(
         again.is_ok(),
-        "the write after the refused release takes the lease again and lands: {again:?}"
+        "the write after the failed release takes the lease again and lands: {again:?}"
     );
     let taken = probe
         .leases
