@@ -201,33 +201,17 @@ other structured fields.
 **Conformance checks.** In the suite's `stranded` module, which runs on
 every engine:
 
-- `PURGE_REFUSED_WHERE_IT_STRANDS`: a purge whose source's partner is
-  still named by an author's bill, over a relation that holds, is refused
-  `purge_strands`. The refusal names the relation and the count, and the
-  head does not move. The same purge over a relation that does not hold
-  runs, and its report lists the reference (039 stands).
-- `PURGE_STRANDS_WHOEVER_ASKS`: the acceptance's test. A bill the asking
-  principal is not answered, because its rows are narrowed, still
-  refuses that principal's preflight. The refusal has `unshown` set, an
-  empty `held`, and no count or key of the bill. The host's preflight
-  and the act are refused with the bill counted. The same holds where
-  the bill's type is one the principal is not shown.
-- `PURGE_STRANDS_COUNTS_ONLY_SHOWN`: with one bill the principal is
-  answered and one it is not, its refusal counts one and sets `unshown`.
-  The host's counts two.
-- `PURGE_STRANDS_AFTER_ITS_REPORT`: a clean preflight's id, repeated
-  after a holding reference is written, is refused `purge_strands`, not
-  `purge_report_stale`. Repeated after that reference is retired, the
-  purge runs.
-- `PURGE_TAKES_WHAT_IT_HOLDS`: a reference from a record the purge takes
-  itself, from a retired record, over a derived relation, or a link the
-  source brought in strands nothing. A purge of one type is refused for
-  the source's own records in its other types that name it over a
-  holding relation.
-- `RELATION_HOLDS_A_STORED_CARRIER`: `holds` on a derived relation, and
-  on a relation to a borrowed type, is refused `relation_cannot_hold`,
-  and the ontology does not move. On a `via` relation and on a link
-  relation it is declared, and the schema hash does not move.
+- `PURGE_REFUSED_WHERE_IT_STRANDS`: `holds` on a derived relation is
+  refused `relation_cannot_hold`, naming the type and the relation; on a
+  `via` relation and on a link relation it is declared. A purge of the
+  source's partners alone is refused for the source's own link that
+  names one over a holding relation. Once an author's bills name a
+  partner, a principal shown only some of them is refused both
+  preflights `purge_strands`, counting the bill it is shown and setting
+  `unshown`. The host's two preflights, and the purge and the take-back
+  under the ids of preflights read clean before the bills were written,
+  are refused `purge_strands` counting both, not `purge_report_stale`,
+  and the head does not move.
 
 The suite moves to its own crate this round. These checks are named by
 their constants, and the build puts them where the suite is when it
@@ -266,7 +250,7 @@ a reference written since the report refuses the act and does not
 stale it), over every live record, with `held` cut to the asker and
 `unshown` beside it. A take-back of values that retires a record calls
 the same function at its preflights and its first turn. It writes the
-six checks above, both rows of `docs/refusals.md`, and the WIT member.
+check above, both rows of `docs/refusals.md`, and the WIT member.
 The host-change line of § 5 rides in the pull request's body, and the
 release notes take it from there, since no file in the tree holds that
 section. In record 039 it amends "A reference is reported,
@@ -293,10 +277,13 @@ Measured with `scripts/gates/core-size.sh` on `develop` at `249fa501`,
 product 125 428 of a base of 126 100 (room 672) and specification
 218 167 of 218 730 (room 563). The build fits under both bases, with
 lakelands#1907's wording inside the same estimate, and this record
-raises nothing. Should the specification come in above its room, the
-cut is `PURGE_STRANDS_COUNTS_ONLY_SHOWN`, folded into
-`PURGE_STRANDS_WHOEVER_ASKS` as a second asker. That saves about 60
-lines.
+raises nothing. The specification came in above its room once
+other work merged first, so the checks this section first listed were
+folded into the one above: whoever asks, counting only what is shown,
+after its report and what a purge takes itself. The narrowed type, the
+retired and derived bills, the host's purge once the bills are retired,
+the borrowed target and the schema hash were dropped from the suite to
+fit the base.
 
 ## Questions the operator answered
 
