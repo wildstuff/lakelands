@@ -436,20 +436,18 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             since: STEP_SINCE,
         });
     }
-    if event.v < REFUSED_SINCE {
-        if let EventBody::OutputRecorded { output, .. } = &event.body {
-            if output
-                .as_ref()
-                .and_then(|o| o.as_object())
-                .is_some_and(|m| m.contains_key("error") && m.contains_key("refused"))
-            {
-                return Some(Flaw::MemberSince {
-                    member: "refused".to_owned(),
-                    v: event.v,
-                    since: REFUSED_SINCE,
-                });
-            }
-        }
+    if event.v < REFUSED_SINCE
+        && let EventBody::OutputRecorded { output, .. } = &event.body
+        && output
+            .as_ref()
+            .and_then(|o| o.as_object())
+            .is_some_and(|m| m.contains_key("error") && m.contains_key("refused"))
+    {
+        return Some(Flaw::MemberSince {
+            member: "refused".to_owned(),
+            v: event.v,
+            since: REFUSED_SINCE,
+        });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {
         return Some(Flaw::MemberSince {
