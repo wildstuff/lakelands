@@ -475,6 +475,78 @@ What the Linux column says:
 - **The durable step**, SQLite against memory: 15.1 − 3.0 = 12.1 ms.
   The two flushes are 12.2 ms of it.
 
+### Linux measurement, second disk
+
+The same commands as above, on a second Linux host with a different
+disk. Nothing was changed in the bench or the record's method except as
+noted under "What ran".
+
+What ran, and on what:
+
+- **The host.** A Linux workstation, 12 logical cores (Intel Core
+  i7-5930K), a Samsung 850 SATA SSD (consumer, SATA interface, no
+  NVMe) under LVM (`ubuntu-vg/ubuntu-lv` on the partition `sda3`),
+  **ext4** mounted `rw,noatime`, on the real disk (not tmpfs). The
+  `write_cache` of both members of the stack, the LVM device (`dm-0`)
+  and the disk (`sda`), is **write back**, so every `fdatasync` sends a
+  cache flush. `DIR` was a directory under `$HOME` on that volume. A
+  release build of `apply-bench` on develop at the merge of release
+  0.40.0, with `measure/apply-sqlite` cherry-picked and develop's side
+  taken in `lake/open.rs`, `writes/declaration.rs` and `writes/plan.rs`.
+  The bench's import of the fixture had moved to the conformance crate,
+  so that one `use` line and its dependency were changed in the
+  measuring checkout only (nothing of this is committed). The `open.lease`
+  and `open.leased` rows are not measured, as on the first disk.
+- **Load.** The host is shared. Each series waited for a one-minute load
+  under 4. The apply series ran at 3.6 to 3.7 (five runs). The first
+  primitive series ran at 2.9, 3.7, 4.2, 4.5 and 4.8: the first two
+  under 4, the last three a little over, because the bench's own
+  waiting `fdatasync`s count in the load average. A repeat of the
+  primitive series ran at 2.4, 6.1, 8.2, 7.1 and 7.9, after the load
+  rose from other users, and is reported as the repeat. A first apply
+  series was thrown away for a wrong binary path.
+
+Medians and ranges of five runs (primitives: the first series, in µs
+converted to ms; the repeat's median in the last column):
+
+| row | median | range | repeat's median |
+|---|---|---|---|
+| one flush (`fdatasync`) | 10.98 ms | 10.78–11.23 | 11.72 ms |
+| one flush (`fsync`) | 10.87 ms | 10.80–11.35 | 11.48 ms |
+| two `fdatasync`s side by side (pair, today) | 20.72 ms | 12.70–20.96 | 23.89 ms |
+| two in a row | 15.97 ms | 15.82–16.43 | 20.22 ms |
+| one file that carries both | 11.47 ms | 11.25–11.62 | 11.76 ms |
+| lease written in place (`fdatasync`) | 4.82 ms | 4.31–4.94 | 4.84 ms |
+| lease, today's truncate, write, sync | 10.86 ms | 10.57–11.20 | 10.91 ms |
+| first apply, durable step, memory | 5.96 ms | 5.91–6.00 | |
+| first apply, durable step, SQLite | 38.39 ms | 37.20–39.51 | |
+| open of an empty lake, memory, wall | 0.35 ms | 0.34–0.36 | |
+| open of an empty lake, SQLite, wall (CPU 3.76 ms) | 64.25 ms | 60.60–68.14 | |
+| open of a lake that holds the bundle, SQLite, wall | 90.43 ms | 87.75–96.78 | |
+
+The durable-step rows are `app.durable` of the first apply on a fresh
+lake, as the first disk's rows are read. One run of the "side by side"
+row (12.70 ms) is far under the rest; the others are 20.7 to 21.0 ms.
+
+Against the first disk, row by row: one flush is 11.0 ms here against
+6.1 ms on the NVMe, nearly twice as long, with `fsync` and `fdatasync`
+alike. Two `fdatasync`s side by side cost 20.7 ms against 11.0 ms for
+one, so they were **not joined** on this disk either (two flushes, as
+on the NVMe: 12.2 against 6.1 ms); in the repeat they cost 23.9 ms.
+Two in a row cost 16.0 ms, less than side by side as on the NVMe, but
+by a smaller share (23% here, 35% there), and one file that carries
+both costs 11.5 ms, the same as one flush, as there. The lease written
+in place costs 4.8 ms against 10.9 ms for today's, a saving of 6.1 ms
+against 4.4 ms on the NVMe, and in place it costs less than one flush
+on both disks. The durable step is 38.4 ms in SQLite against 6.0 ms in
+memory (a difference of 32.4 ms), against 12.1 ms on the NVMe; the
+memory engine's own step is also dearer here (6.0 against 3.0 ms), and
+the SQLite step is more than the two flushes of the pair, so it holds
+more flushes than the pair here. The open of an empty lake is 64.3 ms
+wall for 3.8 ms of CPU, so 60 ms is the device's, against 36 ms on the
+NVMe. This section states numbers only; the Linux bar is the
+operator's.
+
 ## What it is not
 
 - **No change to what an append promises.** The promise lowers only if
@@ -552,6 +624,9 @@ What the Linux column says:
    operator after that measurement, and the record gains the second
    column and the bar then. Until then the durable bar on Linux stays
    open and the build does not start.
+
+   The second disk's numbers are in "Linux measurement, second disk"
+   above; the bar is still the operator's.
 
 ## How it came to be
 
