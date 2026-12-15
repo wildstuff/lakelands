@@ -124,6 +124,11 @@ pub struct Writer {
     /// anything ([`Lake::regain`]); until its `lease_taken` is appended
     /// this stays.
     pub lost: bool,
+    /// The lost lease the engine was told to let go and did not: until
+    /// it does, the engine refuses this handle's every take as stale, so
+    /// [`Lake::regain`] lets it go first and answers that release's
+    /// error while it fails (lakelands#2171).
+    pub unreleased: Option<Lease>,
     /// The sources the log forgot that a fold has met (058): a fact of
     /// the log, so kept over a rebuild.
     pub forgotten: BTreeSet<SourceId>,
@@ -783,14 +788,21 @@ impl Lake {
     /// (lakelands#979) or stale, another writer's now or no one's
     /// (lakelands#1385): the lease goes, and the handle is no writer until
     /// it takes one again. The engine is told to let the lost lease go, as
-    /// its holder's take of it is refused as stale (lakelands#2117).
+    /// its holder's take of it is refused as stale (lakelands#2117); a
+    /// release the engine refuses is kept for the regain to try again
+    /// (lakelands#2171).
     fn lose(&self, w: &mut Writer, e: &Error) {
         if matches!(
             e.situation(),
             Some(Situation::LeaseNotHeld { .. } | Situation::LeaseStale { .. })
         ) {
-            if let Some(lost) = w.lease.take() {
-                let _ = self.engine.release_lease(&lost);
+            // A release that fails is kept and tried again by the regain:
+            // dropped, it would leave the handle refused as stale for good
+            // (lakelands#2171).
+            if let Some(lost) = w.lease.take()
+                && self.engine.release_lease(&lost).is_err()
+            {
+                w.unreleased = Some(lost);
             }
             w.lost = true;
             self.unleased();
@@ -813,10 +825,16 @@ impl Lake {
     /// longer lost only once that is appended: a regain that took the
     /// lease and failed after it goes on with that lease. Where another
     /// holds the lease it is refused with the lease's situation, appends
-    /// nothing, and stays lost.
+    /// nothing, and stays lost. A lost lease the lose could not release is
+    /// released first; refused again, the regain is refused with it and
+    /// keeps it (lakelands#2171).
     pub(crate) fn regain(&self, w: &mut Writer) -> Result<()> {
         if !w.lost {
             return Ok(());
+        }
+        if let Some(lost) = w.unreleased.clone() {
+            self.engine.release_lease(&lost)?;
+            w.unreleased = None;
         }
         let lease = match w.lease.clone() {
             Some(lease) => lease,
