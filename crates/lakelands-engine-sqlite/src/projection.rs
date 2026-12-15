@@ -2403,7 +2403,11 @@ pub(crate) fn relook(
 /// head indexes are to be rewritten under it, and it answers the type:
 /// the commit does that with [`index_older`], for the records the
 /// transaction has not put again by then.
-pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<TypeName>> {
+pub(crate) fn put_declaration(
+    conn: &Connection,
+    d: &Declared,
+    quiet: &mut Option<bool>,
+) -> Result<Option<TypeName>> {
     let ident = engines::declaration_key(&d.declaration);
     let state = serde_json::to_string(d).expect("a declaration serialises");
     DECLARATIONS.put(conn, &[&ident], d.since, &state)?;
@@ -2430,9 +2434,16 @@ pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<
     // declaration that first declares its fields found none to mark.
     let q = "DELETE FROM sort_index WHERE ty = ?1";
     run(conn, q, [t.name.as_str()])?;
-    if bare(conn, t)? {
+    let plain = t.view.is_none() && engines::kept_view(&t.name).is_none();
+    let quiet_now = match (plain, *quiet) {
+        (false, _) => false,
+        (true, Some(q)) => q,
+        (true, None) => *quiet.insert(quiet_lake(conn)?),
+    };
+    if quiet_now || bare(conn, t)? {
         return Ok(Some(t.name.clone()));
     }
+    *quiet = None;
     let kept = !sorted_fields(conn, &t.name, Some(t), true)?.is_empty();
     set_sorted(conn, &t.name, kept.then_some(d.since))?;
     // A pair goes back to `Start`: the declaration may have dropped or
@@ -2448,6 +2459,23 @@ pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<
     // starts its pairs here, as one put over a built pair restarts them.
     mark_series(conn, &t.name)?;
     Ok(Some(t.name.clone()))
+}
+
+/// Whether the lake holds no mark and no `sort_index.`/`series_index.`
+/// setting key at all: then every plain type is bare, and a stage that
+/// declares many types asks once instead of once a type.
+fn quiet_lake(conn: &Connection) -> Result<bool> {
+    let q = "SELECT NOT EXISTS (SELECT 1 FROM meta WHERE (k >= 'sorted.' AND k < 'sorted/') \
+         OR (k >= 'chosen.' AND k < 'chosen/') OR (k >= 'series.' AND k < 'series/')) \
+         AND NOT EXISTS (SELECT 1 FROM keys WHERE ty = ?1 AND ((key >= ?2 AND key < ?3) \
+         OR (key >= ?4 AND key < ?5)))";
+    let (s, i) = (
+        SORT_INDEX_SETTING,
+        lakelands_api::seam::SERIES_INDEX_SETTING,
+    );
+    let after = |p: &str| format!("{}/", p.trim_end_matches('.'));
+    one(conn, q, params![SETTING_TYPE, s, after(s), i, after(i)])
+        .map(|q: Option<bool>| q.unwrap_or(false))
 }
 
 /// Whether nothing asks for an order index or a series pair of `t`: no
@@ -2482,6 +2510,11 @@ fn bare(conn: &Connection, t: &TypeDecl) -> Result<bool> {
 /// at `at` or after was indexed under that declaration when it was put: a
 /// migration puts every record again, and nothing is left to do here.
 pub(crate) fn index_older(conn: &Connection, ty: &TypeName, at: Position) -> Result<()> {
+    // A type without a record has nothing to rewrite, nor an index to read.
+    let any = "SELECT EXISTS (SELECT 1 FROM keys WHERE ty = ?1)";
+    if one(conn, any, [ty.as_str()])?.map_or(true, |any: bool| !any) {
+        return Ok(());
+    }
     let (head, sorted, looked, _) = indexed(conn, ty)?;
     // A page of the type at a time; an ended key has no index rows.
     let mut after = String::new();

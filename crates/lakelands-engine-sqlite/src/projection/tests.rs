@@ -127,7 +127,11 @@ fn a_type_declared_again_is_read_as_declared() {
         schema_hash: None,
         since: Position(since),
     };
-    let put = |t, since| put_declaration(&conn, &at(t, since)).unwrap().is_some();
+    let put = |t, since| {
+        put_declaration(&conn, &at(t, since), &mut None)
+            .unwrap()
+            .is_some()
+    };
     let head = |at| type_at(&conn, &TypeName::from("t"), at).unwrap();
     assert!(put(&t, 5) && put(&u, 7));
     assert_eq!(head(None), Some(u.clone()));

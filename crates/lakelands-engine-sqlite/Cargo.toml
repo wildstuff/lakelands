@@ -23,6 +23,7 @@ rustix = { workspace = true, features = ["fs"] }
 [dev-dependencies]
 lakelands-conformance.workspace = true
 lakelands-store.workspace = true
+flate2.workspace = true
 peak_alloc.workspace = true
 rusqlite = { workspace = true, features = ["trace"] }
 rustix.workspace = true

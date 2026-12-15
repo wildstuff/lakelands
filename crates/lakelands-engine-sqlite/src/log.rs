@@ -376,6 +376,8 @@ fn parse_line(path: &Path, line: &[u8]) -> Result<Line> {
 /// segment is never held whole. A unit that does not restore is damage at
 /// the position it holds.
 fn digest_of(dir: &Path, segment: &Segment) -> Result<Digest> {
+    #[cfg(test)]
+    DIGESTS.with(|n| n.set(n.get() + 1));
     hash_of(dir, segment).map(|hash| Digest(lakelands_core::canonical::hex(&hash.finalize())))
 }
 
@@ -511,7 +513,7 @@ impl Inflated {
         let head = serde_json::from_slice(&bytes[..feed]).map_err(|e| Flaw::NotJson {
             detail: Detail::json(&e),
         })?;
-        let (block, _) = Block::of(&head)?;
+        let (block, v) = Block::of(&head)?;
         let raw = lakelands_core::log::inflate(&block, &bytes[feed + 1..])?;
         let mut starts = vec![0];
         starts.extend(
@@ -533,13 +535,15 @@ impl Inflated {
             events,
             bytes,
         });
-        let events = lakelands_core::log::block_events(&frame).map(|(_, events)| events);
+        let prev = block.prev.clone();
+        let events = lakelands_core::log::block_events_raw(block, v, &raw);
+        let events = events.map(|(_, events)| events);
         Ok(Inflated {
             at,
             frame,
             raw,
             starts,
-            prev: block.prev,
+            prev,
             events,
         })
     }
@@ -770,6 +774,8 @@ fn first_prev(path: &Path, mut file: &File, first: u64) -> Result<Option<String>
 /// line's hash, the line wanted no more than `NEAR` bytes and an append's
 /// lines after it.
 fn line_near(path: &Path, mut file: &File, segment: &Segment, start: u64) -> Result<Resume> {
+    #[cfg(test)]
+    NEARS.with(|n| n.set(n.get() + 1));
     // The line wanted begins at `found.at` or after it, and at `end` or
     // before it.
     let (mut found, mut end) = (
@@ -818,6 +824,14 @@ fn line_near(path: &Path, mut file: &File, segment: &Segment, start: u64) -> Res
     }
     Ok(found)
 }
+
+// How many times this thread read a segment whole for its digest.
+#[cfg(test)]
+thread_local!(static DIGESTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+
+// How many times this thread searched an index for a line.
+#[cfg(test)]
+thread_local!(static NEARS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
 
 /// What a harness has called with each path flushed ([`on_flush`]).
 static FLUSHED: OnceLock<fn(&Path)> = OnceLock::new();

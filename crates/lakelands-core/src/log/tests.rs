@@ -958,3 +958,39 @@ fn a_refused_failure_is_refused_before_format_30() {
         assert_eq!(misplaced(&in_format(REFUSED_SINCE - 1, body)), None);
     }
 }
+
+/// The pairs a block gives without its bytes kept are the ones it restores
+/// to, and the hash a block's line gets in it is the one the event hashes to.
+#[test]
+fn block_events_give_what_restore_block_restores() {
+    let (values, mut events) = append(FORMAT, 0, &"0".repeat(64), 3);
+    frame_append(&mut events);
+    let frame = events[0].frame.clone().expect("a block");
+    let (block, pairs) = block_events(&frame).unwrap();
+    let (head, z) = block::split(&frame.bytes).unwrap();
+    let (_, v) = Block::of(&json_of(head).unwrap()).unwrap();
+    let (held, flaw) = block::restore_block((&block, v, z), None, true).unwrap();
+    assert_eq!(flaw, None);
+    let held: Vec<_> = held
+        .iter()
+        .map(|(e, _)| {
+            (
+                EventId(e["id"].as_str().unwrap().into()),
+                Digest(e["hash"].as_str().unwrap().into()),
+            )
+        })
+        .collect();
+    assert_eq!(pairs, held);
+    let raw = inflate(&block, z).unwrap();
+    assert_eq!(block_events_raw(block, v, &raw).unwrap().1, pairs);
+    for (p, value) in values.iter().enumerate() {
+        let mut line = value.clone();
+        let prev = Digest(value["prev"].as_str().unwrap().into());
+        for member in ["hash", "position", "prev", "v"] {
+            line.as_object_mut().unwrap().remove(member);
+        }
+        let at = (Position(p as u64), &prev);
+        let made = block::in_block(line, FORMAT, None, at, None).unwrap();
+        assert_eq!(made["hash"], value["hash"], "event {p}");
+    }
+}

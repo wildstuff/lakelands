@@ -564,6 +564,81 @@ async fn a_left_shape_is_the_one_the_projection_makes() {
     assert_eq!(left.settings.get("floor"), Some(&json!(3)));
 }
 
+/// A catch-up leaves the writer the ontology and settings of the head's
+/// shape, those the projection reads there, and a last block damaged on
+/// disk still fails the open of a lake on a log of blocks (lakelands#2091).
+#[tokio::test]
+async fn a_catch_up_takes_the_shape_and_a_damaged_block_still_fails_the_open() {
+    let (lake, cat, owner) = owned("caught");
+    let d = declaration(text_type("t", &["a"]));
+    cat.declare(&owner, d).await.unwrap();
+    let floor = serde_json::from_value(json!({"key": "floor", "value": 3})).unwrap();
+    let ty = TypeName::from("sys.setting");
+    let key = "floor".into();
+    let set = cat.upsert(&owner, &ty, &key, floor, Default::default());
+    set.await.unwrap();
+    let mut w = lock(&lake.writer);
+    lake.catch_up_in(&mut w).unwrap();
+    let view = lake.engine.view(None).unwrap();
+    let o = Ontology::at(view.as_ref()).unwrap();
+    assert_eq!(w.ontology, o.clone().named());
+    assert_eq!(w.settings, settings_in(view.as_ref(), &o).unwrap());
+    assert_eq!(w.settings.get("floor"), Some(&json!(3)));
+    drop((w, view));
+    // On disk.
+    let name = format!("caught-{}", std::process::id());
+    let dir = std::env::temp_dir().join(format!("lakelands-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let open = || {
+        let seams = Seams {
+            engines: vec![Arc::new(lakelands_engine_sqlite::SqliteOpener)],
+            ..Seams::default()
+        };
+        Lake::open(
+            &Location::sqlite(name.as_str(), &dir),
+            seams,
+            OpenMode::Create,
+        )
+    };
+    {
+        let lake = Arc::new(open().expect("the lake opens"));
+        use lakelands_api::LakeStore;
+        let cat = crate::doors::Store {
+            lake: lake.clone(),
+            owns: false,
+        }
+        .catalog(Default::default());
+        let owner = lakelands_api::Principal {
+            lake: name.as_str().into(),
+            ..owner
+        };
+        cat.declare(&owner, declaration(text_type("t", &["a"])))
+            .await
+            .unwrap();
+    }
+    drop(open().expect("the undamaged lake reopens"));
+    let mut files = Vec::new();
+    let mut walk = vec![dir.clone()];
+    while let Some(d) = walk.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                walk.push(path);
+            } else if path.extension().is_some_and(|x| x == "jsonl") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let last = files.pop().expect("a segment");
+    let mut bytes = std::fs::read(&last).unwrap();
+    let at = bytes.len() - 6;
+    bytes[at] ^= 0xff;
+    std::fs::write(&last, bytes).unwrap();
+    assert!(open().is_err(), "a damaged last block fails the open");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A chain of left shapes holds `LEFT_LINKS` appends at most: the append
 /// past them leaves nothing, and the next read builds from the engine. A
 /// whole chain is read and dropped on a thread of 64 KiB, unlinked in a

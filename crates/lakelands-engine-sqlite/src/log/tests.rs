@@ -485,6 +485,58 @@ fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
     }
 }
 
+/// The segment of `blocked(name)` with its block's lines changed by `edit`
+/// and stored again as valid zlib under a head that says so: what only the
+/// hashes of the events and the block can refuse.
+fn reblocked(
+    name: &str,
+    edit: impl Fn(&str) -> String,
+) -> (std::path::PathBuf, Vec<CanonicalEvent>) {
+    use std::io::{Read, Write};
+    let (dir, events) = blocked(name);
+    let path = segment_path(&dir, 0);
+    let bytes = std::fs::read(&path).unwrap();
+    let at = bytes.windows(8).position(|w| w == b"{\"block\"").unwrap();
+    let head_end = at + bytes[at..].iter().position(|b| *b == b'\n').unwrap();
+    let mut head: serde_json::Value = serde_json::from_slice(&bytes[at..head_end]).unwrap();
+    let stored = head["block"]["stored"].as_u64().unwrap() as usize;
+    let z = &bytes[head_end + 1..head_end + 1 + stored];
+    let mut raw = String::new();
+    flate2::read::ZlibDecoder::new(z)
+        .read_to_string(&mut raw)
+        .unwrap();
+    let raw = edit(&raw);
+    let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+    out.write_all(raw.as_bytes()).unwrap();
+    let z2 = out.finish().unwrap();
+    head["block"]["raw"] = raw.len().into();
+    head["block"]["stored"] = z2.len().into();
+    let mut changed = bytes[..at].to_vec();
+    changed.extend(lakelands_core::canonical::to_vec(&head));
+    changed.push(b'\n');
+    changed.extend(&z2);
+    changed.extend(&bytes[head_end + 1 + stored..]);
+    std::fs::write(path, changed).unwrap();
+    (dir, events)
+}
+
+/// A block re-deflated with one event changed, its zlib and its head valid,
+/// and a block whose event carries the `hash` the block leaves out, are
+/// refused at open: only the first event of the append is served.
+#[test]
+fn a_block_changed_under_a_valid_head_or_holding_a_hash_is_refused_at_open() {
+    let changes: [(&str, fn(&str) -> String); 2] = [
+        ("changed", |raw| raw.replacen("\"n\":2", "\"n\":9", 1)),
+        ("hash", |raw| raw.replacen("{", "{\"hash\":\"00\",", 1)),
+    ];
+    for (name, edit) in changes {
+        let (dir, events) = reblocked(name, edit);
+        let mut reader = Log::open(&dir, false).unwrap();
+        assert_eq!(reader.read(Position(0), 9).unwrap(), events[..1], "{name}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// What a read of the ends kept serves the next handle on the same segment
 /// and group alone, with the block it read last where that lies among the
 /// group's bytes; of more directories than are kept the oldest goes, and a
@@ -593,5 +645,47 @@ fn a_seal_after_an_open_holds_the_digest_the_appends_wrote() {
     other.append(Some(1), &events[4..6]).unwrap();
     let sealed = behind.seal(Some(1), &mut { next }).unwrap().unwrap();
     assert_eq!(sealed.digest, kept, "read whole past another's append");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A segment that starts past position 0 is read on from its own first
+/// line as it is refreshed: a read of it from there searches no index, and
+/// what the writer appended holds a digest running through the committed
+/// end, so that its seal reads none of its events again.
+#[test]
+fn a_segment_after_the_first_resumes_at_its_first_and_a_seal_reads_nothing() {
+    let events = chained(10);
+    let next = |_: &lakelands_api::event::SegmentDigest| Ok(events[6..7].to_vec());
+    let dir = fresh("resumed");
+    let mut writer = Log::open(&dir, true).unwrap();
+    events[..6]
+        .chunks(2)
+        .for_each(|group| writer.append(Some(1), group).unwrap());
+    let active = writer.segments.last().unwrap();
+    let running = active.running.as_ref().unwrap();
+    assert!(running.through == active.end && running.hash.is_some());
+    let reads = super::DIGESTS.with(std::cell::Cell::get);
+    writer
+        .seal(Some(1), &mut { next })
+        .unwrap()
+        .expect("sealed");
+    assert_eq!(
+        super::DIGESTS.with(std::cell::Cell::get),
+        reads,
+        "no digest read"
+    );
+    writer.append(Some(1), &events[7..9]).unwrap();
+    let mut reader = Log::open(&dir, false).unwrap();
+    reader.refresh().unwrap();
+    let second = reader.segments.iter_mut().find(|s| s.first == 6).unwrap();
+    assert_eq!(second.resume.expected, 6);
+    let before = super::NEARS.with(std::cell::Cell::get);
+    let got = Log::entries_of(&dir, second, 6, 2).unwrap();
+    assert_eq!(got.len(), 2);
+    assert_eq!(
+        super::NEARS.with(std::cell::Cell::get),
+        before,
+        "no line_near"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
