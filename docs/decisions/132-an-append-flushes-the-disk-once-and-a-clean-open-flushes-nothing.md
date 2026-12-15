@@ -2,14 +2,16 @@
 
 ## What is decided
 
-**Proposed** on lakelands#2093, in the epic lakelands#2125. It extends
+**Accepted** on lakelands#2093, in the epic lakelands#2125 (2026-12-15,
+by the operator, who answered questions 1 to 4 as recommended; question
+5 stays open on a second Linux disk). It extends
 `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. 060's
 rules stay: the segment and the index are both on disk before an append
 returns, a failed sync writes the group again and a second failure stops
 the handle, and every open checks the last group's digest. This record
 changes how the two files reach the disk, and what a writer's open
-writes and flushes. It decides nothing yet; the build is a later run,
-after the operator answers the open questions at the end.
+writes and flushes. The build (lakelands#2093) does not start until the
+Linux bar is decided (question 5).
 
 ### What it costs today
 
@@ -486,7 +488,7 @@ What the Linux column says:
   flush. Joining appends that wait together is a later record, if the
   numbers ask for it.
 
-## Open questions for the operator
+## The operator's answers to the open questions
 
 1. **The level of durability on macOS.** Should a returned append survive
    a power cut (`F_FULLFSYNC`, one per append under B, 4 ms), or only an
@@ -495,20 +497,29 @@ What the Linux column says:
    agents' memory that loses a returned event on a power cut is not
    durable. G could come later as a lake's own configuration, named for
    what it gives up.
+   *Answer (2026-12-15):* the power cut. A returned append survives it
+   on macOS (`F_FULLFSYNC`).
+
 2. **Can `lease_taken` stand unflushed until the next flush (T-b)?** A
    reader on the same machine can see it before a power cut takes it
    back. *Recommended:* yes. It is the writer's own bookkeeping; the
    fence does not depend on it under L-c; and a backup, an export and a
    seal flush first.
+   *Answer (2026-12-15):* yes, as recommended (T-b).
+
 3. **Where is acceptance judged?** *Recommended:* the issue's numbers
    on the Linux column, and on macOS the issue's numbers plus one
    measured `F_FULLFSYNC` for the durable step, with zero flushes for a
    clean open. The build reports both.
+   *Answer (2026-12-15):* as recommended.
+
 4. **Is a torn lease file a disk promise the store may rest on (L-b)?**
    *Recommended:* yes. A record that fits one aligned sector, written
    in place, is whole or old on every disk the store supports, and the
    derived fence covers an old one. A record that does not parse stays a
    damaged lake, as today.
+
+   *Answer (2026-12-15):* yes, as recommended (L-b).
 
 5. **Does the Linux column change the recommendation?** Yes, on this
    host. The recommended row now has B as the pair in a row on Linux;
@@ -536,6 +547,12 @@ What the Linux column says:
      + one flush median here too (the same rule as macOS), or whether
      D is reopened.
 
+   *Answer (2026-12-15), open:* before the build, the Linux numbers are
+   measured on a second Linux disk. The Linux bar is decided with the
+   operator after that measurement, and the record gains the second
+   column and the bar then. Until then the durable bar on Linux stays
+   open and the build does not start.
+
 ## How it came to be
 
 - lakelands#2069, on the apply's speed, measured the first apply on the
@@ -546,3 +563,5 @@ What the Linux column says:
   settle as one record, measured, before any code.
 - Proposed in the epic lakelands#2125, with the build left to a later
   run.
+- Accepted on 2026-12-15 by the operator: questions 1 to 4 as
+  recommended, question 5 open on a second Linux disk.
