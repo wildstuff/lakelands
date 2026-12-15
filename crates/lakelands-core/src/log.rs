@@ -256,6 +256,11 @@ pub(crate) const STEP_SINCE: u32 = 29;
 /// (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`).
 pub(crate) const LEFT_BEHIND_SINCE: u32 = 29;
 
+/// The log format that brought a recorded failure's `refused` member: the
+/// backend said the input is permanently refused, so a forced settle does
+/// not ask again. Before it a failure is the one-member `{"error": …}`.
+pub(crate) const REFUSED_SINCE: u32 = 30;
+
 /// Whether `body` declares a type, or migrates one to a shape, with a
 /// constraint `named` holds of.
 fn set_rule_in(
@@ -429,6 +434,23 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             member: "holds".to_owned(),
             v: event.v,
             since: STEP_SINCE,
+        });
+    }
+    if event.v < REFUSED_SINCE
+        && let EventBody::OutputRecorded { output, .. } = &event.body
+        && output
+            .as_ref()
+            .and_then(|o| o.as_object())
+            .is_some_and(|m| {
+                m.len() == 2
+                    && m.get("error").is_some_and(|e| e.is_string())
+                    && m.get("refused") == Some(&serde_json::Value::Bool(true))
+            })
+    {
+        return Some(Flaw::MemberSince {
+            member: "refused".to_owned(),
+            v: event.v,
+            since: REFUSED_SINCE,
         });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {

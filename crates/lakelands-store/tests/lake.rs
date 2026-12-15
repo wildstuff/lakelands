@@ -3042,7 +3042,7 @@ async fn verify_refuses_a_known_at_that_goes_back_naming_its_position() {
     use lakelands_api::event::{Digest, EventId};
 
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/log-format/vectors/29/negative/known-at-goes-back/log")
+        .join("../../docs/log-format/vectors/30/negative/known-at-goes-back/log")
         .join(format!("{:020}.jsonl", 0));
     let text = std::fs::read_to_string(&path).unwrap();
     let events: Vec<CanonicalEvent> = text
@@ -3152,4 +3152,229 @@ fn the_seal_refuses_an_event_the_log_would_not_read() {
         .expect("the answer is recorded");
     let recorded = lake.read_events(at, 1).unwrap();
     assert!(recorded[0].known_at >= now, "{recorded:?}");
+}
+
+/// An embedding backend that turns one text down, for good (`Invalid`) or
+/// as weather, and counts how often each text was sent.
+struct Picky {
+    bad: &'static str,
+    for_good: bool,
+    sent: std::sync::Mutex<Vec<String>>,
+}
+
+impl Picky {
+    fn new(bad: &'static str, for_good: bool) -> Arc<Picky> {
+        Arc::new(Picky {
+            bad,
+            for_good,
+            sent: Default::default(),
+        })
+    }
+
+    fn times(&self, text: &str) -> usize {
+        self.sent
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| *t == text)
+            .count()
+    }
+}
+
+#[async_trait::async_trait]
+impl lakelands_api::seam::EmbedBackend for Picky {
+    fn model(&self) -> &str {
+        "m"
+    }
+    fn dimensions(&self) -> u32 {
+        2
+    }
+    async fn embed(&self, texts: &[String]) -> lakelands_api::Result<Vec<Vec<f32>>> {
+        self.sent.lock().unwrap().extend(texts.iter().cloned());
+        if texts.iter().any(|t| t == self.bad) {
+            return Err(if self.for_good {
+                lakelands_api::Error::invalid(lakelands_api::error::Case::EmbeddingRefused {
+                    model: "m".into(),
+                    status: None,
+                })
+            } else {
+                lakelands_api::Error::unavailable(lakelands_api::error::Situation::Remote {
+                    remote: lakelands_api::error::Remote::Embedding { model: "m".into() },
+                    exchange: lakelands_api::error::Exchange::Status { status: 503 },
+                })
+            });
+        }
+        Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect())
+    }
+}
+
+/// A lake with `doc` records `a` ("fine") and `b` (the backend's bad
+/// text), the embedding declared after them.
+async fn picky_lake(backend: &Arc<Picky>) -> (Arc<dyn LakeStore>, lakelands_api::Principal) {
+    let lake = name();
+    let store = lakelands_store::open(
+        Location::memory(lake.as_str()),
+        Seams {
+            embed: Some(backend.clone()),
+            ..seams()
+        },
+        OpenMode::Create,
+    )
+    .await
+    .unwrap();
+    let cat = store.catalog(WriteContext::default());
+    let o = owner(&lake);
+    let decl = ty("doc", vec![field("body", StorageKind::Text)]);
+    cat.declare(&o, Declaration::Type(decl)).await.unwrap();
+    for (k, text) in [("a", "fine"), ("b", backend.bad)] {
+        let patch = patch(json!({ "body": text }));
+        cat.upsert(&o, &"doc".into(), &k.into(), patch, Default::default())
+            .await
+            .unwrap();
+    }
+    cat.add_field(&o, &"doc".into(), embedding("m"))
+        .await
+        .unwrap();
+    (store, o)
+}
+
+async fn recompute_docs(store: &Arc<dyn LakeStore>, o: &lakelands_api::Principal) {
+    let what = lakelands_api::write::Recompute::Type("doc".into());
+    store
+        .catalog(WriteContext::default())
+        .recompute(o, what)
+        .await
+        .unwrap();
+}
+
+/// A text the backend refused as `Invalid` is recorded as refused for good,
+/// and a forced recompute does not send it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_refused_for_good_is_not_sent_again_by_a_recompute() {
+    let backend = Picky::new("unembeddable", true);
+    let (store, o) = picky_lake(&backend).await;
+    let sent = backend.times("unembeddable");
+    assert!(sent >= 1);
+    recompute_docs(&store, &o).await;
+    assert_eq!(backend.times("unembeddable"), sent);
+    let cat = store.catalog(WriteContext::default());
+    let r = cat.get(&o, &"doc".into(), get("b")).await.unwrap().data;
+    assert!(r.meta["vec"].error.is_some() && !r.fields.contains_key("vec"));
+}
+
+/// A transient failure is asked again by a recompute, as it always was.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_failed_as_weather_is_sent_again_by_a_recompute() {
+    let backend = Picky::new("stormy", false);
+    let (store, o) = picky_lake(&backend).await;
+    let sent = backend.times("stormy");
+    assert!(sent >= 1);
+    recompute_docs(&store, &o).await;
+    assert!(backend.times("stormy") > sent);
+}
+
+/// A refused text whose content changed has a new digest and is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_text_with_changed_content_is_sent() {
+    let backend = Picky::new("unembeddable", true);
+    let (store, o) = picky_lake(&backend).await;
+    let cat = store.catalog(WriteContext::default());
+    let patch = patch(json!({ "body": "unembeddable, but longer" }));
+    cat.upsert(&o, &"doc".into(), &"b".into(), patch, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(backend.times("unembeddable, but longer"), 1);
+    recompute_docs(&store, &o).await;
+    assert_eq!(backend.times("unembeddable, but longer"), 1);
+    let r = cat.get(&o, &"doc".into(), get("b")).await.unwrap().data;
+    assert!(r.fields.contains_key("vec"), "{r:?}");
+}
+
+/// The outputs the lake recorded so far, in log order.
+async fn recorded_outputs(store: &Arc<dyn LakeStore>) -> Vec<serde_json::Value> {
+    let polled = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            1000,
+        )
+        .await
+        .unwrap();
+    let outputs = polled.events.into_iter().filter_map(|e| match e.body {
+        EventBody::OutputRecorded { output, .. } => output,
+        _ => None,
+    });
+    outputs.collect()
+}
+
+/// Declares `doc` again, its embedding changed in a way that forces a settle
+/// (a field added), and says how often `text` was sent before and after,
+/// with the outputs recorded before.
+async fn redeclared_sends(
+    for_good: bool,
+    text: &'static str,
+) -> (usize, usize, Vec<serde_json::Value>) {
+    let backend = Picky::new(text, for_good);
+    let (store, o) = picky_lake(&backend).await;
+    let sent = backend.times(text);
+    let outputs = recorded_outputs(&store).await;
+    let cat = store.catalog(WriteContext::default());
+    let decl = ty(
+        "doc",
+        vec![
+            field("body", StorageKind::Text),
+            field("note", StorageKind::Text),
+            embedding("m"),
+        ],
+    );
+    cat.declare(&o, Declaration::Type(decl)).await.unwrap();
+    (sent, backend.times(text), outputs)
+}
+
+/// A text refused for good is not sent again by a declaration of the type
+/// that forces a settle: the first write sent it and recorded the refusal
+/// as one for good, and the declaration sends it no more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_refused_for_good_is_not_sent_again_by_a_redeclare() {
+    let (sent, then, outputs) = redeclared_sends(true, "unembeddable").await;
+    assert!(sent >= 1, "the first write sent it: {outputs:?}");
+    let refused = |o: &serde_json::Value| o["refused"] == json!(true) && o["error"].is_string();
+    assert!(
+        outputs.iter().any(refused),
+        "recorded for good: {outputs:?}"
+    );
+    assert_eq!(then - sent, 0, "the re-declare sent the refused text again");
+}
+
+/// A text that failed as weather is sent again by the same declaration.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_failed_as_weather_is_sent_again_by_a_redeclare() {
+    let (sent, then, outputs) = redeclared_sends(false, "stormy").await;
+    assert!(sent >= 1, "the first write sent it: {outputs:?}");
+    let failed = |o: &serde_json::Value| {
+        o.as_object()
+            .is_some_and(|m| m.len() == 1 && m["error"].is_string())
+    };
+    assert!(
+        outputs.iter().any(failed),
+        "recorded as weather: {outputs:?}"
+    );
+    assert!(then > sent);
+}
+
+/// A write that is not a retry reads a recorded failure as it stands, a
+/// transient one too: a new record with the same text sends nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_is_no_retry_does_not_send_a_failed_text_again() {
+    let backend = Picky::new("stormy", false);
+    let (store, o) = picky_lake(&backend).await;
+    let sent = backend.times("stormy");
+    let cat = store.catalog(WriteContext::default());
+    let patch = patch(json!({ "body": "stormy" }));
+    cat.upsert(&o, &"doc".into(), &"c".into(), patch, Default::default())
+        .await
+        .unwrap();
+    assert_eq!(backend.times("stormy"), sent);
 }

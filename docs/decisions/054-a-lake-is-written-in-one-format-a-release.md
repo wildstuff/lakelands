@@ -429,3 +429,7 @@ them.
   makes a set rule read once per group, which a reader refuses as damage
   on an event of 28 or earlier. Lakes of 23 to 28 are read and carried
   up to it by a writer's open.
+- Amended by lakelands#2144: format 30; a recorded failure may carry
+  `refused`, which says the refusal is permanent, and which a reader
+  refuses as damage on an event of 29 or earlier. Lakes of 23 to 29 are
+  read and carried up to it by a writer's open.
