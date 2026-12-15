@@ -104,8 +104,10 @@ pub(crate) fn rows<'a>(
 /// Whether the act on `source` naming no type may reach a type the
 /// principal of `s` is not shown, by the grant and the declaration alone,
 /// never by rows (116). A selection of what was written before a time
-/// reaches only the types declared before it, under their names now;
-/// another is judged as a purge is.
+/// reaches only the types declared before it, under their names now; one
+/// of no delivery, or of what was seen before the first instant a
+/// `seen_at` may state, reaches none. No declaration bounds a delivery's
+/// windows or a stated `seen_at`, so any other is judged as a purge is.
 pub(crate) fn beyond_sight(
     lake: &Lake,
     (s, ontology, view): (&Sight<'_>, &Ontology, &dyn ProjectionView),
@@ -115,12 +117,12 @@ pub(crate) fn beyond_sight(
     let hidden: Vec<TypeName> = (crate::purge::may_bring(ontology, source)?.into_iter())
         .filter(|t| s.ty(t).is_err())
         .collect();
-    let Some(Selection::WrittenBefore(t)) = selection else {
-        return Ok(!hidden.is_empty());
+    let t = match selection {
+        Some(Selection::Deliveries(ds)) if ds.is_empty() => return Ok(false),
+        Some(Selection::SeenBefore(t)) if !Timestamp(t.0 - 1).in_years() => return Ok(false),
+        Some(Selection::WrittenBefore(t)) if !hidden.is_empty() => t,
+        _ => return Ok(!hidden.is_empty()),
     };
-    if hidden.is_empty() {
-        return Ok(false);
-    }
     let Some(at) = lake.position_through(Timestamp(t.0 - 1), view.position())? else {
         return Ok(false);
     };
