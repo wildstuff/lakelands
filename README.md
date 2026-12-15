@@ -178,25 +178,26 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.39.0`.** Lakelands `0.39.0` is the `lakelands` CLI, its
+> **Status: `0.40.0`.** Lakelands `0.40.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1303 checks through the doors and 108 through the
-> engine seam), with 129 decision records and the event log at format
+> conformance suite (1331 checks through the doors and 110 through the
+> engine seam), with 132 decision records and the event log at format
 > version 29, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.38.0` held (the numbers are issues), a key apart lives and
-> dies with its delivery: it holds one key across the calls of a delivery,
-> a refused or duplicate record leaves none, and an erase destroys the key
-> it empties (record 126). A host may say a source's keys were left behind,
-> and the source seals on under a new version (record 129). The book states
-> its rules in the lake: `highest` and `lowest`, a set rule per group, a set
-> rule reading its parent's field, and a constraint reading an `insert_only`
-> record it refers to (records 127 and 128). The log format is read before
-> an open, `head()` answers with its hash, and a bundle may be declared
-> linear again.
-> The log format is 29: a lake of `0.38.0`, at format 28, is not read
-> (record 054). The lakes `0.23.0` and `0.24.0` made
+> Beside what `0.39.0` held (the numbers are issues), a relation may hold
+> its target, and a purge that would strand a record over a holding
+> relation is refused, whoever asks (record 131). An append flushes the
+> disk once and a clean open flushes nothing (record 132). A lease's holder
+> renews it in place, and a lost handle's take is stale for any holder. A
+> host reads the declarations at the log's tip beside a writer, folding only
+> the tail and writing nothing. A principal's preflight has one core: a
+> migration's preflight reads the field a step names, and candidates are
+> judged against a proposed declaration. The conformance suite is a crate of
+> its own, `lakelands-conformance`.
+> The log format is 29, as in `0.39.0`: a lake of `0.39.0` is read as it
+> was, and a lake of `0.38.0`, at format 28, is not read (record 054). The
+> lakes `0.23.0` and `0.24.0` made
 > through their doors stay kept, never edited, under
 > `docs/log-format/lakes/`.
 
@@ -322,7 +323,9 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.39.0` built what the status block above lists. `0.38.0` built
+milestones. `0.40.0` built what the status block above lists. `0.39.0` built
+a key apart that lives and dies with its delivery, a source's keys left behind,
+and rules the book states in the lake (records 126 to 129). `0.38.0` built
 set rules, the ingest condition and borrowed reads (records 124, 125; lakelands#2014). `0.37.0` built
 a lake borrowing a type of another lake and the file keyring in SQLite
 (lakelands#1932, lakelands#1940). `0.36.0` built
