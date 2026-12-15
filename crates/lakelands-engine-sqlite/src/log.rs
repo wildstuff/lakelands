@@ -1344,10 +1344,12 @@ impl Log {
                 read += line.len() as u64;
                 let expected = segment.first + segment.count + pending;
                 let parsed = parse_at(&path, &line, expected);
-                // A line that is no JSON is one a crash tore: the index is
-                // flushed after the segment, and what it holds from there on
-                // is the writer's to write again from the segment (module
-                // doc). A line that names another position stays damage.
+                // A line that is no JSON in the active segment is one a
+                // crash tore: its index is owed a flush until a seal pays
+                // it, and what it holds from there on is the writer's to
+                // write again from the segment (module doc). In a sealed
+                // segment, and a line that names another position, it
+                // stays damage.
                 let torn = |e: &lakelands_api::Error| {
                     matches!(
                         e.situation(),
@@ -1357,7 +1359,7 @@ impl Log {
                         })
                     )
                 };
-                if parsed.as_ref().is_err_and(torn) {
+                if at + 1 == count && parsed.as_ref().is_err_and(torn) {
                     break;
                 }
                 match parsed? {

@@ -158,6 +158,27 @@ fn a_last_group_whose_bytes_are_not_whole_was_never_answered() {
     }
 }
 
+/// A seal pays the index's flush, so an index line torn in a sealed
+/// segment is damage, not the log's end, to a reader refreshing past it.
+#[test]
+fn a_torn_index_line_in_a_sealed_segment_is_damaged() {
+    let events = chained(8);
+    let dir = appended("torn-sealed", &events[..2]);
+    let mut reader = Log::open(&dir, false).unwrap();
+    let mut writer = Log::open(&dir, false).unwrap();
+    writer.recover().unwrap();
+    writer.append(Some(1), &events[2..6]).unwrap();
+    let sealed = writer.seal(Some(1), &mut |_| Ok(events[6..].to_vec()));
+    sealed.unwrap().expect("a segment sealed");
+    let index = index_path(&dir, 0);
+    let mut bytes = std::fs::read(&index).unwrap();
+    tear(&mut bytes);
+    std::fs::write(&index, bytes).unwrap();
+    let e = reader.refresh().unwrap_err();
+    assert!(format!("{e:?}").contains("NotJson"), "{e:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Only the last group can be ahead of its bytes: a segment shorter than
 /// an earlier group is damage, refused to the writer's cut and to the
 /// read that meets it.
@@ -464,10 +485,7 @@ fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
         let segment = segment_path(&dir, 0);
         let mut bytes = std::fs::read(&segment).unwrap();
         // A byte of the block, before the group's commit line.
-        let commit = (0..bytes.len())
-            .rev()
-            .find(|&i| bytes[i..].starts_with(b"\n[\"c\","));
-        let at = commit.unwrap() - 8;
+        let at = bytes.windows(6).rposition(|w| w == b"\n[\"c\",").unwrap() - 8;
         bytes[at] ^= 1;
         match damage {
             "named" => rehashed(&dir, 4, &"0".repeat(64)),
@@ -475,10 +493,7 @@ fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
             _ => {}
         }
         let mut reader = Log::open(&dir, false).unwrap();
-        assert!(
-            !kept(&dir),
-            "the handle took the check or dropped it: {damage}"
-        );
+        assert!(!kept(&dir), "the handle took the check: {damage}");
         let n = if damage == "kept" { 5 } else { 1 };
         assert_eq!(reader.read(Position(0), 9).unwrap(), events[..n]);
         let _ = std::fs::remove_dir_all(&dir);
