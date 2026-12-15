@@ -104,3 +104,24 @@ fn clean_and_measured(report: &driver::Report) {
     };
     assert!(!checks.is_empty() && checks.iter().all(measured), "{json}");
 }
+
+/// A kill already sent when the drop comes cannot be cancelled: the drop
+/// waits for it and finds the server gone, where a bare abort and a look
+/// at `alive` would drop onto a process the kill has ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_kill_in_flight_stops_the_drop() {
+    let child = tokio::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("a child");
+    let mut server = driver::Server::around(child);
+    let pid = server.pid.to_string();
+    let mut killer = tokio::spawn(async move {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let _ = std::process::Command::new("kill")
+            .args(["-KILL", &pid])
+            .status();
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    assert!(!driver::ready_to_drop(&mut killer, &mut server).await);
+}

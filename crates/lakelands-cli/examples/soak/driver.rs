@@ -299,13 +299,15 @@ impl Book {
 // ----------------------------------------------------------- the server
 
 /// The served lake's process.
-struct Server {
+pub struct Server {
     child: Child,
     stdin: Option<ChildStdin>,
-    pid: u32,
+    pub pid: u32,
     addr: std::net::SocketAddr,
     /// When this process was started: a reading's age.
     started: Instant,
+    /// Where the process's stderr is kept.
+    log: PathBuf,
 }
 
 fn principals() -> Vec<Entry> {
@@ -479,6 +481,7 @@ impl Server {
         .flatten()
         .ok_or_else(|| format!("the server named no address: {}", said.join(" | ")))?;
         let log = root.join("server.log");
+        let kept = log.clone();
         tokio::spawn(async move {
             use std::io::Write as _;
             let mut file = std::fs::OpenOptions::new()
@@ -499,6 +502,7 @@ impl Server {
             pid,
             addr,
             started: Instant::now(),
+            log: kept,
         })
     }
 
@@ -552,8 +556,37 @@ impl Server {
         })
     }
 
-    fn alive(&mut self) -> bool {
+    /// A stand-in for the served process, for the tests of the checks
+    /// that only ask whether it runs: no stdin, no address.
+    pub fn around(child: Child) -> Server {
+        Server {
+            pid: child.id().unwrap_or_default(),
+            child,
+            stdin: None,
+            addr: ([127, 0, 0, 1], 0).into(),
+            started: Instant::now(),
+            log: PathBuf::new(),
+        }
+    }
+
+    pub fn alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// How the process ended, for a red's message.
+    fn exit_status(&mut self) -> String {
+        match self.child.try_wait() {
+            Ok(Some(s)) => s.to_string(),
+            _ => "still running".into(),
+        }
+    }
+
+    /// The last lines of the server's log, for a red's message.
+    fn log_tail(&self) -> String {
+        let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+        let lines: Vec<&str> = log.lines().collect();
+        let from = lines.len().saturating_sub(20);
+        format!("server.log, its last lines:\n{}", lines[from..].join("\n"))
     }
 
     /// Whether the server's process ended, waiting up to [`EXITING`] for
@@ -596,6 +629,16 @@ async fn paused(killer: &mut tokio::task::JoinHandle<()>, server: &mut Server) -
         Ok(()) => !server.ended().await,
         Err(_) => server.alive(),
     }
+}
+
+/// Whether the connections may be dropped now: the killer is stopped
+/// ([`paused`]) and the server still runs. A kill already in flight at the
+/// drop cannot be cancelled and a killed process not yet reaped still
+/// answers `alive`, so a drop that only aborted the killer could land on a
+/// dead server and read its silence as the drop's. `false` is a server
+/// the killer took: the restart path's, not the drop's.
+pub async fn ready_to_drop(killer: &mut tokio::task::JoinHandle<()>, server: &mut Server) -> bool {
+    paused(killer, server).await
 }
 
 /// Opens the lake in this process, as a host's next process would. On
@@ -1557,18 +1600,26 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
         let hourly = Duration::from_secs(3600).min(plan.length / 2);
         let mut dead = !server.alive();
         let mut clean = !dead && !ending && last_clean.elapsed() >= hourly;
-        if let (Engine::Postgres { url, .. }, false, false) = (&plan.engine, dead, ending)
-            && last_drop.elapsed() >= hourly
-        {
+        let mut drop_due = matches!(plan.engine, Engine::Postgres { .. })
+            && !dead
+            && !ending
+            && last_drop.elapsed() >= hourly;
+        // No kill while the server recovers: its refusals here are the
+        // drop's. A kill that landed first is this turn's restart, and the
+        // drop waits for the next hour's check.
+        if drop_due && !ready_to_drop(&mut killer, &mut server).await {
+            (dead, clean, drop_due) = (true, false, false);
+        }
+        if let (Engine::Postgres { url, .. }, true) = (&plan.engine, drop_due) {
             last_drop = Instant::now();
             drops += 1;
-            // No kill while the server recovers: its refusals here
-            // are the drop's.
-            killer.abort();
             let (url, pid) = (url.clone(), server.pid);
             let n = tokio::task::spawn_blocking(move || drop_connections(&url, pid))
                 .await
                 .map_err(|e| e.to_string())??;
+            if n == 0 {
+                return Err("the drop found none of the server's sessions".into());
+            }
             report.line("dropped", json!({"connections": n}));
             // The server refuses while it reconnects, and then
             // answers again: a call that hangs past the wait is a red.
@@ -1588,14 +1639,19 @@ async fn drive(plan: &Plan, dir: &Path, report: &mut Report) -> Result<(), Strin
                 .await
                 {
                     Ok(Ok(_)) => break,
+                    Ok(Err(e)) if !server.alive() => {
+                        return Err(format!(
+                            "the server's process ended after the connections were dropped ({}): {e}\n{}",
+                            server.exit_status(),
+                            server.log_tail()
+                        ));
+                    }
                     Ok(Err(_)) if t.elapsed() < WAIT => {
                         tokio::time::sleep(Duration::from_millis(500)).await
                     }
                     Ok(Err(e)) => {
-                        let alive = server.alive();
                         return Err(format!(
-                            "the server did not recover from dropped connections (its process {}): {e}",
-                            if alive { "runs" } else { "ended" }
+                            "the server did not recover from dropped connections (its process runs): {e}"
                         ));
                     }
                     Err(_) => {
