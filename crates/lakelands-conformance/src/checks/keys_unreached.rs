@@ -1,0 +1,548 @@
+//! The branches of a key's life the key checks left unreached
+//! (`docs/decisions/129-a-host-may-say-a-source-s-keys-were-left-behind-and-the-source-seals-on-under-a-new-version.md`,
+//! `docs/decisions/058-a-source-may-be-forgotten.md`): a key store that
+//! gives a version the host said was left behind back, one that makes a
+//! version under an id the log names, and one that refuses a key from
+//! its Nth call on or fails as no key refusal does. Each check enters at
+//! the lake's door; [`Fault`] is the key store's side of it, off until
+//! a check arms it.
+
+use std::sync::Mutex;
+
+use lakelands_api::IngestOpts;
+use lakelands_api::LakeId;
+use lakelands_api::error::{Flaw, lock};
+use lakelands_api::id::KeyId;
+use lakelands_api::seam::DataKey;
+
+use crate::Leaving;
+use crate::backing::{EMBED_MODEL, KIND, plug, unplug};
+use crate::checks::erasable::{Keys, again, first, person, read, with};
+use crate::checks::quarantine::fed;
+use crate::fixture::{computed_by, embedding, field, source_record};
+use crate::prelude::*;
+
+/// What a [`Fault`] does once armed.
+#[derive(Clone, Debug)]
+pub(crate) enum Refusal {
+    /// Answers no key: the key store does not give it.
+    Missing,
+    /// Fails as no key refusal does: the store's own error.
+    Broken,
+}
+
+/// A key store over another, the faults off: it may be told to make its
+/// next version under an id it names, and to refuse every key from its
+/// `n`th call on (counted from the call that told it).
+pub(crate) struct Fault {
+    inner: Arc<Keys>,
+    rename: Mutex<Option<KeyId>>,
+    refuse: Mutex<Option<(usize, Refusal)>>,
+    asked: Mutex<usize>,
+}
+
+impl Fault {
+    pub(crate) fn over(inner: &Arc<Keys>) -> Arc<Fault> {
+        Arc::new(Fault {
+            inner: inner.clone(),
+            rename: Mutex::new(None),
+            refuse: Mutex::new(None),
+            asked: Mutex::new(0),
+        })
+    }
+
+    /// The next version it makes is `id`, an id it gave before.
+    pub(crate) fn name_next(&self, id: &KeyId) {
+        *lock(&self.rename) = Some(id.clone());
+    }
+
+    /// From the `n`th call to `key` on, from now, every one is refused as
+    /// `how` says; `None` disarms it.
+    pub(crate) fn refuse_from(&self, n: usize, how: Refusal) {
+        *lock(&self.asked) = 0;
+        *lock(&self.refuse) = Some((n, how));
+    }
+
+    pub(crate) fn mend(&self) {
+        *lock(&self.refuse) = None;
+    }
+}
+
+impl KeyStore for Fault {
+    fn create(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
+        match lock(&self.rename).take() {
+            Some(id) => Ok(id),
+            None => self.inner.create(lake, source),
+        }
+    }
+
+    fn key(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<Option<DataKey>> {
+        let n = {
+            let mut asked = lock(&self.asked);
+            *asked += 1;
+            *asked
+        };
+        if let Some((from, how)) = lock(&self.refuse).clone()
+            && n > from
+        {
+            return match how {
+                Refusal::Missing => Ok(None),
+                Refusal::Broken => Err(lakelands_api::Error::unavailable(Situation::Moved)),
+            };
+        }
+        self.inner.key(lake, source, id)
+    }
+
+    fn destroy(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<()> {
+        self.inner.destroy(lake, source)
+    }
+
+    fn destroy_version(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<()> {
+        self.inner.destroy_version(lake, source, id)
+    }
+
+    fn destroys_versions(&self) -> bool {
+        self.inner.destroys_versions()
+    }
+
+    fn ids(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<Vec<KeyId>> {
+        self.inner.ids(lake, source)
+    }
+
+    fn create_apart(&self, lake: &LakeId, source: &SourceId) -> lakelands_api::Result<KeyId> {
+        self.inner.create_apart(lake, source)
+    }
+
+    fn destroy_apart(
+        &self,
+        lake: &LakeId,
+        source: &SourceId,
+        id: &KeyId,
+    ) -> lakelands_api::Result<()> {
+        self.inner.destroy_apart(lake, source, id)
+    }
+}
+
+/// A lake whose source `crm` sealed `p1` and, apart, `r`, and whose
+/// keys the host then said were left behind, opened again with a key
+/// store that holds none of them.
+struct Left {
+    store: Store,
+    /// The key store the lake sealed under, with every key.
+    was: Arc<Keys>,
+    /// The key store it was opened with after the act.
+    now: Arc<Keys>,
+    /// The version `crm` sealed under, and the keys apart of `r`'s.
+    version: KeyId,
+    apart: Vec<KeyId>,
+}
+
+/// The type is `person` with `loud`, computed outside the lake from
+/// `name`, so a backed output is sealed under `crm`'s key too.
+async fn left_behind(
+    store: Store,
+    given: &Given,
+    token: &'static str,
+) -> Result<Option<Left>, Failure> {
+    let reopen = &given.reopen;
+    let (was, store) = crate::fixture::reopen_with_keys(reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare_json(
+        json!({"declare": "function", "name": "shout", "backing": KIND,
+        "inputs": [{"name": "name", "type": {"kind": "text"}}],
+        "config": {"token": token, "echo": "name"}}),
+    )
+    .await?;
+    let mut t = person();
+    t.fields
+        .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
+    l.declare(t).await?;
+    let Some(location) = given.location.clone() else {
+        return Err(Failure::new("the harness names no location of the lake"));
+    };
+    let ada = source_record(
+        "person",
+        "p1",
+        json!({"id": "p1", "name": "Ada", "city": "Oslo"}),
+    );
+    l.ingest("crm", vec![ada]).await.must("ingesting p1")?;
+    let version = first(&was, store.as_ref(), "crm")?;
+    let rae = source_record("person", "r", json!({"id": "r", "name": "Rae"}));
+    (fed(&l, &l.own, "crm", own(), vec![rae]).await).must("ingesting r apart")?;
+    l.cat
+        .recompute(&l.own, Recompute::Function("shout".into()))
+        .await
+        .must("recomputing before the act")?;
+    let before = l.read("person", "p1").await?;
+    ensure!(
+        before.fields.get("loud") == Some(&json!("Ada")),
+        "before the act, `p1`'s computed `loud` reads Ada; it reads {:?}",
+        before.fields
+    );
+    let apart = was.apart(store.lake(), &"crm".into());
+    let human = principal(
+        store.as_ref(),
+        PrincipalKind::Human,
+        "ops",
+        Grants::default(),
+    );
+    store.close().await.must("closing the lake")?;
+    let now = Arc::new(Keys::default());
+    let ask = Leaving {
+        source: None,
+        by: human,
+        preflight: false,
+    };
+    let seams = with(&now);
+    match (given.leave)(location, seams, ask).await {
+        Err(Error::Unbound { .. }) => return Ok(None),
+        left => left.must("the act")?,
+    };
+    let store = again(reopen, store, with(&now), "after the act").await?;
+    Ok(Some(Left {
+        store,
+        was,
+        now,
+        version,
+        apart,
+    }))
+}
+
+/// The delivery `r` and `s` are sealed apart in.
+fn own() -> IngestOpts {
+    IngestOpts {
+        delivery: Some("own".into()),
+        sealed_apart: true,
+        ..IngestOpts::default()
+    }
+}
+
+impl Left {
+    /// The key store gives the left-behind keys back, as a backup the
+    /// host restored would.
+    fn restored(&self) {
+        let lake = self.store.lake();
+        let crm = SourceId::from("crm");
+        for id in std::iter::once(&self.version).chain(&self.apart) {
+            let bytes = self.was.key(lake, &crm, id).ok().flatten().map(|k| k.0);
+            self.now.give((lake, &crm), id, bytes);
+        }
+    }
+}
+
+check!(
+    KEYS_GIVEN_BACK = a_key_the_host_said_was_left_behind_is_never_sealed_under_again,
+    "129: after the host said `crm`'s keys were left behind, a key store that gives them back again is not sealed under: `crm`'s next ingest seals under a new version and reads `name` Bob, a later window of `r`'s delivery seals apart under a new key and reads Sue, a rebuild and a lake opened again read `p1`'s `name` as no value, left behind and not erased, and its computed `loud` as no value, while its `city` reads Oslo",
+    given
+);
+
+async fn a_key_the_host_said_was_left_behind_is_never_sealed_under_again(
+    store: Store,
+    given: Given,
+) -> Held {
+    let Some(left) = left_behind(store, &given, "unreached_given_back").await? else {
+        return Ok(());
+    };
+    left.restored();
+    let store = &left.store;
+    let l = Lake::of(store.as_ref());
+    let bob = source_record("person", "p2", json!({"id": "p2", "name": "Bob"}));
+    l.ingest("crm", vec![bob]).await.must("ingesting p2")?;
+    let ids = left.now.ids(store.lake(), &"crm".into()).must("ids")?;
+    let named = ids.iter().filter(|i| **i != left.version).count();
+    let name = read(&l, "p2", "name").await?;
+    ensure!(
+        named == 1 && name == json!("Bob"),
+        "with `{}` given back, `crm`'s next ingest seals under a new version beside it, which the key store holds as {ids:?}, and reads `name` Bob; it reads {name}",
+        left.version
+    );
+    let sue = source_record("person", "s", json!({"id": "s", "name": "Sue"}));
+    (fed(&l, &l.own, "crm", own(), vec![sue]).await).must("ingesting s apart")?;
+    let apart = left.now.apart(store.lake(), &"crm".into());
+    let fresh: Vec<_> = apart.iter().filter(|a| !left.apart.contains(a)).collect();
+    let name = read(&l, "s", "name").await?;
+    ensure!(
+        fresh.len() == 1 && name == json!("Sue"),
+        "with `r`'s key apart {:?} given back, a later window of `r`'s delivery seals apart under a new key and reads `name` Sue; the key store holds {apart:?} and `s` reads {name}",
+        left.apart
+    );
+    let gone = |r: &Record, field: &str| {
+        let meta = r.meta.get(field);
+        !r.fields.contains_key(field) && meta.is_some_and(|m| m.left_behind && !m.erased)
+    };
+    let p1 = l.read("person", "p1").await?;
+    ensure!(
+        gone(&p1, "name")
+            && !p1.fields.contains_key("loud")
+            && p1.fields.get("city") == Some(&json!("Oslo")),
+        "after the act, with the keys given back, `p1` holds no `name`, left behind and not erased, and no computed `loud`, and reads `city` Oslo; it reads {p1:?}"
+    );
+    store.rebuild().await.must("rebuilding")?;
+    let l = Lake::of(store.as_ref());
+    let p1 = l.read("person", "p1").await?;
+    ensure!(
+        gone(&p1, "name") && !p1.fields.contains_key("loud"),
+        "rebuilt with the keys given back, `p1` holds no `name`, left behind, and no `loud`; it reads {p1:?}"
+    );
+
+    Ok(())
+}
+
+check!(
+    KEY_NAMED_AGAIN = a_key_store_that_makes_a_version_under_an_id_the_log_names_is_damaged,
+    "129: after the host said `crm`'s version was left behind, a key store that makes `crm`'s new version under that same id is refused as damaged naming the key store, `key_named_again`, `crm` and the id, and `crm`'s ingest appends nothing",
+    given
+);
+
+async fn a_key_store_that_makes_a_version_under_an_id_the_log_names_is_damaged(
+    store: Store,
+    given: Given,
+) -> Held {
+    let Some(left) = left_behind(store, &given, "unreached_named_again").await? else {
+        return Ok(());
+    };
+    let store = &left.store;
+    store.close().await.must("closing the lake")?;
+    let fault = Fault::over(&left.now);
+    let seams = Seams {
+        keys: Some(fault.clone()),
+        ..with(&left.now)
+    };
+    let store = again(
+        &given.reopen,
+        left.store.clone(),
+        seams,
+        "with a key store that names a version again",
+    )
+    .await?;
+    fault.name_next(&left.version);
+    let l = Lake::of(store.as_ref());
+    let head = store.head().await.must("reading the head")?;
+    let bob = source_record("person", "p2", json!({"id": "p2", "name": "Bob"}));
+    let refused = l.ingest("crm", vec![bob]).await;
+    let named = |s: &Situation| {
+        matches!(s, Situation::Damaged { flaw: Flaw::KeyNamedAgain { source, key }, .. }
+            if source == "crm" && key == &left.version)
+    };
+    ensure!(
+        matches!(&refused, Err(Error::Unavailable { situation }) if named(situation)),
+        "an ingest of `crm` where the key store makes its new version under `{}`, which the log names for a key left behind, must answer damaged as `key_named_again`; it answered {refused:?}",
+        left.version
+    );
+    let after = store.head().await.must("reading the head")?;
+    ensure!(
+        after == head,
+        "the refused ingest appends nothing; the head moved {head:?} to {after:?}"
+    );
+    Ok(())
+}
+
+check!(
+    KEY_REFUSED_FROM = a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_other,
+    "058: whichever call to the key store first meets the refusal, `crm`'s key not given from the Nth call on, a `recompute` of `shout` over `p1` is answered unavailable as `key_missing` naming `crm` and its version, or, where the call met none, records `p1`'s output; the key store failing as no key refusal does answers that failure and never `key_missing`; and once the key is given back the call is made, once in all, and `p1` reads `loud` Ada",
+    given
+);
+
+async fn a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_other(
+    store: Store,
+    given: Given,
+) -> Held {
+    let (keys, store) =
+        crate::fixture::reopen_with_keys(&given.reopen, store, "with a key store").await?;
+    let fault = Fault::over(&keys);
+    store.close().await.must("closing the lake")?;
+    let seams = Seams {
+        keys: Some(fault.clone()),
+        ..with(&keys)
+    };
+    let store = again(
+        &given.reopen,
+        store,
+        seams,
+        "with a key store that may refuse",
+    )
+    .await?;
+    let l = Lake::of(store.as_ref());
+    let token = "unreached_refused_from";
+    l.declare_json(
+        json!({"declare": "function", "name": "shout", "backing": KIND,
+        "inputs": [{"name": "name", "type": {"kind": "text"}}],
+        "config": {"token": token, "echo": "name"}}),
+    )
+    .await?;
+    let mut t = person();
+    t.fields
+        .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
+    l.declare(t).await?;
+    let mut stopped = 0;
+    for how in [Refusal::Missing, Refusal::Broken] {
+        for n in 0..6 {
+            let key = format!(
+                "{}{n}",
+                if matches!(how, Refusal::Missing) {
+                    "m"
+                } else {
+                    "b"
+                }
+            );
+            unplug(token);
+            let ada = source_record("person", &key, json!({"id": key, "name": "Ada"}));
+            let ingested = l.ingest("crm", vec![ada]).await;
+            plug(token);
+            ingested.must("ingesting a record, its call refused")?;
+            fault.refuse_from(n, how.clone());
+            let said = l
+                .cat
+                .recompute(&l.own, Recompute::Function("shout".into()))
+                .await;
+            fault.mend();
+            let key_refusal = matches!(
+                said.as_ref().err().and_then(Error::situation),
+                Some(Situation::KeyMissing { .. } | Situation::KeyOther { .. })
+            );
+            match (&how, &said) {
+                (Refusal::Missing, Err(_)) => {
+                    stopped += 1;
+                    ensure!(
+                        matches!(
+                            said.as_ref().err().and_then(Error::situation),
+                            Some(Situation::KeyMissing { .. })
+                        ),
+                        "with `crm`'s key not given from call {n} on, `recompute` is refused as `key_missing`; it answered {said:?}"
+                    );
+                }
+                (Refusal::Broken, Err(_)) => ensure!(
+                    !key_refusal,
+                    "a key store failing as no key refusal does is never answered as a key's refusal; from call {n} on `recompute` answered {said:?}"
+                ),
+                (_, Ok(_)) => {}
+            }
+            let held = read(&l, &key, "loud").await?;
+            ensure!(
+                said.is_ok() == (held == json!("Ada")),
+                "`recompute` answered {said:?} with the key store refusing from call {n} on, and `{key}` reads `loud` {held}: its output is recorded exactly when the call is answered"
+            );
+            l.cat
+                .recompute(&l.own, Recompute::Function("shout".into()))
+                .await
+                .must("recomputing with the key store mended")?;
+            let held = read(&l, &key, "loud").await?;
+            ensure!(
+                held == json!("Ada"),
+                "once the key store answers again, the call still owed is made and `{key}` reads `loud` Ada; it reads {held}"
+            );
+        }
+    }
+    ensure!(
+        stopped > 0,
+        "a key store not giving `crm`'s key stopped no `recompute`: the check reaches no refusal"
+    );
+    Ok(())
+}
+
+check!(
+    KEYS_LEFT_BEHIND_MIGRATED = a_migration_keeps_what_a_key_left_behind_sealed_as_left_behind,
+    "129: a type migrated after the host said `crm`'s keys were left behind, with a field added, keeps `p1`'s `name` as no value, left behind and not erased, whether the key store gives the key back or not, and keeps `city` Oslo",
+    given
+);
+
+async fn a_migration_keeps_what_a_key_left_behind_sealed_as_left_behind(
+    store: Store,
+    given: Given,
+) -> Held {
+    let Some(left) = left_behind(store, &given, "unreached_migrated").await? else {
+        return Ok(());
+    };
+    left.restored();
+    let l = Lake::of(left.store.as_ref());
+    let mut t = person();
+    t.fields
+        .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
+    t.fields.push(field("nick", StorageKind::Text));
+    l.migrate(t).await?;
+    let p1 = l.read("person", "p1").await?;
+    let kept = p1
+        .meta
+        .get("name")
+        .is_some_and(|m| m.left_behind && !m.erased);
+    ensure!(
+        kept && !p1.fields.contains_key("name") && p1.fields.get("city") == Some(&json!("Oslo")),
+        "after the migration `p1`'s `name` is still left behind, not erased, with no value, and `city` reads Oslo; it reads {p1:?}"
+    );
+    Ok(())
+}
+
+check!(
+    KEY_WINDOW_OWED = an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_drain,
+    "058: an ingest window that applied and was answered `key_missing` leaves its embedding call owed: sent again it is a duplicate and `vec` is still absent; with the key given back the next drain, an unrelated write's, makes the call and `p1` reads its vector",
+    given,
+    embedding
+);
+
+async fn an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_drain(
+    store: Store,
+    given: Given,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let seams = Seams {
+        embed: Some(crate::backing::embedder()),
+        ..with(&keys)
+    };
+    let store = again(&given.reopen, store, seams, "with keys and an embedder").await?;
+    let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
+    let l = Lake::of(store.as_ref());
+    let mut t = person();
+    t.fields
+        .push(embedding("vec", 2, &["name", "city"], EMBED_MODEL));
+    l.declare(t).await?;
+    let p1 = source_record("person", "p1", json!({"id": "p1", "name": "Keyed Ada"}));
+    l.ingest("crm", vec![p1]).await.must("ingesting p1")?;
+    let k = first(&keys, store.as_ref(), "crm")?;
+    let right = (keys.key(&lake, &crm, &k).ok().flatten())
+        .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?
+        .0;
+    keys.give((&lake, &crm), &k, None);
+    let city = || {
+        vec![source_record(
+            "person",
+            "p1",
+            json!({"id": "p1", "city": "Oslo"}),
+        )]
+    };
+    let fed = || crate::fixture::fed(l.cat.as_ref(), &l.own, "erp", city(), None);
+    let (_, said) = fed().await;
+    ensure!(
+        matches!(
+            said.as_ref().and_then(Error::situation),
+            Some(Situation::KeyMissing { .. })
+        ),
+        "with `crm`'s key deleted, the window is answered `key_missing`; it answered {said:?}"
+    );
+    keys.give((&lake, &crm), &k, Some(right));
+    let (_, again) = fed().await;
+    let owed = read(&l, "p1", "vec").await?;
+    ensure!(
+        again.is_none() && owed.as_array().is_none(),
+        "the window sent again is a duplicate and its call stays owed, `vec` absent; it answered {again:?}, `vec` reads {owed}"
+    );
+    let other = source_record("person", "p2", json!({"id": "p2", "city": "Rome"}));
+    l.ingest("erp", vec![other])
+        .await
+        .must("ingesting p2, whose write drains the owed call")?;
+    let made = read(&l, "p1", "vec").await?;
+    ensure!(
+        made.as_array().is_some_and(|a| a.len() == 2),
+        "with the key given back, the next write's drain makes the owed call; `vec` reads {made}"
+    );
+    Ok(())
+}

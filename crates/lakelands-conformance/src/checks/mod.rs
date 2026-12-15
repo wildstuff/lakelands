@@ -86,6 +86,7 @@ mod key_proven;
 mod key_versions;
 mod keys;
 mod keys_left_behind;
+mod keys_unreached;
 mod lake_format;
 mod landing;
 mod latest;
@@ -954,6 +955,11 @@ pub const ALL: &[Check] = &[
     keys_left_behind::KEYS_LEFT_BEHIND_IMPORT,
     keys_left_behind::KEYS_LEFT_BEHIND_REBUILT,
     keys_left_behind::KEYS_LEFT_BEHIND_AHEAD,
+    keys_unreached::KEYS_GIVEN_BACK,
+    keys_unreached::KEY_NAMED_AGAIN,
+    keys_unreached::KEY_REFUSED_FROM,
+    keys_unreached::KEYS_LEFT_BEHIND_MIGRATED,
+    keys_unreached::KEY_WINDOW_OWED,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
     forgotten::FORGET_GROUPS_BY_ACT,
