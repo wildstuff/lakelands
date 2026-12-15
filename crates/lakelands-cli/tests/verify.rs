@@ -190,12 +190,14 @@ impl Root {
                 fs::write(&segment, &bytes).unwrap();
                 // The first segment begins at position 0, and each unit
                 // before the declaration's line holds its events: a line
-                // one, a frame line none, a block as many as it says.
+                // one, a frame or commit line none, a block as many as it
+                // says.
                 let start = bytes[..note].iter().rposition(|b| *b == b'\n');
                 let mut before = &bytes[..start.map_or(0, |i| i + 1)];
                 let mut position = 0;
                 while let Some(unit) = log::read_unit(&mut before).unwrap() {
                     position += match unit {
+                        log::Unit::Line(line) if line.starts_with(log::COMMIT) => 0,
                         log::Unit::Line(line) => {
                             let line: serde_json::Value = serde_json::from_slice(&line).unwrap();
                             u64::from(!log::is_frame(&line))
