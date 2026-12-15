@@ -1173,7 +1173,7 @@ async fn a_preflight_appends_nothing_and_a_purge_that_repeats_its_id_is_stale_on
 const ACTS: [&str; 3] = ["forget", "remove", "purge"];
 
 /// Everything `web` wrote.
-fn everything() -> Selection {
+pub(super) fn everything() -> Selection {
     Selection::WrittenBefore(Timestamp::from_date(9999, 1, 1).expect("a date"))
 }
 

@@ -1141,6 +1141,7 @@ pub fn preflight(
     if let Some(s) = &sees {
         takes_from(view.as_ref(), s, &ontology, &judged)?;
     }
+    strands(view.as_ref(), &ontology, (source, reads.as_ref()), &judged)?;
     // A principal's answer is counted as if the source had written no
     // record of a type it is not shown, so no number in it moves with one
     // (116), and so is its id.
@@ -1185,6 +1186,19 @@ pub fn preflight(
     report.report_id = preflight::id(through, &selected(source, selection, judged_shown, shown));
     report.expected_ms = (report.expected_ms).saturating_add(crate::lake::elapsed_ms(began));
     Ok(report)
+}
+
+/// Refuse a take-back of `source` whose retirements would strand a live
+/// record over a relation that holds its target, as a purge is refused,
+/// judged over every live record whoever asks (131).
+fn strands(
+    view: &dyn ProjectionView,
+    ontology: &Ontology,
+    (source, sees): (&SourceId, Option<&Sight>),
+    judged: &Judged,
+) -> Result<()> {
+    let retire: Vec<StoredRecord> = judged.retirable().map(|h| h.r.clone()).collect();
+    crate::purge::strands(view, ontology, (source, None, sees), &retire)
 }
 
 /// Refuse, before a row is counted, a removal asked by the principal of
@@ -1941,6 +1955,9 @@ impl Remove {
             if !self.named.is_empty() && self.stale() {
                 return Err(Act::Remove.stale());
             }
+            // What strands is judged here alone, at the head, as a purge's
+            // first turn judges it (131).
+            strands(view, &w.ontology, (&self.source, None), &self.judged)?;
             // The walk's report and closes stand where nothing since
             // reaches what they state, and only what the writer states is
             // read again; a tail that moved either reads them whole (099).

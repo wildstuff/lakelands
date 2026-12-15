@@ -1443,6 +1443,14 @@ pub struct RelationDecl {
     /// Not part of the schema hash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub derived: Option<Derived>,
+    /// The relation holds its target: a purge, or a take-back that retires
+    /// records, is refused while a live record it leaves names one it
+    /// takes over this relation
+    /// (`docs/decisions/131-a-relation-may-hold-its-target-and-a-purge-that-would-strand-it-is-refused-whoever-asks.md`).
+    /// Only a stored carrier to an own type holds. Not part of the schema
+    /// hash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds: bool,
 }
 
 /// What connects the records of a derived relation: every pair of fields

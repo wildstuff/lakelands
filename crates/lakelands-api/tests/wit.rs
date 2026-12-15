@@ -306,6 +306,7 @@ fn relation_decl() -> RelationDecl {
         fields: vec![field_decl()],
         authority: Authority::Source,
         description: Some("d".into()),
+        holds: true,
     }
 }
 

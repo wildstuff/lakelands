@@ -314,6 +314,9 @@ its own sentence. The other types:
   string;
 - **`RecordRef`**: a record by its type and key, an object with `type`
   and `key`, said "`t` `k`";
+- **`PurgeReference`**: the records that name what a purge takes over one
+  relation, an object with `type`, `relation`, `records` (how many) and
+  `first` (a list of `RecordRef`), said "2 over `r` of `t` (`t` `k`)";
 - **`Error`**: a nested error, as the error's own JSON;
 - **`bool`**: a flag, said only by the segment it switches.
 
@@ -327,7 +330,7 @@ SCALARS = {
     "ParamName", "TriggerName", "ConstraintName", "PreconditionName", "ValueTypeName", "LakeId", "SourceId", "KeyId",
     "Names",
     "Detail", "Error", "i32", "Timestamp", "ProposalId", "FieldType", "Bound",
-    "Printed", "Requests", "RecordRef", "Group",
+    "Printed", "Requests", "RecordRef", "PurgeReference", "Group",
 }
 
 
@@ -400,6 +403,7 @@ CLASS = {
     "Remote": "!a",
     "NameSource": "!a",
     "NameProblem": "!a",
+    "PurgeReference": "!a",
 }
 ANY, STAR = "any", "star"
 CHARS = {
@@ -629,7 +633,8 @@ SAMPLE = {
     "TriggerName": "g", "ConstraintName": "c", "PreconditionName": "pc", "ValueTypeName": "vt", "LakeId": "lake", "SourceId": "src", "KeyId": "1",
     "Names": ["a"], "Detail": "d", "Error": {"error": "refused", "reason": {"refusal": "not_granted"}},
     "Timestamp": "2026-01-01T00:00:00Z", "ProposalId": "p-1", "FieldType": {"kind": "text"},
-    "Bound": {"model": "m", "dimensions": 2}, "RecordRef": {"type": "t", "key": "k"}, "Printed": "a = 1", "Requests": 1, "Group": "g",
+    "Bound": {"model": "m", "dimensions": 2}, "RecordRef": {"type": "t", "key": "k"},
+    "PurgeReference": {"type": "t", "relation": "r", "records": 1, "first": [{"type": "t", "key": "k"}]}, "Printed": "a = 1", "Requests": 1, "Group": "g",
 }
 
 

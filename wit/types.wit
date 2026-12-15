@@ -318,6 +318,10 @@ interface types {
         annotations: list<tuple<string, json>>,
         /// Instead of a carrier: the fields whose values connect (044).
         derived: option<derived>,
+        /// The relation holds its target: a purge or a take-back that
+        /// would leave a live record naming what it retires over this
+        /// relation is refused (131).
+        holds: bool,
     }
 
     record measure {

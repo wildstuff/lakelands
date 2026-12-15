@@ -39,7 +39,7 @@ use crate::query::Walk;
 use crate::read::OrderBy;
 use crate::time::Timestamp;
 use crate::tools::NameProblem;
-use crate::write::{Carrier, ProposedWrite};
+use crate::write::{Carrier, ProposedWrite, PurgeReference};
 
 /// Declares a closed set of cases from their templates: the enum, its
 /// sentence, its fallback and its [`Param`]. Each case is its doc, its
@@ -510,6 +510,22 @@ impl Param for crate::write::RecordRef {
     fn names(&self, n: &mut Named) {
         n.types.push(self.ty.clone());
         n.keys.push(self.key.clone());
+    }
+}
+
+/// The records that refer into a purge over one relation: `` 2 over `r`
+/// of `t` (`t` `k`, `t` `k`) ``.
+impl Param for PurgeReference {
+    fn said(&self) -> Option<String> {
+        let first: Vec<String> = self.first.iter().filter_map(Param::said).collect();
+        let (n, r, t) = (self.records, &self.relation, &self.ty);
+        Some(format!("{n} over `{r}` of `{t}` ({})", first.join(", ")))
+    }
+
+    fn names(&self, n: &mut Named) {
+        n.types.push(self.ty.clone());
+        n.unjudged = true;
+        self.first.iter().for_each(|r| r.names(n));
     }
 }
 
@@ -1057,6 +1073,9 @@ catalog! {
         DerivedWherePath { path: String } => "`{path}`: a derived relation's `where` reads `from.<field>` and `to.<field>`, a field of the owner's record or of the target's, one step",
         /// A derived relation with a carrier of its own.
         DerivedStoresEdge => "a derived relation stores no edge, so it has no `via`, no fields and no link authority",
+        /// A relation that holds its target with no stored carrier, or
+        /// with a borrowed target (131).
+        RelationCannotHold { #[serde(rename = "type")] ty: TypeName, relation: RelationName } => "`{relation}` of `{ty}` cannot hold its target: a relation holds what a `via` field or link records it stores name, and its target is an own type of this lake",
         /// Dimensions on what is no vector.
         DimensionsNotVector => "only a vector names dimensions",
         /// An embedding that is also derived or computed.
@@ -1906,6 +1925,11 @@ catalog! {
         PurgeReportStale => "that report is not of this purge at its position; run the preflight again",
         /// A purge of records another hand made or wrote too.
         PurgeShared { source: SourceId, #[serde(rename = "type")] ty: Option<TypeName>, count: usize, #[serde(with = "closed::list")] first: Vec<RecordName> } => "the purge of `{source}`[ from `{ty}`] is refused whole: {count} record(s) it brought in were made or also written by another hand (a principal, or another source), and a purge never half-removes a record; retire them, clear the fields another hand wrote on those the source made, or take the source's values off them with `remove_values`; then purge again. First: {first}",
+        /// A purge, or a take-back that retires records, that would leave
+        /// live records naming what it takes over a relation that holds its
+        /// target; `held` names what the asker is shown, `unshown` the rest
+        /// (131).
+        PurgeStrands { source: SourceId, #[serde(rename = "type")] ty: Option<TypeName>, held: Vec<PurgeReference>, unshown: bool } => "what `{source}` brought in[ to `{ty}`] is not retired: live records left behind name it over a relation that holds its target: [{held}[{?unshown}, and records you are not shown]|records you are not shown]; retire or repoint the referring records, take the `holds` off the relation, or purge again once they are gone",
         /// A removal asked to shred that would redact values of erasable fields only.
         RemoveNotShredded { source: SourceId, count: u64 } => "{count} value(s) of erasable fields of `{source}` the removal takes would be redacted only, not shredded: in plaintext, or sealed under a version of its key that also seals values outside the selection; nothing is removed",
         /// A removal's report of another removal, or of a selection the log has moved past.

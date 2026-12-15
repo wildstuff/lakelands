@@ -1465,6 +1465,7 @@ pub const ALL: &[Check] = &[
     stranded::THIN_GROUP_STRANDED,
     stranded::THIN_ERASURE_RESTATES_STRANDED_FOLDS,
     stranded::THIN_STRANDED_MAKE_CARRIES,
+    stranded::PURGE_REFUSED_WHERE_IT_STRANDS,
     thinned::THIN_TAKES_THE_RAW_ROWS,
     thinned::THIN_KEPT_VIEW_ANSWERS_AS_BEFORE,
     thinned::THIN_EXACT_GROUPS_ONLY,
