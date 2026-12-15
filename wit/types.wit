@@ -1,4 +1,4 @@
-package lakelands:data@0.39.0;
+package lakelands:data@0.40.0;
 
 /// The types every interface of the package shares: the contract of
 /// `lakelands-api`, type for type.
@@ -318,6 +318,10 @@ interface types {
         annotations: list<tuple<string, json>>,
         /// Instead of a carrier: the fields whose values connect (044).
         derived: option<derived>,
+        /// The relation holds its target: a purge or a take-back that
+        /// would leave a live record naming what it retires over this
+        /// relation is refused (131).
+        holds: bool,
     }
 
     record measure {

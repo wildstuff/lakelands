@@ -3,9 +3,13 @@
 //! later erasure folds again from the log, and a view made again carries
 //! its stranded groups
 //! (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`). Each row
-//! appends the act's part below the store, as the walk would.
+//! appends the act's part below the store, as the walk would. A purge that
+//! would strand a record held by what it retires is refused, whoever asks
+//! (`docs/decisions/131-a-relation-may-hold-its-target-and-a-purge-that-would-strand-it-is-refused-whoever-asks.md`).
 
 use super::erasable::{Keys, again, with};
+use super::only::{de, holder};
+use super::purge::everything;
 use crate::Lines;
 use crate::fixture::{canonical_line, source_record, try_upsert};
 use crate::prelude::*;
@@ -411,4 +415,68 @@ async fn migrated(l: &Lake, to: TypeDecl) -> lakelands_api::Result<()> {
     let m = migration(to);
     let report = l.cat.migrate(&l.own, m.clone()).await?.data.report_id;
     l.cat.migrate_apply(&l.own, m, &report).await.map(|_| ())
+}
+
+check! { PURGE_REFUSED_WHERE_IT_STRANDS = a_purge_that_would_strand_a_held_record_is_refused, "131 (lakelands#1851, lakelands#1907): `holds` on a derived relation is refused `relation_cannot_hold` naming the type and the relation; on a `via` relation and one carried by links it is declared. `crm` brings in partners `p1` and `p2`, a bill `b0` naming `p1` over `billed_to` and a link from it to `p2` over `approved_by`, both holding their target: the host's preflights of purging `crm` and of taking back its values are clean, and a purge of `crm`'s partners alone is refused for the link. Once bills `b1` and `b2`, the second owned by `me`, name `p1`, a principal shown only the bills it owns is refused both preflights `purge_strands`, counting `b2` and saying the rest as records it is not shown; the host's two preflights, and the purge and the take-back under the clean preflights' ids, are refused counting both, and the head does not move" }
+
+fn strands(what: &str, e: Error, held: &str, u: bool) -> Held {
+    let ok = matches!(invalid_case(&e), Some(Case::PurgeStrands { unshown, .. }) if *unshown == u);
+    let ok = ok && e.to_string().contains(held);
+    ensure!(ok, "{what}: {e}; not `purge_strands` saying {held:?}");
+    Ok(())
+}
+
+async fn a_purge_that_would_strand_a_held_record_is_refused(store: Store) -> Held {
+    let (s, crm, all) = (store.as_ref(), SourceId::from("crm"), everything());
+    let l = Lake::of(s);
+    let text = json!({"kind": "text"});
+    let bill: TypeDecl = de(
+        json!({"name": "bill", "fields": [{"name": "owner", "type": text, "authority": "shared"}, {"name": "name", "type": text}, {"name": "partner_id", "type": text, "authority": "shared"}],
+        "relations": [{"name": "billed_to", "target": "partner", "via": "partner_id", "holds": true},
+        {"name": "same_name", "target": "partner", "derived": {"match": [{"from": "name", "to": "name"}]}},
+        {"name": "approved_by", "target": "partner", "authority": "source", "holds": true}]}),
+    );
+    let partner = type_decl("partner", vec![sourced("name", StorageKind::Text)]);
+    l.declare(partner).await?;
+    let mut derived = bill.clone();
+    derived.relations[1].holds = true;
+    let what = "`holds` on `bill`'s `same_name`";
+    let e = l.try_declare(derived).await.must_fail(what)?;
+    let ok = matches!(invalid_case(&e), Some(Case::RelationCannotHold { ty, relation }) if ty.as_str() == "bill" && relation.as_str() == "same_name");
+    ensure!(ok, "{what}: {e}; not `relation_cannot_hold` naming both");
+    l.declare(bill).await?;
+    let lt = link_type_name(&"bill".into(), &"approved_by".into()).to_string();
+    let lk = link_key(&"b0".into(), &"p2".into()).to_string();
+    let fed = json!([{"type": "partner", "key": "p1", "fields": {"name": "H"}}, {"type": "partner", "key": "p2", "fields": {"name": "C"}},
+        {"type": "bill", "key": "b0", "fields": {"partner_id": "p1", "owner": "me"}}, {"type": lt, "key": lk, "fields": {"from": "b0", "to": "p2"}}]);
+    l.ingest("crm", de(fed)).await.must("feeding `crm`")?;
+    let purge = s.purge_preflight(&crm, None).await.must("the preflight")?;
+    let values = s.remove_values_preflight(&crm, &all).await;
+    let (purge, values) = (purge.report_id, values.must("the other")?.report_id);
+    let alone = s.purge_source(&crm, Some(&"partner".into()), None).await;
+    let what = "a purge of `crm`'s partners alone";
+    let held = format!("target: 1 over `approved_by` of `bill` (`{lt}` `");
+    strands(what, alone.must_fail(what)?, &held, false)?;
+    let f = |owner| json!({"partner_id": "p1", "owner": owner});
+    l.upsert("bill", "b1", f("other")).await?;
+    l.upsert("bill", "b2", f("me")).await?;
+    let grants = json!({"default": "write", "types": {"bill": {"only": {"owner": "me"}}}});
+    let who = holder(s, "narrowed", grants);
+    let p = l.cat.purge_preflight(&who, &crm, None).await;
+    let v = l.cat.remove_values_preflight(&who, &crm, &all).await;
+    let what = "a narrowed preflight";
+    let held = "(`bill` `b2`), and records you are not shown;";
+    strands(what, p.must_fail(what)?, held, true)?;
+    strands(what, v.must_fail(what)?, held, true)?;
+    let before = s.head().await.must("reading the head")?;
+    let v = s.remove_values_preflight(&crm, &all).await.map(drop);
+    let pa = s.purge_source(&crm, None, Some(&purge)).await.map(drop);
+    let va = s.remove_values(&crm, &all, false, Some(&values)).await;
+    let what = "the host's preflights, purge and take-back once two bills name `p1`";
+    let held = "target: 2 over `billed_to` of `bill` (`bill` `b1`, `bill` `b2`); retire";
+    for e in [v, pa, va.map(drop)] {
+        let e = refused_unmoved(s, before, what, e).await?;
+        strands(what, e, held, false)?;
+    }
+    Ok(())
 }

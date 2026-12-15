@@ -1,5 +1,5 @@
 //! The drift check between this crate and the WIT package in `wit/`
-//! (`lakelands:data@0.39.0`). The crate is the source; the WIT mirrors it,
+//! (`lakelands:data@0.40.0`). The crate is the source; the WIT mirrors it,
 //! and this test fails as soon as the two disagree.
 //!
 //! Three things are compared:
@@ -306,6 +306,7 @@ fn relation_decl() -> RelationDecl {
         fields: vec![field_decl()],
         authority: Authority::Source,
         description: Some("d".into()),
+        holds: true,
     }
 }
 

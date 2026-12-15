@@ -46,7 +46,7 @@ fn kinds() -> [Kind; 3] {
     [
         ("the type", members!(TypeDecl { name, key, fields, relations, view, valid_from, valid_to, language, field_meta, insert_only, secret, retired_by, description, label, annotations, constraints }), |t| t == "-"),
         ("a field", members!(FieldDecl { name, ty, required, authority, admits, derived, function, computed_at, depends_on, on_input_change, initial, sensitive, searchable, erasable, state_move, stamp, description, label, embed, annotations }), |t| t != "-" && !RELATIONS.contains(&t)),
-        ("a relation", members!(RelationDecl { name, target, cardinality, inverse, via, fields, authority, description, annotations, derived }), |t| RELATIONS.contains(&t)),
+        ("a relation", members!(RelationDecl { name, target, cardinality, inverse, via, fields, authority, description, annotations, derived, holds }), |t| RELATIONS.contains(&t)),
     ]
 }
 
@@ -103,6 +103,7 @@ owned_by via "keeper" restated
 read_by authority null restated
 owned_by description null restated
 owned_by annotations null restated
+owned_by holds null restated
 same derived {"match":[{"from":"other","to":"name"}]} restated
 met target "person" restated
 owned_by - null dropped
@@ -149,7 +150,7 @@ fn note() -> Value {
     });
     let owned_by = json!({
         "name": "owned_by", "target": "person", "cardinality": "many_to_one", "via": "owner",
-        "inverse": "owns", "description": "Whose it is.", "annotations": marks,
+        "inverse": "owns", "description": "Whose it is.", "annotations": marks, "holds": true,
     });
     let read_by = json!({
         "name": "read_by", "target": "person", "cardinality": "many_to_many",
