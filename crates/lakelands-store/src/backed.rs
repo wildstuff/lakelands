@@ -30,7 +30,12 @@
 //!
 //! **Failure.** A backing that fails is recorded as `{"error": "<why>"}`,
 //! and so is one whose output holds an integer beyond ±(2^53 − 1), which
-//! the log does not write.
+//! the log does not write. A failure the backend reports as permanent, a
+//! refusal of input it can never take (`Refusal::Invalid`), is recorded
+//! with a second member, `{"error": "<why>", "refused": true}` (log format
+//! 30); a settle forced by a declaration does not ask again for an input
+//! so recorded: the input's digest is its content, and changed content has
+//! another.
 //! That output, or one that is not a value of the field's type, clears the
 //! field and puts the reason in its metadata's `error`. A cleared field
 //! without `error` and without metadata is one whose output is not
@@ -263,7 +268,8 @@ pub(crate) fn on_record(
 }
 
 /// What a recorded output makes of a field: its value, or why it holds
-/// none. `{"error": "<why>"}` is a failure; so is an output that is not a
+/// none. `{"error": "<why>"}` is a failure, and `{"error": "<why>",
+/// "refused": true}` is a permanent one; so is an output that is not a
 /// value of the field's type.
 pub(crate) fn read_output(
     ontology: &Ontology,
@@ -272,11 +278,8 @@ pub(crate) fn read_output(
     function: &str,
     output: &Value,
 ) -> std::result::Result<Value, String> {
-    if let Value::Object(m) = output
-        && m.len() == 1
-        && let Some(Value::String(why)) = m.get("error")
-    {
-        return Err(why.clone());
+    if let Some(why) = failure_of(output) {
+        return Err(why.to_owned());
     }
     let patch: Patch = [(field.name.clone(), output.clone())].into();
     let checked = crate::writes::check_values(ontology, decl, &patch, std::slice::from_ref(field))
@@ -298,9 +301,47 @@ pub(crate) fn read_output(
     }
 }
 
-/// Whether a recorded output is a failure: `{"error": "<why>"}`.
+/// The reason of a recorded failure: `{"error": "<why>"}`, or `{"error":
+/// "<why>", "refused": true}`. Any other object is a value. A format before
+/// 30 holds no second member (`lakelands_core::log::misplaced`), so the one
+/// rule reads every format.
+fn failure_of(output: &Value) -> Option<&str> {
+    let Value::Object(m) = output else {
+        return None;
+    };
+    let Some(Value::String(why)) = m.get("error") else {
+        return None;
+    };
+    match m.len() {
+        1 => Some(why),
+        2 if m.get("refused") == Some(&Value::Bool(true)) => Some(why),
+        _ => None,
+    }
+}
+
+/// Whether a recorded output is a failure.
 fn is_failure(output: &Value) -> bool {
-    matches!(output, Value::Object(m) if m.len() == 1 && matches!(m.get("error"), Some(Value::String(_))))
+    failure_of(output).is_some()
+}
+
+/// Whether a recorded output is a failure for good: `{"error": "<why>",
+/// "refused": true}`.
+fn is_refused(output: &Value) -> bool {
+    is_failure(output) && output.as_object().is_some_and(|m| m.len() == 2)
+}
+
+/// The output of a backing that failed with `e`: `{"error": "<why>"}`, and
+/// `"refused": true` besides where the backend refuses input it can never
+/// take.
+fn failed(e: &lakelands_api::Error) -> Value {
+    use lakelands_api::{Error, Refusal};
+    match e {
+        Error::Refused {
+            reason: Refusal::Invalid(_),
+            ..
+        } => json!({ "error": e.said(), "refused": true }),
+        _ => json!({ "error": e.said() }),
+    }
 }
 
 /// The seam an embedding's vectors are recorded under.
@@ -750,8 +791,14 @@ pub(crate) fn settle_fields(
         }
         // A value type's rename is forced so that a call it moved is
         // seen, and calls no recorded failure again: that call is as it was.
+        // A failure for good is no call's retry: this input, the digest of
+        // this content, is one the backend can never take.
         let renames = matches!(event.body, EventBody::ValueTypeMigrated { .. });
-        let retry = force && !renames && recorded.as_ref().is_some_and(is_failure);
+        let retry = force
+            && !renames
+            && recorded
+                .as_ref()
+                .is_some_and(|o| is_failure(o) && !is_refused(o));
         if let (Some(output), false) = (recorded, retry) {
             let filled = put(
                 ontology, decl, field, computer, &output, event, fields, metas,
@@ -1665,8 +1712,7 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
         Some(Call::Function { kind, call }) => {
             match lake.seams.backings.iter().find(|b| b.kind() == kind) {
                 Some(b) => {
-                    let output =
-                        (b.call(call).await).unwrap_or_else(|e| json!({ "error": e.said() }));
+                    let output = (b.call(call).await).unwrap_or_else(|e| failed(&e));
                     vec![(key(ask[0]), output)]
                 }
                 None => Vec::new(),
@@ -1760,7 +1806,7 @@ fn answered(lake: &Turn<'_>, batch: Batch) -> Answered {
             Of::Record(_) => None,
         };
         let again = retried.as_ref().is_some_and(|r| !r.contains(&k));
-        let usable = |v: &&Value| !(again && is_failure(v));
+        let usable = |v: &&Value| !(again && is_failure(v) && !is_refused(v));
         let answer = w.held.get(&k).filter(usable);
         match answer.or(recorded.as_ref().filter(usable)) {
             Some(v) => {
@@ -2044,7 +2090,7 @@ async fn embed_each(backend: &dyn EmbedBackend, texts: &[String]) -> Vec<Value> 
             ) => {
                 let half = from + (to - from) / 2;
                 if half == from {
-                    out[from] = Some(json!({ "error": e.said() }));
+                    out[from] = Some(failed(&e));
                 } else {
                     spans.extend([half..to, from..half]);
                 }

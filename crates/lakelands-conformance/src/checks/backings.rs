@@ -65,6 +65,11 @@ check!(
     "022 and 011, extended: an output is held to its field's type as a write is, so a vector output with a component that is not finite as an `f32` (`1e300`) is recorded, fills nothing, clears the field, and puts in its metadata's `error` why, naming the field"
 );
 
+check!(
+    FAILURE_FORMS = an_output_is_a_failure_in_one_of_two_forms_and_no_other,
+    "022 and 054, extended: an output is a failure in the form {\"error\": <string>}, or, from format 30, {\"error\": <string>, \"refused\": true}; the field it fills is cleared and its metadata names the string, while an object of three members, one whose `refused` is not true, and one whose `error` is not a string are values"
+);
+
 /// Declares `lookup`, a function of the suite's backing that echoes its
 /// input `input`.
 async fn lookup(store: &dyn LakeStore, input: &str, config: Value) -> Result<Lake, Failure> {
@@ -265,6 +270,55 @@ async fn a_failing_backing_clears_the_field_and_records_the_failure(store: Store
         "`p2` reads the recorded failure: no `name`, and an error in its metadata; it \
          reads {r:?}"
     );
+    Ok(())
+}
+
+async fn an_output_is_a_failure_in_one_of_two_forms_and_no_other(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(json!({
+        "declare": "function", "name": "lookup", "backing": KIND,
+        "inputs": [{"name": "raw", "type": {"kind": "json"}}],
+        "config": {"token": "failure_forms", "echo": "raw"}
+    }))
+    .await?;
+    let copy = computed_by("copy", StorageKind::Json, "lookup", &["raw"]);
+    l.declare(type_decl(
+        "form",
+        vec![field("raw", StorageKind::Json), copy],
+    ))
+    .await?;
+    let cases = [
+        ("one", json!({"error": "a"}), Some("a")),
+        ("two", json!({"error": "b", "refused": true}), Some("b")),
+        (
+            "three",
+            json!({"error": "c", "refused": true, "n": 1}),
+            None,
+        ),
+        ("not_true", json!({"error": "d", "refused": false}), None),
+        ("other", json!({"error": "e", "other": true}), None),
+        ("not_text", json!({"error": 3, "refused": true}), None),
+    ];
+    for (key, raw, _) in &cases {
+        l.upsert("form", key, json!({"raw": raw})).await?;
+    }
+    for (key, raw, why) in &cases {
+        let r = l.read("form", key).await?;
+        let error = r.meta.get("copy").and_then(|m| m.error.as_deref());
+        let held = value(&r, "copy");
+        ensure!(
+            match why {
+                Some(why) => held.is_none() && error == Some(why),
+                None => held == Some(raw) && error.is_none(),
+            },
+            "the output {raw} is {} but `form` {key} reads {held:?} with the error {error:?}",
+            if why.is_some() {
+                "a failure, whose reason is its `error`, and clears the field"
+            } else {
+                "a value, and fills the field"
+            }
+        );
+    }
     Ok(())
 }
 

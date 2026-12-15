@@ -107,3 +107,47 @@ fn a_derived_field_whose_reads_cannot_be_told_reads_every_field_beside_it() {
         ["a []", "b []", r#"x ["a","b"]"#, "n []", r#"e ["n"]"#]
     );
 }
+
+/// A failure is the one-member object, or the two-member one that says it
+/// is refused for good; no other object is, whatever it holds.
+#[test]
+fn a_failure_is_one_of_two_forms() {
+    assert_eq!(failure_of(&json!({"error": "x"})), Some("x"));
+    assert_eq!(
+        failure_of(&json!({"error": "x", "refused": true})),
+        Some("x")
+    );
+    for no in [
+        json!({"error": "x", "refused": false}),
+        json!({"error": "x", "other": true}),
+        json!({"error": "x", "refused": true, "other": 1}),
+        json!({"error": 3, "refused": true}),
+        json!({"refused": true}),
+        json!({}),
+        json!("x"),
+        json!(null),
+    ] {
+        assert_eq!(failure_of(&no), None, "{no}");
+        assert!(!is_failure(&no) && !is_refused(&no), "{no}");
+    }
+    assert!(is_refused(&json!({"error": "x", "refused": true})));
+    assert!(!is_refused(&json!({"error": "x"})));
+}
+
+/// Only a backend's refusal of the input is recorded as refused for good.
+#[test]
+fn only_an_invalid_refusal_is_recorded_as_refused() {
+    use lakelands_api::error::Case;
+    let invalid = lakelands_api::Error::invalid(Case::EmbeddingRefused {
+        model: "m".into(),
+        status: None,
+    });
+    let out = failed(&invalid);
+    assert_eq!(out["refused"], json!(true));
+    assert_eq!(out["error"], json!(invalid.said()));
+    let down = lakelands_api::Error::unavailable(lakelands_api::error::Situation::Remote {
+        remote: lakelands_api::error::Remote::Embedding { model: "m".into() },
+        exchange: lakelands_api::error::Exchange::Status { status: 503 },
+    });
+    assert_eq!(failed(&down), json!({"error": down.said()}));
+}
