@@ -1542,9 +1542,6 @@ impl Job for Remove {
                 self.window = window;
             }
         }
-        if self.act.is_none() {
-            strands(view, &ontology, (&self.source, None), &judged)?;
-        }
         let (keys, apart) = g.keys(lake)?;
         let forgot =
             crate::lake::forgotten_list(view, &Staged::default())?.contains_key(&self.source);
@@ -1958,6 +1955,8 @@ impl Remove {
             if !self.named.is_empty() && self.stale() {
                 return Err(Act::Remove.stale());
             }
+            // What strands is judged here alone, at the head, as a purge's
+            // first turn judges it (131).
             strands(view, &w.ontology, (&self.source, None), &self.judged)?;
             // The walk's report and closes stand where nothing since
             // reaches what they state, and only what the writer states is

@@ -1103,10 +1103,6 @@ impl Purge {
             &self.window,
         )?;
         judged(&out, (&self.source, self.ty.as_ref()), &self.window)?;
-        if !matches!(self.window, Window::Act { .. }) {
-            let asked = (&self.source, self.ty.as_ref(), None);
-            strands(view, &ontology, asked, &out.taken)?;
-        }
         let mut report = report(
             view,
             &ontology,
@@ -1266,8 +1262,9 @@ impl Purge {
             // beginning. A purge that takes nothing appends nothing.
             self.see_the_tail(lake, view.as_ref(), &w.ontology)?;
             self.refuse()?;
-            // What strands is judged again against the head: a reference
-            // written since the report refuses the act, not stales it (131).
+            // What strands is judged here alone, at the head under the
+            // writer, not in the walk: a reference written since the
+            // report or the walk refuses the act, not stales it (131).
             let taken: Vec<StoredRecord> = self.taken.values().cloned().collect();
             let asked = (&self.source, self.ty.as_ref(), None);
             strands(view.as_ref(), &w.ontology, asked, &taken)?;

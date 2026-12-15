@@ -428,17 +428,17 @@ check!(
 
 check!(
     PURGE_STRANDS_WHOEVER_ASKS = a_bill_the_asker_is_not_answered_still_refuses_its_purge,
-    "131 (lakelands#1851): a bill naming `p1` over a holding relation that the asking principal is not answered, its rows narrowed or its type unshown, still refuses that principal's preflight of `crm`: the refusal sets `unshown`, holds nothing in `held`, and says no key of the bill. The host's preflight and the purge are refused with the bill counted"
+    "131 (lakelands#1851): a bill naming `p1` over a holding relation that the asking principal is not answered, its rows narrowed or its type unshown, still refuses that principal's preflight of `crm` and its preflight of taking back `crm`'s values: each refusal sets `unshown`, holds nothing in `held`, and says no key of the bill. The host's two preflights and the purge are refused with the bill counted"
 );
 
 check!(
     PURGE_STRANDS_COUNTS_ONLY_SHOWN = a_principals_refusal_counts_only_the_bills_it_is_answered,
-    "131 (lakelands#1907): with one bill naming `p1` over a holding relation that the principal is answered and one it is not, its preflight's refusal counts one, names only the first, and sets `unshown`, its message saying the rest as records it is not shown; the host's counts two"
+    "131 (lakelands#1907): with one bill naming `p1` over a holding relation that the principal is answered and one it is not, its preflight's refusal, and its preflight's of taking back `crm`'s values, counts one, names only the first, and sets `unshown`, its message saying the rest as records it is not shown; the host's two count two"
 );
 
 check!(
     PURGE_STRANDS_AFTER_ITS_REPORT = a_reference_written_after_the_report_refuses_the_purge,
-    "131: a clean preflight's id, repeated after a bill comes to name `p1` over a holding relation, is refused `purge_strands`, not `purge_report_stale`, and the head does not move; repeated after the bill is retired, the purge runs"
+    "131: a clean preflight's id, repeated after a bill comes to name `p1` over a holding relation, is refused `purge_strands`, not `purge_report_stale`, and the head does not move, and so is a clean preflight's id of taking back `crm`'s values, not refused stale; repeated after the bill is retired, the purge runs"
 );
 
 check!(
@@ -606,21 +606,33 @@ async fn a_bill_the_asker_is_not_answered_still_refuses_its_purge(store: Store) 
             "`{}`'s preflight of `crm` while a bill it {how} names `p1`",
             who.id
         );
-        let e = l
+        let purge = l.cat.purge_preflight(&who, &crm, None).await;
+        let values = l
             .cat
-            .purge_preflight(&who, &crm, None)
-            .await
-            .must_fail(&what)?;
-        strands_as(&what, &e, &[], true)?;
-        let said = e.to_string();
-        ensure!(
-            !said.contains("b1"),
-            "{what} must say no key of the bill; it said {said:?}"
-        );
+            .remove_values_preflight(&who, &crm, &everything())
+            .await;
+        for (e, of) in [(purge.map(|_| ()), ""), (values.map(|_| ()), " values")] {
+            let what = format!("{what}{of}");
+            let e = e.must_fail(&what)?;
+            strands_as(&what, &e, &[], true)?;
+            let said = e.to_string();
+            ensure!(
+                !said.contains("b1"),
+                "{what} must say no key of the bill; it said {said:?}"
+            );
+        }
     }
     let what = "the host's preflight of `crm`";
     let e = s.purge_preflight(&crm, None).await.must_fail(what)?;
     strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)?;
+    let what = "the host's preflight of taking back `crm`'s values";
+    let e = s.remove_values_preflight(&crm, &everything()).await;
+    strands_as(
+        what,
+        &e.must_fail(what)?,
+        &["bill.billed_to 1: bill b1"],
+        false,
+    )?;
     let before = s.head().await.must("reading the head")?;
     let what = "the purge of `crm`";
     let e = refused_unmoved(s, before, what, s.purge_source(&crm, None, None).await).await?;
@@ -635,19 +647,34 @@ async fn a_principals_refusal_counts_only_the_bills_it_is_answered(store: Store)
         l.upsert("bill", key, fields).await?;
     }
     let crm = SourceId::from("crm");
-    let what = "`narrowed`'s preflight of `crm` while it is answered one of two bills naming `p1`";
-    let e = l.cat.purge_preflight(&narrowed(s), &crm, None).await;
-    let e = e.must_fail(what)?;
-    strands_as(what, &e, &["bill.billed_to 1: bill b2"], true)?;
-    let said = e.to_string();
-    ensure!(
-        said.contains("and records you are not shown") && !said.contains("b1"),
-        "{what} must say the bill it is not answered only as records it is not shown; it said \
-         {said:?}"
-    );
+    let who = narrowed(s);
+    let purge = l.cat.purge_preflight(&who, &crm, None).await;
+    let values = l
+        .cat
+        .remove_values_preflight(&who, &crm, &everything())
+        .await;
+    for (e, of) in [(purge.map(|_| ()), ""), (values.map(|_| ()), " values")] {
+        let what = format!("`narrowed`'s preflight of `crm`{of}, answered one of two bills");
+        let e = e.must_fail(&what)?;
+        strands_as(&what, &e, &["bill.billed_to 1: bill b2"], true)?;
+        let said = e.to_string();
+        ensure!(
+            said.contains("and records you are not shown") && !said.contains("b1"),
+            "{what} must say the bill it is not answered only as records it is not shown; it \
+             said {said:?}"
+        );
+    }
     let what = "the host's preflight of `crm`";
     let e = s.purge_preflight(&crm, None).await.must_fail(what)?;
-    strands_as(what, &e, &["bill.billed_to 2: bill b1, bill b2"], false)
+    strands_as(what, &e, &["bill.billed_to 2: bill b1, bill b2"], false)?;
+    let what = "the host's preflight of taking back `crm`'s values";
+    let e = s.remove_values_preflight(&crm, &everything()).await;
+    strands_as(
+        what,
+        &e.must_fail(what)?,
+        &["bill.billed_to 2: bill b1, bill b2"],
+        false,
+    )
 }
 
 async fn a_reference_written_after_the_report_refuses_the_purge(store: Store) -> Held {
@@ -656,10 +683,20 @@ async fn a_reference_written_after_the_report_refuses_the_purge(store: Store) ->
     let crm = SourceId::from("crm");
     let clean = s.purge_preflight(&crm, None).await;
     let id = clean.must("the preflight of `crm`")?.report_id;
+    let clean = s.remove_values_preflight(&crm, &everything()).await;
+    let values = clean
+        .must("the preflight of taking back `crm`'s values")?
+        .report_id;
     l.upsert("bill", "b1", json!({"partner_id": "p1"})).await?;
     let before = s.head().await.must("reading the head")?;
     let what = "the purge of `crm` under its clean preflight's id, once a bill names `p1`";
     let again = s.purge_source(&crm, None, Some(&id)).await;
+    let e = refused_unmoved(s, before, what, again).await?;
+    strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)?;
+    let what = "taking back `crm`'s values under its clean preflight's id, once a bill names `p1`";
+    let again = s
+        .remove_values(&crm, &everything(), false, Some(&values))
+        .await;
     let e = refused_unmoved(s, before, what, again).await?;
     strands_as(what, &e, &["bill.billed_to 1: bill b1"], false)?;
     l.retire("bill", "b1").await?;

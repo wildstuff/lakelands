@@ -260,11 +260,16 @@ words lakelands#1907's sentence takes its counts from a principal's
 
 One pull request in the P2 run with lakelands#1907. It adds `holds` to
 `RelationDecl`, with its declare check and `relation_cannot_hold`. It
-adds `purge_strands`, judged in the purge's selection function so that
-the act and both preflights share it, over every live record, with
-`held` cut to the asker and `unshown` beside it. It writes the six
-checks above, both rows of `docs/refusals.md`, the WIT member, and the
-release-notes line. In record 039 it amends "A reference is reported,
+adds `purge_strands`, judged by one function that both preflights and
+the act's first turn under the writer call (never the walk off it, so
+a reference written since the report refuses the act and does not
+stale it), over every live record, with `held` cut to the asker and
+`unshown` beside it. A take-back of values that retires a record calls
+the same function at its preflights and its first turn. It writes the
+six checks above, both rows of `docs/refusals.md`, and the WIT member.
+The host-change line of § 5 rides in the pull request's body, and the
+release notes take it from there, since no file in the tree holds that
+section. In record 039 it amends "A reference is reported,
 never a refusal" to "unless its relation holds its target (131)". In
 record 032 it adds a line under "What it is not" saying that a purge
 over a holding relation is the one place a retirement is refused for
