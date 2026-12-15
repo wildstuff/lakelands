@@ -2760,11 +2760,7 @@ async fn a_redeclaration_touching_nothing_rewrites_no_embedded_record() {
     let o = owner(&lake);
     let decl = ty(
         "doc",
-        vec![
-            field("body", StorageKind::Text),
-            field("note", StorageKind::Text),
-            embedding("m"),
-        ],
+        vec![field("body", StorageKind::Text), embedding("m")],
     );
     cat.declare(&o, Declaration::Type(decl.clone()))
         .await
@@ -3293,12 +3289,36 @@ async fn a_refused_text_with_changed_content_is_sent() {
     assert!(r.fields.contains_key("vec"), "{r:?}");
 }
 
+/// The outputs the lake recorded so far, in log order.
+async fn recorded_outputs(store: &Arc<dyn LakeStore>) -> Vec<serde_json::Value> {
+    let polled = store
+        .feed()
+        .poll(
+            &lakelands_api::Principal::store(store.lake()),
+            Position(0),
+            &FeedFilter::default(),
+            1000,
+        )
+        .await
+        .unwrap();
+    let outputs = polled.events.into_iter().filter_map(|e| match e.body {
+        EventBody::OutputRecorded { output, .. } => output,
+        _ => None,
+    });
+    outputs.collect()
+}
+
 /// Declares `doc` again, its embedding changed in a way that forces a settle
-/// (a field added), and says how often `text` was sent before and after.
-async fn redeclared_sends(for_good: bool, text: &'static str) -> (usize, usize) {
+/// (a field added), and says how often `text` was sent before and after,
+/// with the outputs recorded before.
+async fn redeclared_sends(
+    for_good: bool,
+    text: &'static str,
+) -> (usize, usize, Vec<serde_json::Value>) {
     let backend = Picky::new(text, for_good);
     let (store, o) = picky_lake(&backend).await;
     let sent = backend.times(text);
+    let outputs = recorded_outputs(&store).await;
     let cat = store.catalog(WriteContext::default());
     let decl = ty(
         "doc",
@@ -3309,23 +3329,37 @@ async fn redeclared_sends(for_good: bool, text: &'static str) -> (usize, usize) 
         ],
     );
     cat.declare(&o, Declaration::Type(decl)).await.unwrap();
-    (sent, backend.times(text))
+    (sent, backend.times(text), outputs)
 }
 
 /// A text refused for good is not sent again by a declaration of the type
-/// that forces a settle.
+/// that forces a settle: the first write sent it and recorded the refusal
+/// as one for good, and the declaration sends it no more.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_text_refused_for_good_is_not_sent_again_by_a_redeclare() {
-    let (sent, then) = redeclared_sends(true, "unembeddable").await;
-    assert!(sent >= 1);
-    assert_eq!(then, sent);
+    let (sent, then, outputs) = redeclared_sends(true, "unembeddable").await;
+    assert!(sent >= 1, "the first write sent it: {outputs:?}");
+    let refused = |o: &serde_json::Value| o["refused"] == json!(true) && o["error"].is_string();
+    assert!(
+        outputs.iter().any(refused),
+        "recorded for good: {outputs:?}"
+    );
+    assert_eq!(then - sent, 0, "the re-declare sent the refused text again");
 }
 
 /// A text that failed as weather is sent again by the same declaration.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_text_that_failed_as_weather_is_sent_again_by_a_redeclare() {
-    let (sent, then) = redeclared_sends(false, "stormy").await;
-    assert!(sent >= 1);
+    let (sent, then, outputs) = redeclared_sends(false, "stormy").await;
+    assert!(sent >= 1, "the first write sent it: {outputs:?}");
+    let failed = |o: &serde_json::Value| {
+        o.as_object()
+            .is_some_and(|m| m.len() == 1 && m["error"].is_string())
+    };
+    assert!(
+        outputs.iter().any(failed),
+        "recorded as weather: {outputs:?}"
+    );
     assert!(then > sent);
 }
 

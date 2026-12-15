@@ -1809,7 +1809,9 @@ fn answered(lake: &Turn<'_>, batch: Batch) -> Answered {
             Of::Record(_) => None,
         };
         let again = retried.as_ref().is_some_and(|r| !r.contains(&k));
-        let usable = |v: &&Value| !(again && is_failure(v) && !is_refused(v));
+        // The settle's rule, not a second statement of it: a sweep asks
+        // again only for the failure a declaration retries.
+        let usable = |v: &&Value| !retries(again, false, Some(v));
         let answer = w.held.get(&k).filter(usable);
         match answer.or(recorded.as_ref().filter(usable)) {
             Some(v) => {
