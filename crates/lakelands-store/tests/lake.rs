@@ -2760,7 +2760,11 @@ async fn a_redeclaration_touching_nothing_rewrites_no_embedded_record() {
     let o = owner(&lake);
     let decl = ty(
         "doc",
-        vec![field("body", StorageKind::Text), embedding("m")],
+        vec![
+            field("body", StorageKind::Text),
+            field("note", StorageKind::Text),
+            embedding("m"),
+        ],
     );
     cat.declare(&o, Declaration::Type(decl.clone()))
         .await
@@ -3287,6 +3291,42 @@ async fn a_refused_text_with_changed_content_is_sent() {
     assert_eq!(backend.times("unembeddable, but longer"), 1);
     let r = cat.get(&o, &"doc".into(), get("b")).await.unwrap().data;
     assert!(r.fields.contains_key("vec"), "{r:?}");
+}
+
+/// Declares `doc` again, its embedding changed in a way that forces a settle
+/// (a field added), and says how often `text` was sent before and after.
+async fn redeclared_sends(for_good: bool, text: &'static str) -> (usize, usize) {
+    let backend = Picky::new(text, for_good);
+    let (store, o) = picky_lake(&backend).await;
+    let sent = backend.times(text);
+    let cat = store.catalog(WriteContext::default());
+    let decl = ty(
+        "doc",
+        vec![
+            field("body", StorageKind::Text),
+            field("note", StorageKind::Text),
+            embedding("m"),
+        ],
+    );
+    cat.declare(&o, Declaration::Type(decl)).await.unwrap();
+    (sent, backend.times(text))
+}
+
+/// A text refused for good is not sent again by a declaration of the type
+/// that forces a settle.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_refused_for_good_is_not_sent_again_by_a_redeclare() {
+    let (sent, then) = redeclared_sends(true, "unembeddable").await;
+    assert!(sent >= 1);
+    assert_eq!(then, sent);
+}
+
+/// A text that failed as weather is sent again by the same declaration.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_failed_as_weather_is_sent_again_by_a_redeclare() {
+    let (sent, then) = redeclared_sends(false, "stormy").await;
+    assert!(sent >= 1);
+    assert!(then > sent);
 }
 
 /// A write that is not a retry reads a recorded failure as it stands, a
