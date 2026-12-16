@@ -31,21 +31,36 @@ impl FunctionBacking for Echo {
 }
 
 const RECORDS: usize = 3;
-const FIELDS_OF_FIT: usize = 2;
+/// The calls one batch holds (the store's own bound).
+const EMBED_BATCH: usize = 64;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_rejected_sweep_of_a_two_field_function_records_a_bounded_number_of_outputs() {
-    rejected_sweep(FIELDS_OF_FIT).await;
+    rejected_sweep(&[("a", &["code"]), ("b", &["code"])], true).await;
+}
+
+/// A record with more fields of one function than a batch holds: its
+/// calls never all fit one batch, so the cursor cannot pass the record
+/// whatever `Batch::fits` admits. Only the rejected call's own accounting,
+/// retried once and then known, ends the sweep (lakelands#2219).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rejected_sweep_the_cursor_cannot_pass_records_each_call_once() {
+    let names: Vec<String> = (0..EMBED_BATCH + 1).map(|i| format!("f{i}")).collect();
+    let shape: Vec<(&str, &[&str])> = names.iter().map(|n| (n.as_str(), &["code"][..])).collect();
+    rejected_sweep(&shape, false).await;
 }
 
 /// The control: the same sweep over a function computing ONE field
 /// (Lakelands' own `SWEEP_PROPOSED` shape) passes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn control_a_rejected_sweep_of_a_one_field_function_is_bounded() {
-    rejected_sweep(1).await;
+    rejected_sweep(&[("a", &["code"])], true).await;
 }
 
-async fn rejected_sweep(fields_of_fit: usize) {
+/// `ends`: the sweep can pass every record, so the reject returns. Where it
+/// cannot, the reject may wait on, and each call is still recorded once.
+async fn rejected_sweep(shape: &[(&str, &[&str])], ends: bool) {
+    let fields_of_fit = shape.len();
     let seams = Seams {
         engines: vec![Arc::new(MemoryOpener::new())],
         backings: vec![Arc::new(Echo)],
@@ -59,19 +74,23 @@ async fn rejected_sweep(fields_of_fit: usize) {
     let rev = lakelands_conformance::fixture::reviewer(store.as_ref(), true);
     let cat = store.catalog(WriteContext::default());
     let declare = |v: Value| serde_json::from_value::<Declaration>(v).unwrap();
-    let fit = |risk: &str, v: u32| {
+    let fit = |name: &str, risk: &str, v: u32| {
         declare(
-            json!({"declare": "function", "name": "fit", "backing": "echo", "risk": risk,
-                       "inputs": [{"name": "code", "type": {"kind": "text"}}],
+            json!({"declare": "function", "name": name, "backing": "echo", "risk": risk,
+                       "inputs": [{"name": "code", "type": {"kind": "text"}},
+                                  {"name": "alt", "type": {"kind": "text"}, "required": false}],
                        "config": {"v": v}}),
         )
     };
-    cat.declare(&owner, fit("low", 1)).await.unwrap();
-    let mut fields = vec![json!({"name": "code", "type": {"kind": "text"}})];
-    for f in ["a", "b"].into_iter().take(fields_of_fit) {
+    cat.declare(&owner, fit("fit", "low", 1)).await.unwrap();
+    let mut fields = vec![
+        json!({"name": "code", "type": {"kind": "text"}}),
+        json!({"name": "alt", "type": {"kind": "text"}}),
+    ];
+    for (f, from) in shape {
         fields.push(
             json!({"name": f, "type": {"kind": "text"}, "authority": "derived",
-                           "function": "fit", "depends_on": ["code"]}),
+                           "function": "fit", "depends_on": from}),
         );
     }
     cat.declare(
@@ -81,7 +100,9 @@ async fn rejected_sweep(fields_of_fit: usize) {
     .await
     .unwrap();
     for k in 0..RECORDS {
-        let patch = serde_json::from_value(json!({ "code": format!("c{k}") })).unwrap();
+        let patch =
+            serde_json::from_value(json!({ "code": format!("c{k}"), "alt": format!("t{k}") }))
+                .unwrap();
         cat.upsert(
             &owner,
             &"est".into(),
@@ -94,7 +115,7 @@ async fn rejected_sweep(fields_of_fit: usize) {
     }
     // Declared again, above low, with another configuration: every
     // record's call is due again and is proposed as one sweep.
-    cat.declare(&owner, fit("medium", 2)).await.unwrap();
+    cat.declare(&owner, fit("fit", "medium", 2)).await.unwrap();
     let pending = cat
         .proposals(
             &rev,
@@ -106,18 +127,25 @@ async fn rejected_sweep(fields_of_fit: usize) {
         .await
         .unwrap()
         .data;
-    let sweep = pending
+    let sweeps: Vec<_> = pending
         .iter()
-        .find(|p| matches!(p.write, Some(ProposedWrite::ComputeSweep { .. })))
-        .expect("re-declaring `fit` medium proposes one compute_sweep");
+        .filter(|p| matches!(p.write, Some(ProposedWrite::ComputeSweep { .. })))
+        .collect();
+    assert!(
+        !sweeps.is_empty(),
+        "re-declaring above low proposes a compute_sweep"
+    );
     let before = store.head().await.unwrap();
 
     // The host's review rejects it, as a host does when the
     // backing plugin is absent.
-    let rejected = tokio::time::timeout(
-        Duration::from_secs(5),
-        cat.reject(&rev, &sweep.id, "plugin not installed".into()),
-    )
+    let rejected = tokio::time::timeout(Duration::from_secs(if ends { 5 } else { 1 }), async {
+        for sweep in &sweeps {
+            cat.reject(&rev, &sweep.id, "plugin not installed".into())
+                .await?;
+        }
+        Ok::<_, lakelands_api::Error>(())
+    })
     .await;
 
     let events = lakelands_conformance::fixture::events_after(store.as_ref(), before)
@@ -137,12 +165,18 @@ async fn rejected_sweep(fields_of_fit: usize) {
         later.len(),
         "the sweep went on after its reject returned"
     );
+    // A sweep held at a record records each call once: the calls of one
+    // record are one answer, so one output a record, and no more.
+    let bound = if ends {
+        RECORDS * fields_of_fit
+    } else {
+        RECORDS
+    };
     assert!(
-        rejected.is_ok() && outputs <= RECORDS * fields_of_fit,
+        (rejected.is_ok() || !ends) && outputs <= bound,
         "rejecting a sweep over {RECORDS} records of a function computing {fields_of_fit} \
-         field(s) records at most {} outputs and returns; the reject returned: {}, and \
-         {outputs} output_recorded were appended after it",
-        RECORDS * fields_of_fit,
+         field(s) records at most {bound} outputs and returns (where it ends); the reject \
+         returned: {}, and {outputs} output_recorded were appended after it",
         rejected.is_ok()
     );
 }
