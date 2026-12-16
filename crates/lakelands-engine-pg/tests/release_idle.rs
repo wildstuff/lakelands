@@ -74,4 +74,6 @@ fn release_idle_closes_the_idle_readers_above_the_floor_once() {
         .get(&TypeName::from("t"), &RecordKey::from("a"))
         .unwrap()
         .unwrap();
+    drop((reader, writer));
+    common::drop_schema(&url, &schema);
 }
