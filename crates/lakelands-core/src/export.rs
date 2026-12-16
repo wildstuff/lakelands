@@ -772,9 +772,6 @@ fn ends_of(dir: &Path) -> Option<(serde_json::Value, serde_json::Value, Position
     Some((first, tip, tip_at))
 }
 
-/// The first log format whose appends a commit line closes (§4.2).
-const COMMITS_SINCE: u64 = 30;
-
 /// One event's index line, as a commit line names it (§4.2).
 struct Index {
     position: u64,
@@ -844,13 +841,15 @@ fn commit_lines(path: &Path, first: Position, end: Position) -> Result<()> {
     if !closed {
         return Ok(());
     }
+    // Both readers stop quietly at an error: the chain has read the file
+    // to its end, so what stops them was already refused there.
     let mut units = BufReader::new(File::open(path).map_err(failed)?);
     let mut restoring =
         crate::log::Restoring::new(BufReader::new(File::open(path).map_err(failed)?), false);
     let mut ahead = restoring.next_event().ok().flatten();
-    // The group since the last commit line: its units' offsets, the
-    // offsets of those that hold no event, and its events' index lines.
-    let (mut starts, mut blank, mut rows): (Vec<u64>, Vec<u64>, Vec<Index>) = Default::default();
+    // The index lines of the events since the last commit line. A unit
+    // that holds no event never reaches here: the chain refused it.
+    let mut rows: Vec<Index> = Vec::new();
     let mut at = 0u64;
     while let Ok(Some(unit)) = crate::log::read_unit(&mut units) {
         let (size, length, block) = match &unit {
@@ -864,11 +863,10 @@ fn commit_lines(path: &Path, first: Position, end: Position) -> Result<()> {
             && line.starts_with(crate::log::COMMIT)
         {
             let here = rows.first().map_or(end, |r| Position(r.position));
-            let held = held_by(line, first.0, &starts, &blank, &rows);
-            if !held {
+            if !held_by(line, first.0, &rows) {
                 return damaged(here, Flaw::CommitNotGroup);
             }
-            (starts, blank, rows) = Default::default();
+            rows.clear();
             at += size;
             continue;
         }
@@ -883,9 +881,6 @@ fn commit_lines(path: &Path, first: Position, end: Position) -> Result<()> {
                     .to_owned()
             };
             let number = |name: &str| event.event.get(name).and_then(Value::as_u64).unwrap_or(0);
-            if number("v") < COMMITS_SINCE {
-                (starts, blank, rows) = Default::default();
-            }
             rows.push(Index {
                 position: number("position"),
                 fence: number("fence"),
@@ -903,10 +898,6 @@ fn commit_lines(path: &Path, first: Position, end: Position) -> Result<()> {
         if let (true, Some(r)) = (block && held > 0, rows.last_mut()) {
             r.last = true;
         }
-        starts.push(at);
-        if held == 0 {
-            blank.push(at);
-        }
         at += size;
     }
     Ok(())
@@ -914,7 +905,10 @@ fn commit_lines(path: &Path, first: Position, end: Position) -> Result<()> {
 
 /// Whether the commit line `line` holds exactly the index lines of the
 /// units of its group, those from the offset its first index line names.
-fn held_by(line: &[u8], first: u64, starts: &[u64], blank: &[u64], rows: &[Index]) -> bool {
+/// The form is the writer's of log-format §4.2, as `commit_of` and
+/// `index_lines` in the vectors' `verify.py` write it; a change to one is
+/// a change to the other.
+fn held_by(line: &[u8], first: u64, rows: &[Index]) -> bool {
     let Ok(Value::Array(read)) = serde_json::from_slice::<Value>(line) else {
         return false;
     };
@@ -929,7 +923,8 @@ fn held_by(line: &[u8], first: u64, starts: &[u64], blank: &[u64], rows: &[Index
     {
         return false;
     }
-    let Some(from) = lines[0][3].as_u64().filter(|from| starts.contains(from)) else {
+    // Rows are units' events; one at `from` is where the group begins.
+    let Some(from) = lines[0][3].as_u64() else {
         return false;
     };
     let group: Vec<&Index> = rows.iter().filter(|r| r.at >= from).collect();
@@ -939,8 +934,7 @@ fn held_by(line: &[u8], first: u64, starts: &[u64], blank: &[u64], rows: &[Index
         b"]",
     ]
     .concat();
-    !blank.iter().any(|b| *b >= from)
-        && lines.len() == group.len()
+    lines.len() == group.len()
         && lines
             .iter()
             .zip(&group)

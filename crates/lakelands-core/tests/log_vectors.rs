@@ -1490,22 +1490,55 @@ fn refused_by_verify_py(dir: &std::path::Path) -> String {
     said
 }
 
+/// `export::verify` over `dir` refuses a commit line at the position `at`
+/// of its group, with `CommitNotGroup`.
+fn commit_refused(dir: &std::path::Path, at: u64) {
+    let verified = lakelands_core::export::verify(dir);
+    assert!(
+        matches!(&verified, Err(lakelands_api::Error::Unavailable { situation }) if matches!(
+            &**situation, Situation::Damaged { position, flaw: Flaw::CommitNotGroup, .. }
+                if *position == Some(Position(at)))),
+        "{verified:?}"
+    );
+}
+
 /// The negative vector `negative/commit-line-tampered`: a commit line
-/// naming a hash its event does not hash to. `export::verify` refuses it
-/// at the group's first position, for the reason `verify.py` gives.
+/// naming a hash its event does not hash to, refused at its group's first
+/// position for the reason `verify.py` gives.
 #[test]
 fn the_negative_vector_commit_line_tampered_is_refused_at_its_group() {
     let dir = vectors().join("negative/commit-line-tampered");
-    let said = refused_by_verify_py(&dir);
     let want = format!("FAIL position 4: {}", Flaw::CommitNotGroup);
-    assert!(said.lines().any(|l| l == want), "{want}:\n{said}");
-    let refused = lakelands_core::export::verify(&dir).unwrap_err();
-    assert!(
-        matches!(&refused, lakelands_api::Error::Unavailable { situation } if matches!(
-            &**situation,
-            Situation::Damaged { position: Some(Position(4)), flaw: Flaw::CommitNotGroup, .. })),
-        "{refused:?}"
-    );
+    assert!(refused_by_verify_py(&dir).lines().any(|l| l == want));
+    commit_refused(&dir, 4);
+}
+
+/// Each rule of a commit line, at the door: the committed vector with one
+/// commit line changed, refused at its group. The form is the writer's
+/// (`commit_of` in `verify.py`).
+#[test]
+fn a_commit_line_is_refused_for_each_rule_it_breaks() {
+    let file = fs::read(vectors().join("committed/log/00000000000000000000.jsonl")).unwrap();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("commit-rules");
+    let one = r#"["e",4,1,4202,615,"","","88a090f8bdfe66475a84d03d0b4239210ada8f38d9ff3a291765138f70c4ebaf"]"#;
+    let swaps = [
+        // Bytes that are not the one form, parsing as it does.
+        ("[\"c\",[", "[\"c\", [", 0),
+        // Two index lines for a group of one event.
+        (one, &format!("{one},{one}"), 4),
+        // An offset where no unit begins.
+        ("[\"e\",4,1,4202,", "[\"e\",4,1,4203,", 4),
+    ];
+    for (from, to, at) in swaps {
+        let i = file.windows(from.len()).position(|w| w == from.as_bytes());
+        let i = i.expect("the vector holds the line");
+        let made = [&file[..i], to.as_bytes(), &file[i + from.len()..]].concat();
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("log")).unwrap();
+        fs::write(dir.join("log/00000000000000000000.jsonl"), made).unwrap();
+        commit_refused(&dir, at);
+    }
+    let _ = fs::remove_dir_all(&dir);
 }
 
 /// The breaks of `framed.json`, by the code of the flaw each is refused for.
