@@ -3310,7 +3310,7 @@ async fn recorded_outputs(store: &Arc<dyn LakeStore>) -> Vec<serde_json::Value> 
 }
 
 /// Declares `doc` again, its embedding changed in a way that forces a settle
-/// (a field added), and says how often `text` was sent before and after,
+/// (a field it is made from added), and says how often `text` was sent before and after,
 /// with the outputs recorded before.
 async fn redeclared_sends(
     for_good: bool,
@@ -3321,12 +3321,14 @@ async fn redeclared_sends(
     let sent = backend.times(text);
     let outputs = recorded_outputs(&store).await;
     let cat = store.catalog(WriteContext::default());
+    let mut vec = embedding("m");
+    vec.embed.as_mut().unwrap().from.push("note".into());
     let decl = ty(
         "doc",
         vec![
             field("body", StorageKind::Text),
             field("note", StorageKind::Text),
-            embedding("m"),
+            vec,
         ],
     );
     cat.declare(&o, Declaration::Type(decl)).await.unwrap();

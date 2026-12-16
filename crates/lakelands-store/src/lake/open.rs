@@ -25,6 +25,8 @@ struct Opened {
     engine: Arc<dyn LakeEngine>,
     lease: Option<Lease>,
     written: Option<u64>,
+    /// The log's last position as the open found it, before any fold.
+    tip_at: u64,
     older: Option<String>,
 }
 
@@ -40,7 +42,9 @@ struct Opened {
 /// (004).
 fn opened(location: &Location, seams: &Seams, mode: OpenMode) -> Result<Opened> {
     let opener = opener(location, seams)?;
-    let written = log::one_format(&location.lake, opener.log_ends(location)?.as_ref())?;
+    let log_ends = opener.log_ends(location)?;
+    let written = log::one_format(&location.lake, log_ends.as_ref())?;
+    let tip_at = log_ends.map_or(0, |(_, tip)| tip.position.0);
     let (engine, older) = match opener.open(location, mode) {
         Err(e) if mode != OpenMode::Read && older_layout(&e).is_some() => {
             (opener.open(location, OpenMode::Rebuild)?, older_layout(&e))
@@ -65,6 +69,7 @@ fn opened(location: &Location, seams: &Seams, mode: OpenMode) -> Result<Opened> 
         engine,
         lease,
         written,
+        tip_at,
         older,
     })
 }
@@ -169,12 +174,17 @@ impl Lake {
             engine,
             lease,
             written,
+            tip_at,
             older: rebuilt_at_open,
         } = opened(location, &seams, mode)?;
         let rebuilds = mode == OpenMode::Rebuild || rebuilt_at_open.is_some();
         let began = std::time::Instant::now();
         let mut assembled = Lake::assemble(location, seams, engine, lease.clone());
         let lake = assembled.turn();
+        // The log's end is told before anything folds, so a host that
+        // watches `FoldedThrough` knows how far it has to go; the tell
+        // after the fold carries the tip the open's own appends move.
+        lake.level(Level::Tip, tip_at);
         // The last reclaim's time is read before the rebuild replaces the
         // projection that keeps it.
         if rebuilds {
@@ -288,9 +298,11 @@ impl Lake {
     /// engine that keeps no scratch.
     pub(crate) fn build_ahead(location: &Location, seams: Seams) -> Result<Built> {
         let opener = opener(location, &seams)?;
-        log::one_format(&location.lake, opener.log_ends(location)?.as_ref())?;
+        let log_ends = opener.log_ends(location)?;
+        log::one_format(&location.lake, log_ends.as_ref())?;
         let mut scratch = Lake::scratch(location, &seams)?.ok_or_else(keeps_no_scratch)?;
         let builder = scratch.turn();
+        builder.level(Level::Tip, log_ends.map_or(0, |(_, tip)| tip.position.0));
         let mut w = builder.writer();
         w.rebuilding = builder.engine.projection().folded_through()?.is_none();
         let built = builder.build(&mut w, false)?;

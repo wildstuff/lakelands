@@ -1011,7 +1011,10 @@ async fn the_answer_of_a_call_whose_caller_went_away_is_recorded() {
 fn note(more: bool) -> TypeDecl {
     let mut text = field("text", Text);
     text.authority = Authority::Shared;
-    let mut fields = vec![text, embedding("vec", 2, &["text"], "m")];
+    // `more` adds a field the vector is made from too: an input it computes
+    // from, not a field it leaves alone.
+    let from: &[&str] = if more { &["text", "m"] } else { &["text"] };
+    let mut fields = vec![text, embedding("vec", 2, from, "m")];
     fields.extend(more.then(|| field("m", Number)));
     type_decl("note", fields)
 }

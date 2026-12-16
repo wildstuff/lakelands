@@ -108,8 +108,19 @@ The fold decides when a field is due, from the log alone:
 - the function is declared again: every live record whose type names it;
 - a type is declared again with other functions on its fields: that
   type's live records;
-- a type whose fields are computed outside the lake is declared again,
-  whatever of it changed: that type's live records.
+- a type whose fields are computed outside the lake is declared again
+  and what it computes changed: a computing input, an embed or backed
+  declaration; that type's live records. A declaration that changes
+  none of them (a description, a plain field) derives no record again.
+  The one in force appended again by `recompute` derives them again, as
+  it is the way to retry what failed.
+
+The fold compares a `declared` type with the type in force in the
+completed form, as the doors do when they decide that a declaration is
+the one in force: a field that lists no input, which the lake completes,
+is the same field. Without that, a declaration that only edits a
+description would differ from the type in force by its completion, and
+would derive every live record again (lakelands#2196).
 
 "Declared again" is a `declared` event in the log: a declaration that
 differs from the one in force, or the one in force appended again by

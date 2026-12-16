@@ -140,7 +140,16 @@ async fn a_destroyed_version_takes_the_outputs_of_its_values(store: Store, reope
         "a write of p1's nick under {v2}, whose `both` also reads Ada of {v1}, is refused unavailable naming crm and {v1}; it answered {nicked:?}"
     );
     head_unmoved(store.as_ref(), before, "the write that re-plans p1").await?;
-    t.fields.push(field("extra", StorageKind::Text));
+    // `both` read from the same inputs in another order: what it computes
+    // changes, so the declaration re-plans it (one that changes nothing a
+    // field computes plans no record again).
+    t.fields.retain(|f| f.name.as_str() != "both");
+    t.fields.push(crate::fixture::computed_by(
+        "both",
+        StorageKind::Text,
+        "pair",
+        &["nick", "name"],
+    ));
     let declared = l.try_declare(t).await;
     ensure!(
         missing(declared.as_ref().err()),
