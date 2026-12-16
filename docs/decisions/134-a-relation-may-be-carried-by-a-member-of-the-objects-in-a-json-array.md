@@ -75,12 +75,13 @@ A relation carried by a `via` field over a `json` field may name a
   carrier rule (044, `docs/decisions/035-a-link-is-a-record.md`) keeps
   a relation's kind of carrier: a `via` field, link records, or none
   stored. It does not keep which field carries it: a redeclaration that
-  moves `via` from one field to another is accepted today, and the
-  edges are derived again from each record's state. A redeclaration
-  that adds, changes or drops a `member` is the same: accepted, and the
-  edges at every position are what the new declaration derives from
-  that position's state. Nothing is stored that the change leaves
-  behind.
+  moves `via` from one field to another is accepted today. A
+  redeclaration that adds, changes or drops a `member` is the same:
+  accepted, and in effect from its declare's position. The edges at a
+  position are what the declaration in force there derives from the
+  record's state there, as every engine reads a type at a position;
+  the edges an engine keeps for the head are filled again at the
+  declare. A read as of before the change walks the old member.
 - **A step of the log format** (`docs/log-format.md` §6). `member` is
   a new member of a relation declaration and of a match pair (below).
   Both refuse unknown members, so a reader of an earlier format would
@@ -134,7 +135,10 @@ A pair of a derived match (044) may name a `member` on its `from` side:
   element, so it does not: a verb, a set, a trigger or an `exists`
   whose path begins at a relation whose match holds a member pair is
   refused at the declaration under 055's `match_not_key`, naming the
-  relation and its target, whatever field its `to` names.
+  relation and its target, whatever field its `to` names. That case's
+  message says the match names fields other than the target's key; the
+  build rewords it to what both refusals share: the relation may reach
+  several records of its target, and a path steps through one.
 - **Everything else is 044's.** Read-only and resolved when a walk reads
   it; a condition may stand beside it; the rights probe the matched
   fields on both sides; it stores nothing, and declaring, changing or
@@ -157,7 +161,8 @@ A pair of a derived match (044) may name a `member` on its `from` side:
    record, once, as 091 extended it for string elements, and the
    stranding judgement of a holding relation reads the same keys (131).
 6. The path check: a relation whose match holds a member pair is
-   refused as a path's first step (`match_not_key`).
+   refused as a path's first step (`match_not_key`, its message
+   reworded as above).
 7. The bundle: a relation and a match pair in a bundle document take
    `member`, and the bundle's own check of a `via` field checks a
    `member` as `declare` does.
@@ -191,9 +196,10 @@ can check at a glance.
 keeps a relation from turning from stored edges into link records or
 into a match, where what was written under it would be lost or read
 another way. Which field, and which member of it, carries the edges is
-a reading of the record's state, and the edges are derived from that
-state again at every position; a changed member is a `declare`, as a
-changed `via` is.
+a reading of the record's state under the declaration in force: a
+changed member is a `declare`, as a changed `via` is, and takes effect
+from its position, while a read as of earlier reads the member then
+declared.
 
 ## Rejected
 
@@ -240,9 +246,9 @@ On every engine. A type `mandate` with a `json` field `pots`, and a type
    rewrite answers both.
 3. `declare::MEMBER_REFUSED_WHERE_IT_CANNOT_CARRY`: a `member` without
    `via`, over a `text` field, or empty is refused. A redeclaration that
-   changes the `member` is accepted, and a walk out of `m` answers what
-   the new member names, at the head and at a position before the
-   change.
+   changes the `member` is accepted: a walk out of `m` at the head
+   answers what the new member names, and a walk as of before the
+   change answers what the old member named.
 4. `walks::DERIVED_MEMBER_PAIR`: a derived relation
    `{"from": "pots", "member": "name", "to": "name"}` answers out of `m`
    the pots `core` and `growth`, and in from `core` the mandate `m`, the
