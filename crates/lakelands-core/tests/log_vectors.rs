@@ -1549,7 +1549,7 @@ fn the_negative_vector_commit_line_tampered_is_refused_at_its_group() {
 fn a_commit_line_is_refused_for_each_rule_it_breaks() {
     let file = fs::read(vectors().join("committed/log/00000000000000000000.jsonl")).unwrap();
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("commit-rules");
-    let one = r#"["e",4,1,4202,615,"","","88a090f8bdfe66475a84d03d0b4239210ada8f38d9ff3a291765138f70c4ebaf"]"#;
+    let one = r#"["e",4,1,4202,615,"","","769054b71a071efa2513c7198d45d31d12f94fb8d466924877c88bb7b86053a9"]"#;
     let swaps = [
         // Bytes that are not the one form, parsing as it does.
         ("[\"c\",[", "[\"c\", [", 0),
