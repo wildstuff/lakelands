@@ -911,8 +911,9 @@ impl Lake {
         let folded = self.at_log_end(w)?;
         {
             let view = self.engine.view(None)?;
-            w.ontology = Ontology::at(view.as_ref())?.named();
-            w.settings = settings_in(view.as_ref(), &w.ontology)?;
+            let shape = self.shape(view.as_ref())?;
+            w.ontology = shape.ontology.clone().named();
+            w.settings = shape.settings.clone();
         }
         if self.acts_known(w)? {
             let last = last_act(self.engine.view(None)?.as_ref())?;

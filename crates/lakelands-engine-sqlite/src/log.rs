@@ -523,7 +523,7 @@ impl Inflated {
         let head = serde_json::from_slice(&bytes[..feed]).map_err(|e| Flaw::NotJson {
             detail: Detail::json(&e),
         })?;
-        let (block, _) = Block::of(&head)?;
+        let (block, v) = Block::of(&head)?;
         let raw = lakelands_core::log::inflate(&block, &bytes[feed + 1..])?;
         let mut starts = vec![0];
         starts.extend(
@@ -545,13 +545,15 @@ impl Inflated {
             events,
             bytes,
         });
-        let events = lakelands_core::log::block_events(&frame).map(|(_, events)| events);
+        let prev = block.prev.clone();
+        let events = lakelands_core::log::block_events_raw(block, v, &raw);
+        let events = events.map(|(_, events)| events);
         Ok(Inflated {
             at,
             frame,
             raw,
             starts,
-            prev: block.prev,
+            prev,
             events,
         })
     }
