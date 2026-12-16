@@ -148,6 +148,10 @@ enum Several {
     /// Ten appends, each the function declared again with a change, and
     /// then a rebuild, which is what is measured.
     Rebuilt,
+    /// A thousand appends, each the type declared again with only its
+    /// description changed, and then a rebuild, which is what is measured
+    /// (lakelands#2196).
+    Described,
 }
 
 /// One cell of several declarations, on a fresh lake: loads the records of
@@ -160,7 +164,7 @@ async fn several(store: &dyn LakeStore, which: Several) {
         Several::Functions(k) => k,
         _ => 1,
     };
-    let bill = |e: &str| {
+    let bill_as = |e: &str, description: Option<String>| {
         let by = (0..k).map(|i| computed_by(&format!("d{i}"), Decimal, &format!("f{i}"), &["net"]));
         let sources = [
             sourced("n", Number),
@@ -168,8 +172,11 @@ async fn several(store: &dyn LakeStore, which: Several) {
             sourced("memo", Text),
         ];
         let e = derived("e", Decimal, e, &["net"]);
-        type_decl("bill", sources.into_iter().chain(by).chain([e]).collect())
+        let mut ty = type_decl("bill", sources.into_iter().chain(by).chain([e]).collect());
+        ty.description = description;
+        ty
     };
+    let bill = |e: &str| bill_as(e, None);
     let functions = |expr: &str| -> Vec<Declaration> {
         (0..k).map(|i| function(&format!("f{i}"), expr)).collect()
     };
@@ -204,6 +211,17 @@ async fn several(store: &dyn LakeStore, which: Several) {
                 .await
                 .unwrap();
             ("36", "6")
+        }
+        Several::Described => {
+            for i in 0..1_000 {
+                let again = bill_as("net * 2", Some(format!("described {i}")));
+                l.declare(again).await.unwrap();
+            }
+            let rebuilt = store.rebuild();
+            measured("a rebuild of 1 000 description-only declarations", rebuilt)
+                .await
+                .unwrap();
+            ("6", "6")
         }
     };
     let read = l.read("bill", "b000007").await.unwrap();
@@ -263,6 +281,7 @@ async fn recomputing_a_hundred_thousand_records() {
         Cell::Several(Several::Functions(2)),
         Cell::Several(Several::FunctionAndType),
         Cell::Several(Several::Rebuilt),
+        Cell::Several(Several::Described),
         Cell::Embedded,
     ];
     // All, or the one `LAKELANDS_TEST_CELLS` numbers from 0.

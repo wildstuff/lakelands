@@ -850,3 +850,78 @@ async fn a_removals_restate_is_scoped() {
          rebuild: {way:?}"
     );
 }
+
+/// The levels a meter was told, in order.
+#[derive(Default)]
+struct Told(std::sync::Mutex<Vec<(lakelands_api::seam::Level, u64)>>);
+
+impl lakelands_api::seam::Meter for Told {
+    fn count(&self, _: lakelands_api::seam::Metered<'_>, _: lakelands_api::seam::Count, _: u64) {}
+    fn level(&self, _: lakelands_api::seam::Metered<'_>, n: lakelands_api::seam::Level, v: u64) {
+        lock(&self.0).push((n, v));
+    }
+    fn observe(&self, _: lakelands_api::seam::Metered<'_>, _: lakelands_api::seam::Spread, _: u64) {
+    }
+}
+
+/// An open that folds tells the log's end before its first
+/// `FoldedThrough`, and tells `FoldedThrough` at each page it commits, in
+/// every mode that folds (lakelands#2193).
+#[test]
+fn an_open_that_folds_tells_the_tip_before_it_folds() {
+    use lakelands_api::seam::Level;
+    let events = 2 * PAGE as u64 + 100;
+    for mode in [OpenMode::Write, OpenMode::Rebuild] {
+        let name = format!("tip-first-{mode:?}").to_lowercase();
+        let opener = lakelands_engine_mem::MemoryOpener::new();
+        let seams = |meter: Option<Arc<Told>>| Seams {
+            engines: vec![Arc::new(opener.clone())],
+            meter: meter.map(|m| m as Arc<dyn lakelands_api::seam::Meter>),
+            ..Seams::default()
+        };
+        let location = Location::memory(name.as_str());
+        let (lake, cat, owner) = opened(&name, &location, seams(None));
+        let ty = serde_json::from_value(text_type("note", &["body"])).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            cat.declare(&owner, ty).await.unwrap();
+            for n in 0..events {
+                let row = serde_json::from_value(json!({"body": "x"})).unwrap();
+                let (t, k) = ("note".into(), format!("k{n}").into());
+                let put = cat.upsert(&owner, &t, &k, row, Default::default());
+                put.await.unwrap();
+            }
+        });
+        let end = lake.head().0;
+        // A stop that left the projection behind the log.
+        lake.engine.projection().clear().unwrap();
+        drop((lake, cat));
+        let meter = Arc::new(Told::default());
+        let _reopened = Lake::open(&location, seams(Some(meter.clone())), mode).unwrap();
+        let told = lock(&meter.0).clone();
+        let first = |l| told.iter().position(|(n, _)| *n == l);
+        let (tip, folded) = (first(Level::Tip), first(Level::FoldedThrough));
+        assert!(tip < folded, "{mode:?}: Tip first, told {told:?}");
+        assert_eq!(told[tip.unwrap()].1, end, "{mode:?}: the log's end");
+        let through = told.iter().filter(|(n, _)| *n == Level::FoldedThrough);
+        assert!(through.count() >= 3, "{mode:?}: a commit for each page");
+    }
+}
+
+/// A function field's inputs are part of what it computes: a changed list,
+/// or the same inputs in another order, is a change; a description is not
+/// (lakelands#2196).
+#[test]
+fn computing_changed_reads_the_inputs_of_a_function_field() {
+    let by = |inputs: &[&str], note: &str| {
+        ty(json!({"name": "doc", "fields": [
+            {"name": "a", "type": {"kind": "text"}},
+            {"name": "b", "type": {"kind": "text"}, "description": note},
+            {"name": "c", "type": {"kind": "text"}, "authority": "derived",
+             "function": "look", "depends_on": inputs}]}))
+    };
+    let base = by(&["a", "b"], "x");
+    assert!(!fold::computing_changed(&base, &by(&["a", "b"], "y")));
+    assert!(fold::computing_changed(&base, &by(&["b", "a"], "x")));
+    assert!(fold::computing_changed(&base, &by(&["a"], "x")));
+}

@@ -42,6 +42,15 @@ check reaches the hidden part and names it
 that something it may not know of reads, even where that part would
 take the change. The owner may, and so may one shown the part.
 
+### A declaration is compared with the type in force in its completed form
+
+The fold, a door and a migration's report compare a declared type with
+the type in force after the lake has completed it, as the check for "the
+one in force" does. An identical declaration re-settles what is computed
+outside, because only `recompute` appends one; any other declaration
+re-derives only what its computing changes
+(`docs/decisions/022-functions-are-declarations.md`).
+
 ### An annotation is a change of meaning
 
 A revision that changes only a declaration's `annotations`, a value
