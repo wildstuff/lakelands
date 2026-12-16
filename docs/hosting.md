@@ -1423,6 +1423,10 @@ ends, after a `release_idle` that came first. There is no such
 opener for the other engines: the memory engine has no reader pool, and
 PostgreSQL's readers are one pool per server, shared across lakes.
 
+On PostgreSQL `release_idle` trims the idle readers of that shared pool, so a
+call from one lake closes idle readers of every lake on the server, and the
+answer counts them all.
+
 ## How a host switches onto Lakelands
 
 A host that already has a store of its own moves in four steps.
