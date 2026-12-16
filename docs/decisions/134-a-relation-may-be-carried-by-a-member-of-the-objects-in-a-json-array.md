@@ -2,7 +2,9 @@
 
 ## What is decided
 
-**Proposed** on lakelands#2200, in the epic lakelands#2203 (2026-12-16).
+**Accepted** on lakelands#2200 (proposed 2026-12-16, in the epic
+lakelands#2203; accepted as written by the operator on 2026-12-16).
+The build lands in 0.42.0 (the operator, 2026-12-16).
 It extends `docs/decisions/091-a-field-carried-relation-over-an-array-of-keys-yields-one-edge-per-key.md`,
 `docs/decisions/044-a-relation-may-be-derived-from-matching-values.md`
 (a member pair matches a `json` field's members against a text or
@@ -86,10 +88,10 @@ A relation carried by a `via` field over a `json` field may name a
   a new member of a relation declaration and of a match pair (below).
   Both refuse unknown members, so a reader of an earlier format would
   read either as damage; the step's line names `member` on both under
-  `member_since`. The build rides the log-format step of the round that
-  builds it, or takes one of its own. 0.42.0's one step (format 31,
-  `docs/decisions/133-a-type-may-declare-fields-no-two-records-in-force-share-and-a-write-may-address-a-record-by-them.md`)
-  does not carry it.
+  `member_since`. It rides 0.42.0's one step, format 31 (record 133's),
+  since the operator took the build into 0.42.0 on 2026-12-16: step
+  31's line names `member` on both under `member_since`. See
+  `docs/decisions/133-a-type-may-declare-fields-no-two-records-in-force-share-and-a-write-may-address-a-record-by-them.md`.
 - **It may hold.** A `via` relation with a `member` may declare `holds`
   (131) where any `via` relation may. A record strands a purged record
   where one of its object elements' members names it, as an array
@@ -284,3 +286,5 @@ that builds it sizes its raise from measured lines under
   part also a record of its own, asked for the edge from the aggregate
   to its parts (lakelands#2200). The operator put the decision into
   0.42.0 and its build into a later round (2026-12-16).
+- Accepted as written (2026-12-16); the build taken into 0.42.0, riding
+  format 31.
