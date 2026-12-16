@@ -36,7 +36,9 @@ use lakelands_api::error::Result;
 use lakelands_api::id::{FieldName, Position, RecordKey, TypeName};
 use lakelands_api::ontology::{StorageKind, TypeDecl};
 use lakelands_api::record::StoredRecord;
-use lakelands_api::seam::{FeedFilter, SETTING_TYPE, SORT_INDEX_SETTING, is_kept_name};
+use lakelands_api::seam::{
+    FeedFilter, LOOKUP_INDEX_SETTING, SETTING_TYPE, SORT_INDEX_SETTING, is_kept_name,
+};
 use lakelands_api::write::Declaration;
 use lakelands_core::engines::{self, sorted_mark};
 use rusqlite::types::{FromSql, Value};
@@ -260,7 +262,8 @@ impl History {
 
     /// Put a state of one thing valid from `since`, keeping every other
     /// state: the one it supersedes ends at `since`, and it ends where the
-    /// next one, if any, begins. Answers whether it held a state before.
+    /// next one, if any, begins. Answers false where it replaced and ended
+    /// none and none follows: the row put is then the head.
     pub(crate) fn put(
         &self,
         conn: &Connection,
@@ -285,9 +288,6 @@ impl History {
         let mut args: Vec<&dyn ToSql> = ident.to_vec();
         args.push(&at);
         let values = columns.iter().map(|(_, v)| *v);
-        let set: Vec<String> = (columns.iter().enumerate())
-            .map(|(i, (c, _))| format!("{c} = ?{}", n + 2 + i))
-            .collect();
         // A thing never put before holds no state to replace, to end or to
         // end at: its row is the first, and the three reads that would say
         // so are one.
@@ -302,6 +302,9 @@ impl History {
         let replaced = if first {
             0
         } else {
+            let set: Vec<String> = (columns.iter().enumerate())
+                .map(|(i, (c, _))| format!("{c} = ?{}", n + 2 + i))
+                .collect();
             conn.prepare_cached(&format!(
                 "UPDATE {} SET {} WHERE {} AND since = ?{}",
                 self.table,
@@ -479,10 +482,12 @@ pub(crate) use heads;
 
 /// The id `names` gives `name`, made if it has none.
 pub(crate) fn name_id(conn: &Connection, name: &str) -> Result<i64> {
-    let insert = "INSERT INTO names (name) VALUES (?1) ON CONFLICT (name) DO NOTHING";
-    run(conn, insert, [name])?;
-    let id = one(conn, "SELECT id FROM names WHERE name = ?1", [name])?;
-    Ok(id.expect("a name just inserted is held"))
+    if let Some(id) = one(conn, "SELECT id FROM names WHERE name = ?1", [name])? {
+        return Ok(id);
+    }
+    // Not `RETURNING`, which holds its row in a table of its own.
+    run(conn, "INSERT INTO names (name) VALUES (?1)", [name])?;
+    Ok(conn.last_insert_rowid())
 }
 
 /// The statement of a read of the feed index with a test per `(column,
@@ -1321,12 +1326,12 @@ pub(crate) fn type_at(
 }
 
 /// The type a declaration's stored state holds, decoded once a thread for
-/// the same bytes: an apply asks for a type it declares when it puts the
-/// declaration and again when its commit indexes the records under it,
-/// and decoding the declaration was the larger part of both. The state is
-/// the key, whole, so a declaration put again under the same name is a
-/// different key and is decoded; `known` is the type the caller already
-/// holds for these bytes, from the declaration it serialised to them.
+/// the same bytes: a type is asked for again wherever records are put or
+/// indexed under it, and decoding the declaration was the larger part of
+/// that. The state is the key, whole, so a declaration put again under the
+/// same name is a different key and is decoded; `known` is the type the
+/// caller already holds for these bytes, from the declaration it serialised
+/// to them.
 fn decoded(state: String, known: Option<&TypeDecl>) -> Option<TypeDecl> {
     /// The states a thread keeps decoded before it starts over.
     const KEPT: usize = 256;
@@ -2339,19 +2344,22 @@ pub(crate) fn relook(
     heads: &engines::Heads,
     moved: Option<&BTreeSet<TypeName>>,
 ) -> Result<()> {
-    let mut was = BTreeSet::new();
-    for ty in moved.into_iter().flatten() {
-        let fields = looked_fields(conn, ty)?.into_iter();
-        was.extend(fields.map(|f| (ty.to_string(), f.to_string())));
-    }
-    if moved.is_none() {
-        let sql = "SELECT ty || char(9) || field FROM lookup_fields";
-        let rows: Vec<String> = column(conn, sql, [], Ok)?;
-        let rows = rows.iter().filter_map(|r| r.split_once('\t'));
-        was.extend(rows.map(|(t, f)| (t.to_owned(), f.to_owned())));
-    }
-    let setting =
-        |key: &str| head_record(conn, &TypeName::from(SETTING_TYPE), &RecordKey::from(key));
+    // Both reads are asked once, not once a moved type: a bundle moves
+    // every type it declares.
+    let sql = "SELECT ty || char(9) || field FROM lookup_fields";
+    let rows: Vec<String> = column(conn, sql, [], Ok)?;
+    let was: BTreeSet<(String, String)> = (rows.iter())
+        .filter_map(|r| r.split_once('\t'))
+        .filter(|(t, _)| moved.is_none_or(|m| m.contains(&TypeName::from(*t))))
+        .map(|(t, f)| (t.to_owned(), f.to_owned()))
+        .collect();
+    let (first, end) = under(LOOKUP_INDEX_SETTING);
+    let any = "SELECT EXISTS (SELECT 1 FROM keys WHERE ty = ?1 AND key >= ?2 AND key < ?3)";
+    let set: bool = one(conn, any, params![SETTING_TYPE, first, end])?.unwrap_or(false);
+    let setting = |key: &str| match set {
+        true => head_record(conn, &TypeName::from(SETTING_TYPE), &RecordKey::from(key)),
+        false => Ok(None),
+    };
     for (ty, f, comes) in engines::relooked(heads, moved, &was, setting)? {
         let field = FieldName::from(f.as_str());
         let numbered = heads.values().find_map(|d| match d {
@@ -2410,23 +2418,28 @@ pub(crate) fn put_declaration(
 ) -> Result<Option<TypeName>> {
     let ident = engines::declaration_key(&d.declaration);
     let state = serde_json::to_string(d).expect("a declaration serialises");
-    DECLARATIONS.put(conn, &[&ident], d.since, &state)?;
+    let held = DECLARATIONS.put(conn, &[&ident], d.since, &state)?;
     let Declaration::Type(t) = &d.declaration else {
         return Ok(None);
     };
     // The head is this declaration where it holds the bytes just put, and
     // then is `t` without being decoded; a later one is decoded and
-    // compared, as before.
-    let head: Option<String> = conn
-        .prepare_cached("SELECT state FROM declarations WHERE ident = ?1 AND until IS NULL")
-        .and_then(|mut s| s.query_row([&ident], |r| r.get(0)).optional())
-        .map_err(sql)?;
-    let head = head.and_then(|h| match h == state {
-        true => decoded(h, Some(t)),
-        false => decoded(h, None),
-    });
-    if head.as_ref() != Some(t) {
-        return Ok(None);
+    // compared, as before. Where no state was superseded and none follows,
+    // the row just put is the head without being read. `t` is then not kept
+    // for [`decoded`]: most declarations have no record yet and are spared
+    // the clone, and one that has is decoded when first asked for.
+    if held {
+        let head: Option<String> = conn
+            .prepare_cached("SELECT state FROM declarations WHERE ident = ?1 AND until IS NULL")
+            .and_then(|mut s| s.query_row([&ident], |r| r.get(0)).optional())
+            .map_err(sql)?;
+        let head = head.and_then(|h| match h == state {
+            true => decoded(h, Some(t)),
+            false => decoded(h, None),
+        });
+        if head.as_ref() != Some(t) {
+            return Ok(None);
+        }
     }
     // The rows go whole: the declaration may have dropped a field the index
     // kept. The mark follows the fields it leaves the index, which the
@@ -2465,17 +2478,20 @@ pub(crate) fn put_declaration(
     Ok(Some(t.name.clone()))
 }
 
+/// The bounds of every name under a dotted `prefix` (`/` follows `.`).
+fn under(prefix: &str) -> (String, String) {
+    let end = format!("{}/", prefix.trim_end_matches('.'));
+    (prefix.to_owned(), end)
+}
+
 /// Whether no mark and no `sort_index.`/`series_index.` setting key is held
 /// for `ty`, or, with `None`, for any type.
 fn unmarked(conn: &Connection, ty: Option<&TypeName>) -> Result<bool> {
     // The first and last name of each kind: the one type's, or every name
-    // under the prefix (`/` follows `.`).
+    // under the prefix.
     let span = |name: Option<String>, prefix: &str| match name {
         Some(name) => (name.clone(), name),
-        None => (
-            prefix.to_owned(),
-            format!("{}/", prefix.trim_end_matches('.')),
-        ),
+        None => under(prefix),
     };
     let sorted = span(ty.map(engines::sorted_mark), "sorted.");
     let chosen = span(ty.map(engines::chosen_mark), "chosen.");
