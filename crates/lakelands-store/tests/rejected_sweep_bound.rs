@@ -112,7 +112,7 @@ async fn rejected_sweep(fields_of_fit: usize) {
         .expect("re-declaring `fit` medium proposes one compute_sweep");
     let before = store.head().await.unwrap();
 
-    // The host's review rejects it, as Wild's compute review does when the
+    // The host's review rejects it, as a host does when the
     // backing plugin is absent.
     let rejected = tokio::time::timeout(
         Duration::from_secs(5),
