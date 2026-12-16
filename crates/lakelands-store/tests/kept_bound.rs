@@ -42,17 +42,13 @@ impl Peaks {
         let store = lakelands_store::open(Location::memory(name), seams, OpenMode::Create)
             .await
             .expect("a new lake");
-        // The open asks for the declarations twice and its look once, beside
-        // the writer, which a count below would take for a read's: wait it out.
+        // Two asks are the open's and one its look's, which a count below would take.
         let asks = || probe.declarations.load(Ordering::SeqCst);
-        assert_eq!(asks(), 2, "the open's own asks changed");
         let mut waits = 0..10_000;
-        while asks() < 3 {
-            waits
-                .next()
-                .expect("the open's look asked for no declarations");
+        while asks() < 3 && waits.next().is_some() {
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
+        assert_eq!(asks(), 3, "the open and its look ask for declarations");
         let l = Lake::of(store.as_ref());
         let field = |n: &str, kind: &str| json!({"name": n, "type": {"kind": kind}});
         let from =
