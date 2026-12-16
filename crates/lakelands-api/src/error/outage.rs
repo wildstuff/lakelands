@@ -946,6 +946,8 @@ catalog! {
         UnknownLine => "it holds a line it does not know",
         /// Its last commit line follows no event of its segment.
         CommitWithoutEvent => "its last commit line follows no event of its segment",
+        /// A commit line does not hold exactly its group's index lines.
+        CommitNotGroup => "the commit line does not hold its group's index lines: each event's position, fence, offset, length, id, prev and hash",
         /// A checkpoint is not the first event of a later file.
         CheckpointNotFirst => "a checkpoint is not the first event of a later file",
         /// A checkpoint does not name the position and hash before it.

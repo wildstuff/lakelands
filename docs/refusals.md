@@ -1233,6 +1233,7 @@ What is wrong with stored or exported events, a checkpoint, or the files that ho
 | `cannot_derive` | `type` (TypeName), `cause` (Error) | the fold cannot compute the derived fields of `{type}`: {cause} | The fold cannot compute a type's derived fields. |
 | `unknown_line` | — | it holds a line it does not know | A line of a kind it does not know. |
 | `commit_without_event` | — | its last commit line follows no event of its segment | Its last commit line follows no event of its segment. |
+| `commit_not_group` | — | the commit line does not hold its group's index lines: each event's position, fence, offset, length, id, prev and hash | A commit line does not hold exactly its group's index lines. |
 | `checkpoint_not_first` | — | a checkpoint is not the first event of a later file | A checkpoint is not the first event of a later file. |
 | `checkpoint_prev` | — | the checkpoint does not name the position and hash before it | A checkpoint does not name the position and hash before it. |
 | `checkpoint_files` | — | the checkpoint does not list the files before it | A checkpoint does not list the files before it. |
