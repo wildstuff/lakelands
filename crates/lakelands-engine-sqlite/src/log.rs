@@ -1657,7 +1657,9 @@ impl Log {
         let first = active.first;
         let paths = [segment_path(&self.dir, first), index_path(&self.dir, first)];
         for path in &paths[2 - usize::from(self.owed.min(2))..] {
-            if let Err(e) = File::open(path).and_then(|f| (self.sync)(path, &f)) {
+            // Opened for writing: Windows refuses to flush a read-only handle.
+            let opened = OpenOptions::new().write(true).open(path);
+            if let Err(e) = opened.and_then(|f| (self.sync)(path, &f)) {
                 self.unsynced = true;
                 return Err(io_error(Doing::Sync, Part::Log, e));
             }
