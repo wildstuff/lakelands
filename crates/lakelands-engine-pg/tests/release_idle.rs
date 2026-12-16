@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use lakelands_api::engine::{EngineOpener, LakeEngine, OpenMode};
 use lakelands_api::id::{Position, RecordKey, TypeName};
+use lakelands_api::location::Location;
 use lakelands_conformance::fixture::stored_record;
 use lakelands_engine_pg::PgOpener;
 
@@ -28,52 +29,58 @@ fn open_readers(url: &str) -> usize {
     n as usize
 }
 
-#[test]
-fn release_idle_closes_the_idle_readers_above_the_floor_once() {
-    let Some(url) = common::url_or_skip("the pg release_idle test") else {
-        return;
-    };
+/// A writer on a fresh schema that holds one record.
+fn seeded(url: &str, lake: &str) -> (String, Location, Arc<dyn LakeEngine>) {
     let schema = common::fresh_schema();
-    let location = common::location(&url, "idle", &schema);
+    let location = common::location(url, lake, &schema);
     let writer: Arc<dyn LakeEngine> = PgOpener.open(&location, OpenMode::Create).unwrap().into();
     let p = writer.projection();
     p.begin().unwrap();
     p.put_record(&stored_record("t", "a", Default::default(), 1))
         .unwrap();
     p.commit(Position(1)).unwrap();
-    let reader: Arc<dyn LakeEngine> = PgOpener.open(&location, OpenMode::Read).unwrap().into();
+    (schema, location, writer)
+}
 
-    // Reads that overlap leave several readers idle.
+fn read(engine: &dyn LakeEngine) {
+    let view = engine.view(None).unwrap();
+    view.get(&TypeName::from("t"), &RecordKey::from("a"))
+        .unwrap()
+        .unwrap();
+}
+
+/// Reads that overlap leave several readers idle; answers how many are open.
+fn overlapped(url: &str, engine: &Arc<dyn LakeEngine>) -> usize {
     let reads: Vec<_> = (0..3)
         .map(|_| {
-            let reader = reader.clone();
-            thread::spawn(move || {
-                for _ in 0..50 {
-                    let view = reader.view(None).unwrap();
-                    view.get(&TypeName::from("t"), &RecordKey::from("a"))
-                        .unwrap();
-                }
-            })
+            let engine = engine.clone();
+            thread::spawn(move || (0..50).for_each(|_| read(&*engine)))
         })
         .collect();
     for r in reads {
         r.join().unwrap();
     }
     thread::sleep(Duration::from_millis(20));
-    let open = open_readers(&url);
+    let open = open_readers(url);
     assert!(open > 1, "overlapping reads left {open} readers open");
+    open
+}
+
+#[test]
+fn release_idle_closes_the_idle_readers_above_the_floor_once() {
+    let Some(url) = common::url_or_skip("the pg release_idle test") else {
+        return;
+    };
+    let (schema, location, writer) = seeded(&url, "idle");
+    let reader: Arc<dyn LakeEngine> = PgOpener.open(&location, OpenMode::Read).unwrap().into();
+    let open = overlapped(&url, &reader);
 
     let closed = reader.release_idle(Duration::ZERO).unwrap();
     assert_eq!(closed, open - 1, "one reader stays on a read-only handle");
     assert_eq!(open_readers(&url), 1);
     assert_eq!(reader.release_idle(Duration::ZERO).unwrap(), 0);
     // A read after it opens what it needs again.
-    reader
-        .view(None)
-        .unwrap()
-        .get(&TypeName::from("t"), &RecordKey::from("a"))
-        .unwrap()
-        .unwrap();
+    read(&*reader);
     drop((reader, writer));
     common::drop_schema(&url, &schema);
 }
@@ -85,34 +92,9 @@ fn release_idle_keeps_one_reader_for_a_writer_and_none_after_its_lease() {
     let Some(url) = common::url_or_skip("the pg release_idle writer test") else {
         return;
     };
-    let schema = common::fresh_schema();
-    let location = common::location(&url, "idle_w", &schema);
-    let writer: Arc<dyn LakeEngine> = PgOpener.open(&location, OpenMode::Create).unwrap().into();
-    let p = writer.projection();
-    p.begin().unwrap();
-    p.put_record(&stored_record("t", "a", Default::default(), 1))
-        .unwrap();
-    p.commit(Position(1)).unwrap();
+    let (schema, _, writer) = seeded(&url, "idle_w");
     let lease = writer.take_lease("idle").unwrap();
-
-    let reads: Vec<_> = (0..3)
-        .map(|_| {
-            let writer = writer.clone();
-            thread::spawn(move || {
-                for _ in 0..50 {
-                    let view = writer.view(None).unwrap();
-                    view.get(&TypeName::from("t"), &RecordKey::from("a"))
-                        .unwrap();
-                }
-            })
-        })
-        .collect();
-    for r in reads {
-        r.join().unwrap();
-    }
-    thread::sleep(Duration::from_millis(20));
-    let open = open_readers(&url);
-    assert!(open > 1, "overlapping reads left {open} readers open");
+    let open = overlapped(&url, &writer);
 
     assert_eq!(writer.release_idle(Duration::ZERO).unwrap(), open - 1);
     assert_eq!(
