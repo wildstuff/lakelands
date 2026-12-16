@@ -501,8 +501,9 @@ fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
 }
 
 /// The segment of `blocked(name)` with its block's lines changed by `edit`
-/// and stored again as valid zlib under a head that says so: what only the
-/// hashes of the events and the block can refuse.
+/// and stored again as valid zlib under a head, index lines and a commit
+/// line that say so: what only the lines, their events' hashes and the
+/// block's can refuse.
 fn reblocked(
     name: &str,
     edit: impl Fn(&str) -> String,
@@ -530,29 +531,45 @@ fn reblocked(
     changed.extend(lakelands_core::canonical::to_vec(&head));
     changed.push(b'\n');
     changed.extend(&z2);
-    changed.extend(&bytes[head_end + 1 + stored..]);
+    // The block's index lines, and the commit line after it that holds
+    // them, name where it begins and its bytes.
+    let len = |end: usize| format!(",{at},{},", end - at);
+    let (was, is) = (len(head_end + 1 + stored), len(changed.len()));
+    let tail = std::str::from_utf8(&bytes[head_end + 1 + stored..]).unwrap();
+    changed.extend(tail.replace(&was, &is).bytes());
     std::fs::write(path, changed).unwrap();
+    let index = index_path(&dir, 0);
+    let lines = std::fs::read_to_string(&index).unwrap();
+    assert!(lines.contains(&was), "the index names the block");
+    std::fs::write(index, lines.replace(&was, &is)).unwrap();
     (dir, events)
 }
 
 /// A block re-deflated with one event changed, its zlib and its head valid,
 /// and a block whose event carries the `hash` the block leaves out, are
-/// refused at open: only the first event of the append is served.
+/// refused at open: only the event of the append before it is served. The
+/// block stored again unchanged is served whole.
 #[test]
 fn a_block_changed_under_a_valid_head_or_holding_a_hash_is_refused_at_open() {
     type Change = fn(&str) -> String;
-    let changes: [(&str, Change); 2] = [
+    let changes: [(&str, Change); 3] = [
+        ("unchanged", |raw| raw.to_owned()),
         ("changed", |raw| raw.replacen("\"n\":2", "\"n\":9", 1)),
-        // The last line is an event's; the first is the frame's.
+        // The last line is an event's (the first is the frame's), written
+        // canonical again so that only the member it holds is at fault.
         ("hash", |raw| {
-            let at = raw.trim_end().rfind('\n').unwrap() + 2;
-            format!("{}\"hash\":\"00\",{}", &raw[..at], &raw[at..])
+            let at = raw.trim_end().rfind('\n').unwrap() + 1;
+            let mut event: serde_json::Value = serde_json::from_str(raw[at..].trim_end()).unwrap();
+            event["hash"] = "00".into();
+            let line = lakelands_core::canonical::to_vec(&event);
+            format!("{}{}\n", &raw[..at], String::from_utf8(line).unwrap())
         }),
     ];
     for (name, edit) in changes {
         let (dir, events) = reblocked(name, edit);
         let mut reader = Log::open(&dir, false).unwrap();
-        assert_eq!(reader.read(Position(0), 9).unwrap(), events[..1], "{name}");
+        let n = if name == "unchanged" { 5 } else { 1 };
+        assert_eq!(reader.read(Position(0), 9).unwrap(), events[..n], "{name}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -750,17 +750,15 @@ fn a_file_of_lines_and_blocks_restores_every_event_and_every_break_is_refused() 
     );
     // A line that holds what the block decides, a line too many or too
     // few, and a line changed.
-    let position = inner(0, &|l| {
-        let mut line: Value = serde_json::from_slice(&l[1]).unwrap();
-        line["position"] = 1.into();
-        l[1] = canonical::to_vec(&line);
-    });
-    assert_eq!(
-        position,
-        Some(Flaw::FramedTwice {
-            member: "position".into()
-        })
-    );
+    for member in ["position", "hash"] {
+        let twice = inner(0, &|l| {
+            let mut line: Value = serde_json::from_slice(&l[1]).unwrap();
+            line[member] = 1.into();
+            l[1] = canonical::to_vec(&line);
+        });
+        let member = member.into();
+        assert_eq!(twice, Some(Flaw::FramedTwice { member }));
+    }
     assert_eq!(inner(1, &|l| l.push(l[0].clone())), Some(Flaw::BlockBytes));
     assert_eq!(inner(1, &|l| drop(l.pop())), Some(Flaw::BlockBytes));
     let changed = inner(0, &|l| {
