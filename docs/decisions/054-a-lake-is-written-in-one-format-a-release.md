@@ -433,3 +433,8 @@ them.
   `refused`, which says the refusal is permanent, and which a reader
   refuses as damage on an event of 29 or earlier. Lakes of 23 to 29 are
   read and carried up to it by a writer's open.
+- Amended by 133 (lakelands#2204) and 130 (lakelands#2140): format 31; a
+  type may declare `unique`, and the output of an embedding call is
+  written as the base64 of its `f32`s. A reader refuses either on an
+  event of 30 or earlier as damage. Lakes of 23 to 30 are read and
+  carried up to it by a writer's open.

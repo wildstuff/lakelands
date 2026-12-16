@@ -1,0 +1,14 @@
+{
+  "lake": "kept30",
+  "through": 14,
+  "hash": "5ee360d12d8d151b45c6de37a7e0bc1efb0d0b1244509cd9d07384c324096dd2",
+  "format": 30,
+  "segments": [
+    {
+      "file": "log/00000000000000000000.jsonl",
+      "first": 0,
+      "last": 14,
+      "digest": "c6e3f368f52b436b57ac100968cd431573f2f99366f47def7e86b38370e3b159"
+    }
+  ]
+}

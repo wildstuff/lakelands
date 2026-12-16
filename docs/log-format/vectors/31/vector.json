@@ -1,0 +1,5 @@
+{
+  "about": "An `output_recorded` of an embedding (§2.5): from format 31 its `output` is the base64 of the vector's little-endian `f32`s, here the vector (1, 0). The record is not declared in the vectors. It follows the last line of `further.json`.",
+  "line": "{\"body\":{\"field\":[\"article\",\"a9\",\"embedding\"],\"input\":\"3dd1971ea7075270a3549139407d505e732acbb6080aa276bb6afa24b3c1e5a2\",\"kind\":\"output_recorded\",\"output\":\"AACAPwAAAAA=\",\"seam\":\"embed:hash\"},\"cause\":37,\"context\":{\"depth\":0,\"origin\":\"direct\"},\"fence\":1,\"hash\":\"4b5b9606e1dd9a5a2c524b14c840ee32795fb48634b5fabd9fa24a9430ae8bad\",\"id\":\"00000000000000000000000000000065\",\"known_at\":\"2026-10-05T09:00:55.000000Z\",\"lake\":\"vectors\",\"origin\":\"system\",\"position\":101,\"prev\":\"7122e8c9d3d739a80a1b02eb11821a4f6a844aca72843e7bc4633b866ab71fe3\",\"v\":31,\"writer\":\"system:lakelands\"}",
+  "hash": "4b5b9606e1dd9a5a2c524b14c840ee32795fb48634b5fabd9fa24a9430ae8bad"
+}
