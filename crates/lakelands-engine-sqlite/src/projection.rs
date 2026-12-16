@@ -262,7 +262,8 @@ impl History {
 
     /// Put a state of one thing valid from `since`, keeping every other
     /// state: the one it supersedes ends at `since`, and it ends where the
-    /// next one, if any, begins. Answers whether it held a state before.
+    /// next one, if any, begins. Answers false where it replaced and ended
+    /// none and none follows: the row put is then the head.
     pub(crate) fn put(
         &self,
         conn: &Connection,
