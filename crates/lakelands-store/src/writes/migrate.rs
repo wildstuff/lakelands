@@ -586,7 +586,7 @@ impl Call<'_> {
         // Where the fold computes the type again, a record is decided as it
         // computes it, over the lake after the migration (lakelands#1070).
         let again = (!m.fill.is_empty() && computes(&after, &m.to.name))
-            || computing_changed(&before, &m.to);
+            || computing_changed(&before, &w.ontology.completed(&m.to));
         let (computing, plans) = (
             after.computing(std::slice::from_ref(&m.to.name)),
             Default::default(),

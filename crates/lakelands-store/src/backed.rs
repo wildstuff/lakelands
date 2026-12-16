@@ -226,6 +226,18 @@ pub(crate) fn computed_outside(o: &crate::ontology::Ontology, t: &TypeDecl) -> b
     (t.fields.iter()).any(|f| f.embed.is_some() || f.function.as_deref().is_some_and(backed))
 }
 
+/// Whether declaring `new` over `old` settles a type computed outside the
+/// lake again: only a declaration equal to the one in force, which the
+/// write plan drops and only the `recompute` door appends, as an operator
+/// retries a recorded failure. A declaration that differs settles it again
+/// only through what it computes differently, which the fold asks of the
+/// two declarations (`computing_changed`):
+/// an edit of the description, or of what no field computes, derives no
+/// record again.
+pub(crate) fn settled_again(o: &crate::ontology::Ontology, old: &TypeDecl, new: &TypeDecl) -> bool {
+    old == new && computed_outside(o, new)
+}
+
 /// The seam a function's outputs are recorded under.
 pub fn seam(f: &FunctionDecl) -> String {
     format!("function:{}:{}", f.backing, f.name)
