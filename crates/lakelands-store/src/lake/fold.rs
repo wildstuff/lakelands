@@ -994,7 +994,7 @@ impl Lake {
             } => {
                 let before = w.ontology.ty(&migration.to.name)?.clone();
                 let decl = Declaration::Type(migration.to.clone());
-                let again = computing_changed(&before, &migration.to);
+                let again = computing_changed(&before, &w.ontology.completed(&migration.to));
                 replacing(w, staged, &decl);
                 declared_by(&mut w.ontology, e);
                 projection.put_declaration(&decl, *version, Some(schema_hash), e.position)?;
@@ -1940,13 +1940,17 @@ pub(crate) fn computes_again(o: &Ontology, declaration: &Declaration) -> Vec<Typ
             .map(|t| t.decl.name.clone())
             .collect(),
         Declaration::Type(t) => match o.types.get(&t.name) {
-            Some(old)
-                if computing_changed(&old.decl, t)
-                    || crate::backed::settled_again(o, &old.decl, t) =>
-            {
-                vec![t.name.clone()]
+            Some(old) => {
+                // Compared as the lake keeps it, as `in_force` does.
+                let t = &o.completed(t);
+                if computing_changed(&old.decl, t) || crate::backed::settled_again(o, &old.decl, t)
+                {
+                    vec![t.name.clone()]
+                } else {
+                    vec![]
+                }
             }
-            _ => vec![],
+            None => vec![],
         },
         _ => vec![],
     }
@@ -1977,6 +1981,7 @@ pub(crate) fn fields_again(o: &Ontology, declaration: &Declaration) -> Vec<(Type
             let Some(old) = o.types.get(&t.name) else {
                 return vec![];
             };
+            let t = &o.completed(t);
             let outside = crate::backed::settled_again(o, &old.decl, t);
             let backed = |n: &str| {
                 o.functions

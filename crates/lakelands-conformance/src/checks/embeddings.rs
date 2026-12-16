@@ -30,6 +30,8 @@ check! { EMBED_OTHER_MODEL = an_embedding_whose_model_the_backend_does_not_make_
 check! { EMBED_NO_BACKEND = an_embedding_without_a_backend_is_refused_at_declare, "022, extended: with no embedding backend bound, declaring an embedding is refused as unbound, naming the model" }
 check! { EMBED_REDECLARED = a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_embeds_nothing_new, "022, extended: a change of `from` or `model` is a redeclaration that makes the field due on every live record, one call per distinct text; declaring it again unchanged reads the recorded vectors back", embedding }
 check! { EMBED_REDECLARED_PLAIN = a_redeclaration_that_computes_nothing_differently_derives_no_record_again, "022, extended (lakelands#2196): declaring an embedding-carrying type again with a change that touches none of what its fields compute (a plain field added) derives no record again, on a live declare and in the fold of the log after a rebuild; a change of `from` still does", embedding }
+check! { EMBED_RECOMPUTE_DERIVED = a_recompute_of_a_type_with_a_derived_field_retries_its_failed_embedding, "022, extended (lakelands#2196): `recompute` of a type appends it as declared, a derived field listing no input where the lake completes it; the fold compares it with the type in force in the completed form, so it is identical and retries a failed embedding", embedding }
+check! { EDIT_UNLISTED_INPUTS = a_description_edit_of_a_function_backed_type_with_unlisted_inputs_derives_nothing, "022, extended (lakelands#2196): a type whose function field lists no input, declared again with only a description changed, is compared in the completed form and derives no record again" }
 check! { EMBED_NO_TEXT = a_record_with_nothing_to_embed_holds_no_vector_and_embeds_nothing, "022, extended: with no `from` field holding text, the field holds no value and keeps metadata without an error, and nothing is called; the text written later makes it due", embedding }
 check! { EMBED_FAILURE_RETRIED = a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it, "022, extended: a failure is recorded, clears the field and puts its reason in the metadata, which names the model; `recompute` calls again for that text once, the later output holds and the vector fills every record holding it", embedding }
 check! { EMBED_NAMED = a_vector_the_log_holds_is_named_by_its_position_not_carried_again, "053 and log-format §2.5: an embedding declared over ten records sharing two texts leaves two `output_recorded` that carry a vector and eight that name their call's by `output_at`, which the feed answers at that position, carrying the vector, for the same seam and input; every record holds the vector, after a rebuild, a reopen without a backend and an export's import too, and nothing is embedded again", given, embedding }
@@ -462,6 +464,71 @@ async fn a_redeclaration_that_computes_nothing_differently_derives_no_record_aga
         is_east(&again),
         "`vec` made from `title` alone is computed again for every live record, which \
          retries the failure; it reads {again:?}"
+    );
+    Ok(())
+}
+
+async fn a_recompute_of_a_type_with_a_derived_field_retries_its_failed_embedding(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    // `embedded` lists no input: the lake completes it, the door does not.
+    let flag = derived("embedded", StorageKind::Boolean, "vec is not null", &[]);
+    l.declare(notes_with(
+        embedding("vec", 2, &["title"], EMBED_MODEL),
+        vec![flag],
+    ))
+    .await?;
+    let text = "Recompute derived harbour";
+    unplug_text(text);
+    l.upsert("note", "n1", json!({"title": text})).await?;
+    ensure!(
+        vec_of(store.as_ref(), "n1").await?.is_none() && embedded(text) == 1,
+        "the backend failed on {text:?}: `vec` holds no value after one call"
+    );
+    plug_text(text);
+    recomputed(&l).await?;
+    let got = vec_of(store.as_ref(), "n1").await?;
+    ensure!(
+        embedded(text) == 2 && is_east(&got),
+        "`recompute` of `note` calls once more for the failed text, though `embedded` was \
+         declared with no input; it was sent {} times in all and `vec` reads {got:?}",
+        embedded(text)
+    );
+    Ok(())
+}
+
+async fn a_description_edit_of_a_function_backed_type_with_unlisted_inputs_derives_nothing(
+    store: Store,
+) -> Held {
+    use crate::backing::{made, plug, unplug};
+    let token = "edit_unlisted";
+    let l =
+        super::backings::places(store.as_ref(), json!({"token": token, "echo": "code"})).await?;
+    let bare = computed_by("name", StorageKind::Text, "lookup", &[]);
+    let spot = |code: FieldDecl| type_decl("spot", vec![code, bare.clone()]);
+    l.declare(spot(field("code", StorageKind::Text))).await?;
+    unplug(token);
+    l.upsert("spot", "s1", json!({"code": "AT"})).await?;
+    plug(token);
+    let calls = made(token);
+    let before = store.head().await.must("reading the head")?;
+    let mut edited = field("code", StorageKind::Text);
+    edited.description = Some("the code of the spot".into());
+    l.declare(spot(edited)).await?;
+    let appended = events_from(store.as_ref(), before.next()).await?;
+    let records = appended
+        .iter()
+        .filter(|e| !matches!(&e.body, EventBody::Declared { .. }))
+        .count();
+    let r = l.read("spot", "s1").await?;
+    ensure!(
+        made(token) == calls && records == 0 && value(&r, "name").is_none(),
+        "a description edit of `spot`, whose `name` lists no input, computes nothing \
+         differently: no call (made {} more), no event but the declaration ({records}), and \
+         the failed `name` is not retried; it reads {:?}",
+        made(token) - calls,
+        value(&r, "name")
     );
     Ok(())
 }

@@ -1091,6 +1091,8 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_NO_BACKEND,
     embeddings::EMBED_REDECLARED,
     embeddings::EMBED_REDECLARED_PLAIN,
+    embeddings::EMBED_RECOMPUTE_DERIVED,
+    embeddings::EDIT_UNLISTED_INPUTS,
     embeddings::EMBED_NO_TEXT,
     embeddings::EMBED_FAILURE_RETRIED,
     embeddings::EMBED_NAMED,

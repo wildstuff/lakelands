@@ -628,6 +628,13 @@ impl Ontology {
         }
     }
 
+    /// `t` in the form the lake keeps: its computed fields completed.
+    pub fn completed(&self, t: &TypeDecl) -> TypeDecl {
+        let mut t = t.clone();
+        self.complete(&mut t);
+        t
+    }
+
     /// Whether `declaration` is the one in force, in the form the lake
     /// keeps: a type with its computed fields completed, and keyed as its
     /// records are, so a grouped view with its `key` written is the view
@@ -642,13 +649,11 @@ impl Ontology {
             // A type not held is not completed to be compared with nothing
             // (lakelands#2082).
             Declaration::Type(t) => self.types.get(&t.name).is_some_and(|e| {
-                let mut t = t.clone();
-                self.complete(&mut t);
                 let keyed = |mut t: TypeDecl| {
                     t.key = t.key_fields().to_vec();
                     t
                 };
-                keyed(e.decl.clone()) == keyed(t)
+                keyed(e.decl.clone()) == keyed(self.completed(t))
             }),
             Declaration::ValueType(v) => is(self.value_types.get(v.name.as_str()), v),
             Declaration::Verb(v) => is(self.verbs.get(&v.name), v),
