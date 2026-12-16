@@ -414,3 +414,10 @@ without reading the lake.
 - **Not a new tool.** The LLM-facing catalog does not ingest, and keeps
   `expected_version` on the write tools only.
 - **Not a log format step and not a seam method.**
+
+## How it came to be
+
+- Record 135 (lakelands#2201), 2026-12-16, extends what a window of this
+  record is: a call may be refused whole on a version conflict alone
+  while its other refusals quarantine, and several calls may land as one
+  window, whose staged records are judged together at its commit.

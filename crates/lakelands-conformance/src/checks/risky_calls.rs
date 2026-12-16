@@ -31,6 +31,7 @@ check! { SWEEP_PROPOSED = a_declaration_or_recompute_proposes_its_sweep_as_one, 
 check! { SWEEP_LISTED_WHOLE = a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record, "064 and 006: a proposed call is listed whole to a reviewer who reads every input and the field it fills, and of a sweep is answered every record of the type and holds `restricted`, whether or not a record is held; a sweep is there to a reviewer who holds `restricted` and no `only` alone; of those, a call is there in part, showing nothing, to one who may not read what it reads or fills, and it may be rejected but not accepted" }
 check! { CALL_NAMES_ITS_CAUSE = a_backing_is_told_the_write_that_set_its_call_off, "064: a backing is told the event that made its call due, its writer, the record, the source of an ingest, the write's context and an accept; the cause is no part of the call, so the same input is one call whoever writes it" }
 check! { EXPR_HAS_NO_RISK = an_expr_function_declares_no_risk_and_a_risk_is_described, "064: an `expr` function, which reaches nothing outside the lake, is refused a risk above low; a function's declared risk is what describe answers" }
+check! { REJECTED_SWEEP_ENDS = a_rejected_sweep_of_one_function_filling_two_fields_ends, "064: a type with two fields one function fills, declared again so that it resweeps, whose sweep is rejected, records the rejection once for each call and the sweep ends: the sweep's cursor passes every record, so none is asked or recorded again" }
 
 /// The seams a check that opens a second lake gives it.
 fn backed_seams() -> Seams {
@@ -1489,5 +1490,56 @@ async fn a_proposed_call_names_whom_its_write_was_for(store: Store) -> Held {
             e.on_behalf_of
         );
     }
+    Ok(())
+}
+
+async fn a_rejected_sweep_of_one_function_filling_two_fields_ends(store: Store) -> Held {
+    let token = "rejected_sweep_ends";
+    let l = Lake::of(store.as_ref());
+    let config = json!({"token": token, "echo": "subject"});
+    notify(&l, config.clone(), Risk::Low).await?;
+    let fills = |n| computed_by(n, StorageKind::Text, "notify", &["subject"]);
+    let fields = vec![
+        field("subject", StorageKind::Text),
+        fills("one"),
+        fills("two"),
+    ];
+    l.declare(type_decl("ticket", fields)).await?;
+    for k in ["w1", "w2", "w3"] {
+        l.upsert("ticket", k, json!({"subject": k})).await?;
+    }
+    let rev = reviewer(store.as_ref(), false);
+    notify(
+        &l,
+        json!({"token": token, "echo": "subject", "v": 2}),
+        Risk::High,
+    )
+    .await?;
+    let owed = sweeps(&l, &rev).await?;
+    let before = store.head().await.must("reading the head")?;
+    for sweep in owed {
+        l.cat
+            .reject(&rev, &sweep.id, "no".into())
+            .await
+            .must("rejecting a sweep")?;
+    }
+    let outputs = |evs: Vec<lakelands_api::event::Event>| {
+        let recorded = |e: &lakelands_api::event::Event| {
+            matches!(
+                e.body,
+                lakelands_api::event::EventBody::OutputRecorded { .. }
+            )
+        };
+        evs.iter().filter(|e| recorded(e)).count()
+    };
+    let first = outputs(crate::fixture::events_after(store.as_ref(), before).await?);
+    crate::fixture::pause(std::time::Duration::from_millis(300)).await;
+    let later = outputs(crate::fixture::events_after(store.as_ref(), before).await?);
+    ensure!(
+        first <= 6 && later == first,
+        "rejecting the sweep of two fields one function fills over three records records at \
+         most one output per call and ends; {first} were recorded when the reject returned \
+         and {later} after"
+    );
     Ok(())
 }

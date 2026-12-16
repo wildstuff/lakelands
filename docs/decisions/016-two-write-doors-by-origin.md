@@ -437,3 +437,4 @@ is just another caller later, not a change to the contract.
 - An ingest may ask its own commit window, `commit_window`, up to the lake's `limits.commit_window_max`; record writes sharing one append keep the lake's `commit_window_events` (lakelands#1496).
 - An ingest record may name its `expected_version`, compared at check 9, and a call may ask `all_or_nothing` and `whole_records` (125, lakelands#1994).
 - One ingest may carry many deliveries: a record may name its own `delivery`, which its event takes in place of the call's, its form judged as the call's beside the record's source form (087, lakelands#1528).
+- Record 135 (lakelands#2201) extends the one window a call is: a host may hold one window across several calls, landing it at one position on its commit, and a call may ask `conflicts_refuse_whole` (2026-12-16).

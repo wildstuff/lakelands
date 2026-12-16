@@ -58,6 +58,9 @@ struct Transaction {
     /// The declarations and the `lookup_index.<type>` settings it put: the
     /// commit decides the exact-text index's fields again for what they move.
     relook: engines::Relook,
+    /// Whether the lake holds no index mark nor index setting: read once,
+    /// forgotten when a setting is put.
+    quiet: Option<bool>,
 }
 
 /// One handle onto a lake kept by the SQLite engine.
@@ -129,12 +132,11 @@ pub(crate) fn connect(
     // The journal a release leaves outlives the connection (`release_lease`).
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
         .map_err(sql)?;
-    conn.execute_batch(&format!(
+    let mut pragmas = format!(
         "PRAGMA cache_size = -{cache};
          PRAGMA mmap_size = {};",
         u64::from(tuning.mmap_mb) * 1024 * 1024,
-    ))
-    .map_err(sql)?;
+    );
     if writer {
         // The journal and its synchronisation are fixed, not tuning: the
         // projection is rebuilt from the log, and the fold's crash safety
@@ -146,18 +148,17 @@ pub(crate) fn connect(
         // page: the setting is the connection's, not the file's.
         let pages: i64 = (conn.query_row("PRAGMA page_count", [], |r| r.get(0))).map_err(sql)?;
         if pages == 0 {
-            conn.execute_batch("PRAGMA page_size = 4096; PRAGMA auto_vacuum = INCREMENTAL;")
-                .map_err(sql)?;
+            pragmas += "PRAGMA page_size = 4096; PRAGMA auto_vacuum = INCREMENTAL;";
         }
-        conn.execute_batch(&format!(
+        pragmas += &format!(
             "PRAGMA secure_delete = ON;
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              PRAGMA wal_autocheckpoint = {};",
             tuning.wal_autocheckpoint_pages
-        ))
-        .map_err(sql)?;
+        );
     }
+    conn.execute_batch(&pragmas).map_err(sql)?;
     Ok(conn)
 }
 
@@ -945,7 +946,7 @@ impl ProjectionStore for SqliteLake {
         self.stage(at, |conn, t| {
             t.kept.clear();
             t.relook.declared(&d.declaration);
-            let redeclared = projection::put_declaration(conn, &d)?;
+            let redeclared = projection::put_declaration(conn, &d, &mut t.quiet)?;
             t.redeclared.extend(redeclared.map(|ty| (ty, at)));
             Ok(())
         })
@@ -963,6 +964,9 @@ impl ProjectionStore for SqliteLake {
             && !record.retired
             && lakelands_core::engines::lookup_index_type(record).is_some();
         self.stage(record.position, |conn, t| {
+            if record.ty.as_str() == lakelands_api::seam::SETTING_TYPE {
+                t.quiet = None;
+            }
             if !beside {
                 t.relook.record(record);
             }

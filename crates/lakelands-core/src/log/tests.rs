@@ -750,17 +750,15 @@ fn a_file_of_lines_and_blocks_restores_every_event_and_every_break_is_refused() 
     );
     // A line that holds what the block decides, a line too many or too
     // few, and a line changed.
-    let position = inner(0, &|l| {
-        let mut line: Value = serde_json::from_slice(&l[1]).unwrap();
-        line["position"] = 1.into();
-        l[1] = canonical::to_vec(&line);
-    });
-    assert_eq!(
-        position,
-        Some(Flaw::FramedTwice {
-            member: "position".into()
-        })
-    );
+    for member in ["position", "hash"] {
+        let twice = inner(0, &|l| {
+            let mut line: Value = serde_json::from_slice(&l[1]).unwrap();
+            line[member] = 1.into();
+            l[1] = canonical::to_vec(&line);
+        });
+        let member = member.into();
+        assert_eq!(twice, Some(Flaw::FramedTwice { member }));
+    }
     assert_eq!(inner(1, &|l| l.push(l[0].clone())), Some(Flaw::BlockBytes));
     assert_eq!(inner(1, &|l| drop(l.pop())), Some(Flaw::BlockBytes));
     let changed = inner(0, &|l| {
@@ -956,5 +954,35 @@ fn a_refused_failure_is_refused_before_format_30() {
     ] {
         let body = recorded(output);
         assert_eq!(misplaced(&in_format(REFUSED_SINCE - 1, body)), None);
+    }
+}
+
+/// The pairs a block gives without its bytes kept are the ones it restores
+/// to, and the hash a block's line gets in it is the one the event hashes to.
+#[test]
+fn block_events_give_what_restore_block_restores() {
+    let (values, mut events) = append(FORMAT, 0, &"0".repeat(64), 3);
+    frame_append(&mut events);
+    let frame = events[0].frame.clone().expect("a block");
+    let (block, pairs) = block_events(&frame).unwrap();
+    let (head, z) = block::split(&frame.bytes).unwrap();
+    let (_, v) = Block::of(&json_of(head).unwrap()).unwrap();
+    let (held, flaw) = block::restore_block((&block, v, z), None, true).unwrap();
+    assert_eq!(flaw, None);
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    let pair = |e: &Value| (EventId(text(&e["id"])), Digest(text(&e["hash"])));
+    let held: Vec<_> = held.iter().map(|(e, _)| pair(e)).collect();
+    assert_eq!(pairs, held);
+    let raw = inflate(&block, z).unwrap();
+    assert_eq!(block_events_raw(block, v, &raw).unwrap().1, pairs);
+    for (p, value) in values.iter().enumerate() {
+        let mut line = value.clone();
+        let prev = Digest(value["prev"].as_str().unwrap().into());
+        for member in ["hash", "position", "prev", "v"] {
+            line.as_object_mut().unwrap().remove(member);
+        }
+        let at = (Position(p as u64), &prev);
+        let made = block::in_block(line, FORMAT, None, at, None).unwrap();
+        assert_eq!(made["hash"], value["hash"], "event {p}");
     }
 }
