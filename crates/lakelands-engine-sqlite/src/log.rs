@@ -99,9 +99,7 @@
 //! again, so damage is refused as before. How a failed sync, a crash
 //! during the syncs and the lease's rewrite of the last group go is
 //! `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. A lone
-//! `lease_taken`, the first append under a lease `take_lease` answered,
-//! told by that place and never by its bytes, is flushed by the handle's
-//! next flush, and a writer
+//! `lease_taken` is flushed by the handle's next flush, and a writer
 //! finding the log where a release recorded it ended writes nothing again
 //! (`docs/decisions/132-an-append-flushes-the-disk-once-and-a-clean-open-flushes-nothing.md`).
 //!
@@ -898,9 +896,6 @@ pub(crate) struct Log {
     /// the segment, 2 after a lone `lease_taken`, which flushes none
     /// (module doc).
     pub(crate) owed: u8,
-    /// The fence of a lease `take_lease` answered on this handle that no
-    /// append, import or seal has written under yet: its first append is
-    /// the lease's `lease_taken` (module doc).
     pub(crate) opened: Option<u64>,
     /// The block the last read inflated, which the next read most often
     /// goes on in.
@@ -1657,7 +1652,6 @@ impl Log {
         let first = active.first;
         let paths = [segment_path(&self.dir, first), index_path(&self.dir, first)];
         for path in &paths[2 - usize::from(self.owed.min(2))..] {
-            // Opened for writing: Windows refuses to flush a read-only handle.
             let opened = OpenOptions::new().write(true).open(path);
             if let Err(e) = opened.and_then(|f| (self.sync)(path, &f)) {
                 self.unsynced = true;
@@ -1701,12 +1695,10 @@ impl Log {
         // The segment's flush commits the group; the index is written after
         // it is (module doc). A failed flush is written again (from a group
         // whose segment is owed its flush, where one is) and both files
-        // flushed; a second failure stops the handle. A lone `lease_taken`,
-        // told by its place (the first append under a lease), waits for the
-        // next append's flush.
-        let opens = self.opened.take().is_some_and(|f| fence == Some(f));
-        let lone = opens && events.len() == 1;
-        let flushing = usize::from(!lone);
+        // flushed; a second failure stops the handle. A lone `lease_taken`
+        // (the first append under the fence in `opened`) waits.
+        let first = self.opened.take().is_some_and(|f| fence == Some(f));
+        let flushing = usize::from(!(first && events.len() == 1));
         let mut written = self.put(parts, flushing);
         let again = matches!(written, Err((_, true)));
         if again {
