@@ -52,9 +52,11 @@ instead of five is the cheapest work there is.
 - **Budgets.** `cfg(feature)` sites ≤ 20 (features are one per engine);
   the store facade and every `pub trait` in `engine.rs` ≤ 116 methods;
   the core crates' (api, core, store and the three engines) product
-  code ≤ 126.1k lines and their specification (the conformance suite, unit
-  tests, which live in `tests.rs` files, never inline, and every
-  `tests/` beside `src/`) ≤ 218.7k. Each goes down by itself, its base
+  code and their specification (the conformance suite, unit tests,
+  which live in `tests.rs` files, never inline, and every `tests/`
+  beside `src/`) stay at or under the bases in
+  `scripts/gates/core-size.product.base` and
+  `scripts/gates/core-size.spec.base`. Each goes down by itself, its base
   is lowered to its count at the release, and it is raised only by the
   rule in `docs/budgets.md`: a decisive reason, cutting first, a
   measured size, and a recorded row. The gates refuse a raise without

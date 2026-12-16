@@ -1550,6 +1550,13 @@ impl Lake {
         Ok(())
     }
 
+    /// Drop every shape held. The count moves first, so that a read under
+    /// way keeps none ([`Self::shape`]).
+    pub(super) fn drop_shapes(&self) {
+        self.rebuilds.fetch_add(1, Ordering::SeqCst);
+        lakelands_api::error::lock(&self.shapes).clear();
+    }
+
     /// [`Self::rebuild`], under the writer's lock its caller holds. The
     /// whole log is folded into the scratch beside the projection and
     /// swapped in (071); the projection answers as it was until then, and
@@ -1572,8 +1579,7 @@ impl Lake {
             }
         }
         self.reclaim_kept();
-        self.rebuilds.fetch_add(1, Ordering::SeqCst);
-        lakelands_api::error::lock(&self.shapes).clear();
+        self.drop_shapes();
         self.keys.unlist();
         let began = std::time::Instant::now();
         self.level(Level::Rebuilding, 1);
@@ -1584,6 +1590,8 @@ impl Lake {
             // failed append's; the calls a write before it made due stay
             // that write's.
             if let Swapped::In(_) = self.rebuilt_beside(w, Beside::Rebuild)? {
+                // A read since the fold began built from what is replaced.
+                self.drop_shapes();
                 return self.catch_up_in(w);
             }
             self.engine.projection().clear()?;
@@ -1598,8 +1606,7 @@ impl Lake {
             folded
         })();
         drop(ended);
-        self.rebuilds.fetch_add(1, Ordering::SeqCst);
-        lakelands_api::error::lock(&self.shapes).clear();
+        self.drop_shapes();
         self.keys.unlist();
         folded?;
         self.measured(began, w.tip.as_ref().map_or(0, |t| t.0.0));

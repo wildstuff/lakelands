@@ -246,3 +246,32 @@ fn a_setting_put_before_the_declaration_starts_its_pair() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A stage asks once whether the lake holds a mark or a setting, and asks
+/// again after a setting put in it: a type redeclared after one is marked.
+#[test]
+fn a_setting_put_between_two_declarations_of_one_stage_marks_the_type() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("series-quiet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let location = Location::sqlite("series", &dir);
+    let engine = SqliteOpener.open(&location, OpenMode::Create).unwrap();
+    let p = engine.projection();
+    let bare = serde_json::from_value(json!({"declare": "type", "name": "book", "fields": []}));
+    p.begin().unwrap();
+    p.put_declaration(&bare.unwrap(), 1, None, Position(0))
+        .unwrap();
+    p.put_record(&setting("sort_index.book", json!(["title"]), 1))
+        .unwrap();
+    p.put_record(&setting("series_index.book", json!([["series", "at"]]), 1))
+        .unwrap();
+    p.put_declaration(&declaration(), 2, None, Position(1))
+        .unwrap();
+    p.commit(Position(1)).unwrap();
+    let db = rusqlite::Connection::open(dir.join("projection.db")).unwrap();
+    let q = "SELECT group_concat(k, ' ') FROM (SELECT k FROM meta \
+             WHERE k IN ('sorted.book', 'series.book') ORDER BY k)";
+    let marks: Option<String> = db.query_row(q, [], |r| r.get(0)).unwrap();
+    assert_eq!(marks.as_deref(), Some("series.book sorted.book"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

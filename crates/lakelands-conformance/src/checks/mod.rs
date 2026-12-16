@@ -282,6 +282,7 @@ pub const ALL: &[Check] = &[
     risky_calls::CALL_PROPOSAL_HOLDS_NO_INPUTS,
     risky_calls::CALL_PROPOSED_FOR,
     risky_calls::SWEEP_PROPOSED,
+    risky_calls::REJECTED_SWEEP_ENDS,
     risky_calls::SWEEP_LISTED_WHOLE,
     risky_calls::SWEEP_EXISTENCE_HIDES_NO_HOLD,
     risky_calls::DECISION_PER_RECORD,

@@ -196,6 +196,8 @@ impl Turn<'_> {
             Err(e) => return Err(e),
         };
         w.lease = Some(lease.clone());
+        // The holder before may have rebuilt: no shape held here is kept.
+        self.drop_shapes();
         let caught = self.catch_up_in(&mut w);
         drop(w);
         let taken = caught.and_then(|()| self.leased(&lease));

@@ -113,7 +113,7 @@ fn is_block_bytes(bytes: &[u8]) -> bool {
 
 /// A block's bytes as the seam holds them, split into its first line and
 /// its stored bytes.
-fn split(bytes: &[u8]) -> Result<(&[u8], &[u8]), Flaw> {
+pub(super) fn split(bytes: &[u8]) -> Result<(&[u8], &[u8]), Flaw> {
     let at = bytes.iter().position(|b| *b == b'\n');
     at.map(|at| (&bytes[..at], &bytes[at + 1..]))
         .ok_or(Flaw::NotABlock)
@@ -137,7 +137,19 @@ pub fn block_of(frame: &Frame) -> Option<Result<Block, Flaw>> {
 pub fn block_events(frame: &Frame) -> Result<(Block, Vec<(EventId, Digest)>), Flaw> {
     let (head, z) = split(&frame.bytes)?;
     let (block, v) = Block::of(&json_of(head)?)?;
-    let (events, flaw) = restore_block((&block, v, z), None, false)?;
+    let raw = inflate(&block, z)?;
+    block_events_raw(block, v, &raw)
+}
+
+/// [`block_events`] over a block already read (`v` its format) and inflated
+/// (`raw`, [`inflate`]'s answer), for a caller that holds both: every check
+/// is the same, the bytes are not inflated again.
+pub fn block_events_raw(
+    block: Block,
+    v: u64,
+    raw: &[u8],
+) -> Result<(Block, Vec<(EventId, Digest)>), Flaw> {
+    let (events, flaw) = restore_raw(&block, v, raw, false, false)?;
     if let Some(flaw) = flaw {
         return Err(flaw);
     }
@@ -288,7 +300,7 @@ pub fn inflate(block: &Block, z: &[u8]) -> Result<Vec<u8>, Flaw> {
 /// members `frame` holds, the `position` and `prev` given, the `id` its
 /// members decide where it holds none, and `hash` given, or computed
 /// where none is. A line that holds what the block decides is refused.
-fn in_block(
+pub(super) fn in_block(
     line: Value,
     v: u64,
     frame: Option<&Framed>,
@@ -318,7 +330,7 @@ fn in_block(
     }
     event["hash"] = match hash {
         Some(h) => h.0.clone().into(),
-        None => crate::engines::hash_of(event.clone()).into(),
+        None => canonical::sha256_hex(&event).into(),
     };
     Ok(event)
 }
@@ -440,7 +452,7 @@ type Held = (Value, Vec<u8>);
 /// is the block's. A line that does not restore is the flaw of its own
 /// event: the events before it are answered with it, so that the break is
 /// named at the position of the event that does not restore.
-fn restore_block(
+pub(super) fn restore_block(
     (block, v, z): (&Block, u64, &[u8]),
     before: Option<(Position, &Digest)>,
     strict: bool,
@@ -455,6 +467,18 @@ fn restore_block(
         }
     }
     let raw = inflate(block, z)?;
+    restore_raw(block, v, &raw, strict, true)
+}
+
+/// [`restore_block`] after its inflate: `raw` the block's inflated lines,
+/// and, `keep_bytes`, each event's canonical bytes (else they are empty).
+fn restore_raw(
+    block: &Block,
+    v: u64,
+    raw: &[u8],
+    strict: bool,
+    keep_bytes: bool,
+) -> Result<(Vec<Held>, Option<Flaw>), Flaw> {
     let (mut frame, mut out) = (None, Vec::with_capacity(block.events as usize));
     let mut prev = block.prev.clone();
     for (i, bytes) in raw[..raw.len() - 1].split(|b| *b == b'\n').enumerate() {
@@ -470,7 +494,11 @@ fn restore_block(
             let position = Position(block.first.0 + out.len() as u64);
             let event = in_block(line, v, frame.as_ref(), (position, &prev), None)?;
             prev = Digest(event["hash"].as_str().unwrap_or_default().to_owned());
-            let bytes = canonical::to_vec(&event);
+            let bytes = if keep_bytes {
+                canonical::to_vec(&event)
+            } else {
+                Vec::new()
+            };
             out.push((event, bytes));
             Ok(())
         };

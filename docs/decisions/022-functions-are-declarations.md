@@ -626,3 +626,4 @@ output that is not deterministic is recorded.
 - A call of a function above `low` risk is proposed and made once
   accepted, and every call names the write that set it off
   (lakelands#997, record 064).
+- Record 135 (lakelands#2201), 2026-12-16: an ingest may answer before the computed fields its writes set off, `defer_computed_fields`; the fields are computed after, in-process.

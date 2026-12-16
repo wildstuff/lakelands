@@ -1292,7 +1292,11 @@ impl Batch {
     fn fits(&self, d: &Due) -> bool {
         let room = self.calls.len() < EMBED_BATCH;
         (self.calls.first()).is_none_or(|(_, f, _)| {
-            room && model(&f.call).is_some() && model(&f.call) == model(&d.call)
+            // A call under the batch's one call's own key (the same seam
+            // and input, another field it fills) is that call: its answer
+            // fills both, so it joins where another call would not.
+            let same = self.calls.iter().all(|(_, c, _)| key(c) == key(d));
+            room && (same || model(&f.call).is_some() && model(&f.call) == model(&d.call))
         })
     }
 
@@ -1805,7 +1809,19 @@ fn answered(lake: &Turn<'_>, batch: Batch) -> Answered {
         }
         // A rejected call is answered so, and no backing is asked (064).
         if let Some(why) = took[*t].read.decides(d).and_then(|x| x.rejected.as_ref()) {
-            answers.insert(k, rejected(why));
+            let output = rejected(why);
+            // A sweep that has recorded this rejection holds it for the
+            // call: it counts as retried, as a failure does, so the sweep
+            // does not ask the call, nor record it, a second time.
+            if let Of::Sweep {
+                retried: Some(r), ..
+            } = &mut took[*t].left.of
+                && !r.insert(k.clone())
+                && recorded.as_ref() == Some(&output)
+            {
+                known.insert(k.clone());
+            }
+            answers.insert(k, output);
             continue;
         }
         let retried = match &mut took[*t].left.of {
