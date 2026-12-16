@@ -40,6 +40,11 @@ check!(
     "132: an append flushes the disk once",
     given
 );
+check!(
+    PLANTED_LEASE_TAKEN = a_lone_append_naming_lease_taken_flushes_once,
+    "132: a lone append whose bytes name `lease_taken` but which does not open a lease flushes once",
+    given
+);
 
 /// What a harness whose engine keeps its log in files lends the checks.
 pub trait Disk: Send + Sync {
@@ -211,5 +216,19 @@ async fn an_append_flushes_the_disk_once(store: Store, given: Given) -> Held {
     note(&store, "n2", "two").await?;
     let append = flushes(lake) - from;
     ensure!(append == 1, "an append flushed {append} times, not once");
+    Ok(())
+}
+
+async fn a_lone_append_naming_lease_taken_flushes_once(store: Store, given: Given) -> Held {
+    let Some(lake) = noted(&store, &given).await? else {
+        return Ok(());
+    };
+    let from = flushes(lake);
+    note(&store, "n2", "lease_taken").await?;
+    let append = flushes(lake) - from;
+    ensure!(
+        append == 1,
+        "an append naming `lease_taken` flushed {append} times, not once"
+    );
     Ok(())
 }

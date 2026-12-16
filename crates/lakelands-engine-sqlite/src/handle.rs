@@ -619,6 +619,7 @@ impl LakeEngine for SqliteLake {
                 return Err(engines::lease_held(&h.lease.holder, h.lease.fence));
             }
             if self.lease_file.renew(h)? {
+                lock(&self.log).opened = Some(h.lease.fence);
                 return Ok(h.lease.clone());
             }
             let (fence, current) = self.lease_file.recorded(h)?;
@@ -638,6 +639,7 @@ impl LakeEngine for SqliteLake {
         // refuses never locks the scratch the holder is about to swap in
         // (lakelands#1485).
         scratch::sweep(&self.dir, &self.lake, &mut log)?;
+        log.opened = Some(taken.lease.fence);
         drop(log);
         // The projection is brought to this build's under the lease, before
         // the holder folds; a rebuild's is cleared and made anew instead.

@@ -99,7 +99,9 @@
 //! again, so damage is refused as before. How a failed sync, a crash
 //! during the syncs and the lease's rewrite of the last group go is
 //! `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. A lone
-//! `lease_taken` is flushed by the handle's next flush, and a writer
+//! `lease_taken`, the first append under a lease `take_lease` answered,
+//! told by that place and never by its bytes, is flushed by the handle's
+//! next flush, and a writer
 //! finding the log where a release recorded it ended writes nothing again
 //! (`docs/decisions/132-an-append-flushes-the-disk-once-and-a-clean-open-flushes-nothing.md`).
 //!
@@ -874,14 +876,6 @@ fn flush(_: &Path, file: &File) -> io::Result<()> {
     file.sync_data()
 }
 
-/// Whether `event` is a `lease_taken`, whose flush the next one carries.
-fn lease_taken(event: &CanonicalEvent) -> bool {
-    event.frame.is_none()
-        && event.bytes.windows(13).any(|w| w == b"\"lease_taken\"")
-        && serde_json::from_slice::<serde_json::Value>(&event.bytes)
-            .is_ok_and(|v| v["body"]["kind"] == "lease_taken")
-}
-
 /// A write of the log's files; an error says whether a flush failed.
 type Put = std::result::Result<(), (io::Error, bool)>;
 
@@ -904,6 +898,10 @@ pub(crate) struct Log {
     /// the segment, 2 after a lone `lease_taken`, which flushes none
     /// (module doc).
     pub(crate) owed: u8,
+    /// The fence of a lease `take_lease` answered on this handle that no
+    /// append, import or seal has written under yet: its first append is
+    /// the lease's `lease_taken` (module doc).
+    pub(crate) opened: Option<u64>,
     /// The block the last read inflated, which the next read most often
     /// goes on in.
     held: Option<Inflated>,
@@ -1210,6 +1208,7 @@ impl Log {
             sync: flush,
             unsynced: false,
             owed: 0,
+            opened: None,
             held: None,
             proven: prove.then_some(None),
         };
@@ -1700,9 +1699,11 @@ impl Log {
         // The segment's flush commits the group; the index is written after
         // it is (module doc). A failed flush is written again (from a group
         // whose segment is owed its flush, where one is) and both files
-        // flushed; a second failure stops the handle. A lone `lease_taken`
-        // waits for the next append's flush.
-        let lone = fence.is_some() && events.len() == 1 && lease_taken(&events[0]);
+        // flushed; a second failure stops the handle. A lone `lease_taken`,
+        // told by its place (the first append under a lease), waits for the
+        // next append's flush.
+        let opens = self.opened.take().is_some_and(|f| fence == Some(f));
+        let lone = opens && events.len() == 1;
         let flushing = usize::from(!lone);
         let mut written = self.put(parts, flushing);
         let again = matches!(written, Err((_, true)));
@@ -1935,6 +1936,7 @@ impl Log {
     ) -> Result<Option<SegmentDigest>> {
         self.recover()?;
         self.flush_owed()?;
+        self.opened = None;
         let Some(active) = self.segments.last() else {
             return Ok(None);
         };

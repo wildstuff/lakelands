@@ -174,6 +174,12 @@ pub trait LakeEngine: Send + Sync {
     /// from it, if the positions do not continue the tip without a gap,
     /// or if the `prev` of each event is not the hash before it. The
     /// engine stores each event's bytes unchanged.
+    ///
+    /// The first append under a lease `take_lease` answered opens it with
+    /// the lease's `lease_taken` (`docs/log-format.md` §2.1); where it holds
+    /// that event alone, an engine may leave it unflushed until the handle's
+    /// next append, seal or release returns, and tells it by that place,
+    /// never by its bytes.
     fn append(&self, lease: &Lease, events: &[CanonicalEvent]) -> Result<()>;
 
     /// Append events carried over from another lake's log, unchanged, as

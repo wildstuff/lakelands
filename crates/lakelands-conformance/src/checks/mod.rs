@@ -215,6 +215,7 @@ pub const ALL: &[Check] = &[
     flushes::CLEAN_OPEN_SKIPS_THE_SETTLE,
     flushes::LOST_LEASE_TAKEN,
     flushes::ONE_FLUSH_PER_APPEND,
+    flushes::PLANTED_LEASE_TAKEN,
     fields::REWRITE_LEAVES_OTHER_WRITERS_FIELDS,
     fields::CLEAR_ON_INPUT_CHANGE,
     fields::KEEP_ON_INPUT_CHANGE,
