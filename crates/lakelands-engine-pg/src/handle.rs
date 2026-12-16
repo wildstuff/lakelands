@@ -871,6 +871,18 @@ impl LakeEngine for PgLake {
         Ok(())
     }
 
+    /// Close the idle readers not used for longer than `older_than`, down
+    /// to one when this handle may still write or was opened read-only,
+    /// and to none when its lease was released. The readers are the pool
+    /// the process's lakes on one server share, so a call from one lake
+    /// trims the idle readers of every lake on the server, and the answer
+    /// counts them all. A reader a read holds is never closed. A server
+    /// keeps no cache on a connection to give back.
+    fn release_idle(&self, older_than: std::time::Duration) -> Result<usize> {
+        let open = self.writing.is_none() || lock(&self.held).is_some();
+        Ok(self.readers.trim(older_than, usize::from(open)))
+    }
+
     fn lease_free(&self) -> Result<bool> {
         self.reading(|db| lease::free(db, &self.target.schema))
     }
