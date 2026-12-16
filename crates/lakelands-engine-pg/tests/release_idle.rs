@@ -77,3 +77,55 @@ fn release_idle_closes_the_idle_readers_above_the_floor_once() {
     drop((reader, writer));
     common::drop_schema(&url, &schema);
 }
+
+/// A writer's handle keeps one idle reader while it holds the lease, and
+/// none once it released it.
+#[test]
+fn release_idle_keeps_one_reader_for_a_writer_and_none_after_its_lease() {
+    let Some(url) = common::url_or_skip("the pg release_idle writer test") else {
+        return;
+    };
+    let schema = common::fresh_schema();
+    let location = common::location(&url, "idle_w", &schema);
+    let writer: Arc<dyn LakeEngine> = PgOpener.open(&location, OpenMode::Create).unwrap().into();
+    let p = writer.projection();
+    p.begin().unwrap();
+    p.put_record(&stored_record("t", "a", Default::default(), 1))
+        .unwrap();
+    p.commit(Position(1)).unwrap();
+    let lease = writer.take_lease("idle").unwrap();
+
+    let reads: Vec<_> = (0..3)
+        .map(|_| {
+            let writer = writer.clone();
+            thread::spawn(move || {
+                for _ in 0..50 {
+                    let view = writer.view(None).unwrap();
+                    view.get(&TypeName::from("t"), &RecordKey::from("a"))
+                        .unwrap();
+                }
+            })
+        })
+        .collect();
+    for r in reads {
+        r.join().unwrap();
+    }
+    thread::sleep(Duration::from_millis(20));
+    let open = open_readers(&url);
+    assert!(open > 1, "overlapping reads left {open} readers open");
+
+    assert_eq!(writer.release_idle(Duration::ZERO).unwrap(), open - 1);
+    assert_eq!(
+        open_readers(&url),
+        1,
+        "a writer holding the lease keeps one"
+    );
+    assert_eq!(writer.release_idle(Duration::ZERO).unwrap(), 0);
+
+    writer.release_lease(&lease).unwrap();
+    assert_eq!(writer.release_idle(Duration::ZERO).unwrap(), 1);
+    assert_eq!(open_readers(&url), 0, "a released lease keeps none");
+    assert_eq!(writer.release_idle(Duration::ZERO).unwrap(), 0);
+    drop(writer);
+    common::drop_schema(&url, &schema);
+}
