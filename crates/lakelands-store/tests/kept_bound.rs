@@ -42,6 +42,19 @@ impl Peaks {
         let store = lakelands_store::open(Location::memory(name), seams, OpenMode::Create)
             .await
             .expect("a new lake");
+        // The open's look at what the lake owes runs beside the writer and
+        // reads the state of each view declared by then, which a count
+        // below would take for a read's or an append's. A create asks for
+        // the declarations twice and the look once more: it is waited for,
+        // bounded, before a view is declared.
+        for _ in 0..10_000 {
+            if probe.declarations.load(Ordering::SeqCst) >= 3 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        let looked = probe.declarations.load(Ordering::SeqCst);
+        assert_eq!(looked, 3, "a create and its look");
         let l = Lake::of(store.as_ref());
         let field = |n: &str, kind: &str| json!({"name": n, "type": {"kind": kind}});
         let from =
