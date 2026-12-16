@@ -623,20 +623,7 @@ async fn a_catch_up_takes_the_shape_and_a_damaged_block_still_fails_the_open() {
         .await
         .unwrap();
     drop(store);
-    let mut walk = vec![dir.clone()];
-    let mut last = None;
-    while let Some(at) = walk.pop() {
-        for path in std::fs::read_dir(&at).unwrap().flatten().map(|e| e.path()) {
-            match path.is_dir() {
-                true => walk.push(path),
-                false if path.extension().is_some_and(|x| x == "jsonl") => {
-                    last = last.max(Some(path))
-                }
-                false => {}
-            }
-        }
-    }
-    let last = last.expect("a segment");
+    let last = dir.join("log").join(format!("{:020}.jsonl", 0));
     let mut bytes = std::fs::read(&last).unwrap();
     let at = bytes.len() - 6;
     bytes[at] ^= 0xff;
