@@ -214,7 +214,7 @@ pub const ALL: &[Check] = &[
     flushes::FENCE_PAST_A_ROLLED_BACK_LEASE,
     flushes::CLEAN_OPEN_SKIPS_THE_SETTLE,
     flushes::LOST_LEASE_TAKEN,
-    flushes::ONE_FLUSH_PAIR_PER_APPEND,
+    flushes::ONE_FLUSH_PER_APPEND,
     fields::REWRITE_LEAVES_OTHER_WRITERS_FIELDS,
     fields::CLEAR_ON_INPUT_CHANGE,
     fields::KEEP_ON_INPUT_CHANGE,

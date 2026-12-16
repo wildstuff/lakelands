@@ -80,19 +80,35 @@ fn appended(name: &str, events: &[CanonicalEvent]) -> std::path::PathBuf {
     dir
 }
 
-/// A crash during an append's syncs can leave its commit line on disk
-/// ahead of its bytes (060): short, zeroed, or another event's, or tear an
-/// index line before it. Every
-/// open checks the active segment's last group: a reader reads the log as
-/// ending before it, the writer cuts it off, and the reader then reads
-/// what the writer appends in its place. Where the group is the
-/// segment's only one, the log reads as empty.
+/// Where each group of a segment file ends, its commit line with it.
+fn group_ends(segment: &[u8]) -> Vec<usize> {
+    let line = |i: usize| segment[i..].iter().position(|b| *b == b'\n').unwrap();
+    let commits = (0..segment.len()).filter(|&i| segment[i..].starts_with(b"\n[\"c\","));
+    commits.map(|i| i + 2 + line(i + 1)).collect()
+}
+
+/// Zeroes the first index line of the last group, its line feed too.
+fn tear(bytes: &mut [u8]) {
+    let commit: &[u8] = b"[\"c\"]\n";
+    let end = bytes.len() - if bytes.ends_with(commit) { 6 } else { 0 };
+    let from = 6 + bytes[..end].windows(6).rposition(|w| w == commit).unwrap();
+    let to = from + bytes[from..].iter().position(|b| *b == b'\n').unwrap();
+    bytes[from..=to].fill(0);
+}
+
+/// A crash during an append's sync can leave its group's bytes short,
+/// zeroed, or another event's (132). Every open checks the active
+/// segment's last group: a reader reads the log as ending before it, the
+/// writer cuts it off, and the reader then reads what the writer appends
+/// in its place. Where the group is the segment's only one, the log reads
+/// as empty. An index line torn, its commit line kept or lost (the index
+/// is not flushed with its append), ends the log there for a reader too,
+/// and the writer writes the group's index lines again from the segment.
 #[test]
 fn a_last_group_whose_bytes_are_not_whole_was_never_answered() {
     let events = chained(8);
-    let len = |e: &[CanonicalEvent]| -> u64 { e.iter().map(|e| e.bytes.len() as u64 + 1).sum() };
     type Break = fn(&mut Vec<u8>, usize);
-    let cases: [(&str, usize, Break); 5] = [
+    let cases: [(&str, usize, Break); 6] = [
         ("short", 6, |bytes, from| bytes.truncate(from + 9)),
         ("zeroed", 6, |bytes, from| bytes[from..].fill(0)),
         ("another's", 6, |bytes, from| {
@@ -102,26 +118,24 @@ fn a_last_group_whose_bytes_are_not_whole_was_never_answered() {
             bytes.extend_from_slice(&tail[..half]);
         }),
         ("the only", 2, |bytes, _| bytes.fill(0)),
-        // The group's first index line, its line feed too, as zeros.
-        ("torn index", 6, |bytes, _| {
-            let commits: Vec<usize> = (0..bytes.len())
-                .filter(|&i| bytes[i..].starts_with(b"[\"c\"]\n"))
-                .collect();
-            let from = commits[commits.len() - 2] + 6;
-            let to = from + bytes[from..].iter().position(|b| *b == b'\n').unwrap();
-            bytes[from..=to].fill(0);
+        ("torn index", 6, |bytes, _| tear(bytes)),
+        ("torn index, its end lost", 6, |bytes, _| {
+            bytes.truncate(bytes.len() - 6);
+            tear(bytes);
         }),
     ];
     for (what, n, broken) in cases {
         let dir = appended(&what.replace(['\'', ' '], ""), &events[..n]);
         let segment = segment_path(&dir, 0);
-        let file = match what {
-            "torn index" => index_path(&dir, 0),
-            _ => segment.clone(),
-        };
-        let mut bytes = std::fs::read(&file).unwrap();
-        broken(&mut bytes, len(&events[..n - 2]) as usize);
-        std::fs::write(&file, bytes).unwrap();
+        let torn = what.starts_with("torn index");
+        let index = index_path(&dir, 0);
+        let file = if torn { &index } else { &segment };
+        let whole = std::fs::read(&segment).unwrap();
+        let ends = group_ends(&whole);
+        let from = ends.len().checked_sub(2).map_or(0, |g| ends[g]);
+        let mut bytes = std::fs::read(file).unwrap();
+        broken(&mut bytes, from);
+        std::fs::write(file, bytes).unwrap();
         let mut reader = Log::open(&dir, false).unwrap();
         let before = n as u64 - 2;
         let tip = before.checked_sub(1).map(Position);
@@ -133,11 +147,36 @@ fn a_last_group_whose_bytes_are_not_whole_was_never_answered() {
         let mut writer = Log::open(&dir, false).unwrap();
         writer.recover().unwrap();
         let held = std::fs::metadata(&segment).unwrap().len();
-        assert_eq!(held, len(&events[..n - 2]), "{what}: the writer cut it");
-        writer.append(Some(1), &events[n - 2..n]).unwrap();
+        if torn {
+            assert_eq!(held, whole.len() as u64, "{what}: the writer cut it");
+        } else {
+            assert_eq!(held, from as u64, "{what}: the writer cut it");
+            writer.append(Some(1), &events[n - 2..n]).unwrap();
+        }
         assert_eq!(reader.read(Position(0), 9).unwrap(), events[..n], "{what}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A seal pays the index's flush, so an index line torn in a sealed
+/// segment is damage, not the log's end, to a reader refreshing past it.
+#[test]
+fn a_torn_index_line_in_a_sealed_segment_is_damaged() {
+    let events = chained(8);
+    let dir = appended("torn-sealed", &events[..2]);
+    let mut reader = Log::open(&dir, false).unwrap();
+    let mut writer = Log::open(&dir, false).unwrap();
+    writer.recover().unwrap();
+    writer.append(Some(1), &events[2..6]).unwrap();
+    let sealed = writer.seal(Some(1), &mut |_| Ok(events[6..].to_vec()));
+    sealed.unwrap().expect("a segment sealed");
+    let index = index_path(&dir, 0);
+    let mut bytes = std::fs::read(&index).unwrap();
+    tear(&mut bytes);
+    std::fs::write(&index, bytes).unwrap();
+    let e = reader.refresh().unwrap_err();
+    assert!(format!("{e:?}").contains("NotJson"), "{e:?}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Only the last group can be ahead of its bytes: a segment shorter than
@@ -183,52 +222,48 @@ fn flaky(path: &Path, file: &std::fs::File) -> io::Result<()> {
     }
 }
 
-/// A failed sync, of the segment or of the index alone, is written again
-/// and synced once more (060). Failing once, the append answers as
-/// written. Failing twice, it answers that its outcome is not known, and
-/// the handle appends, seals and takes the lease no more; the lake opened
-/// again checks the group, keeps it, writes it again and syncs both files
-/// as a writer takes the lease, and goes on.
+/// A failed flush of the segment, the one an append waits for (132), is
+/// written again and both files flushed (060). Failing once, the append
+/// answers as written. Failing twice, its outcome is not known, and the
+/// handle appends, seals and leases no more; the lake opened again checks
+/// the group, keeps it, writes it again, syncs both files and goes on.
 #[test]
 fn a_failed_sync_is_written_again_and_a_second_failure_stops_the_handle() {
     use std::sync::atomic::Ordering::SeqCst;
     let events = chained(8);
-    for file in ["jsonl", "idx"] {
-        let dir = appended(&format!("unsynced-{file}"), &events[..2]);
-        let mut writer = Log::open(&dir, false).unwrap();
-        writer.sync = flaky;
-        *FAILING.lock().unwrap() = (1, file);
-        writer.append(Some(1), &events[2..4]).unwrap();
-        let read = Log::open(&dir, false).unwrap().read(Position(0), 9);
-        assert_eq!(read.unwrap(), events[..4], "{file}: written again");
-        *FAILING.lock().unwrap() = (2, file);
-        let e = writer
-            .append(Some(1), &events[4..6])
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("the outcome is not known"), "{file}: {e}");
-        *FAILING.lock().unwrap() = (0, "");
-        let refused = [
-            writer.append(Some(1), &events[6..]),
-            writer
-                .seal(Some(1), &mut |_| Ok(events[6..].to_vec()))
-                .map(|_| ()),
-            writer.recover(),
-        ];
-        for e in refused.map(Result::unwrap_err) {
-            assert!(e.to_string().contains("open the lake again"), "{file}: {e}");
-        }
-        let mut again = Log::open(&dir, false).unwrap();
-        again.recover().unwrap();
-        assert_eq!(again.read(Position(0), 9).unwrap(), events[..6], "{file}");
-        again.sync = flaky;
-        let asked = ASKED.load(SeqCst);
-        again.settle(None).unwrap();
-        let synced = ASKED.load(SeqCst) - asked;
-        assert_eq!(synced, 2, "{file}: the last group synced again");
-        again.append(Some(1), &events[6..]).unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
+    let file = "jsonl";
+    let dir = appended(&format!("unsynced-{file}"), &events[..2]);
+    let mut writer = Log::open(&dir, false).unwrap();
+    writer.sync = flaky;
+    *FAILING.lock().unwrap() = (1, file);
+    writer.append(Some(1), &events[2..4]).unwrap();
+    let read = Log::open(&dir, false).unwrap().read(Position(0), 9);
+    assert_eq!(read.unwrap(), events[..4], "{file}: written again");
+    *FAILING.lock().unwrap() = (2, file);
+    let e = writer.append(Some(1), &events[4..6]).unwrap_err();
+    let e = e.to_string();
+    assert!(e.contains("the outcome is not known"), "{file}: {e}");
+    *FAILING.lock().unwrap() = (0, "");
+    let refused = [
+        writer.append(Some(1), &events[6..]),
+        writer
+            .seal(Some(1), &mut |_| Ok(events[6..].to_vec()))
+            .map(|_| ()),
+        writer.recover(),
+    ];
+    for e in refused.map(Result::unwrap_err) {
+        assert!(e.to_string().contains("open the lake again"), "{file}: {e}");
     }
+    let mut again = Log::open(&dir, false).unwrap();
+    again.recover().unwrap();
+    assert_eq!(again.read(Position(0), 9).unwrap(), events[..6], "{file}");
+    again.sync = flaky;
+    let asked = ASKED.load(SeqCst);
+    again.settle(None).unwrap();
+    let synced = ASKED.load(SeqCst) - asked;
+    assert_eq!(synced, 2, "{file}: the last group synced again");
+    again.append(Some(1), &events[6..]).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// What a writer's lease writes again is the last group alone, for a
@@ -243,7 +278,8 @@ fn a_lease_writes_again_the_last_group_alone() {
         .chunks(2)
         .for_each(|g| writer.append(Some(1), g).unwrap());
     reader.read(Position(0), 10).unwrap();
-    let before: u64 = events[..8].iter().map(|e| e.bytes.len() as u64 + 1).sum();
+    let ends = group_ends(&std::fs::read(segment_path(&dir, 0)).unwrap());
+    let before = ends[ends.len() - 2] as u64;
     for (who, log) in [("the writer", &writer), ("a reader", &reader)] {
         let checked = log.segments.last().unwrap().checked.0;
         assert_eq!(checked, before, "{who} would write again from {checked}");
@@ -292,39 +328,6 @@ fn a_reader_checks_until_a_group_passes() {
     reader.refresh().unwrap();
     let tip = reader.tip().map(|t| t.0);
     assert_eq!(tip, Some(Position(7)), "the reader stalled");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A crash that lost the last commit line and tore a line of its group
-/// before it leaves a tail past the group the check passes: every read
-/// takes it as a crash's, and the writer cuts it. A commit line after the
-/// torn line makes it damage to a reader past its check.
-#[test]
-fn a_torn_line_past_the_group_the_check_passes_is_a_crash() {
-    let events = chained(6);
-    let dir = appended("tail", &events);
-    let index = index_path(&dir, 0);
-    let mut bytes = std::fs::read(&index).unwrap();
-    bytes.truncate(bytes.len() - (COMMITTED.len() - 1));
-    let commits: Vec<usize> = (0..bytes.len())
-        .filter(|&i| bytes[i..].starts_with(COMMITTED))
-        .collect();
-    let from = commits[commits.len() - 1] + COMMITTED.len();
-    let to = from + bytes[from..].iter().position(|b| *b == b'\n').unwrap();
-    bytes[from..=to].fill(0);
-    std::fs::write(&index, bytes).unwrap();
-    let mut reader = Log::open(&dir, false).unwrap();
-    assert_eq!(reader.read(Position(0), 9).unwrap(), events[..4]);
-    // A commit line after it makes the torn line damage.
-    let torn = std::fs::read(&index).unwrap();
-    std::fs::write(&index, [&torn[..], &COMMITTED[1..]].concat()).unwrap();
-    let e = reader.read(Position(0), 9).unwrap_err();
-    assert!(e.to_string().contains("damaged"), "{e}");
-    std::fs::write(&index, torn).unwrap();
-    let mut writer = Log::open(&dir, false).unwrap();
-    writer.recover().unwrap();
-    writer.append(Some(1), &events[4..]).unwrap();
-    assert_eq!(reader.read(Position(0), 9).unwrap(), events);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -435,7 +438,7 @@ fn blocked(name: &str) -> (std::path::PathBuf, Vec<CanonicalEvent>) {
 }
 
 /// Names `hash` for the index line of the event at `at` where its line names
-/// one now.
+/// one now, and in the commit line that holds it.
 fn rehashed(dir: &Path, at: usize, hash: &str) {
     let path = index_path(dir, 0);
     let index = std::fs::read_to_string(&path).unwrap();
@@ -455,6 +458,17 @@ fn rehashed(dir: &Path, at: usize, hash: &str) {
         .collect();
     assert_ne!(lines.join("\n") + "\n", index, "a line was changed");
     std::fs::write(path, lines.join("\n") + "\n").unwrap();
+    // The group's commit line in the segment holds the same line (132).
+    let segment = segment_path(dir, 0);
+    let mut held = std::fs::read(&segment).unwrap();
+    for (was, is) in index.lines().zip(&lines).filter(|(w, i)| w != i) {
+        let at = held
+            .windows(was.len())
+            .rposition(|w| w == was.as_bytes())
+            .unwrap();
+        held.splice(at..at + was.len(), is.bytes());
+    }
+    std::fs::write(segment, held).unwrap();
 }
 
 /// A block that restores is not hashed again event by event at open, but
@@ -470,7 +484,8 @@ fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
         assert!(super::ends(&dir).unwrap().is_some() && kept(&dir));
         let segment = segment_path(&dir, 0);
         let mut bytes = std::fs::read(&segment).unwrap();
-        let at = bytes.len() - 8;
+        // A byte of the block, before the group's commit line.
+        let at = bytes.windows(6).rposition(|w| w == b"\n[\"c\",").unwrap() - 8;
         bytes[at] ^= 1;
         match damage {
             "named" => rehashed(&dir, 4, &"0".repeat(64)),
@@ -478,7 +493,7 @@ fn a_last_block_whose_index_names_another_hash_is_refused_at_open() {
             _ => {}
         }
         let mut reader = Log::open(&dir, false).unwrap();
-        assert!(!kept(&dir), "the handle took the check or dropped it");
+        assert!(!kept(&dir), "the handle took the check: {damage}");
         let n = if damage == "kept" { 5 } else { 1 };
         assert_eq!(reader.read(Position(0), 9).unwrap(), events[..n]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -647,4 +662,55 @@ fn a_seal_after_an_open_holds_the_digest_the_appends_wrote() {
     let sealed = behind.seal(Some(1), &mut { next }).unwrap().unwrap();
     assert_eq!(sealed.digest, kept, "read whole past another's append");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A writer's open derives the index from the segment group by group and
+/// stops at the first whose commit line does not prove it: one naming
+/// positions that do not follow, an offset not where the group before it
+/// ends, a length not reaching the commit line, or a hash its event does
+/// not restore to. Nothing past it is derived; the cut takes it.
+#[test]
+fn deriving_the_index_stops_at_the_first_group_it_cannot_prove() {
+    let events = chained(6);
+    type Break = fn(&mut serde_json::Value);
+    let cases: [(&str, Break); 4] = [
+        ("positions", |c| {
+            c[1].as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .for_each(|e| e[1] = (e[1].as_u64().unwrap() + 2).into())
+        }),
+        ("offset", |c| {
+            c[1][0][3] = (c[1][0][3].as_u64().unwrap() + 1).into()
+        }),
+        ("length", |c| {
+            c[1][1][4] = (c[1][1][4].as_u64().unwrap() + 1).into()
+        }),
+        ("hash", |c| c[1][1][7] = "0".repeat(64).into()),
+    ];
+    for (what, broken) in cases {
+        let dir = appended(&format!("derive-{what}"), &events);
+        let (segment, index) = (segment_path(&dir, 0), index_path(&dir, 0));
+        let whole = std::fs::read(&segment).unwrap();
+        let ends = group_ends(&whole);
+        let line = whole[ends[1]..ends[2] - 1]
+            .rsplit(|b| *b == b'\n')
+            .next()
+            .unwrap();
+        let mut commit: serde_json::Value = serde_json::from_slice(line).unwrap();
+        broken(&mut commit);
+        let at = ends[2] - 1 - line.len();
+        let bytes = [&whole[..at], &serde_json::to_vec(&commit).unwrap(), b"\n"].concat();
+        std::fs::write(&segment, bytes).unwrap();
+        let kept = std::fs::read(&index).unwrap();
+        let one = kept.windows(6).position(|w| w == &COMMITTED[1..]).unwrap() + 6;
+        std::fs::write(&index, &kept[..one]).unwrap();
+        let mut writer = Log::open(&dir, false).unwrap();
+        writer.recover().unwrap();
+        let held = std::fs::metadata(&segment).unwrap().len();
+        assert_eq!(held, ends[1] as u64, "{what}: the cut takes the group");
+        let mut reader = Log::open(&dir, false).unwrap();
+        assert_eq!(reader.read(Position(0), 9).unwrap(), events[..4], "{what}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

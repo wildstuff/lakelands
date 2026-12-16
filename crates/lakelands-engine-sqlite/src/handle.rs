@@ -197,10 +197,12 @@ fn hold(dir: &std::path::Path) -> Result<File> {
 }
 
 impl SqliteLake {
-    /// Where the log ends, flushed, as a release records it.
+    /// Where the log ends, its segment flushed, as a release records it.
     fn ended(&self) -> Option<(u64, u64)> {
         let mut log = lock(&self.log);
-        log.flush_owed().ok()?;
+        if log.owed == 2 {
+            log.flush_owed().ok()?;
+        }
         log.end()
     }
 
@@ -886,7 +888,7 @@ impl ProjectionStore for SqliteLake {
     }
 
     fn commit(&self, through: Position) -> Result<()> {
-        let owed = lock(&self.log).owed;
+        let owed = lock(&self.log).owed == 2;
         let mut transaction = lock(&self.transaction);
         let t = transaction
             .take()

@@ -34,7 +34,7 @@ pub const PROOF_PAGE: u32 = 256;
 
 mod block;
 pub use block::{
-    BLOCK_BYTES, BLOCK_EVENTS, Block, Fault, Restored, Restoring, Unit, block_events,
+    BLOCK_BYTES, BLOCK_EVENTS, Block, COMMIT, Fault, Restored, Restoring, Unit, block_events,
     block_events_raw, block_of, derived_id, inflate, is_block, read_unit,
 };
 #[doc(hidden)]

@@ -47,20 +47,8 @@ async fn a_writers_open_refuses_a_held_ingest_sealed_under_another_source() {
         files.sort();
         files.pop().unwrap()
     };
-    // The line grows by the seal; its index entry's length and hash follow.
-    let path = last("log");
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(
-        text.matches(r#""source":"crm""#).count(),
-        1,
-        "one ingest of crm"
-    );
-    let text = text
-        .replace(r#""source":"crm""#, sealed)
-        .replace(&old, &hash);
-    std::fs::write(&path, text).unwrap();
-    let path = last("index");
-    let text = std::fs::read_to_string(&path).unwrap();
+    // The line grows by the seal; its index entry's length and hash follow,
+    // in the index and in the commit line that holds it (132).
     let entry = |line: &str| {
         let mut e: serde_json::Value = serde_json::from_str(line).unwrap();
         // An event line ends with its hash, whether it names `prev` or not.
@@ -69,9 +57,22 @@ async fn a_writers_open_refuses_a_held_ingest_sealed_under_another_source() {
             e[4] = (e[4].as_u64().unwrap() + sealed.len() as u64 - 14).into();
             e[last] = hash.as_str().into();
         }
-        e.to_string() + "\n"
+        e.to_string()
     };
-    std::fs::write(&path, text.lines().map(entry).collect::<String>()).unwrap();
+    let index = last("index");
+    let lines = std::fs::read_to_string(&index).unwrap();
+    let mut text = std::fs::read_to_string(last("log")).unwrap();
+    let crm = text.matches(r#""source":"crm""#).count();
+    assert_eq!(crm, 1, "one ingest of crm");
+    for (was, is) in lines.lines().map(|l| (l, entry(l))).filter(|(w, i)| w != i) {
+        text = text.replace(was, &is);
+    }
+    let text = text
+        .replace(r#""source":"crm""#, sealed)
+        .replace(&old, &hash);
+    std::fs::write(last("log"), text).unwrap();
+    let lines: String = lines.lines().map(|l| entry(l) + "\n").collect();
+    std::fs::write(&index, lines).unwrap();
     let db = rusqlite::Connection::open(dir.join("projection.db")).unwrap();
     db.execute("UPDATE meta SET v = v - 1 WHERE k = 'layout'", [])
         .unwrap();

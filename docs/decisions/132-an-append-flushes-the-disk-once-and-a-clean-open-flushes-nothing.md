@@ -5,12 +5,21 @@
 **Accepted** on lakelands#2093, in the epic lakelands#2125 (2026-12-15,
 by the operator, who answered questions 1 to 4 as recommended, and
 question 5 the same day after a second Linux disk). It extends
-`docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. 060's
-rules stay: the segment and the index are both on disk before an append
-returns, a failed sync writes the group again and a second failure stops
-the handle, and every open checks the last group's digest. This record
-changes how the two files reach the disk, and what a writer's open
-writes and flushes. The build is lakelands#2176.
+`docs/decisions/060-an-append-syncs-its-two-files-at-once.md`, and
+as built (option D, "D as built" below) it **narrows** 060's first
+rule. Before an append returns, the segment is on disk, and it holds
+the group's index lines in its commit line; the index is not. The
+index is owed a flush, which the next seal pays, and a writer's open
+writes it again from the segment. 060's other rules stay: a failed sync
+writes the group again and a second failure stops the handle, and
+every open checks the last group's digest. Record 060 is not edited,
+and its status does not change. This record changes how the files
+reach the disk, and what a writer's open writes and flushes. The build
+is lakelands#2176. Question 5's second answer, which took D in, is the
+operator's; the topic leader recorded it on lakelands#2176
+(https://github.com/wildstuff/lakelands/issues/2176#issuecomment-7752825659) and widened the
+issue's Owns line to the log format and core's log reader and export
+(see "The operator's answers").
 
 ### What it costs today
 
@@ -171,7 +180,9 @@ filesystem was not joining the two. 060 declined it for the format
 cost. It stays declined, unless the Linux column shows two `fdatasync`s
 side by side costing clearly more than one. On the measured Linux disk
 it does (12.2 ms against 6.1 ms), so that condition is met there and D
-is open question 5; this record does not reopen it by itself.
+is open question 5; this record does not reopen it by itself. The
+operator took D in (question 5's second answer); its build is "D as
+built".
 
 **E — Linux `sync_file_range` of the segment, `fdatasync` of the
 index.** It is rejected: `sync_file_range` writes neither the segment's
@@ -415,10 +426,20 @@ leaves every written byte in place.
    is greater, the log reads without it, a seal taken before any append
    flushes it first, and a projection that kept its fold is made again
    at the next open.
-5. The flush count: one per append on macOS (two `fdatasync`s on
-   Linux), and none for a clean open.
+5. The flush count: one per append, the segment's (one `F_FULLFSYNC`
+   on macOS, one `fdatasync` on Linux, the index none), and none for a
+   clean open (`an_append_flushes_its_segment_once`).
 
 ### The size of the build, a first reckoning
+
+*Stale:* this was reckoned before D. As built, against `develop` at
+the branch's last merge: the SQLite engine's `src` (its `tests.rs`
+left out) +489 −256 lines, net +233; the core +20 −2 for the commit
+line's skip (`log/block.rs`, `export.rs`); no line in the store facade
+or the engine traits. The specification: `checks/flushes.rs` 360 lines,
+its registration in `checks/mod.rs` 7, and the engine's own tests +169
+−151. The product base was raised 126 500 → 127 000 for it
+(`docs/budgets.md`). The first reckoning follows as it was written.
 
 - **Product:** about 220 lines in the SQLite engine, with nothing new
   in the store facade or the engine traits:
@@ -431,9 +452,11 @@ leaves every written byte in place.
 - **Specification:** about 500 lines: the five checks, about 350, and
   the power-cut sync hook, about 150.
 
-The cfg-feature budget is untouched: the macOS split is a
-`cfg(target_os)`, not a feature, and rustix's safe `fsync` and
-`fcntl_fullfsync` are already in the tree.
+The cfg-feature budget is untouched. As built there is no macOS
+split: the segment's flush is `File::sync_data` on every target, which
+the standard library makes `F_FULLFSYNC` on Apple and `fdatasync` on
+Linux, so the engine carries no `cfg(target_os)` and no rustix
+dependency of its own.
 
 ### The micro-bench
 
@@ -656,8 +679,67 @@ operator's.
    Linux disk first ("Linux measurement, second disk" above). Then the
    operator decided: the Linux bar is the macOS rule. **SQLite durable ≤
    memory + 3 ms + one `fdatasync` median**, measured in the same run,
-   and **the open of an empty lake ≤ 5 ms wall with zero flushes**. D
-   stays declined.
+   and **the open of an empty lake ≤ 5 ms wall with zero flushes**.
+
+   *Answer, second (2026-12-15), recorded on lakelands#2176 by the
+   topic leader:* D is in, in 0.41.0. The bar stays as
+   the first answer set it, and the bar needs an append that waits for
+   one flush, which only D gives on Linux: B is two flushes in a row
+   there. Format 30 has not shipped, and a release writes one format, so
+   D extends format 30 and adds no format of its own. How D is built is
+   "D as built" below.
+
+## D as built
+
+**The layout.** After each append's events, its segment holds the
+group's commit line: `["c",[<the group's index lines>]]`, one line,
+each index line as the index holds it, without its line feed, joined by
+commas (`docs/log-format.md` §4.2). The index keeps its lines and its
+own commit line as before. An append writes the segment's group with
+its commit line, then the index's lines, and flushes the segment alone:
+one `fdatasync` on Linux, one `F_FULLFSYNC` on macOS. The index is owed
+a flush, which the next seal pays. A release records the log's end
+without it: the segment, flushed, holds the index's lines, so a power
+cut after the release costs the next writer's open one derive, not
+every release one flush, and a clean open still flushes nothing. A
+failed flush is written again as 060 says, both files then.
+
+**What an open proves does not shrink.** A group is committed in the
+segment when its commit line follows its events whole and names exactly
+the index lines that end there. A handle reads the index first, as
+before, and checks a group's commit line in the segment against the
+index lines it read. A commit line that is missing after a group that
+had one, torn, or naming another end is the case of a torn tail today:
+the group was never answered, every handle reads the log before it, and
+the next writer cuts it off. A segment's group with no commit line after
+a group with none (a segment of format 29 or older, carried up in place)
+is read as before, by its index alone; so is the first group of a
+segment, whose events are whole, where its commit line is missing: the
+last group's digest check decides it, as today.
+
+**The index is derived from the segment.** A power cut may keep the
+segment's group and its commit line and take the index's lines back. A
+writer's open then reads the active segment past the index's end and,
+for each whole commit line whose events are whole at the offsets it
+names and pass the check of their hashes, writes those lines and the
+index's commit line to the index and flushes it, before it cuts and
+takes the lease. A reader does not derive: it reads what the index
+commits, which is the log before such a group, until a writer opens.
+The answered group is never lost: its commit line was flushed with it.
+
+**The power-cut checks** in `checks/flushes.rs` hold the single flush:
+an append flushes the segment once and the index not at all, and a
+power cut that keeps the segment and takes the index's last lines back
+reopens to the full log.
+
+**Against the bar** (this Linux host's NVMe, five runs, lakelands#2192):
+the first durable apply on a reopened lake is 13.61 ms against
+2.69 + 3 + 8.7 = 14.4 ms, met; on a fresh lake it is 16.44 ms against
+14.5 ms, **not met**, 2.0 ms over. That gap was there before D (25.7
+against 22.6 ms) and is not a flush: strace shows the append's one
+`fdatasync` and nothing else. It is carried to lakelands#2092, the cost
+of the first fold. The open of an empty lake is 1.83 ms with zero
+flushes, met.
 
 ## How it came to be
 
@@ -674,3 +756,6 @@ operator's.
 - Question 5 answered the same day, after the second disk: the Linux
   bar is the macOS rule. Built in lakelands#2176, with the five checks
   in the conformance suite (`checks/flushes.rs`).
+- The same day the operator took D into 0.41.0 (question 5's second
+  answer), built on the same branch. The topic leader recorded that
+  answer on lakelands#2176.

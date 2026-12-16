@@ -24,7 +24,8 @@ export or a SQLite lake directory holds it instead, reading only
 feed, each event restored from its line, its frame and the event before
 it (log-format §1.2) or from its block inflated by zlib (§1.5), an
 append's blocks running to its end, and every break of that form
-refused, positions
+refused, each commit line holding exactly the index lines of the group
+it closes (§4.2), positions
 consecutive from 0 and naming their files in 20 digits,
 the hash chain from 64 zeros, every checkpoint against the position,
 the hash and the digests of the files before it, over their restored
@@ -745,6 +746,10 @@ def units(raw, need):
         end = raw.find(b"\n", at)
         need(end >= 0, "the file ends inside a line")
         line, at = raw[at:end], end + 1
+        # A group's commit line (log-format §4.2) holds no event;
+        # `commit_lines` checks it.
+        if line.startswith(COMMIT):
+            continue
         if not line.startswith(b'{"block":'):
             yield line, None
             continue
@@ -843,6 +848,120 @@ def segment_events(raw, need):
     need(open_end is None, f"an append's blocks end before its last position {open_end}")
 
 
+COMMIT = b'["c",'
+
+# How the blocks lake's units fall into appends, each closed by a commit
+# line in `committed/`: the four lines that make the lake, two appends of
+# a line, the delivery's two blocks, and an append of a line.
+GROUPS = (4, 1, 1, 2, 1)
+
+
+def spans(raw, events):
+    """Each unit of a segment file's bytes `units` reads, with the events
+    `events` (the segment's, as `segment_events` restores them) it holds:
+    its offset, its bytes with their line feed, the length an index line
+    names, its events and whether it is a block. A commit line holds none
+    and is answered as itself, a frame line on a line of its own as a unit
+    of no event."""
+    at, taken = 0, 0
+    while at < len(raw):
+        start, end = at, raw.index(b"\n", at)
+        line, at = raw[start:end], end + 1
+        if line.startswith(COMMIT):
+            yield start, raw[start:at], len(line), None, False
+            continue
+        if line.startswith(b'{"block":'):
+            b = json.loads(line.decode("utf-8"))["block"]
+            at += b["stored"] + 1
+            n, block = b["events"], True
+        else:
+            read = json.loads(line.decode("utf-8"))
+            n, block = (0 if "body" not in read and ("events" in read or "frame" in read) else 1), False
+        yield start, raw[start:at], at - start - 1, events[taken:taken + n], block
+        taken += n
+
+
+def index_lines(group, first, full=False):
+    """The index lines of a group of units `spans` answers in the segment
+    starting at `first` (log-format §4.2): for each event `["e", position,
+    fence, offset, length, id, prev, hash]`, the offset and length its
+    line's or its block's, `id` empty (a block that restores decides its
+    ids), `prev` only on the segment's first event, and `hash` on a line's
+    event and on a block's last. With `full`, a block's events name their
+    id and hash each, the form an engine writes for a block that does not
+    restore as it was handed."""
+    out = []
+    for at, _, length, events, block in group:
+        for j, e in enumerate(events):
+            whole = full and block
+            out.append(["e", e["position"], e["fence"], at, length, e["id"] if whole else "",
+                        e["prev"] if e["position"] == first else "",
+                        e["hash"] if whole or not block or j == len(events) - 1 else ""])
+    return out
+
+
+def commit_of(lines):
+    """The commit line of a group with the index lines `lines`."""
+    return COMMIT + json.dumps(lines, separators=(",", ":"), ensure_ascii=False).encode("utf-8") + b"]"
+
+
+def commit_lines(raw, events, first, need):
+    """Check each commit line of a segment file's bytes against the group
+    it closes (log-format §4.2): it holds `"c"` and its group's index
+    lines, the first naming where a line or block after the commit line
+    before it begins, and they are, in the one form `commit_of` writes,
+    exactly the index lines of the units from there to the commit line.
+    `need(ok, why, position)` says a break at the group's first position
+    and exits."""
+    pending = []
+    for at, unit, length, held, block in spans(raw, events):
+        if held is not None:
+            pending.append((at, unit, length, held, block))
+            continue
+        here = next((u[3][0]["position"] for u in pending if u[3]), events[-1]["position"] + 1 if events else first)
+        line = unit[:-1]
+        try:
+            read = json.loads(line.decode("utf-8"))
+        except ValueError:
+            read = None
+        lines = read[1] if isinstance(read, list) and len(read) == 2 and read[0] == "c" else None
+        need(isinstance(lines, list) and lines and all(isinstance(x, list) and len(x) == 8 for x in lines),
+             "a commit line holds `\"c\"` and its group's index lines", here)
+        starts = [u[0] for u in pending]
+        need(lines[0][3] in starts and type(lines[0][3]) is int,
+             f"the commit line's first index line names offset {lines[0][3]}, where no line or block of its group begins", here)
+        group = pending[starts.index(lines[0][3]):]
+        here = next((u[3][0]["position"] for u in group if u[3]), here)
+        need(all(u[3] for u in group), "a commit line's group holds a frame line on a line of its own", here)
+        want, full = index_lines(group, first), index_lines(group, first, True)
+        need(len(lines) == len(want) and all(x in (w, f) for x, w, f in zip(lines, want, full))
+             and line == commit_of(lines),
+             "the commit line does not hold its group's index lines: each event's position, fence, offset, length, id, prev and hash", here)
+        pending = []
+
+
+def committed(raw):
+    """The blocks lake's segment file `raw` with a commit line closing each
+    of its appends (`GROUPS`), as a file-based engine of format 30 writes
+    it (log-format §4.2), and the same file with the second group's commit
+    line naming, as its one event's hash, the hash of the event before it."""
+    events = list(segment_events(raw, lambda ok, why: ok or sys.exit(f"FAIL blocks: {why}")))
+    units, out, groups = list(spans(raw, events)), b"", []
+    if len(units) != sum(GROUPS):
+        sys.exit(f"FAIL committed: the blocks lake holds {len(units)} units, and its appends {sum(GROUPS)}")
+    for n in GROUPS:
+        group = []
+        for _, unit, length, held, block in units[:n]:
+            group.append((len(out), unit, length, held, block))
+            out += unit
+        units = units[n:]
+        groups.append(index_lines(group, events[0]["position"]))
+        out += commit_of(groups[-1]) + b"\n"
+    bad = [list(x) for x in groups[1]]
+    bad[0][7] = events[bad[0][1] - 1]["hash"]
+    return out, out.replace(commit_of(groups[1]), commit_of(bad), 1)
+
+
 def verify_dir(root):
     """Check the segment files under `root/log/` alone; see the module doc."""
     log = root / "log"
@@ -869,8 +988,9 @@ def verify_dir(root):
         need(raw, f"{path.name} holds an event")
         need(raw.endswith(b"\n"), f"{path.name} ends in a line feed")
         # The segment's digest is over its events as restored (§4.2).
-        digested = hashlib.sha256()
+        digested, held = hashlib.sha256(), []
         for event in segment_events(raw, need):
+            held.append(event)
             digested.update(canonical(event) + b"\n")
             need(event.get("position") == position, f"the line is position {event.get('position')}")
             v = event.get("v")
@@ -930,6 +1050,13 @@ def verify_dir(root):
             prev = event["hash"]
             position += 1
         need(position > first, f"{path.name} holds an event")
+
+        def need_at(ok, why, at):
+            if not ok:
+                print(f"FAIL position {at}: {why}")
+                sys.exit(1)
+
+        commit_lines(raw, held, first, need_at)
         sealed.append({"first": first, "last": position - 1, "digest": digested.hexdigest()})
         print(f"ok   {path.name}: positions {first}..{position - 1}")
     print(f"ok   {root}: verified through position {position - 1}, hash {prev}")
@@ -1037,7 +1164,9 @@ def stamp(n):
     move to format `n`, and the ingest of `boxed.json` and the append of
     `apart.json` after it. The blocks lake is restamped on its own
     chain, its blocks formed and compressed again, and
-    `negative/torn-between-blocks` cut from it again. `negative/another-format` is written
+    `negative/torn-between-blocks` cut from it again, and `committed` and
+    `negative/commit-line-tampered` written from it with their commit
+    lines. `negative/another-format` is written
     from the first segment, its last event in format `n - 1`, and
     `negative/newer-format` from it in format `n + 1`. `carried-up`, the
     oldest format's vectors carried up by a writer's open, is restamped as
@@ -1137,6 +1266,11 @@ def stamp(n):
     raw = stamp_blocks(HERE / "blocks", n)
     second = raw.index(b'{"block":', raw.index(b'{"block":') + 1)
     (HERE / "negative" / "torn-between-blocks" / "log" / f"{0:020}.jsonl").write_bytes(raw[:second])
+    good, bad = committed(raw)
+    (HERE / "committed" / "log").mkdir(parents=True, exist_ok=True)
+    (HERE / "committed" / "log" / f"{0:020}.jsonl").write_bytes(good)
+    (HERE / "negative" / "commit-line-tampered" / "log").mkdir(parents=True, exist_ok=True)
+    (HERE / "negative" / "commit-line-tampered" / "log" / f"{0:020}.jsonl").write_bytes(bad)
     first = events[:sealed[0]["last"] + 1]
     last = restamp(json.loads(canonical(first[-1])), n - 1, first[-1]["prev"])
     path = HERE / "negative" / "another-format" / expected["segments"][0]["file"]
@@ -1407,6 +1541,32 @@ def main():
     check(said[-2] == heads[1]["first"] - 1
           and said[-1] == f"an append's blocks end before its last position {heads[1]['end']}",
           f"torn-between-blocks: refused after position {heads[1]['first'] - 1}, its append short of {heads[1]['end']}")
+
+    # The blocks lake as a file-based engine of format 30 writes it, a
+    # commit line closing each append (§4.2), which restores the same
+    # events; and the same file with one commit line naming a hash its
+    # event does not hash to, refused at that event's position.
+    good, bad = committed(raw)
+    check((HERE / "committed" / "log" / f"{0:020}.jsonl").read_bytes() == good and good.count(b"\n" + COMMIT) == len(GROUPS),
+          f"committed: the blocks lake with a commit line closing each of its {len(GROUPS)} appends")
+    check([canonical(e) for e in segment_events(good, need)] == [canonical(e) for e in events],
+          "committed: its commit lines hold no event; it restores the blocks lake's events")
+    commit_lines(good, events, 0, lambda ok, why, at: ok or check(False, f"committed at {at}: {why}"))
+    check(True, "committed: every commit line holds its group's index lines")
+    tampered = (HERE / "negative" / "commit-line-tampered" / "log" / f"{0:020}.jsonl").read_bytes()
+    said = []
+
+    def refused_at(ok, why, at):
+        if not ok:
+            said.append((at, why))
+            raise Refused(why)
+
+    try:
+        commit_lines(tampered, events, 0, refused_at)
+    except Refused:
+        pass
+    check(tampered == bad and said and said[0][0] == events[4]["position"] and said[0][1].startswith("the commit line does not hold"),
+          f"commit-line-tampered: refused at position {events[4]['position']}, its commit line naming a hash its event does not hash to")
 
     for n, want in [(1e21, "1e+21"), (1e-7, "1e-7"), (0.000001, "0.000001"), (333333333.3333333, "333333333.3333333"),
                     (-0.0, "0"), (9007199254740992.0, "9007199254740992"), (5e-324, "5e-324")]:

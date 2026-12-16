@@ -6,8 +6,8 @@
 //! the flushed file then held; a power cut puts back only that, drops the
 //! lease file, which is never flushed, and the projection, rebuilt from
 //! the log, or keeps it as a journal that reached the disk would, and
-//! opens the lake again. Without
-//! the hook, or on an engine without a log in files, every check holds.
+//! opens the lake again. Without the hook, or on an engine without a log
+//! in files, every check holds.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -25,7 +25,7 @@ use crate::prelude::*;
 
 check!(
     SURVIVES_A_POWER_CUT = a_returned_append_survives_a_power_cut,
-    "132: a record whose upsert returned reads back after a power cut that drops every byte not flushed",
+    "132: a record whose upsert returned reads back after a power cut that drops every byte not flushed, its index lines among them",
     given
 );
 check!(
@@ -44,8 +44,8 @@ check!(
     given
 );
 check!(
-    ONE_FLUSH_PAIR_PER_APPEND = an_append_flushes_its_segment_and_index_once,
-    "132: an append flushes its segment and its index once each, one after the other",
+    ONE_FLUSH_PER_APPEND = an_append_flushes_its_segment_once,
+    "132: an append flushes its segment once, its commit line in it, and its index not at all",
     given
 );
 
@@ -138,7 +138,7 @@ async fn cut(
     given: &Given,
     dirs: &(PathBuf, PathBuf),
     power: Power,
-) -> Result<Store> {
+) -> Result<Store, Failure> {
     let (dir, projection) = dirs.clone();
     let files = ["projection.db", "projection.db-wal", "projection.db-shm"].map(|name| {
         let path = projection.join(name);
@@ -162,7 +162,8 @@ async fn cut(
         };
         Arc::new(cut) as Arc<dyn EngineOpener>
     });
-    (given.fault)(store, Seams::default(), wrap).await
+    let opened = (given.fault)(store, Seams::default(), wrap).await;
+    opened.doing("opening the lake again, after a cut or not")
 }
 
 struct Cut {
@@ -241,20 +242,23 @@ async fn noted(store: &Store, given: &Given) -> Result<Option<(PathBuf, PathBuf)
     let lake = Lake::of(store.as_ref());
     lake.declare(type_of("note", &[("text", StorageKind::Text)]))
         .await?;
-    lake.upsert("note", "n1", json!({ "text": "one" })).await?;
+    note(store, "n1", "one").await?;
     Ok(watch(given))
+}
+
+/// Upserts the note `id` holding `text`.
+async fn note(store: &Store, id: &str, text: &str) -> Result<(), Failure> {
+    let lake = Lake::of(store.as_ref());
+    lake.upsert("note", id, json!({ "text": text })).await?;
+    Ok(())
 }
 
 async fn a_returned_append_survives_a_power_cut(store: Store, given: Given) -> Held {
     let Some(dirs) = noted(&store, &given).await? else {
         return Ok(());
     };
-    Lake::of(store.as_ref())
-        .upsert("note", "n2", json!({ "text": "two" }))
-        .await?;
-    let store = cut(store, &given, &dirs, Some(false))
-        .await
-        .doing("opening after a power cut")?;
+    note(&store, "n2", "two").await?;
+    let store = cut(store, &given, &dirs, Some(false)).await?;
     Lake::of(store.as_ref()).read("note", "n2").await?;
     Ok(())
 }
@@ -267,18 +271,12 @@ async fn rolled_back(store: Store, given: &Given) -> Result<Option<Rolled>, Fail
         return Ok(None);
     };
     let from = flushes(&dirs.0);
-    let store = cut(store, given, &dirs, None)
-        .await
-        .doing("opening the lake again")?;
+    let store = cut(store, given, &dirs, None).await?;
     let clean = flushes(&dirs.0) - from;
-    Lake::of(store.as_ref())
-        .upsert("note", "n2", json!({ "text": "two" }))
-        .await?;
+    note(&store, "n2", "two").await?;
     let before = fences(store.as_ref()).await?;
     let from = flushes(&dirs.0);
-    let store = cut(store, given, &dirs, Some(false))
-        .await
-        .doing("opening after a power cut")?;
+    let store = cut(store, given, &dirs, Some(false)).await?;
     let settled = flushes(&dirs.0) - from;
     let after = fences(store.as_ref()).await?;
     Ok(Some((clean, settled, before, after)))
@@ -321,9 +319,7 @@ async fn a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past(
         .await
         .doing("opening again")?;
     let lost = fences(store.as_ref()).await?;
-    let store = cut(store, &given, &dirs, Some(true))
-        .await
-        .doing("opening after a power cut")?;
+    let store = cut(store, &given, &dirs, Some(true)).await?;
     let after = fences(store.as_ref()).await?;
     ensure!(
         after.len() == lost.len()
@@ -333,21 +329,15 @@ async fn a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past(
     );
     for i in 0..4 {
         let text = format!("{i}").repeat(300 << 10);
-        Lake::of(store.as_ref())
-            .upsert("note", &format!("s{i}"), json!({ "text": text }))
-            .await?;
+        note(&store, &format!("s{i}"), &text).await?;
     }
-    let bound = Limits {
-        seal_after_bytes: 1,
-        ..limits()
-    };
+    let mut bound = limits();
+    bound.seal_after_bytes = 1;
     let store = (given.relimit)(store, Seams::default(), bound)
         .await
         .doing("opening to seal")?;
     let taken = fences(store.as_ref()).await?;
-    let store = cut(store, &given, &dirs, Some(false))
-        .await
-        .doing("opening after a power cut")?;
+    let store = cut(store, &given, &dirs, Some(false)).await?;
     let kept = fences(store.as_ref()).await?;
     let sealed = (log_events(store.as_ref()).await?.iter())
         .any(|e| matches!(e.body, EventBody::Checkpoint { .. }));
@@ -358,18 +348,13 @@ async fn a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past(
     Ok(())
 }
 
-async fn an_append_flushes_its_segment_and_index_once(store: Store, given: Given) -> Held {
+async fn an_append_flushes_its_segment_once(store: Store, given: Given) -> Held {
     let Some(dirs) = noted(&store, &given).await? else {
         return Ok(());
     };
     let from = flushes(&dirs.0);
-    Lake::of(store.as_ref())
-        .upsert("note", "n2", json!({ "text": "two" }))
-        .await?;
+    note(&store, "n2", "two").await?;
     let append = flushes(&dirs.0) - from;
-    ensure!(
-        append == 2,
-        "an append flushed {append} times, not its segment and index once each"
-    );
+    ensure!(append == 1, "an append flushed {append} times, not once");
     Ok(())
 }

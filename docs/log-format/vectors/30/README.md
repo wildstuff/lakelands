@@ -372,6 +372,19 @@ and every verifier refuses it at the second block's first position,
 - `python3 verify.py negative/torn-between-blocks`;
 - `lakelands_core::export::verify`, in `log_vectors.rs`.
 
+`committed/log/` is the blocks lake as a file-based engine writes it,
+each of its five appends closed by its commit line (§4.2): the four
+lines that make the lake, two appends of a line, the delivery's two
+blocks, and an append of a line. It restores the blocks lake's events
+and verifies to the same head. `negative/commit-line-tampered/log/` is
+the same file with the commit line of the append at position 4 naming,
+as its event's hash, the hash of the event before it. It is refused at
+position 4:
+- `python3 verify.py negative/commit-line-tampered`.
+
+Core's `export::verify` skips commit lines; its check is not in the
+tree yet (lakelands#2199).
+
 The random ids at positions 0, 1, 2, 3, 6 and 7 are fixed values, so the
 hashes are reproducible. A change to the format that changes these bytes
 changes this directory in the same pull request.
