@@ -1325,12 +1325,12 @@ pub(crate) fn type_at(
 }
 
 /// The type a declaration's stored state holds, decoded once a thread for
-/// the same bytes: an apply asks for a type it declares again when it puts
-/// the declaration and when its commit indexes the records under it, and
-/// decoding the declaration was the larger part of both. The state is
-/// the key, whole, so a declaration put again under the same name is a
-/// different key and is decoded; `known` is the type the caller already
-/// holds for these bytes, from the declaration it serialised to them.
+/// the same bytes: a type is asked for again wherever records are put or
+/// indexed under it, and decoding the declaration was the larger part of
+/// that. The state is the key, whole, so a declaration put again under the
+/// same name is a different key and is decoded; `known` is the type the
+/// caller already holds for these bytes, from the declaration it serialised
+/// to them.
 fn decoded(state: String, known: Option<&TypeDecl>) -> Option<TypeDecl> {
     /// The states a thread keeps decoded before it starts over.
     const KEPT: usize = 256;
@@ -2424,7 +2424,9 @@ pub(crate) fn put_declaration(
     // The head is this declaration where it holds the bytes just put, and
     // then is `t` without being decoded; a later one is decoded and
     // compared, as before. Where no state was superseded and none follows,
-    // the row just put is the head without being read.
+    // the row just put is the head without being read. `t` is then not kept
+    // for [`decoded`]: most declarations have no record yet and are spared
+    // the clone, and one that has is decoded when first asked for.
     if held {
         let head: Option<String> = conn
             .prepare_cached("SELECT state FROM declarations WHERE ident = ?1 AND until IS NULL")
