@@ -1297,6 +1297,20 @@ catalog! {
         Undeclared { #[serde(rename = "type")] ty: TypeName } => "`{ty}` is not a declared type",
         /// A declaration that names two or more types that are not declared.
         UndeclaredTypes { names: Names } => "it names the types {names}, which are not declared",
+        /// A uniqueness that names no field.
+        UniqueNoField { unique: ConstraintName } => "the uniqueness `{unique}` names no field",
+        /// A uniqueness that names a field twice.
+        UniqueFieldTwice { unique: ConstraintName, field: FieldName } => "the uniqueness `{unique}` names the field `{field}` twice",
+        /// A uniqueness that names a field its type does not declare.
+        UniqueFieldUndeclared { unique: ConstraintName, field: FieldName } => "the uniqueness `{unique}` names `{field}`, which the type does not declare",
+        /// A uniqueness that names a field computed or derived from other fields.
+        UniqueFieldNotStored { unique: ConstraintName, field: FieldName } => "the uniqueness `{unique}` names `{field}`, which is computed or derived from other fields",
+        /// A uniqueness that names a field whose kind cannot make a key part.
+        UniqueFieldKind { unique: ConstraintName, field: FieldName, kind: StorageKind } => "the uniqueness `{unique}` names `{field}` of kind {kind}, which cannot make a key part",
+        /// A uniqueness of boolean, date and date_time fields alone.
+        UniqueUnindexed { unique: ConstraintName } => "the uniqueness `{unique}` names no `text`, `reference`, `number` or `decimal` field, so no index narrows it",
+        /// A uniqueness named like another one or like a constraint of its type.
+        UniqueNameTaken { unique: ConstraintName } => "the uniqueness `{unique}` shares its name with another uniqueness or a constraint of the type",
         /// A valid time over a field that is neither a date-time nor a date.
         ValidTimeNotTime { field: FieldName, axis: String, kind: StorageKind } => "it names `{field}` as its `{axis}`, a {kind} field; a valid time is a date_time or a date field",
         /// A field its author may name, sent as a valid time where one over

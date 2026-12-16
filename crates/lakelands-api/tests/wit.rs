@@ -32,8 +32,8 @@ use lakelands_api::location::Limits;
 use lakelands_api::ontology::{
     Assignment, AtIngest, Authority, Cardinality, ComputedAt, ConstraintDecl, EmbedDecl, FieldDecl,
     FieldType, FunctionInput, Measure, OnInputChange, Precondition, RelationDecl, RetiredBy, Risk,
-    StorageKind, TriggerDecl, TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect, VerbScope, ViewDecl,
-    ViewParam, ViewSource,
+    StorageKind, TriggerDecl, TypeDecl, UniqueDecl, ValueTypeDecl, VerbDecl, VerbEffect, VerbScope,
+    ViewDecl, ViewParam, ViewSource,
 };
 use lakelands_api::principal::{HiddenWhere, Renamed, TypeGrants};
 use lakelands_api::query::{
@@ -369,6 +369,14 @@ fn type_decl() -> TypeDecl {
         field_meta: true,
         description: Some("d".into()),
         label: Some("l".into()),
+        unique: vec![unique_decl()],
+    }
+}
+
+fn unique_decl() -> UniqueDecl {
+    UniqueDecl {
+        name: "once".into(),
+        fields: vec!["f".into()],
     }
 }
 
@@ -1264,6 +1272,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
         ),
         ("migration_report", members(&migration_report())),
         ("constraint_decl", members(&constraint_decl())),
+        ("unique_decl", members(&unique_decl())),
         ("precondition", members(&precondition())),
         ("breach", members(&breach())),
         // A case is flattened into its object: its parameters (here `type`

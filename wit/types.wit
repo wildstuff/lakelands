@@ -380,6 +380,8 @@ interface types {
         annotations: list<tuple<string, json>>,
         /// What every record of the type holds, judged at every write door.
         constraints: list<constraint-decl>,
+        /// Sets of fields whose values no two records in force share.
+        unique: list<unique-decl>,
     }
 
     /// What `ingest` does with a record that breaks a constraint.
@@ -392,6 +394,13 @@ interface types {
         holds: condition,
         description: option<string>,
         at-ingest: at-ingest,
+    }
+
+    /// Fields whose values, taken together, no two records of the type
+    /// in force share.
+    record unique-decl {
+        name: constraint-name,
+        fields: list<field-name>,
     }
 
     record value-type-decl {

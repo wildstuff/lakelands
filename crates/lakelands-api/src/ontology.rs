@@ -1690,6 +1690,20 @@ pub struct TypeDecl {
     /// on the record as written (lakelands#1119).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<ConstraintDecl>,
+    /// Sets of fields whose values no two records in force share.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unique: Vec<UniqueDecl>,
+}
+
+/// Fields whose values, taken together, no two records of the type in
+/// force share.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UniqueDecl {
+    /// The uniqueness's name, distinct from the type's constraints.
+    pub name: ConstraintName,
+    /// The fields, in the order the address names their values.
+    pub fields: Vec<FieldName>,
 }
 
 /// A constraint over a record of its type: a condition over the record's

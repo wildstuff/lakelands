@@ -367,6 +367,7 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_HELD_ON_EVERY_WALK,
     constraints::CONSTRAINT_WALK_GRANTED_BY_FIELDS,
     constraints::CONSTRAINT_NAME_UNTOLD,
+    constraints::UNIQUE_UNTOLD,
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,

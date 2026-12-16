@@ -192,6 +192,7 @@ pub fn mirror_type() -> TypeDecl {
                 .into(),
         ),
         label: None,
+        unique: Vec::new(),
     }
 }
 

@@ -50,6 +50,11 @@ check!(
 );
 
 check!(
+    UNIQUE_UNTOLD = a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it,
+    "lakelands#2204 and 133: a uniqueness over a field its author may not read is treated as a constraint over one is: a migration that leaves it out leaves it standing, one under its name is not granted, the field it names stands as it is, and the preview's report does not name it"
+);
+
+check!(
     CONSTRAINT_NOT_GRANTED_UNREAD =
         a_writer_kept_from_what_a_constraint_reads_is_not_granted_what_it_judges,
     "lakelands#1119 and 006: a writer that does not read every field a constraint reads is refused `not_granted` for a write the constraint judges, one that creates the record or sends a field it reads, whether it would hold or not, so the answer tells nothing of the field it may not read; its writes to other fields are judged as before"
@@ -615,6 +620,77 @@ async fn a_constraint_named_like_one_its_author_is_not_told_is_not_granted(store
             && matches!(case_of(free_d), Some(Case::ConstraintNeedsMigrate { .. })),
         "a constraint named like one its author is not told is not granted, by `migrate` and \
          by `declare`; under a free name it is previewed, and `declare` names `migrate`: {said:?}"
+    );
+    Ok(())
+}
+
+async fn a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let shaped = |unique: Value| {
+        let mut t = invoice("invoice", "authored", "refuse");
+        (t["constraints"], t["unique"]) = (json!([]), unique);
+        t
+    };
+    let once = json!([{"name": "once", "fields": ["amount"]}]);
+    l.declare_json(shaped(once.clone())).await?;
+    let mut masked = field_access(
+        store.as_ref(),
+        "masked",
+        "invoice",
+        &[("amount", Access::Masked)],
+    );
+    (masked.grants.schema, masked.grants.restricted) = (true, true);
+    let to = |unique: Value| type_of(shaped(unique)).map(Migration::to);
+    let not_granted = |e: &lakelands_api::Result<_>| matches!(reason(e), Some(Refusal::NotGranted));
+    let taken = json!([{"name": "once", "fields": ["paid"]}]);
+    let named = l.cat.migrate(&masked, to(taken)?).await;
+    ensure!(
+        not_granted(&named),
+        "a uniqueness under the name of one its author is not told is not granted: {named:?}"
+    );
+    let free = json!([{"name": "fresh", "fields": ["paid"]}]);
+    let shown = (l.cat.migrate(&masked, to(free)?).await)
+        .must("previewing a uniqueness under a free name")?
+        .data;
+    let said: Vec<_> = (shown.restated.iter())
+        .filter(|r| r.member == "unique")
+        .map(|r| (r.was.clone(), r.to.clone()))
+        .collect();
+    ensure!(
+        said == [(json!([]), json!([{"name": "fresh", "fields": ["paid"]}]))],
+        "the report names what its author added and not the uniqueness it is not told: {said:?}"
+    );
+    let mut retyped = to(json!([]))?;
+    for f in retyped
+        .to
+        .fields
+        .iter_mut()
+        .filter(|f| f.name.as_str() == "amount")
+    {
+        f.ty.kind = StorageKind::Text;
+    }
+    let retyped = l.cat.migrate(&masked, retyped).await;
+    ensure!(
+        matches!(case_of(&retyped), Some(Case::FieldReadElsewhere { .. })),
+        "a field a uniqueness it is not told names stands as it is: {retyped:?}"
+    );
+    // Left out, it stands: declared again as it was, nothing is changed.
+    let left = to(json!([]))?;
+    let report = (l.cat.migrate(&masked, left.clone()).await)
+        .must("previewing a migration that leaves the uniqueness out")?
+        .data;
+    (l.cat.migrate_apply(&masked, left, &report.report_id).await)
+        .must("applying a migration that leaves the uniqueness out")?;
+    let held = (l.cat.migrate(&l.own, to(json!([]))?).await)
+        .must("previewing, as one who reads it, a migration that leaves the uniqueness out")?
+        .data;
+    let was: Vec<_> = (held.restated.iter())
+        .filter(|r| r.member == "unique")
+        .map(|r| r.was.clone())
+        .collect();
+    ensure!(
+        was == [once],
+        "a uniqueness a migration's author is not told stands as declared: {was:?}"
     );
     Ok(())
 }

@@ -484,6 +484,13 @@ What a refusal is about.
 | `type_verb_writes` | `type` (TypeName) | it is declared on the type `{type}`, and an effect on a record needs a record it does not have | A verb on its type with an effect on a record: a write or a retirement. |
 | `undeclared` | `type` (TypeName) | `{type}` is not a declared type | A type named that is not declared. |
 | `undeclared_types` | `names` (Names) | it names the types {names}, which are not declared | A declaration that names two or more types that are not declared. |
+| `unique_no_field` | `unique` (ConstraintName) | the uniqueness `{unique}` names no field | A uniqueness that names no field. |
+| `unique_field_twice` | `unique` (ConstraintName), `field` (FieldName) | the uniqueness `{unique}` names the field `{field}` twice | A uniqueness that names a field twice. |
+| `unique_field_undeclared` | `unique` (ConstraintName), `field` (FieldName) | the uniqueness `{unique}` names `{field}`, which the type does not declare | A uniqueness that names a field its type does not declare. |
+| `unique_field_not_stored` | `unique` (ConstraintName), `field` (FieldName) | the uniqueness `{unique}` names `{field}`, which is computed or derived from other fields | A uniqueness that names a field computed or derived from other fields. |
+| `unique_field_kind` | `unique` (ConstraintName), `field` (FieldName), `kind` (StorageKind) | the uniqueness `{unique}` names `{field}` of kind {kind}, which cannot make a key part | A uniqueness that names a field whose kind cannot make a key part. |
+| `unique_unindexed` | `unique` (ConstraintName) | the uniqueness `{unique}` names no `text`, `reference`, `number` or `decimal` field, so no index narrows it | A uniqueness of boolean, date and date_time fields alone. |
+| `unique_name_taken` | `unique` (ConstraintName) | the uniqueness `{unique}` shares its name with another uniqueness or a constraint of the type | A uniqueness named like another one or like a constraint of its type. |
 | `valid_time_not_time` | `field` (FieldName), `axis` (String), `kind` (StorageKind) | it names `{field}` as its `{axis}`, a {kind} field; a valid time is a date_time or a date field | A valid time over a field that is neither a date-time nor a date. |
 | `valid_time_stands` | `axis` (String) | its `{axis}` names a field you may not know of, and stands as declared | A field its author may name, sent as a valid time where one over a field it may not know of stands: the bound is taken. |
 | `valid_to_alone` | `field` (FieldName) | it names `{field}` as its `valid_to` and no `valid_from`; a valid time has a start | A `valid_to` declared without a `valid_from`. |

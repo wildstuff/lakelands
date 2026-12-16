@@ -424,6 +424,7 @@ pub fn fixture() -> Vec<Declaration> {
         language: None,
         description: Some("A bill received.".into()),
         label: None,
+        unique: Vec::new(),
     };
     let partner = TypeDecl {
         name: PARTNER.into(),
@@ -2303,6 +2304,7 @@ fn partner_totals_view() -> TypeDecl {
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     }
 }
 
@@ -5669,6 +5671,7 @@ pub async fn sys_types_cannot_be_declared(store: Arc<dyn LakeStore>) {
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     let e = f
         .catalog
@@ -8535,6 +8538,7 @@ pub async fn schema_hashes_and_proposal_ids_have_the_stores_form(store: Arc<dyn 
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     f.catalog
         .declare(&f.cast.owner, Declaration::Type(open_by_partner.clone()))
@@ -10428,6 +10432,7 @@ pub async fn a_sort_index_setting_names_declared_scalar_fields_and_describe_show
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(reading))
@@ -12005,6 +12010,7 @@ pub async fn a_vector_index_setting_names_vector_fields_and_search_says_it_ranke
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(doc))
@@ -12317,6 +12323,7 @@ pub async fn an_order_by_latest_takes_no_field_and_no_view(store: Arc<dyn LakeSt
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(totals))
@@ -12521,6 +12528,7 @@ pub async fn a_trigger_watches_a_link_type_and_not_a_reference_relations(
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(doc))
@@ -12999,6 +13007,7 @@ pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_m
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(doc))
@@ -13179,6 +13188,7 @@ pub async fn a_search_limited_to_named_fields_matches_and_probes_only_those(
         description: None,
         label: None,
         annotations: Default::default(),
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(doc))
@@ -13397,6 +13407,7 @@ pub async fn a_search_weighs_its_own_text_fields_over_its_types(store: Arc<dyn L
         description: None,
         label: None,
         annotations: Default::default(),
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(doc))
@@ -13511,6 +13522,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     };
     f.catalog
         .declare(owner, Declaration::Type(doc))

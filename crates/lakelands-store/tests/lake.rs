@@ -98,6 +98,7 @@ fn ty(name: &str, fields: Vec<FieldDecl>) -> TypeDecl {
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     }
 }
 

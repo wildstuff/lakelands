@@ -490,6 +490,8 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
         .collect();
     let t = TypeDecl {
         constraints,
+        // A bundle document states no uniqueness.
+        unique: Vec::new(),
         annotations: doc.annotations,
         name: TypeName::new(doc.name),
         key,
