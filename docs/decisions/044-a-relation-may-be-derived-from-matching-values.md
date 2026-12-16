@@ -35,7 +35,8 @@ of a field of the owning type and a field of the target type:
   and no link type.
 - **Found through the seam's scan.** A walk asks `scan` for the records
   of the other side that hold exactly the near record's values
-  (`Scan.equal`); the seam gains no method. At the head, SQLite and
+  (`Scan.equal_any`, batched over the near records); the seam gains no
+  method. At the head, SQLite and
   PostgreSQL find string values (text, references, decimals, instants)
   through the text index they already keep for every string field. A
   number or a boolean is not in that index, so a match over numbers is
