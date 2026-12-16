@@ -543,7 +543,11 @@ fn a_block_changed_under_a_valid_head_or_holding_a_hash_is_refused_at_open() {
     type Change = fn(&str) -> String;
     let changes: [(&str, Change); 2] = [
         ("changed", |raw| raw.replacen("\"n\":2", "\"n\":9", 1)),
-        ("hash", |raw| raw.replacen("{", "{\"hash\":\"00\",", 1)),
+        // The last line is an event's; the first is the frame's.
+        ("hash", |raw| {
+            let at = raw.trim_end().rfind('\n').unwrap() + 2;
+            format!("{}\"hash\":\"00\",{}", &raw[..at], &raw[at..])
+        }),
     ];
     for (name, edit) in changes {
         let (dir, events) = reblocked(name, edit);

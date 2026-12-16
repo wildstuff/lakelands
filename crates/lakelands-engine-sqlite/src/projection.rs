@@ -2434,11 +2434,12 @@ pub(crate) fn put_declaration(
     // declaration that first declares its fields found none to mark.
     let q = "DELETE FROM sort_index WHERE ty = ?1";
     run(conn, q, [t.name.as_str()])?;
-    let plain = t.view.is_none() && engines::kept_view(&t.name).is_none();
-    let quiet_now = match (plain, *quiet) {
+    // Every plain type of a lake that holds nothing is bare, so a stage that
+    // declares many types asks once instead of once a type.
+    let quiet_now = match (plain(t), *quiet) {
         (false, _) => false,
         (true, Some(q)) => q,
-        (true, None) => *quiet.insert(quiet_lake(conn)?),
+        (true, None) => *quiet.insert(unmarked(conn, None)?),
     };
     if quiet_now || bare(conn, t)? {
         return Ok(Some(t.name.clone()));
@@ -2461,21 +2462,47 @@ pub(crate) fn put_declaration(
     Ok(Some(t.name.clone()))
 }
 
-/// Whether the lake holds no mark and no `sort_index.`/`series_index.`
-/// setting key at all: then every plain type is bare, and a stage that
-/// declares many types asks once instead of once a type.
-fn quiet_lake(conn: &Connection) -> Result<bool> {
-    let q = "SELECT NOT EXISTS (SELECT 1 FROM meta WHERE (k >= 'sorted.' AND k < 'sorted/') \
-         OR (k >= 'chosen.' AND k < 'chosen/') OR (k >= 'series.' AND k < 'series/')) \
-         AND NOT EXISTS (SELECT 1 FROM keys WHERE ty = ?1 AND ((key >= ?2 AND key < ?3) \
-         OR (key >= ?4 AND key < ?5)))";
-    let (s, i) = (
-        SORT_INDEX_SETTING,
-        lakelands_api::seam::SERIES_INDEX_SETTING,
-    );
-    let after = |p: &str| format!("{}/", p.trim_end_matches('.'));
-    one(conn, q, params![SETTING_TYPE, s, after(s), i, after(i)])
-        .map(|q: Option<bool>| q.unwrap_or(false))
+/// Whether no mark and no `sort_index.`/`series_index.` setting key is held
+/// for `ty`, or, with `None`, for any type.
+fn unmarked(conn: &Connection, ty: Option<&TypeName>) -> Result<bool> {
+    // The first and last name of each kind: the one type's, or every name
+    // under the prefix (`/` follows `.`).
+    let span = |name: Option<String>, prefix: &str| match name {
+        Some(name) => (name.clone(), name),
+        None => (
+            prefix.to_owned(),
+            format!("{}/", prefix.trim_end_matches('.')),
+        ),
+    };
+    let sorted = span(ty.map(engines::sorted_mark), "sorted.");
+    let chosen = span(ty.map(engines::chosen_mark), "chosen.");
+    let series = span(ty.map(engines::series_mark), "series.");
+    let sort_key = span(ty.map(engines::sort_index_key), SORT_INDEX_SETTING);
+    let series_key = lakelands_api::seam::SERIES_INDEX_SETTING;
+    let series_key = span(ty.map(engines::series_index_key), series_key);
+    let q = "SELECT NOT EXISTS (SELECT 1 FROM meta WHERE (k >= ?1 AND k <= ?2) \
+         OR (k >= ?3 AND k <= ?4) OR (k >= ?5 AND k <= ?6)) \
+         AND NOT EXISTS (SELECT 1 FROM keys WHERE ty = ?7 AND ((key >= ?8 AND key <= ?9) \
+         OR (key >= ?10 AND key <= ?11)))";
+    let spans = params![
+        sorted.0,
+        sorted.1,
+        chosen.0,
+        chosen.1,
+        series.0,
+        series.1,
+        SETTING_TYPE,
+        sort_key.0,
+        sort_key.1,
+        series_key.0,
+        series_key.1
+    ];
+    one(conn, q, spans).map(|u: Option<bool>| u.unwrap_or(false))
+}
+
+/// Whether `t` is no view, nor the type a view keeps.
+fn plain(t: &TypeDecl) -> bool {
+    t.view.is_none() && engines::kept_view(&t.name).is_none()
 }
 
 /// Whether nothing asks for an order index or a series pair of `t`: no
@@ -2486,23 +2513,7 @@ fn quiet_lake(conn: &Connection) -> Result<bool> {
 /// answers that with one query; the first apply of a bundle declares each
 /// of its types this way.
 fn bare(conn: &Connection, t: &TypeDecl) -> Result<bool> {
-    if t.view.is_some() || engines::kept_view(&t.name).is_some() {
-        return Ok(false);
-    }
-    one(
-        conn,
-        "SELECT NOT EXISTS (SELECT 1 FROM meta WHERE k IN (?1, ?2, ?3)) \
-         AND NOT EXISTS (SELECT 1 FROM keys WHERE ty = ?4 AND key IN (?5, ?6))",
-        params![
-            sorted_mark(&t.name),
-            engines::chosen_mark(&t.name),
-            engines::series_mark(&t.name),
-            SETTING_TYPE,
-            engines::sort_index_key(&t.name),
-            engines::series_index_key(&t.name),
-        ],
-    )
-    .map(|bare: Option<bool>| bare.unwrap_or(false))
+    Ok(plain(t) && unmarked(conn, Some(&t.name))?)
 }
 
 /// Rewrite the head indexes of the records of `ty` whose latest state is

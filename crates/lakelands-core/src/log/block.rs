@@ -330,8 +330,7 @@ pub(super) fn in_block(
     }
     event["hash"] = match hash {
         Some(h) => h.0.clone().into(),
-        None if event.get("hash").is_none() => canonical::sha256_hex(&event).into(),
-        None => crate::engines::hash_of(event.clone()).into(),
+        None => canonical::sha256_hex(&event).into(),
     };
     Ok(event)
 }

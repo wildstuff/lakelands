@@ -572,13 +572,28 @@ async fn a_catch_up_takes_the_shape_and_a_damaged_block_still_fails_the_open() {
     let (lake, cat, owner) = owned("caught");
     let d = declaration(text_type("t", &["a"]));
     cat.declare(&owner, d.clone()).await.unwrap();
+    let mark = BTreeMap::from([("marked".to_owned(), json!(1))]);
     {
+        let view = lake.engine.view(None).unwrap();
+        let at = view.position().unwrap().0;
+        let held = lake.shape(view.as_ref()).unwrap();
+        let marked = Arc::new(Shape {
+            declared: held.declared.clone(),
+            settings: mark.clone(),
+            renames: held.renames.clone(),
+            ontology: held.ontology.clone(),
+        });
+        for (range, held) in lock(&lake.shapes).held.iter_mut() {
+            if range.contains(&at) {
+                *held = HeldShape::Built(marked.clone());
+            }
+        }
         let mut w = lock(&lake.writer);
         lake.catch_up_in(&mut w).unwrap();
-        let view = lake.engine.view(None).unwrap();
-        let o = Ontology::at(view.as_ref()).unwrap();
-        assert_eq!(w.ontology, o.clone().named());
-        assert_eq!(w.settings, settings_in(view.as_ref(), &o).unwrap());
+        assert_eq!(
+            w.settings, mark,
+            "taken from the shape held, not read again"
+        );
     }
     let name = format!("caught-{}", std::process::id());
     let dir = std::env::temp_dir().join(format!("lakelands-{name}"));
