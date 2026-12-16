@@ -12,14 +12,14 @@ the group's index lines in its commit line; the index is not. The
 index is owed a flush, which the next seal pays, and a writer's open
 writes it again from the segment. 060's other rules stay: a failed sync
 writes the group again and a second failure stops the handle, and
-every open checks the last group's digest. Record 060 itself is not
-edited in lakelands#2176; marking it extended is a status change left to
-its maintainers. This record changes how the files reach the disk, and
-what a writer's open writes and flushes. The build is lakelands#2176.
-Question 5's second answer, which took D in, reached the build through
-the fleet's leader and is recorded on no issue (see "The operator's
-answers"); D stands on it until a maintainer confirms it on
-lakelands#2176.
+every open checks the last group's digest. Record 060 is not edited,
+and its status does not change. This record changes how the files
+reach the disk, and what a writer's open writes and flushes. The build
+is lakelands#2176. Question 5's second answer, which took D in, is the
+operator's; the topic leader recorded it on lakelands#2176
+(https://github.com/wildstuff/lakelands/issues/2176#issuecomment-7752825659) and widened the
+issue's Owns line to the log format and core's log reader and export
+(see "The operator's answers").
 
 ### What it costs today
 
@@ -436,7 +436,7 @@ leaves every written byte in place.
 the branch's last merge: the SQLite engine's `src` (its `tests.rs`
 left out) +489 −256 lines, net +233; the core +20 −2 for the commit
 line's skip (`log/block.rs`, `export.rs`); no line in the store facade
-or the engine traits. The specification: `checks/flushes.rs` 375 lines,
+or the engine traits. The specification: `checks/flushes.rs` 360 lines,
 its registration in `checks/mod.rs` 7, and the engine's own tests +169
 −151. The product base was raised 126 500 → 127 000 for it
 (`docs/budgets.md`). The first reckoning follows as it was written.
@@ -452,9 +452,11 @@ its registration in `checks/mod.rs` 7, and the engine's own tests +169
 - **Specification:** about 500 lines: the five checks, about 350, and
   the power-cut sync hook, about 150.
 
-The cfg-feature budget is untouched: the macOS split is a
-`cfg(target_os)`, not a feature, and rustix's safe `fsync` and
-`fcntl_fullfsync` are already in the tree.
+The cfg-feature budget is untouched. As built there is no macOS
+split: the segment's flush is `File::sync_data` on every target, which
+the standard library makes `F_FULLFSYNC` on Apple and `fdatasync` on
+Linux, so the engine carries no `cfg(target_os)` and no rustix
+dependency of its own.
 
 ### The micro-bench
 
@@ -679,9 +681,8 @@ operator's.
    memory + 3 ms + one `fdatasync` median**, measured in the same run,
    and **the open of an empty lake ≤ 5 ms wall with zero flushes**.
 
-   *Answer, second (2026-12-15), relayed to the build by the fleet's
-   leader and recorded on no issue (not lakelands#2176, lakelands#2093
-   or lakelands#2125):* D is in, in 0.41.0. The bar stays as
+   *Answer, second (2026-12-15), recorded on lakelands#2176 by the
+   topic leader:* D is in, in 0.41.0. The bar stays as
    the first answer set it, and the bar needs an append that waits for
    one flush, which only D gives on Linux: B is two flushes in a row
    there. Format 30 has not shipped, and a release writes one format, so
@@ -731,6 +732,15 @@ an append flushes the segment once and the index not at all, and a
 power cut that keeps the segment and takes the index's last lines back
 reopens to the full log.
 
+**Against the bar** (this Linux host's NVMe, five runs, lakelands#2192):
+the first durable apply on a reopened lake is 13.61 ms against
+2.69 + 3 + 8.7 = 14.4 ms, met; on a fresh lake it is 16.44 ms against
+14.5 ms, **not met**, 2.0 ms over. That gap was there before D (25.7
+against 22.6 ms) and is not a flush: strace shows the append's one
+`fdatasync` and nothing else. It is carried to lakelands#2092, the cost
+of the first fold. The open of an empty lake is 1.83 ms with zero
+flushes, met.
+
 ## How it came to be
 
 - lakelands#2069, on the apply's speed, measured the first apply on the
@@ -747,5 +757,5 @@ reopens to the full log.
   bar is the macOS rule. Built in lakelands#2176, with the five checks
   in the conformance suite (`checks/flushes.rs`).
 - The same day the operator took D into 0.41.0 (question 5's second
-  answer), built on the same branch. That answer was relayed to the
-  build by the fleet's leader; no issue records it yet.
+  answer), built on the same branch. The topic leader recorded that
+  answer on lakelands#2176.
