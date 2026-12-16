@@ -1076,9 +1076,9 @@ part of the format, and never trusted.
 **A group's commit line.** A file-based engine may close each append in
 the segment with one line of its own after the append's events:
 `["c",[…]]`, a JSON array whose first element is the string `"c"`. It
-holds no event: a verifier, a digest, a segment's size and a seal skip
-every line that begins `["c",` (§1.2 lines begin `{`), and a copy of the
-log (below) writes none. What its second element holds is the engine's
+holds no event: a digest, a segment's size and a seal skip every line
+that begins `["c",` (§1.2 lines begin `{`), a verifier restores no event
+from one and checks it (below), and a copy of the log writes none. What its second element holds is the engine's
 (the sqlite engine: the append's index lines), so that one flush of the
 segment makes the append durable and the engine can rebuild what it
 keeps beside `log/` from the segment alone
@@ -1086,13 +1086,34 @@ keeps beside `log/` from the segment alone
 A segment of format 29 or older has none, and a segment may hold groups
 with and without one.
 
-**A verifier does not check a commit line.** No hash covers one, and a
-verifier skips it unparsed, so a verification of a lake directory alone
-(`lakelands verify`) cannot see bytes changed inside a commit line, nor
-bytes hidden in any line that begins `["c",`. The engine that wrote it
-checks each group's commit line against what it keeps beside `log/` when
-it opens (132). An export and a backup write none, so a copy of the log
-holds no such line to hide bytes in. No vector of format 30 holds one.
+**A verifier checks each commit line.** No hash covers a commit line,
+so a verifier checks it against the group it closes. A group is the
+lines and blocks after the commit line before it (or the segment's
+start), up to this one, and none of them is a frame line on a line of
+its own. The commit line is `["c",` followed by its group's index lines
+as one compact JSON array (no space, members in the order given) and
+`]`. There is one index line per event, `["e", position, fence, offset,
+length, id, prev, hash]`:
+- `offset` and `length` are its line's (without the line feed), or its
+  block's: the block line's offset, and the block line's length + 1 +
+  its stored bytes;
+- `id` is `""`;
+- `prev` is the event's `prev` on the segment's first position and `""`
+  elsewhere;
+- `hash` is the event's hash on a line's event and on a block's last
+  event, and `""` on a block's other events.
+An event of a block may instead name its `id` and its `hash`, the form
+an engine writes for a block that does not restore as it was handed. A
+commit line that does not parse, that names an offset where no line or
+block of its group begins, or that holds anything else is refused at
+its group's first position. Bytes hidden in a commit line are therefore
+refused, not skipped. An export and a backup write none. `committed/`
+in the format-30 vectors is the blocks lake with a commit line closing
+each append, and `negative/commit-line-tampered/` is the same with one
+commit line naming the hash of the event before its own. The
+independent verifier (`verify.py`) checks both. Core's `export::verify`
+does not check commit lines yet: the check is built and measured, but
+its tests do not fit the specification's budget (lakelands#2176).
 
 A segment's **digest** is SHA-256 over the canonical bytes of its events
 as restored (§1.2, §1.5), in order, each followed by one line feed,
