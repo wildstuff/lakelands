@@ -13,8 +13,15 @@ writer per lake does under a window held open.
 None of the three adds a method to `LakeStore` or to an engine trait;
 the seam stays at 116. None moves the log format: what a held window
 stages lives in the store's memory, and what lands is one ordinary
-append. Every new member of `IngestOpts` and `Limits` is additive, with
-a serde default, and no existing member changes meaning.
+append. On the wire every new member of `IngestOpts` and `Limits` is
+additive, with a serde default, and no existing member changes meaning.
+In Rust and in WIT it is not additive: the break is named under
+**The Rust and WIT break** below.
+
+When this record is accepted, 125, 016, 085 and 022 each gain a line
+under "How it came to be" naming this record and its issue, as 016
+recorded its commit-window extension (lakelands#1496). Until then their
+files are unchanged.
 
 The host's case: a release of a product catalog arrives in groups,
 several ingest calls long. It must land whole or not at all; a record
@@ -113,6 +120,28 @@ Four cases are added to `Case`, snake_case on the wire:
 their own: the first answers `conflict` and 125's `all_or_nothing_over`,
 the second answers nothing new.
 
+**The Rust and WIT break.** None of these is a deprecation, so the
+window of
+`docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md`
+does not apply; the release notes name each break, and issue C enters
+each in `scripts/release/surface-accepted`.
+
+- `IngestOpts` derives `Default` but is not `non_exhaustive`: a struct
+  literal that names every member, without `..Default::default()`,
+  breaks when the three members are added (the WIT drift test's literal
+  is one).
+- `Limits` is an exhaustive pub struct: a literal or a pattern without
+  `..` breaks when its two members are added.
+- `Case` is an exhaustive pub enum: a `match` without a wildcard breaks
+  when its four variants are added.
+- WIT's `record limits` in the package `lakelands:data` gains
+  `held-window-records` and `held-window-secs`: a component built
+  against the package must be built again. This is a contract change,
+  not an addition.
+
+These are the breaks lakelands#1601 (`line`) and lakelands#1512
+(`quarantined`) made, plus the WIT record.
+
 ### `conflicts_refuse_whole`: a conflict is not quarantined
 
 Under 085, `quarantine_refused` keeps every refused record apart except
@@ -175,9 +204,13 @@ once. It is a third kind of window beside the store's own (016) and
   `records`, `duplicates`, `quarantined` and `held` indexed across the
   window: the first call's records first, from 0. A refusal names that
   index with `from` 0, and the window is dropped.
-- **`Abandon`** drops the window and answers an empty stream. The call
-  carries no records, and abandoning a window not held answers the same
-  empty stream: a host that retries an abandon is never refused.
+- **`Abandon`** drops the window and answers an empty stream.
+  Abandoning a window not held answers the same empty stream: a host
+  that retries an abandon is never refused. An abandon carries no
+  records. One whose stream holds a record is refused
+  `ingest_window_mismatch { option: "records" }`: none of its records
+  is read further or staged, and the window is dropped as the abandon
+  asked.
 
 **How a window is judged at its commit.** As one window under one
 writer, so every expected version is compared at the same position.
@@ -222,8 +255,12 @@ and held, as one call delivering a record twice is today.
   `ingest_window_over { max }` and its own window dropped; other
   windows are kept.
 - `limits.held_window_secs` (600) drops a window whose last call is
-  older. The sweep is lazy: made at every call that names a window, and
-  at no other time; no task of the lake's is started for it.
+  older. The sweep is lazy: made at every call that names a window,
+  before that call's staging is counted against `held_window_records`,
+  and at no other time; no task of the lake's is started for it. An
+  expired window therefore keeps its memory until some call naming a
+  window sweeps it, but it never causes another window's
+  `ingest_window_over`.
 - `held_window_records` 0 turns held windows off: every call naming one
   is refused `ingest_window_over { max: 0 }`.
 
@@ -245,8 +282,9 @@ and held, as one call delivering a record twice is today.
   fence. The next call naming one is refused `ingest_window_unknown`.
   A lease lost during the commit's append is refused by the engine's
   fence, as any append is, and the window is dropped.
-- **A window nobody commits** is dropped after `held_window_secs` idle,
-  and until then counts against `held_window_records`. A lake that is
+- **A window nobody commits** expires after `held_window_secs` idle. It
+  counts against `held_window_records` until then, and its memory is
+  freed when the next call naming a window sweeps it. A lake that is
   closed or reopened holds none.
 
 **The tension with 016.** 016 bounds a window by
@@ -286,6 +324,22 @@ the commit's one append.
   not an agent's.
 - **The door checks** gain one walk each for a held window and a
   conflict refusing whole, beside 125's walk.
+
+### Held for the operator
+
+Two choices in this record are a product's, not the store's, and the
+issue does not settle them:
+
+- **The WIT break.** The two `Limits` members change the
+  `lakelands:data` contract. The smaller choice adds no `Limits` member:
+  the staged bound is sixteen times `commit_window_max` and the idle
+  expiry 600 seconds, both fixed in the store, and WIT and `Limits` are
+  untouched. The operator loses the knob and 0 as an off switch.
+- **The names and the semantics on the host's door.** The REST names
+  `window` and `window_end`, an explicit `Open`, a refusal that drops
+  the window, and a window keyed by its principal.
+
+The build waits on both.
 
 ### The build, cut into issues
 
@@ -333,13 +387,18 @@ it owns.
   `crates/lakelands-store/src/doors.rs`,
   `crates/lakelands-server/src/rest.rs`,
   `crates/lakelands-conformance/src/checks/ingest_window.rs`,
-  `docs/refusals.md`, `docs/hosting.md`.
+  `docs/refusals.md`, `docs/hosting.md`,
+  `scripts/release/surface-accepted` (the breaks named above:
+  `constructible_struct_adds_field` for `IngestOpts` and `Limits`,
+  `enum_variant_added` for `Case`).
 
 **D. The door walks and the budget row.**
-- Acceptance: the two door walks pass on REST; the budget row, if a
-  raise is needed, is recorded under 047.
+- Acceptance: the two door walks pass on REST; the budget rows of the
+  raises below, as measured at the build, are recorded under 047.
 - Owns: `crates/lakelands-door-checks/src/walks.rs` and `checks.rs`,
-  `docs/budgets.md`, `scripts/gates/core-size.sh`.
+  `docs/budgets.md`, `scripts/gates/core-size.sh`,
+  `scripts/gates/core-size.product.base`,
+  `scripts/gates/core-size.spec.base`.
 
 ### The conformance checks
 
@@ -397,15 +456,17 @@ specification**.
 
 The gate at `9327f281` measures:
 
-| | Count | Ceiling | Room |
-|---|---:|---:|---:|
-| Product | 126 419 | 127 000 | 581 |
-| Specification | 221 595 | 222 000 | 405 |
+| | Count | Base | Ceiling | Room under the base |
+|---|---:|---:|---:|---:|
+| Product | 126 419 | 126 500 | 127 000 | 81 |
+| Specification | 221 595 | 222 000 | 222 000 | 405 |
 
-The product budget holds the build. The specification budget does not.
-Under 047, cuts come first, and the raise is sized at the build from
-measured lines, not from this table. If the cuts pay nothing, the raise
-this table predicts is about **222 000 → 223 000** specification,
+The gate is red when a count passes its base, so neither budget holds
+the build. Under 047, cuts come first, and each raise is sized at the
+build from measured lines, not from this table. If the cuts pay
+nothing, the raises this table predicts are about **126 500 → 127 000**
+on the product base, which the ceiling of 127 000 holds, and
+**222 000 → 223 000** on the specification base and ceiling, both
 recorded by issue D. The decisive reason it would cite: a release that
 must land whole across calls needs the judge and the writer to see it
 as one window, and nothing outside the core can give it.
