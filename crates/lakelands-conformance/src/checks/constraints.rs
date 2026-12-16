@@ -631,8 +631,9 @@ async fn a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it(sto
         (t["constraints"], t["unique"]) = (json!([]), unique);
         t
     };
-    let once = json!([{"name": "once", "fields": ["amount"]}]);
-    l.declare_json(shaped(once.clone())).await?;
+    let [once, kept] = [("once", "amount"), ("kept", "status")]
+        .map(|(name, field)| json!({"name": name, "fields": [field]}));
+    l.declare_json(shaped(json!([once, kept]))).await?;
     let mut masked = field_access(
         store.as_ref(),
         "masked",
@@ -648,7 +649,8 @@ async fn a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it(sto
         not_granted(&named),
         "a uniqueness under the name of one its author is not told is not granted: {named:?}"
     );
-    let free = json!([{"name": "fresh", "fields": ["paid"]}]);
+    let fresh = json!({"name": "fresh", "fields": ["paid"]});
+    let free = json!([kept, fresh]);
     let shown = (l.cat.migrate(&masked, to(free)?).await)
         .must("previewing a uniqueness under a free name")?
         .data;
@@ -657,7 +659,7 @@ async fn a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it(sto
         .map(|r| (r.was.clone(), r.to.clone()))
         .collect();
     ensure!(
-        said == [(json!([]), json!([{"name": "fresh", "fields": ["paid"]}]))],
+        said == [(json!([kept]), json!([kept, fresh]))],
         "the report names what its author added and not the uniqueness it is not told: {said:?}"
     );
     let mut retyped = to(json!([]))?;
@@ -674,8 +676,18 @@ async fn a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it(sto
         matches!(case_of(&retyped), Some(Case::FieldReadElsewhere { .. })),
         "a field a uniqueness it is not told names stands as it is: {retyped:?}"
     );
+    // One it adds over a field it does not read is no change it is told.
+    let mine = json!({"name": "mine", "fields": ["amount"]});
+    let shown = (l.cat.migrate(&masked, to(json!([kept, mine]))?).await)
+        .must("previewing a uniqueness over a field its author may not read")?
+        .data;
+    ensure!(
+        shown.restated.iter().all(|r| r.member != "unique"),
+        "a change of untold uniquenesses alone is not told: {:?}",
+        shown.restated
+    );
     // Left out, it stands: declared again as it was, nothing is changed.
-    let left = to(json!([]))?;
+    let left = to(json!([kept]))?;
     let report = (l.cat.migrate(&masked, left.clone()).await)
         .must("previewing a migration that leaves the uniqueness out")?
         .data;
@@ -689,7 +701,7 @@ async fn a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it(sto
         .map(|r| r.was.clone())
         .collect();
     ensure!(
-        was == [once],
+        was == [json!([once, kept])],
         "a uniqueness a migration's author is not told stands as declared: {was:?}"
     );
     Ok(())
