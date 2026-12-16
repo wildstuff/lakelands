@@ -156,7 +156,7 @@ belongs in the suite, not beside one engine:
 - `a_lease_rolled_back_still_takes_a_fence_past_the_log` — 132: a lease file rolled back to an older record, or gone, still yields a fence greater than every fence in the log
 - `a_clean_open_flushes_nothing_and_a_rolled_back_end_settles` — 132: an open after a clean release at the exact end flushes nothing; one whose lease records a shorter end, or none, settles and flushes
 - `a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past` — 132: a `lease_taken` lost in a power cut before its flush, its fold kept, leaves the log without it and the next fence past the log's; a seal before any append flushes it first
-- `an_append_flushes_its_segment_once` — 132: an append flushes its segment once, its commit line in it, and its index not at all
+- `an_append_flushes_the_disk_once` — 132: an append flushes the disk once
 
 **fields**
 

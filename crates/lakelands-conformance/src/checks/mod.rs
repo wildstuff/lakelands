@@ -7,7 +7,7 @@
 use super::Check;
 
 /// An engine whose reclaims fail, for a test of what a failed reclaim owes.
-pub use flushes::recording;
+pub use flushes::{Disk, Power, recording};
 pub use forgotten::{Fails, failing};
 
 mod accepted_whole;

@@ -727,10 +727,13 @@ takes the lease. A reader does not derive: it reads what the index
 commits, which is the log before such a group, until a writer opens.
 The answered group is never lost: its commit line was flushed with it.
 
-**The power-cut checks** in `checks/flushes.rs` hold the single flush:
-an append flushes the segment once and the index not at all, and a
-power cut that keeps the segment and takes the index's last lines back
-reopens to the full log.
+**The power-cut checks** in `checks/flushes.rs` hold the single flush
+for every engine whose log is in files: an append flushes once, and a
+power cut that keeps the log and takes the index's last lines back
+reopens to the full log. The suite sees only the flush count and the
+reopen; the SQLite file layout (segment, index, lease, projection) is
+in the engine's own harness, `tests/conformance/disk.rs`
+(lakelands#2226).
 
 **Against the bar** (this Linux host's NVMe, five runs, lakelands#2192):
 the first durable apply on a reopened lake is 13.61 ms against
