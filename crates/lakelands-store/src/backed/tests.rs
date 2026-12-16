@@ -167,3 +167,24 @@ fn a_forced_redeclare_asks_again_only_for_a_transient_failure() {
     assert!(!retries(false, false, Some(&weather)));
     assert!(!retries(true, true, Some(&weather)));
 }
+
+#[test]
+fn only_a_vector_fields_output_is_read_from_base64_and_only_since_format_31() {
+    let mut ontology = Ontology::default();
+    let doc = json!({"declare": "type", "name": "doc", "fields": [
+        {"name": "v", "type": {"kind": "vector", "dimensions": 2}},
+        {"name": "j", "type": {"kind": "json"}}]});
+    ontology.put(serde_json::from_value(doc).unwrap(), 1, None);
+    let (ty, output) = (TypeName::from("doc"), json!("AACAPwAAAAA="));
+    let read = |v: u32, name: &str| {
+        let name = FieldName::from(name);
+        recorded_vector(&ontology, v, Some((&ty, &name)), &output)
+    };
+    assert_eq!(read(VECTOR_SINCE, "v"), Some(json!([1, 0])));
+    assert_eq!(read(VECTOR_SINCE - 1, "v"), None);
+    assert_eq!(read(VECTOR_SINCE, "j"), None);
+    assert_eq!(
+        recorded_vector(&ontology, VECTOR_SINCE, None, &output),
+        None
+    );
+}
