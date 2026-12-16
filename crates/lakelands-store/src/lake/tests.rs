@@ -907,3 +907,21 @@ fn an_open_that_folds_tells_the_tip_before_it_folds() {
         assert!(through.count() >= 3, "{mode:?}: a commit for each page");
     }
 }
+
+/// A function field's inputs are part of what it computes: a changed list,
+/// or the same inputs in another order, is a change; a description is not
+/// (lakelands#2196).
+#[test]
+fn computing_changed_reads_the_inputs_of_a_function_field() {
+    let by = |inputs: &[&str], note: &str| {
+        ty(json!({"name": "doc", "fields": [
+            {"name": "a", "type": {"kind": "text"}},
+            {"name": "b", "type": {"kind": "text"}, "description": note},
+            {"name": "c", "type": {"kind": "text"}, "authority": "derived",
+             "function": "look", "depends_on": inputs}]}))
+    };
+    let base = by(&["a", "b"], "x");
+    assert!(!fold::computing_changed(&base, &by(&["a", "b"], "y")));
+    assert!(fold::computing_changed(&base, &by(&["b", "a"], "x")));
+    assert!(fold::computing_changed(&base, &by(&["a"], "x")));
+}

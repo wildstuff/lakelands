@@ -34,13 +34,17 @@ fn lake(name: &str) -> Lake {
     Lake::open(&Location::memory(name), seams, OpenMode::Create).expect("a lake")
 }
 
-fn append(lake: &mut Lake, bodies: Vec<EventBody>) -> Vec<Position> {
+fn try_append(lake: &mut Lake, bodies: Vec<EventBody>) -> lakelands_api::Result<Vec<Position>> {
     let turn = lake.turn();
     let now = turn.clock(&mut turn.writer());
     let drafts = bodies.into_iter().map(|b| Draft::system(now, b)).collect();
     let mut w = turn.for_write().expect("a writer");
-    let events = turn.append(&mut w, drafts).expect("the append folds");
-    events.iter().map(|e| e.position).collect()
+    let events = turn.append(&mut w, drafts)?;
+    Ok(events.iter().map(|e| e.position).collect())
+}
+
+fn append(lake: &mut Lake, bodies: Vec<EventBody>) -> Vec<Position> {
+    try_append(lake, bodies).expect("the append folds")
 }
 
 fn declared(decl: TypeDecl, version: u32) -> EventBody {
@@ -125,14 +129,8 @@ fn reopened_over(name: &str, tail: Vec<EventBody>) -> (Vec<Asked>, usize) {
         ],
     );
     *probe.refuse_commit.lock().unwrap() = Some(1);
-    let turn = l.turn();
-    let now = turn.clock(&mut turn.writer());
-    let drafts = tail.into_iter().map(|b| Draft::system(now, b)).collect();
-    let mut w = turn.for_write().expect("a writer");
-    turn.append(&mut w, drafts)
-        .expect_err("the fold is refused");
-    drop(w);
-    turn.close().expect("the writer closes");
+    try_append(&mut l, tail).expect_err("the fold is refused");
+    l.turn().close().expect("the writer closes");
     probe.take();
     let mut l = Lake::open(&location, seams(), OpenMode::Write).expect("the lake opens again");
     let owed = due(&mut l);
