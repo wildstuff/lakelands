@@ -946,6 +946,35 @@ fn lexical_scores_bm25f_over_the_counts_it_is_handed() {
     assert_eq!(by_store, a);
 }
 
+/// The mutation lane runs this crate's tests alone, so the prefix term's
+/// rules are held here as well as through the doors.
+#[test]
+fn a_last_word_of_two_characters_adds_one_term_for_what_it_begins() {
+    let terms = |words, prefix_last, tag| Text { words, prefix_last }.terms(tag);
+    let set = |of: &[&str]| of.iter().map(|t| t.to_string()).collect::<BTreeSet<_>>();
+    assert_eq!(terms("Ab An", false, ""), set(&["ab", "an"]));
+    assert_eq!(terms("Ab An", true, ""), set(&["ab", "an", "an*an"]));
+    assert_eq!(terms("Ab A", true, ""), set(&["a", "ab"]));
+    assert_eq!(terms(" . ", true, ""), set(&[]));
+    assert_eq!(terms("Running", true, "en"), set(&["run", "running*run"]));
+    let query = terms("Running", true, "en");
+    assert_eq!(begun(&query), Some("running"));
+    assert_eq!(begun(&terms("Running", false, "en")), None);
+    for (token, want) in [
+        ("run", &["run", "running*run"][..]),
+        ("runnings", &["running*run"]),
+        ("rung", &[]),
+    ] {
+        let got = counted(&query, prefix_term(&query), token);
+        assert_eq!(got.collect::<Vec<_>>(), want, "{token}");
+    }
+    let mut asked = SearchMode::lexical("An");
+    if let SearchMode::Lexical { prefix_last, .. } = &mut asked {
+        *prefix_last = true;
+    }
+    assert!(Text::of(&asked).is_some_and(|t| t.words == "An" && t.prefix_last));
+}
+
 #[test]
 fn a_value_holds_a_key_or_an_arrays_distinct_strings() {
     let keys = |v: serde_json::Value| {

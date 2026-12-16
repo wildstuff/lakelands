@@ -176,6 +176,37 @@ weights a host writes. Neither engine's index knows which field a token
 came from; the function reads each candidate's fields from the record,
 so a weight changes no projection.
 
+### The last word may match as a prefix, where the caller asks
+
+A caller that searches while the operator types has a last word that is
+not finished, and whole tokens find nothing for it: `An` does not find
+`Anna Becker`. A lexical search with `prefix_last` set therefore asks
+one term more than its words (lakelands#2234). It is opt-in, so no
+caller's ranking moves without asking.
+
+The term is made of the last word of `text`, lowercased and folded but
+not stemmed, and of that word's own token. A token of a record counts
+toward it if it begins with the former or is the latter. The record
+still counts the word's plain token too, so one that holds the word
+itself counts two terms where one holding only a longer word counts
+one, and ranks above it, all else equal. The term is otherwise a term
+like any other in the function above: its `df` is the class's heads
+that count toward it, and a search's statistics, weights, named fields
+and `matches` spans treat it as they treat a word. So a reader with a
+class is told nothing by a prefix that a word would not tell it.
+
+A last word shorter than 2 characters is not expanded: one letter
+begins a large part of any vocabulary.
+
+A record's tokens are stemmed, and the prefix is matched against them
+as they are indexed. A half-typed word that is longer than the stem of
+the word meant does not reach it until it is finished: under `en`,
+`running` is indexed as `run`, which `runni` does not begin. Names,
+which a language's stemmer mostly leaves whole, are reached.
+
+A vector and a hybrid search take no prefix, and no search matches a
+misspelt word.
+
 ### A hit says where its text matched, and only in fields its reader is shown
 
 A search that asks for `matches` is answered, on each hit, the searched

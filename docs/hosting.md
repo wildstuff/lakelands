@@ -929,6 +929,11 @@ moment before, and opens a moment later.
   59.2 s on PostgreSQL and 68.1 s on PostgreSQL with pgvector, and the
   second open at 0.008 s and about 0.06 s; a lake of another size or
   shape is not extrapolated from these.
+- **0.42.0 adds a PostgreSQL index.** The first write open creates
+  `full_text_begun` beside `full_text`'s key, for a lexical search that
+  takes its last word as a prefix. It folds nothing again; the open lasts
+  as long as the index takes to build, and writes go on paying its
+  upkeep. SQLite needs none.
 - **Build ahead, and the first open folds only the tail.** The step
   for a release whose engine lays the projection out anew:
   1. With the new release, run `lakelands build-ahead` while the old one
@@ -2589,7 +2594,8 @@ them:
   `::vector` and `::hybrid` (0.9.0 added `weight` and `also` to a vector
   search and `weight` and `text_weight` to a hybrid one, and 0.16.0
   `model` to both and to a vector term, and to `Axis`, and 0.17.0
-  `text_fields` to a lexical and a hybrid one; a mode built by
+  `text_fields` to a lexical and a hybrid one, and 0.42.0
+  `prefix_last` to a lexical one; a mode built by
   its constructor leaves them out, and a `VectorTerm` written as a
   struct literal names `model`). `TypeDecl`, `FieldDecl`, `RelationDecl`,
   `TypeDescription`, `FieldDescription`, `LakeDescription` and

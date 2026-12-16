@@ -862,6 +862,9 @@ pub struct Rankings {
     /// A text, matched in the type's searchable fields, or in those of
     /// them it names.
     pub text: Option<(String, Option<Vec<FieldName>>)>,
+    /// The last word of `text` also matches every indexed term it begins
+    /// (`SearchMode::Lexical`).
+    pub prefix_last: bool,
     /// Each vector field asked, with its query vector.
     pub vectors: Vec<(String, Vec<f32>)>,
     /// The weight of a match of the text in each of these fields, under

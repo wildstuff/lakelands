@@ -3,7 +3,7 @@
 use super::*;
 
 use lakelands_api::engine::{TextCounts, TextStats};
-use lakelands_core::engines::Counts;
+use lakelands_core::engines::{Counts, Text};
 
 impl<'a> Reader<'a> {
     /// What `search` refuses before it ranks: the type its principal is
@@ -312,14 +312,16 @@ impl<'a> Reader<'a> {
             weight: None,
             model: field.and_then(named),
         };
-        if let SearchMode::Lexical { text, .. } | SearchMode::Hybrid { text, .. } = &s.mode {
+        if let Some(text) = Text::of(&s.mode) {
             let weight = match &s.mode {
                 SearchMode::Hybrid { text_weight, .. } => text_weight.or(text_default),
                 _ => None,
             };
             let ranked = text_fields != Some(&[]);
             if ranked {
-                asked.text = Some((text.clone(), text_fields.map(<[FieldName]>::to_vec)));
+                let named = text_fields.map(<[FieldName]>::to_vec);
+                asked.text = Some((text.words.to_owned(), named));
+                asked.prefix_last = text.prefix_last;
                 asked.text_weights = text_weights;
                 asked.text_stats = self.text_stats(&ranks.ty, text, text_fields)?;
             }
@@ -640,7 +642,7 @@ impl<'a> Reader<'a> {
     fn text_stats(
         &self,
         ty: &TypeName,
-        text: &str,
+        text: Text<'_>,
         fields: Option<&[FieldName]>,
     ) -> Result<Option<TextStats>> {
         let (view, shape, who) = match (self.at_head, &self.head) {
@@ -943,15 +945,11 @@ impl Marking {
     /// What `s` marks its hits of `decl` by, if it asks for `matches`.
     /// A second stage's text moves no mark.
     pub(super) fn marks(&self, s: &Search, decl: &TypeDecl) -> Option<Marks> {
-        let (true, SearchMode::Lexical { text, .. } | SearchMode::Hybrid { text, .. }) =
-            (s.matches, &s.mode)
-        else {
-            return None;
-        };
+        let text = Text::of(&s.mode).filter(|_| s.matches)?;
         Some(Marks {
             decl: decl.clone(),
             fields: self.fields.clone(),
-            query: core_engines::tokens(text, &self.tag),
+            query: text.terms(&self.tag),
             tag: self.tag.clone(),
         })
     }
@@ -989,6 +987,10 @@ fn told_lexical(
     weights: &BTreeMap<FieldName, f64>,
     asked: &Rankings,
 ) -> Vec<(RecordKey, f64)> {
+    let text = Text {
+        words: text,
+        prefix_last: asked.prefix_last,
+    };
     debug_assert!(matches!(asked.text_stats, Some(TextStats::Counted(_))));
     let none = TextCounts::default();
     let counted = match &asked.text_stats {

@@ -1837,6 +1837,11 @@ belongs in the suite, not beside one engine:
 - `a_search_as_of_a_position_counts_no_field_hidden_on_a_record_there` — 025 and 006: a reader with a field hidden where a condition holds is scored, as of a position, over the records as it is told them there and at the head: the field on a record selected at the position moves none of its statistics, and at the head the record counts whole
 - `the_text_statistics_equal_a_recount_after_every_write` — 025: after a write, a change, a retirement, a hold and its release, a re-keying migration, a migration that renames a field and makes one unsearchable, an ingest, a forgetting and a rebuild, the owner's and a reader's without `restricted` scores are the one function's over the heads each sees, counted again
 
+**lexical prefix**
+
+- `the_last_word_matches_as_a_prefix_where_asked` — 025: with `prefix_last` the last word of a lexical search, two characters or more, also matches the words it begins, below a record holding the word itself, its span the whole word; without it, and before the last word, only whole words match
+- `a_prefix_search_reads_only_the_words_its_reader_is_told` — 025 and 006: a search with `prefix_last` matches no word of a field its reader is not told, at the head and with `text_as_of`, and its spans lie in the text of the position
+
 **upgrade**
 
 - `a_writers_open_rebuilds_a_projection_an_older_build_laid_out` — 004, extended (lakelands#1151): a writer's open of a projection an older build laid out rebuilds it from the log under its lease, saying why, and reads what the log holds and nothing else the projection held; the next writer's open rebuilds nothing; a writer's open of one a newer build laid out, or one with no mark, is refused as `projection_layout` and rebuilds nothing; a reader's open of any of them is refused by the engine before the store reads anything (`OTHER_LAYOUT`, through the engine seam)
