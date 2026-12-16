@@ -255,20 +255,12 @@ fn the_independent_verifier_refuses_an_integer_too_large_at_its_position() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("log")).unwrap();
     fs::write(dir.join(name), large).unwrap();
-    let run = python3()
-        .arg(vectors().join("verify.py"))
-        .arg(&dir)
-        .output()
-        .expect("this test runs verify.py over a directory and needs python3");
-    let said = String::from_utf8_lossy(&run.stdout);
-    let trace = String::from_utf8_lossy(&run.stderr);
-    assert_eq!(run.status.code(), Some(1), "{said}{trace}");
+    let said = refused_by_verify_py(&dir);
     assert!(
         said.contains("FAIL position 5: ")
             && said.contains("the integer 9007199254740993 in it is beyond ±(2^53 − 1)"),
         "verify.py refuses the integer at position 5:\n{said}"
     );
-    assert_eq!(trace, "", "a verdict, not a traceback");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1468,29 +1460,52 @@ fn the_negative_vector_torn_between_blocks_is_refused_at_its_second_block() {
         "cut at the second block's first byte"
     );
     let dir = vectors().join("negative/torn-between-blocks");
-    match lakelands_core::export::verify(&dir) {
-        Err(lakelands_api::Error::Unavailable { situation }) => assert!(
-            matches!(
-                &*situation,
-                Situation::Damaged { position: Some(at), flaw: Flaw::AppendShort { end }, .. }
-                    if *at == second.first && *end == second.end
-            ),
-            "{situation}"
-        ),
-        other => panic!("an append torn between its blocks is refused, and it answered {other:?}"),
-    }
-    let run = python3()
-        .arg(vectors().join("verify.py"))
-        .arg(&dir)
-        .output()
-        .expect("this test runs verify.py over a directory and needs python3");
-    let said = String::from_utf8_lossy(&run.stdout);
-    assert_eq!(run.status.code(), Some(1), "{said}");
+    let refused = lakelands_core::export::verify(&dir).unwrap_err();
+    assert!(
+        matches!(&refused, lakelands_api::Error::Unavailable { situation } if matches!(
+            &**situation,
+            Situation::Damaged { position: Some(at), flaw: Flaw::AppendShort { end }, .. }
+                if *at == second.first && *end == second.end)),
+        "{refused:?}"
+    );
+    let said = refused_by_verify_py(&dir);
     let want = format!(
         "FAIL position {}: an append's blocks end before its last position {}",
         second.first, second.end
     );
     assert!(said.lines().any(|l| l == want), "{want}:\n{said}");
+}
+
+/// What `verify.py` says of the lake directory `dir`, which it refuses.
+fn refused_by_verify_py(dir: &std::path::Path) -> String {
+    let run = python3()
+        .arg(vectors().join("verify.py"))
+        .arg(dir)
+        .output()
+        .expect("this test runs verify.py over a directory and needs python3");
+    let said = String::from_utf8_lossy(&run.stdout).into_owned();
+    let trace = String::from_utf8_lossy(&run.stderr);
+    assert_eq!(run.status.code(), Some(1), "{said}{trace}");
+    assert_eq!(trace, "", "a verdict, not a traceback");
+    said
+}
+
+/// The negative vector `negative/commit-line-tampered`: a commit line
+/// naming a hash its event does not hash to. `export::verify` refuses it
+/// at the group's first position, for the reason `verify.py` gives.
+#[test]
+fn the_negative_vector_commit_line_tampered_is_refused_at_its_group() {
+    let dir = vectors().join("negative/commit-line-tampered");
+    let said = refused_by_verify_py(&dir);
+    let want = format!("FAIL position 4: {}", Flaw::CommitNotGroup);
+    assert!(said.lines().any(|l| l == want), "{want}:\n{said}");
+    let refused = lakelands_core::export::verify(&dir).unwrap_err();
+    assert!(
+        matches!(&refused, lakelands_api::Error::Unavailable { situation } if matches!(
+            &**situation,
+            Situation::Damaged { position: Some(Position(4)), flaw: Flaw::CommitNotGroup, .. })),
+        "{refused:?}"
+    );
 }
 
 /// The breaks of `framed.json`, by the code of the flaw each is refused for.
@@ -1529,9 +1544,7 @@ fn the_negative_vector_whose_known_at_goes_back_is_refused_at_its_position() {
                 && situation.to_string().contains("known_at"),
             "{situation}"
         ),
-        other => {
-            panic!("a known_at going back is refused at position 6, and it answered {other:?}")
-        }
+        other => panic!("known_at going back is refused at 6, and it answered {other:?}"),
     }
 }
 
@@ -1572,17 +1585,9 @@ fn the_negative_vector_in_another_format_is_refused_at_its_position() {
             ),
             "{situation}"
         ),
-        other => {
-            panic!("an event in another format is refused at position 6, and it answered {other:?}")
-        }
+        other => panic!("another format is refused at 6, and it answered {other:?}"),
     }
-    let run = python3()
-        .arg(vectors().join("verify.py"))
-        .arg(&dir)
-        .output()
-        .expect("this test runs verify.py over a directory and needs python3");
-    let said = String::from_utf8_lossy(&run.stdout);
-    assert_eq!(run.status.code(), Some(1), "{said}");
+    let said = refused_by_verify_py(&dir);
     let want = format!(
         "FAIL position 6: it is written in log format {}, below the format {reads} of an event before it: a lake's formats never fall",
         reads - 1
@@ -1664,19 +1669,9 @@ fn the_negative_vector_in_a_newer_format_is_refused() {
             ),
             "{situation}"
         ),
-        other => {
-            panic!(
-                "a lake in a newer format is refused before it is read, and it answered {other:?}"
-            )
-        }
+        other => panic!("a newer format is refused unread, and it answered {other:?}"),
     }
-    let run = python3()
-        .arg(vectors().join("verify.py"))
-        .arg(&dir)
-        .output()
-        .expect("this test runs verify.py over a directory and needs python3");
-    let said = String::from_utf8_lossy(&run.stdout);
-    assert_eq!(run.status.code(), Some(1), "{said}");
+    let said = refused_by_verify_py(&dir);
     let want = format!(
         "FAIL position 0: it is written in log format {}, which this release does not read; it reads {older} to {reads}",
         reads + 1

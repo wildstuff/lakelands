@@ -772,6 +772,182 @@ fn ends_of(dir: &Path) -> Option<(serde_json::Value, serde_json::Value, Position
     Some((first, tip, tip_at))
 }
 
+/// The first log format whose appends a commit line closes (§4.2).
+const COMMITS_SINCE: u64 = 30;
+
+/// One event's index line, as a commit line names it (§4.2).
+struct Index {
+    position: u64,
+    fence: u64,
+    at: u64,
+    length: u64,
+    id: String,
+    prev: String,
+    hash: String,
+    block: bool,
+    last: bool,
+}
+
+impl Index {
+    /// The line as a commit line holds it; `full`, a block's events name
+    /// their id and hash each, the form an engine writes for a block that
+    /// does not restore as it was handed.
+    fn line(&self, first: u64, full: bool) -> Value {
+        let whole = full && self.block;
+        let id = if whole { self.id.as_str() } else { "" };
+        let prev = if self.position == first {
+            &self.prev
+        } else {
+            ""
+        };
+        let hash = if whole || !self.block || self.last {
+            &self.hash
+        } else {
+            ""
+        };
+        serde_json::json!([
+            "e",
+            self.position,
+            self.fence,
+            self.at,
+            self.length,
+            id,
+            prev,
+            hash
+        ])
+    }
+}
+
+/// The commit lines of the segment file at `path` (log-format §4.2), each
+/// checked against the group of units it closes as the file is read, one
+/// group held at a time: it holds `"c"` and exactly its group's index
+/// lines, the first naming where a unit of the group begins, in the one
+/// form they are written. A break is damage at the group's first
+/// position, or at `end` where it holds no event. `first` is the
+/// segment's first position.
+fn commit_lines(path: &Path, first: Position, end: Position) -> Result<()> {
+    // A file with no commit line holds no group to gather.
+    let failed = |e| io(Doing::Read, path, e);
+    let mut scan = BufReader::new(File::open(path).map_err(failed)?);
+    let mut line = Vec::new();
+    let mut closed = false;
+    loop {
+        line.clear();
+        if scan.read_until(b'\n', &mut line).map_err(failed)? == 0 {
+            break;
+        }
+        if line.starts_with(crate::log::COMMIT) {
+            closed = true;
+            break;
+        }
+    }
+    if !closed {
+        return Ok(());
+    }
+    let mut units = BufReader::new(File::open(path).map_err(failed)?);
+    let mut restoring =
+        crate::log::Restoring::new(BufReader::new(File::open(path).map_err(failed)?), false);
+    let mut ahead = restoring.next_event().ok().flatten();
+    // The group since the last commit line: its units' offsets, the
+    // offsets of those that hold no event, and its events' index lines.
+    let (mut starts, mut blank, mut rows): (Vec<u64>, Vec<u64>, Vec<Index>) = Default::default();
+    let mut at = 0u64;
+    while let Ok(Some(unit)) = crate::log::read_unit(&mut units) {
+        let (size, length, block) = match &unit {
+            crate::log::Unit::Line(line) => (line.len() as u64 + 1, line.len() as u64, false),
+            crate::log::Unit::Block(block, _, line, _) => {
+                let length = line.len() as u64 + block.stored + 1;
+                (length + 1, length, true)
+            }
+        };
+        if let crate::log::Unit::Line(line) = &unit
+            && line.starts_with(crate::log::COMMIT)
+        {
+            let here = rows.first().map_or(end, |r| Position(r.position));
+            let held = held_by(line, first.0, &starts, &blank, &rows);
+            if !held {
+                return damaged(here, Flaw::CommitNotGroup);
+            }
+            (starts, blank, rows) = Default::default();
+            at += size;
+            continue;
+        }
+        let mut held = 0;
+        while let Some(event) = ahead.take_if(|e| e.unit == at) {
+            let text = |name: &str| {
+                event
+                    .event
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let number = |name: &str| event.event.get(name).and_then(Value::as_u64).unwrap_or(0);
+            if number("v") < COMMITS_SINCE {
+                (starts, blank, rows) = Default::default();
+            }
+            rows.push(Index {
+                position: number("position"),
+                fence: number("fence"),
+                at,
+                length,
+                id: text("id"),
+                prev: text("prev"),
+                hash: text("hash"),
+                block,
+                last: false,
+            });
+            held += 1;
+            ahead = restoring.next_event().ok().flatten();
+        }
+        if let (true, Some(r)) = (block && held > 0, rows.last_mut()) {
+            r.last = true;
+        }
+        starts.push(at);
+        if held == 0 {
+            blank.push(at);
+        }
+        at += size;
+    }
+    Ok(())
+}
+
+/// Whether the commit line `line` holds exactly the index lines of the
+/// units of its group, those from the offset its first index line names.
+fn held_by(line: &[u8], first: u64, starts: &[u64], blank: &[u64], rows: &[Index]) -> bool {
+    let Ok(Value::Array(read)) = serde_json::from_slice::<Value>(line) else {
+        return false;
+    };
+    let [Value::String(c), Value::Array(lines)] = &read[..] else {
+        return false;
+    };
+    if c != "c"
+        || lines.is_empty()
+        || !lines
+            .iter()
+            .all(|l| l.as_array().is_some_and(|l| l.len() == 8))
+    {
+        return false;
+    }
+    let Some(from) = lines[0][3].as_u64().filter(|from| starts.contains(from)) else {
+        return false;
+    };
+    let group: Vec<&Index> = rows.iter().filter(|r| r.at >= from).collect();
+    let canonical = [
+        crate::log::COMMIT,
+        &serde_json::to_vec(lines).unwrap_or_default(),
+        b"]",
+    ]
+    .concat();
+    !blank.iter().any(|b| *b >= from)
+        && lines.len() == group.len()
+        && lines
+            .iter()
+            .zip(&group)
+            .all(|(l, r)| *l == r.line(first, false) || *l == r.line(first, true))
+        && line == canonical
+}
+
 /// Verify an export from its segment files alone, a line at a time: the
 /// chain from position 0 through the last line, and its hash.
 pub fn verify(dir: &Path) -> Result<Verification> {
@@ -865,6 +1041,7 @@ pub fn verify_through(dir: &Path, through: Option<Position>) -> Result<Verificat
         }
         if !stopped {
             events.end().or_else(|flaw| damaged(chain.next, flaw))?;
+            commit_lines(path, first, chain.next)?;
         }
         if chain.next == first {
             let name = name.to_string();
