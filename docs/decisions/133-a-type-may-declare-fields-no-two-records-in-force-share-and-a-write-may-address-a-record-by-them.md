@@ -2,10 +2,12 @@
 
 ## What is decided
 
-**Proposed** on lakelands#2180, in the epic lakelands#2178 (2026-12-15).
-0.41.0 carries this record only. The build is cut into issues at the end
-of this record and lands in the round after 0.41.0, because it moves the
-log format and 0.41.0 keeps its one format step (30, lakelands#2175).
+**Accepted** on lakelands#2180 (proposed 2026-12-15, in the epic
+lakelands#2178; accepted as written by the operator on 2026-12-16, for
+the epic lakelands#2203). 0.41.0 carries this record only. The build
+is cut into issues at the end of this record (lakelands#2202) and lands
+in 0.42.0, because it moves the log format and 0.41.0 keeps its one
+format step (30, lakelands#2175).
 
 A host that takes records in from a source often knows them by a natural
 identifier: an e-mail address, a tax number, an order number of the
