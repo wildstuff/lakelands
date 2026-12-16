@@ -2,7 +2,11 @@
 
 ## What is decided
 
-**Proposed** on lakelands#2201, in the epic lakelands#2203 (2026-12-16).
+**Accepted** on lakelands#2201 (proposed 2026-12-16, in the epic
+lakelands#2203; accepted as written by the operator on 2026-12-16, with
+both choices of "Settled at acceptance" taken as written: two
+configurable `Limits` members, 0 turning the window off, and the REST
+names `window` and `window_end`).
 It decides three options of `IngestOpts` together, because they meet in
 the same place, the ingest's windows: lakelands#2197 (a version conflict
 refuses a quarantining ingest whole), lakelands#2201 (several calls land
@@ -18,11 +22,10 @@ additive, with a serde default, and no existing member changes meaning.
 In Rust and in WIT it is not additive: the break is named under
 **The Rust and WIT break** below.
 
-When this record is accepted, 016, 085 and 022 each gain a line under
-"How it came to be" naming this record and its issue, as 016 recorded
-its commit-window extension (lakelands#1496); 125, which has no such
-section, gains one with that line. Until then their files are
-unchanged.
+At acceptance 016, 085 and 022 each gained a line under "How it came
+to be" naming this record and its issue, as 016 recorded its
+commit-window extension (lakelands#1496); 125 gained a section with
+that line.
 
 The host's case: a release of a product catalog arrives in groups,
 several ingest calls long. It must land whole or not at all; a record
@@ -346,22 +349,17 @@ the commit's one append.
 - **The door checks** gain one walk each for a held window and a
   conflict refusing whole, beside 125's walk.
 
-### Open for acceptance
+### Settled at acceptance
 
-Two choices in this record are a product's, not the store's; the issue
-does not settle them, and the operator settles them with this record's
-acceptance:
+Two choices in this record were a product's, not the store's; the
+operator settled them with its acceptance:
 
-- **The WIT break.** The two `Limits` members change the
-  `lakelands:data` contract. The smaller choice adds no `Limits` member:
-  the staged bound is sixteen times `commit_window_max` and the idle
-  expiry 600 seconds, both fixed in the store, and WIT and `Limits` are
-  untouched. The operator loses the knob and 0 as an off switch.
-- **The names and the semantics on the host's door.** The REST names
-  `window` and `window_end`, an explicit `Open`, a refusal that drops
-  the window, and a window keyed by its principal.
-
-The build waits on both.
+- **The WIT break.** Taken as written: `held_window_records` and
+  `held_window_secs` are two configurable `Limits` members, 0 turns the
+  window off, and the WIT `record limits` changes.
+- **The names and the semantics on the host's door.** Taken as written:
+  REST `window` and `window_end`, an explicit `Open`, a refusal that
+  drops the window, and a window keyed by its principal.
 
 ### The build, cut into issues
 

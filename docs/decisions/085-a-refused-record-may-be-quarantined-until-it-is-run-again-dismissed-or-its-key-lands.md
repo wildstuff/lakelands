@@ -603,3 +603,4 @@ of a format step.
   names an erase, and a close may erase in its append.
 - The host's cause listed to every reader as `cause` (lakelands#1807),
   read at the listing; nothing stored changes.
+- Record 135 (lakelands#2201), 2026-12-16: a version conflict may refuse a quarantining ingest whole, while its other refusals stay quarantined.
