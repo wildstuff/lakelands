@@ -4,7 +4,9 @@ use lakelands_conformance::fixture::{stored_record, type_of};
 use lakelands_core::engines;
 use rusqlite::{Connection, StatementStatus, params};
 
-use super::{DECLARATIONS, Kept, SCHEMA, bare, decoded, drop_bases, put_declaration, put_record};
+use super::{
+    DECLARATIONS, Kept, SCHEMA, decoded, drop_bases, put_declaration, put_record, unmarked,
+};
 use super::{Declaration, Declared, StorageKind, TypeDecl, type_at, unused_bases};
 
 /// A source's record and its view's kept record are put in turn at every
@@ -91,10 +93,10 @@ fn a_type_with_an_index_asked_for_is_not_bare() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(SCHEMA).unwrap();
     let t = type_of("t", &[]);
-    assert!(bare(&conn, &t).unwrap());
+    assert!(unmarked(&conn, Some(&t.name)).unwrap());
     let sql = "INSERT INTO meta (k, v) VALUES (?1, 1)";
     conn.execute(sql, [engines::series_mark(&t.name)]).unwrap();
-    assert!(!bare(&conn, &t).unwrap(), "a series mark");
+    assert!(!unmarked(&conn, Some(&t.name)).unwrap(), "a series mark");
     conn.execute("DELETE FROM meta", []).unwrap();
     for key in [
         engines::sort_index_key(&t.name),
@@ -102,10 +104,10 @@ fn a_type_with_an_index_asked_for_is_not_bare() {
     ] {
         let sql = "INSERT INTO keys (ty, key, id) VALUES (?1, ?2, 1)";
         conn.execute(sql, [SETTING_TYPE, &key]).unwrap();
-        assert!(!bare(&conn, &t).unwrap(), "a setting {key}");
+        assert!(!unmarked(&conn, Some(&t.name)).unwrap(), "a setting {key}");
         conn.execute("DELETE FROM keys", []).unwrap();
     }
-    assert!(bare(&conn, &t).unwrap());
+    assert!(unmarked(&conn, Some(&t.name)).unwrap());
 }
 
 /// A type's declaration is decoded once a thread for the same bytes, of the

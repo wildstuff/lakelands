@@ -2434,14 +2434,17 @@ pub(crate) fn put_declaration(
     // declaration that first declares its fields found none to mark.
     let q = "DELETE FROM sort_index WHERE ty = ?1";
     run(conn, q, [t.name.as_str()])?;
-    // Every plain type of a lake that holds nothing is bare, so a stage that
-    // declares many types asks once instead of once a type.
-    let quiet_now = match (plain(t), *quiet) {
-        (false, _) => false,
-        (true, Some(q)) => q,
-        (true, None) => *quiet.insert(unmarked(conn, None)?),
+    // A type is bare where no setting of either index was ever put for it
+    // and the lake chose no field and holds no mark of its own: it has no
+    // field to keep, no mark to move and no pair to mark, a view and its
+    // kept name too, so its declaration skips the reads that could only
+    // find nothing. Every type of a lake that holds none of these is bare,
+    // so a stage that declares many asks once instead of once a type.
+    let quiet_now = match *quiet {
+        Some(q) => q,
+        None => *quiet.insert(unmarked(conn, None)?),
     };
-    if quiet_now || bare(conn, t)? {
+    if quiet_now || unmarked(conn, Some(&t.name))? {
         return Ok(Some(t.name.clone()));
     }
     *quiet = None;
@@ -2498,22 +2501,6 @@ fn unmarked(conn: &Connection, ty: Option<&TypeName>) -> Result<bool> {
         series_key.1
     ];
     one(conn, q, spans).map(|u: Option<bool>| u.unwrap_or(false))
-}
-
-/// Whether `t` is no view, nor the type a view keeps.
-fn plain(t: &TypeDecl) -> bool {
-    t.view.is_none() && engines::kept_view(&t.name).is_none()
-}
-
-/// Whether nothing asks for an order index or a series pair of `t`: no
-/// setting of either was ever put for it, the lake chose no field and holds
-/// no mark of its own, and it is no view nor a view's kept name. A type
-/// like that has no field to keep, no mark to move and no pair to mark, so
-/// a declaration of it skips the reads that could only find nothing, and
-/// answers that with one query; the first apply of a bundle declares each
-/// of its types this way.
-fn bare(conn: &Connection, t: &TypeDecl) -> Result<bool> {
-    Ok(plain(t) && unmarked(conn, Some(&t.name))?)
 }
 
 /// Rewrite the head indexes of the records of `ty` whose latest state is
