@@ -2465,17 +2465,20 @@ pub(crate) fn put_declaration(
     Ok(Some(t.name.clone()))
 }
 
+/// The bounds of every name under a dotted `prefix` (`/` follows `.`).
+fn under(prefix: &str) -> (String, String) {
+    let end = format!("{}/", prefix.trim_end_matches('.'));
+    (prefix.to_owned(), end)
+}
+
 /// Whether no mark and no `sort_index.`/`series_index.` setting key is held
 /// for `ty`, or, with `None`, for any type.
 fn unmarked(conn: &Connection, ty: Option<&TypeName>) -> Result<bool> {
     // The first and last name of each kind: the one type's, or every name
-    // under the prefix (`/` follows `.`).
+    // under the prefix.
     let span = |name: Option<String>, prefix: &str| match name {
         Some(name) => (name.clone(), name),
-        None => (
-            prefix.to_owned(),
-            format!("{}/", prefix.trim_end_matches('.')),
-        ),
+        None => under(prefix),
     };
     let sorted = span(ty.map(engines::sorted_mark), "sorted.");
     let chosen = span(ty.map(engines::chosen_mark), "chosen.");
