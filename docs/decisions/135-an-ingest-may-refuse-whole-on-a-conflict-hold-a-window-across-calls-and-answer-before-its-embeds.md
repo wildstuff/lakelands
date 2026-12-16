@@ -18,10 +18,11 @@ additive, with a serde default, and no existing member changes meaning.
 In Rust and in WIT it is not additive: the break is named under
 **The Rust and WIT break** below.
 
-When this record is accepted, 125, 016, 085 and 022 each gain a line
-under "How it came to be" naming this record and its issue, as 016
-recorded its commit-window extension (lakelands#1496). Until then their
-files are unchanged.
+When this record is accepted, 016, 085 and 022 each gain a line under
+"How it came to be" naming this record and its issue, as 016 recorded
+its commit-window extension (lakelands#1496); 125, which has no such
+section, gains one with that line. Until then their files are
+unchanged.
 
 The host's case: a release of a product catalog arrives in groups,
 several ingest calls long. It must land whole or not at all; a record
@@ -112,7 +113,7 @@ Four cases are added to `Case`, snake_case on the wire:
 | Case | Message |
 |---|---|
 | `IngestWindowOpen` | a window by this name is held already; open another name, or commit or abandon it |
-| `IngestWindowUnknown` | no window by this name is held for this caller: it was never opened, was committed, abandoned, dropped by a refusal, expired, or the lake was reopened or lost its lease; nothing of it is written |
+| `IngestWindowUnknown` | no window by this name is held for this caller: it was never opened, was committed, abandoned, dropped by a refusal, expired, or the lake was reopened or lost its lease; nothing more of it is written by this call |
 | `IngestWindowMismatch { option: String }` | a call naming a held window carries the options it was opened with; `{option}` differs, and the window is dropped |
 | `IngestWindowOver { max: u32 }` | the lake's held windows stage at most `{max}` records together; this window is dropped and nothing of it is written |
 
@@ -204,6 +205,11 @@ once. It is a third kind of window beside the store's own (016) and
   `records`, `duplicates`, `quarantined` and `held` indexed across the
   window: the first call's records first, from 0. A refusal names that
   index with `from` 0, and the window is dropped.
+  A host whose `Commit` answer was lost and that retries it is refused
+  `ingest_window_unknown`: the window may have landed or not. It
+  recovers by delivering the release again, in a new window; that is
+  idempotent by content, since a record that landed is answered held
+  as a duplicate (125) and lands nothing twice.
 - **`Abandon`** drops the window and answers an empty stream.
   Abandoning a window not held answers the same empty stream: a host
   that retries an abandon is never refused. An abandon carries no
@@ -223,6 +229,19 @@ writer, so every expected version is compared at the same position.
   release case.
 - With `quarantine_refused` alone, every refusal is quarantined, and the
   rest lands at one position.
+
+**Rights are judged at the commit, as content is.** Staging checks
+only form, so a principal without write rights on the source stages
+its records and is refused at the `Commit`, and the window is dropped;
+a grant revoked while a window is held is caught the same way. The
+commit is the one place where rights and content are judged under the
+writer.
+
+**Options that refuse together refuse at `Open`.** Every call's
+options are checked before anything is staged, so a window opened with
+both `all_or_nothing` and `quarantine_refused` is refused
+`all_or_nothing_quarantine` (125) at its `Open`, and no window is
+held.
 
 **The window's options are its opening call's.** A later call carries
 the same `delivery`, `sealed_apart`, `quarantine_refused`,
@@ -315,20 +334,23 @@ the commit's one append.
 ### Every door
 
 - **Rust:** the members above.
-- **REST** (`POST …/ingest`): the flags `?conflicts_refuse_whole` and
-  `?defer_computed_fields`; `?window=<id>` with `?window_end=open|hold|commit|abandon`
-  (`hold` when absent). The flag and text kinds the route reads today
-  carry them.
+- **REST** (`POST …/ingest`): the flag `?conflicts_refuse_whole`;
+  `?window=<id>` with `?window_end=open|hold|commit|abandon` (`hold`
+  when absent). The flag and text kinds the route reads today carry
+  them. `defer_computed_fields` stays in-process, as 022 has it for a
+  write ("the network doors do not carry it"); a network door for it is
+  a later decision of its own, not this record's.
 - **WIT and the MCP tools:** none, as for `all_or_nothing`. The catalog
   gains no name and no parameter: an ingest is a host's write door,
   not an agent's.
 - **The door checks** gain one walk each for a held window and a
   conflict refusing whole, beside 125's walk.
 
-### Held for the operator
+### Open for acceptance
 
-Two choices in this record are a product's, not the store's, and the
-issue does not settle them:
+Two choices in this record are a product's, not the store's; the issue
+does not settle them, and the operator settles them with this record's
+acceptance:
 
 - **The WIT break.** The two `Limits` members change the
   `lakelands:data` contract. The smaller choice adds no `Limits` member:
@@ -351,10 +373,8 @@ it owns.
   - With a slow embedder, a deferred ingest answers at its append, the
     `vec` there holding no value and no error, and filled after.
   - Without the flag, an ingest answers after its embeds, as today.
-  - The REST flag reaches the option.
 - Owns: `crates/lakelands-api/src/write.rs` (the member),
   `crates/lakelands-store/src/ingest.rs` (`run`, the settle),
-  `crates/lakelands-server/src/rest.rs` (the flag),
   `crates/lakelands-conformance/src/checks/embeddings.rs`.
 
 **B. `conflicts_refuse_whole`.**
@@ -393,12 +413,10 @@ it owns.
   `enum_variant_added` for `Case`).
 
 **D. The door walks and the budget row.**
-- Acceptance: the two door walks pass on REST; the budget rows of the
-  raises below, as measured at the build, are recorded under 047.
+- Acceptance: the two door walks pass on REST; the budget row, if a
+  raise is needed, is recorded under 047.
 - Owns: `crates/lakelands-door-checks/src/walks.rs` and `checks.rs`,
-  `docs/budgets.md`, `scripts/gates/core-size.sh`,
-  `scripts/gates/core-size.product.base`,
-  `scripts/gates/core-size.spec.base`.
+  `docs/budgets.md`, `scripts/gates/core-size.sh`.
 
 ### The conformance checks
 
@@ -456,20 +474,22 @@ specification**.
 
 The gate at `9327f281` measures:
 
-| | Count | Base | Ceiling | Room under the base |
-|---|---:|---:|---:|---:|
-| Product | 126 419 | 126 500 | 127 000 | 81 |
-| Specification | 221 595 | 222 000 | 222 000 | 405 |
+| | Count | Ceiling | Room |
+|---|---:|---:|---:|
+| Product | 126 419 | 127 000 | 581 |
+| Specification | 221 595 | 222 000 | 405 |
 
-The gate is red when a count passes its base, so neither budget holds
-the build. Under 047, cuts come first, and each raise is sized at the
-build from measured lines, not from this table. If the cuts pay
-nothing, the raises this table predicts are about **126 500 → 127 000**
-on the product base, which the ceiling of 127 000 holds, and
-**222 000 → 223 000** on the specification base and ceiling, both
-recorded by issue D. The decisive reason it would cite: a release that
-must land whole across calls needs the judge and the writer to see it
-as one window, and nothing outside the core can give it.
+The product budget holds the build. The specification budget does not.
+Under 047, cuts come first, and the raise is sized at the build from
+measured lines, not from this table. If the cuts pay nothing, the raise
+this table predicts is about **222 000 → 223 000** specification,
+recorded by issue D. The room is measured against the product base of
+127 000 on develop at the time of writing (the 0.41 round's raise; the
+specification base there is 222 500), and the build re-measures against
+the bases it finds before issue D sizes any raise. The decisive reason
+it would cite: a release that must land whole across calls needs the
+judge and the writer to see it as one window, and nothing outside the
+core can give it.
 
 The cfg-feature budget is untouched. The seam stays at 116. The log
 format does not move.
