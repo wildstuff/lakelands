@@ -3,8 +3,14 @@
 ## What is decided
 
 **Proposed** on lakelands#2200, in the epic lakelands#2203 (2026-12-16).
-It extends `docs/decisions/091-a-field-carried-relation-over-an-array-of-keys-yields-one-edge-per-key.md`
-and `docs/decisions/044-a-relation-may-be-derived-from-matching-values.md`.
+It extends `docs/decisions/091-a-field-carried-relation-over-an-array-of-keys-yields-one-edge-per-key.md`,
+`docs/decisions/044-a-relation-may-be-derived-from-matching-values.md`
+(a member pair matches a `json` field's members against a text or
+reference field, where 044 asks both sides to be of one storage kind),
+`docs/decisions/055-a-path-steps-through-a-reference.md` (a member pair
+is no path's first step) and
+`docs/decisions/131-a-relation-may-hold-its-target-and-a-purge-that-would-strand-it-is-refused-whoever-asks.md`
+(a member names a held record).
 0.42.0 carries this record only; its build lands in a later round, and
 the build rewrites the sections of 091 and 044 it changes where they
 stand.
@@ -65,16 +71,29 @@ A relation carried by a `via` field over a `json` field may name a
 - `member` is declared only beside `via`, and only where the `via` field
   is of kind `json`. `declare` refuses a `member` without a `via`, over
   a field of another kind, or empty, naming the relation and the field.
-- **`member` is part of the carrier.** A relation keeps its carrier
-  (044, `docs/decisions/035-a-link-is-a-record.md`): a redeclaration
-  that adds, changes or drops the `member` of a relation already
-  declared is refused as a changed carrier, naming the relation. A host
-  that changes the shape declares the relation under another name.
-- **A step of the log format.** `member` is a new member of a relation
-  declaration and of a match pair (below). A relation declaration
-  refuses unknown members, so a reader of an earlier format would read
-  the declaration as damage. The build rides the log-format step of its
-  round, or takes one of its own.
+- **A changed `member` moves edges, as a changed `via` does.** The
+  carrier rule (044, `docs/decisions/035-a-link-is-a-record.md`) keeps
+  a relation's kind of carrier: a `via` field, link records, or none
+  stored. It does not keep which field carries it: a redeclaration that
+  moves `via` from one field to another is accepted today, and the
+  edges are derived again from each record's state. A redeclaration
+  that adds, changes or drops a `member` is the same: accepted, and the
+  edges at every position are what the new declaration derives from
+  that position's state. Nothing is stored that the change leaves
+  behind.
+- **A step of the log format** (`docs/log-format.md` §6). `member` is
+  a new member of a relation declaration and of a match pair (below).
+  Both refuse unknown members, so a reader of an earlier format would
+  read either as damage; the step's line names `member` on both under
+  `member_since`. The build rides the log-format step of the round that
+  builds it, or takes one of its own. 0.42.0's one step (format 31,
+  `docs/decisions/133-a-type-may-declare-fields-no-two-records-in-force-share-and-a-write-may-address-a-record-by-them.md`)
+  does not carry it.
+- **It may hold.** A `via` relation with a `member` may declare `holds`
+  (131) where any `via` relation may. A record strands a purged record
+  where one of its object elements' members names it, as an array
+  element names it under 091; the stranding count and the purge report
+  read the same keys the edges are derived from.
 - **No projection layout moves.** No relation declares a `member`
   before the build, so no edge an engine keeps changes for a lake an
   earlier release left, and nothing is rebuilt at the upgrade.
@@ -102,13 +121,20 @@ A pair of a derived match (044) may name a `member` on its `from` side:
   a string: text or a reference. `declare` refuses another kind, naming
   both fields, as 044 refuses a pair of two kinds.
 - **How a walk finds the edges.** Out of the owning record, a walk reads
-  its keys and asks `scan` for the target records that hold each of them
-  (`Scan.equal`), which SQLite and PostgreSQL answer from the text index
+  its keys and asks `scan` for the target records that hold any of them
+  (`Scan.equal_any`, batched over the near records), which SQLite and PostgreSQL answer from the text index
   they keep for every string field. Into a target record (an inverse
   step), no index holds the members of an array, so the walk scans the
   owning type: correct on every engine and slower at scale, as 044's
   match over numbers already is. No member index is kept. The seam gains
   no method.
+- **No path's first step.** 055 lets a path begin at a derived
+  relation whose match names its target's key, because such a match
+  reaches one record at most. A member pair reaches one record for each
+  element, so it does not: a verb, a set, a trigger or an `exists`
+  whose path begins at a relation whose match holds a member pair is
+  refused at the declaration under 055's `match_not_key`, naming the
+  relation and its target, whatever field its `to` names.
 - **Everything else is 044's.** Read-only and resolved when a walk reads
   it; a condition may stand beside it; the rights probe the matched
   fields on both sides; it stores nothing, and declaring, changing or
@@ -118,7 +144,8 @@ A pair of a derived match (044) may name a `member` on its `from` side:
 
 1. `lakelands-api`: `RelationDecl.member` and `MatchPair.member`
    (`Option<FieldName>`, skipped when absent), and their docs; WIT
-   carries both.
+   carries both. A relation rename keeps `member` among what it may not
+   change (`relation_rename_changes`), as it keeps `via`.
 2. `lakelands_core::engines::links_of`, through the one function beside
    it that answers a value's keys: under a `member`, each object
    element's member string.
@@ -127,10 +154,23 @@ A pair of a derived match (044) may name a `member` on its `from` side:
 4. The declaration checks above, each with a unit test, and the log
    format's step (`docs/log-format.md`).
 5. The purge report counts a record whose array's members name a purged
-   record, once, as 091 extended it for string elements.
+   record, once, as 091 extended it for string elements, and the
+   stranding judgement of a holding relation reads the same keys (131).
+6. The path check: a relation whose match holds a member pair is
+   refused as a path's first step (`match_not_key`).
+7. The bundle: a relation and a match pair in a bundle document take
+   `member`, and the bundle's own check of a `via` field checks a
+   `member` as `declare` does.
+8. `describe` tells a relation's `member` and a pair's `member` where it
+   tells `via` and the pair's fields.
 
-There is no new refusal case: every refusal above is a declaration's,
-under the cases `declare` answers today. There is no catalog change.
+Two refusal cases are new, both a declaration's:
+`member_misplaced {relation, field}` for a `member` without a `via`
+(no `field`), over a `via` field or a pair's `from` field that is not
+`json`, or empty; and `member_pair_not_alone {relation}` for a member
+pair beside another pair. A `to` field of another kind is 044's
+`pair_kinds`, and a path through a member pair 055's `match_not_key`.
+There is no catalog change.
 
 ## Why
 
@@ -147,10 +187,13 @@ grammar (`docs/decisions/017-one-expression-grammar.md`). One name, one
 level, is what the host asked for and what a reader of the declaration
 can check at a glance.
 
-**The member is part of the carrier.** Changing it changes which records
-every past position connects, under the same relation name. A relation
-whose meaning moved under an unchanged name is what 044's carrier rule
-refuses.
+**A member is a field's reading, not a carrier.** The carrier rule
+keeps a relation from turning from stored edges into link records or
+into a match, where what was written under it would be lost or read
+another way. Which field, and which member of it, carries the edges is
+a reading of the record's state, and the edges are derived from that
+state again at every position; a changed member is a `declare`, as a
+changed `via` is.
 
 ## Rejected
 
@@ -172,8 +215,9 @@ refuses.
 
 - **Not a judged reference.** No member is looked up at the write.
 - **Not a path across.** A condition, a derived field, a set or a
-  trigger reads no edge of a `json` field (091,
-  `docs/decisions/055-a-path-steps-through-a-reference.md`).
+  trigger reads no edge of a `json` field (091, 055): a `via` relation
+  is no path's first step, and a derived member pair is refused as one
+  (above).
 - **Not a rewritten key.** A rekey rewrites `reference` fields only; a
   key inside an object element stays as written.
 - **Not a build in 0.42.0.** This round decides it; the build is cut
@@ -195,15 +239,23 @@ On every engine. A type `mandate` with a `json` field `pots`, and a type
    `growth` dropped answers `core` alone out, and a read as of before the
    rewrite answers both.
 3. `declare::MEMBER_REFUSED_WHERE_IT_CANNOT_CARRY`: a `member` without
-   `via`, over a `text` field, or empty is refused; a redeclaration that
-   adds, changes or drops a `member` is refused as a changed carrier.
+   `via`, over a `text` field, or empty is refused. A redeclaration that
+   changes the `member` is accepted, and a walk out of `m` answers what
+   the new member names, at the head and at a position before the
+   change.
 4. `walks::DERIVED_MEMBER_PAIR`: a derived relation
    `{"from": "pots", "member": "name", "to": "name"}` answers out of `m`
    the pots `core` and `growth`, and in from `core` the mandate `m`, the
    same as case 1's walks. A member pair beside another pair is refused,
    and a `to` field of kind number is refused, naming both fields.
 5. `purge::REFERENCES_IN_AN_ARRAY_OF_OBJECTS`: a purge that takes `core`
-   and `growth` reports `m` once under `pots`.
+   and `growth` reports `m` once under `pots`; with the relation
+   declared `holds`, the same purge is refused as stranding `m`, and a
+   purge of `cash` alone is not.
+6. `declare::MEMBER_PAIR_IS_NO_PATH_STEP`: a verb whose condition reads
+   `pot.weight` through the derived member pair of case 4, its `to` the
+   key of `pot`, is refused (`match_not_key`), and so are a set's
+   `where`, a trigger's `when` and an `exists` through it.
 
 Unit rows beside `src/`: the function that answers a value's keys, under
 a `member`, at an array with every kind of element and a repeat, at one
@@ -214,8 +266,8 @@ object, at an empty array and at a value of each other kind.
 A first reckoning, sized against 091's build (product +20 to +50) and
 044's member checks: product about +150 to +250 in the core crates (the
 two members, `links_of`'s key reader, the derived walk's member path,
-the declaration checks, the format step), specification about +300 to
-+450 (the five checks and the unit rows). The seam width does not move,
+the declaration checks, the format step), specification about +350 to
++500 (the six checks and the unit rows). The seam width does not move,
 the facade gains no method, and no projection layout moves. The round
 that builds it sizes its raise from measured lines under
 `docs/decisions/047-a-ceiling-is-raised-by-a-recorded-rule.md`.
