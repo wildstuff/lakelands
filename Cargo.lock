@@ -1172,6 +1172,7 @@ name = "lakelands-core"
 version = "0.40.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "flate2",
  "futures-core",
  "lakelands-api",

@@ -986,3 +986,62 @@ fn block_events_give_what_restore_block_restores() {
         assert_eq!(made["hash"], value["hash"], "event {p}");
     }
 }
+
+/// A type's `unique` is format 31's: in a declaration or a migration's
+/// shape of an earlier format it is refused (133).
+#[test]
+fn a_unique_is_refused_before_format_31() {
+    let shape = json!({"name": "line",
+        "fields": [{"name": "no", "type": {"kind": "text"}}],
+        "unique": [{"name": "one", "fields": ["no"]}]});
+    let mut declared = shape.clone();
+    declared["declare"] = json!("type");
+    let declared = json!({"kind": "declared", "version": 1, "declaration": declared});
+    match misplaced(&in_format(UNIQUE_SINCE - 1, declared.clone())) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("unique", UNIQUE_SINCE));
+        }
+        other => panic!("`unique` before format 31 is refused; it answered {other:?}"),
+    }
+    assert_eq!(misplaced(&in_format(UNIQUE_SINCE, declared)), None);
+}
+
+/// A recorded vector is written as canonical base64 of little-endian
+/// `f32`s and read back as its numbers, and nothing else reads as one.
+#[test]
+fn a_vector_is_written_as_base64_of_little_endian_f32s() {
+    assert_eq!(vector_text(&json!([1, 0])).as_deref(), Some("AACAPwAAAAA="));
+    assert_eq!(vector_read(&json!("AACAPwAAAAA=")), Some(json!([1, 0])));
+    let tenth = vector_text(&json!([0.1, -2.5])).unwrap();
+    // Each element reads as its `f32` widened to a double.
+    let widened = json!([f64::from(0.1f32), -2.5]);
+    assert_eq!(vector_read(&json!(tenth)), Some(widened));
+    for none in [
+        json!(null),
+        json!("x"),
+        json!([1e39]),
+        json!(["1"]),
+        json!({"error": "e"}),
+    ] {
+        assert_eq!(vector_text(&none), None, "{none}");
+    }
+    let nan = "AADAfw==";
+    let recorded = json!({"kind": "output_recorded", "seam": "embed:m",
+        "input": "i", "output": "AACAPwAAAAA="});
+    assert!(misplaced(&in_format(VECTOR_SINCE, recorded.clone())).is_none());
+    match misplaced(&in_format(VECTOR_SINCE - 1, recorded)) {
+        Some(Flaw::MemberSince { member, since, .. }) => {
+            assert_eq!((member.as_str(), since), ("output", VECTOR_SINCE));
+        }
+        other => panic!("a base64 vector before format 31 is refused; it answered {other:?}"),
+    }
+    for none in [
+        json!([1]),
+        json!("AACAPw"),
+        json!("AACAPwA="),
+        json!("AACAPx=="),
+        json!(nan),
+    ] {
+        assert_eq!(vector_read(&none), None, "{none}");
+    }
+}

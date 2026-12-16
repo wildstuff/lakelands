@@ -110,11 +110,11 @@ async fn records_sharing_a_few_texts_leave_one_vector_per_text_in_the_log() {
         from = polled.next;
     }
     assert_eq!((carried.len(), named.len()), (TEXTS, RECORDS - TEXTS));
-    // A vector of 1 536 numbers takes some 30 KB; a fill that names one
+    // A vector of 1 536 numbers takes some 8 KB; a fill that names one
     // takes well under one.
     let (vectors, fills): (usize, usize) = (carried.iter().sum(), named.iter().sum());
     assert!(
-        named.iter().all(|b| *b < 1_000) && fills < vectors,
+        named.iter().all(|b| *b < 1_000) && carried.iter().all(|b| *b > 8_000),
         "{TEXTS} vectors take {vectors} bytes; the {} fills naming them take {fills}",
         named.len()
     );

@@ -100,6 +100,8 @@ a log-format move in 0.40.0.**
   dimension. The verifier already decodes canonical base64 for the
   `bytes` kind (§5), so it still needs one codec per kind *in each
   format*. That is the reason §5 gives for having a single form.
+- **What format 31 builds.** The `output` of an `output_recorded`
+  (lakelands#2140). A vector field in a record's state keeps its array.
 - **Old logs.** These are the rules of §6, unchanged. A release that
   writes the new format reads every format from `OLDEST_LOG_FORMAT` up,
   and so reads both forms: a vector event of an older format is read as

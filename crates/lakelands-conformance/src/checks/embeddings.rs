@@ -105,7 +105,7 @@ async fn a_vector_the_log_holds_is_named_by_its_position_not_carried_again(
             first.is_some_and(|h| h.position == at
                 && call_of(h) == Some((seam, input, None))
                 && matches!(&h.body, EventBody::OutputRecorded { output: Some(v), .. }
-                    if is_east(&Some(v.clone())))),
+                    if v.as_str() == Some(EAST_WRITTEN))),
             "the fill at {} names the output at {at}; the feed from there must answer first \
              the event carrying that vector for the same seam and input; it answers {first:?}",
             e.position
@@ -228,6 +228,10 @@ async fn vec_of(store: &dyn LakeStore, key: &str) -> Result<Option<Value>, Failu
     Ok(value(&r, "vec").cloned())
 }
 
+/// The vector (1, 0) as `output_recorded` carries it: the base64 of its
+/// little-endian `f32`s.
+const EAST_WRITTEN: &str = "AACAPwAAAAA=";
+
 /// Whether a value is the vector (1, 0), however its numbers are written.
 fn is_east(v: &Option<Value>) -> bool {
     v.as_ref()
@@ -260,7 +264,10 @@ async fn a_write_embeds_its_text_and_records_the_vector(store: Store) -> Held {
         );
     };
     let EventBody::OutputRecorded {
-        seam, field: named, ..
+        seam,
+        field: named,
+        output,
+        ..
     } = &event.body
     else {
         return Err(Failure::new(
@@ -278,6 +285,12 @@ async fn a_write_embeds_its_text_and_records_the_vector(store: Store) -> Held {
          with the model as its procedure; the log holds seam {seam:?}, field {named:?}, \
          procedure {:?}",
         event.procedure
+    );
+    ensure!(
+        output.as_ref().and_then(Value::as_str) == Some(EAST_WRITTEN),
+        "the vector (1, 0) is written into the log as the base64 of its little-endian \
+         `f32`s, \"AACAPwAAAAA=\", and read as an array on the record; the event carries \
+         {output:?}"
     );
     let r = l.read("note", "n1").await?;
     let meta = r.meta.get("vec");
