@@ -29,6 +29,7 @@ check! { EMBED_REBUILD = a_rebuild_reads_the_vectors_back_without_embedding, "00
 check! { EMBED_OTHER_MODEL = an_embedding_whose_model_the_backend_does_not_make_is_refused_at_declare, "022, extended: an embedding is declared only where the bound backend names its model and makes vectors of its dimensions; otherwise the declaration is refused as unbound", embedding }
 check! { EMBED_NO_BACKEND = an_embedding_without_a_backend_is_refused_at_declare, "022, extended: with no embedding backend bound, declaring an embedding is refused as unbound, naming the model" }
 check! { EMBED_REDECLARED = a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_embeds_nothing_new, "022, extended: a change of `from` or `model` is a redeclaration that makes the field due on every live record, one call per distinct text; declaring it again unchanged reads the recorded vectors back", embedding }
+check! { EMBED_REDECLARED_PLAIN = a_redeclaration_that_computes_nothing_differently_derives_no_record_again, "022, extended (lakelands#2196): declaring an embedding-carrying type again with a change that touches none of what its fields compute (a plain field added) derives no record again, on a live declare and in the fold of the log after a rebuild; a change of `from` still does", embedding }
 check! { EMBED_NO_TEXT = a_record_with_nothing_to_embed_holds_no_vector_and_embeds_nothing, "022, extended: with no `from` field holding text, the field holds no value and keeps metadata without an error, and nothing is called; the text written later makes it due", embedding }
 check! { EMBED_FAILURE_RETRIED = a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it, "022, extended: a failure is recorded, clears the field and puts its reason in the metadata, which names the model; `recompute` calls again for that text once, the later output holds and the vector fills every record holding it", embedding }
 check! { EMBED_NAMED = a_vector_the_log_holds_is_named_by_its_position_not_carried_again, "053 and log-format §2.5: an embedding declared over ten records sharing two texts leaves two `output_recorded` that carry a vector and eight that name their call's by `output_at`, which the feed answers at that position, carrying the vector, for the same seam and input; every record holds the vector, after a rebuild, a reopen without a backend and an export's import too, and nothing is embedded again", given, embedding }
@@ -413,6 +414,54 @@ async fn a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_em
          embedded {} and {} times",
         embedded("Redeclared shared body"),
         embedded("Redeclared own body")
+    );
+    Ok(())
+}
+
+async fn a_redeclaration_that_computes_nothing_differently_derives_no_record_again(
+    store: Store,
+) -> Held {
+    let l = notes(store.as_ref()).await?;
+    // A text the backend failed on is retried by whatever derives the record
+    // again, so the retry shows whether anything did.
+    let text = "Plain harbour";
+    unplug_text(text);
+    l.upsert("note", "n1", json!({"title": text})).await?;
+    ensure!(
+        vec_of(store.as_ref(), "n1").await?.is_none(),
+        "the backend failed on {text:?}: `vec` holds no value"
+    );
+    plug_text(text);
+    // A plain field added: the declaration differs, what `vec` computes does not.
+    let plain = notes_with(
+        embedding("vec", 2, &["title", "body"], EMBED_MODEL),
+        vec![field("shelf", StorageKind::Text)],
+    );
+    l.declare(plain).await?;
+    let live = vec_of(store.as_ref(), "n1").await?;
+    ensure!(
+        live.is_none(),
+        "adding a plain field to `note` computes nothing differently: no record is derived \
+         again, so the failed `vec` is not retried; it reads {live:?}"
+    );
+    store.rebuild().await.must("rebuilding the lake")?;
+    let rebuilt = vec_of(store.as_ref(), "n1").await?;
+    ensure!(
+        rebuilt.is_none(),
+        "the fold of the log, which holds that declaration, derives no record again: the \
+         failed `vec` is not retried; after a rebuild it reads {rebuilt:?}"
+    );
+    // A changed computing input is computed again.
+    l.declare(notes_with(
+        embedding("vec", 2, &["title"], EMBED_MODEL),
+        vec![field("shelf", StorageKind::Text)],
+    ))
+    .await?;
+    let again = vec_of(store.as_ref(), "n1").await?;
+    ensure!(
+        is_east(&again),
+        "`vec` made from `title` alone is computed again for every live record, which \
+         retries the failure; it reads {again:?}"
     );
     Ok(())
 }

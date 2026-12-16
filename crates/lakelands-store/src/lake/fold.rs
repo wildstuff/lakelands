@@ -1928,8 +1928,8 @@ fn put_list(
 /// The types whose records `declaration`, over `o`, computes again: whose
 /// fields name a function declared again, and a type in force declared
 /// again with other computed fields (saying `write` where nothing was said
-/// changes none) or with fields computed outside the lake, as an operator
-/// retries a recorded failure (022, extended). The fold computes them again
+/// changes none) or, as an operator retries a recorded failure, in force
+/// again as it is, with fields computed outside the lake (022, extended). The fold computes them again
 /// and the declaration's append decides their sets (lakelands#941).
 pub(crate) fn computes_again(o: &Ontology, declaration: &Declaration) -> Vec<TypeName> {
     match declaration {
@@ -1941,7 +1941,8 @@ pub(crate) fn computes_again(o: &Ontology, declaration: &Declaration) -> Vec<Typ
             .collect(),
         Declaration::Type(t) => match o.types.get(&t.name) {
             Some(old)
-                if computing_changed(&old.decl, t) || crate::backed::computed_outside(o, t) =>
+                if computing_changed(&old.decl, t)
+                    || crate::backed::settled_again(o, &old.decl, t) =>
             {
                 vec![t.name.clone()]
             }
@@ -1976,7 +1977,7 @@ pub(crate) fn fields_again(o: &Ontology, declaration: &Declaration) -> Vec<(Type
             let Some(old) = o.types.get(&t.name) else {
                 return vec![];
             };
-            let outside = crate::backed::computed_outside(o, t);
+            let outside = crate::backed::settled_again(o, &old.decl, t);
             let backed = |n: &str| {
                 o.functions
                     .get(n)
@@ -2011,6 +2012,7 @@ pub(crate) fn computing_changed(old: &TypeDecl, new: &TypeDecl) -> bool {
                     f.name.clone(),
                     f.derived.clone(),
                     f.function.clone(),
+                    f.function.as_ref().map(|_| f.depends_on.clone()),
                     f.embed.clone(),
                     f.at_read(),
                 )

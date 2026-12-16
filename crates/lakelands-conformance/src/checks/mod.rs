@@ -1090,6 +1090,7 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_OTHER_MODEL,
     embeddings::EMBED_NO_BACKEND,
     embeddings::EMBED_REDECLARED,
+    embeddings::EMBED_REDECLARED_PLAIN,
     embeddings::EMBED_NO_TEXT,
     embeddings::EMBED_FAILURE_RETRIED,
     embeddings::EMBED_NAMED,
