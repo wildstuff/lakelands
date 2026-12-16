@@ -444,8 +444,7 @@ fn a_series_pair_is_filled_from_the_log_kept_and_put_back_to_start() {
         "a take-back clears the pair and leaves the count standing"
     );
 
-    // Folded from the log again, it is whole again; a redeclaration puts
-    // it back to `Start`.
+    // Folded from the log again, it is whole again.
     p.commit(
         vec![Put::Record(series_setting(json!([["series", "at"]]), 2))],
         Position(2),
@@ -453,16 +452,23 @@ fn a_series_pair_is_filled_from_the_log_kept_and_put_back_to_start() {
     .unwrap();
     assert_eq!(rows(&p), 4);
     assert_eq!(p.series_state(&ty).kept, vec![pair.clone()]);
-    p.commit(
+    let again = |declaration, at: u32| {
         vec![Put::Declaration(Declared {
-            declaration: decl,
-            version: 2,
+            declaration,
+            version: at,
             schema_hash: None,
-            since: Position(3),
-        })],
-        Position(3),
-    )
-    .unwrap();
+            since: Position(at.into()),
+        })]
+    };
+    // Declared again in the same shape, the type keeps its pair; a field
+    // more puts it back.
+    let mut reshaped = serde_json::to_value(&decl).unwrap();
+    let fields = reshaped["fields"].as_array_mut().unwrap();
+    fields.push(json!({"name": "pages", "type": {"kind": "number"}}));
+    p.commit(again(decl, 3), Position(3)).unwrap();
+    assert_eq!(p.series_state(&ty).kept, vec![pair.clone()]);
+    let reshaped = serde_json::from_value(reshaped).unwrap();
+    p.commit(again(reshaped, 4), Position(4)).unwrap();
     assert!(p.series_state(&ty).kept.is_empty());
     assert_eq!(p.series_state(&ty).building, vec![pair.clone()]);
 
@@ -486,7 +492,7 @@ fn a_series_pair_is_filled_from_the_log_kept_and_put_back_to_start() {
 
     // A setting put beside the writer takes its pair back in that write,
     // and the pair's rows go with it.
-    p.commit(vec![Put::Live(series_setting(Value::Null, 4))], Position(4))
+    p.commit(vec![Put::Live(series_setting(Value::Null, 5))], Position(5))
         .unwrap();
     assert_eq!(
         p.series_state(&ty),

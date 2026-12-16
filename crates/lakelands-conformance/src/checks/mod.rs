@@ -130,6 +130,7 @@ mod read_your_writes;
 mod readers_view;
 mod reads_kept;
 mod rebuild;
+mod redeclared_shape;
 mod references;
 mod rekey;
 mod relation_renamed;
@@ -456,6 +457,7 @@ pub const ALL: &[Check] = &[
     filters::PROVENANCE_IN_WHERE_AND_ORDER,
     filters::LOOKED_UP_OR_SCANNED,
     declared_looks::EACH_DECLARATION_LOOKS_ITS_TYPE_UP,
+    redeclared_shape::A_DESCRIPTION_MOVES_NO_READ,
     filters::LONG_TEXT_AND_NUL,
     filters::TEXT_KEY_READ_BY_KEY,
     provenance::TWO_TIME_AXES,

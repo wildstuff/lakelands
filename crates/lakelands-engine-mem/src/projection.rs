@@ -440,11 +440,20 @@ impl Projection {
                     }
                 }
                 Put::Declaration(d) => {
-                    if let Declaration::Type(t) = &d.declaration {
-                        types.insert(t.name.clone());
-                        redeclared.insert(t.name.clone());
+                    // A type declared again in the shape its records are
+                    // indexed under leaves them alone.
+                    let t = match &d.declaration {
+                        Declaration::Type(t) => Some(t),
+                        _ => None,
+                    };
+                    let head = Some(Position(u64::MAX));
+                    if t.is_none_or(|t| {
+                        lakelands_core::engines::reindexes(self.type_at(&t.name, head), t)
+                    }) {
+                        types.extend(t.map(|t| t.name.clone()));
+                        redeclared.extend(t.map(|t| t.name.clone()));
+                        looked.extend(lakelands_core::engines::looked_up_by(&d.declaration));
                     }
-                    looked.extend(lakelands_core::engines::looked_up_by(&d.declaration));
                 }
                 _ => {}
             }

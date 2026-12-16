@@ -3326,6 +3326,10 @@ pub(crate) fn put_declaration(
     types: &mut HeadTypes,
     d: &Declared,
 ) -> Result<Option<TypeName>> {
+    let old = match &d.declaration {
+        Declaration::Type(t) => types.get(db, names, &t.name)?.decl,
+        _ => None,
+    };
     types.0.clear();
     let ident = engines::declaration_key(&d.declaration);
     let state = serde_json::to_string(d).expect("a declaration serialises");
@@ -3334,7 +3338,7 @@ pub(crate) fn put_declaration(
         return Ok(None);
     };
     let head = types.get(db, names, &t.name)?;
-    if head.decl.as_ref() != Some(t) {
+    if head.decl.as_ref() != Some(t) || !engines::reindexes(old.as_ref(), t) {
         return Ok(None);
     }
     // The rows go whole: the declaration may have dropped a field the index

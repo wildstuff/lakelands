@@ -1610,3 +1610,28 @@ pub async fn array_walks(store: &dyn LakeStore, at: Option<Position>) -> Vec<Str
     }
     told
 }
+
+/// The median time of five declarations of a type over `n` records, each
+/// another description and nothing else (lakelands#2229).
+pub async fn redescribed(l: &Lake, n: u64) -> Result<std::time::Duration, Failure> {
+    let fields = [
+        sourced("n", StorageKind::Number),
+        sourced("memo", StorageKind::Text),
+    ];
+    let mut bill = type_decl("bill", fields.to_vec());
+    l.declare(bill.clone()).await?;
+    let records = (0..n).map(|i| {
+        let fields = serde_json::json!({"n": i, "memo": "a memo of some length"});
+        source_record("bill", &format!("b{i:06}"), fields)
+    });
+    l.ingest("load", records.collect()).await.must("load")?;
+    let mut times = Vec::new();
+    for i in 0..5 {
+        bill.description = Some(format!("described {i}"));
+        let started = std::time::Instant::now();
+        l.declare(bill.clone()).await?;
+        times.push(started.elapsed());
+    }
+    times.sort();
+    Ok(times[2])
+}

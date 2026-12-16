@@ -689,6 +689,29 @@ pub fn ordered_names(ty: &TypeName) -> [TypeName; 2] {
     [ty.clone(), lakelands_api::seam::kept_name(ty)]
 }
 
+/// Whether declaring `new` over the head `old` may move what an engine's
+/// head indexes are written under. Only documentation is known not to.
+pub fn reindexes(old: Option<&TypeDecl>, new: &TypeDecl) -> bool {
+    old.is_none_or(|old| undocumented(old) != undocumented(new))
+}
+
+fn undocumented(decl: &TypeDecl) -> TypeDecl {
+    let field = |f: &mut FieldDecl| {
+        (f.description, f.label) = (None, None);
+        f.annotations.clear();
+    };
+    let mut d = decl.clone();
+    (d.description, d.label) = (None, None);
+    d.annotations.clear();
+    d.fields.iter_mut().for_each(field);
+    for r in &mut d.relations {
+        r.description = None;
+        r.annotations.clear();
+        r.fields.iter_mut().for_each(field);
+    }
+    d
+}
+
 /// The vector fields of `decl` a lake asks an index for, by `setting`, the
 /// value of its `vector_index.<type>` setting: those it names that the
 /// type declares as vectors, once each, in the setting's order.

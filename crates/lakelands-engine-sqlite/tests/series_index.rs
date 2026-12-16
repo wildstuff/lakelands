@@ -30,6 +30,14 @@ fn declaration() -> Declaration {
     .unwrap()
 }
 
+/// The same type with a field more.
+fn reshaped() -> Declaration {
+    let mut shape = serde_json::to_value(declaration()).unwrap();
+    let fields = shape["fields"].as_array_mut().unwrap();
+    fields.push(json!({"name": "pages", "type": {"kind": "number"}}));
+    serde_json::from_value(shape).unwrap()
+}
+
 /// Four books: two in one series and one in another, and one of the first
 /// series with no order value.
 fn records() -> Vec<StoredRecord> {
@@ -148,13 +156,20 @@ fn a_series_pair_is_filled_whole_kept_and_put_back_to_start() {
     p.commit(Position(3)).unwrap();
     assert_eq!(rows(), 4, "an order index of the lake's leaves the pair's");
 
-    // A redeclaration puts the pair back to `Start`: no reader takes it
-    // until its `Keep`, and the rows its declaration may have moved are
-    // written again under the one now in force.
+    // Declared again in the same shape, the type keeps its pair.
     p.begin().unwrap();
     p.put_declaration(&declaration(), 2, None, Position(4))
         .unwrap();
     p.commit(Position(4)).unwrap();
+    assert_eq!(pairs("kept"), kept);
+
+    // A redeclaration that moves the shape puts the pair back to `Start`:
+    // no reader takes it until its `Keep`, and the rows its declaration may
+    // have moved are written again under the one now in force.
+    p.begin().unwrap();
+    p.put_declaration(&reshaped(), 3, None, Position(5))
+        .unwrap();
+    p.commit(Position(5)).unwrap();
     assert_eq!(rows(), 4, "the pair's rows follow the declaration");
     assert_eq!(pairs("kept"), json!([]));
     assert_eq!(pairs("building"), kept);
@@ -179,9 +194,9 @@ fn a_series_pair_is_filled_whole_kept_and_put_back_to_start() {
     // A setting put beside the writer takes its pair back in that write,
     // and the pair's rows go with it.
     p.begin().unwrap();
-    p.put_record_for(&setting("series_index.book", Value::Null, 5), false)
+    p.put_record_for(&setting("series_index.book", Value::Null, 6), false)
         .unwrap();
-    p.commit(Position(5)).unwrap();
+    p.commit(Position(6)).unwrap();
     assert_eq!(rows(), 0, "a pair taken back leaves no row");
     assert!(state().is_none(), "no pair, no row");
     let _ = std::fs::remove_dir_all(&dir);

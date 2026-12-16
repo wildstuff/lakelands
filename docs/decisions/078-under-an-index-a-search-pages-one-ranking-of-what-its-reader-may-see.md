@@ -228,8 +228,8 @@ principals there are.
   held them.
 - **The setting builds the graphs as it builds today's index.** The
   setting's write builds the field's B, and A where a head of the type
-  is held, in the fold's transaction; a redeclaration of the type builds
-  them again; `rebuild` and `clear` take them with the projection.
+  is held, in the fold's transaction; a redeclaration of the type that
+  changes more than documentation (041) builds them again; `rebuild` and `clear` take them with the projection.
 - **A grant changes no graph.** A reader's class is read from its grants
   at each call. A principal given `restricted` is streamed from A from
   its next call, one that loses it from B, and no entry moves.

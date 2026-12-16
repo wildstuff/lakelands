@@ -533,6 +533,10 @@ belongs in the suite, not beside one engine:
 
 - `a_declaration_that_names_a_type_looks_its_records_up_as_a_scan_finds_them` — 057: the declarations `looked_up_by` names for a type look it up as all of them do, and of records written before it, a set over a type, a view over it, a view merging it, a derived relation to it, a trigger's series over it, a guard's `in_force` over it and a field's paired at the read, each declared after them, leave `where <field> = 'x'` on the type answering the records a scan finds, written before the declaration and after it, where the declaration looks the field up
 
+**redeclared shape**
+
+- `a_type_declared_again_with_another_description_reads_as_before` — a type declared again with another description answers an ordered page after a position, a looked-up field, a search and a write judged against its series predecessor as before, and one declared again with a field made searchable finds the records written before it by that field
+
 **provenance**
 
 - `valid_at_and_as_of_combine_and_neither_stands_in_for_the_other` — 009 and the glossary: `valid_at` asks what was true in the world, `as_of` what the lake knew; a read may name both
