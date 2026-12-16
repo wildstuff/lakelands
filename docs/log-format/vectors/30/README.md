@@ -383,7 +383,7 @@ position 4:
 - `python3 verify.py negative/commit-line-tampered`.
 
 Core's `export::verify` skips commit lines; its check is not in the
-tree yet (lakelands#2176).
+tree yet (lakelands#2199).
 
 The random ids at positions 0, 1, 2, 3, 6 and 7 are fixed values, so the
 hashes are reproducible. A change to the format that changes these bytes
