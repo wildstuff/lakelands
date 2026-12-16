@@ -169,7 +169,9 @@ async fn a_lake_directory_verifies_from_its_segment_files_alone() {
         // The stored form (log-format §1.2): each event restored from its
         // line, its frame and the event before it, and digested so.
         let (mut lines, mut restored) = (lakelands_core::log::Lines::default(), Vec::new());
-        for line in raw[..raw.len() - 1].split(|b| *b == b'\n') {
+        let lines_of = raw[..raw.len() - 1].split(|b| *b == b'\n');
+        // A group's commit line (§4.2) holds its index lines, no event.
+        for line in lines_of.filter(|l| !l.starts_with(b"[\"c\",")) {
             let read: Value = serde_json::from_slice(line).unwrap();
             assert_eq!(
                 lakelands_core::canonical::to_vec(&read),

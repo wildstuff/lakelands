@@ -4,7 +4,9 @@
 //! `log/<first position in 20 digits>.jsonl`, its stored form (§1.2), each
 //! unit followed by one line feed, nothing else: an event's line as the
 //! store handed it where an append is one event, and each block of an
-//! append of more (§1.5) once, before the first event it holds. The last
+//! append of more (§1.5) once, before the first event it holds; after
+//! each append's units, its group's commit line, which holds the group's
+//! index lines (§4.2) and no event. The last
 //! file is the active segment and takes appends; every other file is
 //! sealed and never changes. A lake directory can therefore be verified
 //! by anyone holding the format, with nothing of this engine. A segment's
@@ -77,8 +79,15 @@
 //! lake whole (`docs/log-format.md` §1.2), so they judge the format by
 //! the first event's line, and refuse a lake of 23 by it.
 //!
-//! **All or none.** An append writes its lines to the segment, then its
-//! index lines and the commit line, and syncs the two files at once. Only
+//! **All or none.** An append writes its lines and its group's commit
+//! line to the segment, then its index lines and the commit line, and
+//! flushes the segment alone: the one flush it waits for. The index is
+//! the segment's copy, flushed at a seal, not at a release; what a power cut took of its
+//! tail the writer writes again from the commit lines in the segment past
+//! it as it opens. A group whose commit line in the segment is torn,
+//! missing or names other lines is a crash's tail, cut as below, but a
+//! missing one where the group before it had none too: a segment an
+//! earlier build wrote holds none. Only
 //! events before the last commit line exist, and a handle checks the
 //! active segment's last group against its hashes as it first reads it;
 //! what a crash left past it, or a group the check refuses, the next
@@ -89,7 +98,10 @@
 //! check from it ([`Proven`]). Bytes that differ in one byte are checked
 //! again, so damage is refused as before. How a failed sync, a crash
 //! during the syncs and the lease's rewrite of the last group go is
-//! `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`.
+//! `docs/decisions/060-an-append-syncs-its-two-files-at-once.md`. A lone
+//! `lease_taken` is flushed by the handle's next flush, and a writer
+//! finding the log where a release recorded it ended writes nothing again
+//! (`docs/decisions/132-an-append-flushes-the-disk-once-and-a-clean-open-flushes-nothing.md`).
 //!
 //! **Nothing is written behind bytes that are no event.** A write can
 //! fail after it wrote, as on a full disk, and the handle goes on under
@@ -107,7 +119,8 @@
 //! sync after it fails the append answers that its outcome is not known.
 //!
 //! **A segment without its index is damage.** The order above tells a
-//! crash from a loss. A crash leaves an index shorter than its segment,
+//! crash from a loss. A crash leaves an index shorter than its segment
+//! or a torn line at its end,
 //! its last group ahead of the segment, or a lake's first segment with no
 //! bytes and no index yet. No crash
 //! leaves a segment with lines and no index file, or a later segment
@@ -117,8 +130,8 @@
 //! (`docs/decisions/030-a-lake-directory-verifies-without-its-engine.md`).
 //! What nothing in the files tells apart reads as a crash's tail: an
 //! index file that is there and was shortened by hand, a byte changed by
-//! hand in the last group's lines, and a commit line before the last one
-//! made no JSON, after which the writer cuts the last two groups.
+//! hand in the last group's lines, and an index line made no JSON, where
+//! the log ends for a reader until the writer writes it again.
 //!
 //! **The segments follow each other.** The first begins at position 0,
 //! each later one at the position after the last of the one before it,
@@ -166,13 +179,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use lakelands_api::engine::{CanonicalEvent, Frame};
 use lakelands_api::error::Result;
 use lakelands_api::event::{Digest, EventId, SegmentDigest};
 use lakelands_api::id::Position;
-use lakelands_core::log::{Block, Fault, Restoring, block_of, read_unit};
+use lakelands_core::log::{Block, COMMIT, Fault, Restoring, Unit, block_of, read_unit};
 use sha2::{Digest as _, Sha256};
 
 use lakelands_api::error::{Case, Detail, Doing, Error, Flaw, Left, Part, Situation};
@@ -261,6 +274,9 @@ struct Segment {
     prev: Option<String>,
     /// Bytes of the index file read through its last commit line.
     index_read: u64,
+    /// Whether its last committed group closes with a commit line: every
+    /// group after one does (module doc).
+    lined: bool,
     /// Where the last read ended.
     resume: Resume,
     /// The digest, once the segment is sealed and it was computed.
@@ -671,6 +687,17 @@ fn bytes_at(mut file: &File, from: u64, len: u64) -> io::Result<Vec<u8>> {
     file.read_exact(&mut bytes).map(|()| bytes)
 }
 
+/// Up to `len` bytes of the file at `path` from byte `from`: fewer where
+/// it ends first.
+fn held_at(path: &Path, from: u64, len: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|mut file| file.seek(SeekFrom::Start(from)).map(|_| file))
+        .and_then(|file| file.take(len).read_to_end(&mut bytes))
+        .map_err(|e| io_error(Doing::Read, Part::Log, e))?;
+    Ok(bytes)
+}
+
 /// One index line, an event line checked to name `expected`.
 fn parse_at(path: &Path, line: &[u8], expected: u64) -> Result<Line> {
     let line = parse_line(path, line)?;
@@ -712,7 +739,7 @@ fn last_of(mut file: &File, mut end: u64, wanted: &[u8], step: u64) -> io::Resul
 /// last, or the one before it where the segment's last group is to be
 /// checked: the lines after it are read as a later append's are. An index
 /// that holds no such commit line says nothing.
-fn read_end(path: &Path, mut file: &File, segment: &mut Segment) -> Result<()> {
+fn read_end(path: &Path, mut file: &File, lines: &Path, segment: &mut Segment) -> Result<()> {
     let reading = |e| io_error(Doing::Read, Part::Log, e);
     let mut len = file.metadata().map_err(reading)?.len();
     if segment.unproven {
@@ -733,8 +760,15 @@ fn read_end(path: &Path, mut file: &File, segment: &mut Segment) -> Result<()> {
         Line::Event(e) if e.position >= segment.first => e,
         _ => return Err(damaged(path, Flaw::CommitWithoutEvent)),
     };
+    // The group's event lines begin after the commit line before it; its
+    // commit line in the segment, where it closes with one, holds them
+    // (`commit_of`).
+    let group = last_of(file, feed, COMMITTED, BLOCK).map_err(reading)?;
+    let group = feed + 1 - group.map_or(0, |at| at + COMMITTED.len() as u64);
+    let ends = last.offset + last.len + 1;
+    segment.lined = held_at(lines, ends, 1)? == b"[";
     segment.count = last.position - segment.first + 1;
-    segment.end = last.offset + last.len + 1;
+    segment.end = ends + if segment.lined { group + 8 } else { 0 };
     segment.last_hash = Some(last.hash);
     segment.index_read = feed + COMMITTED.len() as u64;
     segment.checked = (segment.end, segment.index_read);
@@ -815,6 +849,40 @@ fn line_near(path: &Path, mut file: &File, segment: &Segment, start: u64) -> Res
     Ok(found)
 }
 
+/// What a harness has called with each path flushed ([`on_flush`]).
+static FLUSHED: OnceLock<fn(&Path)> = OnceLock::new();
+
+/// Have `hook` called with each file and directory of a log a flush made
+/// durable, for the process, as the conformance suite counts them.
+#[doc(hidden)]
+pub fn on_flush(hook: fn(&Path)) {
+    let _ = FLUSHED.set(hook);
+}
+
+/// Say that `path` was flushed ([`on_flush`]).
+pub(crate) fn flushed(path: &Path) {
+    if let Some(hook) = FLUSHED.get() {
+        hook(path);
+    }
+}
+
+/// Flush a file of the log: its data to the medium, on macOS past the
+/// drive's cache too, the one flush an append waits for.
+fn flush(_: &Path, file: &File) -> io::Result<()> {
+    file.sync_data()
+}
+
+/// Whether `event` is a `lease_taken`, whose flush the next one carries.
+fn lease_taken(event: &CanonicalEvent) -> bool {
+    event.frame.is_none()
+        && event.bytes.windows(13).any(|w| w == b"\"lease_taken\"")
+        && serde_json::from_slice::<serde_json::Value>(&event.bytes)
+            .is_ok_and(|v| v["body"]["kind"] == "lease_taken")
+}
+
+/// A write of the log's files; an error says whether a flush failed.
+type Put = std::result::Result<(), (io::Error, bool)>;
+
 /// One lake's log, as this handle has read it.
 #[derive(Debug)]
 pub(crate) struct Log {
@@ -829,6 +897,11 @@ pub(crate) struct Log {
     /// Whether a sync failed on this handle and writing it again failed
     /// too: it writes nothing more (module doc).
     unsynced: bool,
+    /// How many of the active segment's two files, counted from the index,
+    /// are written past their last flush: 1 after an append, which flushes
+    /// the segment, 2 after a lone `lease_taken`, which flushes none
+    /// (module doc).
+    pub(crate) owed: u8,
     /// The block the last read inflated, which the next read most often
     /// goes on in.
     held: Option<Inflated>,
@@ -1066,8 +1139,40 @@ fn lines_of(events: &[CanonicalEvent], mut offset: u64, first: u64) -> (Vec<u8>,
         index.extend_from_slice(line.to_string().as_bytes());
         index.push(b'\n');
     }
+    if !index.is_empty() {
+        lines.extend_from_slice(&commit_of(&index));
+    }
     index.extend_from_slice(&COMMITTED[1..]);
     (lines, index, restore)
+}
+
+/// A group's index lines and their entries, from its commit line in the
+/// segment, read on by `walk`; none where the line does not hold them as
+/// [`commit_of`] writes them.
+fn group_of(index: &Path, line: &[u8], walk: &mut Resume) -> Option<(Vec<u8>, Vec<Entry>)> {
+    let value: serde_json::Value = serde_json::from_slice(line).ok()?;
+    let held = value.get(1)?.as_array()?.iter();
+    let lines: Vec<u8> = held.flat_map(|l| format!("{l}\n").into_bytes()).collect();
+    if lines.is_empty() || commit_of(&lines) != [line, b"\n"].concat() {
+        return None;
+    }
+    let mut entries = Vec::new();
+    for line in lines.split_inclusive(|&b| b == b'\n') {
+        let parsed = parse_at(index, line, walk.expected).ok()?;
+        entries.extend(walk.take(index, parsed).ok()?);
+    }
+    (!entries.is_empty()).then_some((lines, entries))
+}
+
+/// The commit line that closes a group in its segment, from the group's
+/// index lines: one array holding them, which a writer that finds the
+/// index short of it writes into the index again (module doc).
+fn commit_of(index: &[u8]) -> Vec<u8> {
+    let mut line = b"[\"c\",[".to_vec();
+    let body = index.strip_suffix(b"\n").unwrap_or(index);
+    line.extend(body.iter().map(|&b| if b == b'\n' { b',' } else { b }));
+    line.extend_from_slice(b"]]\n");
+    line
 }
 
 /// Whether the block `frame` holds restores to the `id`, `prev` and
@@ -1100,8 +1205,9 @@ impl Log {
             dir: dir.to_owned(),
             segments: Vec::new(),
             sealed: 0,
-            sync: |_, file| file.sync_data(),
+            sync: flush,
             unsynced: false,
+            owed: 0,
             held: None,
             proven: prove.then_some(None),
         };
@@ -1124,11 +1230,13 @@ impl Log {
                 .append(true)
                 .open(&path)
                 .and_then(|f| f.sync_all())
-                .map_err(|e| io_error(Doing::Create, Part::Log, e))?;
+                .map_err(|e| io_error(Doing::Create, Part::Log, e))
+                .map(|()| flushed(&path))?;
         }
         ["log", "index"].iter().try_for_each(|sub| {
             let dir = self.dir.join(sub);
-            sync_dir(&dir).map_err(|e| io_error(Doing::Sync, Part::Log, e))
+            let synced = sync_dir(&dir).map_err(|e| io_error(Doing::Sync, Part::Log, e));
+            synced.map(|()| flushed(&dir))
         })
     }
 
@@ -1197,7 +1305,12 @@ impl Log {
                 // The active segment's last group is read below, as a later
                 // append's is, and checked (module doc).
                 segment.unproven = at + 1 == count;
-                read_end(&path, &file, segment)?;
+                read_end(
+                    &path,
+                    &file,
+                    &segment_path(&self.dir, segment.first),
+                    segment,
+                )?;
             }
             file.seek(SeekFrom::Start(segment.index_read))
                 .map_err(|e| io_error(Doing::Read, Part::Log, e))?;
@@ -1216,9 +1329,9 @@ impl Log {
                 hash: segment.last_hash.clone(),
                 ..Resume::default()
             };
-            // A line that is no JSON past what is committed: damage where a
-            // commit line follows it, a crash's tear where none does.
-            let mut torn_at = None;
+            // The group's event lines, kept while its commit line in the
+            // segment is to be checked against them.
+            let mut lines = Vec::new();
             let mut read = 0u64;
             loop {
                 line.clear();
@@ -1229,17 +1342,14 @@ impl Log {
                     break;
                 }
                 read += line.len() as u64;
-                if torn_at.is_some() {
-                    match line == COMMITTED[1..] {
-                        true => return Err(torn_at.take().expect("checked above")),
-                        false => continue,
-                    }
-                }
                 let expected = segment.first + segment.count + pending;
                 let parsed = parse_at(&path, &line, expected);
-                // A line that is no JSON is one a crash tore: under the check
-                // its group was never answered. A line that names another
-                // position stays damage.
+                // A line that is no JSON in the active segment is one a
+                // crash tore: its index is owed a flush until a seal pays
+                // it, and what it holds from there on is the writer's to
+                // write again from the segment (module doc). In a sealed
+                // segment, and a line that names another position, it
+                // stays damage.
                 let torn = |e: &lakelands_api::Error| {
                     matches!(
                         e.situation(),
@@ -1249,34 +1359,49 @@ impl Log {
                         })
                     )
                 };
-                if parsed.as_ref().is_err_and(torn) {
-                    if segment.unproven {
-                        break;
-                    }
-                    torn_at = parsed.err();
-                    continue;
+                if at + 1 == count && parsed.as_ref().is_err_and(torn) {
+                    break;
                 }
                 match parsed? {
                     Line::Commit => {
+                        let ends = last.as_ref().map(|e| e.offset + e.len + 1);
+                        // The group's commit line in the segment: its event
+                        // lines, comma-joined, in `["c",[` and `]]`. Where
+                        // the segment holds none, the group is one written
+                        // before them, and every group before it too.
+                        let commit = commit_of(&lines);
+                        let lines_at = segment_path(&self.dir, segment.first);
+                        let held = match ends {
+                            Some(at) => held_at(&lines_at, at, commit.len() as u64)?,
+                            None => Vec::new(),
+                        };
+                        let lined = held.first() == Some(&b'[');
                         if segment.unproven {
                             let taken = std::mem::take(&mut group);
                             let at = (self.dir.as_path(), segment.first);
-                            if !proved(at, taken, &mut self.held, self.proven.as_mut())? {
+                            let closed =
+                                ends.is_none() || held == commit || !(lined || segment.lined);
+                            if !closed || !proved(at, taken, &mut self.held, self.proven.as_mut())?
+                            {
                                 break;
                             }
                             segment.unproven = false;
                         }
+                        lines.clear();
                         segment.checked = (segment.end, segment.index_read);
                         segment.count += pending;
-                        if let Some(e) = last.take() {
-                            segment.end = e.offset + e.len + 1;
+                        if let (Some(e), Some(at)) = (last.take(), ends) {
+                            segment.end = at + if lined { commit.len() as u64 } else { 0 };
+                            segment.lined = lined;
                             segment.last_hash = Some(e.hash);
                         }
                         segment.index_read += read;
                         pending = 0;
                         read = 0;
                     }
-                    line => {
+                    parsed => {
+                        lines.extend_from_slice(&line);
+                        let line = parsed;
                         pending += u64::from(matches!(line, Line::Event(_)));
                         if segment.unproven
                             && let Some(e) = walk.take(&path, line.clone())?
@@ -1334,10 +1459,79 @@ impl Log {
             return Err(Error::unavailable(Situation::Unsynced));
         }
         self.refresh()?;
+        if self.derive()? {
+            self.refresh()?;
+        }
         self.cut()?;
         self.measure()?;
         self.run();
         Ok(())
+    }
+
+    /// Writes into the active segment's index the groups its segment
+    /// commits past what the index does: a power cut can lose the index
+    /// lines an append did not wait for, never the segment's, which
+    /// closes each group with them (module doc). A group counts only
+    /// whole: its commit line read through its line feed, its lines naming
+    /// the positions that follow and the bytes from the last group's end
+    /// to the commit line, and its events restoring to the hashes they
+    /// name. The first that does not ends what is derived, and the cut
+    /// takes the rest. Whether any group was.
+    fn derive(&mut self) -> Result<bool> {
+        let (dir, reading) = (self.dir.clone(), |e| io_error(Doing::Read, Part::Log, e));
+        let Some(active) = self.segments.last() else {
+            return Ok(false);
+        };
+        let (first, index) = (active.first, index_path(&dir, active.first));
+        let Ok(mut file) = File::open(segment_path(&dir, first)) else {
+            return Ok(false);
+        };
+        file.seek(SeekFrom::Start(active.end)).map_err(reading)?;
+        let (mut units, mut start, mut derived) =
+            (io::BufReader::new(file), active.end, Vec::new());
+        let mut walk = Resume {
+            expected: first + active.count,
+            hash: active.last_hash.clone(),
+            ..Resume::default()
+        };
+        while let Ok(Some(Unit::Line(line) | Unit::Block(_, _, line, _))) = read_unit(&mut units) {
+            let at = units.stream_position().map_err(reading)?;
+            if !line.starts_with(COMMIT) {
+                continue;
+            }
+            let Some((lines, group)) = group_of(&index, &line, &mut walk) else {
+                break;
+            };
+            let last = &group[group.len() - 1];
+            if group[0].offset != start
+                || last.offset + last.len + line.len() as u64 + 2 != at
+                || !proved((&dir, first), group, &mut self.held, None)?
+            {
+                break;
+            }
+            derived.extend_from_slice(&lines);
+            derived.extend_from_slice(&COMMITTED[1..]);
+            start = at;
+        }
+        if derived.is_empty() {
+            return Ok(false);
+        }
+        let read = active.index_read;
+        let opened = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&index);
+        opened
+            .and_then(|mut file| {
+                file.set_len(read)?;
+                file.seek(SeekFrom::Start(read))?;
+                file.write_all(&derived)?;
+                file.sync_data()
+            })
+            .map_err(|e| io_error(Doing::Write, Part::Log, e))?;
+        flushed(&index);
+        Ok(true)
     }
 
     /// Starts the active segment's running digest where the writer does
@@ -1422,6 +1616,7 @@ impl Log {
                 file.set_len(len)
                     .and_then(|()| file.sync_all())
                     .map_err(|e| io_error(Doing::Truncate, Part::Log, e))?;
+                flushed(&path);
             }
         }
         Ok(())
@@ -1443,6 +1638,32 @@ impl Log {
             .iter()
             .rev()
             .find_map(|s| Some((Position(s.last()?), Digest(s.last_hash.clone()?))))
+    }
+
+    /// Where the log ends, `(first, end)`, unless its segment is unflushed:
+    /// an index a power cut shortened is written again from it (`derive`).
+    pub(crate) fn end(&self) -> Option<(u64, u64)> {
+        let active = self.segments.last()?;
+        (!self.unsynced && self.owed < 2).then_some((active.first, active.end))
+    }
+
+    /// Flush the last group where it is owed its flush, before anything
+    /// copies it or the lease is given up; a failure stops the handle.
+    pub(crate) fn flush_owed(&mut self) -> Result<()> {
+        let Some(active) = self.segments.last().filter(|_| self.owed > 0) else {
+            return Ok(());
+        };
+        let first = active.first;
+        let paths = [segment_path(&self.dir, first), index_path(&self.dir, first)];
+        for path in &paths[2 - usize::from(self.owed.min(2))..] {
+            if let Err(e) = File::open(path).and_then(|f| (self.sync)(path, &f)) {
+                self.unsynced = true;
+                return Err(io_error(Doing::Sync, Part::Log, e));
+            }
+            flushed(path);
+        }
+        self.owed = 0;
+        Ok(())
     }
 
     /// Append `events`, whose lease the caller checked: each carrying
@@ -1474,19 +1695,27 @@ impl Log {
             (segment_path.as_path(), &lines[..], active.end),
             (index_path.as_path(), &index[..], active.index_read),
         ];
-        // A failed sync is written again and synced once more; where that
-        // second write fails in any way, the handle writes nothing more
-        // (`docs/decisions/060-an-append-syncs-its-two-files-at-once.md`).
-        let mut written = self.put(parts);
+        // The segment's flush commits the group; the index is written after
+        // it is (module doc). A failed flush is written again (from a group
+        // whose segment is owed its flush, where one is) and both files
+        // flushed; a second failure stops the handle. A lone `lease_taken`
+        // waits for the next append's flush.
+        let lone = fence.is_some() && events.len() == 1 && lease_taken(&events[0]);
+        let flushing = usize::from(!lone);
+        let mut written = self.put(parts, flushing);
         let again = matches!(written, Err((_, true)));
         if again {
-            written = self.put(parts);
+            written = match self.owed {
+                2 => self.again([&lines, &index]),
+                _ => self.put(parts, 2),
+            };
         }
         if let Err((e, _)) = written {
             let e = self.failed(events, &e, again);
             self.unsynced = again;
             return Err(e);
         }
+        self.owed = if again { 0 } else { 2 - flushing as u8 };
         let active = self.segments.last_mut().expect("checked above");
         // A group this handle wrote needs no check.
         (active.checked, active.unproven) = ((active.end, active.index_read), false);
@@ -1519,9 +1748,9 @@ impl Log {
     }
 
     /// Write each of `parts`, a file of the log, its bytes and the offset
-    /// they begin at, the segment first, then sync the files at once. An
-    /// error says whether it was a sync that failed.
-    fn put(&self, parts: [(&Path, &[u8], u64); 2]) -> std::result::Result<(), (io::Error, bool)> {
+    /// they begin at, the segment first, then flush the first `flush` of
+    /// them in that order, one after the other.
+    fn put(&self, parts: [(&Path, &[u8], u64); 2], flush: usize) -> Put {
         let mut files = Vec::new();
         for (path, bytes, at) in parts {
             let fail = |e| (e, false);
@@ -1531,47 +1760,50 @@ impl Log {
                 .map_err(fail)?;
             files.push(file);
         }
-        let sync = self.sync;
-        let (synced, indexed) = std::thread::scope(|s| {
-            // Where no thread can be made, the segment is synced here.
-            let segment = || sync(parts[0].0, &files[0]);
-            let synced = std::thread::Builder::new().spawn_scoped(s, segment);
-            let indexed = sync(parts[1].0, &files[1]);
-            let panicked = |_| Err(io::Error::other("the sync's thread panicked"));
-            let synced = match synced {
-                Ok(thread) => thread.join().unwrap_or_else(panicked),
-                Err(_) => segment(),
-            };
-            (synced, indexed)
-        });
-        synced.and(indexed).map_err(|e| (e, true))
+        for ((path, ..), file) in parts.iter().zip(&files).take(flush) {
+            (self.sync)(path, file).map_err(|e| (e, true))?;
+            flushed(path);
+        }
+        Ok(())
     }
 
-    /// Write the active segment's last group again and sync it, as a
-    /// writer takes the lease: bytes whose sync failed may be held in
-    /// memory as written, where the check found them (module doc).
-    pub(crate) fn settle(&self) -> Result<()> {
+    /// Write the active segment's last group again from where it was checked,
+    /// then `after` (the segment's bytes, the index's), and flush both.
+    fn again(&self, after: [&[u8]; 2]) -> Put {
         let Some(active) = self.segments.last() else {
             return Ok(());
         };
         let (from, indexed) = active.checked;
-        if active.end <= from {
-            return Ok(());
-        }
         let (lines, index) = (
             segment_path(&self.dir, active.first),
             index_path(&self.dir, active.first),
         );
         let read = |path: &Path, from: u64, to: u64| bytes_at(&File::open(path)?, from, to - from);
-        let reading = |e| io_error(Doing::Read, Part::Log, e);
-        let bytes = read(&lines, from, active.end).map_err(reading)?;
-        let entries = read(&index, indexed, active.index_read).map_err(reading)?;
+        let mut bytes = read(&lines, from, active.end).map_err(|e| (e, false))?;
+        let mut entries = read(&index, indexed, active.index_read).map_err(|e| (e, false))?;
+        bytes.extend_from_slice(after[0]);
+        entries.extend_from_slice(after[1]);
         let parts = [
             (lines.as_path(), &bytes[..], from),
             (index.as_path(), &entries[..], indexed),
         ];
-        self.put(parts)
-            .map_err(|(e, _)| io_error(Doing::Sync, Part::Log, e))
+        self.put(parts, 2)
+    }
+
+    /// Write the active segment's last group again and sync it as a writer
+    /// takes the lease (bytes whose sync failed may be held in memory, module
+    /// doc), unless the last release recorded the log `ended` there, checked.
+    pub(crate) fn settle(&self, ended: Option<(u64, u64)>) -> Result<()> {
+        let Some(active) = self.segments.last() else {
+            return Ok(());
+        };
+        let clean = ended == Some((active.first, active.end));
+        if active.end <= active.checked.0 || clean && (!active.unproven || active.count == 0) {
+            return Ok(());
+        }
+        let doing = |flushing: bool| if flushing { Doing::Sync } else { Doing::Read };
+        self.again([&[], &[]])
+            .map_err(|(e, flushing)| io_error(doing(flushing), Part::Log, e))
     }
 
     /// Refuse `events` unless they continue the log as this handle has
@@ -1615,7 +1847,7 @@ impl Log {
     }
 
     /// The fence of the event at `position`.
-    fn fence_at(&mut self, position: u64) -> Result<u64> {
+    pub(crate) fn fence_at(&mut self, position: u64) -> Result<u64> {
         self.read(Position(position), 1)?
             .first()
             .map(|e| e.fence)
@@ -1700,6 +1932,7 @@ impl Log {
         first: &mut dyn FnMut(&SegmentDigest) -> Result<Vec<CanonicalEvent>>,
     ) -> Result<Option<SegmentDigest>> {
         self.recover()?;
+        self.flush_owed()?;
         let Some(active) = self.segments.last() else {
             return Ok(None);
         };
@@ -1735,12 +1968,14 @@ impl Log {
             File::create(path)
                 .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
                 .map_err(|e| io_error(Doing::Write, part, e))
+                .map(|()| flushed(path))
         };
         let (log, beside) = (self.dir.join("log"), self.dir.join("index"));
         // The index and its name are durable before the segment's name
         // exists: a segment that is listed has its events committed.
         let written = write(&index_path, Part::LogIndex, &index)
             .and_then(|()| sync_dir(&beside).map_err(|e| io_error(Doing::Sync, Part::LogIndex, e)))
+            .map(|()| flushed(&beside))
             .and_then(|()| write(&partial, Part::Segment, &lines))
             .and_then(|()| {
                 fs::rename(&partial, &segment).map_err(|e| io_error(Doing::Rename, Part::Log, e))
@@ -1757,6 +1992,7 @@ impl Log {
             let detail = Detail::io(&e);
             Error::unavailable(Situation::SealUnsure { detail })
         })?;
+        flushed(&log);
         self.refresh().map_err(|e| {
             let (last, cause) = (Position(last), Box::new(e));
             Error::unavailable(Situation::SealedNotRead { last, cause })

@@ -317,6 +317,7 @@ const LONG_RUN: u32 = 25_000;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_registered_check_passes_on_the_sqlite_engine() {
     assert!(!ALL.is_empty(), "no conformance check is registered");
+    lakelands_conformance::checks::recording(lakelands_engine_sqlite::on_flush);
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("sqlite-conformance-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

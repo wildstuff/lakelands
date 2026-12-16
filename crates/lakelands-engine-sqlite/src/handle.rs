@@ -126,6 +126,9 @@ pub(crate) fn connect(
     // at each run (lakelands#1378).
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)
         .map_err(sql)?;
+    // The journal a release leaves outlives the connection (`release_lease`).
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)
+        .map_err(sql)?;
     conn.execute_batch(&format!(
         "PRAGMA cache_size = -{cache};
          PRAGMA mmap_size = {};",
@@ -173,6 +176,13 @@ fn make(conn: &Connection, leased: bool) -> Result<()> {
     Ok(())
 }
 
+/// The statements that drop the projection's tables and make them again.
+fn remade() -> String {
+    let dropped = projection::TABLES.map(|t| format!("DROP TABLE IF EXISTS {t};"));
+    let (schema, mark) = (projection::SCHEMA, projection::mark());
+    format!("{} {schema} {mark}", dropped.concat())
+}
+
 /// Hold the projection in `dir` against a swap: a shared lock on the
 /// lake's name file, which every handle onto `projection.db` takes before
 /// it connects and keeps while it lives, and a swap takes exclusively. A
@@ -186,6 +196,15 @@ fn hold(dir: &std::path::Path) -> Result<File> {
 }
 
 impl SqliteLake {
+    /// Where the log ends, its segment flushed, as a release records it.
+    fn ended(&self) -> Option<(u64, u64)> {
+        let mut log = lock(&self.log);
+        if log.owed == 2 {
+            log.flush_owed().ok()?;
+        }
+        log.end()
+    }
+
     pub(crate) fn open(
         lake: LakeId,
         (dir, projection): (PathBuf, PathBuf),
@@ -233,6 +252,15 @@ impl SqliteLake {
                 // names the holder at once.
                 if projection::made(&conn)? {
                     engines::layout(&lake, projection::layout(&conn)?, projection::LAYOUT)?;
+                    // A projection past the log is made again under the writer's
+                    // lock (a failure drops it with the connection); the store refolds.
+                    if projection::past_log(&conn, &dir)? {
+                        conn.execute_batch("BEGIN IMMEDIATE").map_err(sql)?;
+                        if projection::past_log(&conn, &dir)? {
+                            conn.execute_batch(&remade()).map_err(sql)?;
+                        }
+                        conn.execute_batch("COMMIT").map_err(sql)?;
+                    }
                 } else {
                     make(&conn, false)?;
                 }
@@ -545,7 +573,7 @@ impl Drop for SqliteLake {
     /// is marked built through the position it is folded through.
     fn drop(&mut self) {
         if let Some(held) = lock(&self.held).take() {
-            let _ = self.lease_file.release(held);
+            let _ = self.lease_file.release(held, self.ended());
         }
         if let Some(mut building) = lock(&self.building).take() {
             self.disconnect();
@@ -595,12 +623,14 @@ impl LakeEngine for SqliteLake {
             let (fence, current) = self.lease_file.recorded(h)?;
             return Err(engines::lease_stale(h.lease.fence, current, fence));
         }
-        let taken = self.lease_file.take(holder)?;
-        // What a writer that ended mid-append left uncommitted is cut off
-        // before this one appends, and its last group is written again.
+        // A writer's uncommitted tail is cut off before this one appends, its last
+        // group written again unless a release flushed it; the token is past the log's.
         let mut log = lock(&self.log);
-        log.recover()?;
-        log.settle()?;
+        let taken = self.lease_file.take(holder, || {
+            log.recover()?;
+            log.tip().map_or(Ok(0), |(at, _)| log.fence_at(at.0))
+        })?;
+        log.settle(taken.ended)?;
         log.sweep()?;
         // A scratch an earlier builder left unfit to swap in is removed by
         // the next writer once it holds the lease: an open the lease then
@@ -628,14 +658,19 @@ impl LakeEngine for SqliteLake {
     fn release_lease(&self, lease: &Lease) -> Result<()> {
         let mut held = lock(&self.held);
         if held.as_ref().is_some_and(|h| h.lease == *lease) {
-            // The writer leaves an empty journal behind. It does not wait
-            // for a reader that holds a snapshot of it, and a journal it
-            // could not truncate is no failure of the release: the next
-            // release, or `compact`, truncates it.
+            // A `lease_taken` owed its flush is flushed before the journal is
+            // checkpointed past it, and its mark goes: a log ending before it
+            // is damaged, not cut. The journal is truncated, not waiting for
+            // a reader's snapshot (the next release or `compact` does it), and
+            // begun again with one page, its header and directory flushed now.
+            let ended = self.ended();
+            let owed = ended.map_or("", |_| "DELETE FROM meta WHERE k = 'owed';");
             let _ = self.write(|conn| {
                 conn.busy_timeout(Duration::ZERO).map_err(sql)?;
                 let truncated = truncate_journal(conn);
                 conn.busy_timeout(BUSY).map_err(sql)?;
+                conn.execute_batch(&format!("{owed} PRAGMA user_version = 0"))
+                    .map_err(sql)?;
                 truncated
             });
             // A closed lake writes nothing until a lease is taken again: its
@@ -644,7 +679,7 @@ impl LakeEngine for SqliteLake {
             *lock(&self.heads) = None;
             drop(lock(&self.writer).take());
             self.lease_file
-                .release(held.take().expect("checked above"))?;
+                .release(held.take().expect("checked above"), ended)?;
         }
         Ok(())
     }
@@ -852,6 +887,7 @@ impl ProjectionStore for SqliteLake {
     }
 
     fn commit(&self, through: Position) -> Result<()> {
+        let owed = lock(&self.log).owed == 2;
         let mut transaction = lock(&self.transaction);
         let t = transaction
             .take()
@@ -874,7 +910,7 @@ impl ProjectionStore for SqliteLake {
             for (ty, at) in &t.redeclared {
                 projection::index_older(conn, ty, *at)?;
             }
-            projection::set_folded(conn, through)?;
+            projection::set_folded(conn, through, owed)?;
             projection::mark_sorted(conn, folded, through)?;
             projection::mark_text_stats(conn, folded, through)?;
             conn.execute_batch("COMMIT").map_err(sql)?;
@@ -1075,9 +1111,7 @@ impl ProjectionStore for SqliteLake {
         self.stage(applied.at, |conn, _| {
             if applied.id.of_form() {
                 let insert = "INSERT OR IGNORE INTO applied (id, at) VALUES (unhex(?1), ?2)";
-                conn.prepare_cached(insert)
-                    .and_then(|mut s| s.execute(params![applied.id.0, at]))
-                    .map_err(sql)?;
+                projection::run(conn, insert, params![applied.id.0, at])?;
             }
             let mut route = conn
                 .prepare_cached(
@@ -1109,15 +1143,9 @@ impl ProjectionStore for SqliteLake {
         *lock(&self.transaction) = None;
         self.write(|conn| {
             abandon(conn)?;
-            let dropped: String = projection::TABLES
-                .iter()
-                .map(|t| format!("DROP TABLE IF EXISTS {t};"))
-                .collect();
-            let (schema, mark) = (projection::SCHEMA, projection::mark());
-            conn.execute_batch(&format!(
-                "BEGIN IMMEDIATE; {dropped} {schema} {mark} COMMIT;"
-            ))
-            .map_err(sql)
+            let remade = remade();
+            conn.execute_batch(&format!("BEGIN IMMEDIATE; {remade} COMMIT;"))
+                .map_err(sql)
         })
     }
 

@@ -645,7 +645,8 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   stands, and its writer cuts what the log's index does not commit, as
   every writer does: it is for an operator who knows the log is whole.
   A writer's `close` truncates
-  the projection's journal (`projection.db-wal`); a writer that ends
+  the projection's journal (`projection.db-wal`) and begins it again
+  with one page, so that the next open flushes nothing; a writer that ends
   without it leaves the journal as large as it grew, for the next
   `close` or `compact` (lakelands#564). A write the disk refuses, as when
   it is full, is answered `unavailable` and leaves the log's files as

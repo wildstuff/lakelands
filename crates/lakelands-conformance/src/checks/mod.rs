@@ -7,6 +7,7 @@
 use super::Check;
 
 /// An engine whose reclaims fail, for a test of what a failed reclaim owes.
+pub use flushes::recording;
 pub use forgotten::{Fails, failing};
 
 mod accepted_whole;
@@ -57,6 +58,7 @@ mod feed;
 mod fields;
 mod filters;
 mod first_last;
+mod flushes;
 mod forgotten;
 mod function_input;
 mod fusion;
@@ -208,6 +210,11 @@ mod zone_today;
 
 /// Every check, in the order the suite runs them.
 pub const ALL: &[Check] = &[
+    flushes::SURVIVES_A_POWER_CUT,
+    flushes::FENCE_PAST_A_ROLLED_BACK_LEASE,
+    flushes::CLEAN_OPEN_SKIPS_THE_SETTLE,
+    flushes::LOST_LEASE_TAKEN,
+    flushes::ONE_FLUSH_PER_APPEND,
     fields::REWRITE_LEAVES_OTHER_WRITERS_FIELDS,
     fields::CLEAR_ON_INPUT_CHANGE,
     fields::KEEP_ON_INPUT_CHANGE,

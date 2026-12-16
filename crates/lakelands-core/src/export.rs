@@ -473,6 +473,13 @@ fn tail(path: &Path) -> Result<Option<Tail>> {
             Ok(None) | Err(crate::log::Fault::Short | crate::log::Fault::Flaw(_)) => break,
             Err(crate::log::Fault::Io(e)) => return Err(failed(e)),
         };
+        // A group's commit line (log-format §4.2) holds no event.
+        if let crate::log::Unit::Line(line) = &unit
+            && line.starts_with(crate::log::COMMIT)
+        {
+            at += line.len() as u64 + 1;
+            continue;
+        }
         let (first, goes_on) = match &unit {
             crate::log::Unit::Line(line) => {
                 let line = serde_json::from_slice::<Value>(line).ok();
@@ -702,6 +709,8 @@ fn segment_ends(path: &Path) -> Option<(serde_json::Value, serde_json::Value, Po
     let mut last = None;
     loop {
         match crate::log::read_unit(&mut units) {
+            // A group's commit line (log-format §4.2) holds no event.
+            Ok(Some(crate::log::Unit::Line(line))) if line.starts_with(crate::log::COMMIT) => {}
             Ok(Some(crate::log::Unit::Line(line))) => {
                 let event: serde_json::Value = serde_json::from_slice(&line).ok()?;
                 // A frame's own line holds no event: the lines it covers

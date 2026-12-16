@@ -480,9 +480,7 @@ pub(crate) use heads;
 /// The id `names` gives `name`, made if it has none.
 pub(crate) fn name_id(conn: &Connection, name: &str) -> Result<i64> {
     let insert = "INSERT INTO names (name) VALUES (?1) ON CONFLICT (name) DO NOTHING";
-    conn.prepare_cached(insert)
-        .and_then(|mut s| s.execute([name]))
-        .map_err(sql)?;
+    run(conn, insert, [name])?;
     let id = one(conn, "SELECT id FROM names WHERE name = ?1", [name])?;
     Ok(id.expect("a name just inserted is held"))
 }
@@ -736,11 +734,8 @@ fn set_chosen(conn: &Connection, ty: &TypeName, chosen: &Chosen) -> Result<()> {
          ON CONFLICT (k) DO NOTHING",
         [engines::CHOSEN_THROUGH],
     )?;
-    run(
-        conn,
-        "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2",
-        params![engines::chosen_mark(ty), text],
-    )
+    let q = "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2";
+    run(conn, q, params![engines::chosen_mark(ty), text])
 }
 
 /// The series pairs of `ty`, and whether each is whole, as the `series.`
@@ -764,11 +759,8 @@ fn set_series(conn: &Connection, ty: &TypeName, state: &SeriesState) -> Result<(
         );
     }
     let text = serde_json::to_string(state).expect("the series pairs serialise");
-    run(
-        conn,
-        "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2",
-        params![engines::series_mark(ty), text],
-    )
+    let q = "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2";
+    run(conn, q, params![engines::series_mark(ty), text])
 }
 
 /// One step of choosing an order index for `ty` (`ProjectionStore::
@@ -968,24 +960,15 @@ pub(crate) fn look_index(
             } => fill_looked(conn, ty, fields, after.as_ref(), *limit),
             Look::Keep { fields } => {
                 for f in fields {
-                    run(
-                        conn,
-                        "INSERT OR IGNORE INTO lookup_fields (ty, field) VALUES (?1, ?2)",
-                        params![ty.as_str(), f.as_str()],
-                    )?;
+                    let q = "INSERT OR IGNORE INTO lookup_fields (ty, field) VALUES (?1, ?2)";
+                    run(conn, q, params![ty.as_str(), f.as_str()])?;
                 }
                 chosen.looked_building.retain(|f| !fields.contains(f));
                 for f in std::mem::take(&mut chosen.looked_going) {
-                    run(
-                        conn,
-                        "DELETE FROM text_index WHERE ty = ?1 AND field = ?2",
-                        params![ty.as_str(), f.as_str()],
-                    )?;
-                    run(
-                        conn,
-                        "DELETE FROM lookup_fields WHERE ty = ?1 AND field = ?2",
-                        params![ty.as_str(), f.as_str()],
-                    )?;
+                    let q = "DELETE FROM text_index WHERE ty = ?1 AND field = ?2";
+                    run(conn, q, params![ty.as_str(), f.as_str()])?;
+                    let q = "DELETE FROM lookup_fields WHERE ty = ?1 AND field = ?2";
+                    run(conn, q, params![ty.as_str(), f.as_str()])?;
                 }
                 set_chosen(conn, ty, &chosen)?;
                 Ok(None)
@@ -1069,16 +1052,18 @@ fn fill_chosen(
     )?;
     let mut last = None;
     for r in &page {
+        let q = "DELETE FROM sort_index WHERE ty = ?1 AND field = ?2 AND key = ?3";
         run(
             conn,
-            "DELETE FROM sort_index WHERE ty = ?1 AND field = ?2 AND key = ?3",
+            q,
             params![ty.as_str(), field.as_str(), r.key.as_str()],
         )?;
         for (field, sort_key) in engines::order_rows(std::slice::from_ref(field), decl.as_ref(), r)
         {
+            let q = "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)";
             run(
                 conn,
-                "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)",
+                q,
                 params![ty.as_str(), field.as_str(), r.key.as_str(), sort_key],
             )?;
         }
@@ -1104,9 +1089,10 @@ fn drop_chosen(
         params![ty.as_str(), after, limit],
     )?;
     for r in &page {
+        let q = "DELETE FROM sort_index WHERE ty = ?1 AND field = ?2 AND key = ?3";
         run(
             conn,
-            "DELETE FROM sort_index WHERE ty = ?1 AND field = ?2 AND key = ?3",
+            q,
             params![ty.as_str(), field.as_str(), r.key.as_str()],
         )?;
     }
@@ -1125,11 +1111,8 @@ pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position
     // A series pair's rows are the host's: a `sort_index` rebuild leaves
     // them, and `sorted_fields` never names one (097 §How a lake with
     // records gets it).
-    run(
-        conn,
-        "DELETE FROM sort_index WHERE ty = ?1 AND instr(field, char(31)) = 0",
-        [ty.as_str()],
-    )?;
+    let q = "DELETE FROM sort_index WHERE ty = ?1 AND instr(field, char(31)) = 0";
+    run(conn, q, [ty.as_str()])?;
     let decl = type_at(conn, ty, None)?;
     // A host's setting that names a field wins: the lake's choice goes.
     let setting = head_record(
@@ -1163,9 +1146,10 @@ pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position
         )?;
         for r in &page {
             for (field, sort_key) in engines::order_rows(&fields, decl.as_ref(), r) {
+                let q = "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)";
                 run(
                     conn,
-                    "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)",
+                    q,
                     params![ty.as_str(), field.as_str(), r.key.as_str(), sort_key],
                 )?;
             }
@@ -1184,11 +1168,8 @@ fn set_sorted(conn: &Connection, ty: &TypeName, through: Option<Position>) -> Re
     let Some(at) = through else {
         return run(conn, "DELETE FROM meta WHERE k = ?1", [sorted_mark(ty)]);
     };
-    run(
-        conn,
-        "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2",
-        params![sorted_mark(ty), at.0 as i64],
-    )
+    let q = "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2";
+    run(conn, q, params![sorted_mark(ty), at.0 as i64])
 }
 
 /// At a writer's open: rebuild, in one transaction, every order index
@@ -1282,19 +1263,36 @@ pub(crate) fn mark_sorted(
     through: Position,
 ) -> Result<()> {
     let from = from.map(|p| p.0 as i64);
-    conn.prepare_cached("UPDATE meta SET v = ?1 WHERE k LIKE 'sorted.%' OR (k = ?2 AND v IS ?3)")
-        .and_then(|mut s| s.execute(params![through.0 as i64, engines::CHOSEN_THROUGH, from]))
-        .map(|_| ())
-        .map_err(sql)
+    let q = "UPDATE meta SET v = ?1 WHERE k LIKE 'sorted.%' OR (k = ?2 AND v IS ?3)";
+    run(
+        conn,
+        q,
+        params![through.0 as i64, engines::CHOSEN_THROUGH, from],
+    )
 }
 
-pub(crate) fn set_folded(conn: &Connection, through: Position) -> Result<()> {
-    conn.prepare_cached(
-        "INSERT INTO meta (k, v) VALUES ('folded', ?1) ON CONFLICT (k) DO UPDATE SET v = ?1",
-    )
-    .and_then(|mut s| s.execute(params![through.0 as i64]))
-    .map(|_| ())
-    .map_err(sql)
+/// Mark the projection folded through `through`, and `owed` when what it
+/// folded last is a lone `lease_taken` whose flush the log still owes.
+pub(crate) fn set_folded(conn: &Connection, through: Position, owed: bool) -> Result<()> {
+    let set = "INSERT INTO meta (k, v) VALUES ('folded', ?1) ON CONFLICT (k) DO UPDATE SET v = ?1";
+    run(conn, set, [through.0 as i64])?;
+    run(conn, "DELETE FROM meta WHERE k = 'owed'", [])?;
+    let q = "INSERT INTO meta (k, v) SELECT 'owed', ?1 WHERE ?2";
+    run(conn, q, params![through.0 as i64, owed])
+}
+
+/// Whether the projection is folded past the log's end. Only a power cut
+/// leaves it so: the journal of a fold whose lone `lease_taken` was owed
+/// its flush reached the disk, the event did not. The log is read after
+/// the mark, fresh: a holder appends before it folds.
+pub(crate) fn past_log(conn: &Connection, dir: &std::path::Path) -> Result<bool> {
+    let owed =
+        "SELECT v FROM meta WHERE k = 'owed' AND v = (SELECT v FROM meta WHERE k = 'folded')";
+    let Some(owed) = one::<i64>(conn, owed, [])? else {
+        return Ok(false);
+    };
+    let tip = crate::log::ends(dir)?.map(|(_, last)| last.position.0 as i64);
+    Ok(tip.is_none_or(|t| t < owed))
 }
 
 /// The declaration of a type in force at `at` (`None` for the head).
@@ -1380,11 +1378,8 @@ pub(crate) fn put_order(
 
 /// Delete every entry of the order `name`.
 pub(crate) fn end_order(conn: &Connection, name: &TypeName) -> Result<()> {
-    run(
-        conn,
-        "DELETE FROM view_order WHERE name = ?1",
-        [name.as_str()],
-    )
+    let q = "DELETE FROM view_order WHERE name = ?1";
+    run(conn, q, [name.as_str()])
 }
 
 /// The entry of the order `name` at `key`, if it holds one.
@@ -1535,11 +1530,9 @@ pub(crate) fn index_record(
         // field keeps its text (097 §A number's exact lookup).
         let kind = decl.and_then(|d| engines::field_kind(d, field)).copied();
         if let Some(token) = engines::lookup_token(value, kind) {
-            conn.prepare_cached(
-                "INSERT OR IGNORE INTO text_index (ty, field, value, key) VALUES (?1, ?2, ?3, ?4)",
-            )
-            .and_then(|mut s| s.execute(params![ty, field.as_str(), token, key]))
-            .map_err(sql)?;
+            let q =
+                "INSERT OR IGNORE INTO text_index (ty, field, value, key) VALUES (?1, ?2, ?3, ?4)";
+            run(conn, q, params![ty, field.as_str(), token, key])?;
         }
     }
     if !fresh {
@@ -1549,11 +1542,8 @@ pub(crate) fn index_record(
         )?;
     }
     for (field, sort_key) in engines::order_rows(sorted, decl, r) {
-        conn.prepare_cached(
-            "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)",
-        )
-        .and_then(|mut s| s.execute(params![ty, field.as_str(), key, sort_key]))
-        .map_err(sql)?;
+        let q = "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)";
+        run(conn, q, params![ty, field.as_str(), key, sort_key])?;
     }
     // A record keeps a search row only while it has tokens: most have none.
     let tokens = decl
@@ -1565,9 +1555,8 @@ pub(crate) fn index_record(
         }
     } else {
         let row: i64 = {
-            conn.prepare_cached("INSERT OR IGNORE INTO search_rows (ty, key) VALUES (?1, ?2)")
-                .and_then(|mut s| s.execute(params![ty, key]))
-                .map_err(sql)?;
+            let q = "INSERT OR IGNORE INTO search_rows (ty, key) VALUES (?1, ?2)";
+            run(conn, q, params![ty, key])?;
             conn.prepare_cached("SELECT id FROM search_rows WHERE ty = ?1 AND key = ?2")
                 .and_then(|mut s| s.query_row(params![ty, key], |r| r.get(0)))
                 .map_err(sql)?
@@ -1577,9 +1566,8 @@ pub(crate) fn index_record(
             .map(|t| fts_term(t))
             .collect::<Vec<_>>()
             .join(" ");
-        conn.prepare_cached("INSERT INTO full_text (rowid, tokens) VALUES (?1, ?2)")
-            .and_then(|mut s| s.execute(params![row, doc]))
-            .map_err(sql)?;
+        let q = "INSERT INTO full_text (rowid, tokens) VALUES (?1, ?2)";
+        run(conn, q, params![row, doc])?;
     }
     let Some(decl) = decl else {
         return Ok(());
@@ -1610,11 +1598,9 @@ fn unlook(conn: &Connection, decl: Option<&TypeDecl>, prior: &StoredRecord) -> R
     for (field, value) in &prior.fields {
         let kind = decl.and_then(|d| engines::field_kind(d, field)).copied();
         if let Some(token) = engines::lookup_token(value, kind) {
-            run(
-                conn,
-                "DELETE FROM text_index WHERE ty = ?1 AND field = ?2 AND value = ?3 AND key = ?4",
-                params![ty, field.as_str(), token, key],
-            )?;
+            let q =
+                "DELETE FROM text_index WHERE ty = ?1 AND field = ?2 AND value = ?3 AND key = ?4";
+            run(conn, q, params![ty, field.as_str(), token, key])?;
         }
     }
     Ok(())
@@ -1875,11 +1861,8 @@ fn rebuild_series(conn: &Connection, ty: &TypeName) -> Result<()> {
     // reads a number again for a pair whose rows a take-back beside the
     // writer has since cleared.
     let started = series_state(conn, ty)?.started;
-    run(
-        conn,
-        "DELETE FROM sort_index WHERE ty = ?1 AND instr(field, char(31)) > 0",
-        [ty.as_str()],
-    )?;
+    let q = "DELETE FROM sort_index WHERE ty = ?1 AND instr(field, char(31)) > 0";
+    run(conn, q, [ty.as_str()])?;
     let decl = type_at(conn, ty, None)?;
     let setting = head_record(
         conn,
@@ -1909,9 +1892,10 @@ fn rebuild_series(conn: &Connection, ty: &TypeName) -> Result<()> {
         )?;
         for r in &page {
             for (field, sort_key) in engines::order_rows(&fields, decl.as_ref(), r) {
+                let q = "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)";
                 run(
                     conn,
-                    "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)",
+                    q,
                     params![ty.as_str(), field.as_str(), r.key.as_str(), sort_key],
                 )?;
             }
@@ -2036,11 +2020,8 @@ fn put_vectors(
         (loose.iter()).filter_map(|(f, since, _)| put.apart.contains_key(f).then_some((f, *since))),
     );
     for (f, since) in gone {
-        run(
-            conn,
-            "DELETE FROM vectors WHERE ty = ?1 AND key = ?2 AND field = ?3 AND since = ?4",
-            params![ty, key, f.as_str(), since],
-        )?;
+        let q = "DELETE FROM vectors WHERE ty = ?1 AND key = ?2 AND field = ?3 AND since = ?4";
+        run(conn, q, params![ty, key, f.as_str(), since])?;
     }
     Ok(put.apart)
 }
@@ -2079,11 +2060,8 @@ pub(crate) fn put_vector(conn: &Connection, at: (&str, &str, &str), vector: &[f3
 /// state still reads it, a read joining a row by its position alone.
 pub(crate) fn remove_vector(conn: &Connection, (ty, key, field): (&str, &str, &str)) -> Result<()> {
     let at = params![ty, key, field];
-    run(
-        conn,
-        "DELETE FROM vectors WHERE ty = ?1 AND key = ?2 AND field = ?3 AND since = -1",
-        at,
-    )?;
+    let q = "DELETE FROM vectors WHERE ty = ?1 AND key = ?2 AND field = ?3 AND since = -1";
+    run(conn, q, at)?;
     run(
         conn,
         "UPDATE vectors SET until = since WHERE ty = ?1 AND key = ?2 AND field = ?3 \
@@ -2099,11 +2077,8 @@ pub(crate) fn drop_record(conn: &Connection, ty: &TypeName, key: &RecordKey) -> 
         let decl = type_at(conn, ty, None)?;
         unlook(conn, decl.as_ref(), &head)?;
     }
-    run(
-        conn,
-        "DELETE FROM records WHERE id = (SELECT id FROM keys WHERE ty = ?1 AND key = ?2)",
-        params![ty.as_str(), key.as_str()],
-    )?;
+    let q = "DELETE FROM records WHERE id = (SELECT id FROM keys WHERE ty = ?1 AND key = ?2)";
+    run(conn, q, params![ty.as_str(), key.as_str()])?;
     for statement in [
         "DELETE FROM vectors WHERE ty = ?1 AND key = ?2",
         "DELETE FROM members WHERE object_set IN (SELECT DISTINCT substr(ident, 12) \
@@ -2113,9 +2088,7 @@ pub(crate) fn drop_record(conn: &Connection, ty: &TypeName, key: &RecordKey) -> 
         "DELETE FROM full_text WHERE rowid IN (SELECT id FROM search_rows WHERE ty = ?1 AND key = ?2)",
         "DELETE FROM search_rows WHERE ty = ?1 AND key = ?2",
     ] {
-        (conn.prepare_cached(statement))
-            .and_then(|mut s| s.execute(params![ty.as_str(), key.as_str()]))
-            .map_err(sql)?;
+        run(conn, statement, params![ty.as_str(), key.as_str()])?;
     }
     unlength(conn, ty, key)
 }
@@ -2134,18 +2107,16 @@ fn length(conn: &Connection, decl: &TypeDecl, r: &StoredRecord) -> Result<()> {
     let (ty, key, held) = (r.ty.as_str(), r.key.as_str(), r.restricted);
     for (field, tokens) in engines::text_lengths(decl, r) {
         let at = params![ty, key, field.as_str(), held, tokens as i64];
-        (conn.prepare_cached(
-            "INSERT INTO text_lengths (ty, key, field, held, tokens) VALUES (?1, ?2, ?3, ?4, ?5)",
-        ))
-        .and_then(|mut s| s.execute(at))
-        .map_err(sql)?;
-        (conn.prepare_cached(
+        let q =
+            "INSERT INTO text_lengths (ty, key, field, held, tokens) VALUES (?1, ?2, ?3, ?4, ?5)";
+        run(conn, q, at)?;
+        run(
+            conn,
             "INSERT INTO text_stats (ty, field, held, records, tokens) VALUES (?1, ?2, ?3, 1, ?4) \
              ON CONFLICT (ty, field, held) DO UPDATE \
              SET records = records + 1, tokens = tokens + excluded.tokens",
-        ))
-        .and_then(|mut s| s.execute(params![ty, field.as_str(), held, tokens as i64]))
-        .map_err(sql)?;
+            params![ty, field.as_str(), held, tokens as i64],
+        )?;
     }
     Ok(())
 }
@@ -2153,18 +2124,16 @@ fn length(conn: &Connection, decl: &TypeDecl, r: &StoredRecord) -> Result<()> {
 /// Take what [`length`] added for a record out of its type's counts.
 fn unlength(conn: &Connection, ty: &TypeName, key: &RecordKey) -> Result<()> {
     let at = params![ty.as_str(), key.as_str()];
-    (conn.prepare_cached(
+    run(
+        conn,
         "UPDATE text_stats SET records = text_stats.records - 1, \
          tokens = text_stats.tokens - l.tokens \
          FROM (SELECT field, held, tokens FROM text_lengths WHERE ty = ?1 AND key = ?2) AS l \
          WHERE text_stats.ty = ?1 AND text_stats.field = l.field AND text_stats.held = l.held",
-    ))
-    .and_then(|mut s| s.execute(at))
-    .map_err(sql)?;
-    (conn.prepare_cached("DELETE FROM text_lengths WHERE ty = ?1 AND key = ?2"))
-        .and_then(|mut s| s.execute(at))
-        .map(drop)
-        .map_err(sql)
+        at,
+    )?;
+    let q = "DELETE FROM text_lengths WHERE ty = ?1 AND key = ?2";
+    run(conn, q, at)
 }
 
 /// Whether the text statistics describe the head: their mark is the
@@ -2185,10 +2154,8 @@ pub(crate) fn mark_text_stats(
     through: Position,
 ) -> Result<()> {
     let from = from.map_or(-1, |p| p.0 as i64);
-    (conn.prepare_cached("UPDATE meta SET v = ?1 WHERE k = ?2 AND v = ?3"))
-        .and_then(|mut s| s.execute(params![through.0 as i64, TEXT_STATS, from]))
-        .map(drop)
-        .map_err(sql)
+    let q = "UPDATE meta SET v = ?1 WHERE k = ?2 AND v = ?3";
+    run(conn, q, params![through.0 as i64, TEXT_STATS, from])
 }
 
 /// Each head of `ty` that is not ended, a page at a time.
@@ -2242,11 +2209,8 @@ pub(crate) fn catch_up_text_stats(conn: &Connection) -> Result<()> {
             })?;
         }
         let folded = folded(conn)?.map_or(-1, |p| p.0 as i64);
-        run(
-            conn,
-            "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2",
-            params![TEXT_STATS, folded],
-        )
+        let q = "INSERT INTO meta (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2";
+        run(conn, q, params![TEXT_STATS, folded])
     })();
     ended(conn, counted)
 }
@@ -2319,11 +2283,8 @@ pub(crate) fn drop_bases(conn: &Connection, ids: &[u64], past: Position) -> Resu
 
 /// Delete every state of a seam's output for one input.
 pub(crate) fn drop_output(conn: &Connection, seam: &str, input: &str) -> Result<()> {
-    run(
-        conn,
-        "DELETE FROM outputs WHERE seam = ?1 AND input = ?2",
-        params![seam, input],
-    )
+    let q = "DELETE FROM outputs WHERE seam = ?1 AND input = ?2";
+    run(conn, q, params![seam, input])
 }
 
 /// How `ty`'s records are indexed at the head ([`Kept`]); a kept name's
@@ -2414,11 +2375,8 @@ pub(crate) fn relook(
                     )?;
                 }
             }
-            run(
-                conn,
-                "INSERT INTO lookup_fields (ty, field) VALUES (?1, ?2)",
-                params![ty, f],
-            )?;
+            let q = "INSERT INTO lookup_fields (ty, field) VALUES (?1, ?2)";
+            run(conn, q, params![ty, f])?;
             continue;
         }
         let statements = match comes {
@@ -2470,9 +2428,8 @@ pub(crate) fn put_declaration(conn: &Connection, d: &Declared) -> Result<Option<
     // kept. The mark follows the fields it leaves the index, which the
     // records put after it and the commit fill: a setting put before the
     // declaration that first declares its fields found none to mark.
-    conn.prepare_cached("DELETE FROM sort_index WHERE ty = ?1")
-        .and_then(|mut s| s.execute([t.name.as_str()]))
-        .map_err(sql)?;
+    let q = "DELETE FROM sort_index WHERE ty = ?1";
+    run(conn, q, [t.name.as_str()])?;
     if bare(conn, t)? {
         return Ok(Some(t.name.clone()));
     }

@@ -69,6 +69,13 @@ fn lines(events: &[CanonicalEvent]) -> Vec<u8> {
         .collect()
 }
 
+/// A segment file without its groups' commit lines (log-format §4.2).
+fn events_in(file: &[u8]) -> Vec<u8> {
+    let commit = |l: &&[u8]| !l.starts_with(b"[\"c\",");
+    let kept = file.split_inclusive(|b| *b == b'\n').filter(commit);
+    kept.flatten().copied().collect()
+}
+
 /// Index lines of events that were never committed, from position `from`.
 fn uncommitted(from: u64, n: u64) -> String {
     (from..from + n)
@@ -147,7 +154,7 @@ impl Scene {
             assert_eq!(seven, all[7..8], "{what}, {who}, position 7 alone");
         }
         let file = std::fs::read(self.segment()).unwrap();
-        assert_eq!(file, lines(all), "{what}: the segment file");
+        assert_eq!(events_in(&file), lines(all), "{what}: the segment file");
     }
 }
 
@@ -232,8 +239,8 @@ fn a_seal_cuts_what_lies_past_the_committed_end_before_it_seals() {
     let next = s.next(1, "the next segment's first");
     let sealed = seal(s.writer.as_ref(), &s.lease, &next).unwrap().unwrap();
     let file = std::fs::read(s.segment()).unwrap();
-    assert_eq!(file, lines(&s.committed));
-    let files = lakelands_core::canonical::hex(&Sha256::digest(&file));
+    assert_eq!(events_in(&file), lines(&s.committed));
+    let files = lakelands_core::canonical::hex(&Sha256::digest(events_in(&file)));
     assert_eq!(sealed.digest.0, files);
 }
 
@@ -276,9 +283,12 @@ fn a_handle_whose_lease_is_no_longer_the_lakes_cuts_nothing() {
 #[test]
 fn a_segment_shorter_than_its_index_commits_is_refused_as_damaged() {
     let s = Scene::new("short");
-    let last = lines(&s.committed[4..]).len() as u64;
+    // Three bytes short of the second group's commit line.
+    let bytes = std::fs::read(s.segment()).unwrap();
+    let commits = bytes.windows(6).enumerate();
+    let second = commits.filter(|(_, w)| w == b"\n[\"c\",").nth(1).unwrap().0 as u64;
     let file = std::fs::OpenOptions::new().write(true).open(s.segment());
-    file.unwrap().set_len(s.lengths().0 - last - 3).unwrap();
+    file.unwrap().set_len(second - 2).unwrap();
     let short = s.lengths();
     for (what, answer) in [
         ("an append", s.writer.append(&s.lease, &s.next(1, "behind"))),

@@ -8,8 +8,9 @@
 //! holder the file records where the file can be read. The lock is the
 //! operating system's, so it is released when its process ends, however
 //! it ends, and a crashed writer never keeps the lake from the next one.
-//! The taker writes a token one greater than the file's and syncs it
-//! before it may append.
+//! The taker writes a token one greater than the file's, the log's last
+//! event's and an import's, and flushes nothing: one a power cut lost is
+//! derived again (`docs/decisions/132-an-append-flushes-the-disk-once-and-a-clean-open-flushes-nothing.md`).
 //!
 //! The lock keeps two writers from holding the lease at once; the token is
 //! what refuses a stale writer. Every append and every seal is checked
@@ -62,11 +63,17 @@ struct Recorded {
     /// importing must go on matching.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     import_fence: Option<u64>,
+    /// Where the log ended, flushed, at the last release (`[first, end]` of
+    /// its active segment): a taker that finds it there writes nothing again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    end: Option<[u64; 2]>,
 }
 
 /// The lease a handle holds, with the locked file that makes it so.
 pub(crate) struct Held {
     pub(crate) lease: Lease,
+    /// Where the last release recorded the log ended.
+    pub(crate) ended: Option<(u64, u64)>,
     file: File,
 }
 
@@ -153,23 +160,23 @@ fn answer(asked: std::io::Result<String>) -> Result<(u64, String)> {
     }
 }
 
-/// Overwritten in place and padded to its old length, never truncated: a
-/// handle reading without the lock reads the old record, the new one, or
-/// a mix of the two that its check refuses — never an empty file that
-/// names no holder.
-fn write(file: &mut File, recorded: &Recorded) -> Result<()> {
+/// Overwritten in place and padded to its old length or 512 bytes, never
+/// truncated: a handle reading without the lock reads the old record, the
+/// new one, or a mix of the two that its check refuses — never an empty
+/// file that names no holder. Flushed only where `sync` (module doc).
+fn write(file: &mut File, recorded: &Recorded, sync: bool) -> Result<()> {
     let checked = Recorded {
         check: Some(check_of(recorded)),
         ..recorded.clone()
     };
     let json = serde_json::to_string(&checked).expect("a lease serialises");
     file.metadata()
-        .map(|m| format!("{:<1$}", json + "\n", m.len() as usize))
+        .map(|m| format!("{:<1$}", json + "\n", m.len().max(512) as usize))
         .and_then(|text| {
             file.seek(SeekFrom::Start(0))
                 .and_then(|_| file.write_all(text.as_bytes()))
         })
-        .and_then(|()| file.sync_all())
+        .and_then(|()| if sync { file.sync_all() } else { Ok(()) })
         .map_err(|e| io_error(Doing::Write, Part::LeaseFile, e))
 }
 
@@ -240,8 +247,9 @@ impl LeaseFile {
         }
     }
 
-    /// Take the lease for `holder`, or say who holds it.
-    pub(crate) fn take(&self, holder: &str) -> Result<Held> {
+    /// Take the lease for `holder`, or say who holds it; the token is past
+    /// `floor`, the log's last, read once the lock is held.
+    pub(crate) fn take(&self, holder: &str, floor: impl FnOnce() -> Result<u64>) -> Result<Held> {
         let mut file = self.open()?;
         // Called through the trait: the standard library's own `try_lock`
         // is newer than the workspace's minimum Rust version.
@@ -254,14 +262,16 @@ impl LeaseFile {
             }
         }
         let mut recorded = read(&mut file)?;
-        recorded.fence = recorded.fence.max(recorded.import_fence.unwrap_or(0)) + 1;
+        let floor = floor()?.max(recorded.import_fence.unwrap_or(0));
+        recorded.fence = recorded.fence.max(floor) + 1;
         recorded.holder = holder.to_owned();
-        write(&mut file, &recorded)?;
+        let ended = recorded.end.take().map(|[first, end]| (first, end));
+        write(&mut file, &recorded, false)?;
         let lease = Lease {
             fence: recorded.fence,
             holder: recorded.holder,
         };
-        Ok(Held { lease, file })
+        Ok(Held { lease, ended, file })
     }
 
     /// Renew a held lease in place under the lock it keeps, the token
@@ -272,7 +282,7 @@ impl LeaseFile {
             return Ok(false);
         }
         recorded.fence = recorded.fence.max(recorded.import_fence.unwrap_or(0)) + 1;
-        write(&mut held.file, &recorded)?;
+        write(&mut held.file, &recorded, false)?;
         held.lease.fence = recorded.fence;
         Ok(true)
     }
@@ -290,21 +300,23 @@ impl LeaseFile {
         recorded.holder = held.lease.holder.clone();
         recorded.imported = Some(last);
         recorded.import_fence = Some(recorded.import_fence.unwrap_or(0).max(fence));
-        write(&mut held.file, &recorded)
+        write(&mut held.file, &recorded, true).map(|()| crate::log::flushed(&self.path))
     }
 
     /// Give a held lease up: the file keeps its token and names no holder,
     /// and the lock is released. The lock is released whatever happens; a
-    /// failure to clear the holder is reported after it.
-    pub(crate) fn release(&self, mut held: Held) -> Result<()> {
+    /// failure to clear the holder is reported after it. `ended`, where
+    /// the log ends, flushed, is recorded for the next taker.
+    pub(crate) fn release(&self, mut held: Held, ended: Option<(u64, u64)>) -> Result<()> {
         // The file keeps the greatest token and what an import recorded,
         // and the holder of a lease that is no longer this one.
         let cleared = read(&mut held.file).and_then(|mut recorded| {
             if recorded.fence <= held.lease.fence {
                 recorded.fence = held.lease.fence;
                 recorded.holder.clear();
+                recorded.end = ended.map(|(first, end)| [first, end]);
             }
-            write(&mut held.file, &recorded)
+            write(&mut held.file, &recorded, false)
         });
         let unlocked =
             FileExt::unlock(&held.file).map_err(|e| io_error(Doing::Unlock, Part::LeaseFile, e));

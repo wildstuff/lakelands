@@ -54,6 +54,7 @@ use lakelands_api::location::{EngineConfig, Location, SqliteTuning};
 
 use handle::SqliteLake;
 pub use hold::{ReaderHeld, SqliteHolding};
+pub use log::on_flush;
 #[doc(hidden)]
 pub use projection::order_statements;
 #[doc(hidden)]

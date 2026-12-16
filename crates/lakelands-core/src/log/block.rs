@@ -42,6 +42,10 @@ pub const BLOCK_EVENTS: usize = 1_000;
 /// one event larger alone.
 pub const BLOCK_BYTES: usize = 1 << 20;
 
+/// How a group's commit line in a segment begins (`docs/log-format.md`
+/// §4.2): it restores to no event and counts no bytes.
+pub const COMMIT: &[u8] = b"[\"c\",";
+
 /// What a block's first line says of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -499,6 +503,7 @@ impl Unit {
     /// block's `raw`.
     pub fn raw(&self) -> u64 {
         match self {
+            Unit::Line(line) if line.starts_with(COMMIT) => 0,
             Unit::Line(line) => line.len() as u64 + 1,
             Unit::Block(block, ..) => block.raw,
         }
@@ -635,6 +640,10 @@ impl<R: BufRead> Restoring<R> {
                     self.read += bytes.len() as u64 + 1;
                     if let Some(end) = self.open {
                         return Err(flaw(Flaw::AppendShort { end }));
+                    }
+                    // A group's commit line (§4.2) is no event.
+                    if bytes.starts_with(COMMIT) {
+                        continue;
                     }
                     let value = match self.strict {
                         true => line_of(&bytes),
