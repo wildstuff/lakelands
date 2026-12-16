@@ -508,7 +508,7 @@ fn reblocked(
     name: &str,
     edit: impl Fn(&str) -> String,
 ) -> (std::path::PathBuf, Vec<CanonicalEvent>) {
-    use std::io::{Read, Write};
+    use std::io::Write;
     let (dir, events) = blocked(name);
     let path = segment_path(&dir, 0);
     let bytes = std::fs::read(&path).unwrap();
@@ -517,11 +517,7 @@ fn reblocked(
     let mut head: serde_json::Value = serde_json::from_slice(&bytes[at..head_end]).unwrap();
     let stored = head["block"]["stored"].as_u64().unwrap() as usize;
     let z = &bytes[head_end + 1..head_end + 1 + stored];
-    let mut raw = String::new();
-    flate2::read::ZlibDecoder::new(z)
-        .read_to_string(&mut raw)
-        .unwrap();
-    let raw = edit(&raw);
+    let raw = edit(&std::io::read_to_string(flate2::read::ZlibDecoder::new(z)).unwrap());
     let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
     out.write_all(raw.as_bytes()).unwrap();
     let z2 = out.finish().unwrap();

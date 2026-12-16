@@ -38,12 +38,11 @@ fn opener(probe: &Arc<Probe>) -> Arc<dyn EngineOpener> {
 
 /// A writer's handle on `name` through `opener`, once its open's look at
 /// what the road owes has asked for the declarations in force. The open
-/// asks before it answers: once, its catch-up keeping the shape it builds,
-/// or twice for a lake it creates, whose projection holds no position to
-/// keep one at. The look runs beside the writer, sent as the open answers
-/// and never waited for, and asks once more, so a count taken before it
-/// lands would count it as a read's build. It is waited for, bounded, then
-/// counted exactly.
+/// asks once before it answers, its catch-up keeping the shape it builds,
+/// or twice for a lake it creates, which holds no position to keep one at.
+/// The look runs beside the writer, never waited for, and asks once more,
+/// so a count taken before it lands would count it as a read's build. It is
+/// waited for, bounded, then counted exactly.
 async fn writer(
     opener: &Arc<dyn EngineOpener>,
     probe: &Probe,

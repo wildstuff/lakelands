@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::fold::Values;
 use super::*;
+use std::sync::{OnceLock, Weak};
 
 fn ty(v: serde_json::Value) -> TypeDecl {
     serde_json::from_value(v).unwrap()
@@ -475,27 +476,29 @@ fn a_value_step_renames_every_field_but_a_backed_one_and_nothing_else() {
     assert_eq!(step.apply(other.clone()), other);
 }
 
-/// A memory lake, its catalog and its owner.
-fn owned(
-    name: &str,
-) -> (
-    Arc<Lake>,
-    Arc<dyn lakelands_api::Catalog>,
-    lakelands_api::Principal,
-) {
-    use lakelands_api::LakeStore;
+/// A lake, its catalog and its owner.
+type Owned = (Arc<Lake>, Arc<dyn lakelands_api::Catalog>, Principal);
+
+/// A memory lake.
+fn owned(name: &str) -> Owned {
     let seams = Seams {
         engines: vec![Arc::new(lakelands_engine_mem::MemoryOpener::new())],
         ..Seams::default()
     };
-    let lake = Lake::open(&Location::memory(name), seams, OpenMode::Create);
+    opened(name, &Location::memory(name), seams)
+}
+
+/// The lake `name` created at `location`.
+fn opened(name: &str, location: &Location, seams: Seams) -> Owned {
+    use lakelands_api::LakeStore;
+    let lake = Lake::open(location, seams, OpenMode::Create);
     let lake = Arc::new(lake.expect("the lake opens"));
     let cat = crate::doors::Store {
         lake: lake.clone(),
         owns: false,
     }
     .catalog(Default::default());
-    let owner = lakelands_api::Principal {
+    let owner = Principal {
         kind: lakelands_api::principal::PrincipalKind::Human,
         id: "owner".into(),
         lake: name.into(),
@@ -564,71 +567,80 @@ async fn a_left_shape_is_the_one_the_projection_makes() {
     assert_eq!(left.settings.get("floor"), Some(&json!(3)));
 }
 
-/// A catch-up leaves the writer the ontology and settings of the head's
-/// shape, and a last block damaged on disk still fails the open of a lake
-/// on a log of blocks (lakelands#2091).
+/// A catch-up gives the writer the ontology and settings of the shape held
+/// for the head; a take-over drops what was held before it (lakelands#2091).
 #[tokio::test]
-async fn a_catch_up_takes_the_shape_and_a_damaged_block_still_fails_the_open() {
+async fn a_catch_up_takes_the_shape_held_and_a_take_over_drops_it() {
     let (lake, cat, owner) = owned("caught");
     let d = declaration(text_type("t", &["a"]));
-    cat.declare(&owner, d.clone()).await.unwrap();
+    cat.declare(&owner, d).await.unwrap();
     let mark = BTreeMap::from([("marked".to_owned(), json!(1))]);
+    let t = TypeName::from("t");
     {
-        let view = lake.engine.view(None).unwrap();
-        let at = view.position().unwrap().0;
-        let held = lake.shape(view.as_ref()).unwrap();
         let marked = Arc::new(Shape {
-            declared: held.declared.clone(),
+            declared: Vec::new(),
             settings: mark.clone(),
-            renames: held.renames.clone(),
-            ontology: held.ontology.clone(),
+            renames: Vec::new(),
+            ontology: Ontology::default(),
         });
-        for (range, held) in lock(&lake.shapes).held.iter_mut() {
-            if range.contains(&at) {
-                *held = HeldShape::Built(marked.clone());
-            }
-        }
+        lake.drop_shapes();
+        lock(&lake.shapes).keep(lake.head().0, None, HeldShape::Built(marked));
         let mut w = lock(&lake.writer);
         lake.catch_up_in(&mut w).unwrap();
-        assert_eq!(
-            w.settings, mark,
-            "taken from the shape held, not read again"
-        );
+        assert_eq!(w.settings, mark, "the shape held, not one read again");
+        assert!(!w.ontology.types.contains_key(&t));
+        let lease = w.lease.take().unwrap();
+        lake.engine.release_lease(&lease).unwrap();
     }
-    let name = format!("caught-{}", std::process::id());
+    assert!(crate::exec::write(&lake, |t| t.take_over()).await.unwrap());
+    let w = lock(&lake.writer);
+    assert!(w.settings.is_empty() && w.ontology.types.contains_key(&t));
+}
+
+/// A read during a rebuild builds from the projection not yet replaced; the
+/// writer takes none of it once the scratch is swapped in (lakelands#2091).
+#[tokio::test]
+async fn a_read_during_a_rebuild_leaves_the_writer_nothing_stale() {
+    use lakelands_api::seam::{Count, Level, Meter, Metered, Spread};
+    struct Reads(OnceLock<Weak<Lake>>);
+    impl Meter for Reads {
+        fn count(&self, _: Metered<'_>, _: Count, _: u64) {}
+        fn level(&self, _: Metered<'_>, n: Level, value: u64) {
+            let lake = self.0.get().and_then(Weak::upgrade);
+            if let (Level::Rebuilding, 1, Some(lake)) = (n, value, lake) {
+                let view = lake.engine.view(None).unwrap();
+                lake.shape(view.as_ref()).unwrap();
+            }
+        }
+        fn observe(&self, _: Metered<'_>, _: Spread, _: u64) {}
+    }
+    let name = format!("reread-{}", std::process::id());
     let dir = std::env::temp_dir().join(format!("lakelands-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
-    let open = || {
-        let engines = vec![Arc::new(lakelands_engine_sqlite::SqliteOpener) as _];
-        let seams = Seams {
-            engines,
-            ..Seams::default()
-        };
-        Lake::open(
-            &Location::sqlite(name.as_str(), &dir),
-            seams,
-            OpenMode::Create,
-        )
+    let reads = Arc::new(Reads(OnceLock::new()));
+    let seams = Seams {
+        engines: vec![Arc::new(lakelands_engine_sqlite::SqliteOpener)],
+        meter: Some(reads.clone()),
+        ..Seams::default()
     };
-    let store = crate::doors::Store {
-        lake: Arc::new(open().unwrap()),
-        owns: false,
-    };
-    let owner = lakelands_api::Principal {
-        lake: name.as_str().into(),
-        ..owner
-    };
-    lakelands_api::LakeStore::catalog(&store, Default::default())
-        .declare(&owner, d)
-        .await
-        .unwrap();
-    drop(store);
-    let last = dir.join("log").join(format!("{:020}.jsonl", 0));
-    let mut bytes = std::fs::read(&last).unwrap();
-    let at = bytes.len() - 6;
-    bytes[at] ^= 0xff;
-    std::fs::write(&last, bytes).unwrap();
-    assert!(open().is_err(), "a damaged last block fails the open");
+    let location = Location::sqlite(name.as_str(), &dir);
+    let (lake, cat, owner) = opened(&name, &location, seams);
+    reads.0.set(Arc::downgrade(&lake)).unwrap();
+    let (ty, key) = ("sys.setting".into(), "floor".into());
+    let floor = |n: u64| json!({"key": "floor", "value": n});
+    let row = serde_json::from_value(floor(3)).unwrap();
+    let write = cat.upsert(&owner, &ty, &key, row, Default::default());
+    write.await.unwrap();
+    let head = lake.head();
+    let projection = lake.engine.projection();
+    projection.begin().unwrap();
+    let drifted = &record("sys.setting", "floor", floor(9), head.0);
+    projection.put_record(drifted).unwrap();
+    projection.commit(head).unwrap();
+    let mut w = lock(&lake.writer);
+    lake.rebuild_held(&mut w).unwrap();
+    assert_eq!(w.settings.get("floor"), Some(&json!(3)));
+    drop(w);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

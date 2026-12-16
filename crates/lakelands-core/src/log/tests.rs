@@ -969,15 +969,9 @@ fn block_events_give_what_restore_block_restores() {
     let (_, v) = Block::of(&json_of(head).unwrap()).unwrap();
     let (held, flaw) = block::restore_block((&block, v, z), None, true).unwrap();
     assert_eq!(flaw, None);
-    let held: Vec<_> = held
-        .iter()
-        .map(|(e, _)| {
-            (
-                EventId(e["id"].as_str().unwrap().into()),
-                Digest(e["hash"].as_str().unwrap().into()),
-            )
-        })
-        .collect();
+    let text = |v: &Value| v.as_str().unwrap().to_owned();
+    let pair = |e: &Value| (EventId(text(&e["id"])), Digest(text(&e["hash"])));
+    let held: Vec<_> = held.iter().map(|(e, _)| pair(e)).collect();
     assert_eq!(pairs, held);
     let raw = inflate(&block, z).unwrap();
     assert_eq!(block_events_raw(block, v, &raw).unwrap().1, pairs);
