@@ -178,26 +178,25 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.40.0`.** Lakelands `0.40.0` is the `lakelands` CLI, its
+> **Status: `0.41.0`.** Lakelands `0.41.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1331 checks through the doors and 110 through the
-> engine seam), with 132 decision records and the event log at format
-> version 29, installable from the release. Its budgets: see
+> conformance suite (1340 checks through the doors and 110 through the
+> engine seam), with 133 decision records and the event log at format
+> version 30, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.39.0` held (the numbers are issues), a relation may hold
-> its target, and a purge that would strand a record over a holding
-> relation is refused, whoever asks (record 131). An append flushes the
-> disk once and a clean open flushes nothing (record 132). A lease's holder
-> renews it in place, and a lost handle's take is stale for any holder. A
-> host reads the declarations at the log's tip beside a writer, folding only
-> the tail and writing nothing. A principal's preflight has one core: a
-> migration's preflight reads the field a step names, and candidates are
-> judged against a proposed declaration. The conformance suite is a crate of
-> its own, `lakelands-conformance`.
-> The log format is 29, as in `0.39.0`: a lake of `0.39.0` is read as it
-> was, and a lake of `0.38.0`, at format 28, is not read (record 054). The
-> lakes `0.23.0` and `0.24.0` made
+> Beside what `0.40.0` held (the numbers are issues), a refusal for good is
+> recorded apart from a call that is due again, and vector coverage counts it
+> apart. An append flushes the disk once: the commit line carries its group's
+> index, and a writer derives the index at its open (record 132). A SQLite
+> lake proves its last log group once per open, keeps decoded type
+> declarations, and asks fewer calls in its first fold. A rejected compute
+> sweep over two fields of one function ends, and a rejected answer is
+> recorded once (lakelands#2219). Unique fields and relations by array member
+> are decided and not yet built (records 133 and 134).
+> The log format is 30: a lake of `0.39.0` or `0.40.0`, at format 29, is
+> read, and a writer's open carries it up to 30, after which neither release
+> opens it. The lakes `0.23.0` and `0.24.0` made
 > through their doors stay kept, never edited, under
 > `docs/log-format/lakes/`.
 
@@ -323,7 +322,10 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.40.0` built what the status block above lists. `0.39.0` built
+milestones. `0.41.0` built what the status block above lists. `0.40.0` built
+a relation that holds its target, the declarations read beside a writer and
+the conformance suite as a crate of its own, and decided one flush for an
+append (records 131 and 132). `0.39.0` built
 a key apart that lives and dies with its delivery, a source's keys left behind,
 and rules the book states in the lake (records 126 to 129). `0.38.0` built
 set rules, the ingest condition and borrowed reads (records 124, 125; lakelands#2014). `0.37.0` built
