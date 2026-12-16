@@ -896,6 +896,8 @@ pub(crate) struct Log {
     /// the segment, 2 after a lone `lease_taken`, which flushes none
     /// (module doc).
     pub(crate) owed: u8,
+    /// Set by `take_lease` to the fence of the lease it answered; cleared by
+    /// the first append, a `seal` or an import: that append is `lease_taken`.
     pub(crate) opened: Option<u64>,
     /// The block the last read inflated, which the next read most often
     /// goes on in.
@@ -1695,8 +1697,7 @@ impl Log {
         // The segment's flush commits the group; the index is written after
         // it is (module doc). A failed flush is written again (from a group
         // whose segment is owed its flush, where one is) and both files
-        // flushed; a second failure stops the handle. A lone `lease_taken`
-        // (the first append under the fence in `opened`) waits.
+        // flushed; a second failure stops the handle. A lone `lease_taken` waits.
         let first = self.opened.take().is_some_and(|f| fence == Some(f));
         let flushing = usize::from(!(first && events.len() == 1));
         let mut written = self.put(parts, flushing);
