@@ -1113,7 +1113,8 @@ each append, and `negative/commit-line-tampered/` is the same with one
 commit line naming the hash of the event before its own. The
 independent verifier (`verify.py`) checks both. Core's `export::verify`
 does not check commit lines yet: the check is built and measured, but
-its tests do not fit the specification's budget (lakelands#2176).
+its tests do not fit the specification's budget, and it holds a whole
+group's lines in memory where it must stream (lakelands#2176).
 
 A segment's **digest** is SHA-256 over the canonical bytes of its events
 as restored (§1.2, §1.5), in order, each followed by one line feed,
