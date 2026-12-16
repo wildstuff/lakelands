@@ -610,3 +610,54 @@ fn a_seal_after_an_open_holds_the_digest_the_appends_wrote() {
     assert_eq!(sealed.digest, kept, "read whole past another's append");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A writer's open derives the index from the segment group by group and
+/// stops at the first whose commit line does not prove it: one naming
+/// positions that do not follow, an offset not where the group before it
+/// ends, a length not reaching the commit line, or a hash its event does
+/// not restore to. Nothing past it is derived; the cut takes it.
+#[test]
+fn deriving_the_index_stops_at_the_first_group_it_cannot_prove() {
+    let events = chained(6);
+    type Break = fn(&mut serde_json::Value);
+    let cases: [(&str, Break); 4] = [
+        ("positions", |c| {
+            c[1].as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .for_each(|e| e[1] = (e[1].as_u64().unwrap() + 2).into())
+        }),
+        ("offset", |c| {
+            c[1][0][3] = (c[1][0][3].as_u64().unwrap() + 1).into()
+        }),
+        ("length", |c| {
+            c[1][1][4] = (c[1][1][4].as_u64().unwrap() + 1).into()
+        }),
+        ("hash", |c| c[1][1][7] = "0".repeat(64).into()),
+    ];
+    for (what, broken) in cases {
+        let dir = appended(&format!("derive-{what}"), &events);
+        let (segment, index) = (segment_path(&dir, 0), index_path(&dir, 0));
+        let whole = std::fs::read(&segment).unwrap();
+        let ends = group_ends(&whole);
+        let line = whole[ends[1]..ends[2] - 1]
+            .rsplit(|b| *b == b'\n')
+            .next()
+            .unwrap();
+        let mut commit: serde_json::Value = serde_json::from_slice(line).unwrap();
+        broken(&mut commit);
+        let at = ends[2] - 1 - line.len();
+        let bytes = [&whole[..at], &serde_json::to_vec(&commit).unwrap(), b"\n"].concat();
+        std::fs::write(&segment, bytes).unwrap();
+        let kept = std::fs::read(&index).unwrap();
+        let one = kept.windows(6).position(|w| w == &COMMITTED[1..]).unwrap() + 6;
+        std::fs::write(&index, &kept[..one]).unwrap();
+        let mut writer = Log::open(&dir, false).unwrap();
+        writer.recover().unwrap();
+        let held = std::fs::metadata(&segment).unwrap().len();
+        assert_eq!(held, ends[1] as u64, "{what}: the cut takes the group");
+        let mut reader = Log::open(&dir, false).unwrap();
+        assert_eq!(reader.read(Position(0), 9).unwrap(), events[..4], "{what}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
