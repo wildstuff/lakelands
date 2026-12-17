@@ -1343,7 +1343,8 @@ impl Catalog for Doors {
         opts: IngestOpts,
         refused: HostRefused,
     ) -> Result<Quarantining> {
-        self.ingest_opts(who, source, &opts)?;
+        self.may_ingest(who)?;
+        self.ingest_shape(source, &opts)?;
         let who = (who.clone(), self.context.clone());
         ingest::host(self.lake.clone(), who, source.clone(), opts, refused).await
     }
@@ -1462,9 +1463,10 @@ impl Catalog for Doors {
         opts: IngestOpts,
         records: SourceStream,
     ) -> Result<CommitStream> {
-        let checked = self.ingest_opts(who, source, &opts);
+        // Judged at every call of a window, before it holds anything (135).
+        self.may_ingest(who)?;
+        let checked = self.ingest_shape(source, &opts);
         if let Some(asked) = opts.window.clone() {
-            same_lake(&self.lake, who)?;
             let call = (who.clone(), self.context.clone(), source.clone());
             return ingest::held::run(self.lake.clone(), call, (asked, opts), records, checked);
         }
@@ -1514,15 +1516,16 @@ impl Catalog for Doors {
 }
 
 impl Doors {
-    /// The checks of an ingest's call, the context first, as on every
+    /// Whether `who` may ingest here, the context first, as on every
     /// write door, and before a record is taken.
-    fn ingest_opts(&self, who: &Principal, source: &SourceId, opts: &IngestOpts) -> Result<()> {
+    fn may_ingest(&self, who: &Principal) -> Result<()> {
         same_lake(&self.lake, who)?;
         writes::check_context(&self.lake, &self.context, who)?;
-        // A held window's rights are judged where it commits (135).
-        let stages = (opts.window.as_ref())
-            .is_some_and(|w| w.end != lakelands_api::write::WindowEnd::Commit);
-        writes::granted(stages || who.grants.ingest)?;
+        writes::granted(who.grants.ingest)
+    }
+
+    /// The checks of an ingest call's source and options.
+    fn ingest_shape(&self, source: &SourceId, opts: &IngestOpts) -> Result<()> {
         writes::check_source(source)?;
         let window = (opts.window.as_ref()).map(|w| w.id.0.as_str().into());
         for d in opts.delivery.iter().chain(&opts.run).chain(&window) {

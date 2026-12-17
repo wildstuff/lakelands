@@ -235,12 +235,22 @@ writer, so every expected version is compared at the same position.
 - With `quarantine_refused` alone, every refusal is quarantined, and the
   rest lands at one position.
 
-**Rights are judged at the commit, as content is.** Staging checks
-only form, so a principal without write rights on the source stages
-its records and is refused at the `Commit`, and the window is dropped;
-a grant revoked while a window is held is caught the same way. The
-commit is the one place where rights and content are judged under the
-writer.
+**A caller is judged before the store holds anything of it, and an
+open window costs the bound.** The ingest grant is judged at every call
+that names a window, by the one check an ingest call without a window
+makes: an `Open`, a `Hold`, a `Commit` or an `Abandon` by a principal
+without it is refused as not granted before anything is staged, so a
+refused `Open` holds nothing and a refused later call leaves its window
+as it was, to be committed by a call that holds the grant or to expire.
+The content of the records, and the write rights on their types, are
+still judged at the `Commit` alone, under the writer. And a held window
+costs `limits.held_window_records` one unit for each record it stages
+and never less than one, from its `Open` until it is committed,
+abandoned, dropped or expired: an `Open` past the bound is refused
+`ingest_window_over { max }` and holds nothing. So what a caller may
+hold before the store has judged it is only what its grant allows, in
+a bounded number of windows; windows opened and left empty fill the
+bound as staged records do.
 
 **Options that refuse together refuse at `Open`.** Every call's
 options are checked before anything is staged, so a window opened with
@@ -263,8 +273,8 @@ window and is refused `ingest_window_unknown`; it learns nothing of
 whether one is held.
 
 **A refused call ends its window.** Any refusal of a call naming a held
-window, other than `ingest_window_open` and `ingest_window_unknown`,
-drops it, so a window is never left half staged after a refusal the
+window, other than `ingest_window_open`, `ingest_window_unknown` and
+the refusal of its caller's grant or context, drops it, so a window is never left half staged after a refusal the
 host has to read. The host opens again.
 
 **A repeated `Hold`** stages its records again. At the commit, a record
@@ -275,7 +285,7 @@ and held, as one call delivering a record twice is today.
 
 - `limits.held_window_records` (65 536, sixteen times
   `commit_window_max`) bounds the records staged across all the lake's
-  held windows. A call that would pass it is refused
+  held windows, each window counted as at least one. A call that would pass it is refused
   `ingest_window_over { max }` and its own window dropped; other
   windows are kept.
 - `limits.held_window_secs` (600) drops a window whose last call is
@@ -440,6 +450,9 @@ In `ingest_window.rs` (C), new:
 - `WINDOW_OPEN_TWICE = opening_a_held_window_again_is_refused_and_keeps_it`
 - `WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it`
 - `WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped`
+- `WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records`
+- `WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window`
+- `WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_leaves_its_window`
 - `WINDOW_OTHER_PRINCIPAL = a_window_is_unknown_to_another_principal`
 - `WINDOW_REOPENED = a_window_held_when_its_lake_is_reopened_is_unknown`
 

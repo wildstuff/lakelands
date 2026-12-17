@@ -994,6 +994,11 @@ async fn an_abandoned_window_leaves_the_calls_still_sending_nothing_of_it() {
     drop(beside);
     let said = std::future::poll_fn(|cx| staged.as_mut().poll_next(cx)).await;
     assert!(said.is_none(), "both fit: {said:?}");
+    let left = windowed(&o, ("beside", WindowEnd::Abandon), &[]).await;
+    assert!(
+        left.expect("abandoned").is_empty(),
+        "an open window costs the bound"
+    );
     let open = windowed(&o, ("w", WindowEnd::Open), &[]).await;
     assert!(open.expect("its name is free").is_empty());
     late.send(sent("4")).expect("the call reads on");

@@ -12,13 +12,16 @@ use WindowEnd::{Abandon, Commit, Hold, Open};
 
 check! { WINDOW_LANDS_ONCE = a_held_window_lands_at_one_position_on_its_commit, "135: the records of a window's calls are answered nothing until its `commit`, which writes them all in one window at the head, `records`, `duplicates` and `held` counted over the window from 0; the window is then gone" }
 check! { WINDOW_UNSEEN = a_held_window_is_read_by_nobody_before_its_commit, "135: staged records move no head and are found by no read until their window is committed" }
-check! { WINDOW_REFUSED_WHOLE = a_refusal_at_a_windows_commit_writes_none_of_it_and_names_its_index_across_calls, "135: a record is judged at the `commit` alone; the first one refused is named by its index across the window's calls, with `from` 0, nothing is written and the window is gone; so is one whose caller may not ingest" }
+check! { WINDOW_REFUSED_WHOLE = a_refusal_at_a_windows_commit_writes_none_of_it_and_names_its_index_across_calls, "135: a record is judged at the `commit` alone; the first one refused is named by its index across the window's calls, with `from` 0, nothing is written and the window is gone" }
 check! { WINDOW_CONFLICT = a_conflict_at_commit_refuses_a_quarantining_window_whole, "135: under `quarantine_refused` and `conflicts_refuse_whole` a conflict refuses the window whole, nothing written and nothing quarantined; without one its content refusals are quarantined and the rest lands once" }
 check! { WINDOW_ABANDONED = an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty, "135: an `abandon` answers nothing and writes nothing, whether or not the window is held, and of one not held whatever its options; one that carries a record is refused `ingest_window_mismatch` naming `records`, and its window is dropped" }
 check! { WINDOW_UNKNOWN = a_call_naming_a_window_never_opened_is_refused_unknown, "135: a `hold` or a `commit` of a window never opened is refused `ingest_window_unknown` and writes nothing" }
 check! { WINDOW_OPEN_TWICE = opening_a_held_window_again_is_refused_and_keeps_it, "135: an `open` of a window already held is refused `ingest_window_open`; nothing of the call is staged and the held window still commits" }
 check! { WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it, "135: a call whose source or options are not those its window was opened with, or that sets `commit_window` or `run`, is refused `ingest_window_mismatch` naming the first that differs, and the window is dropped" }
 check! { WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped, "135: the call that would stage past `limits.held_window_records` over all the lake's windows is refused `ingest_window_over` naming it; its window is dropped, the others are kept, and at 0 no window is held", given }
+check! { WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records, "135: an open window costs `limits.held_window_records` one unit before it stages anything: the opening past it is refused `ingest_window_over` and holds nothing, and one opens again once another is abandoned", given }
+check! { WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window, "135: an `open` by a caller without the ingest grant is refused as not granted, as its commit would be, and holds nothing" }
+check! { WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_leaves_its_window, "135: a `hold` or a `commit` by a caller its ingest grant was taken from since its window opened is refused as not granted, stages nothing and leaves the window as it was" }
 check! { WINDOW_OTHER_PRINCIPAL = a_window_is_unknown_to_another_principal, "135: a window is its principal's: another that names it is refused `ingest_window_unknown`, and may hold one of the same name beside it" }
 check! { WINDOW_REOPENED = a_window_held_when_its_lake_is_reopened_is_unknown, "135: a lake opened again holds no window, so its next call is refused `ingest_window_unknown` and nothing staged before is written", reopens }
 
@@ -124,27 +127,7 @@ async fn a_refusal_at_a_windows_commit_writes_none_of_it_and_names_its_index_acr
         refusal(&e).0 == Some((2, 0, "c".into())),
         "the third record of the window is named, from 0: {e:?}"
     );
-    gone(&store, &l).await?;
-    let none = Grants::default();
-    let other = principal(store.as_ref(), PrincipalKind::Human, "none", none);
-    let open = fed(
-        &l,
-        &other,
-        at(Open, opts.clone()),
-        vec![doc("a", "1", None)],
-    )
-    .await;
-    ensure!(open.is_ok(), "rights are judged at the commit: {open:?}");
-    for unknown in [false, true] {
-        let said = fed(&l, &other, at(Commit, opts.clone()), vec![]).await;
-        let e = refused_unmoved(store.as_ref(), before, "without the right", said).await?;
-        let case = e.unwrapped().case().map(|s| &s.case);
-        ensure!(
-            (case == Some(&Case::IngestWindowUnknown)) == unknown,
-            "refused for its right, then unknown: {e:?}"
-        );
-    }
-    Ok(())
+    gone(&store, &l).await
 }
 
 async fn a_conflict_at_commit_refuses_a_quarantining_window_whole(store: Store) -> Held {
@@ -287,6 +270,79 @@ async fn a_window_past_the_lakes_held_records_is_refused_and_dropped(
     let l = Lake::of(store.as_ref());
     let over = Case::IngestWindowOver { max: 0 };
     refuses((&store, &l), at(Open, opts), vec![], over).await
+}
+
+async fn empty_windows_fill_the_lakes_held_records(store: Store, given: Given) -> Held {
+    declared(&Lake::of(store.as_ref())).await?;
+    let low = Limits {
+        held_window_records: 2,
+        ..limits()
+    };
+    let store = (given.relimit)(store, Seams::default(), low)
+        .await
+        .map_err(|e| Failure::new(format!("a lake that holds 2: {e}")))?;
+    let l = Lake::of(store.as_ref());
+    let named = |name: &str, end| {
+        let mut o = at(end, IngestOpts::default());
+        o.window.as_mut().expect("a window").id = WindowId(name.into());
+        o
+    };
+    for name in ["w", "beside"] {
+        let w = fed(&l, &l.own, named(name, Open), vec![])
+            .await
+            .must(name)?;
+        ensure!(w.is_empty(), "{name} opens: {w:?}");
+    }
+    let over = Case::IngestWindowOver { max: 2 };
+    refuses((&store, &l), named("third", Open), vec![], over).await?;
+    let unknown = Case::IngestWindowUnknown;
+    refuses((&store, &l), named("third", Commit), vec![], unknown).await?;
+    let w = fed(&l, &l.own, named("w", Abandon), vec![])
+        .await
+        .must("w")?;
+    ensure!(w.is_empty(), "abandoned: {w:?}");
+    let open = fed(&l, &l.own, named("third", Open), vec![]).await;
+    ensure!(open.is_ok(), "an abandon frees its unit: {open:?}");
+    Ok(())
+}
+
+async fn a_caller_that_may_not_ingest_opens_no_window(store: Store) -> Held {
+    let (l, opts) = (Lake::of(store.as_ref()), IngestOpts::default());
+    declared(&l).await?;
+    let before = store.head().await.must("the head")?;
+    let kind = PrincipalKind::Human;
+    let none = principal(store.as_ref(), kind, "none", Grants::default());
+    let open = fed(&l, &none, at(Open, opts.clone()), vec![doc("a", "1", None)]).await;
+    let e = refused_unmoved(store.as_ref(), before, "the open", open).await?;
+    super::only::not_granted("the open", Err::<(), _>(e.unwrapped().clone()))?;
+    let granted = principal(store.as_ref(), kind, "none", l.own.grants.clone());
+    let said = fed(&l, &granted, at(Commit, opts), vec![]).await;
+    let e = refused_unmoved(store.as_ref(), before, "its commit", said).await?;
+    ensure!(
+        e.unwrapped().case().map(|s| &s.case) == Some(&Case::IngestWindowUnknown),
+        "the refused open holds nothing: {e:?}"
+    );
+    Ok(())
+}
+
+async fn a_call_whose_caller_may_no_longer_ingest_leaves_its_window(store: Store) -> Held {
+    let (l, opts) = (Lake::of(store.as_ref()), IngestOpts::default());
+    declared(&l).await?;
+    staged(&l, Open, &opts, vec![doc("a", "1", None)]).await?;
+    let before = store.head().await.must("the head")?;
+    let mut taken = l.own.clone();
+    taken.grants.ingest = false;
+    for (end, docs) in [(Hold, vec![doc("b", "1", None)]), (Commit, vec![])] {
+        let said = fed(&l, &taken, at(end, opts.clone()), docs).await;
+        let e = refused_unmoved(store.as_ref(), before, "without the right", said).await?;
+        super::only::not_granted("its call", Err::<(), _>(e.unwrapped().clone()))?;
+    }
+    let w = fed(&l, &l.own, at(Commit, opts), vec![]).await.must("it")?;
+    ensure!(
+        committed(&w) == (1, 0) && l.read("doc", "a").await?.version.0 == 1,
+        "the window is as it was, its first record alone landing: {w:?}"
+    );
+    Ok(())
 }
 
 async fn a_window_is_unknown_to_another_principal(store: Store) -> Held {
