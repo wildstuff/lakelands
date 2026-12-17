@@ -352,12 +352,10 @@ async fn an_open_with_every_vector_held_reads_no_row_of_the_type() {
     let (name, ty) = ("held", lakelands_api::TypeName::from("doc"));
     let who = batched::owner(name, "owner");
     let lengths: Option<Arc<dyn EmbedBackend>> = Some(Arc::new(Lengths));
-    let store = lakelands_store::open(
-        Location::memory(name),
-        seams(lengths.clone()),
-        OpenMode::Create,
-    );
-    let store = store.await.expect("the lake opens");
+    let open = |embed, mode| lakelands_store::open(Location::memory(name), seams(embed), mode);
+    let store = open(lengths.clone(), OpenMode::Create)
+        .await
+        .expect("the lake opens");
     let doc = json!({"declare": "type", "name": "doc",
         "fields": [{"name": "body", "type": {"kind": "text"}},
                    {"name": "near", "type": {"kind": "vector", "dimensions": 2},
@@ -422,8 +420,9 @@ async fn an_open_with_every_vector_held_reads_no_row_of_the_type() {
     drop(store);
 
     // The positive control: one record whose vector waits is found.
-    let store = lakelands_store::open(Location::memory(name), seams(None), OpenMode::Write);
-    let store = store.await.expect("the lake opens with no backend");
+    let store = open(None, OpenMode::Write)
+        .await
+        .expect("the lake opens with no backend");
     let cat = store.catalog(WriteContext::default());
     let patch = serde_json::from_value(json!({"body": "the one owed"})).expect("a patch");
     cat.upsert(&who, &ty, &"owed".into(), patch, Default::default())
@@ -432,8 +431,9 @@ async fn an_open_with_every_vector_held_reads_no_row_of_the_type() {
     drop((cat, store));
     probe.rows.lock().unwrap().clear();
     probe.gets.lock().unwrap().clear();
-    let store = lakelands_store::open(Location::memory(name), seams(lengths), OpenMode::Write);
-    let store = store.await.expect("the lake opens with the backend");
+    let store = open(lengths, OpenMode::Write)
+        .await
+        .expect("the lake opens with the backend");
     for _ in 0..200 {
         seen = due(store.as_ref(), &ty).await;
         if seen == [(101, 0)] {
@@ -447,6 +447,63 @@ async fn an_open_with_every_vector_held_reads_no_row_of_the_type() {
         "the open found the one record owed its vector and read only it, not the 101: \
          coverage {seen:?}, {gets} keys read"
     );
+}
+
+/// An open and a sweep that run past one page of records: 70 records with
+/// no text come first and 70 owed ones after them, and every owed one is
+/// embedded (lakelands#2232).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sweep_past_one_page_embeds_every_owed_record() {
+    let opener = Arc::new(MemoryOpener::new());
+    let seams = |embed: Option<Arc<dyn EmbedBackend>>| Seams {
+        engines: vec![opener.clone()],
+        embed,
+        ..Seams::default()
+    };
+    let (name, ty) = ("pages", lakelands_api::TypeName::from("doc"));
+    let who = batched::owner(name, "owner");
+    let lengths: Option<Arc<dyn EmbedBackend>> = Some(Arc::new(Lengths));
+    let open = |embed, mode| lakelands_store::open(Location::memory(name), seams(embed), mode);
+    let store = open(lengths.clone(), OpenMode::Create)
+        .await
+        .expect("the lake opens");
+    let doc = json!({"declare": "type", "name": "doc",
+        "fields": [{"name": "body", "type": {"kind": "text"}},
+                   {"name": "tag", "type": {"kind": "text"}},
+                   {"name": "near", "type": {"kind": "vector", "dimensions": 2},
+                    "authority": "derived", "embed": {"from": ["body"], "model": "lengths"}}]});
+    let doc: Declaration = serde_json::from_value(doc).expect("a declaration");
+    let cat = store.catalog(WriteContext::default());
+    cat.declare(&who, doc).await.expect("`doc` is declared");
+    drop((cat, store));
+    let store = open(None, OpenMode::Write)
+        .await
+        .expect("the lake opens with no backend");
+    let cat = store.catalog(WriteContext::default());
+    for i in 0..70 {
+        for (key, patch) in [
+            (format!("a{i:03}"), json!({"tag": "no text"})),
+            (format!("b{i:03}"), json!({"body": format!("text {i}")})),
+        ] {
+            let patch = serde_json::from_value(patch).expect("a patch");
+            cat.upsert(&who, &ty, &key.into(), patch, Default::default())
+                .await
+                .expect("the write applies");
+        }
+    }
+    drop((cat, store));
+    let store = open(lengths, OpenMode::Write)
+        .await
+        .expect("the lake opens with the backend");
+    let mut seen = Vec::new();
+    for _ in 0..400 {
+        seen = due(store.as_ref(), &ty).await;
+        if seen == [(70, 0)] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(seen, [(70, 0)], "every owed record is embedded");
 }
 
 /// A write to a type computed outside the store is decided alone, as

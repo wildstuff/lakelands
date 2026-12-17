@@ -25,9 +25,9 @@
 //! `embed:<model>`. With no text, the field is cleared and keeps its
 //! metadata without an `error`, and nothing is due. The drain sends the
 //! due texts of one model in batches of at most [`EMBED_BATCH`], and
-//! records the batch's vectors in one writer job, each written as base64 of little-endian
-//! `f32`s and held as that reads back (log format 31). A batch the backend refuses for what
-//! it carries is asked again in halves, so a text it refuses fails alone.
+//! records the batch's vectors in one writer job, as base64 of little-endian
+//! `f32`s held as that reads back (log format 31). A batch the backend refuses
+//! for what it carries is asked again in halves: a text it refuses fails alone.
 //!
 //! **Failure.** A backing that fails is recorded as `{"error": "<why>"}`,
 //! and so is one whose output holds an integer beyond ±(2^53 − 1), which
