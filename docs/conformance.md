@@ -1096,6 +1096,7 @@ belongs in the suite, not beside one engine:
 - `a_bundle_with_forward_references_is_applied_whole_or_not_at_all` — 028: apply validates a set of declarations together, so a reference may point forward within it, and appends all of it in one append or none of it
 - `a_set_computes_its_records_again_once_at_its_last_declaration` — 028, extended (lakelands#605): a set of declarations, applied or an accepted proposal, computes the records it changes once, as its last declaration leaves the lake: a read inside the set finds them as before it, a field reading `changed()` or `previous()` reads the whole set's change, and a type that adds a relation first does not end the set early
 - `a_yaml_bundle_carries_constraints_flags_and_borrows_and_refuses_what_it_does_not_carry` — 028, lakelands#1946, lakelands#1930: a YAML bundle declares a type's constraints, its `state_move` and `stamp` fields and a borrowed type as the JSON form does, and a member it does not carry is refused, not dropped
+- `a_bundle_states_a_uniqueness_and_applying_it_again_changes_nothing` — 133, lakelands#2230: a YAML bundle may state a type's `unique`; applied, the lake holds it as declared, and applying the same bundle again appends nothing and keeps it
 
 **references**
 
@@ -1527,6 +1528,7 @@ belongs in the suite, not beside one engine:
 - `a_conflict_refuses_a_quarantining_ingest_whole_and_writes_none_of_it` — 125/135: a call under `conflicts_refuse_whole` and `quarantine_refused` where a record conflicts is refused whole, nothing written and nothing quarantined; with no conflict its content refusals are quarantined and the rest lands
 - `a_stale_version_is_named_before_the_content_refusal_of_its_record` — 125/135: a record refused for its content whose expected version is also stale is named a conflict, not quarantined, under `conflicts_refuse_whole`
 - `the_first_conflict_of_an_ingest_refusing_whole_is_named_from_its_start` — 125/135: the first conflict by index is named, with `from` 0 whatever the `commit_window`
+- `an_ingest_refusing_whole_without_quarantine_names_a_conflict_after_a_content_refusal` — 125/135: without `quarantine_refused`, a call under `conflicts_refuse_whole` names a conflict past a content refusal, from 0, and writes nothing; a content refusal alone is refused naming its record
 - `an_ingest_refusing_whole_on_a_conflict_holds_at_most_one_window` — 125/135: a call under `conflicts_refuse_whole` holds at most its `commit_window`, else the lake's `limits.commit_window_max`; the record one past is refused `all_or_nothing_over` naming the bound, with `from` 0, and nothing is written
 - `a_held_duplicate_is_not_a_conflict_of_an_ingest_refusing_whole` — 125/135: a record already held at a stale version is held, not a conflict, under `conflicts_refuse_whole`
 - `an_ingest_refusing_whole_on_a_conflict_quarantines_its_other_refusals` — 125/135: with `quarantine_refused`, a call under `conflicts_refuse_whole` that has no conflict quarantines its content refusals and writes the rest

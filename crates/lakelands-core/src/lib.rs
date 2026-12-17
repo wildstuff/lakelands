@@ -45,6 +45,7 @@ pub mod sight;
 mod stem;
 #[cfg(test)]
 mod tests;
+pub mod unique;
 #[doc(hidden)]
 pub mod valid_time;
 pub mod value;
