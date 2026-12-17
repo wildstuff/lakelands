@@ -95,7 +95,10 @@ converts only when converting it back gives the same information. A
 number becomes text in its canonical form, a numeric string becomes a
 number only when the number is exactly equal, a fraction never becomes a
 decimal, an offset is never dropped from an instant, and a value already
-in the target form is never rewritten.
+in the target form is never rewritten. A text becomes a reference where
+it names a live record of the reference's target, which the store looks
+up as it does for a retarget; one that names none is not convertible and
+the migration is lossy.
 
 ### A migration converts history too
 
@@ -1062,3 +1065,4 @@ to `docs/decisions/006-grants-not-roles.md` at lakelands#817.
   `MIGRATE_WITH_ITS_VIEWS_JUDGED`.
 
 - Amended 2026-12-17 (lakelands#2191): a relation that stores no edge (derived or `via`) reshapes nothing; dropping, retargeting or narrowing it is declared. Only a relation carried by link records still needs a migration. Held by `NO_EDGE_NO_MIGRATION`.
+- Amended 2026-12-17 (lakelands#2195): `text` to `reference` is a row of the table, kept where the text names a live record of the target. A migration's report names the relations it adds in `added`, as it names those it renames in `relations`. Held by `TEXT_TO_REFERENCE` and `ADDED_NAMED`.

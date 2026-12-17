@@ -639,6 +639,8 @@ pub const ALL: &[Check] = &[
     shown_hash::STALE_BY_ITS_NAMES,
     restated::EVERY_MEMBER,
     restated::AS_ITS_READERS,
+    restated::ADDED_NAMED,
+    restated::TEXT_TO_REFERENCE,
     schema_proposals::DECLARED_ON_ACCEPT,
     schema_proposals::SCHEMA_TO_ACCEPT,
     schema_proposals::MIGRATION_PREFLIGHTED_AGAIN,

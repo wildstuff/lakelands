@@ -257,7 +257,6 @@ fn link_fields_follow_the_field_rules() {
 }
 
 #[test]
-#[test]
 fn a_relation_that_stores_no_edge_changes_by_a_declaration() {
     for make in [derived, relation] {
         let before = with(|t| t.relations.push(make("r", "other")));
@@ -299,6 +298,7 @@ fn declares_over(before: &TypeDecl, after: &TypeDecl) -> Vec<Reason> {
     }
 }
 
+#[test]
 fn a_rename_reads_as_a_removal_and_an_addition() {
     let after = with(|t| t.fields[2].name = "c2".into());
     assert_eq!(

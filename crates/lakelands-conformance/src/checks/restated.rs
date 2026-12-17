@@ -22,6 +22,100 @@ check!(
     scratch
 );
 
+check!(
+    ADDED_NAMED = a_migration_names_the_relations_it_adds,
+    "027, extended (lakelands#2195): a migration's report names in `added` each relation its `to` declares that the type in force does not, and not the new name of a renamed relation, which `relations` says; each added one is restated from null as well; a reader not shown an added relation (its target type is kept from it) is not named it, and the report says `more`"
+);
+
+check!(
+    TEXT_TO_REFERENCE = a_text_becomes_a_reference_where_it_names_a_live_record,
+    "027 and 032, extended (lakelands#2195): `text` to `reference` converts a value where it names a live record of the reference's target, as a retarget does (lakelands#1071); one that names none is not converted, counted with the key of the record that holds it, and the report is lossy"
+);
+
+async fn a_migration_names_the_relations_it_adds(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let name = json!([{"name": "name", "type": {"kind": "text"}, "required": true}]);
+    for ty in ["person", "vault"] {
+        l.declare_json(json!({"declare": "type", "name": ty, "key": ["name"], "fields": name}))
+            .await?;
+    }
+    let relation = |n: &str, to: &str| json!({"name": n, "target": to});
+    let account = |relations: Value| json!({"name": "account", "key": ["name"], "fields": name, "relations": relations});
+    let mut declared = account(json!([relation("old", "person")]));
+    declared["declare"] = json!("type");
+    l.declare_json(declared).await?;
+    let relations = json!([
+        relation("kept", "person"),
+        relation("owner", "person"),
+        relation("held", "vault")
+    ]);
+    let mut migration = migrate_to(account(relations), &[]);
+    migration.relation_renames = vec![("old".into(), "kept".into())];
+    let whole = preview(&l, &l.own, migration.clone()).await?;
+    let said: Vec<String> = whole.added.iter().map(ToString::to_string).collect();
+    ensure!(
+        said == ["owner", "held"],
+        "`added` names the two relations the migration adds and not the renamed `kept`; it names {said:?}"
+    );
+    let from_null = |r: &str| {
+        whole.restated.iter().any(|x| {
+            x.member == "target"
+                && x.field.as_ref().is_some_and(|f| f.as_str() == r)
+                && x.was.is_null()
+        })
+    };
+    ensure!(
+        from_null("owner") && from_null("held"),
+        "an added relation is restated from null as well: {:?}",
+        whole.restated
+    );
+    Ok(())
+}
+
+async fn a_text_becomes_a_reference_where_it_names_a_live_record(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let name = json!({"name": "name", "type": {"kind": "text"}});
+    let by = |kind: Value| json!({"name": "by", "type": kind});
+    let ty = |kind: Value| json!({"name": "memo", "key": ["name"], "fields": [name, by(kind)]});
+    l.declare_json(json!({"declare": "type", "name": "person", "key": ["name"], "fields": [name]}))
+        .await?;
+    let mut declared = ty(json!({"kind": "text"}));
+    declared["declare"] = json!("type");
+    l.declare_json(declared).await?;
+    l.upsert("person", "ada", json!({"name": "ada"})).await?;
+    l.upsert("memo", "m1", json!({"name": "m1", "by": "ada"}))
+        .await?;
+    l.upsert("memo", "m2", json!({"name": "m2", "by": "ghost"}))
+        .await?;
+    let to = ty(json!({"kind": "reference", "target": "person"}));
+    let report = preview(&l, &l.own, migrate_to(to, &[])).await?;
+    let said = report.fields.iter().find(|f| f.field.as_str() == "by");
+    ensure!(
+        said.is_some_and(|f| f.convertible == 1
+            && f.not_convertible == 1
+            && f.sample_keys
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                == ["m2"])
+            && !report.lossless,
+        "`by` as text becomes a reference where it names a live person: `ada` converts, `ghost` is \
+         counted with `m2`, and the report is lossy; it says {:?}, lossless {}",
+        report.fields,
+        report.lossless
+    );
+    l.upsert("person", "ghost", json!({"name": "ghost"}))
+        .await?;
+    let to = ty(json!({"kind": "reference", "target": "person"}));
+    let report = preview(&l, &l.own, migrate_to(to, &[])).await?;
+    ensure!(
+        report.lossless,
+        "once `ghost` is live every value converts: {:?}",
+        report.fields
+    );
+    Ok(())
+}
+
 /// The members of a declaration as they serialise, taken from a pattern
 /// that names each: a member added to the declaration does not compile
 /// here until it is named, and is then red in the walk until a row of

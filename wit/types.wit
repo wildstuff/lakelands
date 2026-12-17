@@ -649,6 +649,9 @@ interface types {
         /// whose values the apply discards.
         dropped: list<tuple<field-name, u64>>,
         relations: list<relation-rename>,
+        /// The relations `to` declares and the declaration in force does
+        /// not, but a renamed relation's new name.
+        added: list<relation-name>,
         carried: list<carried>,
         rekeyed: list<rekeyed>,
         references: list<reference-rewrite>,
