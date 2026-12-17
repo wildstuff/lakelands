@@ -484,11 +484,18 @@ fill the column marked "measured on Linux in this pull request":
 uptime; findmnt -no SOURCE,FSTYPE,OPTIONS --target "$DIR"
 cat /sys/block/<device>/queue/write_cache     # "write back" or "write through"
 git fetch origin && git switch --detach origin/develop
-git cherry-pick --no-commit origin/measure/apply-sqlite   # conflicts: take develop's side
-cargo build --release -p apply-bench
-for i in 1 2 3 4 5; do uptime; BENCH_DIR="$DIR/apply" target/release/apply-bench; done
+cargo build --release -p lakelands-store --example apply_bench
+for i in 1 2 3 4 5; do uptime; target/release/examples/apply_bench "$DIR/apply"; done
 for i in 1 2 3 4 5; do uptime; python3 scripts/sync-bench.py "$DIR/sync" 200; done
 ```
+
+The bench is `crates/lakelands-store/examples/apply_bench.rs`; CI
+compiles it with the rest of the workspace's targets. It uses the public
+door only, so it times the outer step of each row. The fold/commit split
+and the open's lease phases, which earlier series read from timing hooks
+in the store, are not reachable from there without a seam in the product;
+the durable step is the SQLite step less the memory one, as the series
+below read it.
 
 Each series is reported as its median and its range, with the load it
 ran under. A series under high load is run again.
