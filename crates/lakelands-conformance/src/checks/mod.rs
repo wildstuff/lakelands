@@ -1134,6 +1134,7 @@ pub const ALL: &[Check] = &[
     ingest_condition::CONFLICT_REFUSES_WHOLE,
     ingest_condition::CONFLICT_BEFORE_CONTENT,
     ingest_condition::CONFLICT_FIRST_NAMED,
+    ingest_condition::CONFLICT_UNQUARANTINED,
     ingest_condition::CONFLICT_WHOLE_BOUNDED,
     ingest_condition::CONFLICT_HELD_DUPLICATE,
     ingest_condition::CONFLICT_QUARANTINES_THE_REST,

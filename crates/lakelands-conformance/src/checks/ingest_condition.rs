@@ -28,6 +28,7 @@ check! { ALL_OVER_BOUND = all_or_nothing_over_bound, "125: a call under `all_or_
 check! { ALL_NO_QUARANTINE = all_or_nothing_with_quarantine_is_invalid, "125: a call that asks both `all_or_nothing` and `quarantine_refused` is refused `all_or_nothing_quarantine` as invalid, and appends nothing" }
 check! { CONFLICT_REFUSES_WHOLE = a_conflict_refuses_a_quarantining_ingest_whole_and_writes_none_of_it, "125/135: a call under `conflicts_refuse_whole` and `quarantine_refused` where a record conflicts is refused whole, nothing written and nothing quarantined; with no conflict its content refusals are quarantined and the rest lands" }
 check! { CONFLICT_BEFORE_CONTENT = a_stale_version_is_named_before_the_content_refusal_of_its_record, "125/135: a record refused for its content whose expected version is also stale is named a conflict, not quarantined, under `conflicts_refuse_whole`" }
+check! { CONFLICT_UNQUARANTINED = an_ingest_refusing_whole_without_quarantine_names_a_conflict_after_a_content_refusal, "125/135: without `quarantine_refused`, a call under `conflicts_refuse_whole` names a conflict past a content refusal, from 0, and writes nothing; a content refusal alone is refused naming its record" }
 check! { CONFLICT_FIRST_NAMED = the_first_conflict_of_an_ingest_refusing_whole_is_named_from_its_start, "125/135: the first conflict by index is named, with `from` 0 whatever the `commit_window`" }
 check! { CONFLICT_WHOLE_BOUNDED = an_ingest_refusing_whole_on_a_conflict_holds_at_most_one_window, "125/135: a call under `conflicts_refuse_whole` holds at most its `commit_window`, else the lake's `limits.commit_window_max`; the record one past is refused `all_or_nothing_over` naming the bound, with `from` 0, and nothing is written", given }
 check! { CONFLICT_HELD_DUPLICATE = a_held_duplicate_is_not_a_conflict_of_an_ingest_refusing_whole, "125/135: a record already held at a stale version is held, not a conflict, under `conflicts_refuse_whole`" }
@@ -694,6 +695,64 @@ async fn a_stale_version_is_named_before_the_content_refusal_of_its_record(store
     .await;
     let e = refused_unmoved(store.as_ref(), before, "a stale, broken record", said).await?;
     ensure!(conflicts(&e, (1, 0, "s"), 7, 1), "named a conflict: {e:?}");
+    Ok(())
+}
+
+async fn an_ingest_refusing_whole_without_quarantine_names_a_conflict_after_a_content_refusal(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    l.ingest("wire", vec![doc("s", "x", None)])
+        .await
+        .must("the standing record")?;
+    let before = store.head().await.must("reading the head")?;
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![
+            doc("n0", "x", None),
+            broken("b", None),
+            doc("s", "y", Some(7)),
+        ],
+    )
+    .await;
+    let e = refused_unmoved(store.as_ref(), before, "a refusal then a conflict", said).await?;
+    ensure!(
+        conflicts(&e, (2, 0, "s"), 7, 1),
+        "the conflict is named: {e:?}"
+    );
+    ensure!(
+        l.read("doc", "n0").await.is_err(),
+        "nothing of it is written"
+    );
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![doc("n1", "x", None), broken("s", Some(7))],
+    )
+    .await;
+    let e = refused_unmoved(store.as_ref(), before, "a stale, broken record", said).await?;
+    ensure!(conflicts(&e, (1, 0, "s"), 7, 1), "named a conflict: {e:?}");
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![doc("n1", "x", None), broken("b", None)],
+    )
+    .await;
+    let e = refused_unmoved(store.as_ref(), before, "a content refusal alone", said).await?;
+    let (place, _) = refusal(&e);
+    ensure!(
+        place.map(|p| (p.0, p.1)) == Some((1, 0)),
+        "the refused record is named: {e:?}"
+    );
+    ensure!(
+        l.read("doc", "n1").await.is_err(),
+        "nothing of it is written"
+    );
     Ok(())
 }
 
