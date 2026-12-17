@@ -930,22 +930,79 @@ fn computing_changed_reads_the_inputs_of_a_function_field() {
     assert!(fold::computing_changed(&base, &by(&["a"], "x")));
 }
 
+/// The options of a call that does `end` with the window `id`.
+fn window(id: &str, end: WindowEnd) -> IngestOpts {
+    let id = WindowId(id.to_owned());
+    IngestOpts {
+        window: Some(IngestWindow { id, end }),
+        ..IngestOpts::default()
+    }
+}
+
+/// A record of `t` at `key`, as a source sends it.
+fn sent(key: &str) -> lakelands_api::SourceRecord {
+    serde_json::from_value(json!({"type": "t", "key": key, "fields": {"a": "1"}})).unwrap()
+}
+
 /// A call of the window `id`, with a record of `t` per key: its answers.
 async fn windowed(
     (_, cat, owner): &Owned,
     (id, end): (&str, WindowEnd),
     keys: &[&str],
 ) -> Result<Vec<Committed>> {
-    let id = WindowId(id.to_owned());
-    let opts = IngestOpts {
-        window: Some(IngestWindow { id, end }),
-        ..IngestOpts::default()
-    };
-    let records = (keys.iter())
-        .map(|key| serde_json::from_value(json!({"type": "t", "key": key, "fields": {"a": "1"}})))
-        .collect::<std::result::Result<_, _>>()
-        .expect("the records");
+    let (opts, records) = (window(id, end), keys.iter().map(|key| sent(key)).collect());
     lakelands_api::catalog::ingest_all_with(&**cat, owner, &"bank".into(), opts, records).await
+}
+
+/// A body still being sent.
+struct Sending(tokio::sync::mpsc::UnboundedReceiver<lakelands_api::SourceRecord>);
+
+impl futures_core::Stream for Sending {
+    type Item = lakelands_api::SourceRecord;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.0.poll_recv(cx)
+    }
+}
+
+/// Two calls are still sending when a window is abandoned: the one of that
+/// window stages nothing in the next of its name, and the one beside it has
+/// the room the abandoned records took.
+#[tokio::test]
+async fn an_abandoned_window_leaves_the_calls_still_sending_nothing_of_it() {
+    let mut location = Location::memory("window-sending");
+    location.limits.held_window_records = 2;
+    let o = opened("window-sending", &location, memory());
+    let sending = async |id, end| {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let (source, body) = ("bank".into(), Box::pin(Sending(rx)));
+        let call = o.1.ingest_with(&o.2, &source, window(id, end), body);
+        (tx, call.await.expect("the call is taken"))
+    };
+    let open = windowed(&o, ("w", WindowEnd::Open), &["1"]).await;
+    assert!(open.expect("staged").is_empty());
+    let (late, mut refused) = sending("w", WindowEnd::Hold).await;
+    let (beside, mut staged) = sending("beside", WindowEnd::Open).await;
+    let gone = windowed(&o, ("w", WindowEnd::Abandon), &[]).await;
+    assert!(gone.expect("abandoned").is_empty());
+    for key in ["2", "3"] {
+        beside.send(sent(key)).expect("the call reads on");
+    }
+    drop(beside);
+    let said = std::future::poll_fn(|cx| staged.as_mut().poll_next(cx)).await;
+    assert!(said.is_none(), "both fit: {said:?}");
+    let open = windowed(&o, ("w", WindowEnd::Open), &[]).await;
+    assert!(open.expect("its name is free").is_empty());
+    late.send(sent("4")).expect("the call reads on");
+    let said = std::future::poll_fn(|cx| refused.as_mut().poll_next(cx)).await;
+    let Some(Err(e)) = said else {
+        panic!("its window is gone: {said:?}")
+    };
+    let case = e.case().map(|said| &said.case);
+    assert!(matches!(case, Some(Case::IngestWindowUnknown)), "{e:?}");
 }
 
 /// What a lake staged under a lease it lost is gone: the window is unknown
@@ -968,7 +1025,7 @@ async fn a_lost_lease_drops_the_lakes_held_windows() {
 /// call that names any, before that call's records are counted.
 #[tokio::test]
 async fn an_idle_window_expires() {
-    for (secs, expired) in [(0, true), (600, false)] {
+    for (secs, wait, expired) in [(0, 5, true), (1, 1_100, true), (600, 5, false)] {
         let name = format!("window-idle-{secs}");
         let mut location = Location::memory(&*name);
         location.limits.held_window_secs = secs;
@@ -976,7 +1033,7 @@ async fn an_idle_window_expires() {
         let o = opened(&name, &location, memory());
         let open = windowed(&o, ("w", WindowEnd::Open), &["1"]).await;
         assert!(open.expect("staged").is_empty());
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
         let beside = windowed(&o, ("beside", WindowEnd::Open), &["2"]).await;
         assert_eq!(beside.is_ok(), expired, "{beside:?}");
         let hold = windowed(&o, ("w", WindowEnd::Hold), &[]).await;

@@ -14,7 +14,7 @@ check! { WINDOW_LANDS_ONCE = a_held_window_lands_at_one_position_on_its_commit, 
 check! { WINDOW_UNSEEN = a_held_window_is_read_by_nobody_before_its_commit, "135: staged records move no head and are found by no read until their window is committed" }
 check! { WINDOW_REFUSED_WHOLE = a_refusal_at_a_windows_commit_writes_none_of_it_and_names_its_index_across_calls, "135: a record is judged at the `commit` alone; the first one refused is named by its index across the window's calls, with `from` 0, nothing is written and the window is gone; so is one whose caller may not ingest" }
 check! { WINDOW_CONFLICT = a_conflict_at_commit_refuses_a_quarantining_window_whole, "135: under `quarantine_refused` and `conflicts_refuse_whole` a conflict refuses the window whole, nothing written and nothing quarantined; without one its content refusals are quarantined and the rest lands once" }
-check! { WINDOW_ABANDONED = an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty, "135: an `abandon` answers nothing and writes nothing, whether or not the window is held; one that carries a record is refused `ingest_window_mismatch` naming `records`, and its window is dropped" }
+check! { WINDOW_ABANDONED = an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty, "135: an `abandon` answers nothing and writes nothing, whether or not the window is held, and of one not held whatever its options; one that carries a record is refused `ingest_window_mismatch` naming `records`, and its window is dropped" }
 check! { WINDOW_UNKNOWN = a_call_naming_a_window_never_opened_is_refused_unknown, "135: a `hold` or a `commit` of a window never opened is refused `ingest_window_unknown` and writes nothing" }
 check! { WINDOW_OPEN_TWICE = opening_a_held_window_again_is_refused_and_keeps_it, "135: an `open` of a window already held is refused `ingest_window_open`; nothing of the call is staged and the held window still commits" }
 check! { WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it, "135: a call whose source or options are not those its window was opened with, or that sets `commit_window` or `run`, is refused `ingest_window_mismatch` naming the first that differs, and the window is dropped" }
@@ -184,6 +184,11 @@ async fn an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty(
     staged(&l, Abandon, &opts, vec![]).await?;
     head_unmoved(store.as_ref(), before, "abandoning").await?;
     gone(&store, &l).await?;
+    let unfit = IngestOpts {
+        commit_window: Some(1),
+        ..opts.clone()
+    };
+    staged(&l, Abandon, &unfit, vec![]).await?;
     staged(&l, Open, &opts, one()).await?;
     let option = "records".into();
     let case = Case::IngestWindowMismatch { option };

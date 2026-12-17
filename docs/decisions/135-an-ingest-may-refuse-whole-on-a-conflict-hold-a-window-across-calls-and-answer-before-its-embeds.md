@@ -475,7 +475,7 @@ ratchet base rose by the measure, and ran over for the specification; the
 budget rows record both.
 
 Part C, built by lakelands#2201, measured +302 product (127 538 →
-127 840) and +395 specification (224 816 → 225 211): inside its sizing
+127 840) and +479 specification (224 816 → 225 295): inside its sizing
 with the margin below for the product, and under it for the
 specification. Its additions to the host surface need no line in
 `scripts/release/surface-accepted`, which lists only what is not an

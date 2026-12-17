@@ -461,7 +461,7 @@ belongs in the suite, not beside one engine:
 - `retired_moved_and_taken_back_members_leave_the_set` — 124: a member retired, moved to another parent or taken back (065) is no longer in the set; a move touches both parents and names the one it left broken
 - `erased_members_stay_with_null_fields` — 124 and 115: an erased member stays in the set, counted, with its erased fields null, which an aggregate skips
 - `an_ingest_not_whole_is_refused_set_rule_needs_whole_call` — 124: an ingest of a type with a set rule that refuses at ingest, and not all or nothing, is refused `set_rule_needs_whole_call`, naming the rule
-- `an_all_or_nothing_ingest_is_judged_whole` — 124: an all-or-nothing ingest is one unit: records that together hold the rule are accepted, and one that leaves a set broken is refused whole
+- `an_all_or_nothing_ingest_is_judged_whole` — 124: an all-or-nothing ingest is one unit: records that together hold the rule are accepted, and one that leaves a set broken is refused whole; a window held across calls (135) is one too
 - `at_ingest_admit_is_not_judged_at_ingest` — 124: a set rule declared `at_ingest: admit` is not judged at ingest
 - `a_member_not_answered_under_only_is_not_granted` — 124: a writer not answered one member of the set by an `only` grant is refused `not_granted`: it may not judge what it cannot read
 - `an_unreadable_parent_field_is_not_granted` — 124: a writer kept from a parent field the rule reads is refused `not_granted`
@@ -1543,7 +1543,7 @@ belongs in the suite, not beside one engine:
 - `a_held_window_is_read_by_nobody_before_its_commit` — 135: staged records move no head and are found by no read until their window is committed
 - `a_refusal_at_a_windows_commit_writes_none_of_it_and_names_its_index_across_calls` — 135: a record is judged at the `commit` alone; the first one refused is named by its index across the window's calls, with `from` 0, nothing is written and the window is gone; so is one whose caller may not ingest
 - `a_conflict_at_commit_refuses_a_quarantining_window_whole` — 135: under `quarantine_refused` and `conflicts_refuse_whole` a conflict refuses the window whole, nothing written and nothing quarantined; without one its content refusals are quarantined and the rest lands once
-- `an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty` — 135: an `abandon` answers nothing and writes nothing, whether or not the window is held; one that carries a record is refused `ingest_window_mismatch` naming `records`, and its window is dropped
+- `an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty` — 135: an `abandon` answers nothing and writes nothing, whether or not the window is held, and of one not held whatever its options; one that carries a record is refused `ingest_window_mismatch` naming `records`, and its window is dropped
 - `a_call_naming_a_window_never_opened_is_refused_unknown` — 135: a `hold` or a `commit` of a window never opened is refused `ingest_window_unknown` and writes nothing
 - `opening_a_held_window_again_is_refused_and_keeps_it` — 135: an `open` of a window already held is refused `ingest_window_open`; nothing of the call is staged and the held window still commits
 - `a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it` — 135: a call whose source or options are not those its window was opened with, or that sets `commit_window` or `run`, is refused `ingest_window_mismatch` naming the first that differs, and the window is dropped
