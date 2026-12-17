@@ -170,6 +170,9 @@ impl Decide<'_> {
         if let Some(broken) = self.steps_broken(&changed)? {
             return Ok(Some(broken));
         }
+        if let Some(broken) = self.uniques_broken(&changed)? {
+            return Ok(Some(broken));
+        }
         if changed.is_empty() || !self.declares_sets() {
             return Ok(None);
         }

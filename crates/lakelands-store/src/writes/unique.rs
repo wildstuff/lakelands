@@ -1,0 +1,156 @@
+//! The uniquenesses a type declares, judged at the end of the unit (133).
+//!
+//! A write is judged only when it brings a record into force (creates or
+//! revives it) or moves a field of one of the type's uniquenesses on a
+//! record in force. A uniqueness is held by a record in force that has a
+//! value in every field of it; a field absent, null or erased holds no
+//! claim. The records in force at the unit's position are the head with
+//! the unit's own pending writes laid over it, so the unit's final state
+//! is what is judged: a swap passes, two claims on one value are refused.
+//!
+//! Values compare in one form per field: text, reference, boolean, date
+//! and date_time as they are stored, a decimal by its canonical form, a
+//! number by its normalised token. The scan asks the engine only for the
+//! fields whose stored form is the comparison; the rest is compared here.
+//!
+//! The holder is named where every sight the unit is judged in answers it
+//! and reads the fields; otherwise the refusal says only that there is
+//! one. The values are never named.
+
+use std::collections::BTreeMap;
+
+use lakelands_api::engine::Scan;
+use lakelands_api::ontology::StorageKind;
+
+use super::*;
+
+/// One field's value in the form uniqueness compares it in.
+fn claim(kind: StorageKind, v: &Value) -> Option<String> {
+    if v.is_null() {
+        return None;
+    }
+    match kind {
+        StorageKind::Decimal => {
+            let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+            Some(lakelands_api::canonical::decimal(&text))
+        }
+        StorageKind::Number => lakelands_core::engines::lookup_token(v, Some(kind)),
+        _ => Some(v.to_string()),
+    }
+}
+
+/// The claim `r` holds under `fields`, `None` where one is without a value.
+fn claims(decl: &TypeDecl, fields: &[FieldName], r: &StoredRecord) -> Option<Vec<String>> {
+    fields
+        .iter()
+        .map(|f| claim(decl.field(f)?.ty.kind, r.fields.get(f)?))
+        .collect()
+}
+
+impl Decide<'_> {
+    /// The first record the unit leaves holding the values of a uniqueness
+    /// a record in force already holds, with the step of its write.
+    pub(crate) fn uniques_broken(
+        &self,
+        changed: &BTreeMap<(TypeName, RecordKey), (Option<StoredRecord>, usize)>,
+    ) -> Result<Option<(usize, Error)>> {
+        let view = self.at.view();
+        for ((ty, key), (prior, step)) in changed {
+            let Some(e) = self.ontology.types.get(ty.as_str()) else {
+                continue;
+            };
+            let decl = &e.decl;
+            if decl.unique.is_empty() {
+                continue;
+            }
+            let Some(now) = self.pending.record(view, ty, key)? else {
+                continue;
+            };
+            if now.retired {
+                continue;
+            }
+            let before = match prior {
+                Some(p) => Some(p.clone()),
+                None => self.pending.head(view, ty, key)?,
+            };
+            let before = before.filter(|b| !b.retired);
+            for u in &decl.unique {
+                let Some(mine) = claims(decl, &u.fields, &now) else {
+                    continue;
+                };
+                let moved = match &before {
+                    None => true,
+                    Some(b) => claims(decl, &u.fields, b).as_ref() != Some(&mine),
+                };
+                if !moved {
+                    continue;
+                }
+                if let Some(holder) = self.holder_of(decl, &u.fields, &now, &mine)? {
+                    let shown = self.shown(decl, &u.fields, &holder);
+                    let case = Case::UniqueHeld {
+                        unique: u.name.clone(),
+                        ty: ty.clone(),
+                        key: key.clone(),
+                        holder: shown.then(|| holder.key.clone()),
+                        unshown: !shown,
+                    };
+                    return Ok(Some((*step, Error::constraint(None, case))));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// A record in force other than `now` that holds `mine` under
+    /// `fields`: the unit's own records first, then the head's that the
+    /// unit has not written.
+    fn holder_of(
+        &self,
+        decl: &TypeDecl,
+        fields: &[FieldName],
+        now: &StoredRecord,
+        mine: &[String],
+    ) -> Result<Option<StoredRecord>> {
+        let p = &self.pending;
+        let ty = &decl.name;
+        let holds = |r: &StoredRecord| {
+            r.key != now.key && !r.retired && claims(decl, fields, r).as_deref() == Some(mine)
+        };
+        if let Some(r) = p.of_type(ty).find(|r| holds(r)) {
+            return Ok(Some(r.clone()));
+        }
+        let mut equal = Vec::new();
+        for f in fields {
+            let exact = decl
+                .field(f)
+                .is_some_and(|d| !matches!(d.ty.kind, StorageKind::Decimal | StorageKind::Number));
+            if let (true, Some(v)) = (exact, now.fields.get(f)) {
+                equal.push((f.clone(), v.clone()));
+            }
+        }
+        let scan = Scan {
+            equal,
+            ..crate::lake::every(false)
+        };
+        let head = self.at.view().scan(ty, &scan)?;
+        Ok(head
+            .into_iter()
+            .find(|r| !p.holds(ty, &r.key) && !p.left_earlier(ty, &r.key) && holds(r)))
+    }
+
+    /// Whether every sight the unit is judged in answers `holder` and
+    /// reads the fields of the uniqueness.
+    fn shown(&self, decl: &TypeDecl, fields: &[FieldName], holder: &StoredRecord) -> bool {
+        self.at.sights().all(|s| {
+            s.answers(&decl.name, holder)
+                && fields.iter().all(|f| {
+                    decl.fields
+                        .iter()
+                        .any(|x| &x.name == f && s.field_access(decl, x).reads())
+                })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

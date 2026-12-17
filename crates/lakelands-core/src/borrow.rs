@@ -436,7 +436,7 @@ fn filter(key: &[BorrowedKeyField], wanted: &[&Vec<String>]) -> Condition {
 fn literal(kind: StorageKind, component: &str) -> Literal {
     match kind {
         StorageKind::Number => Literal::Number(component.to_owned()),
-        StorageKind::Decimal => Literal::Number(canonical(component)),
+        StorageKind::Decimal => Literal::Number(lakelands_api::canonical::decimal(component)),
         StorageKind::Boolean => Literal::Bool(component == "true"),
         _ => Literal::Text(component.to_owned()),
     }
@@ -478,30 +478,6 @@ fn holds(kind: StorageKind, value: &Value) -> bool {
         | StorageKind::Reference => value.is_string(),
         _ => true,
     }
-}
-
-/// A decimal's canonical form, as a JSON number says it: no leading zero
-/// before the point, no trailing zero after it, no point without a
-/// fraction, and no sign on zero. `12450.00` and `12450` are both
-/// `12450`.
-fn canonical(decimal: &str) -> String {
-    let (minus, unsigned) = match decimal.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, decimal),
-    };
-    let (int, frac) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    let int = match int.trim_start_matches('0') {
-        "" => "0",
-        int => int,
-    };
-    let frac = frac.trim_end_matches('0');
-    let sign = if minus && (int != "0" || !frac.is_empty()) {
-        "-"
-    } else {
-        ""
-    };
-    let point = if frac.is_empty() { "" } else { "." };
-    format!("{sign}{int}{point}{frac}")
 }
 
 /// Whether the lender's answer is the one it gives any caller not shown
