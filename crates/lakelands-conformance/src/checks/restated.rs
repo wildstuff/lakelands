@@ -24,7 +24,7 @@ check!(
 
 check!(
     ADDED_NAMED = a_migration_names_the_relations_it_adds,
-    "027, extended (lakelands#2195): a migration's report names in `added` each relation its `to` declares that the type in force does not, and not the new name of a renamed relation, which `relations` says; each added one is restated from null as well; a reader not shown an added relation (its target type is kept from it) is not named it, and the report says `more`"
+    "027, extended (lakelands#2195): a migration's report names in `added` each relation its `to` declares that the type in force does not, and not the new name of a renamed relation, which `relations` says; each added one is restated from null as well; that a reader not shown an added relation is not named it is held by the core unit test `a_report_is_shown_only_as_its_principal_may_know_it`"
 );
 
 check!(

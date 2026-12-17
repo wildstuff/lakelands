@@ -1452,10 +1452,10 @@ declarations as `declared` carries one each; `migrate` carries
 `migration`, as `migrated` carries it, and `report`, the preflight's
 report when it was proposed (`type`, `from_schema_hash`,
 `to_schema_hash`, `records_scanned`, `fields`, `dropped`,
-`relations`, `added`, `carried`, `rekeyed`, `references`, `sample_collisions`,
-`lossless`, `report_id`, `added`, left out when empty (format 31): the names of the relations `to` has and the type did not, a renamed one not among them; `restated`, left out when empty: a list of
+`relations`, `carried`, `rekeyed`, `references`, `sample_collisions`,
+`lossless`, `report_id`, `restated`, left out when empty: a list of
 `{ "field", "member", "was", "to" }`, `field` left out for a member of
-the type itself, `filled`, left out when empty: a list of
+the type itself, `added`, left out when empty (format 31): the names of the relations `to` has and the type did not, a renamed one not among them, `filled`, left out when empty: a list of
 `{ "field", "records", "sample_keys" }`, the live records that take a
 field's `initial`, `breaches`, left out when empty: a list of
 `{ "type", "constraint", "records", "sample_keys" }`, and `recomputed`, the number of live records the migration computes
