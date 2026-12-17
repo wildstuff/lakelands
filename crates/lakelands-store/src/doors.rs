@@ -1462,7 +1462,13 @@ impl Catalog for Doors {
         opts: IngestOpts,
         records: SourceStream,
     ) -> Result<CommitStream> {
-        self.ingest_opts(who, source, &opts)?;
+        let checked = self.ingest_opts(who, source, &opts);
+        if let Some(asked) = opts.window.clone() {
+            same_lake(&self.lake, who)?;
+            let call = (who.clone(), self.context.clone(), source.clone());
+            return ingest::held::run(self.lake.clone(), call, (asked, opts), records, checked);
+        }
+        checked?;
         Ok(ingest::run(
             self.lake.clone(),
             who.clone(),
@@ -1513,9 +1519,13 @@ impl Doors {
     fn ingest_opts(&self, who: &Principal, source: &SourceId, opts: &IngestOpts) -> Result<()> {
         same_lake(&self.lake, who)?;
         writes::check_context(&self.lake, &self.context, who)?;
-        writes::granted(who.grants.ingest)?;
+        // A held window's rights are judged where it commits (135).
+        let stages = (opts.window.as_ref())
+            .is_some_and(|w| w.end != lakelands_api::write::WindowEnd::Commit);
+        writes::granted(stages || who.grants.ingest)?;
         writes::check_source(source)?;
-        for d in opts.delivery.iter().chain(&opts.run) {
+        let window = (opts.window.as_ref()).map(|w| w.id.0.as_str().into());
+        for d in opts.delivery.iter().chain(&opts.run).chain(&window) {
             writes::check_delivery(d)?;
         }
         let max = self.lake.limits.commit_window_max;

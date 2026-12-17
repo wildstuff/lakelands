@@ -472,6 +472,13 @@ Parts A and B, built together (lakelands#1845, lakelands#2197), measured
 ratchet base rose by the measure, and ran over for the specification; the
 budget rows record both.
 
+Part C, built by lakelands#2201, measured +302 product (127 538 →
+127 840) and +395 specification (224 816 → 225 211): inside its sizing
+with the margin below for the product, and under it for the
+specification. Its additions to the host surface need no line in
+`scripts/release/surface-accepted`, which lists only what is not an
+addition.
+
 With a margin of ×1.35 for a first reckoning's overrun, the build lands
 somewhere between **+365 and +495 product** and **+850 and +1 150
 specification**.

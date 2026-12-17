@@ -28,6 +28,8 @@
 //! the same key with different values moves its version on, within a
 //! window too, in stream order.
 
+pub(crate) mod held;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -1234,6 +1236,72 @@ async fn next_before(
     }
 }
 
+/// `r` as a call with `opts` takes it, its form alone looked at.
+fn taken(r: &mut SourceRecord, opts: &IngestOpts, named: Option<&DeliveryId>) -> Result<()> {
+    // A record that names the call's own delivery is in it: there is no
+    // second one of that name.
+    if r.delivery.as_ref() == named {
+        r.delivery = None;
+    }
+    // Places count per call, so under a delivery only a line keeps two
+    // calls' records apart (085).
+    let keyed = opts.run.is_none() && (named.is_some() || r.delivery.is_some());
+    if opts.quarantine_refused && keyed && r.line.is_none() {
+        let path = "line".to_owned();
+        let said = Said::from(Case::QuarantineLineMissing);
+        return Err(Error::invalid(said.within(Place::Member { path })));
+    }
+    Ok(())
+}
+
+/// The place of each record of `batch`, after those `places` counts: among
+/// the records its id is keyed under, the run's, where one is named, else
+/// its delivery's.
+fn placed(
+    places: &mut BTreeMap<Option<DeliveryId>, u64>,
+    by_run: bool,
+    batch: &[SourceRecord],
+) -> Vec<u64> {
+    (batch.iter())
+        .map(|r| {
+            let keyed = if by_run { None } else { r.delivery.clone() };
+            let place = places.entry(keyed).or_default();
+            *place += 1;
+            *place - 1
+        })
+        .collect()
+}
+
+/// One window of a call with `opts`, decided on the blocking pool, and its
+/// answer.
+async fn landed(
+    lake: &Arc<Lake>,
+    (who, context, source): (Principal, WriteContext, SourceId),
+    (opts, apart): (&IngestOpts, Option<Arc<Apart>>),
+    records: (u64, Vec<SourceRecord>, Vec<u64>),
+) -> Result<Committed> {
+    let (d, r) = (opts.delivery.clone(), opts.run.clone());
+    let (whole, quarantine) = (opts.whole_records, opts.quarantine_refused);
+    let (all, refuse) = (opts.all_or_nothing, opts.conflicts_refuse_whole);
+    let run = move |t: &Turn<'_>| {
+        let writes = (apart.as_deref(), whole, all, refuse);
+        let how = (context, d, writes, (quarantine, r, None));
+        crate::lake::owing(|| window(t, &who, how, &source, records))
+    };
+    let ((mut c, _), mut own) = exec::write(lake, run).await?;
+    // The calls the window made due are made before it answers, so its
+    // position is one the filled fields are visible from. With
+    // `defer_computed_fields` a task of the lake's own makes them, and the
+    // window answers at its append (135).
+    if opts.defer_computed_fields {
+        crate::backed::apart(lake, std::mem::take(&mut own));
+    }
+    if let Some(last) = crate::backed::settle_after(lake, &own).await? {
+        c.position = c.position.max(last);
+    }
+    Ok(c)
+}
+
 /// Run an ingest: windows are decided on the blocking pool as they fill,
 /// and their answers sent back through the returned stream.
 pub fn run(
@@ -1241,25 +1309,17 @@ pub fn run(
     who: Principal,
     context: WriteContext,
     source: SourceId,
-    opts: IngestOpts,
+    mut opts: IngestOpts,
     mut records: SourceStream,
 ) -> CommitStream {
-    let mut delivery = opts.delivery;
-    let named = delivery.clone();
-    let mut places: BTreeMap<Option<DeliveryId>, u64> = BTreeMap::new();
+    let named = opts.delivery.clone();
+    let mut places = BTreeMap::new();
     let apart = opts.sealed_apart.then(|| Arc::new(Apart::default()));
-    let quarantine = opts.quarantine_refused;
-    let run = opts.run;
-    let by_run = run.is_some();
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Committed>>(4);
     let lakes = lake.limits.commit_window_events;
-    let whole = opts.whole_records;
-    let defer = opts.defer_computed_fields;
     // A call that writes all or nothing is one window, closed by the
     // stream's end alone and bounded by the most any window holds (125).
-    let all = opts.all_or_nothing;
-    let refuse = opts.conflicts_refuse_whole;
-    let once = all || refuse;
+    let once = opts.all_or_nothing || opts.conflicts_refuse_whole;
     let bound = opts.commit_window.unwrap_or(lake.limits.commit_window_max);
     let size = match once {
         true => bound as usize + 1,
@@ -1273,21 +1333,7 @@ pub fn run(
             while batch.len() < size {
                 match next_before(&mut records, deadline).await {
                     Some(Some(mut r)) => {
-                        // A record that names the call's own delivery is
-                        // in it: there is no second one of that name.
-                        if r.delivery.is_some() && r.delivery == named {
-                            r.delivery = None;
-                        }
-                        // Places count per call, so under a delivery only
-                        // a line keeps two calls' records apart (085).
-                        if quarantine
-                            && !by_run
-                            && r.line.is_none()
-                            && (named.is_some() || r.delivery.is_some())
-                        {
-                            let path = "line".to_owned();
-                            let said = Said::from(Case::QuarantineLineMissing);
-                            let e = Error::invalid(said.within(Place::Member { path }));
+                        if let Err(e) = taken(&mut r, &opts, named.as_ref()) {
                             let _ = tx.send(Err(e)).await;
                             return;
                         }
@@ -1311,47 +1357,13 @@ pub fn run(
             if batch.is_empty() {
                 continue;
             }
-            let (w, s, d) = (who.clone(), source.clone(), delivery.clone());
-            let (a, context, r) = (apart.clone(), context.clone(), run.clone());
             let first = next;
             next += batch.len() as u64;
-            // A place counts the records its id is keyed under: the
-            // run's, where one is named, else its delivery's.
-            let at = (batch.iter())
-                .map(|r| {
-                    let keyed = if by_run { None } else { r.delivery.clone() };
-                    let place = places.entry(keyed).or_default();
-                    *place += 1;
-                    *place - 1
-                })
-                .collect();
-            let run = move |t: &Turn<'_>| {
-                let how = (
-                    context,
-                    d,
-                    (a.as_deref(), whole, all, refuse),
-                    (quarantine, r, None),
-                );
-                crate::lake::owing(|| window(t, &w, how, &s, (first, batch, at)))
-            };
-            let mut answer = exec::write(&lake, run).await;
-            // The calls the window made due are made before it answers, so
-            // its position is one the filled fields are visible from.
-            // With `defer_computed_fields` a task of the lake's own makes
-            // them, and the window answers at its append (135).
-            if let (true, Ok((_, own))) = (defer, &mut answer) {
-                crate::backed::apart(&lake, std::mem::take(own));
-            }
-            let drained = match &answer {
-                Ok((_, own)) => crate::backed::settle_after(&lake, own).await,
-                Err(_) => Ok(None),
-            };
-            if let (Ok(((c, _), _)), Ok(Some(last))) = (&mut answer, &drained) {
-                c.position = c.position.max(*last);
-            }
-            let answer = drained.and(answer).map(|((c, _), _)| c);
+            let at = placed(&mut places, opts.run.is_some(), &batch);
+            let call = (who.clone(), context.clone(), source.clone());
+            let answer = landed(&lake, call, (&opts, apart.clone()), (first, batch, at)).await;
             if let Ok(c) = &answer {
-                delivery.clone_from(&c.delivery);
+                opts.delivery.clone_from(&c.delivery);
             }
             let failed = answer.is_err();
             if tx.send(answer).await.is_err() || failed {

@@ -1922,6 +1922,20 @@
    "code": "all_or_nothing_quarantine"
   },
   {
+   "code": "ingest_window_open"
+  },
+  {
+   "code": "ingest_window_unknown"
+  },
+  {
+   "code": "ingest_window_mismatch",
+   "option": "s"
+  },
+  {
+   "code": "ingest_window_over",
+   "max": 1
+  },
+  {
    "carried": "t",
    "code": "candidate_of_another_type",
    "named": "t"

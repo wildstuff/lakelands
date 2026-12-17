@@ -1,7 +1,7 @@
 use lakelands_api::Version;
 use lakelands_api::engine::EngineOpener;
-use lakelands_api::error::lock;
-use lakelands_api::write::Rekey;
+use lakelands_api::error::{Case, lock};
+use lakelands_api::write::{Committed, IngestOpts, IngestWindow, Rekey, WindowEnd, WindowId};
 use serde_json::json;
 
 use super::fold::Values;
@@ -479,13 +479,17 @@ fn a_value_step_renames_every_field_but_a_backed_one_and_nothing_else() {
 /// A lake, its catalog and its owner.
 type Owned = (Arc<Lake>, Arc<dyn lakelands_api::Catalog>, Principal);
 
-/// A memory lake.
-fn owned(name: &str) -> Owned {
-    let seams = Seams {
+/// The seams of a memory lake.
+fn memory() -> Seams {
+    Seams {
         engines: vec![Arc::new(lakelands_engine_mem::MemoryOpener::new())],
         ..Seams::default()
-    };
-    opened(name, &Location::memory(name), seams)
+    }
+}
+
+/// A memory lake.
+fn owned(name: &str) -> Owned {
+    opened(name, &Location::memory(name), memory())
 }
 
 /// The lake `name` created at `location`.
@@ -924,4 +928,58 @@ fn computing_changed_reads_the_inputs_of_a_function_field() {
     assert!(!fold::computing_changed(&base, &by(&["a", "b"], "y")));
     assert!(fold::computing_changed(&base, &by(&["b", "a"], "x")));
     assert!(fold::computing_changed(&base, &by(&["a"], "x")));
+}
+
+/// A call of the window `id`, with a record of `t` per key: its answers.
+async fn windowed(
+    (_, cat, owner): &Owned,
+    (id, end): (&str, WindowEnd),
+    keys: &[&str],
+) -> Result<Vec<Committed>> {
+    let id = WindowId(id.to_owned());
+    let opts = IngestOpts {
+        window: Some(IngestWindow { id, end }),
+        ..IngestOpts::default()
+    };
+    let records = (keys.iter())
+        .map(|key| serde_json::from_value(json!({"type": "t", "key": key, "fields": {"a": "1"}})))
+        .collect::<std::result::Result<_, _>>()
+        .expect("the records");
+    lakelands_api::catalog::ingest_all_with(&**cat, owner, &"bank".into(), opts, records).await
+}
+
+/// What a lake staged under a lease it lost is gone: the window is unknown
+/// to its caller, who may open one of its name.
+#[tokio::test]
+async fn a_lost_lease_drops_the_lakes_held_windows() {
+    let o = owned("window-lease");
+    let open = windowed(&o, ("w", WindowEnd::Open), &["1"]).await;
+    assert!(open.expect("staged").is_empty());
+    o.0.unleased();
+    let hold = windowed(&o, ("w", WindowEnd::Hold), &["2"]).await;
+    let hold = hold.expect_err("the window is gone");
+    let case = hold.case().map(|said| &said.case);
+    assert!(matches!(case, Some(Case::IngestWindowUnknown)), "{hold:?}");
+    let open = windowed(&o, ("w", WindowEnd::Open), &["3"]).await;
+    assert!(open.expect("its name is free").is_empty());
+}
+
+/// A window no call named for `held_window_secs` is dropped at the next
+/// call that names any, before that call's records are counted.
+#[tokio::test]
+async fn an_idle_window_expires() {
+    for (secs, expired) in [(0, true), (600, false)] {
+        let name = format!("window-idle-{secs}");
+        let mut location = Location::memory(&*name);
+        location.limits.held_window_secs = secs;
+        location.limits.held_window_records = 1;
+        let o = opened(&name, &location, memory());
+        let open = windowed(&o, ("w", WindowEnd::Open), &["1"]).await;
+        assert!(open.expect("staged").is_empty());
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        let beside = windowed(&o, ("beside", WindowEnd::Open), &["2"]).await;
+        assert_eq!(beside.is_ok(), expired, "{beside:?}");
+        let hold = windowed(&o, ("w", WindowEnd::Hold), &[]).await;
+        assert_eq!(hold.is_err(), expired, "{hold:?}");
+    }
 }

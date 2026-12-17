@@ -1352,6 +1352,50 @@ async fn conflicts_refuse_whole_over_rest_refuses_the_call_on_a_conflict() {
     task.abort();
 }
 
+/// `?window` and `?window_end` are carried to the store: the lines of an
+/// `open` and of a `hold`, which is what a call that names no end does, are
+/// answered nothing and land in the `commit`'s one window.
+#[tokio::test]
+async fn a_window_held_over_rest_lands_on_its_commit() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let post = |query: &'static str, key: &'static str| async move {
+        let start = format!("POST /lakes/finance/ingest/bank{query}");
+        let line = format!(r#"{{"type":"invoice","key":"{key}","fields":{{"amount":"1.00"}}}}"#);
+        let block = [
+            start.as_str(),
+            "authorization: Bearer k-owner",
+            "content-type: application/x-ndjson",
+            line.as_str(),
+        ];
+        let (status, _, body) = exchange(addr, &block).await;
+        (status, body.trim().to_owned())
+    };
+    let head = store.head().await.unwrap();
+    for (query, key) in [
+        ("?window=w&window_end=open", "INV-W1"),
+        ("?window=w", "INV-W2"),
+    ] {
+        assert_eq!(
+            post(query, key).await,
+            ("200".to_owned(), String::new()),
+            "{query}"
+        );
+    }
+    for query in ["?window=w&window_end=close", "?window_end=commit"] {
+        let (status, body) = post(query, "INV-W3").await;
+        assert_eq!(status, "400", "{query}: {body}");
+    }
+    assert_eq!(store.head().await.unwrap(), head, "staged alone");
+    let (_, body) = post("?window=w&window_end=commit", "INV-W4").await;
+    let c: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(c["records"], 3, "{c}");
+    assert_ne!(store.head().await.unwrap(), head, "{c}");
+    let (_, body) = post("?window=w&window_end=commit", "INV-W5").await;
+    assert!(body.contains("ingest_window_unknown"), "{body}");
+    task.abort();
+}
+
 /// `?quarantine_refused` carries the option to the store: the refused
 /// record is quarantined and the stream goes on, a line's own `delivery`
 /// naming the record's where the query names the call's; `GET …/quarantined`

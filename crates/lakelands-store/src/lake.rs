@@ -306,6 +306,8 @@ pub struct Lake {
     /// taken from it. The last one gone gives the lease up, though a job
     /// beside the writer still holds the lake while it runs.
     held: AtomicUsize,
+    /// The ingest windows held for callers, dropped with the lease.
+    pub(crate) staged: Mutex<crate::ingest::held::Held>,
     /// Whether the lake is a caller's through a store facade at all: a lake
     /// a test holds itself, as the road's tests do, gives its lease up when
     /// its last handle goes, as it always did.
@@ -820,6 +822,7 @@ impl Lake {
     pub(crate) fn unleased(&self) {
         self.holds_lease.store(false, Ordering::Release);
         lock(&self.shapes).described.drop_all();
+        lock(&self.staged).drop_all();
         self.level(Level::LeaseHeld, 0);
         self.level(Level::LeaseFence, 0);
     }

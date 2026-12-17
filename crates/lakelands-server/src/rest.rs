@@ -1260,6 +1260,14 @@ impl Drop for Lines {
     }
 }
 
+/// The window a `POST …/ingest` names, and what the call does with it (135).
+#[derive(serde::Deserialize)]
+struct Window {
+    window: lakelands_api::WindowId,
+    #[serde(default)]
+    window_end: lakelands_api::WindowEnd,
+}
+
 async fn ingest(
     store: &Arc<dyn LakeStore>,
     who: &Principal,
@@ -1269,6 +1277,7 @@ async fn ingest(
     held: Held,
     most: Limit,
 ) -> Result<Answer, Stop> {
+    const LABEL: &str = "POST …/ingest/<source>";
     let args = query_args(
         req.uri().query(),
         &[
@@ -1280,9 +1289,15 @@ async fn ingest(
             ("whole_records", Kind::Flag),
             ("all_or_nothing", Kind::Flag),
             ("conflicts_refuse_whole", Kind::Flag),
+            ("window", Kind::Text),
+            ("window_end", Kind::Text),
         ],
-        "POST …/ingest/<source>",
+        LABEL,
     )?;
+    let window = match args.keys().any(|k| k.starts_with("window")) {
+        true => Some(doors::args::<Window>(LABEL, &args).map_err(fault_answer)?),
+        false => None,
+    };
     let delivery = args.get("delivery").and_then(Value::as_str);
     let opts = lakelands_api::IngestOpts {
         delivery: delivery.map(Into::into),
@@ -1297,6 +1312,10 @@ async fn ingest(
         whole_records: args.get("whole_records").and_then(Value::as_bool) == Some(true),
         conflicts_refuse_whole: args.get("conflicts_refuse_whole").and_then(Value::as_bool)
             == Some(true),
+        window: window.map(|w| lakelands_api::IngestWindow {
+            id: w.window,
+            end: w.window_end,
+        }),
         // In-process only: the network doors do not carry it (022, 135).
         defer_computed_fields: false,
     };

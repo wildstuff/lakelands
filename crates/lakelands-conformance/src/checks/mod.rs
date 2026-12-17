@@ -77,6 +77,7 @@ mod host_settings;
 mod in_force;
 mod ingest;
 mod ingest_condition;
+mod ingest_window;
 mod initial;
 mod judge;
 mod judged;
@@ -1141,6 +1142,17 @@ pub const ALL: &[Check] = &[
     ingest_condition::CONFLICT_WHOLE_BOUNDED,
     ingest_condition::CONFLICT_HELD_DUPLICATE,
     ingest_condition::CONFLICT_QUARANTINES_THE_REST,
+    ingest_window::WINDOW_LANDS_ONCE,
+    ingest_window::WINDOW_UNSEEN,
+    ingest_window::WINDOW_REFUSED_WHOLE,
+    ingest_window::WINDOW_CONFLICT,
+    ingest_window::WINDOW_ABANDONED,
+    ingest_window::WINDOW_UNKNOWN,
+    ingest_window::WINDOW_OPEN_TWICE,
+    ingest_window::WINDOW_MISMATCH,
+    ingest_window::WINDOW_OVER,
+    ingest_window::WINDOW_OTHER_PRINCIPAL,
+    ingest_window::WINDOW_REOPENED,
     ingest::REFERENCE_WITH_NUL,
     aging::MOVES_WHAT_HOLDS_FROM,
     aging::TWICE_IS_ONCE,
