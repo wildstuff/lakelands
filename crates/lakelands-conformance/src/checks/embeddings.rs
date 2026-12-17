@@ -1669,6 +1669,58 @@ async fn a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one(
     Ok(())
 }
 
+check! { EMBED_OPEN_OWES = an_open_with_nothing_owed_asks_no_embedding_and_fills_one_owed, "lakelands#2232: a writer's open with the backend bound asks it for nothing when every embedded record holds its vector, and for exactly the text of the one record that lacks its vector, `vector_coverage` counting none due after", reopens }
+
+async fn an_open_with_nothing_owed_asks_no_embedding_and_fills_one_owed(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let mut store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    notes(store.as_ref()).await?;
+    let texts: Vec<String> = (0..5).map(|i| format!("Open owes harbour {i}")).collect();
+    let l = Lake::of(store.as_ref());
+    for (i, t) in texts.iter().enumerate() {
+        l.upsert("note", &format!("o{i}"), json!({"title": t}))
+            .await?;
+    }
+    settled(store.as_ref()).await?;
+    let asked = |texts: &[String]| texts.iter().map(|t| embedded(t)).collect::<Vec<_>>();
+    let before = asked(&texts);
+    store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend again", e))?;
+    let got = settled(store.as_ref()).await?;
+    crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+    let after = asked(&texts);
+    ensure!(
+        before == [1; 5] && after == before && got.due == 0,
+        "a writer's open with every vector held asks the backend for nothing: the five texts \
+         were sent {before:?} times before the open and {after:?} after, coverage {got:?}"
+    );
+    store = reopen(store, with_embedder(None))
+        .await
+        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let owed = "Open owes the one lacking its vector";
+    Lake::of(store.as_ref())
+        .upsert("note", "owed", json!({"title": owed}))
+        .await?;
+    store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend, a vector owed", e))?;
+    let got = settled(store.as_ref()).await?;
+    crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+    let (made, now) = (embedded(owed), asked(&texts));
+    let (held, due) = coverage(store.as_ref(), "after the open").await?;
+    ensure!(
+        made == 1 && now == before && got.due == 0 && (held, due) == (6, 0),
+        "a writer's open with one vector owed asks for exactly its text: it was sent {made} \
+         times, the five held ones {now:?}; coverage ({held}, {due}) of 6"
+    );
+    Ok(())
+}
+
 check! { EMBED_REFUSED_ALONE = a_text_the_backend_refuses_fails_alone_in_its_batch, "lakelands#658 and seams, EmbedBackend: a request the backend refuses for what it carries is asked again in halves, so only the text refused alone records the refusal and the others in its batch are embedded; a later record with one of their texts reads its vector, and `recompute` does not send the refused text again, for the refusal is recorded for good (lakelands#2144)", embedding }
 check! { EMBED_WEATHER = weather_fails_every_text_its_request_had_not_answered, "lakelands#658 and seams, EmbedBackend: a failure that is not a refusal ends the asking and is recorded for every text not answered yet, while the texts answered before it keep their vectors and a text refused alone its refusal", embedding }
 

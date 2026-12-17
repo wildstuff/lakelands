@@ -332,6 +332,123 @@ impl EmbedBackend for Lengths {
     }
 }
 
+/// What `doc` has embedded and what it owes, per embedding field.
+async fn due(store: &dyn LakeStore, ty: &lakelands_api::TypeName) -> Vec<(u64, u64)> {
+    let covered = store.vector_coverage(ty).await.expect("coverage");
+    covered.iter().map(|c| (c.embedded, c.due)).collect()
+}
+
+/// A writer's open reads no row of a type whose every record holds its
+/// vector, and reads the one record that lacks its vector (lakelands#2232).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_with_every_vector_held_reads_no_row_of_the_type() {
+    let probe = Arc::new(Probe::default());
+    let opener = Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()));
+    let seams = |embed: Option<Arc<dyn EmbedBackend>>| Seams {
+        engines: vec![opener.clone()],
+        embed,
+        ..Seams::default()
+    };
+    let (name, ty) = ("held", lakelands_api::TypeName::from("doc"));
+    let who = batched::owner(name, "owner");
+    let lengths: Option<Arc<dyn EmbedBackend>> = Some(Arc::new(Lengths));
+    let store = lakelands_store::open(
+        Location::memory(name),
+        seams(lengths.clone()),
+        OpenMode::Create,
+    );
+    let store = store.await.expect("the lake opens");
+    let doc = json!({"declare": "type", "name": "doc",
+        "fields": [{"name": "body", "type": {"kind": "text"}},
+                   {"name": "near", "type": {"kind": "vector", "dimensions": 2},
+                    "authority": "derived", "embed": {"from": ["body"], "model": "lengths"}}]});
+    let doc: Declaration = serde_json::from_value(doc).expect("a declaration");
+    let cat = store.catalog(WriteContext::default());
+    cat.declare(&who, doc).await.expect("`doc` is declared");
+    for i in 0..100 {
+        let patch = serde_json::from_value(json!({"body": format!("text {i}")})).expect("a patch");
+        let key = format!("d{i:03}").into();
+        cat.upsert(&who, &ty, &key, patch, Default::default())
+            .await
+            .expect("the write applies");
+    }
+
+    let mut seen = Vec::new();
+    for _ in 0..200 {
+        seen = due(store.as_ref(), &ty).await;
+        if seen == [(100, 0)] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        seen,
+        [(100, 0)],
+        "every record is embedded before the reopen"
+    );
+    drop((cat, store));
+
+    probe.asked.lock().unwrap().clear();
+    probe.rows.lock().unwrap().clear();
+    probe.gets.lock().unwrap().clear();
+    let store = lakelands_store::open(
+        Location::memory(name),
+        seams(lengths.clone()),
+        OpenMode::Write,
+    );
+    let store = store.await.expect("the lake opens again");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (rows, gets) = (
+        probe.rows.lock().unwrap().clone(),
+        probe.gets.lock().unwrap().clone(),
+    );
+    assert_eq!(
+        (
+            rows.get(&ty).copied().unwrap_or(0),
+            gets.get(&ty).copied().unwrap_or(0)
+        ),
+        (0, 0),
+        "a writer's open with every vector held reads no row of `doc`: scans {rows:?}, gets {gets:?}"
+    );
+    let scans = {
+        let asked = probe.asked.lock().unwrap();
+        let scanned = |a: &&probed::Asked| **a == probed::Asked::Scan(ty.clone());
+        asked.iter().filter(scanned).count()
+    };
+    assert_eq!(
+        scans, 0,
+        "a writer's open with every vector held scans `doc` {scans} times"
+    );
+    drop(store);
+
+    // The positive control: one record whose vector waits is found.
+    let store = lakelands_store::open(Location::memory(name), seams(None), OpenMode::Write);
+    let store = store.await.expect("the lake opens with no backend");
+    let cat = store.catalog(WriteContext::default());
+    let patch = serde_json::from_value(json!({"body": "the one owed"})).expect("a patch");
+    cat.upsert(&who, &ty, &"owed".into(), patch, Default::default())
+        .await
+        .expect("the write applies");
+    drop((cat, store));
+    probe.rows.lock().unwrap().clear();
+    probe.gets.lock().unwrap().clear();
+    let store = lakelands_store::open(Location::memory(name), seams(lengths), OpenMode::Write);
+    let store = store.await.expect("the lake opens with the backend");
+    for _ in 0..200 {
+        seen = due(store.as_ref(), &ty).await;
+        if seen == [(101, 0)] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let gets = probe.gets.lock().unwrap().get(&ty).copied().unwrap_or(0);
+    assert!(
+        seen == [(101, 0)] && (1..=4).contains(&gets),
+        "the open found the one record owed its vector and read only it, not the 101: \
+         coverage {seen:?}, {gets} keys read"
+    );
+}
+
 /// A write to a type computed outside the store is decided alone, as
 /// before batches: it is answered, and the call it makes due is made.
 #[tokio::test(flavor = "multi_thread")]

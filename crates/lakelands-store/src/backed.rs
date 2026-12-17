@@ -25,7 +25,7 @@
 //! `embed:<model>`. With no text, the field is cleared and keeps its
 //! metadata without an `error`, and nothing is due. The drain sends the
 //! due texts of one model in batches of at most [`EMBED_BATCH`], and
-//! records each vector on its own, written as base64 of little-endian
+//! records the batch's vectors in one writer job, each written as base64 of little-endian
 //! `f32`s and held as that reads back (log format 31). A batch the backend refuses for what
 //! it carries is asked again in halves, so a text it refuses fails alone.
 //!
@@ -50,7 +50,6 @@ use std::sync::Arc;
 use lakelands_api::engine::{After, ProjectionView, Scan};
 use lakelands_api::error::{Case, Exchange, Flaw, Part, Remote, Situation, damaged, lock};
 use lakelands_api::event::{Digest, Event, EventBody, Procedure};
-use lakelands_api::expr::Expr;
 use lakelands_api::ontology::{EmbedDecl, FieldDecl, StorageKind, TypeDecl};
 use lakelands_api::record::{FieldMeta, Origin, Patch};
 use lakelands_api::seam::{Accepted, CallCause, EmbedBackend, FunctionCall};
@@ -1204,16 +1203,19 @@ pub fn page(
     let (rows, end) = match &o.of {
         Of::Record(key) => (view.get(&o.ty, key)?.into_iter().collect(), true),
         Of::Sweep { waiting: true, .. } if made.is_empty() => (Vec::new(), true),
+        Of::Sweep { after, waiting, .. } if *waiting => {
+            let keys = view.unvectored(&o.ty, &made, after.as_ref(), EMBED_BATCH as u32)?;
+            let end = keys.len() < EMBED_BATCH;
+            (view.get_many(&o.ty, &keys)?, end)
+        }
         Of::Sweep { after, .. } => {
             let after = after.clone().map(|key| After {
                 values: vec![],
                 key,
             });
-            let filter = (!made.is_empty()).then(|| empty_on(&made));
             let scan = Scan {
                 limit: EMBED_BATCH as u32,
                 after,
-                filter,
                 ..crate::lake::every(false)
             };
             let rows = view.scan(&o.ty, &scan)?;
@@ -1356,18 +1358,6 @@ fn made_here(lake: &Lake, decl: &TypeDecl) -> Vec<FieldName> {
         .collect()
 }
 
-/// A record that holds no value of one of `fields` or more.
-fn empty_on(fields: &[FieldName]) -> Expr {
-    let empty = fields.iter().map(|f| Expr::IsNull {
-        arg: Box::new(Expr::Path {
-            path: vec![f.clone()],
-        }),
-    });
-    Expr::Or {
-        args: empty.collect(),
-    }
-}
-
 /// Make what fell due to the embedding backend bound now while none made
 /// it: on a writer, each type with an embedding of its model and
 /// dimensions that a live record holds none of is owed a sweep of those
@@ -1434,13 +1424,10 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
         if made.is_empty() || swept {
             continue;
         }
-        let mut scan = Scan {
-            filter: Some(empty_on(&made)),
-            limit: EMBED_BATCH as u32,
-            ..crate::lake::every(false)
-        };
+        let mut after: Option<RecordKey> = None;
         let waits = loop {
-            let rows = view.scan(ty, &scan)?;
+            let keys = view.unvectored(ty, &made, after.as_ref(), EMBED_BATCH as u32)?;
+            let rows = view.get_many(ty, &keys)?;
             let text = |r: &lakelands_api::record::StoredRecord| {
                 (entry.decl.fields.iter())
                     .filter(|f| {
@@ -1456,13 +1443,8 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
             if rows.iter().any(text) {
                 break true;
             }
-            match rows.last() {
-                Some(last) if rows.len() == EMBED_BATCH => {
-                    scan.after = Some(After {
-                        values: vec![],
-                        key: last.key.clone(),
-                    });
-                }
+            match keys.last() {
+                Some(last) if keys.len() == EMBED_BATCH => after = Some(last.clone()),
                 _ => break false,
             }
         };

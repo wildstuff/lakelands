@@ -67,6 +67,13 @@ impl Vectors {
         Ok(top.into_ranked())
     }
 
+    /// Whether `key` holds a vector under `field`.
+    pub(crate) fn holds(&self, ty: &TypeName, field: &str, key: &RecordKey) -> bool {
+        self.0
+            .get(&(ty.clone(), field.to_owned()))
+            .is_some_and(|v| v.contains_key(key))
+    }
+
     /// How many vectors one field holds.
     pub(crate) fn count(&self, ty: &TypeName, field: &str) -> u64 {
         self.0
