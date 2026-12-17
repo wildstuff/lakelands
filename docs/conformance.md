@@ -1100,6 +1100,7 @@ belongs in the suite, not beside one engine:
 - `a_bundle_with_forward_references_is_applied_whole_or_not_at_all` — 028: apply validates a set of declarations together, so a reference may point forward within it, and appends all of it in one append or none of it
 - `a_set_computes_its_records_again_once_at_its_last_declaration` — 028, extended (lakelands#605): a set of declarations, applied or an accepted proposal, computes the records it changes once, as its last declaration leaves the lake: a read inside the set finds them as before it, a field reading `changed()` or `previous()` reads the whole set's change, and a type that adds a relation first does not end the set early
 - `a_yaml_bundle_carries_constraints_flags_and_borrows_and_refuses_what_it_does_not_carry` — 028, lakelands#1946, lakelands#1930: a YAML bundle declares a type's constraints, its `state_move` and `stamp` fields and a borrowed type as the JSON form does, and a member it does not carry is refused, not dropped
+- `a_bundle_states_a_uniqueness_and_applying_it_again_changes_nothing` — 133, lakelands#2230: a YAML bundle may state a type's `unique`; applied, the lake holds it as declared, and applying the same bundle again appends nothing and keeps it
 
 **references**
 
