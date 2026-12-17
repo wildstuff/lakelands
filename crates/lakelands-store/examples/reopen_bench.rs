@@ -9,8 +9,9 @@
 //! `DIR` is a scratch directory (it is emptied first); `RUNS` is three by
 //! default, `RECORDS` and `TAIL` 10 000. Each run builds its own lake on the
 //! memory engine and on SQLite. The phases are the open, as a caller times
-//! it, and, from the meter the lake is given, the time spent in folds and in
-//! commits within it; then a first read, to show the lake is readable.
+//! it, and, from the meter the lake is given, the time spent in commits within
+//! it (only commits are split out: the rest of the open is log read plus fold,
+//! unsplit); then a first read, to show the lake is readable.
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,31 +28,21 @@ use serde_json::json;
 
 const BAR: Duration = Duration::from_secs(120);
 
-/// Sums of the folds and commits of the open, in microseconds.
+/// Sum of the commits of the open, in microseconds.
 #[derive(Default)]
 struct Tally {
-    fold_us: AtomicU64,
-    folds: AtomicU64,
     commit_us: AtomicU64,
     commits: AtomicU64,
-    events: AtomicU64,
 }
 
 impl Meter for Tally {
-    fn count(&self, _: Metered<'_>, n: Count, by: u64) {
-        if n == Count::Events {
-            self.events.fetch_add(by, Ordering::Relaxed);
-        }
-    }
+    fn count(&self, _: Metered<'_>, _: Count, _: u64) {}
     fn level(&self, _: Metered<'_>, _: Level, _: u64) {}
     fn observe(&self, _: Metered<'_>, n: Spread, v: u64) {
-        let (us, k) = match n {
-            Spread::Fold => (&self.fold_us, &self.folds),
-            Spread::Commit => (&self.commit_us, &self.commits),
-            _ => return,
-        };
-        us.fetch_add(v, Ordering::Relaxed);
-        k.fetch_add(1, Ordering::Relaxed);
+        if n == Spread::Commit {
+            self.commit_us.fetch_add(v, Ordering::Relaxed);
+            self.commits.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -174,7 +165,7 @@ async fn main() {
         for i in 0..runs {
             let r = run(sqlite, &root.join(tag), i, records, tail).await;
             println!(
-                "{tag} run {i}: log {} events; reopen {:.0} ms ({}) of which fold {:.0} ms in {}, commit {:.0} ms in {}; first read {:.1} ms",
+                "{tag} run {i}: log {} events; reopen {:.0} ms ({}) of which commit {:.0} ms in {}, the rest log read and fold; first read {:.1} ms",
                 r.log,
                 ms(r.open),
                 if r.open < BAR {
@@ -182,8 +173,6 @@ async fn main() {
                 } else {
                     "OVER THE BAR"
                 },
-                r.tally.fold_us.load(Ordering::Relaxed) as f64 / 1e3,
-                r.tally.folds.load(Ordering::Relaxed),
                 r.tally.commit_us.load(Ordering::Relaxed) as f64 / 1e3,
                 r.tally.commits.load(Ordering::Relaxed),
                 ms(r.read),
