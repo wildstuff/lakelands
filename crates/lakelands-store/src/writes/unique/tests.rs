@@ -58,7 +58,7 @@ fn held<T: std::fmt::Debug>(r: &Result<T>) -> Option<(&ConstraintName, Option<&R
             holder,
             unshown,
             ..
-        } => Some((unique, holder.as_ref(), *unshown)),
+        } => Some((unique, holder.as_deref(), *unshown)),
         _ => None,
     }
 }

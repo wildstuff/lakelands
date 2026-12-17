@@ -89,9 +89,9 @@ impl Decide<'_> {
                     let shown = self.shown(decl, &u.fields, &holder);
                     let case = Case::UniqueHeld {
                         unique: u.name.clone(),
-                        ty: ty.clone(),
-                        key: key.clone(),
-                        holder: shown.then(|| holder.key.clone()),
+                        ty: Box::new(ty.clone()),
+                        key: Box::new(key.clone()),
+                        holder: shown.then(|| Box::new(holder.key.clone())),
                         unshown: !shown,
                     };
                     return Ok(Some((*step, Error::constraint(None, case))));
