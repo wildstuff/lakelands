@@ -216,11 +216,29 @@ async fn a_bound_meter_is_told_the_projections_bytes(store: Store, given: Given)
     };
     let store = again(&given.reopen, store, seams.clone(), "with a meter").await?;
     let told = || kept.of(Level::ProjectionBytes.name());
+    // What the engine measures now is what the last tell said, where the
+    // harness can say where the lake is kept.
+    let agrees = |step: &'static str| {
+        let (room, location, seams) = (given.room.clone(), given.location.clone(), seams.clone());
+        let last = told().last().copied();
+        async move {
+            let Some(location) = location else {
+                return Ok(());
+            };
+            let measured = room(location, seams).await.must("measuring the room")?;
+            ensure!(
+                last == Some(measured),
+                "{step} told the projection's bytes {last:?}, and the engine measures {measured}"
+            );
+            Ok(())
+        }
+    };
     ensure!(
         told().len() == 1,
         "the writer's open told the projection's bytes {:?}: once",
         told()
     );
+    agrees("the writer's open").await?;
     let l = items(store.as_ref()).await?;
     for n in 0..20 {
         l.upsert("item", &format!("a{n}"), json!({"n": n})).await?;
@@ -231,11 +249,13 @@ async fn a_bound_meter_is_told_the_projections_bytes(store: Store, given: Given)
         "a seal told the projection's bytes {:?}: once more",
         told()
     );
+    agrees("a seal").await?;
     store.compact().await.must("compacting")?;
     ensure!(
         told().len() == 3,
         "a compact told the projection's bytes {:?}: once more",
         told()
     );
+    agrees("a compact").await?;
     Ok(())
 }

@@ -195,7 +195,8 @@ pub async fn build_ahead(location: Location, seams: Seams) -> Result<crate::lake
 /// How many bytes the projection of the lake at `location` takes, about
 /// what a build ahead beside it takes, measured without opening it
 /// ([`EngineOpener::room`](lakelands_api::engine::EngineOpener::room)).
-/// Refused as unbound by an engine that keeps no scratch.
+/// Refused as unbound by an engine that cannot measure it; the memory
+/// engine answers zero.
 pub async fn room_ahead(location: Location, seams: Seams) -> Result<u64> {
     exec::run(move || crate::lake::opener(&location, &seams)?.room(&location)).await
 }

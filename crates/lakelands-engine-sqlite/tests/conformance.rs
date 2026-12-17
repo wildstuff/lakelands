@@ -20,7 +20,7 @@ use lakelands_conformance::checks::ALL;
 use lakelands_conformance::{
     Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Fault, Formatted, FreshLake, Harness,
     ImportThrough, ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit,
-    Reopen, Standby, Tipper, Twin, below, continue_below, run_all, run_one,
+    Reopen, Roomer, Standby, Tipper, Twin, below, continue_below, run_all, run_one,
 };
 use lakelands_engine_sqlite::SqliteOpener;
 use peak_alloc::PeakAlloc;
@@ -222,6 +222,15 @@ impl Harness for Sqlite {
                     .into_iter()
                     .map(|l| (l.source, l.keys, l.apart))
                     .collect())
+            })
+        })
+    }
+
+    fn roomer(&self) -> Roomer {
+        Arc::new(|location, host| {
+            Box::pin(async move {
+                let seams = engine(Arc::new(SqliteOpener), host);
+                lakelands_store::room_ahead(location, seams).await
             })
         })
     }

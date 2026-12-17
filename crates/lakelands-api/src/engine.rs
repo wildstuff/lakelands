@@ -1234,8 +1234,9 @@ pub trait EngineOpener: Send + Sync {
     /// (`docs/decisions/071-a-rebuild-builds-beside-the-projection.md`).
     /// Measured without opening the projection or waiting on a handle that
     /// holds it: an engine that cannot measure it so may answer what its
-    /// catalogue last recorded. Zero where it keeps no projection yet. An
-    /// engine that keeps no scratch refuses as unbound, as this default
+    /// catalogue last recorded. Zero where it keeps no projection yet, and
+    /// where it keeps none outside the process, as the memory engine's.
+    /// An engine that cannot measure refuses as unbound, as this default
     /// does.
     fn room(&self, location: &Location) -> Result<u64> {
         let _ = location;

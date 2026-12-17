@@ -508,6 +508,7 @@ fn given_of(reopen: Reopen, relimit: Relimit) -> Given {
         fault: h.faulter(),
         location: None,
         ahead: h.aheader(),
+        room: h.roomer(),
         tip: h.tipper(),
         leave: h.leaver(),
         lower: h.lowerer(),

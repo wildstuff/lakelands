@@ -19,7 +19,7 @@ use lakelands_conformance::checks::ALL;
 use lakelands_conformance::{
     Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Fault, Formatted, FreshLake, Harness,
     ImportThrough, ImportedLake, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen,
-    Standby, Tipper, Twin, below, continue_below, run_checks, run_one,
+    Roomer, Standby, Tipper, Twin, below, continue_below, run_checks, run_one,
 };
 use lakelands_engine_pg::PgOpener;
 use peak_alloc::PeakAlloc;
@@ -227,6 +227,15 @@ impl Harness for Pg {
                     .into_iter()
                     .map(|l| (l.source, l.keys, l.apart))
                     .collect())
+            })
+        })
+    }
+
+    fn roomer(&self) -> Roomer {
+        Arc::new(|location, host| {
+            Box::pin(async move {
+                let seams = engine(Arc::new(PgOpener), host);
+                lakelands_store::room_ahead(location, seams).await
             })
         })
     }

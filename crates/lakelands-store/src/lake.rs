@@ -1521,9 +1521,6 @@ impl Lake {
     ) -> Result<Result<lakelands_api::write::CompactReport>> {
         let (mut list, mut acts) = self.acts_listed()?;
         let waiting = list.values().chain(acts.values()).any(|s| s == "rebuilt");
-        if reclaimed.is_ok() {
-            self.projection_bytes();
-        }
         if reclaimed.is_ok() && ms > 0 {
             self.reclaim_ms.store(ms, Ordering::SeqCst);
         }
@@ -1573,6 +1570,7 @@ impl Lake {
         }
         // An estimate's input: one not kept fails nothing.
         let _ = self.keep_timed(head);
+        self.projection_bytes();
         Ok(Ok(lakelands_api::write::CompactReport {
             before: reclaimed.before,
             after: reclaimed.after,

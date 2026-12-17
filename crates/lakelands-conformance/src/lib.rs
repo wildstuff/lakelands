@@ -295,6 +295,19 @@ pub trait Harness: Send + Sync {
         })
     }
 
+    /// How this harness measures the bytes a lake's projection takes, as
+    /// `lakelands_store::room_ahead` does: the [`Roomer`] a check of the
+    /// meter is given. A harness without one answers `unbound`.
+    fn roomer(&self) -> Roomer {
+        Arc::new(|_, _| {
+            Box::pin(async {
+                let op = "room".to_owned();
+                let seam = lakelands_api::error::Seam::Operation { op };
+                Err(lakelands_api::Error::unbound(seam))
+            })
+        })
+    }
+
     /// How this harness reads the declarations at a lake's tip: the
     /// [`Tipper`] a check of that door is given. A harness without one
     /// answers `unbound`.
@@ -411,6 +424,8 @@ pub struct Given {
     pub location: Option<lakelands_api::Location>,
     /// How the harness builds a lake's projection ahead.
     pub ahead: Ahead,
+    /// How the harness measures the bytes a lake's projection takes.
+    pub room: Roomer,
     /// How the harness reads the declarations at a lake's tip.
     pub tip: Tipper,
     /// How the harness says a lake's keys were left behind.
@@ -512,6 +527,14 @@ pub struct Leaving {
 /// build-ahead` does (`lakelands_store::build_ahead`, 071). An engine
 /// that keeps no scratch answers it `unbound`.
 pub type Ahead = Arc<dyn Fn(lakelands_api::Location, Seams) -> AheadFuture + Send + Sync>;
+
+/// Measures the bytes the projection of the lake at a location of the
+/// harness's engine takes, without opening it
+/// (`lakelands_store::room_ahead`).
+pub type Roomer = Arc<dyn Fn(lakelands_api::Location, Seams) -> RoomFuture + Send + Sync>;
+
+/// The future a [`Roomer`] answers.
+pub type RoomFuture = Pin<Box<dyn Future<Output = lakelands_api::Result<u64>> + Send + 'static>>;
 
 /// The future an [`Ahead`] answers.
 pub type AheadFuture =
@@ -969,6 +992,7 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         fault: harness.faulter(),
         location: harness.location(store.lake()),
         ahead: harness.aheader(),
+        room: harness.roomer(),
         tip: harness.tipper(),
         leave: harness.leaver(),
         lower: harness.lowerer(),
