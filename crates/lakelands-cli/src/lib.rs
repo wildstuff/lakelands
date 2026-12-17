@@ -210,14 +210,6 @@ async fn serving_open(
     Ok(store)
 }
 
-/// Whether this run only reads, so that a lease held elsewhere need not
-/// refuse it: `query` and `search`. A preflight takes the writer's own
-/// handle (the store refuses it on a read-only one), so it stays a
-/// writer's open, and its help names the REST route beside `serve`.
-fn reads_beside_writer(name: &str) -> bool {
-    matches!(name, "query" | "search")
-}
-
 /// Open the lake as its writer where the lease is free, as `query` always
 /// has (it folds what the log holds beyond the projection), and read-only
 /// where another process holds it: that handle reads what the writer
@@ -926,10 +918,15 @@ async fn dispatch(
         };
         if name == "serve" {
             serving_open(&root, location, seams, open, &mut standing).await?
-        } else if reads_beside_writer(name) {
-            beside_writer(location, seams, open).await?
         } else {
-            open(location, OpenMode::Create, seams).await?
+            // `query` and `search` only read: a lease held elsewhere need
+            // not refuse them. A preflight takes the writer's own handle
+            // (the store refuses it on a read-only one), so it stays a
+            // writer's open, and its help names the REST route.
+            match name {
+                "query" | "search" => beside_writer(location, seams, open).await?,
+                _ => open(location, OpenMode::Create, seams).await?,
+            }
         }
     };
     let who = root
