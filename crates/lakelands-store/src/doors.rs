@@ -1463,6 +1463,9 @@ impl Catalog for Doors {
         records: SourceStream,
     ) -> Result<CommitStream> {
         let checked = self.ingest_opts(who, source, &opts);
+        if checked.is_ok() && self.lake.refuses_writes() {
+            return Err(crate::lake::no_lease());
+        }
         if let Some(asked) = opts.window.clone() {
             same_lake(&self.lake, who)?;
             let call = (who.clone(), self.context.clone(), source.clone());

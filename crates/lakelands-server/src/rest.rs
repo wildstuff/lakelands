@@ -848,10 +848,7 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
     // A forwarded call goes to the writer and nowhere further: a host
     // that is not it says so before the body is read, and the forwarder
     // tries its next door, so no call is forwarded twice.
-    // A direct ingest streams: its status is 200 once the first line is
-    // out, so a process without the lease refuses it here, before any.
-    let streams_writes = matches!(route(req.method(), rest), Ok(Target::Ingest(_)));
-    if (host.is_some() || streams_writes) && !store.is_writer() {
+    if host.is_some() && !store.is_writer() {
         return Err(contract(Error::unavailable(not_the_writer(&lake))));
     }
     let most = state.gate.bounds.body_bytes;
