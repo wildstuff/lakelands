@@ -93,6 +93,15 @@ pub struct IngestOpts {
     /// (`docs/decisions/125-*`). Off by default.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub all_or_nothing: bool,
+    /// A version conflict refuses the whole call, quarantine or not. The
+    /// call is one window, bounded as `all_or_nothing` is
+    /// (`docs/decisions/135-an-ingest-may-refuse-whole-on-a-conflict-hold-a-window-across-calls-and-answer-before-its-embeds.md`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conflicts_refuse_whole: bool,
+    /// The call answers at each window's append; computed fields the
+    /// window's records feed are filled after it (022, 135).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defer_computed_fields: bool,
 }
 
 /// What a write did. A writer never has to know in advance whether its

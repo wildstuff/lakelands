@@ -443,10 +443,11 @@ pub fn occurrences(key: &str) -> KeyRange {
 /// matches at either end, those a set's condition or a view's `where` over
 /// it compares to a text at the top level, those a constraint's or a
 /// trigger's `preceding` matches its series on, those another type's
-/// `in_force` or a trigger's matches it on) and those the setting names.
-/// A declaration looks a record up by a text or a reference only; a
-/// number or decimal field is looked up only when the setting names it, so
-/// no type pays that it did not ask
+/// `in_force` or a trigger's matches it on), the fields of a uniqueness
+/// (133) and those the setting names. A declaration looks a record up
+/// by a text or a reference only; a number or decimal field is looked up
+/// only when the setting or a uniqueness names it, so no type pays that
+/// it did not ask
 /// (`docs/decisions/057-an-exact-text-index-is-kept-where-it-is-looked-up.md`,
 /// `docs/decisions/097-a-read-in-a-window-walks-its-window.md` §A
 /// number's exact lookup). `None`, every field, for a name no type
@@ -516,6 +517,10 @@ pub fn looked_up<'a>(
         .filter(|f| f.ty.kind == StorageKind::Reference);
     out.extend(matched.into_iter().chain(t.key.iter().cloned()));
     out.extend(refs.map(|f| f.name.clone()));
+    // A uniqueness asked for its fields, so a number or decimal one is
+    // looked up too (133).
+    let uniques: BTreeSet<&FieldName> = t.unique.iter().flat_map(|u| &u.fields).collect();
+    out.extend(uniques.iter().map(|f| (*f).clone()));
     let named = index_fields(t, setting, false, |k| {
         matches!(
             k,
@@ -525,7 +530,8 @@ pub fn looked_up<'a>(
     out.extend(named.iter().cloned());
     let texts = |f: &FieldDecl| matches!(f.ty.kind, StorageKind::Text | StorageKind::Reference);
     let numbered = |f: &FieldDecl| {
-        matches!(f.ty.kind, StorageKind::Number | StorageKind::Decimal) && named.contains(&f.name)
+        matches!(f.ty.kind, StorageKind::Number | StorageKind::Decimal)
+            && (named.contains(&f.name) || uniques.contains(&f.name))
     };
     out.retain(|f| {
         t.fields

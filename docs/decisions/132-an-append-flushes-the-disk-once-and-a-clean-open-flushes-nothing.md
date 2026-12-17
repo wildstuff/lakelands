@@ -484,11 +484,18 @@ fill the column marked "measured on Linux in this pull request":
 uptime; findmnt -no SOURCE,FSTYPE,OPTIONS --target "$DIR"
 cat /sys/block/<device>/queue/write_cache     # "write back" or "write through"
 git fetch origin && git switch --detach origin/develop
-git cherry-pick --no-commit origin/measure/apply-sqlite   # conflicts: take develop's side
-cargo build --release -p apply-bench
-for i in 1 2 3 4 5; do uptime; BENCH_DIR="$DIR/apply" target/release/apply-bench; done
+cargo build --release -p lakelands-store --example apply_bench
+for i in 1 2 3 4 5; do uptime; target/release/examples/apply_bench "$DIR/apply"; done
 for i in 1 2 3 4 5; do uptime; python3 scripts/sync-bench.py "$DIR/sync" 200; done
 ```
+
+The bench is `crates/lakelands-store/examples/apply_bench.rs`; CI
+compiles it with the rest of the workspace's targets. It uses the public
+door only, so it times the outer step of each row. The fold/commit split
+and the open's lease phases, which earlier series read from timing hooks
+in the store, are not reachable from there without a seam in the product;
+the durable step is the SQLite step less the memory one, as the series
+below read it.
 
 Each series is reported as its median and its range, with the load it
 ran under. A series under high load is run again.
@@ -602,6 +609,64 @@ more flushes than the pair here. The open of an empty lake is 64.3 ms
 wall for 3.8 ms of CPU, so 60 ms is the device's, against 36 ms on the
 NVMe. This section states numbers only; the Linux bar is the
 operator's.
+
+### macOS measurement, real NVMe disk
+
+The bench's command from "Linux measurement", run on a Mac with a real
+NVMe disk, on develop and on the commit before the SQLite first-fold cut
+(the first parent of the merge of lakelands#2228). Nothing of the Linux
+tables above is changed or mixed with this one.
+
+What ran, and on what:
+
+- **The machine.** macOS 27.0.1, an NVMe SSD, **APFS**, on the real disk
+  (not tmpfs). `DIR` was a scratch directory on that volume. A release
+  build of `apply_bench`, run three times per tree (`apply_bench DIR 1`,
+  so a run is one pass of each row), in one sitting.
+- **The earlier tree.** It has no bench. The bench example alone was
+  copied onto it in a throwaway worktree (its `lakelands-conformance`
+  dev-dependency was already there); no product file was touched, and
+  nothing of it is committed.
+- **Load.** The machine is shared with a desktop user: load average 10.1
+  at the start, 9.4 at the primitive series. That is high.
+- **Run 1 of each tree.** Its memory first apply on a fresh lake is
+  27.4 ms (develop) and 24.3 ms (earlier tree) against 10 to 11 ms in
+  runs 2 and 3: a cold first pass. It makes that run's "durable step,
+  first apply, fresh lake" negative (−9.03, −5.55 ms). The medians below
+  are of all three runs, as asked.
+- **The flush.** `scripts/sync-bench.py` at 200 iterations, same sitting:
+  one file `F_FULLFSYNC` median 3 999 µs, the pair side by side 7 995 µs,
+  `fsync` 46 µs. The bar's flush allowance is therefore 4.0 ms.
+
+Median of three runs, with the range of the three (ms):
+
+| row | develop | before lakelands#2228 |
+|---|---|---|
+| first apply, memory, fresh lake | 11.16 (10.37–27.43) | 10.60 (10.32–24.27) |
+| first apply, SQLite, fresh lake | 18.47 (18.40–19.75) | 18.93 (18.72–19.06) |
+| durable step, first apply, fresh lake (SQLite less memory, per run) | 7.31 (−9.03–9.38) | 8.46 (−5.55–8.61) |
+| open of an empty lake, memory | 0.14 (0.13–0.21) | 0.14 (0.14–0.17) |
+| open of an empty lake, SQLite | 4.04 (3.72–4.57) | 3.47 (3.41–3.50) |
+| first apply, memory, reopened lake | 10.48 (9.58–10.88) | 9.82 (9.54–10.02) |
+| first apply, SQLite, reopened lake | 20.42 (19.40–20.54) | 19.73 (19.43–19.88) |
+| durable step, first apply, reopened lake | 9.82 (9.54–10.06) | 9.86 (9.61–10.19) |
+| open of a lake that holds the bundle, memory | 1.24 (1.17–1.25) | 1.16 (1.14–1.20) |
+| open of a lake that holds the bundle, SQLite | 10.23 (10.06–10.60) | 9.96 (9.81–10.16) |
+| apply in force, SQLite, fresh lake | 5.50 (5.50–5.71) | 5.33 (5.24–5.34) |
+| apply in force, SQLite, reopened lake | 3.44 (3.36–3.47) | 3.32 (3.32–3.40) |
+
+Against the macOS bar (durable ≤ 3 ms + one `F_FULLFSYNC` median, so
+7.0 ms here; open of an empty lake ≤ 5 ms wall):
+
+- **The open bar is met** on both trees: 4.04 ms on develop (3.72–4.57),
+  3.47 ms before. Wall time is checked; the flush count is not readable
+  from the public door.
+- **The durable bar is not met on develop on a fresh lake**: 7.31 ms
+  median, with 7.31 and 9.38 ms in the two warm runs, against 7.0 ms.
+  The earlier tree reads 8.46 ms (8.61 and 8.46 warm). The two trees do
+  not differ outside the spread of a loaded machine. On a reopened lake
+  neither is near the bar: 9.8 ms on both.
+- The bar is not loosened here.
 
 ## What it is not
 

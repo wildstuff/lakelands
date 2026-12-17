@@ -466,6 +466,12 @@ as specification.
 | D. door walks | — | — | 0 / 0 |
 | **Sum** | | | **≈ +365 / ≈ +850** |
 
+Parts A and B, built together (lakelands#1845, lakelands#2197), measured
++342 specification (223 990 → 224 332 on the merged head) and +47 product
+(127 288 → 127 335): the sizing of part B above held for the product, whose
+ratchet base rose by the measure, and ran over for the specification; the
+budget rows record both.
+
 With a margin of ×1.35 for a first reckoning's overrun, the build lands
 somewhere between **+365 and +495 product** and **+850 and +1 150
 specification**.

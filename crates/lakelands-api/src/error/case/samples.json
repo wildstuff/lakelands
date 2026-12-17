@@ -1903,6 +1903,14 @@
    "type": "t"
   },
   {
+   "code": "unique_held",
+   "holder": "k",
+   "key": "k",
+   "type": "t",
+   "unique": "c",
+   "unshown": true
+  },
+  {
    "code": "set_rule_needs_whole_call",
    "constraint": "c"
   },
