@@ -240,3 +240,4 @@ the answer the same on every engine.
   answers the values as they stood and no longer the edges whole
   (lakelands#960).
 - Amended 2026-12-17 (lakelands#2191): the relation's entry is in the schema hash, and dropping, retargeting or narrowing a derived relation is a `declare`: it stores no edge, so no record is reshaped. Held by `NO_EDGE_NO_MIGRATION`.
+- Amended 2026-12-17 (lakelands#2194): a migration may carry a derived relation `via` its field, the one carrier change it allows: the relation keeps its name, target and cardinality, has one pair whose `to` is the target's only key, and the field becomes a reference to that target (or already is one). Every other carrier change is still refused, and a declaration never changes the carrier. Letting a declaration or any other migration change the carrier (option (b)) is declined. Held by `DERIVED_GOES_VIA`.
