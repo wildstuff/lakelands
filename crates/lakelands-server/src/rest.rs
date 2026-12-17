@@ -848,13 +848,11 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
     // A forwarded call goes to the writer and nowhere further: a host
     // that is not it says so before the body is read, and the forwarder
     // tries its next door, so no call is forwarded twice.
-    if host.is_some() && !store.is_writer() {
-        let lake = Some(lake.to_string());
-        let read_only = Situation::ReadOnly {
-            lake,
-            leased_elsewhere: true,
-        };
-        return Err(contract(Error::unavailable(read_only)));
+    // A direct ingest streams: its status is 200 once the first line is
+    // out, so a process without the lease refuses it here, before any.
+    let streams_writes = matches!(route(req.method(), rest), Ok(Target::Ingest(_)));
+    if (host.is_some() || streams_writes) && !store.is_writer() {
+        return Err(contract(Error::unavailable(not_the_writer(&lake))));
     }
     let most = state.gate.bounds.body_bytes;
     let answer = match route(req.method(), rest) {
@@ -871,6 +869,15 @@ async fn serve(state: &State, req: Request<Incoming>, rest: &str) -> Result<Answ
         Ok(a) => Ok(a),
         // A failure answers the head the lake was at when it answered.
         Err(a) => Ok(with_position(*a, store.head().await.ok())),
+    }
+}
+
+/// The refusal of a process that does not hold the lease: the lake is
+/// read-only here because the writer is elsewhere.
+fn not_the_writer(lake: &impl ToString) -> Situation {
+    Situation::ReadOnly {
+        lake: Some(lake.to_string()),
+        leased_elsewhere: true,
     }
 }
 

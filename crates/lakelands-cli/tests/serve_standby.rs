@@ -63,7 +63,7 @@ fn root(dir: &Path, standby: bool) {
         config["standby"] = json!({"try_millis": 50});
     }
     config["principals"] = json!([{"name": "writer", "kind": "agent", "id": "writer",
-        "grants": {"default": "write", "schema": true, "restricted": true}, "api_keys": ["k-writer"]}]);
+        "grants": {"default": "write", "schema": true, "restricted": true, "ingest": true}, "api_keys": ["k-writer"]}]);
     fs::write(&file, serde_json::to_string_pretty(&config).unwrap()).unwrap();
 }
 
@@ -192,6 +192,19 @@ fn a_standby_serve_takes_the_lease_once_the_writers_process_is_gone() {
         (&json!("read_only"), &json!(true)),
         "{}",
         refused.1
+    );
+    let ingest = ask(s, "POST", "/lakes/finance/ingest/bank", None);
+    assert_eq!(
+        ingest.0, 503,
+        "a direct ingest on the standby must be refused before any line: {}",
+        ingest.1
+    );
+    let situation = &serde_json::from_str::<serde_json::Value>(&ingest.1).unwrap()["situation"];
+    assert_eq!(
+        (&situation["code"], &situation["leased_elsewhere"]),
+        (&json!("read_only"), &json!(true)),
+        "{}",
+        ingest.1
     );
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(
