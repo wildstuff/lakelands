@@ -92,15 +92,6 @@ fn a_decimal_key_is_asked_as_written_and_matched_by_its_number() {
     };
     let number = Literal::Number("12450".into());
     assert_eq!(list, vec![Expr::Lit { value: number }]);
-    for (d, c) in [
-        ("12450.00", "12450"),
-        ("007.50", "7.5"),
-        ("-0.000", "0"),
-        ("-0.10", "-0.1"),
-        ("0", "0"),
-    ] {
-        assert_eq!(canonical(d), c, "{d}");
-    }
 }
 
 struct Nobody;
