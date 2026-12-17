@@ -1730,6 +1730,12 @@ impl Lake {
         self.holds_lease.load(Ordering::Acquire)
     }
 
+    /// Whether this handle is refused every write: it holds no lease and
+    /// is no writer that lost it, which takes it again on its next write.
+    pub(crate) fn refuses_writes(&self) -> bool {
+        !self.is_writer() && !lock(&self.writer).lost
+    }
+
     /// Whether the writer took its lease again since the last turn looked,
     /// clearing the mark.
     pub(crate) fn took_lease_again(&self) -> bool {
@@ -1829,7 +1835,7 @@ pub(crate) const PAGE: u32 = 1024;
 const READ_THROUGH: u64 = 64;
 
 /// What a write is answered on a handle that does not hold the lease.
-fn no_lease() -> Error {
+pub(crate) fn no_lease() -> Error {
     let (lake, leased_elsewhere) = (None, true);
     Error::unavailable(Situation::ReadOnly {
         lake,
