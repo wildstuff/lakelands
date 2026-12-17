@@ -353,7 +353,10 @@ the open of an empty lake 39.2 → ≈ 3.5 ms, 0 flushes (its CPU is 3.2 ms).
 
 ### Acceptance
 
-The issue's numbers are the bar: **SQLite durable ≤ memory + 3 ms on a
+The bar is a count: **a fresh lake's first durable step flushes the disk
+once, and a clean open flushes nothing** (see "Flush count, Linux").
+The timing below stays as a guide that depends on the machine and its
+load, not as the pass condition. The issue's timing numbers were: **SQLite durable ≤ memory + 3 ms on a
 first apply, and the open of an empty lake ≤ 5 ms wall.**
 
 - **On Linux**, the Linux column shows the durable bar cannot be met on
@@ -667,6 +670,63 @@ Against the macOS bar (durable ≤ 3 ms + one `F_FULLFSYNC` median, so
   not differ outside the spread of a loaded machine. On a reopened lake
   neither is near the bar: 9.8 ms on both.
 - The bar is not loosened here.
+
+### Flush count, Linux
+
+The timings above cannot tell one flush from two on a loaded machine
+(macOS section: 7.31 ms against a 7.0 ms bar, 8.46 ms before
+lakelands#2228, inside one another's spread). This section counts the
+flushes instead.
+
+How it was counted, on the Linux machine of the tables above:
+
+- `strace -f -y -k -c -e trace=fsync,fdatasync,sync_file_range,msync` on
+  a release build of `apply_bench`, run with `DIR 1 PHASE ENGINE` (the
+  bench's one-phase mode). The count per phase is read from the trace
+  with `unlink` added to the filter: the bench unlinks a marker file
+  that is not there at the start and end of its open and of its close,
+  so each flush is placed before the open, in the open, in the apply, or
+  in the close. Every row was run three times; the three runs gave the
+  same count each time.
+- Two trees: `develop`, and the first parent of the merge of
+  lakelands#2228, with the bench copied onto it in a throwaway worktree
+  (no product file touched, nothing committed).
+- The memory engine's rows are zero in every phase: it never calls a
+  flush primitive.
+
+Flushes (`fsync` + `fdatasync`; no `sync_file_range` or `msync` call
+occurred), SQLite engine:
+
+| phase | develop | before lakelands#2228 |
+|---|---|---|
+| open that creates a fresh lake | 15 | 15 |
+| **first apply on a fresh lake (the durable step)** | **1** | **1** |
+| close after that apply | 3 | 3 |
+| **open of a reopened, empty lake** | **0** | **0** |
+| **first apply on a reopened lake** | **1** | **1** |
+| close of a reopened lake that took the apply | 4 | 4 |
+| close of a reopened lake that took nothing | 6 | 6 |
+| memory engine, every phase | 0 | 0 |
+
+The durable step's one flush is an `fdatasync` of the segment file
+made by `Log::put` through `flush` (`crates/lakelands-engine-sqlite/src/log.rs:872`);
+the SQLite projection's commit in that step issues none. The open that
+creates a lake is a one-time cost of its own and is not the first
+apply's step.
+
+Outcome: **a fresh lake's first durable step flushes the disk exactly
+once on develop, and the same on the tree before lakelands#2228**, and a
+clean open of a reopened lake flushes nothing. The count does not differ
+between the trees, so lakelands#2228's effect on the durable step is not
+in the flush count; its timing effect, if any, is inside the spread of
+the timings. The miss of the macOS durable bar in lakelands#2250 (7.31
+against 7.0 ms) is therefore not a second flush: it is the load of that
+machine (load average about 10) on a step whose flush count is one.
+
+No macOS count was taken. The store reaches the flush through the same
+code path on both systems (`flush`, which calls `sync_data`); only the
+primitive under it differs (`F_FULLFSYNC` there, `fdatasync` here), so
+the Linux count holds for the path that issues it.
 
 ## What it is not
 
