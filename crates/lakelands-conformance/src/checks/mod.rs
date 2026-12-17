@@ -782,6 +782,7 @@ pub const ALL: &[Check] = &[
     bundles::BUNDLE_WHOLE,
     bundles::SET_COMPUTES_ONCE,
     bundles::YAML_BUNDLE_WHOLE,
+    bundles::BUNDLE_UNIQUE,
     versions::CAS_ACROSS_RETIREMENT,
     references::REFERENCE_MUST_RESOLVE,
     references::REFERENCE_WITHIN_A_WINDOW,

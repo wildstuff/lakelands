@@ -2282,58 +2282,6 @@ fn constraints(o: &Ontology, t: &TypeDecl) -> Result<()> {
     Ok(())
 }
 
-/// A type's uniquenesses, each one the index can carry: named apart from
-/// the others and from the constraints, over fields the type stores whose
-/// values make a key part, one of which the exact-text index narrows by.
-/// A borrowed reference among them is [`borrowed_use`]'s.
-fn unique(t: &TypeDecl) -> Result<()> {
-    use StorageKind as K;
-    let mut named: BTreeSet<_> = t.constraints.iter().map(|c| &c.name).collect();
-    for u in &t.unique {
-        let on = [of_type(&t.name)];
-        let unique = u.name.clone();
-        name(Naming::Constraint, unique.as_str()).map_err(|e| e.within(on[0].clone()))?;
-        let wrong = |case| Err(Error::invalid(at(&on, case)));
-        if !named.insert(&u.name) {
-            return wrong(Case::UniqueNameTaken { unique });
-        }
-        if u.fields.is_empty() {
-            return wrong(Case::UniqueNoField { unique });
-        }
-        let mut seen = BTreeSet::new();
-        let mut narrowed = false;
-        for n in &u.fields {
-            let (unique, field) = (unique.clone(), n.clone());
-            if !seen.insert(n) {
-                return wrong(Case::UniqueFieldTwice { unique, field });
-            }
-            let Some(f) = t.field(n) else {
-                return wrong(Case::UniqueFieldUndeclared { unique, field });
-            };
-            let computed = f.function.is_some() || f.derived.is_some() || f.computed_at.is_some();
-            let kind = f.ty.kind;
-            let case = if computed || t.view.is_some() {
-                Case::UniqueFieldNotStored { unique, field }
-            } else if !lakelands_api::key::keyable(kind) {
-                Case::UniqueFieldKind {
-                    unique,
-                    field,
-                    kind,
-                }
-            } else {
-                narrowed |= matches!(kind, K::Text | K::Reference | K::Number | K::Decimal);
-                continue;
-            };
-            let on = [of_type(&t.name), of_field(n)];
-            return Err(Error::invalid_at(n, at(&on, case)));
-        }
-        if !narrowed {
-            return wrong(Case::UniqueUnindexed { unique });
-        }
-    }
-    Ok(())
-}
-
 /// A constraint reading only fields no create can send, those verbs alone
 /// write and those computed from them, is judged over what a create leaves
 /// of them (lakelands#1130, lakelands#1169): their `initial`s, which no
@@ -2661,7 +2609,7 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             kept_names(o, t)?;
             read_as_stored(o, t)?;
             constraints(o, t)?;
-            unique(t)?;
+            lakelands_core::unique::check(t)?;
             // A change only a migration may make is told after every other
             // check, on the type and on each of its link types, so that a
             // migration meets them all; the first found, in a fixed order:
