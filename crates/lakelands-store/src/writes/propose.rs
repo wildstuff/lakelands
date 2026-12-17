@@ -75,6 +75,9 @@ impl Call<'_> {
         opts: WriteOpts,
     ) -> Result<(Outcome, Option<External>)> {
         check_context(self.lake, &self.context, self.who)?;
+        if opts.by.is_some() {
+            return Err(Error::invalid(Case::ByOnUnaddressed));
+        }
         let mut w = self.writer()?;
         let view = self.lake.engine.view(None)?;
         if let Some(o) = self.replay(&w, &opts.idempotency_key, view.as_ref())? {

@@ -1420,6 +1420,9 @@ impl Call<'_> {
             return first?.ok_or(gone);
         }
         d.0.shape(op)?;
+        if opts.by.is_some() && !matches!(op, Op::Upsert(..)) {
+            return Err(Error::invalid(Case::ByOnUnaddressed));
+        }
         if let Some(first) = first? {
             return Ok(first);
         }

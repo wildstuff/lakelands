@@ -531,7 +531,11 @@ fn judge(
             // that holds its values, resolved here, in window order, over
             // the head and the window's writes so far (133).
             let moved;
-            let r = match &r.by {
+            let r = match r
+                .by
+                .as_ref()
+                .or(target.as_ref().and_then(|q| q.by.as_ref()))
+            {
                 Some(by) => {
                     let key = d.address(&r.ty, &r.key, &r.fields, by)?;
                     if key != r.key {
@@ -972,6 +976,7 @@ fn quarantining(
         |q| q.id.clone(),
     );
     let last = (target.cloned()).map_or_else(|| rows.row(view, &id), |q| Ok(Some(q)))?;
+    let by = r.by.clone().or_else(|| target.and_then(|q| q.by.clone()));
     let sealed = sealing((lake, w, view, now), apart, pair, (decl, &r.fields));
     let sealed = sealed.map_err(|e| ingested(e, index, first, r))?;
     let body = |version: u32| EventBody::RecordQuarantined {
@@ -983,6 +988,7 @@ fn quarantining(
         sealed: None,
         seen_at: r.seen_at,
         upstream: r.upstream.clone(),
+        by: by.clone(),
         refusal: e.clone(),
     };
     let written = serde_json::to_value(body(1)).expect("an event body serialises to JSON");
@@ -1044,6 +1050,7 @@ fn quarantining(
         sensitive: Vec::new(),
         seen_at: r.seen_at,
         upstream: r.upstream.clone(),
+        by,
         refusal: e,
         more: false,
         cause: None,

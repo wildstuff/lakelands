@@ -8,7 +8,7 @@ use lakelands_api::quarantine::QuarantineFilter;
 use lakelands_api::write::ProposedWrite;
 use lakelands_api::{IngestOpts, IngestWindow, WindowEnd, WindowId};
 
-use super::quarantine::{fed as fed_from, kept, listed};
+use super::quarantine::{fed as fed_from, kept, listed, qid, resubmitting};
 use crate::fixture::{committed, patch, source_record};
 use crate::prelude::*;
 
@@ -16,7 +16,8 @@ check! { ADDRESS_RESOLVES = a_write_by_a_uniqueness_goes_under_the_key_of_its_ho
 check! { ADDRESS_REFUSED = an_addressed_write_is_refused_incomplete_or_for_a_held_candidate, "133: an addressed write whose patch lacks or nulls a field of the uniqueness is refused `address_incomplete` naming the first; one with no holder whose candidate key is held by a record in force is refused `candidate_held`; a retired record under the candidate is revived, as an upsert does" }
 check! { ADDRESS_INGEST_ID = an_addressed_redelivery_with_a_fresh_candidate_is_a_duplicate, "133: a record ingested with `by` seals under the key it resolved to: the same values redelivered under a fresh candidate are a duplicate, and the window names the line and the holder's key in `addressed`" }
 check! { ADDRESS_PROPOSED = a_proposed_addressed_write_resolves_when_it_is_accepted, "133: a proposed addressed write keeps its address and resolves at its accept, against the records in force then" }
-check! { ADDRESS_QUARANTINED = a_refused_addressed_record_is_quarantined_under_its_candidate, "133: an addressed record refused at ingest is quarantined under its candidate key and writes nothing to its holder" }
+check! { ADDRESS_QUARANTINED = a_refused_addressed_record_is_quarantined_under_its_candidate, "133: an addressed record refused at ingest is quarantined under its candidate key and keeps its `by`: run again after a holder lands under another key, it writes the holder, not its candidate" }
+check! { ADDRESS_ONLY_RECORDS = by_on_a_write_that_takes_no_address_is_refused, "133: `by` on a retire, a link, an unlink or a verb call is refused `invalid`: it addresses a record write only, and nothing is written" }
 check! { ADDRESS_HELD_WINDOW = a_held_window_resolves_an_addressed_record_at_its_commit, "133 and 135: an addressed record staged in a held window resolves at the window's commit, against what is in force then, not what was when it was staged" }
 
 const BY: &str = "by_code";
@@ -222,20 +223,39 @@ async fn a_proposed_addressed_write_resolves_when_it_is_accepted(store: Store) -
 async fn a_refused_addressed_record_is_quarantined_under_its_candidate(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
     declared(&l).await?;
-    seeded(&l).await?;
     let bad = feed_record("c1", json!({"code": "A", "n": "many"}));
     fed_from(&l, &l.own, "wire", kept("page"), vec![bad])
         .await
         .must("a delivery that quarantines")?;
     let open = listed(&l, &l.own, QuarantineFilter::default()).await?;
     ensure!(
-        open.len() == 1 && open[0].key == "c1",
-        "quarantined under its candidate key: {open:?}"
+        open.len() == 1 && open[0].key == "c1" && open[0].by == Some(BY.into()),
+        "quarantined under its candidate key, keeping its `by`: {open:?}"
+    );
+    seeded(&l).await?;
+    let again = SourceRecord {
+        by: None,
+        ..feed_record("c1", json!({"code": "A", "n": 2}))
+    };
+    let run = resubmitting(&qid("wire", "page", 0), again);
+    let done = fed_from(&l, &l.own, "wire", IngestOpts::default(), vec![run])
+        .await
+        .must("running the entry again")?;
+    let seen: Vec<_> = (done.iter().flat_map(|w| w.addressed.iter()))
+        .map(|(_, k)| k.clone())
+        .collect();
+    ensure!(
+        committed(&done) == (1, 0) && seen == [RecordKey::from("h1")],
+        "it resolves to the holder: {done:?}"
     );
     let holder = l.read("feed", "h1").await?;
     ensure!(
-        holder.version == Version(1),
-        "the holder is untouched: {holder:?}"
+        holder.version == Version(2) && holder.fields.get("n") == Some(&json!(2)),
+        "the holder is written: {holder:?}"
+    );
+    ensure!(
+        l.all_found("feed", Find::default()).await?.len() == 1,
+        "the candidate is not created"
     );
     Ok(())
 }
@@ -284,6 +304,24 @@ async fn a_held_window_resolves_an_addressed_record_at_its_commit(store: Store) 
     ensure!(
         all.len() == 1 && all[0].key == "h1",
         "it landed under the holder that arrived after it was staged: {all:?}"
+    );
+    Ok(())
+}
+
+async fn by_on_a_write_that_takes_no_address_is_refused(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    l.upsert("acct", "h1", json!({"code": "A"})).await?;
+    let (ty, key) = (TypeName::from("acct"), RecordKey::from("h1"));
+    let said = l.cat.retire(&l.own, &ty, &key, by()).await;
+    ensure!(
+        matches!(&said, Err(e) if refused(e, Case::ByOnUnaddressed)),
+        "a retire with `by` is refused: {said:?}"
+    );
+    let said = l.cat.retire(&l.own, &ty, &key, WriteOpts::default()).await;
+    ensure!(
+        said.is_ok(),
+        "the record was not retired by the refusal: {said:?}"
     );
     Ok(())
 }

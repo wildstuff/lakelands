@@ -1148,6 +1148,7 @@ pub const ALL: &[Check] = &[
     addressed::ADDRESS_INGEST_ID,
     addressed::ADDRESS_PROPOSED,
     addressed::ADDRESS_QUARANTINED,
+    addressed::ADDRESS_ONLY_RECORDS,
     addressed::ADDRESS_HELD_WINDOW,
     ingest_window::WINDOW_LANDS_ONCE,
     ingest_window::WINDOW_UNSEEN,

@@ -1923,6 +1923,9 @@
    "unique": "c"
   },
   {
+   "code": "by_on_unaddressed"
+  },
+  {
    "code": "set_rule_needs_whole_call",
    "constraint": "c"
   },
