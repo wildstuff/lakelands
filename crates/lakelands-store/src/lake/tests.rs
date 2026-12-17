@@ -1012,6 +1012,7 @@ async fn a_lost_lease_drops_the_lakes_held_windows() {
     let o = owned("window-lease");
     let open = windowed(&o, ("w", WindowEnd::Open), &["1"]).await;
     assert!(open.expect("staged").is_empty());
+    lock(&o.0.writer).lost = true;
     o.0.unleased();
     let hold = windowed(&o, ("w", WindowEnd::Hold), &["2"]).await;
     let hold = hold.expect_err("the window is gone");
