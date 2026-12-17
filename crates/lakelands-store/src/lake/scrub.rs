@@ -1291,7 +1291,7 @@ struct Reclaiming {
 const RECLAIM_TURN: u64 = 10 << 20;
 
 /// How many outputs a turn of a reclaim lets go of the value of.
-const OUTPUT_TURN: u32 = 512;
+pub(super) const OUTPUT_TURN: u32 = 512;
 
 impl Reclaiming {
     /// One step: whether free pages are left for the next. A step that

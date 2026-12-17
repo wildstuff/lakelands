@@ -300,8 +300,22 @@ pub fn vector_read(value: &Value) -> Option<Value> {
     Some(Value::Array(widened.collect()))
 }
 
+/// The `state` of an outputs row that holds a vector as its bytes, or
+/// holds nothing because the log does (a cold output).
+#[doc(hidden)]
+pub const OUTPUT_IN_LOG: &str = "";
+
+/// The `state` of an outputs row that stays as it is: its value is sealed
+/// in the log, or the log holds it only as of a position, so no step reads
+/// it again.
+#[doc(hidden)]
+pub const OUTPUT_PINNED: &str = "=";
+
 /// The position of the output a vector field of `r` was filled from: the
-/// event its provenance names, where an embedding produced it. A vector row
+/// event its provenance names, where a procedure produced it (an
+/// embedding's is named by its model alone, so the seam is not told apart
+/// here; an outputs row is matched by this position, and a function's
+/// event is never one of them). A vector row
 /// notes it, and an output no head vector row names holds no value of its
 /// own (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
 #[doc(hidden)]
@@ -310,8 +324,8 @@ pub fn vector_source(
     field: &lakelands_api::FieldName,
 ) -> Option<i64> {
     let m = r.meta.get(field)?;
-    let p = m.procedure.as_deref()?;
-    p.starts_with("embed:").then_some(m.position.0 as i64)
+    m.procedure.as_ref()?;
+    Some(m.position.0 as i64)
 }
 
 /// The output an `output_recorded` event holds, as the projection kept it:
@@ -323,7 +337,9 @@ pub fn vector_source(
 pub fn output_held(stored: &CanonicalEvent) -> std::result::Result<Option<Value>, Flaw> {
     let (event, _) = restore(stored)?;
     let sealed = event.get("sealed").is_some_and(|s| !s.is_null());
-    let output = event.get("output").filter(|_| !sealed);
+    let output = (event.get("body"))
+        .and_then(|b| b.get("output"))
+        .filter(|_| !sealed);
     Ok(output.map(|o| vector_read(o).unwrap_or_else(|| o.clone())))
 }
 

@@ -95,7 +95,9 @@ feed and the export are compared byte for byte, on every engine.
   row's position: the answer is the same, only where it is read from
   differs. Only an output the log holds in the clear goes (a sealed one
   stays); verb, `function:`, `sys:` and error outputs, superseded vectors
-  and record history are never touched
+  and record history are never touched. Two paths run the step: an act's
+  reclaim, a turn of 512 values at a time, and the operator's `compact`,
+  before it compacts whole
   (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
 - **Not a door.** It is the host's act, beside `rebuild`, `checkpoint`,
   `age` and `purge_source`, with no MCP tool and no REST route. A

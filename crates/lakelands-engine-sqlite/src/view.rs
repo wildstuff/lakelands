@@ -1951,7 +1951,7 @@ impl ProjectionView for SqliteView<'_> {
                 let value = match data {
                     Some(bytes) => vector_blob_value(&bytes),
                     // A cold output (`state` empty) is held by the log.
-                    None if s.is_empty() => self.cold(at)?,
+                    None if s == lakelands_core::log::OUTPUT_IN_LOG => self.cold(at)?,
                     None => decode(&s, "a state")?,
                 };
                 Ok((at, value))

@@ -2322,8 +2322,10 @@ impl ProjectionView for PgView<'_> {
                 let value = match row.get::<_, Option<Vec<u8>>>(2) {
                     Some(bytes) => vector_blob_value(&bytes),
                     // A cold output: its value went, the log holds it.
-                    None if state.is_empty() => crate::log::output_at(r.db, r.names, since)?
-                        .ok_or_else(|| damaged(Part::Log, Some(since), Flaw::Disagrees))?,
+                    None if state == lakelands_core::log::OUTPUT_IN_LOG => {
+                        crate::log::output_at(r.db, r.names, since)?
+                            .ok_or_else(|| damaged(Part::Log, Some(since), Flaw::Disagrees))?
+                    }
                     None => decode(&state, "an output")?,
                 };
                 Ok((since, value))

@@ -468,7 +468,9 @@ pub trait ProjectionStore: Send + Sync {
     /// [`Compact::Outputs`] lets go of the value an embedding output holds
     /// once no head vector came from it: the row stays, and
     /// [`ProjectionView::output`] answers its value from the log at the
-    /// position it was recorded at, so the answer is the same
+    /// position it was recorded at, so the answer is the same. An act's
+    /// reclaim and the operator's `compact` both run it, until a step
+    /// lets go of fewer values than it was given
     /// (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
     fn compact_step(&self, how: Compact) -> Result<Reclaimed>;
 

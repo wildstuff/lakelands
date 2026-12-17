@@ -1536,16 +1536,17 @@ pub fn export(location: &lakelands_api::Location, dir: &std::path::Path) -> Resu
 /// first. An output the log holds only sealed stays as it is, marked so that
 /// no later step reads it again. Answers whether more may go.
 fn cool(db: &mut Db, names: &Names, n: u32) -> Result<bool> {
+    use lakelands_core::log::{OUTPUT_IN_LOG, OUTPUT_PINNED};
     let (outputs, vectors) = (names.t("outputs"), names.t("vectors"));
     let mut dropped = 0u32;
     while dropped < n {
         let rows = db.query(
             &format!(
-                "SELECT seam, input, since FROM {outputs} o WHERE state = '' \
+                "SELECT seam, input, since FROM {outputs} o WHERE state = $2 \
                  AND data IS NOT NULL AND NOT EXISTS (SELECT 1 FROM {vectors} v \
                  WHERE v.out = o.since AND v.until IS NULL) ORDER BY since LIMIT $1"
             ),
-            &[&i64::from(n - dropped)],
+            &[&i64::from(n - dropped), &OUTPUT_IN_LOG],
         )?;
         if rows.is_empty() {
             break;
@@ -1554,13 +1555,13 @@ fn cool(db: &mut Db, names: &Names, n: u32) -> Result<bool> {
             let (seam, input, since): (String, String, i64) = (row.get(0), row.get(1), row.get(2));
             let held = log::output_at(db, names, Position(since as u64))?.is_some();
             // A pinned row keeps its bytes: its state is no longer empty.
-            let set = if held { "data = NULL" } else { "state = '='" };
-            db.execute(
-                &format!(
-                    "UPDATE {outputs} SET {set} WHERE seam = $1 AND input = $2 AND since = $3"
-                ),
-                &[&seam, &input, &since],
-            )?;
+            let set = if held { "data = NULL" } else { "state = $4" };
+            let q =
+                format!("UPDATE {outputs} SET {set} WHERE seam = $1 AND input = $2 AND since = $3");
+            match held {
+                true => db.execute(&q, &[&seam, &input, &since])?,
+                false => db.execute(&q, &[&seam, &input, &since, &OUTPUT_PINNED])?,
+            };
             dropped += u32::from(held);
         }
     }

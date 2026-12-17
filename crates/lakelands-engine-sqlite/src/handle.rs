@@ -35,7 +35,7 @@ use rusqlite::{Connection, OpenFlags, params};
 
 use crate::lease::{Held, LeaseFile};
 use crate::log::Log;
-use crate::projection::{self, MEMBERS, OUTPUTS, PROPOSALS, QUARANTINED, run};
+use crate::projection::{self, MEMBERS, OUTPUTS, PROPOSALS, QUARANTINED};
 use crate::scratch::{self, Building, Mark};
 use crate::view::SqliteView;
 use lakelands_api::error::{Case, Detail, Doing, Error, Part, Situation};
@@ -1360,17 +1360,19 @@ impl VectorIndex for SqliteLake {
 /// is, marked so that no later step reads it again. Answers whether
 /// more may go.
 fn cool(lake: &SqliteLake, conn: &Connection, n: u32) -> Result<bool> {
+    use lakelands_api::error::{Flaw, Part, damaged};
+    use lakelands_core::log::{OUTPUT_IN_LOG, OUTPUT_PINNED, output_held};
     let mut log = lock(&lake.log);
     let mut dropped = 0;
     while dropped < n {
         let mut stmt = conn
             .prepare_cached(
-                "SELECT seam, input, since FROM outputs o WHERE state = '' \
+                "SELECT seam, input, since FROM outputs o WHERE state = ?2 \
                  AND data IS NOT NULL AND NOT EXISTS (SELECT 1 FROM vectors v \
                  WHERE v.out = o.since AND v.until IS NULL) ORDER BY since LIMIT ?1",
             )
             .map_err(sql)?;
-        let rows = stmt.query_map([n - dropped], |r| {
+        let rows = stmt.query_map(params![n - dropped, OUTPUT_IN_LOG], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -1383,18 +1385,26 @@ fn cool(lake: &SqliteLake, conn: &Connection, n: u32) -> Result<bool> {
         }
         for (seam, input, since) in rows {
             let at = Position(since as u64);
-            let held = (log.read(at, 1)?.into_iter())
-                .find(|e| e.position == at)
-                .map(|e| lakelands_core::log::output_held(&e));
-            let held = matches!(held, Some(Ok(Some(_))));
-            // A pinned row keeps its bytes: its state is no longer empty.
-            let set = match held {
-                true => "data = NULL",
-                false => "state = '='",
+            let events = log.read(at, 1)?;
+            let Some(event) = events.iter().find(|e| e.position == at) else {
+                return Err(damaged(Part::Log, Some(at), Flaw::NoEvent { position: at }));
+            };
+            let held = output_held(event)
+                .map_err(|flaw| damaged(Part::Log, Some(at), flaw))?
+                .is_some();
+            // A pinned row keeps its bytes: its state is no longer `OUTPUT_IN_LOG`.
+            let (set, mark) = match held {
+                true => ("data = NULL", OUTPUT_IN_LOG),
+                false => ("state = ?4", OUTPUT_PINNED),
             };
             let q =
                 format!("UPDATE outputs SET {set} WHERE seam = ?1 AND input = ?2 AND since = ?3");
-            run(conn, &q, params![seam, input, since])?;
+            let mut st = conn.prepare_cached(&q).map_err(sql)?;
+            match held {
+                true => st.execute(params![seam, input, since]),
+                false => st.execute(params![seam, input, since, mark]),
+            }
+            .map_err(sql)?;
             dropped += u32::from(held);
         }
     }
