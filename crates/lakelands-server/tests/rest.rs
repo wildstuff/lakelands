@@ -1324,6 +1324,34 @@ async fn all_or_nothing_over_rest_lands_the_call_whole_or_not_at_all() {
     }
 }
 
+/// `?conflicts_refuse_whole` is carried to the store: a stale
+/// `expected_version` on the second line refuses the call whole where the
+/// first record would otherwise land in its own window.
+#[tokio::test]
+async fn conflicts_refuse_whole_over_rest_refuses_the_call_on_a_conflict() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let post = |query: &'static str, key: &'static str| async move {
+        let start = format!("POST /lakes/finance/ingest/bank{query}");
+        let good = format!(r#"{{"type":"invoice","key":"{key}","fields":{{"amount":"1.00"}}}}"#);
+        let stale = r#"{"type":"invoice","key":"INV-STALE","fields":{"amount":"2.00"},"expected_version":3}"#;
+        let block = [
+            start.as_str(),
+            "authorization: Bearer k-owner",
+            "content-type: application/x-ndjson",
+            good.as_str(),
+            stale,
+        ];
+        exchange(addr, &block).await
+    };
+    let head = store.head().await.unwrap();
+    let (_, _, body) = post("?conflicts_refuse_whole", "INV-CRW").await;
+    assert_eq!(store.head().await.unwrap(), head, "{body}");
+    let (_, _, body) = post("", "INV-CRW2").await;
+    assert_ne!(store.head().await.unwrap(), head, "{body}");
+    task.abort();
+}
+
 /// `?quarantine_refused` carries the option to the store: the refused
 /// record is quarantined and the stream goes on, a line's own `delivery`
 /// naming the record's where the query names the call's; `GET …/quarantined`

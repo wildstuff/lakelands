@@ -488,6 +488,14 @@ lands, and a lake before it refuses each of them (below).
   past it refuses the call `all_or_nothing_over` (`max`) and writes
   nothing. A call that asks it with `?quarantine_refused` is refused
   `all_or_nothing_quarantine`, before any record is taken.
+- `?conflicts_refuse_whole` makes the call one window as `?all_or_nothing`
+  does, bounded the same way, and a version `conflict` refuses it whole
+  even with `?quarantine_refused`: the first conflict by index is named,
+  with `from` 0, nothing is written and nothing quarantined. A record
+  refused for its content whose `expected_version` is stale is the
+  conflict. Other refusals are quarantined as without it. It may be asked
+  with `?quarantine_refused`; with `?all_or_nothing` it means that, the
+  conflict preferred in the naming.
 - Each window's line carries `"held"`: the index of each of its records
   the window found already held, from 0 as `quarantined` counts, absent
   where empty, as many as `duplicates`. A record of a window was

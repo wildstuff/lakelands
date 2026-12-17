@@ -171,6 +171,7 @@ async fn a_delivery_a_record_names_is_sealed_under_a_key_of_its_own(
         run: None,
         all_or_nothing: false,
         whole_records: false,
+        ..Default::default()
     };
     let mark = store.head().await.must("reading the head")?;
     let said = lakelands_api::ingest_all_with(
