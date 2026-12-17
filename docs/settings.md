@@ -130,6 +130,21 @@ The largest commit window an ingest may ask for its own delivery (`commit_window
 - **Takes:** a count.
 - **Default:** `4096`.
 
+### `limits.held_window_records`
+
+The most records the lake's held ingest windows (`window`) stage together. The call that would pass it is refused and its window dropped; the others are kept.
+
+- **Takes:** a count; 0 turns held windows off.
+- **Default:** `65536`.
+- **Cost:** staged records are held in the writing process's memory until their window is committed, abandoned or dropped, and a commit judges and appends its whole window at once, whatever `limits.commit_window_max` says.
+
+### `limits.held_window_secs`
+
+How long a held ingest window may stay idle before it is dropped. Windows past it are dropped at the next call that names one.
+
+- **Takes:** seconds.
+- **Default:** `600`.
+
 ### `limits.max_graph_nodes`
 
 The most records a whole-graph measure may reach; past it the measure is refused, never cut.

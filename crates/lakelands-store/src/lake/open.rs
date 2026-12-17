@@ -413,6 +413,7 @@ impl Lake {
             regained: AtomicBool::new(false),
             erased: AtomicBool::new(false),
             held: AtomicUsize::new(0),
+            staged: Mutex::default(),
             owned: AtomicBool::new(false),
             shapes: Mutex::default(),
             rebuilds: AtomicU64::new(0),

@@ -2281,6 +2281,8 @@ interface types {
         max-reactive-depth: u32,
         commit-window-events: u32,
         commit-window-max: u32,
+        held-window-records: u32,
+        held-window-secs: u32,
         max-graph-nodes: u32,
         max-offset: u32,
         max-set-changes: u32,

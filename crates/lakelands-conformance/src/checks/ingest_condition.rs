@@ -37,7 +37,7 @@ check! { CONFLICT_QUARANTINES_THE_REST = an_ingest_refusing_whole_on_a_conflict_
 /// `doc`, a source's `body` and an author's `verdict`; `fact`, a record
 /// of two source fields written once, and an author's `note` that admits
 /// the source `wire`.
-async fn declared(l: &Lake) -> Held {
+pub(super) async fn declared(l: &Lake) -> Held {
     l.declare(type_decl(
         "doc",
         vec![
@@ -64,7 +64,7 @@ async fn declared(l: &Lake) -> Held {
 }
 
 /// A `doc` from `wire`, expecting `v` where given.
-fn doc(key: &str, body: &str, v: Option<u64>) -> SourceRecord {
+pub(super) fn doc(key: &str, body: &str, v: Option<u64>) -> SourceRecord {
     SourceRecord {
         expected_version: v.map(Version),
         ..source_record("doc", key, json!({"body": body}))
@@ -80,7 +80,7 @@ fn fact(key: &str, fields: Value, v: Option<u64>) -> SourceRecord {
 }
 
 /// `records` fed from `wire` by `who` under `opts`.
-async fn fed(
+pub(super) async fn fed(
     l: &Lake,
     who: &Principal,
     opts: IngestOpts,
@@ -111,7 +111,7 @@ fn all_or_nothing(window: Option<u32>) -> IngestOpts {
 
 /// What a refused record's answer says: its place and window start, and
 /// the refusal under the wrapper.
-fn refusal(e: &Error) -> (Option<(u64, u64, String)>, &Error) {
+pub(super) fn refusal(e: &Error) -> (Option<(u64, u64, String)>, &Error) {
     match e {
         Error::Ingested {
             index,
@@ -125,7 +125,7 @@ fn refusal(e: &Error) -> (Option<(u64, u64, String)>, &Error) {
 
 /// Whether `e` refuses a record at `index`, `key`, from `from`, as a
 /// conflict of `expected` against `actual`.
-fn conflicts(e: &Error, at: (u64, u64, &str), expected: u64, actual: u64) -> bool {
+pub(super) fn conflicts(e: &Error, at: (u64, u64, &str), expected: u64, actual: u64) -> bool {
     let (place, inner) = refusal(e);
     place == Some((at.0, at.1, at.2.to_string()))
         && matches!(inner, Error::Conflict { expected: x, actual: y } if (x.0, y.0) == (expected, actual))
@@ -147,7 +147,7 @@ async fn version(l: &Lake, ty: &str, key: &str) -> Result<u64, Failure> {
 }
 
 /// The stream indexes the windows found held.
-fn held(windows: &[Committed]) -> Vec<u64> {
+pub(super) fn held(windows: &[Committed]) -> Vec<u64> {
     windows.iter().flat_map(|w| w.held.clone()).collect()
 }
 
@@ -633,7 +633,7 @@ async fn all_or_nothing_with_quarantine_is_invalid(store: Store) -> Held {
     Ok(())
 }
 
-fn refusing(window: Option<u32>, quarantine: bool) -> IngestOpts {
+pub(super) fn refusing(window: Option<u32>, quarantine: bool) -> IngestOpts {
     IngestOpts {
         conflicts_refuse_whole: true,
         quarantine_refused: quarantine,
@@ -644,7 +644,7 @@ fn refusing(window: Option<u32>, quarantine: bool) -> IngestOpts {
 }
 
 /// A `doc` whose content is refused: `verdict` is not the source's.
-fn broken(key: &str, v: Option<u64>) -> SourceRecord {
+pub(super) fn broken(key: &str, v: Option<u64>) -> SourceRecord {
     SourceRecord {
         expected_version: v.map(Version),
         ..source_record("doc", key, json!({"verdict": "no"}))

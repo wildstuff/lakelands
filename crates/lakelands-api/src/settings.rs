@@ -180,6 +180,17 @@ pub const SETTINGS: &[Setting] = &[
         ..location("limits.commit_window_max", "4096")
     },
     Setting {
+        range: "a count; 0 turns held windows off",
+        says: "The most records the lake's held ingest windows (`window`) stage together. The call that would pass it is refused and its window dropped; the others are kept.",
+        cost: "staged records are held in the writing process's memory until their window is committed, abandoned or dropped, and a commit judges and appends its whole window at once, whatever `limits.commit_window_max` says",
+        ..location("limits.held_window_records", "65536")
+    },
+    Setting {
+        range: "seconds",
+        says: "How long a held ingest window may stay idle before it is dropped. Windows past it are dropped at the next call that names one.",
+        ..location("limits.held_window_secs", "600")
+    },
+    Setting {
         range: "a count",
         says: "The most records a whole-graph measure may reach; past it the measure is refused, never cut.",
         ..location("limits.max_graph_nodes", "100000")

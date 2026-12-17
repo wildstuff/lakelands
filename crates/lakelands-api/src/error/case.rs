@@ -1976,6 +1976,14 @@ catalog! {
         AllOrNothingOver { max: u32 } => "an ingest that writes all or nothing holds at most {max} records, one window; nothing is written",
         /// An all-or-nothing ingest that also quarantines.
         AllOrNothingQuarantine => "an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest",
+        /// An ingest that opens a held window already open (135).
+        IngestWindowOpen => "a window by this name is held already; open another name, or commit or abandon it",
+        /// An ingest that names a window nobody holds for its caller.
+        IngestWindowUnknown => "no window by this name is held for this caller: it was never opened, was committed, abandoned, dropped by a refusal, expired, or the lake was reopened or lost its lease; nothing more of it is written by this call",
+        /// An ingest whose options are not its held window's.
+        IngestWindowMismatch { option: String } => "a call naming a held window carries the options it was opened with; `{option}` differs, and the window is dropped",
+        /// An ingest past the records the lake's held windows may stage.
+        IngestWindowOver { max: u32 } => "the lake's held windows stage at most `{max}` records together; this window is dropped and nothing of it is written",
         /// A judge's candidate whose own type is not the type the call
         /// names; nothing of the call is judged (113).
         CandidateOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type",

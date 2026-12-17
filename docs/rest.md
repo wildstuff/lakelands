@@ -496,6 +496,24 @@ lands, and a lake before it refuses each of them (below).
   conflict. Other refusals are quarantined as without it. It may be asked
   with `?quarantine_refused`; with `?all_or_nothing` it means that, the
   conflict preferred in the naming.
+- `?window=<id>` stages the body's records in a window held across calls,
+  and `?window_end=` says what the call does with it: `open` begins it,
+  `hold` (where it is absent) adds to it, `commit` adds its own records
+  last, judges all of them as one window and appends it once, and
+  `abandon` drops it and takes no records. Only `commit` answers a line,
+  its indexes counted over the whole window from 0; the others answer
+  `200` with no line. Nothing staged is read before the commit. A window
+  is its caller's own, and each of its calls carries the same source and
+  parameters, else `ingest_window_mismatch` (`option`); `?commit_window=`
+  and `?run=` are refused so too. A second `open` is refused
+  `ingest_window_open` and the window kept; any other refusal drops it,
+  and a window that is not held is `ingest_window_unknown`. A lake holds
+  at most `limits.held_window_records` records in all its windows
+  (`ingest_window_over`, `max`), and drops a window no call named for
+  `limits.held_window_secs`. A body that is cut off, or that ends at a
+  line which is no record or is too long, drops the window too, whatever
+  the call's end: nothing of it is staged or appended, and the answer is
+  the body's own refusal.
 - Each window's line carries `"held"`: the index of each of its records
   the window found already held, from 0 as `quarantined` counts, absent
   where empty, as many as `duplicates`. A record of a window was
