@@ -640,6 +640,7 @@ fn records_only() -> BTreeMap<lakelands_api::FieldName, Value> {
 fn migration_report() -> MigrationReport {
     MigrationReport {
         breaches: vec![breach()],
+        added: vec!["owner".into()],
         recomputed: Some(1),
         unlive: vec![unlive()],
         ty: "invoice".into(),

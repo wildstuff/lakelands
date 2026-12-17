@@ -313,7 +313,8 @@ impl Call<'_> {
             }
         }
         let mut probe = w.ontology.clone();
-        probe.put(Declaration::Type(before.clone()), 0, None);
+        let seen = declare::carried_by_via(&w.ontology, &before, &m.to, &m.renames);
+        probe.put(Declaration::Type(seen), 0, None);
         let to = Declaration::Type(m.to.clone());
         if let Err(e) = declare::check_declaration(&probe, &to, false) {
             // A reshape is answered before the tools' names are read, and a
