@@ -25,7 +25,8 @@
 //! `embed:<model>`. With no text, the field is cleared and keeps its
 //! metadata without an `error`, and nothing is due. The drain sends the
 //! due texts of one model in batches of at most [`EMBED_BATCH`], and
-//! records each vector on its own. A batch the backend refuses for what
+//! records each vector on its own, written as base64 of little-endian
+//! `f32`s and held as that reads back (log format 31). A batch the backend refuses for what
 //! it carries is asked again in halves, so a text it refuses fails alone.
 //!
 //! **Failure.** A backing that fails is recorded as `{"error": "<why>"}`,
@@ -50,7 +51,7 @@ use lakelands_api::engine::{After, ProjectionView, Scan};
 use lakelands_api::error::{Case, Exchange, Flaw, Part, Remote, Situation, damaged, lock};
 use lakelands_api::event::{Digest, Event, EventBody, Procedure};
 use lakelands_api::expr::Expr;
-use lakelands_api::ontology::{EmbedDecl, FieldDecl, TypeDecl};
+use lakelands_api::ontology::{EmbedDecl, FieldDecl, StorageKind, TypeDecl};
 use lakelands_api::record::{FieldMeta, Origin, Patch};
 use lakelands_api::seam::{Accepted, CallCause, EmbedBackend, FunctionCall};
 use lakelands_api::write::{FunctionDecl, ProposalFilter, ProposalState, ProposedWrite};
@@ -58,6 +59,7 @@ use lakelands_api::{
     Error, FieldName, LakeId, Position, ProposalId, RecordKey, Result, SourceId, Timestamp,
     TypeName, Value, WriteContext,
 };
+use lakelands_core::log::{VECTOR_SINCE, vector_read, vector_text};
 use serde_json::json;
 
 use crate::backing::EXPR;
@@ -361,6 +363,25 @@ fn failed(e: &lakelands_api::Error) -> Value {
         } => json!({ "error": e.said(), "refused": true }),
         _ => json!({ "error": e.said() }),
     }
+}
+
+/// Whether the field `name` of `ty` is a `vector`.
+fn vector_field(ontology: &Ontology, ty: &TypeName, name: &FieldName) -> bool {
+    let field = ontology.types.get(ty).and_then(|t| t.decl.field(name));
+    field.is_some_and(|f| f.ty.kind == StorageKind::Vector)
+}
+
+/// The numbers an `output_recorded` of format `v` writes as base64 for
+/// the `vector` field it fills (`field`); `None` where it carries its
+/// output as it is held.
+pub(crate) fn recorded_vector(
+    ontology: &Ontology,
+    v: u32,
+    field: Option<(&TypeName, &FieldName)>,
+    output: &Value,
+) -> Option<Value> {
+    let vector = v >= VECTOR_SINCE && field.is_some_and(|(t, n)| vector_field(ontology, t, n));
+    vector.then(|| vector_read(output)).flatten()
 }
 
 /// The seam an embedding's vectors are recorded under.
@@ -2159,6 +2180,13 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
     let now = lake.clock(&mut w);
     let view = lake.engine.view(None)?;
     let at = Position(w.tip.as_ref().map_or(0, |t| t.0.0 + 1));
+    // A vector is written as base64, and held as that reads back: what a
+    // replay of the log holds.
+    let written = vector_field(&w.ontology, &d.ty, &d.field)
+        .then(|| vector_text(&output))
+        .flatten()
+        .map(Value::String);
+    let output = written.as_ref().and_then(vector_read).unwrap_or(output);
     let latest = view.output(&d.seam, &d.input)?;
     let output_at = latest
         .filter(|(_, v)| *v == output && !is_failure(v))
@@ -2177,7 +2205,9 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
             EventBody::OutputRecorded {
                 seam: d.seam.clone(),
                 input: d.input.clone(),
-                output: output_at.is_none().then(|| output.clone()),
+                output: output_at
+                    .is_none()
+                    .then(|| written.unwrap_or_else(|| output.clone())),
                 output_at,
                 field: Some((d.ty.clone(), d.key.clone(), d.field.clone())),
             },

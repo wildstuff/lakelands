@@ -12,11 +12,14 @@
 
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use lakelands_api::engine::{CanonicalEvent, Frame};
 use lakelands_api::error::{Case, Detail, Error, Flaw, Part, Result, Situation, damaged};
 use lakelands_api::event::{
     Digest, Event, EventBody, EventId, LOG_FORMAT_VERSION, OLDEST_LOG_FORMAT,
 };
+use lakelands_api::ontology::is_vector_component;
 use lakelands_api::{
     IdempotencyKey, LakeId, Patch, Position, ProposalId, RecordKey, SourceId, TypeName,
 };
@@ -24,6 +27,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 
 use crate::canonical;
+use crate::engines::{number, vector_bytes, vector_of};
 
 pub use lakelands_api::key::record_key;
 
@@ -261,14 +265,51 @@ pub(crate) const LEFT_BEHIND_SINCE: u32 = 29;
 /// not ask again. Before it a failure is the one-member `{"error": …}`.
 pub(crate) const REFUSED_SINCE: u32 = 30;
 
-/// Whether `body` declares a type, or migrates one to a shape, with a
-/// constraint `named` holds of.
-fn set_rule_in(
-    body: &EventBody,
-    named: fn(&lakelands_api::ontology::ConstraintDecl) -> bool,
-) -> bool {
+/// The log format that brought a type's `unique` declaration
+/// (`docs/decisions/133-a-type-may-declare-fields-no-two-records-in-force-share-and-a-write-may-address-a-record-by-them.md`).
+pub(crate) const UNIQUE_SINCE: u32 = 31;
+
+/// The log format that writes a recorded `vector` as [`vector_text`]: an
+/// event of an earlier one holds its numbers and reads as it was written.
+#[doc(hidden)]
+pub const VECTOR_SINCE: u32 = 31;
+
+/// A recorded vector as `output_recorded` writes it: canonical base64 of
+/// its components as little-endian `f32`s (`docs/log-format.md` §2.5).
+/// `None` for a value that is no array of numbers each finite as one.
+#[doc(hidden)]
+pub fn vector_text(value: &Value) -> Option<String> {
+    let items = value.as_array()?;
+    if !items.iter().all(is_vector_component) {
+        return None;
+    }
+    let numbers = items.iter().filter_map(Value::as_f64).map(|x| x as f32);
+    Some(STANDARD.encode(vector_bytes(&numbers.collect::<Vec<_>>())))
+}
+
+/// The numbers a [`vector_text`] spells, each its `f32` widened to a
+/// double, as a vector is read; `None` for any other value.
+#[doc(hidden)]
+pub fn vector_read(value: &Value) -> Option<Value> {
+    let bytes = STANDARD.decode(value.as_str()?).ok()?;
+    let numbers = vector_of(&bytes);
+    if !bytes.len().is_multiple_of(4) || !numbers.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    let widened = numbers.iter().map(|x| number(f64::from(*x)));
+    Some(Value::Array(widened.collect()))
+}
+
+/// Whether `body` records an embedding as a [`vector_text`].
+fn base64_vector(body: &EventBody) -> bool {
+    matches!(body, EventBody::OutputRecorded { seam, output: Some(output), .. }
+        if seam.starts_with("embed:") && vector_read(output).is_some())
+}
+
+/// The types `body` declares, or migrates one to.
+fn types_in(body: &EventBody) -> Vec<&lakelands_api::ontology::TypeDecl> {
     use lakelands_api::write::Declaration;
-    let types: Vec<&lakelands_api::ontology::TypeDecl> = match body {
+    match body {
         EventBody::Declared {
             declaration: Declaration::Type(t),
             ..
@@ -277,8 +318,16 @@ fn set_rule_in(
             .chain(&migration.views)
             .collect(),
         _ => Vec::new(),
-    };
-    (types.iter()).any(|t| t.constraints.iter().any(named))
+    }
+}
+
+/// Whether `body` declares a type, or migrates one to a shape, with a
+/// constraint `named` holds of.
+fn set_rule_in(
+    body: &EventBody,
+    named: fn(&lakelands_api::ontology::ConstraintDecl) -> bool,
+) -> bool {
+    (types_in(body).iter()).any(|t| t.constraints.iter().any(named))
 }
 
 /// Whether a constraint's `holds` steps through a reference as format 29
@@ -451,6 +500,20 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             member: "refused".to_owned(),
             v: event.v,
             since: REFUSED_SINCE,
+        });
+    }
+    if event.v < UNIQUE_SINCE && types_in(&event.body).iter().any(|t| !t.unique.is_empty()) {
+        return Some(Flaw::MemberSince {
+            member: "unique".to_owned(),
+            v: event.v,
+            since: UNIQUE_SINCE,
+        });
+    }
+    if event.v < VECTOR_SINCE && base64_vector(&event.body) {
+        return Some(Flaw::MemberSince {
+            member: "output".to_owned(),
+            v: event.v,
+            since: VECTOR_SINCE,
         });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {

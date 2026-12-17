@@ -1,0 +1,71 @@
+{
+  "erasable": [],
+  "events": [
+    "0 lake_created",
+    "1 lease_taken",
+    "2 declared",
+    "3 declared",
+    "4 declared",
+    "5 declared",
+    "6 declared",
+    "7 lease_taken",
+    "8 record_ingested",
+    "9 record_ingested",
+    "10 lease_taken",
+    "11 record_upserted",
+    "12 output_recorded",
+    "13 record_upserted",
+    "14 output_recorded"
+  ],
+  "head": 14,
+  "made_by": "develop before 0.41.0",
+  "records": [
+    [
+      "partner",
+      "p1",
+      {
+        "city": "Hamburg",
+        "id": "p1",
+        "name": "Harbor Supplies"
+      },
+      false
+    ],
+    [
+      "partner",
+      "p2",
+      {
+        "city": "Bremen",
+        "id": "p2",
+        "name": "Lake Mills"
+      },
+      false
+    ],
+    [
+      "note",
+      "n1",
+      {
+        "body": "A write crane.",
+        "title": "Write harbour",
+        "vec": [
+          1,
+          0
+        ]
+      },
+      false
+    ],
+    [
+      "note",
+      "n2",
+      {
+        "body": "No answer.",
+        "title": "unreachable"
+      },
+      false
+    ]
+  ],
+  "types": [
+    "partner",
+    "invoice",
+    "note"
+  ]
+}

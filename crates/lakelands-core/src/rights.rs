@@ -1549,6 +1549,13 @@ pub(crate) fn described_fields<'a>(who: &Principal, t: &mut TypeDecl, find: Find
     for r in &mut t.relations {
         shown(&crate::links::link_type(&whole.name, r), &mut r.fields);
     }
+    // A uniqueness is told as a constraint is: to one who reads every
+    // field of it (lakelands#2204).
+    let reads = |v: &FieldName| {
+        let field = whole.field(v);
+        field.is_some_and(|f| field_access(who, &whole, f).reads())
+    };
+    t.unique.retain(|u| u.fields.iter().all(reads));
     // A valid time over a field it may not know of is not named.
     let held = |v: &FieldName| t.fields.iter().any(|f| &f.name == v);
     (t.valid_from, t.valid_to) = (
@@ -1596,6 +1603,8 @@ pub(crate) fn known_fields<'a>(who: &Principal, t: &mut TypeDecl, find: Find<'_,
     (t.relations).retain(|r| crate::describe::relation_shown(&whole, r, find, who));
     t.fields
         .retain(|f| field_access(who, &whole, f) != Access::None);
+    let held = |v: &FieldName| t.fields.iter().any(|f| &f.name == v);
+    t.unique.retain(|u| u.fields.iter().all(held));
     for r in &mut t.relations {
         let link = crate::links::link_type(&whole.name, r);
         r.fields
@@ -1916,18 +1925,27 @@ impl Sight<'_> {
             let e = c.ok().and_then(|c| c.holds.typed().ok());
             e.is_some_and(|e| e.fields_read().into_iter().all(&read))
         };
-        for r in
-            (report.restated.iter_mut()).filter(|r| r.field.is_none() && r.member == "constraints")
-        {
+        // A uniqueness likewise, to one who reads its fields (lakelands#2204).
+        let listed = |u: &serde_json::Value| {
+            let u = serde_json::from_value::<lakelands_api::ontology::UniqueDecl>(u.clone());
+            u.is_ok_and(|u| u.fields.iter().all(&read))
+        };
+        for r in (report.restated.iter_mut()).filter(|r| r.field.is_none()) {
+            let told: &dyn Fn(&serde_json::Value) -> bool = match r.member.as_str() {
+                "constraints" => &told,
+                "unique" => &listed,
+                _ => continue,
+            };
             for v in [&mut r.was, &mut r.to] {
-                if let Some(cs) = v.as_array_mut() {
-                    cs.retain(told);
+                if let Some(entries) = v.as_array_mut() {
+                    entries.retain(|e| told(e));
                 }
             }
         }
         let empty = |v: &serde_json::Value| v.as_array().is_none_or(Vec::is_empty);
         report.restated.retain(|r| {
-            r.member != "constraints" || r.was != r.to && !(empty(&r.was) && empty(&r.to))
+            !matches!(r.member.as_str(), "constraints" | "unique")
+                || r.was != r.to && !(empty(&r.was) && empty(&r.to))
         });
         report.restated.retain(|r| {
             let shape = !FieldDecl::UNREAD.contains(&r.member.as_str());

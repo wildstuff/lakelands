@@ -952,8 +952,8 @@ fn cannot_hold(o: &Ontology, t: &TypeDecl) -> Result<()> {
 
 /// Refuse what would step through a reference to a borrowed type, a record
 /// of another lake this lake never reads: an own type under a borrowed
-/// name, a relation to a borrowed type, a computed or key field that is
-/// such a reference. A path stepping through one is refused where its
+/// name, a relation to a borrowed type, a computed, key or unique field
+/// that is such a reference. A path stepping through one is refused where its
 /// expression is typed (`StepsIntoReference`).
 fn borrowed_use<'d>(o: &Ontology, t: &'d TypeDecl, owner: &[Place]) -> Result<()> {
     if o.borrowed.contains_key(&t.name) {
@@ -964,7 +964,8 @@ fn borrowed_use<'d>(o: &Ontology, t: &'d TypeDecl, owner: &[Place]) -> Result<()
     for f in &t.fields {
         let Some(ty) = borrowed(f) else { continue };
         let computed = f.function.is_some() || f.derived.is_some() || f.computed_at.is_some();
-        if computed || t.key.contains(&f.name) {
+        let claimed = t.unique.iter().any(|u| u.fields.contains(&f.name));
+        if computed || claimed || t.key.contains(&f.name) {
             let (field, ty) = (f.name.clone(), ty.clone());
             let on = [owner, &[of_field(&f.name)]].concat();
             let case = Case::BorrowedReference { field, ty };
@@ -1577,6 +1578,7 @@ fn otherwise(
         ("`secret`", a.secret != b.secret),
         ("`retired_by`", a.retired_by != b.retired_by),
         ("`constraints`", a.constraints != b.constraints),
+        ("`unique`", a.unique != b.unique),
     ] {
         if differs {
             parts.push(part.into());
@@ -2234,6 +2236,58 @@ fn constraints(o: &Ontology, t: &TypeDecl) -> Result<()> {
     Ok(())
 }
 
+/// A type's uniquenesses, each one the index can carry: named apart from
+/// the others and from the constraints, over fields the type stores whose
+/// values make a key part, one of which the exact-text index narrows by.
+/// A borrowed reference among them is [`borrowed_use`]'s.
+fn unique(t: &TypeDecl) -> Result<()> {
+    use StorageKind as K;
+    let mut named: BTreeSet<_> = t.constraints.iter().map(|c| &c.name).collect();
+    for u in &t.unique {
+        let on = [of_type(&t.name)];
+        let unique = u.name.clone();
+        name(Naming::Constraint, unique.as_str()).map_err(|e| e.within(on[0].clone()))?;
+        let wrong = |case| Err(Error::invalid(at(&on, case)));
+        if !named.insert(&u.name) {
+            return wrong(Case::UniqueNameTaken { unique });
+        }
+        if u.fields.is_empty() {
+            return wrong(Case::UniqueNoField { unique });
+        }
+        let mut seen = BTreeSet::new();
+        let mut narrowed = false;
+        for n in &u.fields {
+            let (unique, field) = (unique.clone(), n.clone());
+            if !seen.insert(n) {
+                return wrong(Case::UniqueFieldTwice { unique, field });
+            }
+            let Some(f) = t.field(n) else {
+                return wrong(Case::UniqueFieldUndeclared { unique, field });
+            };
+            let computed = f.function.is_some() || f.derived.is_some() || f.computed_at.is_some();
+            let kind = f.ty.kind;
+            let case = if computed || t.view.is_some() {
+                Case::UniqueFieldNotStored { unique, field }
+            } else if !lakelands_api::key::keyable(kind) {
+                Case::UniqueFieldKind {
+                    unique,
+                    field,
+                    kind,
+                }
+            } else {
+                narrowed |= matches!(kind, K::Text | K::Reference | K::Number | K::Decimal);
+                continue;
+            };
+            let on = [of_type(&t.name), of_field(n)];
+            return Err(Error::invalid_at(n, at(&on, case)));
+        }
+        if !narrowed {
+            return wrong(Case::UniqueUnindexed { unique });
+        }
+    }
+    Ok(())
+}
+
 /// A constraint reading only fields no create can send, those verbs alone
 /// write and those computed from them, is judged over what a create leaves
 /// of them (lakelands#1130, lakelands#1169): their `initial`s, which no
@@ -2561,6 +2615,7 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             kept_names(o, t)?;
             read_as_stored(o, t)?;
             constraints(o, t)?;
+            unique(t)?;
             // A change only a migration may make is told after every other
             // check, on the type and on each of its link types, so that a
             // migration meets them all; the first found, in a fixed order:

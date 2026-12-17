@@ -46,7 +46,7 @@ use lakelands_api::event::{ChangeKind, Digest, Event, EventBody, EventId, Proced
 use lakelands_api::judge::ProposedDeclaration;
 use lakelands_api::ontology::{
     Assignment, Authority, ConstraintDecl, EmbedDecl, FieldDecl, RelationDecl, Risk, TriggerDecl,
-    TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect,
+    TypeDecl, UniqueDecl, ValueTypeDecl, VerbDecl, VerbEffect,
 };
 use lakelands_api::principal::{ASKED_THROUGH_MAX_BYTES, OCCASION_MAX_BYTES, WriteContext};
 use lakelands_api::record::{Origin, StoredRecord};

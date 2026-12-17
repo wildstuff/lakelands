@@ -403,6 +403,7 @@ async fn lake_with_switches() -> (Arc<dyn LakeStore>, Arc<dyn Catalog>, Principa
             language: None,
             description: None,
             label: None,
+            unique: Vec::new(),
         }),
     )
     .await

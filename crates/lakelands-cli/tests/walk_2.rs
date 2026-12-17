@@ -239,15 +239,16 @@ fn the_walks_commands_fill_band_and_summary_vec_through_the_fakes() {
         })
         .collect();
     let band = |i: &str, v: &str| (i.to_owned(), "band".to_owned(), json!(v));
-    let vec = |i: &str, v: [u8; 4]| (i.to_owned(), "summary_vec".to_owned(), json!(v));
+    // Each vector is written as the base64 of its little-endian `f32`s.
+    let vec = |i: &str, v: &str| (i.to_owned(), "summary_vec".to_owned(), json!(v));
     let expected = [
         band("INV-5001", "mid"),
-        vec("INV-5001", [1, 0, 0, 0]),
-        vec("INV-5002", [2, 0, 0, 0]),
-        vec("INV-5003", [0, 0, 1, 0]),
-        vec("INV-5004", [0, 2, 0, 0]),
-        vec("INV-5005", [0, 0, 0, 1]),
-        vec("INV-5006", [1, 0, 0, 1]),
+        vec("INV-5001", "AACAPwAAAAAAAAAAAAAAAA=="),
+        vec("INV-5002", "AAAAQAAAAAAAAAAAAAAAAA=="),
+        vec("INV-5003", "AAAAAAAAAAAAAIA/AAAAAA=="),
+        vec("INV-5004", "AAAAAAAAAEAAAAAAAAAAAA=="),
+        vec("INV-5005", "AAAAAAAAAAAAAAAAAACAPw=="),
+        vec("INV-5006", "AACAPwAAAAAAAAAAAACAPw=="),
         band("INV-5002", "low"),
         band("INV-5003", "high"),
         band("INV-5004", "low"),
