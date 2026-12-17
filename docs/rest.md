@@ -510,8 +510,10 @@ lands, and a lake before it refuses each of them (below).
   and a window that is not held is `ingest_window_unknown`. A lake holds
   at most `limits.held_window_records` records in all its windows
   (`ingest_window_over`, `max`), and drops a window no call named for
-  `limits.held_window_secs`. A body that ends at a malformed line stages
-  what came before it, as any call writes it.
+  `limits.held_window_secs`. A body that is cut off, or that ends at a
+  line which is no record or is too long, drops the window too, whatever
+  the call's end: nothing of it is staged or appended, and the answer is
+  the body's own refusal.
 - Each window's line carries `"held"`: the index of each of its records
   the window found already held, from 0 as `quarantined` counts, absent
   where empty, as many as `duplicates`. A record of a window was

@@ -1396,6 +1396,73 @@ async fn a_window_held_over_rest_lands_on_its_commit() {
     task.abort();
 }
 
+/// A body that ends in a fault is not a window's call: a malformed line, a
+/// line past the cap and a body cut off are each answered as themselves,
+/// once, and drop the window with what the body brought before them, so a
+/// `commit` appends nothing and an `open` or a `hold` leaves nothing for
+/// the next one (lakelands#2201).
+#[tokio::test]
+async fn a_faulted_body_drops_the_window_it_was_sent_to() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let post = async |end: &str, framing: &str, body: &str| {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        let request = format!(
+            "POST /lakes/finance/ingest/bank?window=w&window_end={end} HTTP/1.1\r\n\
+             host: {addr}\r\nconnection: close\r\nauthorization: Bearer k-owner\r\n\
+             content-type: application/x-ndjson\r\n{framing}\r\n\r\n{body}"
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut raw = Vec::new();
+        let read = tokio::time::timeout(WAIT, stream.read_to_end(&mut raw)).await;
+        read.expect("an answer within the wait").unwrap();
+        let raw = String::from_utf8_lossy(&raw).into_owned();
+        let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+        // A window that is not held is refused before the body is read.
+        let body = match head.starts_with("HTTP/1.1 200") {
+            true => dechunk(body),
+            false => body.to_string(),
+        };
+        let said = body.lines().filter(|l| !l.is_empty());
+        said.map(str::to_string).collect::<Vec<_>>()
+    };
+    let whole = async |end: &str, body: &str| {
+        post(end, &format!("content-length: {}", body.len()), body).await
+    };
+    let line = |key: &str| {
+        format!(r#"{{"type":"invoice","key":"{key}","fields":{{"amount":"1.00"}}}}"#) + "\n"
+    };
+    let head = store.head().await.unwrap();
+    let two = line("INV-F2");
+    let malformed = format!("{two}not a record\n{}", line("INV-F3"));
+    let long = format!("{two}{}\n", " ".repeat((4 << 20) + 1));
+    let cut = format!("{:x}\r\n{two}\r\nno chunk size\r\n", two.len());
+    for end in ["open", "hold", "commit"] {
+        for (fault, body) in [
+            ("line_not_record", &malformed),
+            ("line_too_long", &long),
+            ("body_cut_off", &cut),
+        ] {
+            if end != "open" {
+                let said = whole("open", &line("INV-F1")).await;
+                assert!(said.is_empty(), "{end}, {fault}: {said:?}");
+            }
+            let said = match fault {
+                "body_cut_off" => post(end, "transfer-encoding: chunked", body).await,
+                _ => whole(end, body).await,
+            };
+            assert_eq!(said.len(), 1, "{end}, {fault}: {said:?}");
+            assert!(said[0].contains(fault), "{end}, {fault}: {said:?}");
+            assert_eq!(store.head().await.unwrap(), head, "{end}, {fault}");
+            let said = whole("commit", &line("INV-F4")).await;
+            let unknown = said.len() == 1 && said[0].contains("ingest_window_unknown");
+            assert!(unknown, "{end}, {fault}: {said:?}");
+            assert_eq!(store.head().await.unwrap(), head, "{end}, {fault}");
+        }
+    }
+    task.abort();
+}
+
 /// `?quarantine_refused` carries the option to the store: the refused
 /// record is quarantined and the stream goes on, a line's own `delivery`
 /// naming the record's where the query names the call's; `GET …/quarantined`

@@ -127,8 +127,9 @@ the second answers nothing new.
 **The Rust and WIT break.** None of these is a deprecation, so the
 window of
 `docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md`
-does not apply; the release notes name each break, and issue C enters
-each in `scripts/release/surface-accepted`.
+does not apply; the release notes name each break. Each is an addition
+to the host surface, so none needs a line in
+`scripts/release/surface-accepted`.
 
 - `IngestOpts` derives `Default` but is not `non_exhaustive`: a struct
   literal that names every member, without `..Default::default()`,
@@ -405,10 +406,10 @@ it owns.
   `crates/lakelands-store/src/doors.rs`,
   `crates/lakelands-server/src/rest.rs`,
   `crates/lakelands-conformance/src/checks/ingest_window.rs`,
-  `docs/refusals.md`, `docs/hosting.md`,
-  `scripts/release/surface-accepted` (the breaks named above:
-  `constructible_struct_adds_field` for `IngestOpts` and `Limits`,
-  `enum_variant_added` for `Case`).
+  `docs/refusals.md`, `docs/hosting.md`. The breaks named above
+  (`constructible_struct_adds_field` for `IngestOpts` and `Limits`,
+  `enum_variant_added` for `Case`) need no line in
+  `scripts/release/surface-accepted`.
 
 **D. The door walks and the budget row.**
 - Acceptance: the two door walks pass on REST; the budget row, if a
