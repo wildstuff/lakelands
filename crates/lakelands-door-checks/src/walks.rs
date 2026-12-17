@@ -111,6 +111,7 @@ fn source_record(ty_name: &str, k: &str, fields: &[(&str, serde_json::Value)]) -
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     }
 }
 

@@ -425,6 +425,7 @@ async fn a_low_verb_runs_a_high_one_waits_for_acceptance_and_an_unbound_one_is_r
             renamed: Vec::new(),
             declared: Vec::new(),
             plan: None,
+            key: None,
         },
         "accepting a verb answers the write it made, not the verb's call"
     );
@@ -471,6 +472,7 @@ async fn ingest_skips_redeliveries_and_unchanged_records_but_writes_a_revert() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let deliver = |records: Vec<SourceRecord>| {
         let cat = cat.clone();
@@ -529,6 +531,7 @@ async fn a_second_write_to_a_record_in_one_window_is_folded_over_the_first() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let deliver = |records: Vec<SourceRecord>| {
         let cat = cat.clone();
@@ -1459,6 +1462,7 @@ async fn an_ingest_that_carries_an_authored_field_is_refused_even_unchanged() {
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         }]
         .into_iter(),
     ));
@@ -2233,6 +2237,7 @@ async fn a_reference_must_name_a_live_record_or_one_earlier_in_the_window() {
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         },
         SourceRecord {
             source: None,
@@ -2245,6 +2250,7 @@ async fn a_reference_must_name_a_live_record_or_one_earlier_in_the_window() {
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         },
     ];
     let s: lakelands_api::SourceStream = Box::pin(Stream(records.into_iter()));
@@ -2359,6 +2365,7 @@ async fn a_version_from_before_a_retirement_never_applies_after_it() {
         expected_version: Some(lakelands_api::Version(v)),
         idempotency_key: None,
         defer_computed_fields: false,
+        by: None,
     };
     cat.upsert(
         &o,

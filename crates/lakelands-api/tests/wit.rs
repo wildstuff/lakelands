@@ -586,6 +586,7 @@ fn write_opts() -> WriteOpts {
         expected_version: Some(Version(1)),
         idempotency_key: Some("i".into()),
         defer_computed_fields: true,
+        by: None,
     }
 }
 
@@ -1369,6 +1370,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 }),
                 line: Some(7),
                 expected_version: None,
+                by: None,
             }),
         ),
         ("order", members(&order())),
@@ -1448,6 +1450,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 renamed: vec![("a".into(), "b".into())],
                 declared: vec![in_force()],
                 plan: Some(Box::new(plan())),
+                key: None,
             });
             m.remove("outcome");
             m
@@ -1543,6 +1546,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 delivery: Some("d1".into()),
                 quarantined: vec![1],
                 held: Vec::new(),
+                addressed: Vec::new(),
             }),
         ),
         ("depth", members(&Depth { min: 1, max: 2 })),
@@ -2210,6 +2214,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     renamed: Vec::new(),
                     declared: Vec::new(),
                     plan: None,
+                    key: None,
                 },
                 Outcome::Proposed {
                     position: Position(1),

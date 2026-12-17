@@ -47,6 +47,11 @@ pub struct WriteOpts {
     /// (`docs/decisions/022-functions-are-declarations.md`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub defer_computed_fields: bool,
+    /// Address the record by this uniqueness's values in the patch: a
+    /// record in force that holds them is written; if none does, the
+    /// record is created under the key given (133).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<ConstraintName>,
 }
 
 /// A window an ingest holds across calls, named by its caller (135).
@@ -180,6 +185,10 @@ pub enum Outcome {
         /// answered may know of it (062). `None` for every other write.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         plan: Option<Box<Plan>>,
+        /// For an addressed write (`WriteOpts::by`): the key written, the
+        /// holder's or the candidate (133). `None` for every other write.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<RecordKey>,
     },
     /// The write was recorded as a proposal and waits for review.
     Proposed {
@@ -225,6 +234,8 @@ impl<'de> Deserialize<'de> for Outcome {
                     declared: Vec<InForce>,
                     #[serde(default)]
                     plan: Option<Box<Plan>>,
+                    #[serde(default)]
+                    key: Option<RecordKey>,
                 }
                 // A member there, `null` included: an executor's answer of
                 // `null` is an answer, and only an absent `output` is none.
@@ -245,6 +256,7 @@ impl<'de> Deserialize<'de> for Outcome {
                     renamed: wire.renamed,
                     declared: wire.declared,
                     plan: wire.plan,
+                    key: wire.key,
                 })
             }
             "proposed" => {
@@ -2019,6 +2031,11 @@ pub struct Committed {
     /// order: as many as `duplicates`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held: Vec<u64>,
+    /// The stream index of each record the window addressed (`by`) that
+    /// matched a holder whose key is not its candidate, with the holder's
+    /// key (133).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addressed: Vec<(u64, RecordKey)>,
 }
 
 /// How many refused moves a rule's run lists (`RuleRun::refusals`); the

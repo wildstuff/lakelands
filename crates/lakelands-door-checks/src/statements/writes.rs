@@ -47,6 +47,7 @@ fn create() -> WriteOpts {
         expected_version: Some(Version(0)),
         idempotency_key: None,
         defer_computed_fields: false,
+        by: None,
     }
 }
 

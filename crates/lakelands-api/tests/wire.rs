@@ -58,6 +58,7 @@ fn a_write_answers_applied_or_proposed_and_both_carry_a_position() {
         renamed: Vec::new(),
         declared: Vec::new(),
         plan: None,
+        key: None,
     };
     assert_eq!(
         serde_json::to_value(&applied).unwrap(),

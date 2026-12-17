@@ -244,6 +244,7 @@ fn decide(
         duplicates,
         quarantined,
         held,
+        addressed,
         ids,
     } = judged?;
     drop(view);
@@ -278,6 +279,7 @@ fn decide(
         delivery,
         quarantined,
         held,
+        addressed,
     };
     Ok((committed, ids))
 }
@@ -314,6 +316,7 @@ struct Judged {
     duplicates: u32,
     quarantined: Vec<u64>,
     held: Vec<u64>,
+    addressed: Vec<(u64, RecordKey)>,
     ids: Vec<QuarantineId>,
 }
 
@@ -487,6 +490,7 @@ fn judge(
         open: BTreeMap::new(),
     };
     let (mut quarantined, mut ids) = (Vec::new(), Vec::new());
+    let mut addressed = Vec::new();
     // Where the call refuses whole on a conflict and does not quarantine,
     // the first refusal not a conflict, kept while versions are compared.
     let mut refused = None;
@@ -523,7 +527,27 @@ fn judge(
             let hold: &mut Hold<'_> =
                 &mut |d, decl, live, after, sent| d.constraints_hold(decl, live, after, sent);
             let had: Had<'_> = (lake, w, view, &forgotten);
-            let stepped = step(&mut d, had, (r, Some(source), &once), Some(ledger), hold)?;
+            // An addressed record goes under the key of the record in force
+            // that holds its values, resolved here, in window order, over
+            // the head and the window's writes so far (133).
+            let moved;
+            let r = match &r.by {
+                Some(by) => {
+                    let key = d.address(&r.ty, &r.key, &r.fields, by)?;
+                    if key != r.key {
+                        addressed.push((index, key.clone()));
+                    }
+                    moved = SourceRecord { key, ..r.clone() };
+                    &moved
+                }
+                None => r,
+            };
+            let stepped = step(&mut d, had, (r, Some(source), &once), Some(ledger), hold);
+            let stepped = stepped.inspect_err(|_| {
+                if addressed.last().is_some_and(|(i, _)| *i == index) {
+                    addressed.pop();
+                }
+            })?;
             let Some((plan, id)) = stepped else {
                 duplicates += 1;
                 held.push(index);
@@ -626,6 +650,7 @@ fn judge(
         quarantined,
         held,
         ids,
+        addressed,
     })
 }
 

@@ -202,7 +202,13 @@ impl Call<'_> {
             } => {
                 pinned = pin(&d, ty)?;
                 steps_granted(ty, key, patch)?;
-                let mut plan = d.plan(Op::Upsert(ty, key, patch), opts.expected_version)?;
+                // An addressed write is previewed under the key it resolves
+                // to now; it is resolved again when accepted (133).
+                let at = match &opts.by {
+                    Some(by) => d.address(ty, key, patch, by)?,
+                    None => key.clone(),
+                };
+                let mut plan = d.plan(Op::Upsert(ty, &at, patch), opts.expected_version)?;
                 let EventBody::RecordUpserted {
                     patch: mut checked, ..
                 } = plan.drafts.remove(0).body
@@ -893,6 +899,15 @@ impl Call<'_> {
         // the key and the one it leaves hold its pairs (006).
         let mut run = |op: Op<'_>, opts: &WriteOpts| -> Result<Vec<Draft>> {
             let told = |e| self.told(&w.ontology, write, listed.0.as_ref(), e);
+            // An addressed upsert resolves now, at the accept (133).
+            let at_key;
+            let op = match (op, &opts.by) {
+                (Op::Upsert(ty, key, patch), Some(by)) => {
+                    at_key = d.address(ty, key, patch, by).map_err(told)?;
+                    Op::Upsert(ty, &at_key, patch)
+                }
+                (op, _) => op,
+            };
             let (o, sees) = (&w.ontology, Sight::held(self.who, &w.ontology));
             let at = match op {
                 Op::Upsert(ty, key, _) | Op::Retire(ty, key) => Some((ty, Some(key))),

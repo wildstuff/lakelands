@@ -85,7 +85,9 @@ impl Decide<'_> {
                 if !moved {
                     continue;
                 }
-                if let Some(holder) = self.holder_of(decl, &u.fields, &now, &mine)? {
+                if let Some(holder) =
+                    self.holder_of(decl, &u.fields, (Some(&now.key), &now.fields), &mine)?
+                {
                     let shown = self.shown(decl, &u.fields, &holder);
                     let case = Case::UniqueHeld {
                         unique: u.name.clone(),
@@ -108,13 +110,13 @@ impl Decide<'_> {
         &self,
         decl: &TypeDecl,
         fields: &[FieldName],
-        now: &StoredRecord,
+        (except, have): (Option<&RecordKey>, &BTreeMap<FieldName, Value>),
         mine: &[String],
     ) -> Result<Option<StoredRecord>> {
         let p = &self.pending;
         let ty = &decl.name;
         let holds = |r: &StoredRecord| {
-            r.key != now.key && !r.retired && claims(decl, fields, r).as_deref() == Some(mine)
+            except != Some(&r.key) && !r.retired && claims(decl, fields, r).as_deref() == Some(mine)
         };
         if let Some(r) = p.of_type(ty).find(|r| holds(r)) {
             return Ok(Some(r.clone()));
@@ -127,7 +129,7 @@ impl Decide<'_> {
             let exact = decl
                 .field(f)
                 .is_some_and(|d| !matches!(d.ty.kind, StorageKind::Decimal | StorageKind::Number));
-            if let (true, Some(v)) = (exact, now.fields.get(f)) {
+            if let (true, Some(v)) = (exact, have.get(f)) {
                 equal.push((f.clone(), v.clone()));
             }
         }
@@ -139,6 +141,52 @@ impl Decide<'_> {
         Ok(head
             .into_iter()
             .find(|r| !p.holds(ty, &r.key) && !p.left_earlier(ty, &r.key) && holds(r)))
+    }
+
+    /// The key a write addressed by `by` goes under (133): the key of the
+    /// record in force that holds the patch's values of the uniqueness, else
+    /// the candidate. A candidate another record in force holds is refused.
+    pub(crate) fn address(
+        &self,
+        ty: &TypeName,
+        candidate: &RecordKey,
+        patch: &Patch,
+        by: &ConstraintName,
+    ) -> Result<RecordKey> {
+        let decl = self.at.sight.ty(ty)?;
+        let Some(u) = decl.unique.iter().find(|u| &u.name == by) else {
+            return Err(Error::invalid(Case::UniqueNoField { unique: by.clone() }));
+        };
+        let patch = self.checked(decl, candidate, patch)?;
+        let mut mine = Vec::new();
+        for f in &u.fields {
+            let kind = decl.field(f).map(|d| d.ty.kind);
+            let claimed = kind.zip(patch.get(f)).and_then(|(k, v)| claim(k, v));
+            let Some(c) = claimed else {
+                let case = Case::AddressIncomplete {
+                    unique: by.clone(),
+                    ty: ty.clone(),
+                    field: f.clone(),
+                };
+                return Err(Error::invalid_at(f, case));
+            };
+            mine.push(c);
+        }
+        if let Some(h) = self.holder_of(decl, &u.fields, (None, &patch), &mine)?
+            && self.shown(decl, &u.fields, &h)
+        {
+            return Ok(h.key);
+        }
+        let held = self.pending.record(self.at.view(), ty, candidate)?;
+        if held.is_some_and(|r| !r.retired) {
+            let case = Case::CandidateHeld {
+                unique: by.clone(),
+                ty: ty.clone(),
+                key: candidate.clone(),
+            };
+            return Err(Error::constraint(None, case));
+        }
+        Ok(candidate.clone())
     }
 
     /// Whether every sight the unit is judged in answers `holder` and

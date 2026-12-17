@@ -70,6 +70,7 @@ async fn a_window_with_an_applied_id_is_judged_as_each_record_asks() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let fed = lakelands_api::ingest_all(
         cat.as_ref(),
@@ -140,6 +141,7 @@ fn sent(ty: &str, key: &str, fields: serde_json::Value, expected: Option<u64>) -
         resubmits: None,
         line: None,
         expected_version: expected.map(lakelands_api::Version),
+        by: None,
     }
 }
 

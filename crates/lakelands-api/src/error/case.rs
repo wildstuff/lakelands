@@ -1970,6 +1970,12 @@ catalog! {
         /// values of a uniqueness; the holder is named where the caller may
         /// read it, else `unshown` (133). The values are never named.
         UniqueHeld { unique: ConstraintName, #[serde(rename = "type")] ty: Box<TypeName>, key: Box<RecordKey>, #[serde(default, skip_serializing_if = "Option::is_none")] holder: Option<Box<RecordKey>>, unshown: bool } => "`{ty}` `{key}` would hold the values of the uniqueness `{unique}` that [{?unshown}a record you are not shown|`{holder}`] already holds",
+        /// An addressed write whose patch lacks a value of the uniqueness it
+        /// addresses by: the first field missing or null (133).
+        AddressIncomplete { unique: ConstraintName, #[serde(rename = "type")] ty: TypeName, field: FieldName } => "`{ty}` is addressed by `{unique}`, and the patch has no value for `{field}`",
+        /// An addressed write that matched no record, whose candidate key
+        /// a record in force holds already (133).
+        CandidateHeld { unique: ConstraintName, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "no `{ty}` holds the values of `{unique}`, and `{key}`, the key given, is held by another record",
         /// A set rule asked of a write that cannot hold the whole set.
         SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
         /// An all-or-nothing ingest with more records than one window holds.

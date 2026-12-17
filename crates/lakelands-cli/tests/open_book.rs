@@ -144,6 +144,7 @@ async fn ingest(
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     });
     let s: lakelands_api::SourceStream = Box::pin(Stream(records.collect::<Vec<_>>().into_iter()));
     let mut out = cat.ingest(who, &source.into(), s).await.unwrap();

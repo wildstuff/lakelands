@@ -1364,6 +1364,7 @@ fn applied(position: Position, version: Option<Version>) -> Outcome {
         renamed: Vec::new(),
         declared: Vec::new(),
         plan: None,
+        key: None,
     }
 }
 

@@ -1191,6 +1191,7 @@ impl Mirror {
                             resubmits: None,
                             line: None,
                             expected_version: None,
+                            by: None,
                         },
                     ));
                 }
@@ -1302,6 +1303,7 @@ impl Mirror {
                     resubmits: None,
                     line: None,
                     expected_version: None,
+                    by: None,
                 },
             ));
         }

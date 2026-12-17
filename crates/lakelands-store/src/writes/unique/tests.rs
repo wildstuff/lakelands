@@ -105,6 +105,7 @@ fn fed(key: &str, fields: serde_json::Value) -> SourceRecord {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     }
 }
 
