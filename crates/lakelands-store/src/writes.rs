@@ -86,6 +86,7 @@ mod record;
 mod sets;
 mod stands;
 mod touched;
+mod unique;
 mod viewed;
 
 use across::{Across, Heads, VerbScope, fires_on, link_from};

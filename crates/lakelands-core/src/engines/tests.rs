@@ -875,6 +875,27 @@ fn a_key_of_one_text_field_is_read_by_key_and_no_other_key_is() {
     assert_eq!(key_lookup(None, &Scan::default()), None, "no declaration");
 }
 
+/// The fields of a uniqueness join the looked-up set, a number and a
+/// decimal included; a single text key and a kind the index does not
+/// carry stay out (133).
+#[test]
+fn the_fields_of_a_uniqueness_are_looked_up() {
+    let decl: Declaration = serde_json::from_value(json!({"declare": "type", "name": "t",
+        "key": ["id"], "fields": [
+            {"name": "id", "type": {"kind": "text"}},
+            {"name": "code", "type": {"kind": "text"}},
+            {"name": "n", "type": {"kind": "number"}},
+            {"name": "d", "type": {"kind": "decimal"}},
+            {"name": "free", "type": {"kind": "decimal"}},
+            {"name": "flag", "type": {"kind": "boolean"}}],
+        "unique": [{"name": "u", "fields": ["id"]},
+                   {"name": "v", "fields": ["code", "n", "d", "flag"]}]}))
+    .unwrap();
+    let got = looked_up(&"t".into(), &[decl], None).unwrap();
+    let want: BTreeSet<FieldName> = ["code", "n", "d"].map(FieldName::from).into();
+    assert_eq!(got, want);
+}
+
 #[test]
 fn every_kind_has_the_code_the_projections_store() {
     let codes: Vec<_> = KIND_CODES.iter().map(|(k, c)| (*k, *c)).collect();

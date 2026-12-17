@@ -414,3 +414,19 @@ fn the_exact_integer_bound_is_the_one_integer_too_large_refuses_after() {
     let past = json!({"n": MAX_EXACT_INTEGER + 1});
     assert!(integer_too_large(&past).is_some());
 }
+
+/// A decimal's canonical form drops what a JSON number would not say, so
+/// `12450.00` and `12450` are one value.
+#[test]
+fn a_decimal_is_one_value_however_it_is_written() {
+    for (d, c) in [
+        ("12450.00", "12450"),
+        ("12450", "12450"),
+        ("007.50", "7.5"),
+        ("-0.000", "0"),
+        ("-0.10", "-0.1"),
+        ("0", "0"),
+    ] {
+        assert_eq!(decimal(d), c, "{d}");
+    }
+}
