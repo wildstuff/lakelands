@@ -2820,14 +2820,16 @@ impl<'a> Text<'a> {
     /// The query terms under the language `tag`: the distinct tokens,
     /// and with `prefix_last`, for a last word of two characters or
     /// more, one more. A token counts toward that one where it begins
-    /// with the word as typed, lowercased and not stemmed, or is the
-    /// word's own token: a record holding the word itself counts both,
+    /// with the word as typed, not stemmed and spelled as the index
+    /// spells letters, or is the word's own token: a record holding the word itself counts both,
     /// so it ranks above one holding only a longer word.
     pub fn terms(self, tag: &str) -> BTreeSet<String> {
         let mut terms = tokens(self.words, tag);
-        let last = |tag| token_list(self.words, tag).last();
-        if let (true, Some(begun), Some(word)) = (self.prefix_last, last(""), last(tag)) {
-            terms.extend((begun.chars().count() >= 2).then(|| format!("{begun}{BEGINS}{word}")));
+        let typed = token_list(self.words, "").last();
+        let typed = typed.filter(|t| self.prefix_last && t.chars().count() >= 2);
+        if let (Some(_), Some(word)) = (typed, token_list(self.words, tag).last()) {
+            let begun = crate::stem::spelled_last(self.words, tag);
+            terms.extend(begun.map(|begun| format!("{begun}{BEGINS}{word}")));
         }
         terms
     }

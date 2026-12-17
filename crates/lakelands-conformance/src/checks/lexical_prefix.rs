@@ -119,6 +119,17 @@ async fn the_last_word_matches_as_a_prefix_where_asked(store: Store) -> Held {
             "in English {text:?} found {got:?}, not {want:?}"
         );
     }
+    // And spelled as the index spells letters: German indexes `ß` as `ss`.
+    let l = Lake::of(s);
+    let rows = [("g", json!({"name": "Großmann"}))];
+    contacts(&l, Some("de"), &rows).await?;
+    for (text, want) in [("Groß", "g:name@0-8"), ("Großman", "g:name@0-8"), ("ß", "")] {
+        let got = found(&asked(s, &own, text, on()).await?);
+        ensure!(
+            got == want,
+            "in German {text:?} found {got:?}, not {want:?}"
+        );
+    }
     Ok(())
 }
 

@@ -832,9 +832,10 @@ its constants). `asked`'s `text_weights` give a field's weight under its
 name at the head, and a field they do not name weighs 1. Hits come best
 first, equal scores ordered by key ascending; at most `k`, cut by that
 score. With `asked.prefix_last` the text holds one term more: a token
-counts toward it if it begins with the text's last word, lowercased and
-not stemmed (two characters or more), or is that word's token, and a
-hit holds it as it holds any term (025). The candidates an engine hands
+counts toward it if it begins with the text's last word, not stemmed but
+spelled as the language's index spells letters (two typed characters or
+more), or is that word's token, and a hit holds it as it holds any term
+(025). The candidates an engine hands
 the function hold those tokens too: PostgreSQL reads them as a byte-order
 range over `full_text`, SQLite as an FTS5 prefix. What the function
 reads:

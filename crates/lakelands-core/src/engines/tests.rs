@@ -957,6 +957,18 @@ fn a_last_word_of_two_characters_adds_one_term_for_what_it_begins() {
     assert_eq!(terms("Ab A", true, ""), set(&["a", "ab"]));
     assert_eq!(terms(" . ", true, ""), set(&[]));
     assert_eq!(terms("Running", true, "en"), set(&["run", "running*run"]));
+    // The begun word is spelled as the index spells letters; the two
+    // characters are counted on what was typed.
+    for (words, tag, begins) in [
+        ("Groß", "de-CH", Some("gross")),
+        ("ß", "de", None),
+        ("Groß", "", Some("groß")),
+        ("Οδος", "el", Some("οδοσ")),
+        ("أح", "ar", Some("ءح")),
+        ("ab ــ", "ar", None),
+    ] {
+        assert_eq!(begun(&terms(words, true, tag)), begins, "{words} {tag}");
+    }
     let query = terms("Running", true, "en");
     assert_eq!(begun(&query), Some("running"));
     assert_eq!(begun(&terms("Running", false, "en")), None);

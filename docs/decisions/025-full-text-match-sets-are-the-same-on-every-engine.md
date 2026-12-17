@@ -184,8 +184,13 @@ not finished, and whole tokens find nothing for it: `An` does not find
 one term more than its words (lakelands#2234). It is opt-in, so no
 caller's ranking moves without asking.
 
-The term is made of the last word of `text`, lowercased and folded but
-not stemmed, and of that word's own token. A token of a record counts
+The term is made of the last word of `text`, not stemmed but lowercased,
+folded and spelled as the index of the type's language spells letters,
+and of that word's own token. Some stemmers rewrite a letter wherever it
+stands (German `ß` is indexed as `ss`, and Greek and Arabic have their
+own), and a prefix kept as typed would miss every word spelled with one:
+`Groß` would not begin `grossmann`. The two characters a prefix needs are
+counted on what was typed. A token of a record counts
 toward it if it begins with the former or is the latter. The record
 still counts the word's plain token too, so one that holds the word
 itself counts two terms where one holding only a longer word counts
@@ -201,8 +206,9 @@ begins a large part of any vocabulary.
 A record's tokens are stemmed, and the prefix is matched against them
 as they are indexed. A half-typed word that is longer than the stem of
 the word meant does not reach it until it is finished: under `en`,
-`running` is indexed as `run`, which `runni` does not begin. Names,
-which a language's stemmer mostly leaves whole, are reached.
+`running` is indexed as `run`, which `runni` does not begin. A name,
+which a language's stemmer mostly leaves whole but for those letters, is
+mostly reached.
 
 A vector and a hybrid search take no prefix, and no search matches a
 misspelt word.
