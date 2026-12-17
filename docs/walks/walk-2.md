@@ -159,7 +159,7 @@ What each must print:
 | `apply` | `applied 6 declaration(s), in force from position 10`, then the six: value types `invoice_status`, `money`, types `invoice`, `partner`, function `band`, trigger `went_overdue`; then ``aging rule `open_to_overdue` written at position 11`` |
 | partners ingest | one `committed` line: **3 records, 0 already in the lake**, through position **15** |
 | invoices ingest | one `committed` line: **6 records, 0 already in the lake**, through position **34**. That covers the six invoices (17 to 22), then the twelve calls the ingest made after its append: six `band` outputs and six embeddings |
-| `feed --kind output_recorded` | twelve events, 23 to 34: `band` for INV-5001 (`"mid"`) at 23; the six embeddings, INV-5001 to INV-5006 in order, at 24 to 29 (the vectors in the table above); `band` for INV-5002 to INV-5006 at 30 to 34 (`low`, `high`, `low`, `mid`, `mid`). Each `band` event has `seam` `function:exec:band` and `procedure` `band`. Each embedding has `seam` `embed:walk-fake` |
+| `feed --kind output_recorded` | twelve events, 23 to 34: `band` for INV-5001 (`"mid"`) at 23; the six embeddings, INV-5001 to INV-5006 in order, at 24 to 29 (the vectors in the table above, each printed as the base64 of its little-endian `f32`s: `[1,0,0,0]` is `AACAPwAAAAAAAAAAAAAAAA==`); `band` for INV-5002 to INV-5006 at 30 to 34 (`low`, `high`, `low`, `mid`, `mid`). Each `band` event has `seam` `function:exec:band` and `procedure` `band`. Each embedding has `seam` `embed:walk-fake` |
 
 The positions come from a run on develop at `959d4ec`, after lakelands#67, which
 declares `sys.aging_rule` in every new lake beside `sys.setting`; `apply`

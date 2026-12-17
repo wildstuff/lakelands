@@ -3917,7 +3917,7 @@ pub fn rejoin(r: &mut StoredRecord, field: FieldName, row: Option<Elements>) -> 
 
 /// A double as the log's number form reads it: an integral one within
 /// ±(2^53 − 1) an integer, `-0` among them as `0`; any other the double.
-fn number(x: f64) -> Value {
+pub(crate) fn number(x: f64) -> Value {
     const SAFE: f64 = 9_007_199_254_740_991.0;
     match x.fract() == 0.0 && x.abs() <= SAFE {
         true => Value::from(x as i64),

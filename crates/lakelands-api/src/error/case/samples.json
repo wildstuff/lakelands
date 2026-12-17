@@ -613,6 +613,39 @@
    ]
   },
   {
+   "code": "unique_no_field",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_twice",
+   "field": "f",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_undeclared",
+   "field": "f",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_not_stored",
+   "field": "f",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_kind",
+   "field": "f",
+   "kind": "text",
+   "unique": "c"
+  },
+  {
+   "code": "unique_unindexed",
+   "unique": "c"
+  },
+  {
+   "code": "unique_name_taken",
+   "unique": "c"
+  },
+  {
    "axis": "s",
    "code": "valid_time_not_time",
    "field": "f",

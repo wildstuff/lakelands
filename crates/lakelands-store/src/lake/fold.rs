@@ -1189,9 +1189,14 @@ impl Lake {
                 // An output a forgotten source's key sealed is erased, and
                 // a fill that names it fills nothing.
                 let held;
+                let vector = field.as_ref().map(|(ty, _, name)| (ty, name));
+                let read = output
+                    .as_ref()
+                    .and_then(|o| crate::backed::recorded_vector(&w.ontology, e.v, vector, o));
                 let output = match (output, output_at) {
                     _ if dropped => None,
                     (Some(output), None) => {
+                        let output = read.as_ref().unwrap_or(output);
                         projection.put_output(seam, input, output, e.position)?;
                         let recorded = staged.outputs.entry((seam.clone(), input.clone()));
                         recorded.or_default().push((e.position, output.clone()));

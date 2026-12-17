@@ -136,6 +136,10 @@ impl Through<'_> {
                     let Some(output) = self.output(seam, input, output, *output_at)? else {
                         continue;
                     };
+                    let vector = Some((&r.ty, name));
+                    let output =
+                        crate::backed::recorded_vector(self.ontology, e.v, vector, &output)
+                            .unwrap_or(output);
                     if let Some(r) = before.as_ref()
                         && let Some(next) = crate::record::fill(
                             self.ontology,

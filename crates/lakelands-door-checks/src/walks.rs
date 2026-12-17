@@ -95,6 +95,7 @@ fn plain() -> TypeDecl {
         language: None,
         description: None,
         label: None,
+        unique: Vec::new(),
     }
 }
 

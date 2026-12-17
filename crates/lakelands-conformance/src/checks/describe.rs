@@ -155,6 +155,7 @@ fn projected(t: &TypeDescription) -> TypeDecl {
         field_meta: t.access.field_meta,
         description: t.description.clone(),
         label: t.label.clone(),
+        unique: Vec::new(),
     }
 }
 
