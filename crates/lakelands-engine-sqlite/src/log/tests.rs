@@ -731,3 +731,41 @@ fn deriving_the_index_stops_at_the_first_group_it_cannot_prove() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// The first append under a lease `take_lease` answered, alone, is carried
+/// whatever its bytes hold; the next append flushes it, and so does any
+/// other lone append: the place decides (132).
+#[test]
+fn a_lone_first_append_under_a_lease_is_carried_by_its_place() {
+    let events = chained(4);
+    let dir = fresh("opens");
+    let mut log = Log::open(&dir, true).unwrap();
+    log.opened = Some(1);
+    log.append(Some(1), &events[..1]).unwrap();
+    assert_eq!(log.owed, 2, "the lease's first event is carried");
+    log.append(Some(1), &events[1..2]).unwrap();
+    assert_eq!(log.owed, 1, "a second lone append flushes");
+    log.opened = Some(2);
+    log.append(Some(1), &events[2..3]).unwrap();
+    assert_eq!(log.owed, 1, "another lease's fence opens nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A seal or an import after a take writes under the lease first: the
+/// mark goes, and the next lone append flushes.
+#[test]
+fn a_seal_or_an_import_clears_the_mark_of_an_opened_lease() {
+    let events = chained(6);
+    let dir = appended("cleared", &events[..2]);
+    let mut log = Log::open(&dir, false).unwrap();
+    log.opened = Some(1);
+    log.append(None, &events[2..3]).unwrap();
+    assert_eq!((log.opened, log.owed), (None, 1));
+    log.opened = Some(1);
+    log.seal(Some(1), &mut |_| Ok(events[3..4].to_vec()))
+        .unwrap();
+    assert_eq!(log.opened, None);
+    log.append(Some(1), &events[4..5]).unwrap();
+    assert_eq!(log.owed, 1, "a lone append after the seal flushes");
+    let _ = std::fs::remove_dir_all(&dir);
+}
