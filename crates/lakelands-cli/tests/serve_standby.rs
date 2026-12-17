@@ -63,7 +63,7 @@ fn root(dir: &Path, standby: bool) {
         config["standby"] = json!({"try_millis": 50});
     }
     config["principals"] = json!([{"name": "writer", "kind": "agent", "id": "writer",
-        "grants": {"default": "write", "schema": true, "restricted": true}, "api_keys": ["k-writer"]}]);
+        "grants": {"default": "write", "schema": true, "restricted": true, "ingest": true}, "api_keys": ["k-writer"]}]);
     fs::write(&file, serde_json::to_string_pretty(&config).unwrap()).unwrap();
 }
 
@@ -150,14 +150,15 @@ fn writing(dir: &Path) -> (Child, SocketAddr) {
     let (writer, w) = serve(dir);
     ready(w, 200);
     let item = json!({"declaration": {"declare": "type", "name": "item",
-        "fields": [{"name": "n", "type": {"kind": "number"}}]}});
+        "fields": [{"name": "n", "type": {"kind": "number"}},
+            {"name": "label", "type": {"kind": "text"}, "searchable": true}]}});
     let declared = ask(w, "POST", "/lakes/finance/schema/declare", Some(item));
     assert_eq!(declared.0, 200, "{}", declared.1);
     let put = ask(
         w,
         "PUT",
         "/lakes/finance/types/item/records/i0",
-        Some(json!({"n": 0})),
+        Some(json!({"n": 0, "label": "harbour"})),
     );
     assert_eq!(put.0, 200, "{}", put.1);
     (writer, w)
@@ -192,6 +193,19 @@ fn a_standby_serve_takes_the_lease_once_the_writers_process_is_gone() {
         (&json!("read_only"), &json!(true)),
         "{}",
         refused.1
+    );
+    let ingest = ask(s, "POST", "/lakes/finance/ingest/bank", None);
+    assert_eq!(
+        ingest.0, 503,
+        "a direct ingest on the standby must be refused before any line: {}",
+        ingest.1
+    );
+    let situation = &serde_json::from_str::<serde_json::Value>(&ingest.1).unwrap()["situation"];
+    assert_eq!(
+        (&situation["code"], &situation["leased_elsewhere"]),
+        (&json!("read_only"), &json!(true)),
+        "{}",
+        ingest.1
     );
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(
@@ -273,4 +287,45 @@ fn a_standby_serve_without_a_door_ends_with_its_stdio_client_while_it_stands_by(
     assert_eq!(put.0, 200, "the writer must keep its lease: {}", put.1);
     drop(writer.stdin.take());
     assert!(ended(&mut writer));
+}
+
+/// `lakelands` at `dir` with `args`: its status, stdout and stderr.
+fn cli(dir: &Path, args: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_lakelands"))
+        .arg("--root")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn query_reads_beside_a_serve_that_holds_the_lease() {
+    let (first, _) = roots("serve-beside");
+    let (mut writer, _) = writing(&first);
+
+    let (ok, out, err) = cli(&first, &["query", "--cypher", "MATCH (n:item) RETURN n.n"]);
+    assert!(ok, "query must run beside the writer: {out} {err}");
+    assert!(err.contains("reading beside the running writer"), "{err}");
+    // The record the writer folded is on the page; a projection that is
+    // empty or behind has no row for it.
+    assert!(
+        out.contains(r#""rows":[{"n.n":0}]"#),
+        "it reads what the writer folded: {out}"
+    );
+    let (ok, out, err) = cli(&first, &["search", "--type", "item", "--text", "harbour"]);
+    assert!(ok, "search must run beside the writer: {out} {err}");
+    assert!(out.contains("i0"), "it ranks what the writer folded: {out}");
+    assert!(err.contains("reading beside the running writer"), "{err}");
+
+    writer.kill().unwrap();
+    let _ = writer.wait();
+    let (ok, _, err) = cli(&first, &["query", "--cypher", "MATCH (n:item) RETURN n.n"]);
+    assert!(ok, "{err}");
+    assert!(!err.contains("beside the running writer"), "{err}");
 }

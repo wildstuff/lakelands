@@ -445,7 +445,14 @@ records, from 0), `from` (the first record of its window: every record
 before it is committed, none from it on) and `record` (its `type` and
 `key`) beside it, and `quarantine_full` (`{"max":…}`) where the record
 was refused past `limits.quarantined_max`; send the body again from record `from`, the refused
-one left out or mended. A refused ingest is
+one left out or mended. A process that does not hold the lease
+refuses an ingest before the body is read: `503`, `unavailable` /
+`read_only` with `leased_elsewhere: true`, and no line. A lease lost
+while the ingest streams ends it with that refusal as its last line
+under the `200` already sent; a client meets the status when it called
+a standby, the last line when the lease moved under it. A writer
+that lost its lease takes it again on its next write: the first answers
+`LeaseNotHeld` with nothing appended, to be sent once more. A refused ingest is
 answered even while the body is still arriving: the server reads the
 rest of the body and drops it, for at most fifteen seconds beside the
 answer and as long again before it closes, so a client that sends on
