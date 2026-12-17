@@ -1612,19 +1612,42 @@ fn refused_key(e: &Error) -> bool {
 /// a page each, until it is full. A record whose calls do not all join
 /// stops its entry there. A call no backing bound here makes is left out,
 /// unless its output is recorded and not a failure to call again: its
-/// field waits. `None` where `whose` has no entry. Each page is a job of
-/// its own, so a write waits for a page, never for a batch. A page of
+/// field waits. `None` where `whose` has no entry. The pages are read in
+/// one job, as many as a batch holds, so the queue is entered once. A page of
 /// another write's entry the key store refuses leaves that entry out, owed
 /// as it was: the refusal is that write's, never this one's.
 async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
     let mine = whose.clone();
-    let Some((entries, risky)) = exec::write(lake, move |l| Ok(listed(l, &whose))).await? else {
+    // One job lists the entries and reads their pages, up to what a batch
+    // holds: a function call is a batch of its own, and a batch of
+    // embeddings ends at `EMBED_BATCH` calls.
+    let job = move |l: &Turn<'_>| {
+        let Some((entries, risky)) = listed(l, &whose) else {
+            return Ok(None);
+        };
+        let (mut pages, mut calls) = (Vec::new(), 0);
+        for (at, read) in entries {
+            let rows = page(l, &read);
+            if let Ok((rows, _)) = &rows {
+                let due = rows.iter().flat_map(|(_, c)| c.iter());
+                let (n, call) = due.fold((0, false), |(n, f), (d, _)| {
+                    (n + 1, f || matches!(d.call, Call::Function { .. }))
+                });
+                calls += if call { EMBED_BATCH } else { n };
+            }
+            pages.push((at, read, rows));
+            if calls >= EMBED_BATCH {
+                break;
+            }
+        }
+        Ok(Some((pages, risky)))
+    };
+    let Some((pages, risky)) = exec::write(lake, job).await? else {
         return Ok(None);
     };
     let mut batch = Batch::default();
-    for (at, read) in entries {
-        let o = read.clone();
-        let (rows, end) = match exec::write(lake, move |l| page(l, &o)).await {
+    for (at, read, rows) in pages {
+        let (rows, end) = match rows {
             Err(e) if refused_key(&e) && !mine.owns(&read.cause) => continue,
             r => r?,
         };
@@ -1764,39 +1787,36 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
         }
     };
     let asked: Vec<(Key, Value)> = asked.into_iter().map(|(k, v)| (k, written(v))).collect();
-    // Held by the first recording's job, before it records.
-    let mut hold = asked.clone();
+    // Held by the recording job, before it records.
+    let hold = asked.clone();
     answers.extend(asked);
-    let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
-    for (t, d, _) in &calls {
-        let k = key(d);
-        if refused.contains_key(t) {
-            continue;
-        }
-        if let Some(output) = answers.get(&k) {
-            let (d, output, was) = (d.clone(), output.clone(), known.contains(&k));
-            let (hold, done) = (std::mem::take(&mut hold), k.clone());
-            let recorded = exec::write(lake, move |l| {
-                l.writer().held.extend(hold);
-                record(l, d, output, was)?;
-                l.writer().held.remove(&done);
-                Ok(())
-            })
-            .await;
-            match recorded {
+    // One job records the batch and settles its entries: a key the store
+    // refuses stops its entry alone; any other failure leaves what is not
+    // recorded owed, its answers held.
+    let stopped = exec::write(lake, move |l| {
+        l.writer().held.extend(hold);
+        let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
+        for (t, d, _) in &calls {
+            let k = key(d);
+            if refused.contains_key(t) {
+                continue;
+            }
+            let Some(output) = answers.get(&k) else {
+                continue;
+            };
+            match record(l, d.clone(), output.clone(), known.contains(&k)) {
+                Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),
-                r => r?,
+                Err(e) => return Err(e),
             }
             known.insert(k);
         }
-    }
-    let stopped = (refused.iter()).map(|(t, e)| (took[*t].read.cause, e.clone()));
-    let stopped: Vec<(Position, Error)> = stopped.collect();
-    let mut took: Vec<Took> = (took.into_iter().enumerate())
-        .filter(|(i, _)| !refused.contains_key(i))
-        .map(|(_, t)| t)
-        .collect();
-    exec::write(lake, move |l| {
+        let stopped = (refused.iter()).map(|(t, e)| (took[*t].read.cause, e.clone()));
+        let stopped: Vec<(Position, Error)> = stopped.collect();
+        let mut took: Vec<Took> = (took.into_iter().enumerate())
+            .filter(|(i, _)| !refused.contains_key(i))
+            .map(|(_, t)| t)
+            .collect();
         propose(l, &took)?;
         let mut w = l.writer();
         took.sort_by_key(|t| std::cmp::Reverse(t.at));
@@ -1809,7 +1829,7 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
                 false => w.owed[t.at] = t.left,
             }
         }
-        Ok(())
+        Ok(stopped)
     })
     .await?;
     Ok(stopped)
