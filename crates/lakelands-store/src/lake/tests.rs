@@ -1022,6 +1022,23 @@ async fn a_lost_lease_drops_the_lakes_held_windows() {
     assert!(open.expect("its name is free").is_empty());
 }
 
+/// A handle with no lease, and no lost one to take again, refuses an
+/// ingest before any line; the lost writer above is let through.
+#[tokio::test]
+async fn a_handle_without_the_lease_refuses_an_ingest_whole() {
+    let o = owned("ingest-standby");
+    o.0.unleased();
+    let refused = windowed(&o, ("w", WindowEnd::Open), &[]).await;
+    let situation = refused.expect_err("refused").situation().cloned();
+    assert!(matches!(
+        situation,
+        Some(Situation::ReadOnly {
+            leased_elsewhere: true,
+            ..
+        })
+    ));
+}
+
 /// A window no call named for `held_window_secs` is dropped at the next
 /// call that names any, before that call's records are counted.
 #[tokio::test]
