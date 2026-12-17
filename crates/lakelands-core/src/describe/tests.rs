@@ -1,5 +1,5 @@
 use super::*;
-use lakelands_api::ontology::{Assignment, FieldDecl, FieldType, Risk, StorageKind};
+use lakelands_api::ontology::{Assignment, FieldDecl, FieldType, Risk, StorageKind, UniqueDecl};
 use lakelands_api::principal::{Grants, PrincipalKind, TypeGrants};
 use lakelands_api::tools::{Door, tools};
 use lakelands_api::{FieldName, Position};
@@ -23,6 +23,16 @@ fn declared() -> Vec<Declared> {
             field("note", Authority::Authored),
         ],
         field_meta: true,
+        unique: vec![
+            UniqueDecl {
+                name: "by_note".into(),
+                fields: vec!["note".into()],
+            },
+            UniqueDecl {
+                name: "by_pair".into(),
+                fields: vec!["note".into(), "amount".into()],
+            },
+        ],
         description: Some("A bill".into()),
         ..Default::default()
     };
@@ -255,4 +265,26 @@ fn a_declaration_is_shown_as_the_one_in_force_and_listed_as_it_is_proposed() {
         assert_eq!(sight.shows(&trigger(None)), shown[3]);
         assert!(sight.lists(&trigger(None)));
     }
+}
+
+#[test]
+fn a_unique_set_is_told_whole_to_one_who_reads_every_field_it_names() {
+    let d = declared();
+    let names = |who: &Principal| {
+        let t = one_type(&"invoice".into(), &d, who).unwrap();
+        t.unique
+            .iter()
+            .map(|u| u.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    let note = ("note", Access::Read);
+    assert_eq!(
+        names(&who(&[note, ("amount", Access::Read)])),
+        ["by_note", "by_pair"]
+    );
+    assert_eq!(
+        names(&who(&[note, ("amount", Access::Masked)])),
+        ["by_note"]
+    );
+    assert!(names(&who(&[("amount", Access::Read), ("note", Access::None)])).is_empty());
 }

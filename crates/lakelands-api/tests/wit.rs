@@ -774,6 +774,10 @@ fn type_description() -> TypeDescription {
         stranded: 1,
         cut: vec!["2024a".into()],
         constraints: vec![constraint_decl()],
+        unique: vec![UniqueDecl {
+            name: "u".into(),
+            fields: vec!["f".into()],
+        }],
         value_types: vec![ValueTypeDecl {
             name: "money".into(),
             kind: StorageKind::Decimal,
