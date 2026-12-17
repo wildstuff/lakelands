@@ -293,7 +293,8 @@ road.
 
 - `put_declaration` deletes a type's order rows and writes or drops
   `sorted.<type>`. A pair's state goes with them: a setting put before the
-  declaration, or a declaration put over a built pair, puts the pair back at
+  declaration, or a declaration put over a built pair that changes more than
+  documentation (041), puts the pair back at
   `Start`, so no reader takes rows the declaration removed. A task filling that
   pair starts it over.
 - A rebuild from the log fills the pair whole and writes `kept`.
