@@ -18,7 +18,7 @@ check! { WINDOW_ABANDONED = an_abandoned_window_writes_nothing_and_abandoning_ag
 check! { WINDOW_UNKNOWN = a_call_naming_a_window_never_opened_is_refused_unknown, "135: a `hold` or a `commit` of a window never opened is refused `ingest_window_unknown` and writes nothing" }
 check! { WINDOW_OPEN_TWICE = opening_a_held_window_again_is_refused_and_keeps_it, "135: an `open` of a window already held is refused `ingest_window_open`; nothing of the call is staged and the held window still commits" }
 check! { WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it, "135: a call whose source or options are not those its window was opened with, or that sets `commit_window` or `run`, is refused `ingest_window_mismatch` naming the first that differs, and the window is dropped" }
-check! { WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped, "135: the call that would stage past `limits.held_window_records` over all the lake's windows is refused `ingest_window_over` naming it; its window is dropped, the others are kept, and at 0 no window is held", given }
+check! { WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped, "135: the call that would stage past `limits.held_window_records` over all the lake's windows, its own records counted as it stages them, is refused `ingest_window_over` naming it; its window is dropped, the others are kept, and at 0 no window is held", given }
 check! { WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records, "135: an open window costs `limits.held_window_records` one unit before it stages anything: the opening past it is refused `ingest_window_over` and holds nothing, and one opens again once another is abandoned", given }
 check! { WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window, "135: an `open` by a caller without the ingest grant is refused as not granted, as its commit would be, and holds nothing" }
 check! { WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_drops_its_window, "135: a `hold`, a `commit` or an `abandon` by a caller its ingest grant was taken from since its window opened is refused as not granted, writes nothing and drops the window" }
@@ -253,12 +253,13 @@ async fn a_window_past_the_lakes_held_records_is_refused_and_dropped(
         .await
         .map_err(|e| Failure::new(format!("a lake that holds 4: {e}")))?;
     let l = Lake::of(store.as_ref());
+    let over = Case::IngestWindowOver { max: 4 };
+    refuses((&store, &l), at(Open, opts.clone()), docs(5), over.clone()).await?;
     let mut beside = at(Open, opts.clone());
     beside.window.as_mut().expect("a window").id = WindowId("beside".into());
     let open = fed(&l, &l.own, beside.clone(), docs(2)).await;
     ensure!(open.is_ok(), "two are held: {open:?}");
     staged(&l, Open, &opts, docs(2)).await?;
-    let over = Case::IngestWindowOver { max: 4 };
     refuses((&store, &l), at(Hold, opts.clone()), docs(1), over).await?;
     gone(&store, &l).await?;
     beside.window.as_mut().expect("a window").end = Commit;
