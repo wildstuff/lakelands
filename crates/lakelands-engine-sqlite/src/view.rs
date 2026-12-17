@@ -27,6 +27,7 @@ use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Declaration, Proposal, ProposalFilter};
 use lakelands_core::engines::{self, Holders, decode};
 use lakelands_core::feed::{self, Seek};
+use lakelands_core::log::vector_blob_value;
 use rusqlite::{Connection, ToSql, params};
 
 use crate::handle::SqliteLake;
@@ -405,7 +406,7 @@ pub(crate) const RECORD_AT: &str = "SELECT ty, key, since, state FROM (SELECT r.
 /// seam and input at or before the position, and whether it still holds
 /// there. A view's state is recorded again at every change of its
 /// counters; none of its other states is read (lakelands#575).
-const OUTPUT_AT: &str = "SELECT since, state FROM (SELECT since, state, until FROM outputs WHERE seam = ?1 \
+const OUTPUT_AT: &str = "SELECT since, state, data FROM (SELECT since, state, data, until FROM outputs WHERE seam = ?1 \
      AND input = ?2 AND since <= ?3 ORDER BY since DESC LIMIT 1) WHERE until IS NULL OR until > ?3";
 
 /// The statements that seek one record's state, as the engine runs them:
@@ -548,6 +549,23 @@ pub(crate) fn lexical(
 }
 
 impl SqliteView<'_> {
+    /// The value of the cold output recorded at `at`, read from the log:
+    /// the projection dropped its copy of it ([`Compact::Outputs`]).
+    fn cold(&self, at: Position) -> Result<Value> {
+        use lakelands_api::error::{Part, damaged};
+        let events = crate::lock(&self.lake.log).read(at, 1)?;
+        let held = (events.iter().find(|e| e.position == at)).map(lakelands_core::log::output_held);
+        match held {
+            Some(Ok(Some(value))) => Ok(value),
+            Some(Err(flaw)) => Err(damaged(Part::Log, Some(at), flaw)),
+            _ => Err(damaged(
+                Part::Log,
+                Some(at),
+                lakelands_api::error::Flaw::Disagrees,
+            )),
+        }
+    }
+
     /// Run `f` in one read transaction at the view's position; an empty
     /// projection answers `empty`.
     fn read<R>(&self, empty: R, f: impl FnOnce(&Read<'_>) -> Result<R>) -> Result<R> {
@@ -1921,12 +1939,23 @@ impl ProjectionView for SqliteView<'_> {
             let row = (r.conn.prepare_cached(OUTPUT_AT))
                 .and_then(|mut s| {
                     let args = params![seam, input.0, r.at()];
-                    s.query_row(args, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
-                        .optional()
+                    s.query_row(args, |r| {
+                        let data = r.get::<_, Option<Vec<u8>>>(2)?;
+                        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, data))
+                    })
+                    .optional()
                 })
                 .map_err(sql)?;
-            let decoded =
-                row.map(|(since, s)| Ok((Position(since as u64), decode(&s, "a state")?)));
+            let decoded = row.map(|(since, s, data)| {
+                let at = Position(since as u64);
+                let value = match data {
+                    Some(bytes) => vector_blob_value(&bytes),
+                    // A cold output (`state` empty) is held by the log.
+                    None if s.is_empty() => self.cold(at)?,
+                    None => decode(&s, "a state")?,
+                };
+                Ok((at, value))
+            });
             decoded.transpose()
         })
     }

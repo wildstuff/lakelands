@@ -465,6 +465,11 @@ pub trait ProjectionStore: Send + Sync {
     /// (`docs/decisions/040-maintenance-never-changes-an-answer.md`). An
     /// act reclaims in these steps, a turn each
     /// (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`).
+    /// [`Compact::Outputs`] lets go of the value an embedding output holds
+    /// once no head vector came from it: the row stays, and
+    /// [`ProjectionView::output`] answers its value from the log at the
+    /// position it was recorded at, so the answer is the same
+    /// (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
     fn compact_step(&self, how: Compact) -> Result<Reclaimed>;
 
     /// One step of keeping an order index the lake chose beside the log
@@ -527,6 +532,10 @@ pub enum Compact {
     Journal,
     /// At most this many bytes of free pages.
     Pages(u64),
+    /// At most this many values of embedding outputs that no head vector
+    /// came from: the row stays, and a read of it is answered from the log
+    /// at its position. Needs the writer's lock.
+    Outputs(u32),
 }
 
 /// A step of building or dropping an order index the lake chose.
@@ -1113,7 +1122,10 @@ pub trait ProjectionView {
     }
 
     /// A seam's recorded output for this input, if recorded, with the
-    /// position it was recorded at.
+    /// position it was recorded at. The projection may hold no copy of the
+    /// value (an embedding output no head vector came from, after a
+    /// [`Compact::Outputs`] step): it is then read from the log at that
+    /// position, and the answer is as it was.
     fn output(&self, seam: &str, input: &Digest) -> Result<Option<(Position, Value)>>;
 
     /// The ids of the bases no record's state names, ascending: what a

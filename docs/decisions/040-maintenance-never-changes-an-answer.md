@@ -88,6 +88,15 @@ feed and the export are compared byte for byte, on every engine.
   Its recall against the reference holds through both. This is the one
   exception, and it covers pgvector-indexed fields only
   (`docs/decisions/043-an-index-asked-for-answers-its-set.md`).
+- **An output may leave the projection.** `Compact::Outputs(n)` lets go,
+  under the writer's lock and at most `n` values a step, of the value of an
+  embedding output whose blob no head vector came from. The row stays, and
+  `output`, `output_at` and every as-of read answer from the log at the
+  row's position: the answer is the same, only where it is read from
+  differs. Only an output the log holds in the clear goes (a sealed one
+  stays); verb, `function:`, `sys:` and error outputs, superseded vectors
+  and record history are never touched
+  (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
 - **Not a door.** It is the host's act, beside `rebuild`, `checkpoint`,
   `age` and `purge_source`, with no MCP tool and no REST route. A
   `lakelands-client` answers it as unbound, naming it.

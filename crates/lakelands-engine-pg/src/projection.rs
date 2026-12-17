@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS {s}.members (
 ){pt};
 CREATE TABLE IF NOT EXISTS {s}.outputs (
     seam TEXT NOT NULL, input TEXT NOT NULL, since BIGINT NOT NULL,
-    state TEXT NOT NULL,
+    state TEXT NOT NULL, data BYTEA,
     PRIMARY KEY (seam, input, since)
 ){pt};
 {heads}CREATE TABLE IF NOT EXISTS {s}.routes (
@@ -281,9 +281,11 @@ CREATE TABLE IF NOT EXISTS {s}.thinned (
 {vs}CREATE TABLE IF NOT EXISTS {s}.vectors (
     ty TEXT NOT NULL, key TEXT COLLATE \"C\" NOT NULL, field TEXT NOT NULL,
     since BIGINT NOT NULL, until BIGINT, single BOOLEAN NOT NULL, data BYTEA NOT NULL,
+    out BIGINT,
     PRIMARY KEY (ty, key, field, since)
 );
 CREATE INDEX IF NOT EXISTS vectors_head ON {s}.vectors (ty, field, key) WHERE until IS NULL;
+CREATE INDEX IF NOT EXISTS vectors_out ON {s}.vectors (out) WHERE until IS NULL AND out IS NOT NULL;
 "
         )
     }
@@ -350,7 +352,7 @@ fn heads_sql(s: &str, pt: &str) -> String {
 /// table changes so that a projection made before would answer wrongly,
 /// not fail: one made with another layout is never read, and is rebuilt
 /// from the log.
-pub(crate) const LAYOUT: u64 = 14;
+pub(crate) const LAYOUT: u64 = 15;
 
 /// Every table of a lake's schema: the log's and the lease's, then the
 /// projection's.
@@ -2361,6 +2363,8 @@ pub(crate) struct Buffer {
     proposals: BTreeMap<(Vec<String>, i64), String>,
     quarantined: BTreeMap<(Vec<String>, i64), String>,
     outputs: BTreeMap<(Vec<String>, i64), String>,
+    /// The bytes of the outputs that are embeddings, none for the rest.
+    output_data: BTreeMap<(Vec<String>, i64), Option<Vec<u8>>>,
     members: BTreeMap<(Vec<String>, i64), bool>,
     /// The feed index's rows of the events applied.
     routes: Vec<Route>,
@@ -2451,8 +2455,9 @@ impl Buffer {
 
     /// Every state of a seam's output for one input goes, likewise.
     pub(crate) fn drop_output(&mut self, seam: &str, input: &str) {
-        self.outputs
-            .retain(|(ident, _), _| ident[0] != seam || ident[1] != input);
+        let gone = |(ident, _): &(Vec<String>, i64)| ident[0] != seam || ident[1] != input;
+        self.outputs.retain(|k, _| gone(k));
+        self.output_data.retain(|k, _| gone(k));
         (self.dropped_outputs).insert((seam.to_owned(), input.to_owned()));
     }
 
@@ -2591,8 +2596,16 @@ impl Buffer {
         self.quarantined.insert((ident, at.0 as i64), state);
     }
 
-    pub(crate) fn output(&mut self, seam: &str, input: &str, at: Position, state: String) {
+    pub(crate) fn output(
+        &mut self,
+        seam: &str,
+        input: &str,
+        at: Position,
+        state: String,
+        data: Option<Vec<u8>>,
+    ) {
         let ident = vec![seam.to_owned(), input.to_owned()];
+        self.output_data.insert((ident.clone(), at.0 as i64), data);
         self.outputs.insert((ident, at.0 as i64), state);
     }
 
@@ -2928,6 +2941,26 @@ impl Buffer {
         PROPOSALS.put_many(db, names, &self.proposals, &[])?;
         QUARANTINED.put_many(db, names, &self.quarantined, &[])?;
         OUTPUTS.put_many(db, names, &self.outputs, &[])?;
+        if !self.output_data.is_empty() {
+            let (mut seams, mut inputs, mut since, mut data) = (vec![], vec![], vec![], vec![]);
+            for ((ident, at), bytes) in &self.output_data {
+                seams.push(ident[0].as_str());
+                inputs.push(ident[1].as_str());
+                since.push(*at);
+                data.push(bytes.as_deref());
+            }
+            // The bytes of an embedding, and none for a state written over
+            // one.
+            db.execute(
+                &format!(
+                    "UPDATE {} o SET data = b.data FROM unnest($1::text[], $2::text[], \
+                     $3::int8[], $4::bytea[]) AS b(seam, input, since, data) \
+                     WHERE o.seam = b.seam AND o.input = b.input AND o.since = b.since",
+                    names.t("outputs")
+                ),
+                &[&seams, &inputs, &since, &data],
+            )?;
+        }
         MEMBERS.put_many(db, names, &self.members, &[])?;
         let mut latest = Vec::with_capacity(heads.len());
         let mut settings = Vec::new();
@@ -3155,6 +3188,8 @@ struct VectorRows {
     until: Vec<Option<i64>>,
     single: Vec<bool>,
     data: Vec<Vec<u8>>,
+    /// The output row each vector came from, where one did.
+    out: Vec<Option<i64>>,
 }
 
 impl VectorRows {
@@ -3241,6 +3276,7 @@ impl Buffer {
                 written.push(ident, &f, *at, until);
                 written.single.push(e.single);
                 written.data.push(e.data);
+                written.out.push(lakelands_core::log::vector_source(r, &f));
             }
             for (f, since) in put.ended {
                 ended.push(ident, &f, since.0 as i64, Some(*at));
@@ -3273,12 +3309,14 @@ impl Buffer {
             let [tys, keys, fields] = &w.ident;
             db.execute(
                 &format!(
-                    "INSERT INTO {t} (ty, key, field, since, until, single, data) \
-                     SELECT * FROM {ident}, $5::int8[], $6::bool[], $7::bytea[]) \
+                    "INSERT INTO {t} (ty, key, field, since, until, single, data, out) \
+                     SELECT * FROM {ident}, $5::int8[], $6::bool[], $7::bytea[], $8::int8[]) \
                      ON CONFLICT (ty, key, field, since) DO UPDATE SET until = EXCLUDED.until, \
-                     single = EXCLUDED.single, data = EXCLUDED.data"
+                     single = EXCLUDED.single, data = EXCLUDED.data, out = EXCLUDED.out"
                 ),
-                &[tys, keys, fields, &w.since, &w.until, &w.single, &w.data],
+                &[
+                    tys, keys, fields, &w.since, &w.until, &w.single, &w.data, &w.out,
+                ],
             )?;
         }
         if !ended.since.is_empty() {

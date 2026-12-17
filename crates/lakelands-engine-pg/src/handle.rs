@@ -47,7 +47,7 @@ use lakelands_api::record::{StoredRecord, Value};
 use lakelands_api::write::{Declaration, Proposal};
 use lakelands_core::engines;
 use lakelands_core::engines::pool::{Pool, Taken};
-use lakelands_core::log::reads_format;
+use lakelands_core::log::{reads_format, vector_blob};
 
 use crate::connect::{self, Db, Target};
 use crate::projection::{self, Buffer, HeadTypes, Names, PROJECTION_TABLES, RETIRED_TABLES};
@@ -1329,8 +1329,15 @@ impl ProjectionStore for PgLake {
     }
 
     fn put_output(&self, seam: &str, input: &Digest, output: &Value, at: Position) -> Result<()> {
-        let state = serde_json::to_string(output).expect("a value serialises");
-        self.stage(at, |b| b.output(seam, input.0.as_str(), at, state))
+        let blob = seam
+            .starts_with("embed:")
+            .then(|| vector_blob(output))
+            .flatten();
+        let state = match blob {
+            Some(_) => String::new(),
+            None => serde_json::to_string(output).expect("a value serialises"),
+        };
+        self.stage(at, |b| b.output(seam, input.0.as_str(), at, state, blob))
     }
 
     fn mark_applied(&self, applied: &Applied) -> Result<()> {
@@ -1402,6 +1409,20 @@ impl ProjectionStore for PgLake {
         };
         match how {
             Compact::Journal | Compact::Pages(_) => Ok(Reclaimed::nothing()),
+            Compact::Outputs(n) => {
+                let writing = self.writing()?;
+                let transaction = lock(&self.transaction);
+                if transaction.is_some() {
+                    return Err(Error::invalid(Case::CompactInTransaction));
+                }
+                let mut db = self.projecting(writing)?;
+                let _ = db.batch("ROLLBACK");
+                let more = cool(&mut db, &self.names, n)?;
+                Ok(Reclaimed {
+                    more,
+                    ..Reclaimed::nothing()
+                })
+            }
             Compact::Beside => self.reading(vacuum),
             Compact::Whole => {
                 let writing = self.writing()?;
@@ -1508,4 +1529,40 @@ pub fn export(location: &lakelands_api::Location, dir: &std::path::Path) -> Resu
     }
     check_name(&mut db, &names, &target.schema, &location.lake)?;
     log::export(&mut db, &names, dir)
+}
+
+/// One step of [`Compact::Outputs`]: the value of at most `n` outputs of an
+/// embedding that no head vector came from goes, each read back from the log
+/// first. An output the log holds only sealed stays as it is, marked so that
+/// no later step reads it again. Answers whether more may go.
+fn cool(db: &mut Db, names: &Names, n: u32) -> Result<bool> {
+    let (outputs, vectors) = (names.t("outputs"), names.t("vectors"));
+    let mut dropped = 0u32;
+    while dropped < n {
+        let rows = db.query(
+            &format!(
+                "SELECT seam, input, since FROM {outputs} o WHERE state = '' \
+                 AND data IS NOT NULL AND NOT EXISTS (SELECT 1 FROM {vectors} v \
+                 WHERE v.out = o.since AND v.until IS NULL) ORDER BY since LIMIT $1"
+            ),
+            &[&i64::from(n - dropped)],
+        )?;
+        if rows.is_empty() {
+            break;
+        }
+        for row in rows {
+            let (seam, input, since): (String, String, i64) = (row.get(0), row.get(1), row.get(2));
+            let held = log::output_at(db, names, Position(since as u64))?.is_some();
+            // A pinned row keeps its bytes: its state is no longer empty.
+            let set = if held { "data = NULL" } else { "state = '='" };
+            db.execute(
+                &format!(
+                    "UPDATE {outputs} SET {set} WHERE seam = $1 AND input = $2 AND since = $3"
+                ),
+                &[&seam, &input, &since],
+            )?;
+            dropped += u32::from(held);
+        }
+    }
+    Ok(dropped == n && n > 0)
 }
