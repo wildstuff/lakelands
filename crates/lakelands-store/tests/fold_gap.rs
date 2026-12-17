@@ -245,7 +245,7 @@ impl ProjectionStore for Failing {
     }
     fn compact_step(&self, how: Compact) -> Result<lakelands_api::engine::Reclaimed> {
         // A reclaim's other steps pass: it is counted, and fails, once.
-        if matches!(how, Compact::Beside | Compact::Pages(_)) {
+        if !matches!(how, Compact::Whole | Compact::Journal) {
             return self.inner.projection().compact_step(how);
         }
         let (fails, done) = &self.compact;
