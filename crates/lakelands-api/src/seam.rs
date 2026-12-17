@@ -595,6 +595,11 @@ numbers! {
         LeaseHeld = "lakelands_lease_held",
         /// The lease's fencing token while it is held, else 0.
         LeaseFence = "lakelands_lease_fence",
+        /// The bytes the projection takes where it is kept, as the
+        /// engine's `room` answers them: told at a writer's open, after a
+        /// seal and after a compact. The host refuses writes against its
+        /// own disk budget from it; the store sets no limit.
+        ProjectionBytes = "lakelands_projection_bytes",
     }
 }
 

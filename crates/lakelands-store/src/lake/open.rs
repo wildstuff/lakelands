@@ -258,6 +258,7 @@ impl Lake {
             let w = lake.writer();
             if w.lease.is_some() {
                 lake.publish(&w);
+                lake.projection_bytes();
             }
         }
         assembled.rebuilt_at_open = said;

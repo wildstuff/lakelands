@@ -1311,6 +1311,16 @@ What a host can do later, and what each way loses:
   promised. A dangling reference is listed with `eq` or `in` over the
   field, resolved, and read as `borrowed_gone`.
 
+## Refusing writes against a disk budget
+
+The store sets no limit on what a lake takes on disk. It tells the meter the bytes its
+projection takes as the level `lakelands_projection_bytes`, at a writer's open, after every
+seal and after every compact, so the interval follows the rate of writes. The host compares
+that level with the disk budget it sets for the lake and stops admitting writes before the
+disk fills; the log's own size is the host's to measure where it keeps it. The store's last
+line is the `no_room` outage, which a write meets only when the disk is already full. The memory
+engine tells 0.
+
 ## Serving a lake from more than one process
 
 A lake has one writer: the process that holds its lease. Another process
