@@ -287,3 +287,35 @@ fn a_standby_serve_without_a_door_ends_with_its_stdio_client_while_it_stands_by(
     drop(writer.stdin.take());
     assert!(ended(&mut writer));
 }
+
+/// `lakelands` at `dir` with `args`: its status, stdout and stderr.
+fn cli(dir: &Path, args: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_lakelands"))
+        .arg("--root")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn query_reads_beside_a_serve_that_holds_the_lease() {
+    let (first, _) = roots("serve-beside");
+    let (mut writer, _) = writing(&first);
+
+    let (ok, out, err) = cli(&first, &["query", "--cypher", "MATCH (n:item) RETURN n.n"]);
+    assert!(ok, "query must run beside the writer: {out} {err}");
+    assert!(out.contains('0'), "it reads what the writer folded: {out}");
+    assert!(err.contains("reading beside the running writer"), "{err}");
+
+    writer.kill().unwrap();
+    let _ = writer.wait();
+    let (ok, _, err) = cli(&first, &["query", "--cypher", "MATCH (n:item) RETURN n.n"]);
+    assert!(ok, "{err}");
+    assert!(!err.contains("beside the running writer"), "{err}");
+}

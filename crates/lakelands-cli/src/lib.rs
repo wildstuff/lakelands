@@ -210,6 +210,35 @@ async fn serving_open(
     Ok(store)
 }
 
+/// Whether this run only reads, so that a lease held elsewhere need not
+/// refuse it: `query` and `search`. A preflight takes the writer's own
+/// handle (the store refuses it on a read-only one), so it stays a
+/// writer's open, and its help names the REST route beside `serve`.
+fn reads_beside_writer(name: &str) -> bool {
+    matches!(name, "query" | "search")
+}
+
+/// Open the lake as its writer where the lease is free, as `query` always
+/// has (it folds what the log holds beyond the projection), and read-only
+/// where another process holds it: that handle reads what the writer
+/// folded, and the one line on stderr says so.
+async fn beside_writer(
+    location: Location,
+    seams: Seams,
+    open: &Opener<'_>,
+) -> Result<Arc<dyn LakeStore>> {
+    use lakelands_api::error::Situation;
+    match open(location.clone(), OpenMode::Create, seams.clone()).await {
+        Err(e) if matches!(e.situation(), Some(Situation::LeaseHeld { .. })) => {
+            eprintln!(
+                "lakelands: another process holds the lease; reading beside the running writer what it has folded"
+            );
+            Ok(open(location, OpenMode::Read, seams).await?)
+        }
+        other => Ok(other?),
+    }
+}
+
 /// Until the tries of every standby of `standing` come to their end: the
 /// first error one answers, as soon as it answers it.
 async fn taken(mut standing: Vec<lakelands_store::Standing>) -> Result<()> {
@@ -409,7 +438,7 @@ fn command() -> Command {
                         .help("The source whose records are retired"),
                 )
                 .arg(Arg::new("type").long("type").value_name("TYPE").value_parser(clap::builder::NonEmptyStringValueParser::new()).help("Retire only what the source brought into this type and its relations' links"))
-                .arg(Arg::new("preflight").long("preflight").action(ArgAction::SetTrue).conflicts_with("report").help("Say what the purge would retire and strand, appending nothing"))
+                .arg(Arg::new("preflight").long("preflight").action(ArgAction::SetTrue).conflicts_with("report").help("Say what the purge would retire and strand, appending nothing; it needs the writer, so beside a running `serve` ask `GET …/purge/<source>` of its door"))
                 .arg(Arg::new("report").long("report").value_name("ID").help("Purge only if the preflight with this id is of this purge and the lake has not moved since")),
         )
         .subcommand(
@@ -423,7 +452,7 @@ fn command() -> Command {
                         .value_parser(clap::builder::NonEmptyStringValueParser::new())
                         .help("The source to forget"),
                 )
-                .arg(Arg::new("preflight").long("preflight").action(ArgAction::SetTrue).conflicts_with("report").help("Say what the act would erase and retire, and how long it would hold the writer, appending nothing; what `forget` does without --report"))
+                .arg(Arg::new("preflight").long("preflight").action(ArgAction::SetTrue).conflicts_with("report").help("Say what the act would erase and retire, and how long it would hold the writer, appending nothing; what `forget` does without --report; it needs the writer, so a running `serve` that holds the lease refuses it (REST has no forget)"))
                 .arg(Arg::new("report").long("report").value_name("ID").help("Forget, only under the id of a preflight of this source at its position")),
         )
         .subcommand(
@@ -446,7 +475,7 @@ fn command() -> Command {
                         .arg(Arg::new("seen-before").long("seen-before").value_name("RFC3339").value_parser(|s: &str| lakelands_api::Timestamp::parse(s).map_err(|e| e.to_string())).help("Take back what the source wrote of what it says it observed before this instant (its seen_at): RFC 3339, or a date at midnight UTC"))
                         .group(clap::ArgGroup::new("selection").args(["before", "delivery", "seen-before"]).required(true))
                         .arg(Arg::new("require-shredded").long("require-shredded").action(ArgAction::SetTrue).help("Refuse while a value of an erasable field would be redacted only, its key version not destroyed"))
-                        .arg(Arg::new("preflight").long("preflight").action(ArgAction::SetTrue).conflicts_with("report").help("Say what the act would take, retire and leave broken, and how long it would hold the writer, appending nothing; what `values remove` does without --report"))
+                        .arg(Arg::new("preflight").long("preflight").action(ArgAction::SetTrue).conflicts_with("report").help("Say what the act would take, retire and leave broken, and how long it would hold the writer, appending nothing; what `values remove` does without --report; it needs the writer, so beside a running `serve` ask `POST …/purge/<source>/values` of its door"))
                         .arg(Arg::new("report").long("report").value_name("ID").help("Take back, only under the id of a preflight of this removal at its position")),
                 ),
         )
@@ -897,6 +926,8 @@ async fn dispatch(
         };
         if name == "serve" {
             serving_open(&root, location, seams, open, &mut standing).await?
+        } else if reads_beside_writer(name) {
+            beside_writer(location, seams, open).await?
         } else {
             open(location, OpenMode::Create, seams).await?
         }
