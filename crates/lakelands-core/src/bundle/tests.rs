@@ -1682,13 +1682,15 @@ fn a_unique_lowers_in_the_order_written_from_a_bare_field_or_a_list() {
 
 #[test]
 fn a_unique_the_declare_door_would_refuse_is_refused() {
-    let head =
-        "name: person\nfields:\n  email: text\nconstraints:\n  c:\n    holds: email = email\n";
+    let head = "name: person\nfields:\n  email: text\n  net: number\n  gross: { type: number, derived: \"net * 2\" }\n  blob: json\n  active: boolean\n  born: date\nconstraints:\n  c:\n    holds: email = email\n";
     for tail in [
         "unique:\n  by: []\n",
         "unique:\n  by: [email, email]\n",
         "unique:\n  by: nope\n",
         "unique:\n  c: email\n",
+        "unique:\n  by: gross\n",
+        "unique:\n  by: blob\n",
+        "unique:\n  by: [active, born]\n",
     ] {
         let doc = format!("{head}{tail}");
         one(
