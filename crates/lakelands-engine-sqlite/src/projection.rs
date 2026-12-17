@@ -2418,6 +2418,10 @@ pub(crate) fn put_declaration(
 ) -> Result<Option<TypeName>> {
     let ident = engines::declaration_key(&d.declaration);
     let state = serde_json::to_string(d).expect("a declaration serialises");
+    let old = match &d.declaration {
+        Declaration::Type(t) => type_at(conn, &t.name, None)?,
+        _ => None,
+    };
     let held = DECLARATIONS.put(conn, &[&ident], d.since, &state)?;
     let Declaration::Type(t) = &d.declaration else {
         return Ok(None);
@@ -2440,6 +2444,9 @@ pub(crate) fn put_declaration(
         if head.as_ref() != Some(t) {
             return Ok(None);
         }
+    }
+    if !engines::reindexes(old.as_ref(), t) {
+        return Ok(None);
     }
     // The rows go whole: the declaration may have dropped a field the index
     // kept. The mark follows the fields it leaves the index, which the

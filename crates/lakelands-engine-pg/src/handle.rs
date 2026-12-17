@@ -68,10 +68,10 @@ struct Transaction {
     /// declaration: the commit indexes their older records under it.
     redeclared: BTreeMap<TypeName, Position>,
     /// The types whose `vector_index.<type>` setting a page wrote, each with
-    /// the setting's position, and the types declared in it: the commit
-    /// builds their graphs again, once.
+    /// the setting's position: the commit builds their graphs again, once,
+    /// with those of the types it indexes again, since a redeclaration may
+    /// change a field's dimensions or drop it.
     asked: BTreeMap<TypeName, Position>,
-    declared: BTreeSet<TypeName>,
     /// The records its pages wrote, erased or indexed, for the graphs.
     touched: Touched,
     /// The declarations and the `lookup_index.<type>` settings it put: the
@@ -1101,7 +1101,6 @@ impl ProjectionStore for PgLake {
             buffer,
             redeclared,
             mut asked,
-            declared,
             mut touched,
             put,
             relook,
@@ -1136,7 +1135,8 @@ impl ProjectionStore for PgLake {
                     // A build's swap waits for this commit, or this for it.
                     vector_index::lock_fold(&mut db, &self.names)?;
                 }
-                let again: BTreeSet<TypeName> = asked.into_keys().chain(declared).collect();
+                let again: BTreeSet<TypeName> =
+                    asked.into_keys().chain(redeclared.into_keys()).collect();
                 for ty in &again {
                     vector_index::rebuild(&mut db, &self.names, v, ty, build)?;
                 }
@@ -1211,11 +1211,6 @@ impl ProjectionStore for PgLake {
         let mut db = self.projecting(writing)?;
         if let Some(ty) = projection::put_declaration(&mut db, &self.names, &mut t.types, &d)? {
             t.redeclared.insert(ty, at);
-        }
-        // A redeclaration may change a field's dimensions or drop it: the
-        // type's graphs are built again under it at the commit.
-        if let Declaration::Type(ty) = declaration {
-            t.declared.insert(ty.name.clone());
         }
         Ok(())
     }
