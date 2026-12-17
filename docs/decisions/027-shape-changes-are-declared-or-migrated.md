@@ -1060,3 +1060,5 @@ to `docs/decisions/006-grants-not-roles.md` at lakelands#817.
   migrating, and declaring it again remains the way. Held by
   `MIGRATE_WITH_ITS_VIEWS`, `MIGRATE_WITH_ITS_VIEWS_UNAPPLIED` and
   `MIGRATE_WITH_ITS_VIEWS_JUDGED`.
+
+- Amended 2026-12-17 (lakelands#2191): a relation that stores no edge (derived or `via`) reshapes nothing; dropping, retargeting or narrowing it is declared. Only a relation carried by link records still needs a migration. Held by `NO_EDGE_NO_MIGRATION`.

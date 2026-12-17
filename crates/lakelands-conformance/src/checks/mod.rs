@@ -884,6 +884,7 @@ pub const ALL: &[Check] = &[
     derived_relations::RANK_AS_LINKS,
     derived_relations::DECLARED_NOT_MIGRATED,
     derived_relations::PAIR_OF_TWO_KINDS,
+    derived_relations::NO_EDGE_NO_MIGRATION,
     conditional_edges::CONDITIONAL_WALK,
     conditional_edges::CONDITION_PROBED,
     conditional_edges::CONDITION_DECLARED,

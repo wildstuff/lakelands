@@ -14,13 +14,15 @@
 //!   only (descriptions, labels, authority other than to `writer`,
 //!   indexing marks); a new
 //!   optional field; a required field made optional; a new relation; a
-//!   relation whose cardinality only widens; any change to a view, which
+//!   relation whose cardinality only widens; a relation that stores no
+//!   edge (derived, or carried by a field of the record) dropped,
+//!   retargeted or narrowed; any change to a view, which
 //!   stores nothing, a view becoming a stored type included.
 //! - **Migrated** — a stored record could stop matching: a field or
-//!   relation removed; a field's type changed (its kind, value type,
+//!   relation carried by link records removed; a field's type changed (its kind, value type,
 //!   reference target or vector length); an optional field made
 //!   required; a required field added; the key changed, in its fields or
-//!   their order; a relation retargeted or its cardinality narrowed; a
+//!   their order; a link-carried relation retargeted or its cardinality narrowed; a
 //!   stored type turned into a view; a field added as `authority: writer`
 //!   or changed to it, since every live record must then take the writer
 //!   that made it (decision 084). The same rules hold for the fields a
@@ -35,6 +37,7 @@ use std::collections::BTreeMap;
 
 use lakelands_api::ontology::{Authority, Cardinality, FieldDecl, RelationDecl, TypeDecl};
 use lakelands_api::shape::view_shape;
+use lakelands_api::write::Carrier;
 use lakelands_api::{FieldName, RelationName};
 use serde::Serialize;
 
@@ -96,13 +99,31 @@ pub fn classify(before: &TypeDecl, after: &TypeDecl) -> Change {
     // A view stores nothing, whatever it becomes: no change of it reshapes
     // a stored record.
     let stores_nothing = before.view.is_some();
-    let (reasons, changes): (Vec<Reason>, Vec<Reason>) = all
-        .into_iter()
-        .partition(|r| !stores_nothing && reshapes(r));
+    // A relation that is not carried by link records stores no edge: what
+    // is done to it moves nothing stored, whatever the change.
+    let edgeless: Vec<&RelationName> = before
+        .relations
+        .iter()
+        .filter(|r| Carrier::of(r) != Carrier::Links)
+        .map(|r| &r.name)
+        .collect();
+    let (reasons, changes): (Vec<Reason>, Vec<Reason>) = all.into_iter().partition(|r| {
+        !stores_nothing && reshapes(r) && !relation_of(r).is_some_and(|n| edgeless.contains(&n))
+    });
     if reasons.is_empty() {
         Change::Declare { changes }
     } else {
         Change::Migrate { reasons }
+    }
+}
+
+/// The relation a reason is about, when it is about one.
+fn relation_of(reason: &Reason) -> Option<&RelationName> {
+    match reason {
+        Reason::RelationRemoved { relation }
+        | Reason::RelationRetargeted { relation, .. }
+        | Reason::CardinalityChanged { relation, .. } => Some(relation),
+        _ => None,
     }
 }
 

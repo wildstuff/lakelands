@@ -239,3 +239,4 @@ the answer the same on every engine.
   owner's record and the target's, read with the read's clock; `as_of`
   answers the values as they stood and no longer the edges whole
   (lakelands#960).
+- Amended 2026-12-17 (lakelands#2191): the relation's entry is in the schema hash, and dropping, retargeting or narrowing a derived relation is a `declare`: it stores no edge, so no record is reshaped. Held by `NO_EDGE_NO_MIGRATION`.

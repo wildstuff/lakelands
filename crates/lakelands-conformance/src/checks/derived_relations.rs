@@ -8,7 +8,7 @@
 use lakelands_api::Value;
 use lakelands_api::write::WriteOpts;
 
-use crate::fixture::{doors, owner, step, type_of};
+use crate::fixture::{doors, owner, reference, step, type_of};
 use crate::prelude::*;
 
 check!(
@@ -50,6 +50,12 @@ check!(
 check!(
     PAIR_OF_TWO_KINDS = a_match_pair_of_two_kinds_is_refused_naming_both,
     "044: `declare` refuses a match pair whose fields are of different storage kinds, naming both fields, since identity would never match; a derived relation with `via` or fields of its own is refused too"
+);
+
+check!(
+    NO_EDGE_NO_MIGRATION =
+        a_relation_storing_no_edge_is_dropped_retargeted_and_narrowed_by_a_declare,
+    "027, 044 and 091 (lakelands#2191): dropping, retargeting or narrowing a relation that stores no edge, derived or `via`, is taken by `declare`, the head moving by that declaration alone and no migration asked, and a walk over a relation that is kept answers as before and one over the dropped relation is refused as unknown; dropping a relation carried by link records is still refused `reshapes`"
 );
 
 fn pair(from: &str, to: &str) -> MatchPair {
@@ -570,5 +576,78 @@ async fn a_match_pair_of_two_kinds_is_refused_naming_both(store: Store) -> Held 
         refused_like(what, l.try_declare(t).await, &case)?;
         head_unmoved(store.as_ref(), head, what).await?;
     }
+    Ok(())
+}
+
+async fn a_relation_storing_no_edge_is_dropped_retargeted_and_narrowed_by_a_declare(
+    store: Store,
+) -> Held {
+    lake(store.as_ref()).await?;
+    let l = Lake::of(store.as_ref());
+    let mut partner = customer();
+    partner.name = "partner".into();
+    l.declare(partner).await?;
+    // A `via` relation over a reference field, and a link-carried one.
+    let mut order = type_decl("order", vec![reference("cust", "customer")]);
+    order.relations = vec![
+        RelationDecl {
+            via: Some("cust".into()),
+            ..RelationDecl::to("by", "customer")
+        },
+        RelationDecl::to("seen", "customer"),
+    ];
+    l.declare(order.clone()).await?;
+    l.upsert("order", "o1", json!({"cust": "10"})).await?;
+    let walk_by = |ty, key, rel| walk(ty, key, rel, Walk::Out, None);
+    let answer = async |p: Pattern| format!("{:?}", l.cat.query(&l.own, p).await.map(|r| r.data));
+    let kept = answer(walk_by("invoice", "i1", "customer")).await;
+    // Derived: dropped, retargeted, narrowed.
+    let mut next = invoice();
+    next.relations.remove(2);
+    next.relations[1] = derived(
+        "local_customer",
+        "partner",
+        vec![pair("customer_no", "no"), pair("region", "region")],
+    );
+    next.relations[0].cardinality = Cardinality::OneToOne;
+    let head = store.head().await.must("reading the head")?;
+    l.declare(next.clone()).await?;
+    ensure!(
+        store.head().await.must("reading the head")? != head,
+        "the declaration of a derived relation dropped, retargeted and narrowed moved no head"
+    );
+    // Via: retargeted and narrowed, then dropped.
+    let mut by = order.clone();
+    by.relations[0].cardinality = Cardinality::OneToOne;
+    l.declare(by.clone()).await?;
+    by.relations[0].target = "partner".into();
+    l.declare(by.clone()).await?;
+    by.relations.remove(0);
+    by.relations.push(RelationDecl::to("seen", "customer"));
+    by.relations.dedup_by(|a, b| a.name == b.name);
+    l.declare(by.clone()).await?;
+    let after = answer(walk_by("invoice", "i1", "customer")).await;
+    ensure!(
+        kept == after,
+        "a kept relation answered {kept} before and {after} after"
+    );
+    // A dropped relation is unknown to a walk, as one never declared.
+    let gone = answer(walk_by("invoice", "i1", "same_region")).await;
+    let never = answer(walk_by("invoice", "i1", "never_declared")).await;
+    ensure!(
+        gone.contains("NoRelationToWalk") == never.contains("NoRelationToWalk"),
+        "a dropped relation is answered {gone}, one never declared {never}"
+    );
+    // A relation carried by link records is still a migration.
+    let mut linked = by.clone();
+    linked.relations.clear();
+    let head = store.head().await.must("reading the head")?;
+    let case = json!({"code": "reshapes"});
+    refused_like(
+        "dropping a link-carried relation",
+        l.try_declare(linked).await,
+        &case,
+    )?;
+    head_unmoved(store.as_ref(), head, "dropping a link-carried relation").await?;
     Ok(())
 }
