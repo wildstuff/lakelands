@@ -150,14 +150,15 @@ fn writing(dir: &Path) -> (Child, SocketAddr) {
     let (writer, w) = serve(dir);
     ready(w, 200);
     let item = json!({"declaration": {"declare": "type", "name": "item",
-        "fields": [{"name": "n", "type": {"kind": "number"}}]}});
+        "fields": [{"name": "n", "type": {"kind": "number"}},
+            {"name": "label", "type": {"kind": "text"}, "searchable": true}]}});
     let declared = ask(w, "POST", "/lakes/finance/schema/declare", Some(item));
     assert_eq!(declared.0, 200, "{}", declared.1);
     let put = ask(
         w,
         "PUT",
         "/lakes/finance/types/item/records/i0",
-        Some(json!({"n": 0})),
+        Some(json!({"n": 0, "label": "harbour"})),
     );
     assert_eq!(put.0, 200, "{}", put.1);
     (writer, w)
@@ -310,7 +311,16 @@ fn query_reads_beside_a_serve_that_holds_the_lease() {
 
     let (ok, out, err) = cli(&first, &["query", "--cypher", "MATCH (n:item) RETURN n.n"]);
     assert!(ok, "query must run beside the writer: {out} {err}");
-    assert!(out.contains('0'), "it reads what the writer folded: {out}");
+    assert!(err.contains("reading beside the running writer"), "{err}");
+    // The record the writer folded is on the page; a projection that is
+    // empty or behind has no row for it.
+    assert!(
+        out.contains(r#""rows":[{"n.n":0}]"#),
+        "it reads what the writer folded: {out}"
+    );
+    let (ok, out, err) = cli(&first, &["search", "--type", "item", "--text", "harbour"]);
+    assert!(ok, "search must run beside the writer: {out} {err}");
+    assert!(out.contains("i0"), "it ranks what the writer folded: {out}");
     assert!(err.contains("reading beside the running writer"), "{err}");
 
     writer.kill().unwrap();
