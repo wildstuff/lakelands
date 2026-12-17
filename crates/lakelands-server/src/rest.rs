@@ -1279,6 +1279,7 @@ async fn ingest(
             ("run", Kind::Text),
             ("whole_records", Kind::Flag),
             ("all_or_nothing", Kind::Flag),
+            ("conflicts_refuse_whole", Kind::Flag),
         ],
         "POST …/ingest/<source>",
     )?;
@@ -1294,6 +1295,10 @@ async fn ingest(
         run: args.get("run").and_then(Value::as_str).map(Into::into),
         all_or_nothing: args.get("all_or_nothing").and_then(Value::as_bool) == Some(true),
         whole_records: args.get("whole_records").and_then(Value::as_bool) == Some(true),
+        conflicts_refuse_whole: args.get("conflicts_refuse_whole").and_then(Value::as_bool)
+            == Some(true),
+        // In-process only: the network doors do not carry it (022, 135).
+        defer_computed_fields: false,
     };
     if let Some(ct) = header(req.headers(), CONTENT_TYPE.as_str())
         && ![
