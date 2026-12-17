@@ -734,7 +734,7 @@ engine that runs it.
   answered the reference. The setting's write builds the field's B, and
   A where a head of the type is held, in the fold's transaction, at its
   commit, so no search waits on a build before then; a redeclaration of
-  the type builds them again. The hold of a record B held marks B
+  the type that changes more than documentation (041) builds them again. The hold of a record B held marks B
   stale, and the writer builds B again beside the old one and swaps it
   in, as 078 says; a writer's open drops a half-built graph and starts
   it again; `rebuild` and `clear` take the graphs with the projection.

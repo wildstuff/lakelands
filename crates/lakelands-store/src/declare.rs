@@ -49,6 +49,7 @@ use lakelands_api::write::{
     Withdrawal,
 };
 use lakelands_api::{Error, FieldName, Refusal, RelationName, Result, TypeName, VerbName};
+use lakelands_core::engines;
 use lakelands_core::expr::{Place as Eval, parse};
 use lakelands_core::shape::{self, Change};
 use lakelands_core::{derive, is_system, links, names, value};
@@ -1514,7 +1515,7 @@ fn otherwise(
     shaped: &[lakelands_api::error::Revision],
 ) -> Vec<String> {
     use lakelands_api::error::Revision;
-    let (a, b) = (worded(held), worded(t));
+    let (a, b) = (engines::worded(held), engines::worded(t));
     let fields = |a: &[FieldDecl], b: &[FieldDecl], of: &str| {
         let mut parts = Vec::new();
         for f in a {
@@ -1597,26 +1598,6 @@ pub(crate) fn annotations(t: &TypeDecl) -> Vec<&lakelands_api::ontology::Annotat
         all.extend(r.fields.iter().map(|f| &f.annotations));
     }
     all
-}
-
-/// `t` without what people and the host read: its, its fields', its
-/// relations' and its constraints' descriptions, labels and annotations.
-fn worded(t: &TypeDecl) -> TypeDecl {
-    let mut t = t.clone();
-    (t.description, t.label) = (None, None);
-    t.annotations.clear();
-    let unword = |f: &mut FieldDecl| {
-        (f.description, f.label) = (None, None);
-        f.annotations.clear();
-    };
-    t.fields.iter_mut().for_each(unword);
-    for r in &mut t.relations {
-        r.description = None;
-        r.annotations.clear();
-        r.fields.iter_mut().for_each(unword);
-    }
-    t.constraints.iter_mut().for_each(|c| c.description = None);
-    t
 }
 
 /// Whether `ty` is a type of a host's vocabulary: a system type that is

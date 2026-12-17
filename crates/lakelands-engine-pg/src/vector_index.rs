@@ -16,8 +16,8 @@
 //! and no unit vector.
 //!
 //! **The fold follows the graphs at its commit.** The setting's write and
-//! a redeclaration build the type's graphs in the fold's transaction. Every
-//! other commit writes the entries of the records it touched into each
+//! a redeclaration past documentation build the type's graphs in the fold's
+//! transaction. Every other commit writes the entries of the records it touched into each
 //! built graph whose class sees them, from their states at its end. A hold
 //! of a record whose key has a row in B deletes its entry and marks B
 //! stale: its graph keeps the shape the entry gave it, so no search reads
