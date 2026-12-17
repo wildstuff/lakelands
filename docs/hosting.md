@@ -1777,6 +1777,33 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   `docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`
   and
   `docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`.
+- **A host holds an ingest window across calls (lakelands#2201).** A
+  release too long for one call's stream is staged by several
+  `Catalog::ingest_with` calls whose `IngestOpts::window` carries one
+  `WindowId`: `Open` begins the window, `Hold` adds to it, `Commit` adds
+  its own records, judges everything staged as one window and appends it
+  once, and `Abandon` drops it. No read sees a staged record. Every call
+  carries the same source and options as the one that opened it, else it
+  is refused `ingest_window_mismatch`, naming the first that differs, and
+  a window's calls set neither `commit_window` nor `run`. The rights to
+  ingest and the records' content are judged at `Commit` alone; the calls
+  before it check a record's form. **What it costs.** The staged records
+  are in the process's memory, at most `limits.held_window_records`
+  (65 536 unless set) over all of a lake's windows; the record past it
+  refuses its call `ingest_window_over` and drops that call's window,
+  never another's, and 0 turns held windows off. `Commit` holds the
+  writer for the whole window, as an all-or-nothing call of its size
+  does. **When it ends.** A window is gone at its commit, at any refusal
+  of a call that names it other than opening it twice, after
+  `limits.held_window_secs` without a call (600 unless set; noticed at
+  the next call that names any window), and when the lake is closed or
+  loses its lease. Nothing of it was written, the next call is refused
+  `ingest_window_unknown`, and the host opens it again and sends it from
+  the start. A `Commit` whose answer was lost is answered the same way
+  when it is sent again, so a host gives its records delivery ids and
+  reads the head, or sends the window anew and finds its records already
+  held. A window belongs to the principal that opened it. See
+  `docs/decisions/135-an-ingest-may-refuse-whole-on-a-conflict-hold-a-window-across-calls-and-answer-before-its-embeds.md`.
 - **A host asks whether a record write would land without writing it
   (lakelands#1329).** `LakeStore::upsert_preflight(who, context, ty,
   key, patch, expected)` is `upsert`'s own decision at the head,

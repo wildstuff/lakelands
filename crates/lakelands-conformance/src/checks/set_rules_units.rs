@@ -2,9 +2,9 @@
 //! call accepted whole, rights, the dry runs and the acts that take values
 //! away. Its declaration and migration are in `set_rules`.
 
-use lakelands_api::IngestOpts;
 use lakelands_api::judge::{Judge, Rules, Subject};
 use lakelands_api::write::{Declaration, ProposedWrite, RemoveReport};
+use lakelands_api::{IngestOpts, IngestWindow, WindowEnd, WindowId, ingest_all_with};
 
 use super::constraints::case_of;
 use super::only::holder;
@@ -23,7 +23,7 @@ check! { SET_RETIRED_PARENT_NOT_JUDGED = a_retired_parent_is_not_judged, "124: a
 check! { SET_MEMBERS_LEAVE = retired_moved_and_taken_back_members_leave_the_set, "124: a member retired, moved to another parent or taken back (065) is no longer in the set; a move touches both parents and names the one it left broken" }
 check! { SET_ERASED_STAY = erased_members_stay_with_null_fields, "124 and 115: an erased member stays in the set, counted, with its erased fields null, which an aggregate skips" }
 check! { SET_INGEST_NEEDS_WHOLE_CALL = an_ingest_not_whole_is_refused_set_rule_needs_whole_call, "124: an ingest of a type with a set rule that refuses at ingest, and not all or nothing, is refused `set_rule_needs_whole_call`, naming the rule" }
-check! { SET_INGEST_WHOLE = an_all_or_nothing_ingest_is_judged_whole, "124: an all-or-nothing ingest is one unit: records that together hold the rule are accepted, and one that leaves a set broken is refused whole" }
+check! { SET_INGEST_WHOLE = an_all_or_nothing_ingest_is_judged_whole, "124: an all-or-nothing ingest is one unit: records that together hold the rule are accepted, and one that leaves a set broken is refused whole; a window held across calls (135) is one too" }
 check! { SET_ADMIT_NOT_AT_INGEST = at_ingest_admit_is_not_judged_at_ingest, "124: a set rule declared `at_ingest: admit` is not judged at ingest" }
 check! { SET_MEMBER_NOT_ANSWERED = a_member_not_answered_under_only_is_not_granted, "124: a writer not answered one member of the set by an `only` grant is refused `not_granted`: it may not judge what it cannot read" }
 check! { SET_PARENT_FIELD_UNREADABLE = an_unreadable_parent_field_is_not_granted, "124: a writer kept from a parent field the rule reads is refused `not_granted`" }
@@ -365,6 +365,28 @@ async fn an_all_or_nothing_ingest_is_judged_whole(store: Store) -> Held {
     head_unmoved(store.as_ref(), head, "a refused all-or-nothing ingest").await?;
     let a = feed_all(&l, vec![one("F-1", 6), one("F-2", 4)]).await;
     ensure!(a.is_ok(), "6 and 4 together reach 10; it answered {a:?}");
+    let call = async |end, key, amount| {
+        let id = WindowId("w".into());
+        let opts = IngestOpts {
+            window: Some(IngestWindow { id, end }),
+            ..IngestOpts::default()
+        };
+        let one = vec![fed_record(key, "E-1", amount)];
+        ingest_all_with(l.cat.as_ref(), &l.own, &"wire".into(), opts, one).await
+    };
+    let head = store.head().await.must("reading the head")?;
+    for (amount, holds) in [(30, false), (40, true)] {
+        call(WindowEnd::Open, "F-3", 60).await.must("staging 60")?;
+        let a = call(WindowEnd::Commit, "F-4", amount).await;
+        let e = a.as_ref().err().map(|e| e.unwrapped());
+        ensure!(
+            a.is_ok() == holds && (holds || broken(e, "floor", "fed", "E-1")),
+            "60 and {amount} held under a total of 100: {a:?}"
+        );
+        if !holds {
+            head_unmoved(store.as_ref(), head, "a refused window").await?;
+        }
+    }
     Ok(())
 }
 

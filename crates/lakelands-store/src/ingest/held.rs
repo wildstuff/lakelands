@@ -1,0 +1,212 @@
+//! The ingest windows a lake holds for its callers: records staged across
+//! `ingest` calls in this process's memory, judged as one window and
+//! appended once at the call that commits it (135). No read sees a staged
+//! record, staging takes no writer, and a window ends with the lease, the
+//! process, a refusal of its caller's, or a time without a call.
+
+use lakelands_api::PrincipalKind;
+use lakelands_api::write::{IngestWindow, WindowEnd, WindowId};
+
+use super::*;
+
+/// A window's name: the principal that opened it, and its id.
+type Key = (PrincipalKind, String, WindowId);
+
+/// A lake's held windows, and the records staged in all of them.
+#[derive(Default)]
+pub(crate) struct Held {
+    windows: BTreeMap<Key, Staged>,
+    records: usize,
+    opened: u64,
+}
+
+struct Staged {
+    /// Which opening of its name this is: a call still reading when its
+    /// window ends stages nothing in the next one.
+    opening: u64,
+    source: SourceId,
+    opts: IngestOpts,
+    called: Timestamp,
+    records: Vec<SourceRecord>,
+}
+
+impl Held {
+    /// Drop every window.
+    pub(crate) fn drop_all(&mut self) {
+        self.windows.clear();
+        self.records = 0;
+    }
+
+    /// Drop the windows no call has named for `secs`.
+    fn sweep(&mut self, now: Timestamp, secs: u32) {
+        let idle = i64::from(secs) * 1_000_000;
+        self.windows.retain(|_, w| now.0 - w.called.0 <= idle);
+        self.records = self.windows.values().map(|w| w.records.len()).sum();
+    }
+
+    /// The window of `key`, held no more; only `opening`, where one is
+    /// named.
+    fn end(&mut self, key: &Key, opening: Option<u64>) -> Option<Staged> {
+        let w = self.windows.get(key)?;
+        if opening.is_some_and(|o| o != w.opening) {
+            return None;
+        }
+        self.records -= w.records.len();
+        self.windows.remove(key)
+    }
+
+    /// Stage `r` in the window of `key`, at most `max` in all of them.
+    fn stage(&mut self, (key, opening): &(Key, u64), r: SourceRecord, max: u32) -> Result<()> {
+        let w = self.windows.get_mut(key).filter(|w| w.opening == *opening);
+        let w = w.ok_or_else(unknown)?;
+        if self.records >= max as usize {
+            return Err(Error::invalid(Case::IngestWindowOver { max }));
+        }
+        w.called = crate::lake::wall_clock();
+        w.records.push(r);
+        self.records += 1;
+        Ok(())
+    }
+}
+
+fn unknown() -> Error {
+    Error::invalid(Case::IngestWindowUnknown)
+}
+
+fn mismatch(option: &str) -> Error {
+    let option = option.to_owned();
+    Error::invalid(Case::IngestWindowMismatch { option })
+}
+
+/// Refuse a call of a window that asks what no such call may, or other
+/// than the window's opening did.
+fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<()> {
+    let (from, w) = opening.map_or((source, o), |w| (&w.source, &w.opts));
+    let differs = [
+        ("commit_window", o.commit_window.is_some()),
+        ("run", o.run.is_some()),
+        ("source", from != source),
+        ("delivery", w.delivery != o.delivery),
+        ("sealed_apart", w.sealed_apart != o.sealed_apart),
+        (
+            "quarantine_refused",
+            w.quarantine_refused != o.quarantine_refused,
+        ),
+        ("whole_records", w.whole_records != o.whole_records),
+        ("all_or_nothing", w.all_or_nothing != o.all_or_nothing),
+        (
+            "conflicts_refuse_whole",
+            w.conflicts_refuse_whole != o.conflicts_refuse_whole,
+        ),
+        (
+            "defer_computed_fields",
+            w.defer_computed_fields != o.defer_computed_fields,
+        ),
+    ];
+    match differs.into_iter().find(|(_, d)| *d) {
+        Some((option, _)) => Err(mismatch(option)),
+        None => Ok(()),
+    }
+}
+
+/// Run a call of the held window `asked` names, whose own checks answered
+/// `checked`. A refusal of one that names a held window drops it, but that
+/// of opening it twice.
+pub(crate) fn run(
+    lake: Arc<Lake>,
+    (who, context, source): (Principal, WriteContext, SourceId),
+    (asked, opts): (IngestWindow, IngestOpts),
+    mut records: SourceStream,
+    checked: Result<()>,
+) -> Result<CommitStream> {
+    let IngestWindow { id, end } = asked;
+    let key = (who.kind, who.id.clone(), id);
+    let (max, secs) = (
+        lake.limits.held_window_records,
+        lake.limits.held_window_secs,
+    );
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Committed>>(1);
+    let opening = {
+        let mut held = lock(&lake.staged);
+        let now = crate::lake::wall_clock();
+        held.sweep(now, secs);
+        if max == 0 {
+            return Err(Error::invalid(Case::IngestWindowOver { max }));
+        }
+        match (held.windows.contains_key(&key), end) {
+            (true, WindowEnd::Open) => return Err(Error::invalid(Case::IngestWindowOpen)),
+            (false, WindowEnd::Hold | WindowEnd::Commit) => return Err(unknown()),
+            (false, WindowEnd::Abandon) => return Ok(Box::pin(Receiver(rx))),
+            _ => {}
+        }
+        if let Err(e) = fits(held.windows.get(&key), &source, &opts).and(checked) {
+            held.end(&key, None);
+            return Err(e);
+        }
+        if end == WindowEnd::Open {
+            held.opened += 1;
+            let w = Staged {
+                opening: held.opened,
+                source: source.clone(),
+                opts: opts.clone(),
+                called: now,
+                records: Vec::new(),
+            };
+            held.windows.insert(key.clone(), w);
+        }
+        if end == WindowEnd::Abandon {
+            held.end(&key, None);
+        }
+        (held.windows.get_mut(&key)).map_or(0, |w| {
+            w.called = now;
+            w.opening
+        })
+    };
+    tokio::spawn(async move {
+        let at = (key, opening);
+        let call = (who, context, source);
+        let answer = match end {
+            WindowEnd::Abandon => match next_before(&mut records, None).await {
+                Some(Some(_)) => Err(mismatch("records")),
+                _ => Ok(None),
+            },
+            _ => called(&lake, call, &at, opts, end, records).await,
+        };
+        if answer.is_err() {
+            lock(&lake.staged).end(&at.0, Some(at.1));
+        }
+        if let Some(answer) = answer.transpose() {
+            let _ = tx.send(answer).await;
+        }
+    });
+    Ok(Box::pin(Receiver(rx)))
+}
+
+/// Stage `records`, and at a commit judge and append the window.
+async fn called(
+    lake: &Arc<Lake>,
+    call: (Principal, WriteContext, SourceId),
+    at: &(Key, u64),
+    mut opts: IngestOpts,
+    end: WindowEnd,
+    mut records: SourceStream,
+) -> Result<Option<Committed>> {
+    let max = lake.limits.held_window_records;
+    while let Some(Some(mut r)) = next_before(&mut records, None).await {
+        taken(&mut r, &opts, opts.delivery.as_ref())?;
+        lock(&lake.staged).stage(at, r, max)?;
+    }
+    if end != WindowEnd::Commit {
+        return Ok(None);
+    }
+    let w = lock(&lake.staged).end(&at.0, Some(at.1));
+    let batch = w.ok_or_else(unknown)?.records;
+    // One window lands whole or not at all; where a refused record is
+    // quarantined instead, what is left lands.
+    opts.all_or_nothing = !opts.quarantine_refused;
+    let apart = opts.sealed_apart.then(|| Arc::new(Apart::default()));
+    let places = placed(&mut BTreeMap::new(), false, &batch);
+    landed(lake, call, (&opts, apart), (0, batch, places))
+        .await
+        .map(Some)
+}

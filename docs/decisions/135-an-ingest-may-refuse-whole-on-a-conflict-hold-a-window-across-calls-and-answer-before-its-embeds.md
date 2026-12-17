@@ -127,8 +127,10 @@ the second answers nothing new.
 **The Rust and WIT break.** None of these is a deprecation, so the
 window of
 `docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md`
-does not apply; the release notes name each break, and issue C enters
-each in `scripts/release/surface-accepted`.
+does not apply; the release notes name each break. None needs a line in
+`scripts/release/surface-accepted`: the surface gate counts the Rust
+ones as additions, though a host may have to change for them, and does
+not read the WIT.
 
 - `IngestOpts` derives `Default` but is not `non_exhaustive`: a struct
   literal that names every member, without `..Default::default()`,
@@ -405,10 +407,10 @@ it owns.
   `crates/lakelands-store/src/doors.rs`,
   `crates/lakelands-server/src/rest.rs`,
   `crates/lakelands-conformance/src/checks/ingest_window.rs`,
-  `docs/refusals.md`, `docs/hosting.md`,
-  `scripts/release/surface-accepted` (the breaks named above:
-  `constructible_struct_adds_field` for `IngestOpts` and `Limits`,
-  `enum_variant_added` for `Case`).
+  `docs/refusals.md`, `docs/hosting.md`. The breaks named above
+  (`constructible_struct_adds_field` for `IngestOpts` and `Limits`,
+  `enum_variant_added` for `Case`) need no line in
+  `scripts/release/surface-accepted`.
 
 **D. The door walks and the budget row.**
 - Acceptance: the two door walks pass on REST; the budget row, if a
@@ -471,6 +473,13 @@ Parts A and B, built together (lakelands#1845, lakelands#2197), measured
 (127 288 → 127 335): the sizing of part B above held for the product, whose
 ratchet base rose by the measure, and ran over for the specification; the
 budget rows record both.
+
+Part C, built by lakelands#2201, measured +302 product (127 538 →
+127 840) and +479 specification (224 816 → 225 295): inside its sizing
+with the margin below for the product, and under it for the
+specification. Its additions to the host surface need no line in
+`scripts/release/surface-accepted`, which lists only what is not an
+addition.
 
 With a margin of ×1.35 for a first reckoning's overrun, the build lands
 somewhere between **+365 and +495 product** and **+850 and +1 150
