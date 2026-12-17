@@ -1028,7 +1028,17 @@ async fn an_ingest_ended_early_takes_the_body_beside_its_answer() {
 /// takes the whole answer, however many windows it has: the ingest goes
 /// on reading the body while the answer waits to be read, where it would
 /// stop once the answer's lines filled the connection and leave both sides
-/// writing (lakelands#1916; measured from some 8300 windows of one record).
+/// writing (lakelands#1916).
+///
+/// How many windows fill the connection depends on the socket buffers of
+/// the platform. With the fix withdrawn the ingest stalled at about 8 300
+/// windows of one record on Linux (measured from one record), and between
+/// 24 000 and 26 000 one-record windows on macOS (24 000 passed, 26 000
+/// stalled). The test writes 30 000, past the stall point on both, so the
+/// size is the platform with the largest buffers, not a margin on one.
+/// Its time is that volume, about 5 s alone, so `.config/nextest.toml`
+/// gives it the machine to itself; `WAIT` is not widened to cover a
+/// loaded run.
 #[tokio::test]
 async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window() {
     const WINDOWS: usize = 30_000;
