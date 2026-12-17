@@ -18,7 +18,9 @@ use super::search::doc_search;
 use crate::backing::{
     EMBED_MODEL, EXECUTOR, UNREACHABLE, embedded, executed, plug_text, release, unplug_text,
 };
-use crate::fixture::{derived, doors, get_at, owner, read, recorded_outputs, source_record};
+use crate::fixture::{
+    derived, doors, get_at, owner, read, recorded_outputs, source_record, sourced,
+};
 use crate::prelude::*;
 
 check! { VECTOR_COVERAGE = vector_coverage_counts_embedded_and_due_records_at_the_head, "022, extended, and lakelands#147: vector_coverage answers, per embedding field at the head, the live records holding a vector and those whose text is not embedded (never embedded, failed or waiting for a retry), not counting a record without text; a redeclaration's retry and a retire move the counts; an unknown type is not found and a type without embeddings answers none", embedding }
@@ -1909,6 +1911,7 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
 check! { EMBED_DEFERRED = a_write_that_defers_its_computed_fields_answers_before_them, "022, extended: a write made with `defer_computed_fields` answers at its own position while its embedding is being made: there its record reads with its text and a `vec` holding no value and no error, a lexical search finds it at once and a vector search leaves it out without failing; a task of the lake's own then makes the embedding, no later write asked, and the vector search finds it; a write without the option answers with its vector filled", embedding }
 check! { EMBED_DEFERRED_UPDATE = a_record_written_again_while_its_deferred_embedding_is_made_ends_with_its_latest_text, "022, extended: a record written again with `defer_computed_fields` holds no vector of its earlier text while its new text's embedding is made, and one written again while that embedding is in flight ends with the vector of its latest text, though that vector was recorded before the earlier text's answer, or its latest text's call waited behind the one in flight", embedding }
 check! { EMBED_DEFERRED_VERB = a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_waits, "022, extended: a call of a verb that writes made with `defer_computed_fields` answers at its own position, the embedding of the text it wrote holding no value and no error there, and a task of the lake's own makes it; a call that hands an external verb to its executor waits for the executor as without the option and answers with its output", embedding }
+check! { INGEST_DEFERRED = an_ingest_that_defers_its_computed_fields_answers_before_them, "022/135: an ingest made with `defer_computed_fields` answers at its append: there its record reads with its text and a `vec` holding no value and no error, and the lake then makes the embedding with no later write; an ingest without the option answers with its vector filled", embedding }
 
 /// `note`, whose searchable `title` its `vec` embeds.
 fn quays() -> lakelands_api::ontology::TypeDecl {
@@ -2248,4 +2251,63 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
         "vector_coverage of `note` asked by one it is not shown to",
         l.cat.vector_coverage(&blind, &note).await,
     )
+}
+
+async fn an_ingest_that_defers_its_computed_fields_answers_before_them(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let vec = embedding("vec", 2, &["title"], EMBED_MODEL);
+    let title = FieldDecl {
+        searchable: true,
+        ..sourced("title", StorageKind::Text)
+    };
+    l.declare(type_decl("note", vec![title, vec])).await?;
+    let note = TypeName::from("note");
+    let wire = lakelands_api::SourceId::from("wire");
+    let ingest = |key: &str, text: &str, defer: bool| {
+        let opts = lakelands_api::IngestOpts {
+            defer_computed_fields: defer,
+            ..lakelands_api::IngestOpts::default()
+        };
+        let one = vec![source_record("note", key, json!({"title": text}))];
+        lakelands_api::ingest_all_with(l.cat.as_ref(), &l.own, &wire, opts, one)
+    };
+    let plain = ingest("n0", "Plain quay", false)
+        .await
+        .must("an ingest without the option")?;
+    let at = plain.last().map(|w| w.position);
+    let got = l.cat.get(&l.own, &note, get_at("n0", at));
+    let vec = value(&got.await.must("reading `n0` at its answer")?.data, "vec").cloned();
+    ensure!(
+        is_east(&vec),
+        "an ingest without `defer_computed_fields` answers once its embedding is recorded: \
+         `n0`'s `vec` reads (1, 0); it reads {vec:?}"
+    );
+    let text = "held-ingest quay";
+    let said = ingest("n1", text, true)
+        .await
+        .must("an ingest deferring its computed fields")?;
+    let at = said.last().map(|w| w.position);
+    let got = l.cat.get(&l.own, &note, get_at("n1", at));
+    let r = got.await.must("reading `n1` at its answer")?.data;
+    let (vec, error) = (
+        value(&r, "vec"),
+        r.meta.get("vec").and_then(|m| m.error.clone()),
+    );
+    ensure!(
+        value(&r, "title") == Some(&json!(text))
+            && vec.is_none_or(Value::is_null)
+            && error.is_none(),
+        "as of its answer, a deferring ingest's record reads with its title and a `vec` \
+         holding no value and no error; it reads {:?}, `vec` {vec:?}, error {error:?}",
+        value(&r, "title")
+    );
+    release(text);
+    let c = settled(store.as_ref()).await?;
+    ensure!(
+        c.due == 0 && is_east(&vec_of(store.as_ref(), "n1").await?),
+        "the lake makes the embedding with no later write: `vec` of `n1` reads (1, 0); \
+         {} records wait",
+        c.due
+    );
+    Ok(())
 }

@@ -1428,6 +1428,8 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 run: Some("run-1".into()),
                 all_or_nothing: false,
                 whole_records: false,
+                conflicts_refuse_whole: false,
+                defer_computed_fields: false,
             }),
         ),
         // The `applied` record is the variant's members beside its tag.
