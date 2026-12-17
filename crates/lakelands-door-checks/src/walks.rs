@@ -285,6 +285,145 @@ pub async fn an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it(
     );
 }
 
+/// A held window lands whole on its commit: staged by an `open` and a
+/// `hold`, none of its records is readable, and the `commit` writes them
+/// all as one write, one head. A window that is abandoned leaves nothing.
+pub async fn a_held_window_lands_whole_on_its_commit(store: Arc<dyn LakeStore>) {
+    use lakelands_api::write::{IngestWindow, WindowEnd, WindowId};
+    let f = setup(store).await;
+    let importer = &f.cast.importer;
+    let bank = SourceId::from("bank");
+    let line = |k: &str| source_record("invoice", k, &[("amount", json!("1.00"))]);
+    let call = |id: &str, end: WindowEnd, keys: &[&str]| {
+        let opts = IngestOpts {
+            window: Some(IngestWindow {
+                id: WindowId(id.into()),
+                end,
+            }),
+            ..Default::default()
+        };
+        let lines: Vec<_> = keys.iter().map(|k| line(k)).collect();
+        let cat = f.catalog.clone();
+        let (who, bank) = (importer.clone(), bank.clone());
+        async move { lakelands_api::ingest_all_with(cat.as_ref(), &who, &bank, opts, lines).await }
+    };
+    let held = |k: &'static str| {
+        let (cat, who) = (f.catalog.clone(), f.cast.owner.clone());
+        async move { cat.get(&who, &ty("invoice"), get(k)).await.is_ok() }
+    };
+    let head = f.store.head().await.unwrap();
+
+    let staged = call("w", WindowEnd::Open, &["WIN-1", "WIN-2"])
+        .await
+        .unwrap();
+    assert!(staged.is_empty(), "an open answers no commit: {staged:?}");
+    let staged = call("w", WindowEnd::Hold, &["WIN-3"]).await.unwrap();
+    assert!(staged.is_empty(), "a hold answers no commit: {staged:?}");
+    let staged = call("w", WindowEnd::Hold, &["WIN-4"]).await.unwrap();
+    assert!(staged.is_empty(), "a hold answers no commit: {staged:?}");
+    assert_eq!(f.store.head().await.unwrap(), head, "nothing is written");
+    for k in ["WIN-1", "WIN-2", "WIN-3", "WIN-4", "WIN-5"] {
+        assert!(!held(k).await, "{k} is readable before the commit");
+    }
+
+    let done = call("w", WindowEnd::Commit, &["WIN-5"]).await.unwrap();
+    assert_eq!(done.iter().map(|w| w.records).sum::<u32>(), 5, "{done:?}");
+    for k in ["WIN-1", "WIN-2", "WIN-3", "WIN-4", "WIN-5"] {
+        assert!(held(k).await, "{k} is readable after the commit");
+    }
+    let landed = f.store.head().await.unwrap();
+    assert_ne!(landed, head, "the commit wrote");
+
+    call("v", WindowEnd::Open, &["ABN-1"]).await.unwrap();
+    call("v", WindowEnd::Hold, &["ABN-2"]).await.unwrap();
+    let none = call("v", WindowEnd::Abandon, &[]).await.unwrap();
+    assert!(none.is_empty(), "an abandon answers nothing: {none:?}");
+    assert_eq!(f.store.head().await.unwrap(), landed, "nothing is written");
+    assert!(!held("ABN-1").await && !held("ABN-2").await);
+    call("v", WindowEnd::Commit, &[])
+        .await
+        .expect_err("an abandoned window is gone");
+}
+
+/// An ingest with `quarantine_refused` and `conflicts_refuse_whole`, one
+/// line of which carries a stale version among good ones, is refused
+/// whole naming the conflict, and none of its lines is written or
+/// quarantined. Without the flag the good lines land.
+pub async fn a_conflict_refuses_a_quarantining_ingest_whole(store: Arc<dyn LakeStore>) {
+    let f = setup(store).await;
+    let importer = &f.cast.importer;
+    let bank = SourceId::from("bank");
+    let amount = [("amount", json!("1.00"))];
+    lakelands_api::ingest_all(
+        f.catalog.as_ref(),
+        importer,
+        &bank,
+        vec![source_record("invoice", "CNF-0", &amount)],
+    )
+    .await
+    .unwrap();
+    let lines = |prefix: &str| {
+        vec![
+            source_record("invoice", &format!("{prefix}-1"), &amount),
+            SourceRecord {
+                expected_version: Some(Version(99)),
+                ..source_record("invoice", "CNF-0", &[("amount", json!("2.00"))])
+            },
+            source_record("invoice", &format!("{prefix}-2"), &amount),
+        ]
+    };
+    let held = |k: &'static str| {
+        let (cat, who) = (f.catalog.clone(), f.cast.owner.clone());
+        async move { cat.get(&who, &ty("invoice"), get(k)).await.is_ok() }
+    };
+    let head = f.store.head().await.unwrap();
+    let whole = IngestOpts {
+        quarantine_refused: true,
+        conflicts_refuse_whole: true,
+        ..Default::default()
+    };
+    let e =
+        lakelands_api::ingest_all_with(f.catalog.as_ref(), importer, &bank, whole, lines("WHL"))
+            .await
+            .expect_err("the conflict refuses the call");
+    match &e {
+        Error::Ingested { record, error, .. } => {
+            assert!(record.to_string().contains("CNF-0"), "{e:?}");
+            assert!(
+                matches!(
+                    **error,
+                    Error::Conflict {
+                        expected: Version(99),
+                        ..
+                    }
+                ),
+                "{e:?}"
+            );
+        }
+        other => panic!("expected the conflict of a record, got {other:?}"),
+    }
+    assert_eq!(f.store.head().await.unwrap(), head, "nothing was written");
+    assert!(!held("WHL-1").await && !held("WHL-2").await);
+
+    let quarantining = IngestOpts {
+        quarantine_refused: true,
+        ..Default::default()
+    };
+    lakelands_api::ingest_all_with(
+        f.catalog.as_ref(),
+        importer,
+        &bank,
+        quarantining,
+        lines("QUA"),
+    )
+    .await
+    .expect("without the flag the conflict is quarantined");
+    assert!(
+        held("QUA-1").await && held("QUA-2").await,
+        "the good lines landed"
+    );
+}
+
 /// The set-rule flag an older server does not know.
 pub const SET_RULE_FLAG: &str = "all_or_nothing";
 
