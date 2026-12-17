@@ -29,7 +29,10 @@ is full. A field not asked for is ordered by sorting the type.
   orders the index answers, never from which rows exist. A
   redeclaration rewrites the rows of the type's records under it, as it
   does the other head indexes, and a field it no longer declares with a
-  scalar kind loses its rows.
+  scalar kind loses its rows. One that changes only documentation (a
+  `description`, a `label`, `annotations`) rewrites no row and walks no
+  record, for this and every other head index: no index reads them
+  (`engines::reindexes`).
 - **The setting's write rebuilds.** The fold that puts the setting's
   head state rewrites that type's rows in the same transaction: rows for
   the fields now named, none for the fields no longer named, and the

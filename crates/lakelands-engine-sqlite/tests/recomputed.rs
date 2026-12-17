@@ -7,8 +7,9 @@
 //! (lakelands#523): a bundle of 50 changed functions of one type, a bundle
 //! of two, a bundle of a function and the type that uses it, and a rebuild
 //! of ten appends that each change a function. And a rebuild of a log of
-//! embedded writes, which holds no call for them (lakelands#604). By
-//! hand: `cargo test
+//! embedded writes, which holds no call for them (lakelands#604). And
+//! one declaration of another description, which walks no record, at
+//! 10 000 and at 100 000 records (lakelands#2229). By hand: `cargo test
 //! --release -p lakelands-engine-sqlite --test recomputed -- --ignored
 //! --nocapture`.
 
@@ -23,7 +24,7 @@ use lakelands_api::seam::Seams;
 use lakelands_api::write::Declaration;
 use lakelands_conformance::backing::embedder_as;
 use lakelands_conformance::fixture::{
-    Lake, computed_by, derived, embedding, source_record, sourced, type_decl,
+    Lake, computed_by, derived, embedding, redescribed, source_record, sourced, type_decl,
 };
 use lakelands_engine_sqlite::SqliteOpener;
 use peak_alloc::PeakAlloc;
@@ -309,4 +310,32 @@ async fn recomputing_a_hundred_thousand_records() {
         store.close().await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// A description moves no index: under 5 ms at 10 000 and at 100 000
+/// records, the larger within twice the smaller.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "times declarations over 100 000 records; run by hand with --release"]
+async fn a_description_alone_holds_the_writer_as_long_at_any_size() {
+    let mut held = Vec::new();
+    for n in [10_000, 100_000] {
+        let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("redescribed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let seams = Seams {
+            engines: vec![Arc::new(SqliteOpener)],
+            ..Seams::default()
+        };
+        let location = lakelands_api::Location::sqlite("bills", &dir);
+        let store: Arc<dyn LakeStore> = lakelands_store::open(location, seams, OpenMode::Create)
+            .await
+            .unwrap();
+        let time = redescribed(&Lake::of(store.as_ref()), n).await;
+        held.push(time.unwrap());
+        println!("sqlite: {n} records, a description alone: {held:?}");
+        store.close().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let flat = held[1] <= held[0] * 2 && held.iter().all(|t| t.as_millis() < 5);
+    assert!(flat, "a description alone held the writer {held:?}");
 }
