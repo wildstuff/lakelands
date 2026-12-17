@@ -25,6 +25,12 @@ check!(
 );
 
 check!(
+    METERED_PROJECTION = a_bound_meter_is_told_the_projections_bytes,
+    "130: a lake opened with a meter tells it the bytes its projection takes, as its engine's `room` measures them, at the writer's open, after a seal and after a compact, each time anew",
+    given
+);
+
+check!(
     METERED_LEASE = a_bound_meter_is_told_a_lease_another_writer_took,
     "079: a handle opened with a meter whose lease another writer took tells it, at the append the engine refuses, the append failed and the lease held no more, its fence 0 (lakelands#1385)",
     given
@@ -197,6 +203,39 @@ async fn a_bound_meter_is_told_a_lease_another_writer_took(store: Store, given: 
         kept.of(Count::AppendFailures.name()),
         last(Level::LeaseHeld.name()),
         last(Level::LeaseFence.name())
+    );
+    Ok(())
+}
+
+async fn a_bound_meter_is_told_the_projections_bytes(store: Store, given: Given) -> Held {
+    let kept = Arc::new(Kept::default());
+    let seams = Seams {
+        meter: Some(kept.clone()),
+        backings: backing::backings(),
+        ..Seams::default()
+    };
+    let store = again(&given.reopen, store, seams.clone(), "with a meter").await?;
+    let told = || kept.of(Level::ProjectionBytes.name());
+    ensure!(
+        told().len() == 1,
+        "the writer's open told the projection's bytes {:?}: once",
+        told()
+    );
+    let l = items(store.as_ref()).await?;
+    for n in 0..20 {
+        l.upsert("item", &format!("a{n}"), json!({"n": n})).await?;
+    }
+    store.checkpoint().await.must("checkpointing")?;
+    ensure!(
+        told().len() == 2,
+        "a seal told the projection's bytes {:?}: once more",
+        told()
+    );
+    store.compact().await.must("compacting")?;
+    ensure!(
+        told().len() == 3,
+        "a compact told the projection's bytes {:?}: once more",
+        told()
     );
     Ok(())
 }

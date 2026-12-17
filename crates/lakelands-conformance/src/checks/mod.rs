@@ -1564,6 +1564,7 @@ pub const ALL: &[Check] = &[
     grid::GRID,
     metered::METERED,
     metered::METERED_LEASE,
+    metered::METERED_PROJECTION,
     window::WINDOW_AGGREGATE_JUDGES_A_LINKS_ENDS,
     window::WINDOW_PAST_ITS_BOUNDS,
     extract::EXTRACT,

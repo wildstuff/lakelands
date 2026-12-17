@@ -59,6 +59,7 @@ does, not its standard error quiet.
 | `lakelands_active_segment_bytes` | level | when the writer weighs its segment for a seal by size, on an engine that reports it |
 | `lakelands_lease_held` | level | when the writer publishes: 1 with its lease, 0 without; 0 whenever the lease goes, given up by `close`, or lost or stale as the engine says |
 | `lakelands_lease_fence` | level | with the lease held, its fence; 0 whenever it goes |
+| `lakelands_projection_bytes` | level | the bytes the projection takes, as the engine's `room` measures them: at a writer's open, after a seal and after a compact; a measure that fails tells nothing (130) |
 | `lakelands_append_seconds` | spread | around the engine's append, a checkpoint's included, where it succeeds |
 | `lakelands_fold_seconds` | spread | around an append's fold |
 | `lakelands_commit_seconds` | spread | around each commit of the projection |

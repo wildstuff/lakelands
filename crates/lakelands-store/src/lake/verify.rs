@@ -312,6 +312,7 @@ impl Turn<'_> {
         self.since(Spread::Append, began);
         let events = self.landed(w, events, Reads::default())?;
         self.count(Count::Seals, 1);
+        self.projection_bytes();
         Ok(events.last().map_or(through, |e| e.position))
     }
 

@@ -723,6 +723,19 @@ impl Lake {
     pub(crate) fn level(&self, n: Level, value: u64) {
         self.meter(|m, at| m.level(at, n, value));
     }
+
+    /// The bytes the projection takes, as the engine's `room` measures
+    /// them, told as [`Level::ProjectionBytes`]. A measure that fails tells
+    /// nothing: the level keeps what it last said, and no write waits on it.
+    pub(crate) fn projection_bytes(&self) {
+        if self.seams.meter.is_none() {
+            return;
+        }
+        let room = opener(&self.location, &self.seams).and_then(|o| o.room(&self.location));
+        if let Ok(n) = room {
+            self.level(Level::ProjectionBytes, n);
+        }
+    }
 }
 
 /// A level told its value once this is dropped, by an unwind as well.
@@ -1508,6 +1521,9 @@ impl Lake {
     ) -> Result<Result<lakelands_api::write::CompactReport>> {
         let (mut list, mut acts) = self.acts_listed()?;
         let waiting = list.values().chain(acts.values()).any(|s| s == "rebuilt");
+        if reclaimed.is_ok() {
+            self.projection_bytes();
+        }
         if reclaimed.is_ok() && ms > 0 {
             self.reclaim_ms.store(ms, Ordering::SeqCst);
         }
