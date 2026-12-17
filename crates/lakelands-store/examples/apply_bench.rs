@@ -10,6 +10,15 @@
 //! first); `RUNS` is the number of runs of each row, three by default. A row
 //! is its fastest run by wall time.
 //!
+//! `apply_bench DIR 1 PHASE ENGINE` runs one phase of one engine, for
+//! counting flushes under `strace -f -c`: `PHASE` is `create` (open a fresh
+//! lake, close), `fresh` (create, first apply, close), `reopen` (open the
+//! empty lake copy, close) or `reopen-apply` (reopen, first apply, close);
+//! `ENGINE` is `mem` or `sqlite`. Each phase unlinks `MARK-open-begins`,
+//! `MARK-open-ends`, `MARK-close-begins` and `MARK-close-ends` (not there)
+//! in the working directory, to be traced with `-e trace=...,unlink`. A phase's count is its run less the
+//! shorter phase it contains.
+//!
 //! The bench uses only the public door, so it times the outer step. The
 //! split of a step into its fold and its commit, and the open's lease, are
 //! inside the store and not reachable from here without a seam in the
@@ -274,6 +283,60 @@ async fn engine(eng: Eng, set: &[Declaration], root: &Path, runs: usize) -> Vec<
     vec![first, in_force, open_empty, re_first, open_full, re_force]
 }
 
+/// A marker for `strace -e trace=...,unlink`: an unlink of a file that is
+/// not there, named for the point reached, so that a flush is read as
+/// before or after it.
+fn mark(at: &str) {
+    let _ = std::fs::remove_file(format!("MARK-{at}"));
+}
+
+/// One phase alone. The setup before the `strace` marker line is not
+/// separable, so each phase is its own process run on a prepared tree.
+async fn one_phase(eng: Eng, phase: &str, set: &[Declaration], root: &Path) {
+    let env = Env {
+        eng,
+        mem: Arc::new(MemoryOpener::new()),
+        root: root.join(eng.tag()),
+    };
+    std::fs::create_dir_all(&env.root).unwrap();
+    match phase {
+        "create" | "fresh" => {
+            mark("open-begins");
+            let (s, _) = env.open("fresh", "fresh", OpenMode::Create).await;
+            mark("open-ends");
+            if phase == "fresh" {
+                apply(&s, set).await;
+            }
+            mark("close-begins");
+            s.close().await.unwrap();
+            mark("close-ends");
+        }
+        "reopen" | "reopen-apply" => {
+            // The template is made by a Create open and a close; only the
+            // copy's open is the phase.
+            let (s, _) = env.open("tpl", "tpl", OpenMode::Create).await;
+            s.close().await.unwrap();
+            let (lake, dir) = match eng {
+                Eng::Sqlite => {
+                    copy_dir(&env.root.join("tpl"), &env.root.join("re"));
+                    ("tpl", "re")
+                }
+                Eng::Mem => ("tpl", "tpl"),
+            };
+            mark("open-begins");
+            let (s, _) = env.open(lake, dir, OpenMode::Write).await;
+            mark("open-ends");
+            if phase == "reopen-apply" {
+                apply(&s, set).await;
+            }
+            mark("close-begins");
+            s.close().await.unwrap();
+            mark("close-ends");
+        }
+        _ => panic!("PHASE is create, fresh, reopen or reopen-apply"),
+    }
+}
+
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() {
     let mut args = std::env::args().skip(1);
@@ -285,6 +348,15 @@ async fn main() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let set = bundle();
+    if let Some(phase) = args.next() {
+        let eng = match args.next().as_deref() {
+            Some("mem") => Eng::Mem,
+            Some("sqlite") => Eng::Sqlite,
+            _ => panic!("ENGINE is mem or sqlite"),
+        };
+        one_phase(eng, &phase, &set, &root).await;
+        return;
+    }
     let mut rows = engine(Eng::Mem, &set, &root, runs).await;
     rows.extend(engine(Eng::Sqlite, &set, &root, runs).await);
     println!(
