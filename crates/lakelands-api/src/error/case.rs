@@ -1966,6 +1966,10 @@ catalog! {
         /// group of the set that breaks it, `each` and the value as read
         /// (null for the null group), absent without `each` (127).
         SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef>, #[serde(default, skip_serializing_if = "Option::is_none")] each: Option<Box<FieldName>>, #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "Group::present")] group: Option<Group> } => "the `{ty}` records of {parent}[ with `{each}` `{group}`] would break the constraint `{constraint}`",
+        /// A write that would make a second record in force hold the
+        /// values of a uniqueness; the holder is named where the caller may
+        /// read it, else `unshown` (133). The values are never named.
+        UniqueHeld { unique: ConstraintName, #[serde(rename = "type")] ty: Box<TypeName>, key: Box<RecordKey>, #[serde(default, skip_serializing_if = "Option::is_none")] holder: Option<Box<RecordKey>>, unshown: bool } => "`{ty}` `{key}` would hold the values of the uniqueness `{unique}` that [{?unshown}a record you are not shown|`{holder}`] already holds",
         /// A set rule asked of a write that cannot hold the whole set.
         SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
         /// An all-or-nothing ingest with more records than one window holds.
