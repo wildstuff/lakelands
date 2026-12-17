@@ -119,6 +119,9 @@ impl Decide<'_> {
         if let Some(r) = p.of_type(ty).find(|r| holds(r)) {
             return Ok(Some(r.clone()));
         }
+        // INTERIM: lakelands#2205 — a uniqueness of only decimal or number fields scans the
+        // whole type per write (O(n), O(n²) on a bulk ingest) until the seam or the stored form
+        // carries a canonical lookup; the choice is the leader's.
         let mut equal = Vec::new();
         for f in fields {
             let exact = decl

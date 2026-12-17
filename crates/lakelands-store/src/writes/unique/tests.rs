@@ -33,7 +33,27 @@ async fn lake(name: &str) -> (Principal, Arc<dyn Catalog>) {
         let d: Declaration = serde_json::from_value(d).expect("a declaration");
         cat.declare(&owner, d).await.expect("declaring");
     }
+    let part = json!({"declare": "type", "name": "part", "fields": [
+        {"name": "n", "type": {"kind": "number"}, "authority": "authored"},
+        {"name": "a", "type": {"kind": "text"}, "authority": "authored"},
+        {"name": "b", "type": {"kind": "text"}, "authority": "authored"},
+        {"name": "free", "type": {"kind": "text"}, "authority": "authored"}],
+        "unique": [{"name": "by_n", "fields": ["n"]},
+                   {"name": "by_pair", "fields": ["a", "b"]}]});
+    let part: Declaration = serde_json::from_value(part).expect("a declaration");
+    cat.declare(&owner, part).await.expect("declaring");
     (owner, cat)
+}
+
+async fn part(
+    cat: &dyn Catalog,
+    who: &Principal,
+    key: &str,
+    fields: serde_json::Value,
+) -> Result<lakelands_api::write::Outcome> {
+    let (ty, key) = (TypeName::from("part"), RecordKey::from(key));
+    cat.upsert(who, &ty, &key, patch(fields), WriteOpts::default())
+        .await
 }
 
 fn patch(v: serde_json::Value) -> Patch {
@@ -184,4 +204,104 @@ async fn a_unit_is_judged_by_its_final_state() {
     )
     .await;
     assert!(held(&twice).is_some(), "{twice:?}");
+}
+
+/// A number is one value however it is written: `1`, `1.0` and `1e0`
+/// collide, `2` does not (133).
+#[tokio::test]
+async fn a_number_is_held_by_its_value() {
+    let (own, cat) = lake("number").await;
+    let cat = cat.as_ref();
+    part(cat, &own, "P-1", json!({"n": 1}))
+        .await
+        .expect("the first");
+    for (i, n) in [json!(1.0), json!(1e0), json!(1)].into_iter().enumerate() {
+        let r = part(cat, &own, &format!("P-{}", i + 2), json!({ "n": n })).await;
+        assert_eq!(
+            held(&r),
+            Some((&"by_n".into(), Some(&"P-1".into()), false)),
+            "{r:?}"
+        );
+    }
+    part(cat, &own, "P-2", json!({"n": 2}))
+        .await
+        .expect("another value");
+}
+
+/// A uniqueness over two fields is held by the pair: one field equal is
+/// no collision (133).
+#[tokio::test]
+async fn a_uniqueness_of_two_fields_is_held_by_the_pair() {
+    let (own, cat) = lake("pair").await;
+    let cat = cat.as_ref();
+    part(cat, &own, "P-1", json!({"a": "x", "b": "y"}))
+        .await
+        .expect("the first");
+    for other in [json!({"a": "x", "b": "z"}), json!({"a": "w", "b": "y"})] {
+        part(cat, &own, "P-2", other)
+            .await
+            .expect("one field equal is no collision");
+    }
+    let r = part(cat, &own, "P-3", json!({"a": "x", "b": "y"})).await;
+    assert_eq!(
+        held(&r),
+        Some((&"by_pair".into(), Some(&"P-1".into()), false)),
+        "{r:?}"
+    );
+    part(cat, &own, "P-3", json!({"a": "x"}))
+        .await
+        .expect("a pair without its second value holds no claim");
+}
+
+/// A null value holds no claim, however many records hold it (133). An
+/// erased value reads as null, and is judged the same.
+#[tokio::test]
+async fn a_null_value_holds_no_claim() {
+    let (own, cat) = lake("null").await;
+    let cat = cat.as_ref();
+    for k in ["P-1", "P-2", "P-3"] {
+        part(cat, &own, k, json!({"n": null, "a": "x", "b": null}))
+            .await
+            .expect("null holds no claim");
+    }
+    part(cat, &own, "P-4", json!({"n": 5, "a": "x", "b": null}))
+        .await
+        .expect("a value beside the nulls");
+}
+
+/// A record is judged only where its claim moved: a record that already
+/// shares a claim (the uniqueness was declared over it) is rewritten
+/// in a field outside the uniqueness without refusal (133).
+#[tokio::test]
+async fn a_rewrite_outside_the_uniqueness_is_not_judged() {
+    let (own, cat) = lake("moved").await;
+    let cat = cat.as_ref();
+    let plain = json!({"declare": "type", "name": "slip", "fields": [
+        {"name": "code", "type": {"kind": "text"}, "authority": "authored"},
+        {"name": "free", "type": {"kind": "text"}, "authority": "authored"}]});
+    let plain: Declaration = serde_json::from_value(plain).expect("a declaration");
+    cat.declare(&own, plain).await.expect("declaring");
+    let (own, cat) = (&own, cat);
+    let slip = |k: &'static str, f: serde_json::Value| {
+        let (ty, key) = (TypeName::from("slip"), RecordKey::from(k));
+        async move {
+            cat.upsert(own, &ty, &key, patch(f), WriteOpts::default())
+                .await
+        }
+    };
+    slip("S-1", json!({"code": "x"})).await.expect("first");
+    slip("S-2", json!({"code": "x"}))
+        .await
+        .expect("a duplicate, as yet unique by nothing");
+    let again = json!({"declare": "type", "name": "slip", "fields": [
+        {"name": "code", "type": {"kind": "text"}, "authority": "authored"},
+        {"name": "free", "type": {"kind": "text"}, "authority": "authored"}],
+        "unique": [{"name": "by_code", "fields": ["code"]}]});
+    let again: Declaration = serde_json::from_value(again).expect("a declaration");
+    let declared = cat.declare(own, again).await;
+    assert!(declared.is_ok(), "{declared:?}");
+    let r = slip("S-2", json!({"free": "t"})).await;
+    assert!(r.is_ok(), "{r:?}");
+    let moved = slip("S-2", json!({"code": "x"})).await;
+    assert!(moved.is_ok(), "an unmoved claim is not judged: {moved:?}");
 }
