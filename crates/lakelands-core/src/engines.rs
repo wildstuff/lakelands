@@ -692,24 +692,27 @@ pub fn ordered_names(ty: &TypeName) -> [TypeName; 2] {
 /// Whether declaring `new` over the head `old` may move what an engine's
 /// head indexes are written under. Only documentation is known not to.
 pub fn reindexes(old: Option<&TypeDecl>, new: &TypeDecl) -> bool {
-    old.is_none_or(|old| undocumented(old) != undocumented(new))
+    old.is_none_or(|old| worded(old) != worded(new))
 }
 
-fn undocumented(decl: &TypeDecl) -> TypeDecl {
-    let field = |f: &mut FieldDecl| {
+/// `t` without what people and the host read: its, its fields', its
+/// relations' and its constraints' descriptions, labels and annotations.
+pub fn worded(t: &TypeDecl) -> TypeDecl {
+    let unword = |f: &mut FieldDecl| {
         (f.description, f.label) = (None, None);
         f.annotations.clear();
     };
-    let mut d = decl.clone();
-    (d.description, d.label) = (None, None);
-    d.annotations.clear();
-    d.fields.iter_mut().for_each(field);
-    for r in &mut d.relations {
+    let mut t = t.clone();
+    (t.description, t.label) = (None, None);
+    t.annotations.clear();
+    t.fields.iter_mut().for_each(unword);
+    for r in &mut t.relations {
         r.description = None;
         r.annotations.clear();
-        r.fields.iter_mut().for_each(field);
+        r.fields.iter_mut().for_each(unword);
     }
-    d
+    t.constraints.iter_mut().for_each(|c| c.description = None);
+    t
 }
 
 /// The vector fields of `decl` a lake asks an index for, by `setting`, the

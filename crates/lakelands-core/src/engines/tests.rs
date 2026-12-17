@@ -1180,3 +1180,42 @@ fn relooking_a_set_four_times_larger_costs_less_than_eight_times_as_much() {
         "400 types took {ratio:.1} times 100: {large:?} against {small:?}"
     );
 }
+
+/// A type with a field, a relation with a field of its own and a
+/// constraint, each of the members `reindexes` reads, as `moved` names
+/// the one whose shape member is changed, and every documentation member
+/// worded as `words`.
+fn declared(words: &str, moved: &str) -> TypeDecl {
+    let ty = |kind: &str| if kind == moved { "number" } else { "text" };
+    serde_json::from_value(json!({
+        "name": "row", "description": words, "label": words, "annotations": {"a": words},
+        "fields": [{"name": "s", "type": {"kind": ty("field")}, "description": words,
+                    "label": words, "annotations": {"a": words}}],
+        "relations": [{"name": "owner", "target": "person", "description": words,
+                       "annotations": {"a": words}}],
+        "constraints": [{"name": "c", "holds": if moved == "constraint" { "s = 'x'" } else { "s = 'y'" },
+                         "description": words}]
+    }))
+    .expect("a declaration")
+}
+
+#[test]
+fn a_declaration_differing_in_documentation_alone_reindexes_nothing() {
+    let (old, new) = (declared("one", ""), declared("another", ""));
+    assert_ne!(old, new);
+    assert!(!reindexes(Some(&old), &new));
+    assert!(!reindexes(Some(&old), &old));
+}
+
+#[test]
+fn a_declaration_of_a_member_of_the_shape_reindexes() {
+    let old = declared("one", "");
+    for moved in ["field", "constraint"] {
+        assert!(reindexes(Some(&old), &declared("one", moved)), "{moved}");
+        assert!(reindexes(Some(&old), &declared("another", moved)), "{moved}");
+    }
+    let mut renamed = old.clone();
+    renamed.fields[0].required = true;
+    assert!(reindexes(Some(&old), &renamed));
+    assert!(reindexes(None, &old));
+}

@@ -460,12 +460,16 @@ fn a_series_pair_is_filled_from_the_log_kept_and_put_back_to_start() {
             since: Position(at.into()),
         })]
     };
-    // Declared again in the same shape, the type keeps its pair; a field
-    // more puts it back.
+    // Declared again with another description and label only, the type
+    // keeps its pair; a field more puts it back.
     let mut reshaped = serde_json::to_value(&decl).unwrap();
     let fields = reshaped["fields"].as_array_mut().unwrap();
     fields.push(json!({"name": "pages", "type": {"kind": "number"}}));
-    p.commit(again(decl, 3), Position(3)).unwrap();
+    let mut documented = serde_json::to_value(&decl).unwrap();
+    documented["description"] = json!("what a book is");
+    documented["label"] = json!("Book");
+    let documented = serde_json::from_value(documented).unwrap();
+    p.commit(again(documented, 3), Position(3)).unwrap();
     assert_eq!(p.series_state(&ty).kept, vec![pair.clone()]);
     let reshaped = serde_json::from_value(reshaped).unwrap();
     p.commit(again(reshaped, 4), Position(4)).unwrap();
