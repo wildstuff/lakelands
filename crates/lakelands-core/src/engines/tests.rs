@@ -1212,7 +1212,10 @@ fn a_declaration_of_a_member_of_the_shape_reindexes() {
     let old = declared("one", "");
     for moved in ["field", "constraint"] {
         assert!(reindexes(Some(&old), &declared("one", moved)), "{moved}");
-        assert!(reindexes(Some(&old), &declared("another", moved)), "{moved}");
+        assert!(
+            reindexes(Some(&old), &declared("another", moved)),
+            "{moved}"
+        );
     }
     let mut renamed = old.clone();
     renamed.fields[0].required = true;
