@@ -6,9 +6,10 @@
 //! append. A set with a problem appends nothing, and its refusal names
 //! every problem.
 
+use lakelands_api::ontology::UniqueDecl;
 use lakelands_api::write::Outcome;
 
-use crate::fixture::{get_at, said_like, try_upsert};
+use crate::fixture::{events_from, get_at, said_like, try_upsert};
 use crate::prelude::*;
 
 check!(
@@ -25,6 +26,11 @@ check!(
     YAML_BUNDLE_WHOLE =
         a_yaml_bundle_carries_constraints_flags_and_borrows_and_refuses_what_it_does_not_carry,
     "028, lakelands#1946, lakelands#1930: a YAML bundle declares a type's constraints, its `state_move` and `stamp` fields and a borrowed type as the JSON form does, and a member it does not carry is refused, not dropped"
+);
+
+check!(
+    BUNDLE_UNIQUE = a_bundle_states_a_uniqueness_and_applying_it_again_changes_nothing,
+    "133, lakelands#2230: a YAML bundle may state a type's `unique`; applied, the lake holds it as declared, and applying the same bundle again appends nothing and keeps it"
 );
 
 /// A type whose one field refers to `target`.
@@ -224,6 +230,65 @@ async fn a_yaml_bundle_carries_constraints_flags_and_borrows_and_refuses_what_it
             .await
             .is_err(),
         "a record the bundle's constraint `positive` forbids must be refused"
+    );
+    Ok(())
+}
+
+/// The uniquenesses of `person` as the feed's last `declared` event after
+/// `at` carries them.
+async fn held(store: &dyn LakeStore, at: Position) -> Result<Vec<UniqueDecl>, Failure> {
+    let events = events_from(store, at).await?;
+    events
+        .into_iter()
+        .rev()
+        .find_map(|e| match e.body {
+            EventBody::Declared {
+                declaration: Declaration::Type(t),
+                ..
+            } if t.name.as_str() == "person" => Some(t.unique),
+            _ => None,
+        })
+        .ok_or_else(|| Failure::new("the feed holds no `declared` event of `person`"))
+}
+
+async fn a_bundle_states_a_uniqueness_and_applying_it_again_changes_nothing(store: Store) -> Held {
+    let files = vec![(
+        "types/person.yaml".to_owned(),
+        "name: person\nfields:\n  email: text\n  country: text\n  tax_id: text\nunique:\n  by_email: email\n  by_tax: [country, tax_id]\n"
+            .to_owned(),
+    )];
+    let bundle = lakelands_core::bundle::parse(&files)
+        .map_err(|e| Failure::new(format!("the bundle must load: {e:?}")))?;
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    let before = store.head().await.must("reading the head")?;
+    cat.apply(own, bundle.declarations.clone())
+        .await
+        .must("applying the bundle")?;
+    let got = held(store.as_ref(), before).await?;
+    let want = [
+        ("by_email", &["email"][..]),
+        ("by_tax", &["country", "tax_id"]),
+    ];
+    ensure!(
+        got.len() == want.len()
+            && got.iter().zip(want).all(|(u, (n, fs))| {
+                u.name.as_str() == n && u.fields.iter().map(|f| f.as_str()).eq(fs.iter().copied())
+            }),
+        "the lake must hold the bundle's uniquenesses as written; it holds {got:?}"
+    );
+    let applied = store.head().await.must("reading the head")?;
+    cat.apply(own, bundle.declarations)
+        .await
+        .must("applying the bundle again")?;
+    let again = store.head().await.must("reading the head")?;
+    ensure!(
+        again == applied,
+        "applying the bundle again must append nothing; the head moved from {applied} to {again}"
+    );
+    ensure!(
+        held(store.as_ref(), before).await? == got,
+        "the uniquenesses must stand as declared after the second apply"
     );
     Ok(())
 }

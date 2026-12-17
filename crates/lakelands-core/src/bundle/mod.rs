@@ -54,12 +54,14 @@
 //!   is single-quoted, so the YAML around it is double-quoted:
 //!   `"status = 'open'"`. The typed form (a mapping) is accepted too.
 //! - A type carries what the JSON form carries: its `constraints`, each
-//!   with its `holds` condition, and a field's `state_move` and `stamp`
+//!   with its `holds` condition, its `unique` uniquenesses (a name mapped to
+//!   a field or a list of fields, judged as the declare door judges them),
+//!   and a field's `state_move` and `stamp`
 //!   flags. A `borrows/` file names a type another lake holds, with its
 //!   `lender` and its `key` fields in order, each with its kind; a
 //!   reference may point at it.
 //! - Named parts of a declaration (fields, relations, measures, payload
-//!   fields, inputs, assignments, constraints, key fields) are written as a mapping from name to
+//!   fields, inputs, assignments, constraints, unique, key fields) are written as a mapping from name to
 //!   entry, and keep the order they are written in.
 //!
 //! # Field types

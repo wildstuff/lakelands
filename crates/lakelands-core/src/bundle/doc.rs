@@ -66,6 +66,9 @@ pub(super) struct TypeDoc {
     /// What every record of the type holds, by constraint name.
     #[serde(default)]
     pub constraints: Named<ConstraintDoc>,
+    /// Fields whose values no two records in force share, by name.
+    #[serde(default)]
+    pub unique: Named<OneOrMany>,
 }
 
 /// A constraint of a type, written under its name.
