@@ -2,7 +2,8 @@
 //! `ingest` calls in this process's memory, judged as one window and
 //! appended once at the call that commits it (135). No read sees a staged
 //! record, staging takes no writer, and a window ends with the lease, the
-//! process, a refusal of its caller's, or a time without a call.
+//! process, a refusal of a call naming it (its caller's grant among
+//! them), or a time without a call.
 //! A window costs the lake's bound a unit a record staged and never less
 //! than one, so windows left empty fill it too.
 

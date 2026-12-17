@@ -21,7 +21,7 @@ check! { WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_
 check! { WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped, "135: the call that would stage past `limits.held_window_records` over all the lake's windows is refused `ingest_window_over` naming it; its window is dropped, the others are kept, and at 0 no window is held", given }
 check! { WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records, "135: an open window costs `limits.held_window_records` one unit before it stages anything: the opening past it is refused `ingest_window_over` and holds nothing, and one opens again once another is abandoned", given }
 check! { WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window, "135: an `open` by a caller without the ingest grant is refused as not granted, as its commit would be, and holds nothing" }
-check! { WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_leaves_its_window, "135: a `hold` or a `commit` by a caller its ingest grant was taken from since its window opened is refused as not granted, stages nothing and leaves the window as it was" }
+check! { WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_drops_its_window, "135: a `hold`, a `commit` or an `abandon` by a caller its ingest grant was taken from since its window opened is refused as not granted, writes nothing and drops the window" }
 check! { WINDOW_OTHER_PRINCIPAL = a_window_is_unknown_to_another_principal, "135: a window is its principal's: another that names it is refused `ingest_window_unknown`, and may hold one of the same name beside it" }
 check! { WINDOW_REOPENED = a_window_held_when_its_lake_is_reopened_is_unknown, "135: a lake opened again holds no window, so its next call is refused `ingest_window_unknown` and nothing staged before is written", reopens }
 
@@ -325,23 +325,19 @@ async fn a_caller_that_may_not_ingest_opens_no_window(store: Store) -> Held {
     Ok(())
 }
 
-async fn a_call_whose_caller_may_no_longer_ingest_leaves_its_window(store: Store) -> Held {
+async fn a_call_whose_caller_may_no_longer_ingest_drops_its_window(store: Store) -> Held {
     let (l, opts) = (Lake::of(store.as_ref()), IngestOpts::default());
     declared(&l).await?;
-    staged(&l, Open, &opts, vec![doc("a", "1", None)]).await?;
-    let before = store.head().await.must("the head")?;
     let mut taken = l.own.clone();
     taken.grants.ingest = false;
-    for (end, docs) in [(Hold, vec![doc("b", "1", None)]), (Commit, vec![])] {
-        let said = fed(&l, &taken, at(end, opts.clone()), docs).await;
+    for end in [Hold, Commit, Abandon] {
+        staged(&l, Open, &opts, vec![doc("a", "1", None)]).await?;
+        let before = store.head().await.must("the head")?;
+        let said = fed(&l, &taken, at(end, opts.clone()), vec![]).await;
         let e = refused_unmoved(store.as_ref(), before, "without the right", said).await?;
         super::only::not_granted("its call", Err::<(), _>(e.unwrapped().clone()))?;
+        gone(&store, &l).await?;
     }
-    let w = fed(&l, &l.own, at(Commit, opts), vec![]).await.must("it")?;
-    ensure!(
-        committed(&w) == (1, 0) && l.read("doc", "a").await?.version.0 == 1,
-        "the window is as it was, its first record alone landing: {w:?}"
-    );
     Ok(())
 }
 

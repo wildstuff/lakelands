@@ -1550,7 +1550,7 @@ belongs in the suite, not beside one engine:
 - `a_window_past_the_lakes_held_records_is_refused_and_dropped` — 135: the call that would stage past `limits.held_window_records` over all the lake's windows is refused `ingest_window_over` naming it; its window is dropped, the others are kept, and at 0 no window is held
 - `empty_windows_fill_the_lakes_held_records` — 135: an open window costs `limits.held_window_records` one unit before it stages anything: the opening past it is refused `ingest_window_over` and holds nothing, and one opens again once another is abandoned
 - `a_caller_that_may_not_ingest_opens_no_window` — 135: an `open` by a caller without the ingest grant is refused as not granted, as its commit would be, and holds nothing
-- `a_call_whose_caller_may_no_longer_ingest_leaves_its_window` — 135: a `hold` or a `commit` by a caller its ingest grant was taken from since its window opened is refused as not granted, stages nothing and leaves the window as it was
+- `a_call_whose_caller_may_no_longer_ingest_drops_its_window` — 135: a `hold`, a `commit` or an `abandon` by a caller its ingest grant was taken from since its window opened is refused as not granted, writes nothing and drops the window
 - `a_window_is_unknown_to_another_principal` — 135: a window is its principal's: another that names it is refused `ingest_window_unknown`, and may hold one of the same name beside it
 - `a_window_held_when_its_lake_is_reopened_is_unknown` — 135: a lake opened again holds no window, so its next call is refused `ingest_window_unknown` and nothing staged before is written
 

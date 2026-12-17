@@ -1463,9 +1463,9 @@ impl Catalog for Doors {
         opts: IngestOpts,
         records: SourceStream,
     ) -> Result<CommitStream> {
-        // Judged at every call of a window, before it holds anything (135).
-        self.may_ingest(who)?;
-        let checked = self.ingest_shape(source, &opts);
+        // Judged at every call of a window; a refusal drops it (135).
+        same_lake(&self.lake, who)?;
+        let checked = (self.may_ingest(who)).and_then(|()| self.ingest_shape(source, &opts));
         if let Some(asked) = opts.window.clone() {
             let call = (who.clone(), self.context.clone(), source.clone());
             return ingest::held::run(self.lake.clone(), call, (asked, opts), records, checked);
