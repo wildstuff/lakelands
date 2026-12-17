@@ -15,12 +15,22 @@ use crate::lake::Lake;
 /// A memory lake with `account` (authored) and `feed` (a source's), each
 /// unique by `code` and by `amount`; its owner and catalog.
 async fn lake(name: &str) -> (Principal, Arc<dyn Catalog>) {
+    let (owner, cat, _) = opened(name).await;
+    (owner, cat)
+}
+
+/// [`lake`], with the host's handle on it for the erase (115).
+async fn opened(name: &str) -> (Principal, Arc<dyn Catalog>, Store) {
     let seams = Seams {
         engines: vec![Arc::new(MemoryOpener::new())],
         ..Seams::default()
     };
     let lake = Lake::open(&Location::memory(name), seams, OpenMode::Create);
     let lake = Arc::new(lake.expect("the lake opens"));
+    let host = Store {
+        lake: lake.clone(),
+        owns: false,
+    };
     let cat = Store { lake, owns: false }.catalog(WriteContext::default());
     let owner = lakelands_conformance::fixture::owner_of(name);
     for (ty, authority) in [("account", "authored"), ("feed", "source")] {
@@ -42,7 +52,7 @@ async fn lake(name: &str) -> (Principal, Arc<dyn Catalog>) {
                    {"name": "by_pair", "fields": ["a", "b"]}]});
     let part: Declaration = serde_json::from_value(part).expect("a declaration");
     cat.declare(&owner, part).await.expect("declaring");
-    (owner, cat)
+    (owner, cat, host)
 }
 
 async fn part(
@@ -267,6 +277,31 @@ async fn a_null_value_holds_no_claim() {
     part(cat, &own, "P-4", json!({"n": 5, "a": "x", "b": null}))
         .await
         .expect("a value beside the nulls");
+}
+
+/// An erased value holds no claim: the record that erased it releases
+/// the value, and a record without it passes (133, 115).
+#[tokio::test]
+async fn an_erased_value_holds_no_claim() {
+    let (own, cat, host) = opened("erased").await;
+    let cat = cat.as_ref();
+    upsert(cat, &own, "A-1", json!({"code": "x"}))
+        .await
+        .expect("the first");
+    let erased = lakelands_api::write::Selection::Record {
+        ty: "account".into(),
+        key: "A-1".into(),
+        field: Some("code".into()),
+    };
+    LakeStore::erase_values(&host, &erased, false, None, false)
+        .await
+        .expect("an erase never refuses");
+    upsert(cat, &own, "A-2", json!({"code": "x"}))
+        .await
+        .expect("the erased record released the value");
+    upsert(cat, &own, "A-3", json!({"team": "red"}))
+        .await
+        .expect("a record without the field holds no claim");
 }
 
 /// A record is judged only where its claim moved: a record that already
