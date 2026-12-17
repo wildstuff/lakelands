@@ -81,6 +81,10 @@ In WIT (`wit/types.wit`), `type-decl` gains a member after
 The drift test in `wit.rs` gets a fixture that sets `unique` non-empty,
 so that the two shapes cannot drift apart unseen.
 
+The bundle format carries the member too: a type document states `unique`
+as a mapping from the uniqueness's name to a field or a list of fields, and
+the bundle is refused by the same check as the declare door's.
+
 The name shares the namespace of the type's constraints, so it is a
 `ConstraintName`. One name means one rule in a refusal, whether it was a
 constraint, a set rule or a uniqueness.

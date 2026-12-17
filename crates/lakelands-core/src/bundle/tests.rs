@@ -1665,6 +1665,40 @@ fn constraints_and_the_state_move_and_stamp_flags_lower_as_the_json_form_has_the
 }
 
 #[test]
+fn a_unique_lowers_in_the_order_written_from_a_bare_field_or_a_list() {
+    let person = (
+        "types/person.yaml",
+        "name: person\nfields:\n  email: text\n  country: text\n  tax_id: text\nunique:\n  by_email: email\n  by_tax: [country, tax_id]\n",
+    );
+    let bundle = load(&[person]).expect("the bundle loads");
+    let u = &ty(&bundle, "person").unique;
+    assert_eq!(u.len(), 2);
+    assert_eq!(u[0].name.as_str(), "by_email");
+    assert_eq!(u[0].fields.len(), 1);
+    assert_eq!(u[1].name.as_str(), "by_tax");
+    let f: Vec<_> = u[1].fields.iter().map(|f| f.as_str()).collect();
+    assert_eq!(f, ["country", "tax_id"]);
+}
+
+#[test]
+fn a_unique_the_declare_door_would_refuse_is_refused() {
+    let head =
+        "name: person\nfields:\n  email: text\nconstraints:\n  c:\n    holds: email = email\n";
+    for tail in [
+        "unique:\n  by: []\n",
+        "unique:\n  by: [email, email]\n",
+        "unique:\n  by: nope\n",
+        "unique:\n  c: email\n",
+    ] {
+        let doc = format!("{head}{tail}");
+        one(
+            &[("types/person.yaml", doc.as_str())],
+            Problem::Contradiction,
+        );
+    }
+}
+
+#[test]
 fn a_member_the_bundle_does_not_carry_is_refused_not_dropped() {
     let guessed = (
         "types/invoice.yaml",
