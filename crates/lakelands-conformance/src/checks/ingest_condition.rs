@@ -727,6 +727,22 @@ async fn an_ingest_refusing_whole_without_quarantine_names_a_conflict_after_a_co
         l.read("doc", "n0").await.is_err(),
         "nothing of it is written"
     );
+    let unformed = source_record("nosuch", "k", json!({}));
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![unformed, doc("s", "y", Some(7))],
+    )
+    .await;
+    let e = refused_unmoved(
+        store.as_ref(),
+        before,
+        "an unformed record, a conflict",
+        said,
+    )
+    .await?;
+    ensure!(conflicts(&e, (1, 0, "s"), 7, 1), "named a conflict: {e:?}");
     let said = fed(
         &l,
         &l.own,
