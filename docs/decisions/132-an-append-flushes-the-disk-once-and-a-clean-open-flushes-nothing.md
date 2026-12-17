@@ -727,10 +727,30 @@ takes the lease. A reader does not derive: it reads what the index
 commits, which is the log before such a group, until a writer opens.
 The answered group is never lost: its commit line was flushed with it.
 
-**The power-cut checks** in `checks/flushes.rs` hold the single flush:
-an append flushes the segment once and the index not at all, and a
-power cut that keeps the segment and takes the index's last lines back
-reopens to the full log.
+**The power-cut checks** in `checks/flushes.rs` hold the single flush
+for every engine whose log is in files: an append flushes once, and a
+power cut that keeps the log and takes the index's last lines back
+reopens to the full log. The suite sees only the flush count and the
+reopen; the SQLite file layout (segment, index, lease, projection) is
+in the engine's own harness, `tests/conformance/disk.rs`
+(lakelands#2226).
+
+**How the engine tells the `lease_taken`.** By place, never by bytes. The
+store hands the engine the lease's fence with every append; the first
+append under a lease that `take_lease` answered (a fresh take or a
+renewal) opens it, and its first event is the lease's `lease_taken`
+(`docs/log-format.md` §2.1). The SQLite handle marks the fence at the
+take and the first append under it consumes the mark: where that append
+holds one event, the next append, seal or release carries its flush; any
+other append flushes before it returns, whatever its bytes hold. A seal
+or an import clears the mark. The engine no longer searches an event's
+bytes or parses its JSON. A field on the event (a kind or a "carried"
+flag) was refused: it breaks every event literal, and it is no property
+of the stored event, which `read` must give back unchanged. An argument
+to `append` was refused as a signature change to every engine, and a
+second provided method as a seam method past the budget. The contract
+says only that an engine may carry that first event, in
+`LakeEngine::append`'s doc (lakelands#2225).
 
 **Against the bar** (this Linux host's NVMe, five runs, lakelands#2192):
 the first durable apply on a reopened lake is 13.61 ms against

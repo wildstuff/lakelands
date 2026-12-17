@@ -5,6 +5,9 @@
 //! `lakelands_conformance` runs here, each on a fresh lake in a
 //! directory of its own under the target's scratch directory.
 
+#[path = "conformance/disk.rs"]
+mod disk;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -317,7 +320,7 @@ const LONG_RUN: u32 = 25_000;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_registered_check_passes_on_the_sqlite_engine() {
     assert!(!ALL.is_empty(), "no conformance check is registered");
-    lakelands_conformance::checks::recording(lakelands_engine_sqlite::on_flush);
+    disk::install();
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("sqlite-conformance-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

@@ -874,14 +874,6 @@ fn flush(_: &Path, file: &File) -> io::Result<()> {
     file.sync_data()
 }
 
-/// Whether `event` is a `lease_taken`, whose flush the next one carries.
-fn lease_taken(event: &CanonicalEvent) -> bool {
-    event.frame.is_none()
-        && event.bytes.windows(13).any(|w| w == b"\"lease_taken\"")
-        && serde_json::from_slice::<serde_json::Value>(&event.bytes)
-            .is_ok_and(|v| v["body"]["kind"] == "lease_taken")
-}
-
 /// A write of the log's files; an error says whether a flush failed.
 type Put = std::result::Result<(), (io::Error, bool)>;
 
@@ -904,6 +896,9 @@ pub(crate) struct Log {
     /// the segment, 2 after a lone `lease_taken`, which flushes none
     /// (module doc).
     pub(crate) owed: u8,
+    /// Set by `take_lease` to the fence of the lease it answered; cleared by
+    /// the first append, a `seal` or an import: that append is `lease_taken`.
+    pub(crate) opened: Option<u64>,
     /// The block the last read inflated, which the next read most often
     /// goes on in.
     held: Option<Inflated>,
@@ -1210,6 +1205,7 @@ impl Log {
             sync: flush,
             unsynced: false,
             owed: 0,
+            opened: None,
             held: None,
             proven: prove.then_some(None),
         };
@@ -1658,7 +1654,8 @@ impl Log {
         let first = active.first;
         let paths = [segment_path(&self.dir, first), index_path(&self.dir, first)];
         for path in &paths[2 - usize::from(self.owed.min(2))..] {
-            if let Err(e) = File::open(path).and_then(|f| (self.sync)(path, &f)) {
+            let opened = OpenOptions::new().write(true).open(path);
+            if let Err(e) = opened.and_then(|f| (self.sync)(path, &f)) {
                 self.unsynced = true;
                 return Err(io_error(Doing::Sync, Part::Log, e));
             }
@@ -1700,10 +1697,9 @@ impl Log {
         // The segment's flush commits the group; the index is written after
         // it is (module doc). A failed flush is written again (from a group
         // whose segment is owed its flush, where one is) and both files
-        // flushed; a second failure stops the handle. A lone `lease_taken`
-        // waits for the next append's flush.
-        let lone = fence.is_some() && events.len() == 1 && lease_taken(&events[0]);
-        let flushing = usize::from(!lone);
+        // flushed; a second failure stops the handle. A lone `lease_taken` waits.
+        let first = self.opened.take().is_some_and(|f| fence == Some(f));
+        let flushing = usize::from(!(first && events.len() == 1));
         let mut written = self.put(parts, flushing);
         let again = matches!(written, Err((_, true)));
         if again {
@@ -1935,6 +1931,7 @@ impl Log {
     ) -> Result<Option<SegmentDigest>> {
         self.recover()?;
         self.flush_owed()?;
+        self.opened = None;
         let Some(active) = self.segments.last() else {
             return Ok(None);
         };
