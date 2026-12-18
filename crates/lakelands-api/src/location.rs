@@ -287,9 +287,10 @@ pub struct Limits {
     /// and the most `commit_window_events` may be; a lake whose location
     /// sets more is not opened.
     pub commit_window_max: u32,
-    /// The most records the lake's held ingest windows stage together.
-    /// Past it the call is refused `ingest_window_over` and its window
-    /// dropped. 0 turns held windows off.
+    /// The most records the lake's held ingest windows stage together,
+    /// each window open counted as at least one. Past it the call is
+    /// refused `ingest_window_over` and its window dropped, or not
+    /// opened. 0 turns held windows off.
     pub held_window_records: u32,
     /// How long a held window may stay idle, in seconds, before it is
     /// dropped.

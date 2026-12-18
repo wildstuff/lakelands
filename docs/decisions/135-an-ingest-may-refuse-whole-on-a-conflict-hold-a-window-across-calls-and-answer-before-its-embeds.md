@@ -216,12 +216,12 @@ once. It is a third kind of window beside the store's own (016) and
   idempotent by content, since a record that landed is answered held
   as a duplicate (125) and lands nothing twice.
 - **`Abandon`** drops the window and answers an empty stream.
-  Abandoning a window not held answers the same empty stream: a host
-  that retries an abandon is never refused. An abandon carries no
-  records. One whose stream holds a record is refused
-  `ingest_window_mismatch { option: "records" }`: none of its records
-  is read further or staged, and the window is dropped as the abandon
-  asked.
+  Abandoning a window not held answers the same empty stream,
+  whatever its options or context: a host that retries an abandon is
+  never refused. An abandon carries no records. One whose stream holds
+  a record is refused `ingest_window_mismatch { option: "records" }`:
+  none of its records is read further or staged, and the window is
+  dropped as the abandon asked.
 
 **How a window is judged at its commit.** As one window under one
 writer, so every expected version is compared at the same position.
@@ -235,12 +235,33 @@ writer, so every expected version is compared at the same position.
 - With `quarantine_refused` alone, every refusal is quarantined, and the
   rest lands at one position.
 
-**Rights are judged at the commit, as content is.** Staging checks
-only form, so a principal without write rights on the source stages
-its records and is refused at the `Commit`, and the window is dropped;
-a grant revoked while a window is held is caught the same way. The
-commit is the one place where rights and content are judged under the
-writer.
+**A caller is judged at every call, and an open window costs the
+bound.** The ingest grant is judged at every call that names a window,
+by the one check an ingest call without a window makes: an `Open`, a
+`Hold` or a `Commit` by a principal without it is refused as not
+granted before anything is staged. An `Abandon` needs no grant, since
+it only lets go of what was held: it ends the window and answers
+empty. Each record an `Open` or a `Hold` stages is judged as it is
+staged by the rights of its type its `Commit` judges, whether the
+caller may write any record of that type at all, and answered there as
+its `Commit` would answer it: a type its grants keep from it, by a
+type grant or by the lake's default, is refused as not granted naming
+the type; a type whose `writes_only` pairs cannot be applied to it is
+refused invalid, `writes_only_unappliable` naming the type; and a type
+it is shown but may write no record of is refused as not granted. A
+type the lake does not have, or one secret from the caller, is left to
+the `Commit`, which answers it as not there. A refused `Open` holds
+nothing, and a refused later call drops its window, as any refusal
+does, so a caller found without the right keeps nothing held. The
+content of the records, and which of them the grant's field pairs
+admit, are still judged at the `Commit` alone, under the writer. And a
+held window costs `limits.held_window_records` one unit for each
+record it stages and never less than one, from its `Open` until it is
+committed, abandoned, dropped or expired: an `Open` past the bound is
+refused `ingest_window_over { max }` and holds nothing. So what a
+caller may hold before the store has judged it is only what its grants
+allow, in a bounded number of windows; windows opened and left empty
+fill the bound as staged records do.
 
 **Options that refuse together refuse at `Open`.** Every call's
 options are checked before anything is staged, so a window opened with
@@ -275,9 +296,9 @@ and held, as one call delivering a record twice is today.
 
 - `limits.held_window_records` (65 536, sixteen times
   `commit_window_max`) bounds the records staged across all the lake's
-  held windows. A call that would pass it is refused
-  `ingest_window_over { max }` and its own window dropped; other
-  windows are kept.
+  held windows, each window counted as at least one. A call that
+  would pass it is refused `ingest_window_over { max }` and its own
+  window dropped; other windows are kept.
 - `limits.held_window_secs` (600) drops a window whose last call is
   older. The sweep is lazy: made at every call that names a window,
   before that call's staging is counted against `held_window_records`,
@@ -440,6 +461,10 @@ In `ingest_window.rs` (C), new:
 - `WINDOW_OPEN_TWICE = opening_a_held_window_again_is_refused_and_keeps_it`
 - `WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it`
 - `WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped`
+- `WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records`
+- `WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window`
+- `WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_drops_its_window`
+- `WINDOW_STAGE_TYPE_GRANTED = a_record_of_a_type_its_caller_may_write_none_of_drops_its_window`
 - `WINDOW_OTHER_PRINCIPAL = a_window_is_unknown_to_another_principal`
 - `WINDOW_REOPENED = a_window_held_when_its_lake_is_reopened_is_unknown`
 
