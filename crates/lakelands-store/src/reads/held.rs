@@ -7,17 +7,25 @@
 //! The head is asked once per page of records, by key, as 051 asks it of a
 //! search's candidates for a holder of `only`, each record found there by
 //! the name and the key it bears there ([`Since`]).
+//!
+//! It also refuses, to every reader, a type the head says keeps its
+//! current state alone and that changed after the read's position: its
+//! states then were dropped, and its head is not what it held then (137).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use lakelands_api::engine::{After, Declared, Matched, ProjectionView, Scan};
+use lakelands_api::error::{Case, Error};
 use lakelands_api::event::{Digest, EventBody, EventId};
 use lakelands_api::quarantine::{QuarantineFilter, Quarantined};
 use lakelands_api::query::{Edge, Walk};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::write::{Declaration, Proposal, ProposalFilter};
+
+use crate::preflight::Act;
 use lakelands_api::{Position, RecordKey, RelationName, Result, SourceId, TypeName, Value};
 use lakelands_core::engines as core_engines;
 
@@ -160,9 +168,57 @@ impl Since {
 }
 
 pub(crate) struct HeldNow<'a> {
+    lake: &'a Lake,
     then: Box<dyn ProjectionView + 'a>,
     head: Rc<dyn ProjectionView + 'a>,
     since: Rc<Since>,
+    /// Whether the holds are read at the head: not for a reader with the
+    /// `restricted` grant.
+    hold: bool,
+    /// The types the head keeps the current state of alone, each with
+    /// whether it changed after `then`, once a read asks.
+    alone: RefCell<BTreeMap<TypeName, Option<bool>>>,
+    /// The act whose report this view reads, if it is one: a read of a
+    /// type kept alone that changed since makes the report stale.
+    stale: Option<Act>,
+}
+
+/// `then`, a view of `lake` at an earlier position, as a read by a reader
+/// who `hold`s by the head reads it: through [`HeldNow`] where it holds
+/// or the head keeps a type's current state alone, else as it is.
+pub(crate) fn past<'a>(
+    lake: &'a Lake,
+    then: Box<dyn ProjectionView + 'a>,
+    ranks: Option<&super::Head<'a>>,
+    hold: bool,
+) -> Result<Box<dyn ProjectionView + 'a>> {
+    // The head's shape is known: a reader who does not hold, of a lake
+    // with no type alone, reads the view as it is, at no cost.
+    if !hold {
+        let shape = match ranks {
+            Some(h) => lake.shape(h.view.as_ref())?,
+            None => lake.shape(lake.engine.view(None)?.as_ref())?,
+        };
+        if !shape.ontology.types.values().any(|e| e.decl.head_only) {
+            return Ok(then);
+        }
+    }
+    let mut held = HeldNow::new(lake, then, ranks)?;
+    held.hold = hold;
+    Ok(Box::new(held))
+}
+
+/// `then`, the view at a report's position, as [`past`] reads it for a
+/// reader who holds by its own position, a refused read being `act`'s
+/// stale report: what the report counted moved (137).
+pub(crate) fn reported<'a>(
+    lake: &'a Lake,
+    then: Box<dyn ProjectionView + 'a>,
+    act: Act,
+) -> Result<Box<dyn ProjectionView + 'a>> {
+    let mut held = HeldNow::new(lake, then, None)?;
+    (held.hold, held.stale) = (false, Some(act));
+    Ok(Box::new(held))
 }
 
 impl<'a> HeldNow<'a> {
@@ -184,12 +240,78 @@ impl<'a> HeldNow<'a> {
                 (head, since)
             }
         };
-        Ok(HeldNow { then, head, since })
+        let shape = lake.shape(head.as_ref())?;
+        let alone = (shape.ontology.types.values())
+            .filter(|e| e.decl.head_only)
+            .map(|e| (e.decl.name.clone(), None));
+        let alone = RefCell::new(alone.collect());
+        let hold = true;
+        Ok(HeldNow {
+            lake,
+            then,
+            head,
+            since,
+            hold,
+            alone,
+            stale: None,
+        })
+    }
+
+    /// Refuse `ty` where the head keeps its current state alone and an
+    /// event about it came after this position: the feed's index answers,
+    /// else the log (137).
+    fn kept(&self, ty: &TypeName) -> Result<()> {
+        let name = self.since.name(ty);
+        let (Some(asked), Some(to)) = (self.then.position(), self.head.position()) else {
+            return Ok(());
+        };
+        let Some(known) = self.alone.borrow().get(&name).copied() else {
+            return Ok(());
+        };
+        let changed = match known {
+            Some(changed) => changed,
+            None => {
+                let filter = FeedFilter {
+                    types: vec![name.clone()],
+                    ..Default::default()
+                };
+                let m = self.head.matching(&filter, asked.next(), to, 1)?;
+                let changed = match m.through {
+                    _ if !m.positions.is_empty() => true,
+                    Some(t) if t >= to => false,
+                    _ => self.logged(&filter, m.through.unwrap_or(asked).next(), to)?,
+                };
+                self.alone.borrow_mut().insert(name, Some(changed));
+                changed
+            }
+        };
+        match changed {
+            true if let Some(act) = self.stale => Err(act.stale()),
+            true => Err(Error::invalid(Case::HeadOnlyPast {
+                ty: ty.clone(),
+                position: asked,
+            })),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether the log holds an event `filter` admits from `from` through
+    /// `to`.
+    fn logged(&self, filter: &FeedFilter, from: Position, to: Position) -> Result<bool> {
+        use lakelands_core::feed;
+        for page in self.lake.pages(from) {
+            for e in page?.into_iter().filter(|e| e.position <= to) {
+                if feed::admits(filter, e.body.kind(), &feed::about(&e.body)) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// `rows` of `ty`, each with its hold at the head.
     fn now(&self, ty: &TypeName, rows: Vec<StoredRecord>) -> Result<Vec<StoredRecord>> {
-        if rows.is_empty() {
+        if rows.is_empty() || !self.hold {
             return Ok(rows);
         }
         let name = self.since.name(ty);
@@ -227,6 +349,7 @@ impl ProjectionView for HeldNow<'_> {
     }
 
     fn get(&self, ty: &TypeName, key: &RecordKey) -> Result<Option<StoredRecord>> {
+        self.kept(ty)?;
         let row = self.then.get(ty, key)?.into_iter().collect();
         Ok(self.now(ty, row)?.pop())
     }
@@ -248,6 +371,10 @@ impl ProjectionView for HeldNow<'_> {
     /// the records held now is read on until it is full: a short page is
     /// the last.
     fn scan(&self, ty: &TypeName, scan: &Scan) -> Result<Vec<StoredRecord>> {
+        self.kept(ty)?;
+        if !self.hold {
+            return self.then.scan(ty, scan);
+        }
         let mut asked = Scan {
             restricted: true,
             ..scan.clone()
@@ -275,7 +402,8 @@ impl ProjectionView for HeldNow<'_> {
     }
 
     fn count(&self, ty: &TypeName, scan: &Scan) -> Result<u64> {
-        if scan.restricted {
+        self.kept(ty)?;
+        if scan.restricted || !self.hold {
             return self.then.count(ty, scan);
         }
         let mut page = Scan {
@@ -302,6 +430,7 @@ impl ProjectionView for HeldNow<'_> {
     }
 
     fn get_many(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<Vec<StoredRecord>> {
+        self.kept(ty)?;
         self.now(ty, self.then.get_many(ty, keys)?)
     }
 

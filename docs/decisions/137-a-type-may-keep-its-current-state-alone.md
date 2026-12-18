@@ -73,9 +73,10 @@ type that says `head_only` keeps one state for each key in the same sense.
   history on every past read. A host that wants history back declares a
   new type and migrates to it. The refusal is made where a declaration
   and a migration are judged, beside the refusal of `insert_only` taken
-  off (`writes/declaration.rs`, `verbs_still_read`; `writes/migrate.rs`,
-  before `steps_kept`): `Error::invalid` naming `head_only`, placed at the
-  type, no new case. A host vocabulary that differs at open in
+  off (`writes/declaration.rs`, `steps_kept`, which `writes/migrate.rs`
+  calls too): `Error::invalid` placed at the type, with a case of its own,
+  `HeadOnlyKept` (§ The refusal), since an invalid declaration names its
+  reason by a case and has no free text to name `head_only` with. A host vocabulary that differs at open in
   `head_only` is refused as any other difference of it, the part named
   `head_only` among `otherwise()`'s (`declare.rs`).
 - **A migration** carries the flag of its `to` declaration, by the same
@@ -103,8 +104,12 @@ Each engine drops in one statement or one pass, not one record at a time:
 - **Memory.** Each key of the type keeps its latest state alone.
 
 Its cost is the type's superseded rows, paid once in the declaration's
-turn, under the writer. That is the reason it is not lake-owned work on the
-road, as a thinning is (102): § Why.
+turn, under the writer. The rows go, but the file does not shrink with
+them: the file's free pages come back only with the lake's compact, which
+the host runs after the declaration. On SQLite, 200 000 superseded states
+of one type (1 000 keys of 201 states each) go in 144 ms. That is the
+reason it is not lake-owned work on the road, as a thinning is (102):
+§ Why.
 
 ### The refusal
 
@@ -112,8 +117,12 @@ road, as a thinning is (102): § Why.
 |---|---|
 | `HeadOnlyPast { type, position }` | `` `{type}` keeps its current state alone and has changed since position {position}, so it is not read there: the log keeps every state it held `` |
 
+| `HeadOnlyKept { type }` | `` `{type}` keeps its current state alone, and `head_only` is not taken off it: what it dropped is not brought back; declare a new type and migrate to it `` |
+
 Code `head_only_past`. Fields: `type` (`TypeName`), `position` (the
-position the read asked for).
+position the read asked for). Code `head_only_kept`, the refusal of a
+declaration or a migration that takes the flag off (§ Which way a
+declaration may change it). Field: `type` (`TypeName`).
 
 A read at a position `P` before the head reaches a `head_only` type `T`
 through one view, the one `doors::reading` opens. When the declaration of
@@ -216,8 +225,8 @@ the rule without a branch of their own.
   struct literal adds the field, or uses `..Default::default()`.
 - `StatesOf::Superseded`: a new variant of a public enum an engine
   matches.
-- `Case::HeadOnlyPast`: a new case, additive on the wire, a new arm for a
-  host that matches every case.
+- `Case::HeadOnlyPast` and `Case::HeadOnlyKept`: new cases, additive on
+  the wire, new arms for a host that matches every case.
 
 They were released by the operator on 2026-12-18, and the build names
 them on the host-surface list (`scripts/release/surface-accepted`).
@@ -242,9 +251,9 @@ engine:
 
 ### What it costs
 
-Reckoned from the sites read, to be measured by the run: about 450 product
-lines (api 70, core 20, store 260, the engines 100 together) and about 700
-specification lines, most of it the conformance checks. The round's caps
+Measured by the run: 361 product lines (api 22, core 4, store 239, the
+engines 96 together, net) and 548 specification lines, 333 of them the
+conformance checks and 211 the store's unit tests. The round's caps
 (130 200 product, 229 500 specification) hold it. The cfg-feature budget is
 untouched, the seam stays at 116, and the log format does not move.
 

@@ -1823,6 +1823,13 @@ catalog! {
             ty: TypeName,
             position: Position,
         } => "`{ty}` at position {position} cannot be answered: its group held a member that was thinned, and a stranded group answers at the head alone",
+        /// A read before the head of a type that keeps its current state
+        /// alone and has changed since (137).
+        HeadOnlyPast {
+            #[serde(rename = "type")]
+            ty: TypeName,
+            position: Position,
+        } => "`{ty}` keeps its current state alone and has changed since position {position}, so it is not read there: the log keeps every state it held",
         /// A view made a kept one over a type whose records a thinning
         /// took.
         KeptOverThinned {
@@ -2233,6 +2240,8 @@ catalog! {
         MigrationTakesTarget { unnamed: bool, relation: RelationName, #[serde(rename = "type")] ty: TypeName } => "[{?unnamed}a declaration|it] refers to `{ty}`, the link type of the relation `{relation}`, which the migration removes; retarget or remove it first",
         /// A migration that takes away a field a declaration reads.
         MigrationTakesRead { unnamed: bool, field: FieldName, #[serde(rename = "type")] ty: TypeName, renamed: Option<FieldName> } => "[{?unnamed}a declaration|it] reads `{field}` of `{ty}`, which the migration [renames to `{renamed}`|drops]",
+        /// A declaration or migration that takes `head_only` off a type (137).
+        HeadOnlyKept { #[serde(rename = "type")] ty: TypeName } => "`{ty}` keeps its current state alone, and `head_only` is not taken off it: what it dropped is not brought back; declare a new type and migrate to it",
         /// A migration that would make a stored type a view.
         MigrationToView { #[serde(rename = "type")] ty: TypeName } => "the migration would turn the stored type `{ty}` into a view; declare the view under another name, and the type keeps its name and its records",
         /// A view a migration declares again that is no view over the type it migrates.

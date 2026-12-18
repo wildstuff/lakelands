@@ -810,8 +810,10 @@ impl<'a> Reader<'a> {
                 }
                 moved = self.rekeyed(n, at)?;
             }
+            // A type alone keeps no past to read the key as it stood: a
+            // write since the call was proposed makes it earlier (137).
             earlier = match view.get(ty, key)? {
-                Some(r) if r.made > at => true,
+                Some(r) if r.made > at || (decl.head_only && r.position > at) => true,
                 Some(r) if moved => {
                     let then = self.lake.engine.view(Some(at))?.get(ty, key)?;
                     then.is_none_or(|t| t.made != r.made)

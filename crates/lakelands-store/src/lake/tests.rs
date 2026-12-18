@@ -1066,3 +1066,44 @@ async fn an_idle_window_expires() {
         assert_eq!(hold.is_err(), expired, "{hold:?}");
     }
 }
+
+/// A read before the last change of a type that keeps its current state
+/// alone is refused `head_only_past` with the type and the position
+/// asked; at the change it is answered; a report's view of it is the
+/// report's stale refusal (137, lakelands#2292).
+#[tokio::test]
+async fn a_past_read_of_a_type_alone_is_refused_since_its_last_change() {
+    use crate::preflight::Act;
+    let (lake, cat, owner) = owned("alone");
+    let mut t = text_type("t", &["a"]);
+    t["head_only"] = json!(true);
+    cat.declare(&owner, declaration(t)).await.unwrap();
+    let (ty, key) = (TypeName::from("t"), RecordKey::from("k"));
+    let mut at = Vec::new();
+    for a in ["one", "two"] {
+        let fields = serde_json::from_value(json!({ "a": a })).unwrap();
+        (cat.upsert(&owner, &ty, &key, fields, Default::default()))
+            .await
+            .unwrap();
+        at.push(lake.head());
+    }
+    let view = |p: Position| lake.engine.view(Some(p)).unwrap();
+    let past = crate::reads::past(&lake, view(at[0]), None, false).unwrap();
+    let refused = past.get(&ty, &key).unwrap_err();
+    assert_eq!(
+        refused.case().map(|said| &said.case),
+        Some(&Case::HeadOnlyPast {
+            ty: ty.clone(),
+            position: at[0],
+        })
+    );
+    let now = crate::reads::past(&lake, view(at[1]), None, false).unwrap();
+    let got = now.get(&ty, &key).unwrap().expect("the head is read");
+    assert_eq!(got.position, at[1]);
+    let report = crate::reads::reported(&lake, view(at[0]), Act::Purge).unwrap();
+    let stale = report.get(&ty, &key).unwrap_err();
+    assert_eq!(
+        stale.case().map(|said| &said.case),
+        Some(&Case::PurgeReportStale)
+    );
+}

@@ -70,6 +70,7 @@ mod graph_steps;
 mod grid;
 mod guard_in_force;
 mod head_hash;
+mod head_only;
 mod hidden_readers;
 mod hidden_where;
 mod host_cause;
@@ -1529,6 +1530,12 @@ pub const ALL: &[Check] = &[
     thinned::THIN_VIEW_KEPT_AFTER_REFUSED,
     thinned::THIN_OWED_ACT_REFUSES_A_LATER_KEY,
     thinned::THIN_AS_OF_SAYS_UNANSWERABLE,
+    head_only::HEAD_ONLY_KEEPS_ONE_STATE,
+    head_only::HEAD_ONLY_PAST_REFUSED,
+    head_only::HEAD_ONLY_BESIDE_HISTORY,
+    head_only::HEAD_ONLY_REBUILD_KEEPS_THE_RULE,
+    head_only::HEAD_ONLY_SHRINK_ONCE,
+    head_only::HEAD_ONLY_NOT_TAKEN_OFF,
     reactive_depth::TOO_DEEP,
     read_your_writes::REACHES,
     read_your_writes::REACHES_UNLEASED,

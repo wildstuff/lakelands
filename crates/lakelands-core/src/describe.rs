@@ -1274,6 +1274,7 @@ impl Sight<'_> {
                         || !f.admits.is_empty()
                 }),
                 insert_only: t.insert_only,
+                head_only: t.head_only,
                 retired_by: t.retired_by,
                 view_of: t.view.as_ref().map(|v| v.source.clone()),
                 renamed: vec![],

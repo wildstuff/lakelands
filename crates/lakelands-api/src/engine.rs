@@ -506,6 +506,9 @@ pub trait ProjectionStore: Send + Sync {
 pub enum StatesOf<'a> {
     /// The record at a key of a type.
     Record(&'a TypeName, &'a RecordKey),
+    /// The states of a type that are not its head: every key's, or one
+    /// key's (137).
+    Superseded(&'a TypeName, Option<&'a RecordKey>),
     /// A seam's output for one input.
     Output(&'a str, &'a Digest),
     /// Of these bases, which no record's state named at a view at the

@@ -415,10 +415,11 @@ fn reading<T>(
     let (sight, _) = lake.sight(who, (at.as_of, true), renames, shape.as_ref())?;
     // A record held now is not there at any position to a reader without
     // the grant, and one released since is (006, extended).
-    let held_now = at.as_of.is_some() && !sight.sees_restricted();
-    let view = match held_now {
-        true => Box::new(crate::reads::HeldNow::new(lake, view, at_head.as_ref())?),
-        false => view,
+    // And a type the head keeps the current state of alone is not read
+    // where it changed since (137).
+    let view = match at.as_of {
+        Some(_) => crate::reads::past(lake, view, at_head.as_ref(), !sight.sees_restricted())?,
+        None => view,
     };
     let mut r = Reader::open(lake, &sight, (at, clock), asked, view, shape.clone())?;
     r.head = at_head;
