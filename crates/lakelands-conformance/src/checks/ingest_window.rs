@@ -19,10 +19,10 @@ check! { WINDOW_UNKNOWN = a_call_naming_a_window_never_opened_is_refused_unknown
 check! { WINDOW_OPEN_TWICE = opening_a_held_window_again_is_refused_and_keeps_it, "135: an `open` of a window already held is refused `ingest_window_open`; nothing of the call is staged and the held window still commits" }
 check! { WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it, "135: a call whose source or options are not those its window was opened with, or that sets `commit_window` or `run`, is refused `ingest_window_mismatch` naming the first that differs, and the window is dropped" }
 check! { WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped, "135: the call that would stage past `limits.held_window_records` over all the lake's windows, its own records counted as it stages them, is refused `ingest_window_over` naming it; its window is dropped, the others are kept, and at 0 no window is held", given }
-check! { WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records, "135: an open window costs `limits.held_window_records` one unit before it stages anything: the opening past it is refused `ingest_window_over` and holds nothing, and one opens again once another is abandoned", given }
+check! { WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records, "135: an open window costs `limits.held_window_records` one unit before it stages anything: the opening past it is refused `ingest_window_over`, whose message counts open windows, and holds nothing, and one opens again once another is abandoned", given }
 check! { WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window, "135: an `open` by a caller without the ingest grant is refused as not granted, as its commit would be, and holds nothing" }
 check! { WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_drops_its_window, "135: a `hold` or a `commit` by a caller its ingest grant was taken from since its window opened is refused as not granted, writes nothing and drops the window; its `abandon` needs no grant, answers empty and drops it too" }
-check! { WINDOW_STAGE_TYPE_GRANTED = a_record_of_a_type_its_caller_may_write_none_of_drops_its_window, "135: a record its `open` or a `hold` stages of a type its caller's grant lets it write no record of, by a pair it cannot apply or admitting none, or keeps from it by a type grant or the lake's default, is refused as it is staged as a windowless ingest under that grant is, writes nothing and drops the window" }
+check! { WINDOW_STAGE_TYPE_GRANTED = a_record_of_a_type_its_caller_may_write_none_of_drops_its_window, "135: a record its `open` or a `hold` stages of a type its caller's grant lets it write no record of, by a pair it cannot apply or admitting none, or keeps from it by a type grant or the lake's default, is refused as it is staged as a windowless ingest under that grant is, `writes_only_unappliable` for the pair, writes nothing and drops the window" }
 check! { WINDOW_OTHER_PRINCIPAL = a_window_is_unknown_to_another_principal, "135: a window is its principal's: another that names it is refused `ingest_window_unknown`, and may hold one of the same name beside it" }
 check! { WINDOW_REOPENED = a_window_held_when_its_lake_is_reopened_is_unknown, "135: a lake opened again holds no window, so its next call is refused `ingest_window_unknown` and nothing staged before is written", reopens }
 
@@ -301,6 +301,11 @@ async fn empty_windows_fill_the_lakes_held_records(store: Store, given: Given) -
         ensure!(w.is_empty(), "{name} opens: {w:?}");
     }
     let over = Case::IngestWindowOver { max: 2 };
+    let said = over.to_string();
+    ensure!(
+        said.contains("for each open window"),
+        "an empty open: {said}"
+    );
     refuses((&store, &l), named("third", Open), vec![], over).await?;
     let unknown = Case::IngestWindowUnknown;
     refuses((&store, &l), named("third", Commit), vec![], unknown).await?;
@@ -373,6 +378,11 @@ async fn a_record_of_a_type_its_caller_may_write_none_of_drops_its_window(store:
         let what = format!("an ingest of a type {:?} writes none of", none.grants);
         let refused = refused_unmoved(store.as_ref(), before, &what, said).await?;
         let refused = refused.unwrapped().clone();
+        let mut paired = none.grants.types.values();
+        let paired = paired.any(|t| !t.writes_only.is_empty());
+        let unapplied = Case::WritesOnlyUnappliable { ty: "doc".into() };
+        let case = refused.case().map(|s| &s.case);
+        ensure!((case == Some(&unapplied)) == paired, "{what}: {refused:?}");
         for end in [Open, Hold] {
             if end == Hold {
                 staged(&l, Open, &opts, vec![doc("a", "1", None)]).await?;
