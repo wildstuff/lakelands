@@ -163,8 +163,9 @@ pub(crate) struct Outputs<'a> {
     /// The keys apart read from the log so far, and those a plan staged
     /// for its own events: none where each call reads its own.
     pub apart: Option<&'a crate::sealing::Apart>,
-    /// The fields the folded event leaves behind, marked after settling.
-    pub left: &'a [FieldName],
+    /// The fields the folded event erases, and those it leaves behind,
+    /// each marked after settling.
+    pub gone: (&'a [FieldName], &'a [FieldName]),
 }
 
 /// The outputs one transaction recorded, by seam and input: every
@@ -188,7 +189,7 @@ impl Outputs<'_> {
             plans,
             keys: Some(keys),
             apart: None,
-            left: &[],
+            gone: (&[], &[]),
         }
     }
 
@@ -636,24 +637,28 @@ fn apart_of(
 }
 
 /// Whether `computer` reads, directly or through what those depend on, a
-/// field with no value that is marked left behind or that `left` names.
-fn reads_left(
+/// field with no value that is erased or left behind, as its metadata or
+/// the event says: `Some(true)` for erased, which stands over left behind.
+fn reads_gone(
     (decl, computer): (&TypeDecl, &Computer<'_>),
     (fields, metas): (&BTreeMap<FieldName, Value>, &BTreeMap<FieldName, FieldMeta>),
-    left: &[FieldName],
-) -> bool {
+    (erased, left): (&[FieldName], &[FieldName]),
+) -> Option<bool> {
     let (mut todo, mut seen) = (computer.inputs(), BTreeSet::new());
+    let mut gone = None;
     while let Some(n) = todo.pop() {
         let Some(f) = (decl.fields.iter()).find(|f| &f.name == n && seen.insert(n)) else {
             continue;
         };
-        let marked = left.contains(n) || metas.get(n).is_some_and(|m| m.left_behind);
-        if marked && fields.get(n).is_none_or(Value::is_null) {
-            return true;
+        let m = metas.get(n);
+        let is_erased = erased.contains(n) || m.is_some_and(|m| m.erased);
+        let is_left = left.contains(n) || m.is_some_and(|m| m.left_behind);
+        if (is_erased || is_left) && fields.get(n).is_none_or(Value::is_null) {
+            gone = gone.max(Some(is_erased));
         }
         todo.extend(&f.depends_on);
     }
-    false
+    gone
 }
 
 /// The metadata of a value an output filled, or of a field it cleared.
@@ -817,12 +822,14 @@ pub(crate) fn settle_fields(
             waiting.insert(name);
             continue;
         }
-        // One that reads a value left behind is left behind, uncalled.
-        if reads_left((decl, &computer), (fields, metas), outputs.left) {
-            if fields.contains_key(&name) || !metas.get(&name).is_some_and(|m| m.left_behind) {
+        // One that reads a value erased or left behind takes its mark, uncalled.
+        if let Some(erased) = reads_gone((decl, &computer), (fields, metas), outputs.gone) {
+            let mark = (erased, !erased);
+            let marked = |m: &FieldMeta| (m.erased, m.left_behind) == mark;
+            if fields.contains_key(&name) || !metas.get(&name).is_some_and(marked) {
                 fields.remove(&name);
                 let mut m = meta(event, &computer, None, false);
-                m.left_behind = true;
+                (m.erased, m.left_behind) = mark;
                 metas.insert(name.clone(), m);
                 changed.push(name.clone());
             }
@@ -1187,7 +1194,7 @@ pub(crate) fn call_now(
         plans: &w.plans,
         keys: Some(&lake.keys),
         apart: None,
-        left: &[],
+        gone: (&[], &[]),
     };
     let (o, lake_id) = (&w.ontology, &lake.id);
     let (key, before) = ((&r.key, r.made), Some(&r.fields));
@@ -1291,7 +1298,7 @@ pub fn page(
                 plans: &w.plans,
                 keys: Some(&lake.keys),
                 apart: None,
-                left: &[],
+                gone: (&[], &[]),
             };
             let sweep = matches!(
                 o.of,
@@ -2292,7 +2299,7 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
                 plans: &w.plans,
                 keys: Some(&lake.keys),
                 apart: None,
-                left: &[],
+                gone: (&[], &[]),
             },
         )?;
         if let Some(after) = after {

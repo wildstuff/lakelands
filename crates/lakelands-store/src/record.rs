@@ -663,8 +663,11 @@ fn compute(
         before = Some(snapshot);
     }
     fields.retain(|_, v| !v.is_null());
+    // The mark of a value erased or left behind is no provenance: it stays,
+    // so that no later write makes a call over the value.
     if !raw.field_meta {
-        meta.clear();
+        let (erased, left) = outputs.gone;
+        meta.retain(|f, m| m.erased || m.left_behind || erased.contains(f) || left.contains(f));
     }
     Ok(changed)
 }

@@ -221,6 +221,22 @@ impl Keys {
         }
     }
 
+    /// Take from `from` the keys of `source` this store holds none of,
+    /// versions and keys apart, as a backup the host restored would.
+    pub(super) fn restore(&self, from: &Keys, (lake, source): (&LakeId, &SourceId)) {
+        let of = (lake.clone(), source.clone());
+        for (held, was) in [(&self.0, &from.0), (&self.1, &from.1)] {
+            let was = lock(was).get(&of).cloned().unwrap_or_default();
+            let mut held = lock(held);
+            let versions = held.entry(of.clone()).or_default();
+            for key in was {
+                if versions.iter().all(|(i, _)| *i != key.0) {
+                    versions.push(key);
+                }
+            }
+        }
+    }
+
     /// The keys of deliveries sealed apart of `source` it holds, none
     /// destroyed.
     pub(super) fn apart(&self, lake: &LakeId, source: &SourceId) -> Vec<KeyId> {

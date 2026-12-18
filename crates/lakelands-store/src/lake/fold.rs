@@ -1082,7 +1082,7 @@ impl Lake {
                     plans: &w.plans,
                     keys: Some(&self.keys),
                     apart: Some(&staged.apart),
-                    left: &left,
+                    gone: (&erased, &left),
                 };
                 let after =
                     record::apply(&w.ontology, before.as_ref(), e, &w.settings, &mut outputs)?;
@@ -1227,7 +1227,7 @@ impl Lake {
                         plans: &w.plans,
                         keys: Some(&self.keys),
                         apart: Some(&staged.apart),
-                        left: &[],
+                        gone: (&[], &[]),
                     };
                     let next = record::fill(
                         &w.ontology,
@@ -2059,7 +2059,7 @@ impl Recomputed {
             plans: &self.plans,
             keys: self.keys.as_deref(),
             apart: None,
-            left: &[],
+            gone: (&[], &[]),
         };
         record::rederive(&self.entries, r, &self.event, &self.settings, &mut outputs)
     }
