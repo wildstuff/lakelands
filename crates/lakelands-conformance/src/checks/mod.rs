@@ -1418,7 +1418,7 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_RULES,
     embeddings::EMBED_BATCH,
     embeddings::EMBED_DRAIN_JOBS,
-    embeddings::EMBED_OPEN_OWES,
+    embeddings::EMBED_OPEN_ASKS_OWED,
     proposals::EXECUTOR_RECORDED,
     proposals::EXECUTOR_DECLINES,
     proposals::RETRY_EXTERNAL_PAST_HOST,

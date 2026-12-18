@@ -1669,9 +1669,9 @@ async fn a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one(
     Ok(())
 }
 
-check! { EMBED_OPEN_OWES = an_open_with_nothing_owed_asks_no_embedding_and_fills_one_owed, "lakelands#2232: a writer's open with the backend bound asks it for nothing when every embedded record holds its vector, and for exactly the text of the one record that lacks its vector, `vector_coverage` counting none due after", reopens }
+check! { EMBED_OPEN_ASKS_OWED = an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed, "lakelands#2232 and lakelands#2280: a writer's open with the backend bound asks it for no text whose vector a record holds, and for exactly the text of the one record that lacks its vector, `vector_coverage` counting none due after; what the open reads to find that record is the store's, pinned beside it, not here", reopens }
 
-async fn an_open_with_nothing_owed_asks_no_embedding_and_fills_one_owed(
+async fn an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed(
     store: Store,
     reopen: Reopen,
 ) -> Held {

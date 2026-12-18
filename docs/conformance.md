@@ -1512,7 +1512,7 @@ belongs in the suite, not beside one engine:
 - `an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused` — seams, EmbedBackend, and TypeDecl::embedding_problem: an embed field is a derived vector with dimensions, made from distinct text fields of its type other than itself, sensitive where a source is; anything else is refused as invalid, whatever backend is bound
 - `no_request_carries_more_than_sixty_four_texts` — seams, EmbedBackend: the store sends the due texts of one model in batches of at most 64, however many records one declaration makes due, so its memory per drain stays bounded
 - `a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one` — lakelands#2233: the drain takes a batch's pages and records its answers in a constant number of writer jobs, however many calls the batch holds: the jobs a late bind costs to make one embedding and to make sixty-three are the same, and the vectors are recorded
-- `an_open_with_nothing_owed_asks_no_embedding_and_fills_one_owed` — lakelands#2232: a writer's open with the backend bound asks it for nothing when every embedded record holds its vector, and for exactly the text of the one record that lacks its vector, `vector_coverage` counting none due after
+- `an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed` — lakelands#2232 and lakelands#2280: a writer's open with the backend bound asks it for no text whose vector a record holds, and for exactly the text of the one record that lacks its vector, `vector_coverage` counting none due after; what the open reads to find that record is the store's, pinned beside it, not here
 
 **ingest condition**
 
