@@ -1154,6 +1154,7 @@ pub const ALL: &[Check] = &[
     ingest_window::WINDOW_OPENINGS_COUNTED,
     ingest_window::WINDOW_OPEN_GRANTED,
     ingest_window::WINDOW_STAGE_GRANTED,
+    ingest_window::WINDOW_STAGE_TYPE_GRANTED,
     ingest_window::WINDOW_OTHER_PRINCIPAL,
     ingest_window::WINDOW_REOPENED,
     ingest::REFERENCE_WITH_NUL,

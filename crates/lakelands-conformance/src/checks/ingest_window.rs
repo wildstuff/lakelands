@@ -21,7 +21,8 @@ check! { WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_
 check! { WINDOW_OVER = a_window_past_the_lakes_held_records_is_refused_and_dropped, "135: the call that would stage past `limits.held_window_records` over all the lake's windows, its own records counted as it stages them, is refused `ingest_window_over` naming it; its window is dropped, the others are kept, and at 0 no window is held", given }
 check! { WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records, "135: an open window costs `limits.held_window_records` one unit before it stages anything: the opening past it is refused `ingest_window_over` and holds nothing, and one opens again once another is abandoned", given }
 check! { WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window, "135: an `open` by a caller without the ingest grant is refused as not granted, as its commit would be, and holds nothing" }
-check! { WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_drops_its_window, "135: a `hold`, a `commit` or an `abandon` by a caller its ingest grant was taken from since its window opened is refused as not granted, writes nothing and drops the window" }
+check! { WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_drops_its_window, "135: a `hold` or a `commit` by a caller its ingest grant was taken from since its window opened is refused as not granted, writes nothing and drops the window; its `abandon` needs no grant, answers empty and drops it too" }
+check! { WINDOW_STAGE_TYPE_GRANTED = a_record_of_a_type_its_caller_may_write_none_of_drops_its_window, "135: a record its `open` or a `hold` stages of a type its caller's grant lets it write no record of is refused as not granted as it is staged, writes nothing and drops the window" }
 check! { WINDOW_OTHER_PRINCIPAL = a_window_is_unknown_to_another_principal, "135: a window is its principal's: another that names it is refused `ingest_window_unknown`, and may hold one of the same name beside it" }
 check! { WINDOW_REOPENED = a_window_held_when_its_lake_is_reopened_is_unknown, "135: a lake opened again holds no window, so its next call is refused `ingest_window_unknown` and nothing staged before is written", reopens }
 
@@ -331,12 +332,41 @@ async fn a_call_whose_caller_may_no_longer_ingest_drops_its_window(store: Store)
     declared(&l).await?;
     let mut taken = l.own.clone();
     taken.grants.ingest = false;
-    for end in [Hold, Commit, Abandon] {
+    for end in [Hold, Commit] {
         staged(&l, Open, &opts, vec![doc("a", "1", None)]).await?;
         let before = store.head().await.must("the head")?;
         let said = fed(&l, &taken, at(end, opts.clone()), vec![]).await;
         let e = refused_unmoved(store.as_ref(), before, "without the right", said).await?;
         super::only::not_granted("its call", Err::<(), _>(e.unwrapped().clone()))?;
+        gone(&store, &l).await?;
+    }
+    staged(&l, Open, &opts, vec![doc("a", "1", None)]).await?;
+    let lake = Lake {
+        cat: l.cat.clone(),
+        own: taken,
+    };
+    staged(&lake, Abandon, &opts, vec![]).await?;
+    gone(&store, &l).await
+}
+
+async fn a_record_of_a_type_its_caller_may_write_none_of_drops_its_window(store: Store) -> Held {
+    let (l, opts) = (Lake::of(store.as_ref()), IngestOpts::default());
+    declared(&l).await?;
+    // A pair on a field `doc` does not have admits no record of it.
+    let mut none = l.own.clone();
+    let grant = serde_json::from_value(json!({"writes_only": {"n": "1"}}));
+    (none.grants.types).insert(
+        "doc".into(),
+        grant.map_err(|e| Failure::new(format!("the grant: {e}")))?,
+    );
+    for end in [Open, Hold] {
+        if end == Hold {
+            staged(&l, Open, &opts, vec![doc("a", "1", None)]).await?;
+        }
+        let before = store.head().await.must("the head")?;
+        let said = fed(&l, &none, at(end, opts.clone()), vec![doc("b", "1", None)]).await;
+        let e = refused_unmoved(store.as_ref(), before, "a type it writes none of", said).await?;
+        super::only::not_granted("its stage", Err::<(), _>(e.unwrapped().clone()))?;
         gone(&store, &l).await?;
     }
     Ok(())

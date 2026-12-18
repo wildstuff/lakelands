@@ -238,19 +238,24 @@ writer, so every expected version is compared at the same position.
 **A caller is judged at every call, and an open window costs the
 bound.** The ingest grant is judged at every call that names a window,
 by the one check an ingest call without a window makes: an `Open`, a
-`Hold`, a `Commit` or an `Abandon` by a principal without it is refused
-as not granted before anything is staged. A refused `Open` holds
-nothing, and a refused later call drops its window, as any refusal
-does, so a caller found without the grant keeps nothing held. The
-content of the records, and the write rights on their types, are still
-judged at the `Commit` alone, under the writer. And a held window costs
-`limits.held_window_records` one unit for each record it stages and
-never less than one, from its `Open` until it is committed, abandoned,
-dropped or expired: an `Open` past the bound is refused
-`ingest_window_over { max }` and holds nothing. So what a caller may
-hold before the store has judged it is only what its grant allows, in
-a bounded number of windows; windows opened and left empty fill the
-bound as staged records do.
+`Hold` or a `Commit` by a principal without it is refused as not
+granted before anything is staged. An `Abandon` needs no grant, since
+it only lets go of what was held: it ends the window and answers
+empty. Each record an `Open` or a `Hold` stages is judged as it is
+staged by the right its `Commit` judges first, whether the caller may
+write any record of its type at all; a record of a type its grant lets
+it write none of is refused as not granted there. A refused `Open`
+holds nothing, and a refused later call drops its window, as any
+refusal does, so a caller found without the right keeps nothing held.
+The content of the records, and which of them the grant's field pairs
+admit, are still judged at the `Commit` alone, under the writer. And a
+held window costs `limits.held_window_records` one unit for each
+record it stages and never less than one, from its `Open` until it is
+committed, abandoned, dropped or expired: an `Open` past the bound is
+refused `ingest_window_over { max }` and holds nothing. So what a
+caller may hold before the store has judged it is only what its grants
+allow, in a bounded number of windows; windows opened and left empty
+fill the bound as staged records do.
 
 **Options that refuse together refuse at `Open`.** Every call's
 options are checked before anything is staged, so a window opened with
@@ -453,6 +458,7 @@ In `ingest_window.rs` (C), new:
 - `WINDOW_OPENINGS_COUNTED = empty_windows_fill_the_lakes_held_records`
 - `WINDOW_OPEN_GRANTED = a_caller_that_may_not_ingest_opens_no_window`
 - `WINDOW_STAGE_GRANTED = a_call_whose_caller_may_no_longer_ingest_drops_its_window`
+- `WINDOW_STAGE_TYPE_GRANTED = a_record_of_a_type_its_caller_may_write_none_of_drops_its_window`
 - `WINDOW_OTHER_PRINCIPAL = a_window_is_unknown_to_another_principal`
 - `WINDOW_REOPENED = a_window_held_when_its_lake_is_reopened_is_unknown`
 

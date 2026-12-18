@@ -2,8 +2,9 @@
 //! `ingest` calls in this process's memory, judged as one window and
 //! appended once at the call that commits it (135). No read sees a staged
 //! record, staging takes no writer, and a window ends with the lease, the
-//! process, a refusal of a call naming it (its caller's grant among
-//! them), or a time without a call.
+//! process, a refusal of a call naming it (its caller's grant, and its
+//! right to write a staged record's type, among them), or a time without
+//! a call.
 //! A window costs the lake's bound a unit a record staged and never less
 //! than one, so windows left empty fill it too.
 
@@ -114,8 +115,8 @@ fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<(
 }
 
 /// Run a call of the held window `asked` names, whose own checks answered
-/// `checked`. A refusal of one that names a held window drops it, but that
-/// of opening it twice.
+/// `checked`, judged first. A refusal of one that names a held window
+/// drops it, but that of opening it twice.
 pub(crate) fn run(
     lake: Arc<Lake>,
     (who, context, source): (Principal, WriteContext, SourceId),
@@ -134,6 +135,10 @@ pub(crate) fn run(
         let mut held = lock(&lake.staged);
         let now = crate::lake::wall_clock();
         held.sweep(now, secs);
+        if let Err(e) = checked {
+            held.end(&key, None);
+            return Err(e);
+        }
         if max == 0 {
             return Err(Error::invalid(Case::IngestWindowOver { max }));
         }
@@ -143,7 +148,7 @@ pub(crate) fn run(
             (false, WindowEnd::Abandon) => return Ok(Box::pin(Receiver(rx))),
             _ => {}
         }
-        if let Err(e) = fits(held.windows.get(&key), &source, &opts).and(checked) {
+        if let Err(e) = fits(held.windows.get(&key), &source, &opts) {
             held.end(&key, None);
             return Err(e);
         }
@@ -190,6 +195,16 @@ pub(crate) fn run(
     Ok(Box::pin(Receiver(rx)))
 }
 
+/// Whether `who` may write some record of `ty` as the `head` declares
+/// it ([`Sight::writes_record`] of no record); a type the head does not
+/// show it is the commit's to judge.
+fn writable(lake: &Lake, who: &Principal, head: &crate::lake::Shape, ty: &TypeName) -> Result<()> {
+    let (sees, _) = lake.sight(who.clone(), (None, false), Some(&head.renames), head)?;
+    sees.ty(ty).map_or(Ok(()), |decl| {
+        crate::writes::granted(sees.writes_record(decl, None, None))
+    })
+}
+
 /// Stage `records`, and at a commit judge and append the window.
 async fn called(
     lake: &Arc<Lake>,
@@ -200,8 +215,24 @@ async fn called(
     mut records: SourceStream,
 ) -> Result<Option<Committed>> {
     let max = lake.limits.held_window_records;
+    // A record of a type its caller may write none of, the right its commit
+    // judges first, is refused as it is staged; only a grant of types can
+    // withhold one, so the head is read for it alone.
+    let head = (!call.0.grants.types.is_empty()).then(|| {
+        let lake = lake.clone();
+        exec::run(move || lake.engine.view(None).and_then(|v| lake.shape(v.as_ref())))
+    });
+    let head = match head {
+        Some(head) => Some(head.await?),
+        None => None,
+    };
+    let mut judged = std::collections::BTreeSet::new();
     while let Some(Some(mut r)) = next_before(&mut records, None).await {
         taken(&mut r, &opts, opts.delivery.as_ref())?;
+        if let Some(head) = head.as_ref().filter(|_| !judged.contains(&r.ty)) {
+            writable(lake, &call.0, head, &r.ty)?;
+            judged.insert(r.ty.clone());
+        }
         lock(&lake.staged).stage(at, r, max)?;
     }
     if end != WindowEnd::Commit {
