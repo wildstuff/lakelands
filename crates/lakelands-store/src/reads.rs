@@ -195,7 +195,7 @@ mod text_then;
 
 pub(crate) use edges::{Ends, answered, answered_of, answered_rows};
 use edges::{Reach, Visible, fuse};
-pub(crate) use held::{past, reported};
+pub(crate) use held::{judged, past, reported, touched};
 use proposals::stands;
 use stage::First;
 pub use stage::{Staged, Window};

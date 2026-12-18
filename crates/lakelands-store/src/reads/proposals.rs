@@ -362,7 +362,10 @@ impl<'a> Reader<'a> {
                 if since || crate::writes::reaches_by_state(o, &logged) {
                     // The lake as the entry was proposed against, built from
                     // the past this read holds, the one its past sight reads.
-                    let then = self.lake.engine.view(Some(at))?;
+                    // A type the head keeps alone is read there by key as an
+                    // accept judges it: where what the entry reached then is
+                    // not held, the entry is withheld (137).
+                    let then = crate::reads::judged(self.lake, self.lake.engine.view(Some(at))?)?;
                     let (lake, then) = (self.lake, then.as_ref());
                     let was = match self.ontology_at(at) {
                         Some(o) => crate::lake::settings_in(then, &o).and_then(|s| {
@@ -378,7 +381,10 @@ impl<'a> Reader<'a> {
                             crate::writes::reached_then(lake, then, proposed_at, &logged, false)
                         }
                     };
-                    named.extend(was?);
+                    match was {
+                        Err(e) if not_held(&e) => return Ok(None),
+                        was => named.extend(was?),
+                    }
                 }
                 // Each type's records once, a page at a time.
                 let mut by: BTreeMap<TypeName, BTreeSet<RecordKey>> = BTreeMap::new();
@@ -409,8 +415,11 @@ impl<'a> Reader<'a> {
         if let ProposedWrite::Retire { ty, key, .. } = &told
             && self.sight.narrows_settings(ty)
         {
-            let then = self.lake.engine.view(Some(at))?;
-            let there = then.get(ty, key)?.filter(|r| !r.retired);
+            let then = crate::reads::judged(self.lake, self.lake.engine.view(Some(at))?)?;
+            let there = match then.get(ty, key) {
+                Err(e) if not_held(&e) => return Ok(None),
+                there => there?.filter(|r| !r.retired),
+            };
             if there.is_none_or(|r| self.sight.told(&r).is_none()) {
                 return Ok(None);
             }
@@ -1002,4 +1011,12 @@ fn in_force_under(o: &Ontology, d: &Declaration) -> Option<Declaration> {
         Declaration::Withdraw(_) => o.held(d),
         _ => None,
     }
+}
+
+/// Whether `e` says a past a type kept alone no longer holds: the key
+/// changed since, or the type where it was scanned (137).
+fn not_held(e: &Error) -> bool {
+    matches!(e, Error::Conflict { .. })
+        || e.case()
+            .is_some_and(|s| matches!(s.case, Case::HeadOnlyPast { .. }))
 }

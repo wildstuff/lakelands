@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use lakelands_api::Location;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
 
-use crate::fixture::{get_at, type_of};
+use crate::fixture::{computed_by, field, get_at, recorded_outputs, type_decl, type_of};
 use crate::prelude::*;
 
 check! { HEAD_ONLY_KEEPS_ONE_STATE = a_key_written_five_times_keeps_one_state, "137 (lakelands#2292): a key of a type declared `head_only` written five times keeps one state below the store, and reads the last write at the head", given }
@@ -18,6 +18,8 @@ check! { HEAD_ONLY_BESIDE_HISTORY = a_type_with_its_history_beside_one_alone_kee
 check! { HEAD_ONLY_REBUILD_KEEPS_THE_RULE = a_rebuild_keeps_one_state_of_a_type_alone, "137 (lakelands#2292): after a rebuild, the `head_only` type keeps one state of its key and the type beside it one per write, a read behind the last change is refused `head_only_past` again, and the head reads as before", given }
 check! { HEAD_ONLY_SHRINK_ONCE = a_type_declared_alone_drops_its_past_once, "137 (lakelands#2292): a type with five states of one key and two of another, declared again `head_only`, keeps one state of each, and its heads read as before; declared so again, written again and rebuilt, it still keeps one state of each, and the heads read the last writes", given }
 check! { HEAD_ONLY_NOT_TAKEN_OFF = taking_head_only_off_is_refused, "137 (lakelands#2292): a declaration that takes `head_only` off a type is refused `head_only_kept`, naming the type, appends nothing, and `describe` still says the type keeps its current state alone", given }
+check! { HEAD_ONLY_FILL_IS_A_CHANGE = a_fill_is_a_change_of_the_type, "137 (lakelands#2292): a backed field filled after a write of a `head_only` type is a change of it: a `get` and a `find` as of the write are refused `head_only_past`, never answered without the record", given }
+check! { HEAD_ONLY_ACCEPT_BY_KEY = an_accept_is_judged_by_its_key, "137 (lakelands#2292): a proposal on a key of a `head_only` type is accepted after a write to another key of it, and refused `Conflict` after a write to its own key", given }
 
 /// A type of one number field, alone when `alone`.
 fn ty(name: &str, alone: bool) -> TypeDecl {
@@ -368,6 +370,86 @@ async fn taking_head_only_off_is_refused(store: Store, _given: Given) -> Held {
     ensure!(
         told.lineage.head_only,
         "after the refusal `describe` says `alone` keeps its history"
+    );
+    Ok(())
+}
+
+async fn a_fill_is_a_change_of_the_type(store: Store, _given: Given) -> Held {
+    let token = "head_only_fill";
+    let config = json!({"token": token, "echo": "code"});
+    let l = super::backings::echoing(store.as_ref(), "lookup", "code", config).await?;
+    let fields = vec![
+        field("code", StorageKind::Text),
+        computed_by("name", StorageKind::Text, "lookup", &["code"]),
+    ];
+    l.declare(TypeDecl {
+        head_only: true,
+        ..type_decl("filled", fields)
+    })
+    .await?;
+    // The write answers where its field reads filled, the recorded
+    // output's position; the write itself is the output's cause.
+    l.upsert("filled", "k", json!({"code": "AT"})).await?;
+    let recorded = recorded_outputs(store.as_ref()).await?;
+    let [fill] = recorded.as_slice() else {
+        fail!(
+            "one call fills `name`; the log holds {} outputs",
+            recorded.len()
+        );
+    };
+    let Some(at) = fill.cause.filter(|c| *c < fill.position) else {
+        fail!("the output at {:?} names no write before it", fill.position);
+    };
+    let ty = TypeName::from("filled");
+    let got = l.cat.get(&l.own, &ty, get_at("k", Some(at))).await;
+    ensure!(
+        past(&got, "filled", at),
+        "the fill changed `filled` after {at:?}: a `get` as of it must be refused \
+         `head_only_past`, not {got:?}"
+    );
+    let found = found_at(&l, "filled", at).await;
+    ensure!(
+        past(&found, "filled", at),
+        "the fill changed `filled` after {at:?}: a `find` as of it must be refused \
+         `head_only_past`, not {found:?}"
+    );
+    Ok(())
+}
+
+async fn an_accept_is_judged_by_its_key(store: Store, _given: Given) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare(ty("alone", true)).await?;
+    writes(&l, "alone", "a", 1).await?;
+    let propose = async |n: u32| {
+        let write = json!({"write": "upsert", "type": "alone", "key": "a", "patch": {"n": n}});
+        let proposed = l
+            .cat
+            .propose(&l.own, super::only::de(write), "a write".into());
+        match proposed.await.must("a proposal")? {
+            Outcome::Proposed { proposal, .. } => Ok(proposal),
+            other => Err(Failure::new(format!("a proposal answered {other:?}"))),
+        }
+    };
+    let other = propose(7).await?;
+    writes(&l, "alone", "other", 1).await?;
+    let accepted = l.cat.accept(&l.own, &other).await;
+    ensure!(
+        accepted.is_ok(),
+        "a write to `other` leaves `a` as the proposal saw it: its accept must apply, \
+         not answer {accepted:?}"
+    );
+    let n = n_of(&l, "alone", "a").await?;
+    ensure!(
+        n == Some(7.0),
+        "the accepted proposal set `a` to 7; it reads {n:?}"
+    );
+    let own = propose(8).await?;
+    writes(&l, "alone", "a", 1).await?;
+    let accepted = l.cat.accept(&l.own, &own).await;
+    ensure!(
+        matches!(accepted, Err(Error::Conflict { .. })),
+        "a write to `a` after the proposal on it: its accept must be refused `Conflict`, \
+         not answer {accepted:?}"
     );
     Ok(())
 }

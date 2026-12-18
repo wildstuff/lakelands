@@ -88,6 +88,12 @@ impl Job for Thinning {
             Some(at) => {
                 let then = lake.engine.view(Some(Position(at.0 - 1)))?;
                 self.keys = selection(then.as_ref(), ty, thin)?;
+                let date = by_date(&Ontology::at(then.as_ref())?, ty, thin)?;
+                for r in refilled(lake, ty, Position(at.0 - 1), None)? {
+                    if before(&r, thin, date) {
+                        self.keys.insert(r.key);
+                    }
+                }
             }
             None => self.keys = selection(view, ty, thin)?,
         }
@@ -246,6 +252,48 @@ fn before(r: &StoredRecord, thin: &Thin, date: bool) -> bool {
         true => t.0.saturating_add(DAY_ENDED) <= thin.before.0,
         false => t < thin.before,
     }
+}
+
+/// Where the head keeps `ty`'s current state alone, the records (of
+/// `key`, else all) that stood at `then` with a state dropped since: one
+/// the head made by `then` and holds a later state of, rewritten by no
+/// event the feed names its key by, a fill or a value computed again,
+/// stands then as the head holds it (137). A write to a key the act
+/// selects is refused and a key it took has no state, so neither is here.
+fn refilled(
+    lake: &Lake,
+    ty: &TypeName,
+    then: Position,
+    key: Option<&RecordKey>,
+) -> Result<Vec<StoredRecord>> {
+    let head = lake.engine.view(None)?;
+    let alone = (Ontology::at(head.as_ref())?.types.get(ty)).is_some_and(|e| e.decl.head_only);
+    let Some(to) = head.position().filter(|_| alone) else {
+        return Ok(Vec::new());
+    };
+    let mut rows = Vec::new();
+    match key {
+        Some(k) => rows.extend(head.get(ty, k)?),
+        None => crate::lake::walk(head.as_ref(), ty, true, |r| {
+            rows.push(r);
+            Ok(())
+        })?,
+    }
+    let mut stood = Vec::new();
+    for r in rows
+        .into_iter()
+        .filter(|r| r.made <= then && r.position > then)
+    {
+        let about = FeedFilter {
+            types: vec![ty.clone()],
+            keys: vec![r.key.clone()],
+            ..Default::default()
+        };
+        if !crate::reads::touched(lake, head.as_ref(), &about, (then, to))? {
+            stood.push(r);
+        }
+    }
+    Ok(stood)
 }
 
 /// The keys of `ty` the act takes, as `view` holds the type.
@@ -427,9 +475,11 @@ pub(crate) fn owed_takes(lake: &Lake, ty: &TypeName, key: &RecordKey) -> Result<
         let Ok(date) = by_date(&Ontology::at(then.as_ref())?, ty, &thin) else {
             continue;
         };
-        if let Some(r) = then.get(ty, key)?
-            && before(&r, &thin, date)
-        {
+        let stood = match then.get(ty, key)? {
+            Some(r) => Some(r),
+            None => refilled(lake, ty, Position(at.0.saturating_sub(1)), Some(key))?.pop(),
+        };
+        if stood.is_some_and(|r| before(&r, &thin, date)) {
             return Ok(Some(horizon));
         }
     }

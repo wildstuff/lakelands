@@ -1537,6 +1537,8 @@ pub const ALL: &[Check] = &[
     head_only::HEAD_ONLY_REBUILD_KEEPS_THE_RULE,
     head_only::HEAD_ONLY_SHRINK_ONCE,
     head_only::HEAD_ONLY_NOT_TAKEN_OFF,
+    head_only::HEAD_ONLY_FILL_IS_A_CHANGE,
+    head_only::HEAD_ONLY_ACCEPT_BY_KEY,
     reactive_depth::TOO_DEEP,
     read_your_writes::REACHES,
     read_your_writes::REACHES_UNLEASED,
