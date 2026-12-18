@@ -2022,6 +2022,8 @@ belongs in the suite, not beside one engine:
 - `a_rebuild_keeps_one_state_of_a_type_alone` — 137 (lakelands#2292): after a rebuild, the `head_only` type keeps one state of its key and the type beside it one per write, a read behind the last change is refused `head_only_past` again, and the head reads as before
 - `a_type_declared_alone_drops_its_past_once` — 137 (lakelands#2292): a type with five states of one key and two of another, declared again `head_only`, keeps one state of each, and its heads read as before; declared so again, written again and rebuilt, it still keeps one state of each, and the heads read the last writes
 - `taking_head_only_off_is_refused` — 137 (lakelands#2292): a declaration that takes `head_only` off a type is refused `head_only_kept`, naming the type, appends nothing, and `describe` still says the type keeps its current state alone
+- `a_fill_is_a_change_of_the_type` — 137 (lakelands#2292): a backed field filled after a write of a `head_only` type is a change of it: a `get` and a `find` as of the write are refused `head_only_past`, never answered without the record
+- `an_accept_is_judged_by_its_key` — 137 (lakelands#2292): a proposal on a key of a `head_only` type is accepted after a write to another key of it, and refused `Conflict` after a write to its own key
 
 **reactive depth**
 

@@ -163,9 +163,14 @@ Read: the line names the code read. Reckoned: an estimate from it.
   of its position (`held_then`, `read_then`, a `Compute` proposal's
   version then, `reads/proposals.rs`). For a `head_only` type they take
   the answer the lake can stand behind: a reaction stands as its write
-  decided it, and a proposal whose key changed since its position is a
-  `Conflict`, read exactly from the head state's position. Read; the
-  branches are reckoned.
+  decided it, and a proposal is judged by its own key alone: where that
+  key changed since its position it is a `Conflict`, read exactly from
+  the head state's position, and a write of another key of `T` leaves it
+  acceptable. A change is anything that drops a state: a write, a step's
+  values, a rederive, an output recorded into the record and a function
+  declared again over it. A proposal listing that cannot read what an
+  entry reached then withholds the entry rather than show it unrestricted.
+  Read; the branches are reckoned.
 - **Derived relations and edges.** Edges are kept for the head alone on
   every engine already (`edges`, no `since`). A derived relation is folded
   from the head. A past read of either over `T` is refused. Read.
@@ -184,11 +189,16 @@ Read: the line names the code read. Reckoned: an estimate from it.
   rebuild (`lake/scrub.rs`, a `Plan::why` reason), and a rebuild applies
   the rule by itself. A preflight that reads the past at a position
   (`remove.rs`, `forget.rs`, `purge.rs`) reads `T`'s head where `T` is
-  unchanged since, and otherwise takes the rebuild. Read; the fallbacks
-  are reckoned.
+  unchanged since, and otherwise answers the act's own refusal of a stale
+  past, as the act would at that position; it does not take the rebuild.
+  Read; the fallbacks are reckoned.
 - **Thinning.** A thinning reads and drops states at the head; a
   `head_only` type has only heads. It may be thinned as any type is; its
-  `thinned` tombstones and stranded groups are kept as they are now. Read.
+  `thinned` tombstones and stranded groups are kept as they are now. An
+  owed act read again at its first position reads a key that only an
+  output filled since as the head holds it: a write of a selected key is
+  refused while the act is owed, so the fill is the one change the head
+  can hold, and it leaves the record's instant where it was. Read.
 - **Compact.** Gives back the pages the deletes freed, as after any
   delete. Unchanged. Read.
 - **`sys:order.*` and `sys:kept.*`.** They keep one state per key already,
@@ -228,8 +238,10 @@ the rule without a branch of their own.
 - `Case::HeadOnlyPast` and `Case::HeadOnlyKept`: new cases, additive on
   the wire, new arms for a host that matches every case.
 
-They were released by the operator on 2026-12-18, and the build names
-them on the host-surface list (`scripts/release/surface-accepted`).
+They were released by the operator on 2026-12-18. They are additions,
+which the host-surface tool accepts by itself, so none is listed in
+`scripts/release/surface-accepted`, which refuses a line no change
+answers.
 
 ### The build
 
