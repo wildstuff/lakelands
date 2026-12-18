@@ -132,7 +132,7 @@ The largest commit window an ingest may ask for its own delivery (`commit_window
 
 ### `limits.held_window_records`
 
-The most records the lake's held ingest windows (`window`) stage together. The call that would pass it is refused and its window dropped; the others are kept.
+The most records the lake's held ingest windows (`window`) stage together, each window open counted as at least one. The call that would pass it is refused and its window dropped, or not opened; the others are kept.
 
 - **Takes:** a count; 0 turns held windows off.
 - **Default:** `65536`.

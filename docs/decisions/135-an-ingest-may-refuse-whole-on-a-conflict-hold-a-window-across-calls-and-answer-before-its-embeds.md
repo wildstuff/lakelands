@@ -95,9 +95,10 @@ after `commit_window_max`, and to WIT's `limits` record as
 `held-window-records` and `held-window-secs`:
 
 ```rust
-    /// The most records the lake's held ingest windows stage together.
-    /// Past it the call is refused `ingest_window_over` and its window
-    /// dropped. 0 turns held windows off.
+    /// The most records the lake's held ingest windows stage together,
+    /// each window open counted as at least one. Past it the call is
+    /// refused `ingest_window_over` and its window dropped, or not
+    /// opened. 0 turns held windows off.
     pub held_window_records: u32, // default 65 536
     /// How long a held window may stay idle before it is dropped.
     pub held_window_secs: u32, // default 600
