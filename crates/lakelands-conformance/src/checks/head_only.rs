@@ -685,10 +685,14 @@ async fn a_preflight_behind_a_change_is_stale(store: Store, _given: Given) -> He
         .remove_values(&s1, &far, false, Some(&report.report_id))
         .await;
     done.must("the removal under an id read at the head")?;
-    let a = l.read("dues", "a").await?;
+    let left = l.all_found("dues", Find::default()).await?;
+    let left: Vec<_> = (left.iter())
+        .filter(|r| r.fields.get("amount").is_some_and(|v| !v.is_null()))
+        .map(|r| r.key.as_str())
+        .collect();
     ensure!(
-        a.fields.get("amount").is_none_or(Value::is_null),
-        "the removal of `s1` takes `a`'s amount: {a:?}"
+        left == ["b"],
+        "the removal of `s1` takes `a`'s amount and leaves `b`'s: {left:?}"
     );
     Ok(())
 }

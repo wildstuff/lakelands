@@ -282,7 +282,7 @@ engine:
 
 ### What it costs
 
-Measured by the run against develop: 580 product lines and 866
+Measured by the run against develop: 580 product lines and 870
 specification lines, net; at the first build, before the review's
 changes, 361 product lines (api 22, core 4, store 239, the engines 96
 together) and 600 specification lines (385 of them the conformance checks
