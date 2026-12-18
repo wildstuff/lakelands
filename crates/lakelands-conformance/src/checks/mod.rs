@@ -1542,6 +1542,7 @@ pub const ALL: &[Check] = &[
     head_only::HEAD_ONLY_NOT_TAKEN_OFF,
     head_only::HEAD_ONLY_FILL_IS_A_CHANGE,
     head_only::HEAD_ONLY_ACCEPT_BY_KEY,
+    head_only::HEAD_ONLY_REKEY_IS_A_CHANGE,
     reactive_depth::TOO_DEEP,
     read_your_writes::REACHES,
     read_your_writes::REACHES_UNLEASED,

@@ -387,8 +387,9 @@ impl<'a> HeldNow<'a> {
 
     /// Whether an event after `asked` through `to` put a state of the type
     /// named `name`, dropping the one before: one about it, an output
-    /// filling one of its fields, a function it computes by declared again.
-    /// The feed's index answers as far as it has decided, the log after.
+    /// filling one of its fields, a function it computes by declared again,
+    /// a re-key it refers to. The feed's index answers as far as it has
+    /// decided, the log after.
     fn changed(&self, name: &TypeName, asked: Position, to: Position) -> Result<bool> {
         let about = FeedFilter {
             types: vec![name.clone()],
@@ -400,7 +401,9 @@ impl<'a> HeldNow<'a> {
         }
         let decided = m.through.unwrap_or(asked);
         let others = FeedFilter {
-            kinds: vec!["output_recorded".into(), "declared".into()],
+            kinds: ["output_recorded", "declared", "migrated"]
+                .map(Into::into)
+                .into(),
             ..Default::default()
         };
         let mut from = asked.next();
@@ -432,9 +435,23 @@ impl<'a> HeldNow<'a> {
     }
 
     /// Whether `body` puts a state of the type named `name` though the feed
-    /// does not name it: a fill of its field, a function it computes by.
+    /// does not name it: a fill of its field, a function it computes by, a
+    /// re-key of a type it refers to, whose step rewrites its references.
     fn fills(&self, name: &TypeName, body: &EventBody) -> bool {
         match body {
+            EventBody::Migrated { rekeyed, .. } => {
+                let moved: BTreeSet<TypeName> =
+                    rekeyed.iter().map(|r| self.since.name(&r.ty)).collect();
+                let decl = self.shape.ontology.types.get(name).map(|e| &e.decl);
+                // As the step reaches a type (`rekey::moved_references`).
+                let refers = |d: &lakelands_api::ontology::TypeDecl| {
+                    d.fields.iter().any(|f| {
+                        f.ty.kind == lakelands_api::ontology::StorageKind::Reference
+                            && f.ty.target.as_ref().is_some_and(|t| moved.contains(t))
+                    })
+                };
+                moved.contains(name) || decl.is_some_and(refers)
+            }
             EventBody::OutputRecorded {
                 field: Some((ty, ..)),
                 ..

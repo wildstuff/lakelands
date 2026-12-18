@@ -2029,6 +2029,7 @@ belongs in the suite, not beside one engine:
 - `taking_head_only_off_is_refused` — 137 (lakelands#2292): a declaration that takes `head_only` off a type is refused `head_only_kept`, naming the type, appends nothing, and `describe` still says the type keeps its current state alone
 - `a_fill_is_a_change_of_the_type` — 137 (lakelands#2292): a backed field filled after a write of a `head_only` type is a change of it: a `get` and a `find` as of the write are refused `head_only_past`, never answered without the record
 - `an_accept_is_judged_by_its_key` — 137 (lakelands#2292): a proposal on a key of a `head_only` type is accepted after a write to another key of it, and refused `Conflict` after a write to its own key
+- `a_rekey_changes_each_type_it_reaches` — 137 (lakelands#2292): a re-key of a type changes each `head_only` type that refers to it, by a reference field or by its key: a `get` and a `find` of either as of a position before the re-key are refused `head_only_past`, never answered without the record
 
 **reactive depth**
 

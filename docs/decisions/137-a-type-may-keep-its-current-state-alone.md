@@ -167,8 +167,9 @@ Read: the line names the code read. Reckoned: an estimate from it.
   key changed since its position it is a `Conflict`, read exactly from
   the head state's position, and a write of another key of `T` leaves it
   acceptable. A change is anything that drops a state: a write, a step's
-  values, a rederive, an output recorded into the record and a function
-  declared again over it. A proposal listing that cannot read what an
+  values, a re-key of `T` or of a type `T` refers to (the step puts every
+  record whose reference or key it rewrites), a rederive, an output
+  recorded into the record and a function declared again over it. A proposal listing that cannot read what an
   entry reached then withholds the entry rather than show it unrestricted.
   Read; the branches are reckoned.
 - **Derived relations and edges.** Edges are kept for the head alone on
@@ -198,7 +199,10 @@ Read: the line names the code read. Reckoned: an estimate from it.
   owed act read again at its first position reads a key that only an
   output filled since as the head holds it: a write of a selected key is
   refused while the act is owed, so the fill is the one change the head
-  can hold, and it leaves the record's instant where it was. Read.
+  can hold, and it leaves the record's instant where it was. A re-key
+  that rewrote the record since leaves its instant too: it rewrites
+  references and keys, never the field a thinning dates by nor `made`, so
+  the act reads it at the head under the key it holds now. Read.
 - **Compact.** Gives back the pages the deletes freed, as after any
   delete. Unchanged. Read.
 - **`sys:order.*` and `sys:kept.*`.** They keep one state per key already,
@@ -259,13 +263,21 @@ engine:
 - a rebuild keeps the rule;
 - the shrink drops the stored superseded states once, and a second run
   drops nothing;
-- turning the flag off is refused.
+- turning the flag off is refused;
+- an output recorded into a record changes the type: a read before it is
+  refused, never answered without the record;
+- a proposal is judged by its own key: a write of another key of the type
+  leaves it acceptable;
+- a re-key changes each `head_only` type it reaches, by a reference field
+  or by its key: a read of either before it is refused.
 
 ### What it costs
 
-Measured by the run: 361 product lines (api 22, core 4, store 239, the
-engines 96 together, net) and 600 specification lines, 385 of them the
-conformance checks and 211 the store's unit tests. The round's caps
+Measured by the run against develop: 583 product lines and 725
+specification lines, net; at the first build, before the review's
+changes, 361 product lines (api 22, core 4, store 239, the engines 96
+together) and 600 specification lines (385 of them the conformance checks
+and 211 the store's unit tests). The round's caps
 (130 200 product, 229 500 specification) hold it. The cfg-feature budget is
 untouched, the seam stays at 116, and the log format does not move.
 

@@ -20,6 +20,7 @@ check! { HEAD_ONLY_SHRINK_ONCE = a_type_declared_alone_drops_its_past_once, "137
 check! { HEAD_ONLY_NOT_TAKEN_OFF = taking_head_only_off_is_refused, "137 (lakelands#2292): a declaration that takes `head_only` off a type is refused `head_only_kept`, naming the type, appends nothing, and `describe` still says the type keeps its current state alone", given }
 check! { HEAD_ONLY_FILL_IS_A_CHANGE = a_fill_is_a_change_of_the_type, "137 (lakelands#2292): a backed field filled after a write of a `head_only` type is a change of it: a `get` and a `find` as of the write are refused `head_only_past`, never answered without the record", given }
 check! { HEAD_ONLY_ACCEPT_BY_KEY = an_accept_is_judged_by_its_key, "137 (lakelands#2292): a proposal on a key of a `head_only` type is accepted after a write to another key of it, and refused `Conflict` after a write to its own key", given }
+check! { HEAD_ONLY_REKEY_IS_A_CHANGE = a_rekey_changes_each_type_it_reaches, "137 (lakelands#2292): a re-key of a type changes each `head_only` type that refers to it, by a reference field or by its key: a `get` and a `find` of either as of a position before the re-key are refused `head_only_past`, never answered without the record", given }
 
 /// A type of one number field, alone when `alone`.
 fn ty(name: &str, alone: bool) -> TypeDecl {
@@ -451,5 +452,44 @@ async fn an_accept_is_judged_by_its_key(store: Store, _given: Given) -> Held {
         "a write to `a` after the proposal on it: its accept must be refused `Conflict`, \
          not answer {accepted:?}"
     );
+    Ok(())
+}
+
+async fn a_rekey_changes_each_type_it_reaches(store: Store, _given: Given) -> Held {
+    let l = super::rekey::lake(store.as_ref(), super::rekey::IBANS).await?;
+    // `payment` refers to an account by a field, `entry` by its key too.
+    let account = json!({"name": "account", "type": {"kind": "reference", "target": "account"}});
+    let mut keyed = account.clone();
+    keyed["required"] = json!(true);
+    for d in [
+        json!({"declare": "type", "name": "payment", "head_only": true,
+               "fields": [account, {"name": "amount", "type": {"kind": "number"}}],
+               "relations": [{"name": "pays", "target": "account", "via": "account"}]}),
+        json!({"declare": "type", "name": "entry", "key": ["account", "seq"], "head_only": true,
+               "fields": [keyed, {"name": "seq", "type": {"kind": "number"}, "required": true},
+                          {"name": "memo", "type": {"kind": "text"}}]}),
+    ] {
+        l.declare_json(d).await?;
+    }
+    let at = l
+        .upsert("person", "y", json!({"name": "y"}))
+        .await?
+        .position();
+    super::rekey::apply(store.as_ref()).await?;
+    for (ty, key) in [("payment", "p1"), ("entry", "1:1")] {
+        let name = TypeName::from(ty);
+        let got = l.cat.get(&l.own, &name, get_at(key, Some(at))).await;
+        ensure!(
+            past(&got, ty, at),
+            "the re-key of `account` rewrote `{ty}` after {at:?}: a `get` of `{key}` as of it \
+             must be refused `head_only_past`, not {got:?}"
+        );
+        let found = l.cat.find(&l.own, &name, find_at(Some(at))).await.map(drop);
+        ensure!(
+            past(&found, ty, at),
+            "the re-key of `account` rewrote `{ty}` after {at:?}: a `find` as of it must be \
+             refused `head_only_past`, not {found:?}"
+        );
+    }
     Ok(())
 }
