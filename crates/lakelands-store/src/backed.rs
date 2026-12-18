@@ -43,6 +43,14 @@
 //! recorded yet. A settle forced by a declaration calls again for an input
 //! whose recorded output is a failure; the later output holds. One forced
 //! by a value type's rename does not: it makes the calls the rename moved.
+//!
+//! **Left behind.** A field that reads, directly or through what those
+//! depend on, a value sealed under a key the host left behind (129) reads
+//! as that value does: no value and its metadata marked `left_behind`. The
+//! mark is the field's metadata, as a plain field's is, carried by no row
+//! or event of its own. Settling sets it, calls nothing (the call would
+//! carry `null`) and keeps it until the input holds a value again; the
+//! fold names the fields the event leaves behind in [`Outputs::left`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -155,6 +163,8 @@ pub(crate) struct Outputs<'a> {
     /// The keys apart read from the log so far, and those a plan staged
     /// for its own events: none where each call reads its own.
     pub apart: Option<&'a crate::sealing::Apart>,
+    /// The fields the folded event leaves behind, marked after settling.
+    pub left: &'a [FieldName],
 }
 
 /// The outputs one transaction recorded, by seam and input: every
@@ -178,6 +188,7 @@ impl Outputs<'_> {
             plans,
             keys: Some(keys),
             apart: None,
+            left: &[],
         }
     }
 
@@ -456,6 +467,14 @@ impl Computer<'_> {
         matches!(self, Computer::Function(f) if !f.decl.risk.is_low())
     }
 
+    /// The fields its call names.
+    fn inputs(&self) -> Vec<&FieldName> {
+        match self {
+            Computer::Function(f) => f.decl.inputs.iter().map(|i| i.name()).collect(),
+            Computer::Embed(e, _) => e.from.iter().collect(),
+        }
+    }
+
     /// The call a record's fields make; `None` for an embedding with no
     /// text, which calls nothing.
     fn call(&self, fields: &BTreeMap<FieldName, Value>) -> Option<Value> {
@@ -519,10 +538,7 @@ fn input_of(
     version: Option<&lakelands_api::event::Sealed>,
     call: &Value,
 ) -> Result<Input> {
-    let mut todo: Vec<&FieldName> = match computer {
-        Computer::Function(f) => f.decl.inputs.iter().map(|i| i.name()).collect(),
-        Computer::Embed(e, _) => e.from.iter().collect(),
-    };
+    let mut todo = computer.inputs();
     let (mut seen, mut sources, mut read) = (BTreeSet::new(), BTreeSet::new(), Vec::new());
     while let Some(n) = todo.pop() {
         let Some(f) = decl
@@ -617,6 +633,27 @@ fn apart_of(
         }
     }
     Ok(apart.into_iter().collect())
+}
+
+/// Whether `computer` reads, directly or through what those depend on, a
+/// field with no value that is marked left behind or that `left` names.
+fn reads_left(
+    (decl, computer): (&TypeDecl, &Computer<'_>),
+    (fields, metas): (&BTreeMap<FieldName, Value>, &BTreeMap<FieldName, FieldMeta>),
+    left: &[FieldName],
+) -> bool {
+    let (mut todo, mut seen) = (computer.inputs(), BTreeSet::new());
+    while let Some(n) = todo.pop() {
+        let Some(f) = (decl.fields.iter()).find(|f| &f.name == n && seen.insert(n)) else {
+            continue;
+        };
+        let marked = left.contains(n) || metas.get(n).is_some_and(|m| m.left_behind);
+        if marked && fields.get(n).is_none_or(Value::is_null) {
+            return true;
+        }
+        todo.extend(&f.depends_on);
+    }
+    false
 }
 
 /// The metadata of a value an output filled, or of a field it cleared.
@@ -778,6 +815,17 @@ pub(crate) fn settle_fields(
                 changed.push(name.clone());
             }
             waiting.insert(name);
+            continue;
+        }
+        // One that reads a value left behind is left behind, uncalled.
+        if reads_left((decl, &computer), (fields, metas), outputs.left) {
+            if fields.contains_key(&name) || !metas.get(&name).is_some_and(|m| m.left_behind) {
+                fields.remove(&name);
+                let mut m = meta(event, &computer, None, false);
+                m.left_behind = true;
+                metas.insert(name.clone(), m);
+                changed.push(name.clone());
+            }
             continue;
         }
         let call = computer.call(fields);
@@ -1139,6 +1187,7 @@ pub(crate) fn call_now(
         plans: &w.plans,
         keys: Some(&lake.keys),
         apart: None,
+        left: &[],
     };
     let (o, lake_id) = (&w.ontology, &lake.id);
     let (key, before) = ((&r.key, r.made), Some(&r.fields));
@@ -1242,6 +1291,7 @@ pub fn page(
                 plans: &w.plans,
                 keys: Some(&lake.keys),
                 apart: None,
+                left: &[],
             };
             let sweep = matches!(
                 o.of,
@@ -2242,6 +2292,7 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
                 plans: &w.plans,
                 keys: Some(&lake.keys),
                 apart: None,
+                left: &[],
             },
         )?;
         if let Some(after) = after {

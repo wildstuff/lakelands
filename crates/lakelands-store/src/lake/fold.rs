@@ -1072,6 +1072,7 @@ impl Lake {
             | EventBody::RecordUnrestricted { ty, key, .. } => {
                 let before = staged.record(view, ty, key)?;
                 let mut due = Vec::new();
+                left.retain(|f| !erased.contains(f));
                 let mut outputs = Outputs {
                     view,
                     staged: Some(&staged.outputs),
@@ -1081,6 +1082,7 @@ impl Lake {
                     plans: &w.plans,
                     keys: Some(&self.keys),
                     apart: Some(&staged.apart),
+                    left: &left,
                 };
                 let after =
                     record::apply(&w.ontology, before.as_ref(), e, &w.settings, &mut outputs)?;
@@ -1094,7 +1096,7 @@ impl Lake {
                             m.erased = true;
                         }
                     }
-                    for f in left.iter().filter(|f| !erased.contains(f)) {
+                    for f in &left {
                         if let Some(m) = after.meta.get_mut(f) {
                             m.left_behind = true;
                         }
@@ -1225,6 +1227,7 @@ impl Lake {
                         plans: &w.plans,
                         keys: Some(&self.keys),
                         apart: Some(&staged.apart),
+                        left: &[],
                     };
                     let next = record::fill(
                         &w.ontology,
@@ -2056,6 +2059,7 @@ impl Recomputed {
             plans: &self.plans,
             keys: self.keys.as_deref(),
             apart: None,
+            left: &[],
         };
         record::rederive(&self.entries, r, &self.event, &self.settings, &mut outputs)
     }

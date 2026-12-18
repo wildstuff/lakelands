@@ -242,7 +242,7 @@ impl Left {
 
 check!(
     KEYS_GIVEN_BACK = a_key_the_host_said_was_left_behind_is_never_sealed_under_again,
-    "129: after the host said `crm`'s keys were left behind, a key store that gives them back again is not sealed under: `crm`'s next ingest seals under a new version and reads `name` Bob, a later window of `r`'s delivery seals apart under a new key and reads Sue, a rebuild and a lake opened again read `p1`'s `name` as no value, left behind and not erased, and its computed `loud`, whose output was sealed under `crm`'s version, as no value, while its `city` reads Oslo",
+    "129: after the host said `crm`'s keys were left behind, a key store that gives them back again is not sealed under: `crm`'s next ingest seals under a new version and reads `name` Bob, a later window of `r`'s delivery seals apart under a new key and reads Sue, a rebuild and a lake opened again read `p1`'s `name` as no value, left behind and not erased, and its computed `loud`, whose output was sealed under `crm`'s version, as no value with the same mark, while its `city` reads Oslo",
     given
 );
 
@@ -282,17 +282,15 @@ async fn a_key_the_host_said_was_left_behind_is_never_sealed_under_again(
     };
     let p1 = l.read("person", "p1").await?;
     ensure!(
-        gone(&p1, "name")
-            && !p1.fields.contains_key("loud")
-            && p1.fields.get("city") == Some(&json!("Oslo")),
-        "after the act, with the keys given back, `p1` holds no `name`, left behind and not erased, and no computed `loud`, and reads `city` Oslo; it reads {p1:?}"
+        gone(&p1, "name") && gone(&p1, "loud") && p1.fields.get("city") == Some(&json!("Oslo")),
+        "after the act, with the keys given back, `p1` holds no `name` and no computed `loud`, each left behind and not erased, and reads `city` Oslo; it reads {p1:?}"
     );
     store.rebuild().await.must("rebuilding")?;
     let l = Lake::of(store.as_ref());
     let p1 = l.read("person", "p1").await?;
     ensure!(
-        gone(&p1, "name") && !p1.fields.contains_key("loud"),
-        "rebuilt with the keys given back, `p1` holds no `name`, left behind, and no `loud`; it reads {p1:?}"
+        gone(&p1, "name") && gone(&p1, "loud"),
+        "rebuilt with the keys given back, `p1` holds no `name` and no `loud`, each left behind; it reads {p1:?}"
     );
 
     Ok(())
@@ -452,7 +450,7 @@ async fn a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_ot
 
 check!(
     KEYS_LEFT_BEHIND_MIGRATED = a_migration_keeps_what_a_key_left_behind_sealed_as_left_behind,
-    "129: a type migrated after the host said `crm`'s keys were left behind, with a field added, keeps `p1`'s `name` as no value, left behind and not erased, whether the key store gives the key back or not, and keeps `city` Oslo",
+    "129: a type migrated after the host said `crm`'s keys were left behind, with a field added, keeps `p1`'s `name` and its computed `loud` as no value, left behind and not erased, whether the key store gives the key back or not, and keeps `city` Oslo",
     given
 );
 
@@ -471,13 +469,13 @@ async fn a_migration_keeps_what_a_key_left_behind_sealed_as_left_behind(
     t.fields.push(field("nick", StorageKind::Text));
     l.migrate(t).await?;
     let p1 = l.read("person", "p1").await?;
-    let kept = p1
-        .meta
-        .get("name")
-        .is_some_and(|m| m.left_behind && !m.erased);
+    let kept = |f: &str| {
+        let m = p1.meta.get(f);
+        !p1.fields.contains_key(f) && m.is_some_and(|m| m.left_behind && !m.erased)
+    };
     ensure!(
-        kept && !p1.fields.contains_key("name") && p1.fields.get("city") == Some(&json!("Oslo")),
-        "after the migration `p1`'s `name` is still left behind, not erased, with no value, and `city` reads Oslo; it reads {p1:?}"
+        kept("name") && kept("loud") && p1.fields.get("city") == Some(&json!("Oslo")),
+        "after the migration `p1`'s `name` and computed `loud` are still left behind, not erased, with no value, and `city` reads Oslo; it reads {p1:?}"
     );
     Ok(())
 }
