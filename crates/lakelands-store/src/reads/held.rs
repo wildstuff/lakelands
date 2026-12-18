@@ -285,13 +285,13 @@ impl<'a> HeldNow<'a> {
                 changed
             }
         };
-        match changed {
-            true if let Some(act) = self.stale => Err(act.stale()),
-            true => Err(Error::invalid(Case::HeadOnlyPast {
+        match (changed, self.stale) {
+            (true, Some(act)) => Err(act.stale()),
+            (true, None) => Err(Error::invalid(Case::HeadOnlyPast {
                 ty: ty.clone(),
                 position: asked,
             })),
-            false => Ok(()),
+            (false, _) => Ok(()),
         }
     }
 
