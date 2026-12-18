@@ -195,16 +195,13 @@ pub(crate) fn run(
     Ok(Box::pin(Receiver(rx)))
 }
 
-/// Whether `who` may write some record of `ty` as the `head` declares
-/// it, judged as its commit judges it first: a type kept from it is
-/// refused as `Sight::ty` refuses it, and of one shown it must write some
-/// record ([`Sight::writes_record`] of no record). A type the head does
-/// not have, or one it may not learn is there, is the commit's to judge.
+/// [`crate::writes::writes_some`] of `ty` in `head`, as its commit judges
+/// it; a type `head` lacks, or one secret from `who`, is the commit's.
 fn writable(lake: &Lake, who: &Principal, head: &crate::lake::Shape, ty: &TypeName) -> Result<()> {
     let (sees, _) = lake.sight(who.clone(), (None, false), Some(&head.renames), head)?;
-    match sees.ty(ty) {
+    match crate::writes::writes_some(&sees, ty) {
         Err(Error::NotFound { .. }) => Ok(()),
-        decl => crate::writes::granted(sees.writes_record(decl?, None, None)),
+        judged => judged,
     }
 }
 

@@ -242,24 +242,26 @@ by the one check an ingest call without a window makes: an `Open`, a
 granted before anything is staged. An `Abandon` needs no grant, since
 it only lets go of what was held: it ends the window and answers
 empty. Each record an `Open` or a `Hold` stages is judged as it is
-staged by the right its `Commit` judges first, whether the caller may
-write any record of its type at all, and answered there as its
-`Commit` would answer it: a type its grants keep from it, by a type
-grant or by the lake's default, is refused as not granted naming the
-type, and a type it is shown but may write no record of is refused as
+staged by the rights its `Commit` judges first, whether the caller may
+write any record of its type at all, in the order it judges them, and
+answered there as its `Commit` would answer it: a type its grants keep
+from it, by a type grant or by the lake's default, is refused as not
+granted naming the type; a type whose `writes_only` pairs cannot be
+applied to it is refused invalid, `writes_only_unappliable` naming the
+type; and a type it is shown but may write no record of is refused as
 not granted. A type the lake does not have, or one secret from the
-caller, is left to the `Commit`, which answers it as not there. A refused `Open`
-holds nothing, and a refused later call drops its window, as any
-refusal does, so a caller found without the right keeps nothing held.
-The content of the records, and which of them the grant's field pairs
-admit, are still judged at the `Commit` alone, under the writer. And a
-held window costs `limits.held_window_records` one unit for each
-record it stages and never less than one, from its `Open` until it is
-committed, abandoned, dropped or expired: an `Open` past the bound is
-refused `ingest_window_over { max }` and holds nothing. So what a
-caller may hold before the store has judged it is only what its grants
-allow, in a bounded number of windows; windows opened and left empty
-fill the bound as staged records do.
+caller, is left to the `Commit`, which answers it as not there. A
+refused `Open` holds nothing, and a refused later call drops its
+window, as any refusal does, so a caller found without the right keeps
+nothing held. The content of the records, and which of them the
+grant's field pairs admit, are still judged at the `Commit` alone,
+under the writer. And a held window costs `limits.held_window_records`
+one unit for each record it stages and never less than one, from its
+`Open` until it is committed, abandoned, dropped or expired: an `Open`
+past the bound is refused `ingest_window_over { max }` and holds
+nothing. So what a caller may hold before the store has judged it is
+only what its grants allow, in a bounded number of windows; windows
+opened and left empty fill the bound as staged records do.
 
 **Options that refuse together refuse at `Open`.** Every call's
 options are checked before anything is staged, so a window opened with
@@ -294,9 +296,9 @@ and held, as one call delivering a record twice is today.
 
 - `limits.held_window_records` (65 536, sixteen times
   `commit_window_max`) bounds the records staged across all the lake's
-  held windows, each window counted as at least one. A call that would pass it is refused
-  `ingest_window_over { max }` and its own window dropped; other
-  windows are kept.
+  held windows, each window counted as at least one. A call that
+  would pass it is refused `ingest_window_over { max }` and its own
+  window dropped; other windows are kept.
 - `limits.held_window_secs` (600) drops a window whose last call is
   older. The sweep is lazy: made at every call that names a window,
   before that call's staging is counted against `held_window_records`,
