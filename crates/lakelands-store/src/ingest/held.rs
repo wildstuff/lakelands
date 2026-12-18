@@ -196,13 +196,16 @@ pub(crate) fn run(
 }
 
 /// Whether `who` may write some record of `ty` as the `head` declares
-/// it ([`Sight::writes_record`] of no record); a type the head does not
-/// show it is the commit's to judge.
+/// it, judged as its commit judges it first: a type kept from it is
+/// refused as `Sight::ty` refuses it, and of one shown it must write some
+/// record ([`Sight::writes_record`] of no record). A type the head does
+/// not have, or one it may not learn is there, is the commit's to judge.
 fn writable(lake: &Lake, who: &Principal, head: &crate::lake::Shape, ty: &TypeName) -> Result<()> {
     let (sees, _) = lake.sight(who.clone(), (None, false), Some(&head.renames), head)?;
-    sees.ty(ty).map_or(Ok(()), |decl| {
-        crate::writes::granted(sees.writes_record(decl, None, None))
-    })
+    match sees.ty(ty) {
+        Err(Error::NotFound { .. }) => Ok(()),
+        decl => crate::writes::granted(sees.writes_record(decl?, None, None)),
+    }
 }
 
 /// Stage `records`, and at a commit judge and append the window.
@@ -216,21 +219,16 @@ async fn called(
 ) -> Result<Option<Committed>> {
     let max = lake.limits.held_window_records;
     // A record of a type its caller may write none of, the right its commit
-    // judges first, is refused as it is staged; only a grant of types can
-    // withhold one, so the head is read for it alone.
-    let head = (!call.0.grants.types.is_empty()).then(|| {
+    // judges first, is refused as it is staged, against the head.
+    let head = {
         let lake = lake.clone();
-        exec::run(move || lake.engine.view(None).and_then(|v| lake.shape(v.as_ref())))
-    });
-    let head = match head {
-        Some(head) => Some(head.await?),
-        None => None,
+        exec::run(move || lake.engine.view(None).and_then(|v| lake.shape(v.as_ref()))).await?
     };
     let mut judged = std::collections::BTreeSet::new();
     while let Some(Some(mut r)) = next_before(&mut records, None).await {
         taken(&mut r, &opts, opts.delivery.as_ref())?;
-        if let Some(head) = head.as_ref().filter(|_| !judged.contains(&r.ty)) {
-            writable(lake, &call.0, head, &r.ty)?;
+        if !judged.contains(&r.ty) {
+            writable(lake, &call.0, &head, &r.ty)?;
             judged.insert(r.ty.clone());
         }
         lock(&lake.staged).stage(at, r, max)?;

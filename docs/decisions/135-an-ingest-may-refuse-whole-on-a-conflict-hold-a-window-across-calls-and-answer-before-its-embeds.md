@@ -243,8 +243,12 @@ granted before anything is staged. An `Abandon` needs no grant, since
 it only lets go of what was held: it ends the window and answers
 empty. Each record an `Open` or a `Hold` stages is judged as it is
 staged by the right its `Commit` judges first, whether the caller may
-write any record of its type at all; a record of a type its grant lets
-it write none of is refused as not granted there. A refused `Open`
+write any record of its type at all, and answered there as its
+`Commit` would answer it: a type its grants keep from it, by a type
+grant or by the lake's default, is refused as not granted naming the
+type, and a type it is shown but may write no record of is refused as
+not granted. A type the lake does not have, or one secret from the
+caller, is left to the `Commit`, which answers it as not there. A refused `Open`
 holds nothing, and a refused later call drops its window, as any
 refusal does, so a caller found without the right keeps nothing held.
 The content of the records, and which of them the grant's field pairs
