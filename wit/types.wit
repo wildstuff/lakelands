@@ -1973,7 +1973,10 @@ interface types {
     record vector-coverage {
         field: field-name,
         embedded: u64,
+        /// Never embedded, or failed and asked again; `failed` of them failed.
         due: u64,
+        /// Of `due`, those whose recorded output is a failure for an outage.
+        failed: u64,
         refused: u64,
     }
 
@@ -2283,6 +2286,8 @@ interface types {
         commit-window-max: u32,
         held-window-records: u32,
         held-window-secs: u32,
+        embed-retry-first-ms: u32,
+        embed-retry-max-ms: u32,
         max-graph-nodes: u32,
         max-offset: u32,
         max-set-changes: u32,

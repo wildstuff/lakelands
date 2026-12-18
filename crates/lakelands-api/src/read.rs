@@ -531,9 +531,15 @@ pub struct VectorCoverage {
     /// Live records whose field holds a vector.
     pub embedded: u64,
     /// Live records whose field holds no vector although its `embed.from`
-    /// fields hold text: never embedded, failed and waiting for a retry. A
-    /// text refused for good is not due.
+    /// fields hold text: never embedded, or failed and asked again by the
+    /// lake; `failed` of them failed. A text refused for good is not due.
     pub due: u64,
+    /// Of `due`, the live records whose recorded output for their current
+    /// input is a failure that is not a refusal: the lake asks the backend
+    /// for them again, at a writer's open, at `bind_embed` and on a timer
+    /// while it is open and bound.
+    #[serde(default)]
+    pub failed: u64,
     /// Live records whose `embed.from` text the embedder refused for good
     /// (`Refusal::Invalid`, recorded as `{"error": …, "refused": true}` for
     /// the record's current input). The record gets no vector unless that
@@ -549,6 +555,7 @@ impl VectorCoverage {
             field,
             embedded: 0,
             due: 0,
+            failed: 0,
             refused: 0,
         }
     }

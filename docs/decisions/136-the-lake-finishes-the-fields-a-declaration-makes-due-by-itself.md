@@ -2,8 +2,8 @@
 
 ## What is decided
 
-**Proposed** on lakelands#2265, lakelands#2266 and lakelands#2238 (2026-12-17,
-in the epic lakelands#2203). It decides two things together, because they
+**Accepted** on lakelands#2265, lakelands#2266 and lakelands#2238 (2026-12-17),
+in the epic lakelands#2203. It decides two things together, because they
 meet in the same place, the lake's own task that makes the calls a write
 left owed (`backed::apart`): a declaration stops waiting for its sweep, and
 an embedding that failed for an outage is asked again by that task. It
@@ -11,8 +11,11 @@ extends 022 and supersedes two of its sentences, named below.
 
 Neither adds a method to `LakeStore` or to an engine trait; the seam stays
 at 116. Neither moves the log format: what is asked again is recorded as
-any output is. On the wire the one new member, `VectorCoverage.failed`,
-is additive. No option and no door parameter is added.
+any output is. On the wire three members are added, each additive:
+`VectorCoverage.failed`, and the two `Limits` settings
+`embed_retry_first_ms` and `embed_retry_max_ms` (WIT `limits`:
+`embed-retry-first-ms`, `embed-retry-max-ms`), below. No door parameter is
+added.
 
 The host's case: a host that declares a type with an embedding over 100 000
 records waited about 20 minutes in its caller's future for the sweep, and a
@@ -68,6 +71,26 @@ again:
   delay doubling up to 1 hour, at most 8 timed attempts per call in one
   process. An open or a bind starts the count again.
 
+The two delays are the host's to set, per lake, in its `Location`: two
+members are added to `Limits` (`crates/lakelands-api/src/location.rs`),
+after `held_window_secs`, and to WIT's `limits` record as
+`embed-retry-first-ms` and `embed-retry-max-ms`:
+
+```rust
+    /// How long, in milliseconds, an open lake bound to an embedder waits
+    /// before it first asks again for the texts that failed for an outage.
+    pub embed_retry_first_ms: u32, // default 60 000
+    /// The longest wait, in milliseconds, between two such asks; the wait
+    /// doubles from the first up to it.
+    pub embed_retry_max_ms: u32, // default 3 600 000
+```
+
+`Limits` carries `#[serde(default)]`, so a location written before this
+record reads with the defaults. They are additions to the host surface
+(056): a constructible struct gains members, nothing is removed. The
+conformance suite opens its lake with small values to see a timed retry
+happen.
+
 A retry that fails again records nothing, because the failure already
 recorded says it. One that answers records its output, and the later output
 holds. A refusal records `refused`. So the log does not grow with an
@@ -88,8 +111,9 @@ break. It counts the live records whose recorded output for their current
 input is a transient failure. `failed` is part of `due`, so `due` keeps its
 meaning and a host that waits on `due` alone still waits. Records waiting
 with no attempt yet are `due - failed`. `due` now falls by itself after an
-outage, which is what its doc already promised. `docs/refusals.md` and the
-wire docs name the new member.
+outage, which is what its doc already promised. The wire docs and the WIT
+record name the new member; `docs/refusals.md` is generated from the refusal
+codes and has no coverage member, so it does not.
 
 ### The build, cut into two runs
 
