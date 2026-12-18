@@ -191,6 +191,16 @@ pub const SETTINGS: &[Setting] = &[
         ..location("limits.held_window_secs", "600")
     },
     Setting {
+        range: "milliseconds",
+        says: "How long a lake open and bound to an embedder waits before it first asks again for the texts that failed for an outage; the wait doubles after each ask, eight times, up to `limits.embed_retry_max_ms`. An open or a bind asks at once and starts the count again.",
+        ..location("limits.embed_retry_first_ms", "60000")
+    },
+    Setting {
+        range: "milliseconds",
+        says: "The longest wait between two asks for the texts that failed for an outage.",
+        ..location("limits.embed_retry_max_ms", "3600000")
+    },
+    Setting {
         range: "a count",
         says: "The most records a whole-graph measure may reach; past it the measure is refused, never cut.",
         ..location("limits.max_graph_nodes", "100000")

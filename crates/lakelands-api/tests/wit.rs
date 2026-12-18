@@ -1971,6 +1971,8 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 commit_window_max: 18,
                 held_window_records: 25,
                 held_window_secs: 26,
+                embed_retry_first_ms: 27,
+                embed_retry_max_ms: 28,
                 max_graph_nodes: 6,
                 max_offset: 7,
                 max_set_changes: 8,

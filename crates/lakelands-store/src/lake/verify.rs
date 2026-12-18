@@ -188,6 +188,10 @@ impl Lake {
         // field's meta says so.
         let refused =
             |f: &FieldDecl, r: &StoredRecord| r.meta.get(&f.name).is_some_and(|m| m.refused);
+        // One that failed otherwise is due and `failed`: the lake asks again.
+        let failed = |f: &FieldDecl, r: &StoredRecord| {
+            (r.meta.get(&f.name)).is_some_and(|m| m.error.is_some() && !m.refused)
+        };
         if let Some(sees) = narrowed
             && !fields.is_empty()
         {
@@ -204,6 +208,7 @@ impl Lake {
                             true => n.refused += 1,
                             false => n.due += 1,
                         }
+                        n.failed += u64::from(failed(f, &r));
                     }
                 }
                 Ok(())
@@ -231,6 +236,7 @@ impl Lake {
                         true => n.refused += 1,
                         false => n.due += 1,
                     }
+                    n.failed += u64::from(failed(f, r));
                 }
                 match rows.last() {
                     Some(last) if rows.len() == PAGE as usize => {
