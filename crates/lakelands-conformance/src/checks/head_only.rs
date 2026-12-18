@@ -8,7 +8,13 @@ use std::sync::Mutex;
 use lakelands_api::Location;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
 
-use crate::fixture::{computed_by, field, get_at, recorded_outputs, type_decl, type_of};
+use lakelands_api::write::Thin;
+
+use super::forgotten::{Fails, failing};
+use super::stranded::HORIZON;
+use crate::fixture::{
+    computed_by, field, get_at, recorded_outputs, source_record, sourced, type_decl, type_of,
+};
 use crate::prelude::*;
 
 check! { HEAD_ONLY_KEEPS_ONE_STATE = a_key_written_five_times_keeps_one_state, "137 (lakelands#2292): a key of a type declared `head_only` written five times keeps one state below the store, and reads the last write at the head", given }
@@ -21,6 +27,9 @@ check! { HEAD_ONLY_NOT_TAKEN_OFF = taking_head_only_off_is_refused, "137 (lakela
 check! { HEAD_ONLY_FILL_IS_A_CHANGE = a_fill_is_a_change_of_the_type, "137 (lakelands#2292): a backed field filled after a write of a `head_only` type is a change of it: a `get` and a `find` as of the write are refused `head_only_past`, never answered without the record", given }
 check! { HEAD_ONLY_ACCEPT_BY_KEY = an_accept_is_judged_by_its_key, "137 (lakelands#2292): a proposal on a key of a `head_only` type is accepted after a write to another key of it, and refused `Conflict` after a write to its own key", given }
 check! { HEAD_ONLY_REKEY_IS_A_CHANGE = a_rekey_changes_each_type_it_reaches, "137 (lakelands#2292): a re-key of a type changes each `head_only` type that refers to it, by a reference field or by its key: a `get` and a `find` of either as of a position before the re-key are refused `head_only_past`, never answered without the record", given }
+check! { HEAD_ONLY_THIN_TAKES_THE_REFILLED = an_owed_thinning_takes_what_a_recompute_rewrote, "137 and 102 (lakelands#2292): a thinning of 600 records of a `head_only` type stopped after its first part, and a function its records compute with computed again, so that no record the act has not reached keeps its state at the act's first position: an ingest at such a key is refused `thinned`, naming the type, the key and the horizon, and the writer's open finishes the act, taking each of the 600 once, `find` answering none and a `get` of the last refused `thinned`", given }
+check! { HEAD_ONLY_REACTION_STANDS = a_reaction_on_a_type_alone_stands_after_an_erase, "137 (lakelands#2292): an act that takes back the value a trigger's `when` read overrules the firing on a type that keeps its history, and leaves the firing on a `head_only` type standing as it was decided: its states as of the firing are gone, so it is not judged again", given }
+check! { HEAD_ONLY_PREFLIGHT_STALE = a_preflight_behind_a_change_is_stale, "137 and 116 (lakelands#2292): a removal under the id of a preflight read before a `head_only` type changed, by another source at another key, is refused `remove_report_stale`, as its past is not held; under the id of a preflight read after, it takes what it said", given }
 
 /// A type of one number field, alone when `alone`.
 fn ty(name: &str, alone: bool) -> TypeDecl {
@@ -491,5 +500,195 @@ async fn a_rekey_changes_each_type_it_reaches(store: Store, _given: Given) -> He
              refused `head_only_past`, not {found:?}"
         );
     }
+    Ok(())
+}
+
+async fn an_owed_thinning_takes_what_a_recompute_rewrote(store: Store, given: Given) -> Held {
+    let fails: Fails = Arc::default();
+    let store = (given.fault)(store, Seams::default(), failing(&fails))
+        .await
+        .doing("the harness opened no lake")?;
+    let l = Lake::of(store.as_ref());
+    let rated = json!({"declare": "function", "name": "rated", "backing": "expr",
+        "inputs": [{"name": "net", "type": {"kind": "decimal"}}],
+        "expr": "net * setting('rate')"});
+    l.set("rate", json!("2")).await?;
+    l.declare_json(rated).await?;
+    let fields = vec![
+        sourced("at", StorageKind::DateTime),
+        sourced("net", StorageKind::Decimal),
+        computed_by("gross", StorageKind::Decimal, "rated", &[]),
+    ];
+    l.declare(TypeDecl {
+        head_only: true,
+        ..type_decl("metered", fields)
+    })
+    .await?;
+    let jan = |i: u32| json!({"at": "2026-01-01T00:00:00Z", "net": i.to_string()});
+    let records = (0..600)
+        .map(|i| source_record("metered", &format!("r{i:03}"), jan(i)))
+        .collect();
+    l.ingest("meter", records)
+        .await
+        .must("feeding 600 records")?;
+    let start = store.head().await.must("reading the head")?;
+    let (ty, horizon) = (TypeName::from("metered"), Timestamp::parse(HORIZON));
+    let horizon = horizon.expect("an instant");
+    let thin = Thin {
+        by: "at".into(),
+        before: horizon,
+    };
+    // The act stops after its first part, the rest of its keys owed.
+    fails[12].store(2, Ordering::SeqCst);
+    let stopped = store.thin_values(&ty, &thin, false).await;
+    let after = events_after(store.as_ref(), start).await?;
+    let kinds: Vec<_> = after.iter().map(|e| e.body.kind()).collect();
+    ensure!(
+        stopped.is_err() && kinds == ["values_thinned"],
+        "the act stops after its first part: {stopped:?}, the log {kinds:?}"
+    );
+    // Computed again, each record the act has not reached is rewritten by
+    // an event that names no key, and its state at the act's first
+    // position is gone.
+    l.set("rate", json!("5")).await?;
+    let again = l.cat.recompute(&l.own, Recompute::Function("rated".into()));
+    again.await.must("computing `rated` again")?;
+    let fed = l.ingest("meter", vec![source_record("metered", "r599", jan(1))]);
+    let fed = fed.await;
+    let named = |said: Option<&Case>| {
+        matches!(said, Some(Case::Thinned { ty, key, before })
+            if ty.as_str() == "metered" && key.as_str() == "r599" && before == &horizon)
+    };
+    ensure!(
+        named(invalid_case(&fed)),
+        "the owed act takes `r599`, rewritten since its first position: an ingest at it must be \
+         refused `thinned`, not {fed:?}"
+    );
+    let store = (given.reopen)(store, Seams::default())
+        .await
+        .doing("the writer's open")?;
+    let l = Lake::of(store.as_ref());
+    settles(6_000, Duration::from_millis(5), || async {
+        let after = events_after(store.as_ref(), start).await?;
+        let mut taken = Vec::new();
+        for e in &after {
+            if let EventBody::ValuesThinned { keys, .. } = &e.body {
+                taken.extend(keys.iter().map(|k| k.to_string()));
+            }
+        }
+        let once: BTreeSet<_> = taken.iter().cloned().collect();
+        let wholes = (after.iter()).filter(|e| e.body.kind() == "act_whole");
+        let wholes = wholes.count();
+        let found = l.all_found("metered", find_at(None)).await?;
+        ensure!(
+            wholes == 1 && taken.len() == 600 && once.len() == 600 && found.is_empty(),
+            "the open finishes the act: {wholes} wholes, {} keys taken, {} of them once, \
+             `metered` finds {}",
+            taken.len(),
+            once.len(),
+            found.len()
+        );
+        Ok(())
+    })
+    .await?;
+    let got = l.cat.get(&l.own, &ty, get_at("r599", None)).await;
+    ensure!(
+        named(invalid_case(&got)),
+        "the act took `r599`: a `get` of it must be refused `thinned`, not {got:?}"
+    );
+    Ok(())
+}
+
+async fn a_reaction_on_a_type_alone_stands_after_an_erase(store: Store, _given: Given) -> Held {
+    let l = Lake::of(store.as_ref());
+    let s = store.as_ref();
+    for (name, alone) in [("fee", true), ("kept", false)] {
+        let fields = vec![
+            field("owner", StorageKind::Text),
+            sourced("amount", StorageKind::Number),
+        ];
+        l.declare(TypeDecl {
+            head_only: alone,
+            ..type_decl(name, fields)
+        })
+        .await?;
+        let trigger = json!({"declare": "trigger", "name": format!("spent_{name}"), "on": name,
+            "when": "amount > 0"});
+        l.declare_json(trigger).await?;
+        l.upsert(name, "c1", json!({"owner": "alice"})).await?;
+    }
+    let from = s.head().await.must("reading the head")?;
+    let fed = ["fee", "kept"].map(|ty| source_record(ty, "c1", json!({"amount": 3})));
+    l.ingest("s1", fed.to_vec()).await.must("feeding s1")?;
+    let far = Selection::WrittenBefore(Timestamp::from_date(9999, 1, 1).expect("a date"));
+    (s.remove_values(&"s1".into(), &far, false, None).await).must("removing s1")?;
+    let polled = s
+        .feed()
+        .poll(
+            &Principal::store(s.lake()),
+            from,
+            &FeedFilter::default(),
+            u32::MAX,
+        )
+        .await;
+    let polled = polled.must("polling past the act")?;
+    let fired = |t: &str| {
+        (polled.events.iter())
+            .find(|e| matches!(&e.body, EventBody::TriggerFired { ty, .. } if ty.as_str() == t))
+            .map(|e| e.position)
+    };
+    let (fee, kept) = (fired("fee"), fired("kept"));
+    ensure!(
+        fee.is_some_and(|p| !polled.overruled.contains(&p))
+            && kept.is_some_and(|p| polled.overruled.contains(&p)),
+        "the act takes back `amount`: the firing on `kept` is overruled and the one on `fee`, \
+         whose states then are gone, stands; `fee` fired at {fee:?}, `kept` at {kept:?}, \
+         overruled {:?}",
+        polled.overruled
+    );
+    Ok(())
+}
+
+async fn a_preflight_behind_a_change_is_stale(store: Store, _given: Given) -> Held {
+    let (l, s) = (Lake::of(store.as_ref()), store.as_ref());
+    let dues = vec![sourced("amount", StorageKind::Number)];
+    (l.declare(TypeDecl {
+        head_only: true,
+        ..type_decl("dues", dues)
+    }))
+    .await?;
+    let fed = |key: &str| vec![source_record("dues", key, json!({"amount": 1}))];
+    l.ingest("s1", fed("a")).await.must("feeding s1")?;
+    let (s1, far) = (
+        SourceId::from("s1"),
+        Selection::WrittenBefore(Timestamp::from_date(9999, 1, 1).expect("a date")),
+    );
+    let report = s
+        .remove_values_preflight(&s1, &far)
+        .await
+        .must("the preflight")?;
+    l.ingest("s2", fed("b")).await.must("feeding s2")?;
+    let e = s
+        .remove_values(&s1, &far, false, Some(&report.report_id))
+        .await;
+    let e = e.must_fail("a removal under an id read before `dues` changed")?;
+    ensure!(
+        matches!(invalid_case(&e), Some(Case::RemoveReportStale)),
+        "`s2` wrote `dues` after the preflight: the removal under its id must be refused \
+         `remove_report_stale`, not {e:?}"
+    );
+    let report = s
+        .remove_values_preflight(&s1, &far)
+        .await
+        .must("the preflight again")?;
+    let done = s
+        .remove_values(&s1, &far, false, Some(&report.report_id))
+        .await;
+    done.must("the removal under an id read at the head")?;
+    let a = l.read("dues", "a").await?;
+    ensure!(
+        a.fields.get("amount").is_none_or(Value::is_null),
+        "the removal of `s1` takes `a`'s amount: {a:?}"
+    );
     Ok(())
 }

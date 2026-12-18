@@ -2030,6 +2030,9 @@ belongs in the suite, not beside one engine:
 - `a_fill_is_a_change_of_the_type` — 137 (lakelands#2292): a backed field filled after a write of a `head_only` type is a change of it: a `get` and a `find` as of the write are refused `head_only_past`, never answered without the record
 - `an_accept_is_judged_by_its_key` — 137 (lakelands#2292): a proposal on a key of a `head_only` type is accepted after a write to another key of it, and refused `Conflict` after a write to its own key
 - `a_rekey_changes_each_type_it_reaches` — 137 (lakelands#2292): a re-key of a type changes each `head_only` type that refers to it, by a reference field or by its key: a `get` and a `find` of either as of a position before the re-key are refused `head_only_past`, never answered without the record
+- `an_owed_thinning_takes_what_a_recompute_rewrote` — 137 and 102 (lakelands#2292): a thinning of 600 records of a `head_only` type stopped after its first part, and a function its records compute with computed again, so that no record the act has not reached keeps its state at the act's first position: an ingest at such a key is refused `thinned`, naming the type, the key and the horizon, and the writer's open finishes the act, taking each of the 600 once, `find` answering none and a `get` of the last refused `thinned`
+- `a_reaction_on_a_type_alone_stands_after_an_erase` — 137 (lakelands#2292): an act that takes back the value a trigger's `when` read overrules the firing on a type that keeps its history, and leaves the firing on a `head_only` type standing as it was decided: its states as of the firing are gone, so it is not judged again
+- `a_preflight_behind_a_change_is_stale` — 137 and 116 (lakelands#2292): a removal under the id of a preflight read before a `head_only` type changed, by another source at another key, is refused `remove_report_stale`, as its past is not held; under the id of a preflight read after, it takes what it said
 
 **reactive depth**
 

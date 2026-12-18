@@ -16,8 +16,8 @@ rebuild from it is what it was. The log side of lakelands#2292 is a later
 part, for 0.43 (§ What it is not).
 
 It adds no method to `LakeStore` or to an engine trait: the seam stays at
-116. It adds one field to `TypeDecl`, one variant to `StatesOf` and one
-`Case`; each is a break of the public Rust API and the WIT, named in
+116. It adds one field to `TypeDecl`, one variant to `StatesOf` and two
+`Case`s, `HeadOnlyPast` and `HeadOnlyKept`; each is a break of the public Rust API and the WIT, named in
 § The Rust and WIT break. The log format does not move, and no option, no
 setting and no door parameter is added.
 
@@ -116,7 +116,6 @@ reason it is not lake-owned work on the road, as a thinning is (102):
 | Case | Message |
 |---|---|
 | `HeadOnlyPast { type, position }` | `` `{type}` keeps its current state alone and has changed since position {position}, so it is not read there: the log keeps every state it held `` |
-
 | `HeadOnlyKept { type }` | `` `{type}` keeps its current state alone, and `head_only` is not taken off it: what it dropped is not brought back; declare a new type and migrate to it `` |
 
 Code `head_only_past`. Fields: `type` (`TypeName`), `position` (the
@@ -197,9 +196,10 @@ Read: the line names the code read. Reckoned: an estimate from it.
   `head_only` type has only heads. It may be thinned as any type is; its
   `thinned` tombstones and stranded groups are kept as they are now. An
   owed act read again at its first position reads a key that only an
-  output filled since as the head holds it: a write of a selected key is
-  refused while the act is owed, so the fill is the one change the head
-  can hold, and it leaves the record's instant where it was. A re-key
+  output filled, or a function computed again, since as the head holds
+  it: a write of a selected key is refused while the act is owed, so a
+  fill or a value computed again is the one change the head can hold, and
+  it leaves the record's instant where it was. A re-key
   that rewrote the record since leaves its instant too: it rewrites
   references and keys, never the field a thinning dates by nor `made`, so
   the act reads it at the head under the key it holds now. Read.
@@ -269,11 +269,20 @@ engine:
 - a proposal is judged by its own key: a write of another key of the type
   leaves it acceptable;
 - a re-key changes each `head_only` type it reaches, by a reference field
-  or by its key: a read of either before it is refused.
+  or by its key: a read of either before it is refused;
+- an owed thinning whose untaken records a function computed again since
+  its first position takes each of them: a write at one is refused
+  `thinned` while the act is owed, and the open finishes it;
+- an erase that takes back the value a trigger read overrules the firing
+  on a type that keeps its history and leaves the one on a `head_only`
+  type standing;
+- a removal under a preflight read before another source changed the
+  `head_only` type at another key is refused `remove_report_stale`, and
+  one under a preflight read after takes what it said.
 
 ### What it costs
 
-Measured by the run against develop: 583 product lines and 725
+Measured by the run against develop: 583 product lines and 866
 specification lines, net; at the first build, before the review's
 changes, 361 product lines (api 22, core 4, store 239, the engines 96
 together) and 600 specification lines (385 of them the conformance checks

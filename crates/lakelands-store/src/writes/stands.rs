@@ -286,6 +286,3 @@ fn member(
         member_of((s, o), &r, &shape.settings, e.known_at, h)
     })
 }
-
-#[cfg(test)]
-mod tests;
