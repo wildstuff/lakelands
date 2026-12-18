@@ -1789,7 +1789,8 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   ingest and the records' content are judged at `Commit` alone; the calls
   before it check a record's form. **What it costs.** The staged records
   are in the process's memory, at most `limits.held_window_records`
-  (65 536 unless set) over all of a lake's windows; the record past it
+  (65 536 unless set) over all of a lake's windows, each window counted
+  as at least one; the record or open past it
   refuses its call `ingest_window_over` and drops that call's window,
   never another's, and 0 turns held windows off. `Commit` holds the
   writer for the whole window, as an all-or-nothing call of its size
