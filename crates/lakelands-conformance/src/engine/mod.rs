@@ -256,6 +256,8 @@ pub const ENGINE_CHECKS: &[EngineCheck] = &[
     reads::EQUAL_ANY_IS_EACH,
     reads::FLAGS_AND_VALID_AT,
     reads::COUNT_IS_THE_SCAN,
+    reads::UNVECTORED_READS_NO_ROW,
+    reads::UNVECTORED_NAMES_THE_RECORD,
     reads::ROWS_WALKED_COUNTED,
     reads::WINDOW_READS_ITS_ROWS,
     reads::WINDOW_WALKS_THE_SMALLER_SIDE,

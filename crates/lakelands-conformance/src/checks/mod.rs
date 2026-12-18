@@ -1421,6 +1421,8 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_UNBOUND_KEPT,
     embeddings::EMBED_RULES,
     embeddings::EMBED_BATCH,
+    embeddings::EMBED_DRAIN_JOBS,
+    embeddings::EMBED_OPEN_OWES,
     proposals::EXECUTOR_RECORDED,
     proposals::EXECUTOR_DECLINES,
     proposals::RETRY_EXTERNAL_PAST_HOST,

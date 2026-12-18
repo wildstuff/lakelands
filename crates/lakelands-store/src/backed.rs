@@ -25,9 +25,9 @@
 //! `embed:<model>`. With no text, the field is cleared and keeps its
 //! metadata without an `error`, and nothing is due. The drain sends the
 //! due texts of one model in batches of at most [`EMBED_BATCH`], and
-//! records each vector on its own, written as base64 of little-endian
-//! `f32`s and held as that reads back (log format 31). A batch the backend refuses for what
-//! it carries is asked again in halves, so a text it refuses fails alone.
+//! records the batch's vectors in one writer job, as base64 of little-endian
+//! `f32`s held as that reads back (log format 31). A batch the backend refuses
+//! for what it carries is asked again in halves: a text it refuses fails alone.
 //!
 //! **Failure.** A backing that fails is recorded as `{"error": "<why>"}`,
 //! and so is one whose output holds an integer beyond ±(2^53 − 1), which
@@ -50,7 +50,6 @@ use std::sync::Arc;
 use lakelands_api::engine::{After, ProjectionView, Scan};
 use lakelands_api::error::{Case, Exchange, Flaw, Part, Remote, Situation, damaged, lock};
 use lakelands_api::event::{Digest, Event, EventBody, Procedure};
-use lakelands_api::expr::Expr;
 use lakelands_api::ontology::{EmbedDecl, FieldDecl, StorageKind, TypeDecl};
 use lakelands_api::record::{FieldMeta, Origin, Patch};
 use lakelands_api::seam::{Accepted, CallCause, EmbedBackend, FunctionCall};
@@ -1204,16 +1203,19 @@ pub fn page(
     let (rows, end) = match &o.of {
         Of::Record(key) => (view.get(&o.ty, key)?.into_iter().collect(), true),
         Of::Sweep { waiting: true, .. } if made.is_empty() => (Vec::new(), true),
+        Of::Sweep { after, waiting, .. } if *waiting => {
+            let keys = view.unvectored(&o.ty, &made, after.as_ref(), EMBED_BATCH as u32)?;
+            let end = keys.len() < EMBED_BATCH;
+            (view.get_many(&o.ty, &keys)?, end)
+        }
         Of::Sweep { after, .. } => {
             let after = after.clone().map(|key| After {
                 values: vec![],
                 key,
             });
-            let filter = (!made.is_empty()).then(|| empty_on(&made));
             let scan = Scan {
                 limit: EMBED_BATCH as u32,
                 after,
-                filter,
                 ..crate::lake::every(false)
             };
             let rows = view.scan(&o.ty, &scan)?;
@@ -1356,18 +1358,6 @@ fn made_here(lake: &Lake, decl: &TypeDecl) -> Vec<FieldName> {
         .collect()
 }
 
-/// A record that holds no value of one of `fields` or more.
-fn empty_on(fields: &[FieldName]) -> Expr {
-    let empty = fields.iter().map(|f| Expr::IsNull {
-        arg: Box::new(Expr::Path {
-            path: vec![f.clone()],
-        }),
-    });
-    Expr::Or {
-        args: empty.collect(),
-    }
-}
-
 /// Make what fell due to the embedding backend bound now while none made
 /// it: on a writer, each type with an embedding of its model and
 /// dimensions that a live record holds none of is owed a sweep of those
@@ -1434,13 +1424,10 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
         if made.is_empty() || swept {
             continue;
         }
-        let mut scan = Scan {
-            filter: Some(empty_on(&made)),
-            limit: EMBED_BATCH as u32,
-            ..crate::lake::every(false)
-        };
+        let mut after: Option<RecordKey> = None;
         let waits = loop {
-            let rows = view.scan(ty, &scan)?;
+            let keys = view.unvectored(ty, &made, after.as_ref(), EMBED_BATCH as u32)?;
+            let rows = view.get_many(ty, &keys)?;
             let text = |r: &lakelands_api::record::StoredRecord| {
                 (entry.decl.fields.iter())
                     .filter(|f| {
@@ -1456,13 +1443,8 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
             if rows.iter().any(text) {
                 break true;
             }
-            match rows.last() {
-                Some(last) if rows.len() == EMBED_BATCH => {
-                    scan.after = Some(After {
-                        values: vec![],
-                        key: last.key.clone(),
-                    });
-                }
+            match keys.last() {
+                Some(last) if keys.len() == EMBED_BATCH => after = Some(last.clone()),
                 _ => break false,
             }
         };
@@ -1612,19 +1594,42 @@ fn refused_key(e: &Error) -> bool {
 /// a page each, until it is full. A record whose calls do not all join
 /// stops its entry there. A call no backing bound here makes is left out,
 /// unless its output is recorded and not a failure to call again: its
-/// field waits. `None` where `whose` has no entry. Each page is a job of
-/// its own, so a write waits for a page, never for a batch. A page of
+/// field waits. `None` where `whose` has no entry. The pages are read in
+/// one job, as many as a batch holds, so the queue is entered once. A page of
 /// another write's entry the key store refuses leaves that entry out, owed
 /// as it was: the refusal is that write's, never this one's.
 async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
     let mine = whose.clone();
-    let Some((entries, risky)) = exec::write(lake, move |l| Ok(listed(l, &whose))).await? else {
+    // One job lists the entries and reads their pages, up to what a batch
+    // holds: a function call is a batch of its own, and a batch of
+    // embeddings ends at `EMBED_BATCH` calls.
+    let job = move |l: &Turn<'_>| {
+        let Some((entries, risky)) = listed(l, &whose) else {
+            return Ok(None);
+        };
+        let (mut pages, mut calls) = (Vec::new(), 0);
+        for (at, read) in entries {
+            let rows = page(l, &read);
+            if let Ok((rows, _)) = &rows {
+                let due = rows.iter().flat_map(|(_, c)| c.iter());
+                let (n, call) = due.fold((0, false), |(n, f), (d, _)| {
+                    (n + 1, f || matches!(d.call, Call::Function { .. }))
+                });
+                calls += if call { EMBED_BATCH } else { n };
+            }
+            pages.push((at, read, rows));
+            if calls >= EMBED_BATCH {
+                break;
+            }
+        }
+        Ok(Some((pages, risky)))
+    };
+    let Some((pages, risky)) = exec::write(lake, job).await? else {
         return Ok(None);
     };
     let mut batch = Batch::default();
-    for (at, read) in entries {
-        let o = read.clone();
-        let (rows, end) = match exec::write(lake, move |l| page(l, &o)).await {
+    for (at, read, rows) in pages {
+        let (rows, end) = match rows {
             Err(e) if refused_key(&e) && !mine.owns(&read.cause) => continue,
             r => r?,
         };
@@ -1764,39 +1769,36 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
         }
     };
     let asked: Vec<(Key, Value)> = asked.into_iter().map(|(k, v)| (k, written(v))).collect();
-    // Held by the first recording's job, before it records.
-    let mut hold = asked.clone();
+    // Held by the recording job, before it records.
+    let hold = asked.clone();
     answers.extend(asked);
-    let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
-    for (t, d, _) in &calls {
-        let k = key(d);
-        if refused.contains_key(t) {
-            continue;
-        }
-        if let Some(output) = answers.get(&k) {
-            let (d, output, was) = (d.clone(), output.clone(), known.contains(&k));
-            let (hold, done) = (std::mem::take(&mut hold), k.clone());
-            let recorded = exec::write(lake, move |l| {
-                l.writer().held.extend(hold);
-                record(l, d, output, was)?;
-                l.writer().held.remove(&done);
-                Ok(())
-            })
-            .await;
-            match recorded {
+    // One job records the batch and settles its entries: a key the store
+    // refuses stops its entry alone; any other failure leaves what is not
+    // recorded owed, its answers held.
+    let stopped = exec::write(lake, move |l| {
+        l.writer().held.extend(hold);
+        let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
+        for (t, d, _) in &calls {
+            let k = key(d);
+            if refused.contains_key(t) {
+                continue;
+            }
+            let Some(output) = answers.get(&k) else {
+                continue;
+            };
+            match record(l, d.clone(), output.clone(), known.contains(&k)) {
+                Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),
-                r => r?,
+                Err(e) => return Err(e),
             }
             known.insert(k);
         }
-    }
-    let stopped = (refused.iter()).map(|(t, e)| (took[*t].read.cause, e.clone()));
-    let stopped: Vec<(Position, Error)> = stopped.collect();
-    let mut took: Vec<Took> = (took.into_iter().enumerate())
-        .filter(|(i, _)| !refused.contains_key(i))
-        .map(|(_, t)| t)
-        .collect();
-    exec::write(lake, move |l| {
+        let stopped = (refused.iter()).map(|(t, e)| (took[*t].read.cause, e.clone()));
+        let stopped: Vec<(Position, Error)> = stopped.collect();
+        let mut took: Vec<Took> = (took.into_iter().enumerate())
+            .filter(|(i, _)| !refused.contains_key(i))
+            .map(|(_, t)| t)
+            .collect();
         propose(l, &took)?;
         let mut w = l.writer();
         took.sort_by_key(|t| std::cmp::Reverse(t.at));
@@ -1809,7 +1811,7 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
                 false => w.owed[t.at] = t.left,
             }
         }
-        Ok(())
+        Ok(stopped)
     })
     .await?;
     Ok(stopped)
