@@ -173,6 +173,11 @@ async fn an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty(
         ..opts.clone()
     };
     staged(&l, Abandon, &unfit, vec![]).await?;
+    let out_of_range = IngestOpts {
+        commit_window: Some(0),
+        ..opts.clone()
+    };
+    staged(&l, Abandon, &out_of_range, vec![]).await?;
     staged(&l, Open, &opts, one()).await?;
     let option = "records".into();
     let case = Case::IngestWindowMismatch { option };

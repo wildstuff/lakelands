@@ -493,8 +493,8 @@ pub(crate) fn judge_retire(
     Ok(before)
 }
 
-/// Whether the principal of `sees` may write some record of `ty` at all,
-/// as a write of it is judged before its fields.
+/// Whether the principal of `sees` may write some record of `ty` at all:
+/// the checks a write of it makes that need none of its fields.
 pub(crate) fn writes_some(sees: &Sight<'_>, ty: &TypeName) -> Result<()> {
     let decl = sees.ty(ty)?;
     sees.check_writes_only(decl)?;

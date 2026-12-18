@@ -216,12 +216,12 @@ once. It is a third kind of window beside the store's own (016) and
   idempotent by content, since a record that landed is answered held
   as a duplicate (125) and lands nothing twice.
 - **`Abandon`** drops the window and answers an empty stream.
-  Abandoning a window not held answers the same empty stream: a host
-  that retries an abandon is never refused. An abandon carries no
-  records. One whose stream holds a record is refused
-  `ingest_window_mismatch { option: "records" }`: none of its records
-  is read further or staged, and the window is dropped as the abandon
-  asked.
+  Abandoning a window not held answers the same empty stream,
+  whatever its options or context: a host that retries an abandon is
+  never refused. An abandon carries no records. One whose stream holds
+  a record is refused `ingest_window_mismatch { option: "records" }`:
+  none of its records is read further or staged, and the window is
+  dropped as the abandon asked.
 
 **How a window is judged at its commit.** As one window under one
 writer, so every expected version is compared at the same position.
@@ -242,26 +242,26 @@ by the one check an ingest call without a window makes: an `Open`, a
 granted before anything is staged. An `Abandon` needs no grant, since
 it only lets go of what was held: it ends the window and answers
 empty. Each record an `Open` or a `Hold` stages is judged as it is
-staged by the rights its `Commit` judges first, whether the caller may
-write any record of its type at all, in the order it judges them, and
-answered there as its `Commit` would answer it: a type its grants keep
-from it, by a type grant or by the lake's default, is refused as not
-granted naming the type; a type whose `writes_only` pairs cannot be
-applied to it is refused invalid, `writes_only_unappliable` naming the
-type; and a type it is shown but may write no record of is refused as
-not granted. A type the lake does not have, or one secret from the
-caller, is left to the `Commit`, which answers it as not there. A
-refused `Open` holds nothing, and a refused later call drops its
-window, as any refusal does, so a caller found without the right keeps
-nothing held. The content of the records, and which of them the
-grant's field pairs admit, are still judged at the `Commit` alone,
-under the writer. And a held window costs `limits.held_window_records`
-one unit for each record it stages and never less than one, from its
-`Open` until it is committed, abandoned, dropped or expired: an `Open`
-past the bound is refused `ingest_window_over { max }` and holds
-nothing. So what a caller may hold before the store has judged it is
-only what its grants allow, in a bounded number of windows; windows
-opened and left empty fill the bound as staged records do.
+staged by the rights of its type its `Commit` judges, whether the
+caller may write any record of that type at all, and answered there as
+its `Commit` would answer it: a type its grants keep from it, by a
+type grant or by the lake's default, is refused as not granted naming
+the type; a type whose `writes_only` pairs cannot be applied to it is
+refused invalid, `writes_only_unappliable` naming the type; and a type
+it is shown but may write no record of is refused as not granted. A
+type the lake does not have, or one secret from the caller, is left to
+the `Commit`, which answers it as not there. A refused `Open` holds
+nothing, and a refused later call drops its window, as any refusal
+does, so a caller found without the right keeps nothing held. The
+content of the records, and which of them the grant's field pairs
+admit, are still judged at the `Commit` alone, under the writer. And a
+held window costs `limits.held_window_records` one unit for each
+record it stages and never less than one, from its `Open` until it is
+committed, abandoned, dropped or expired: an `Open` past the bound is
+refused `ingest_window_over { max }` and holds nothing. So what a
+caller may hold before the store has judged it is only what its grants
+allow, in a bounded number of windows; windows opened and left empty
+fill the bound as staged records do.
 
 **Options that refuse together refuse at `Open`.** Every call's
 options are checked before anything is staged, so a window opened with

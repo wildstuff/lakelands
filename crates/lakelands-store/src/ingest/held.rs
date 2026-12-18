@@ -115,8 +115,8 @@ fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<(
 }
 
 /// Run a call of the held window `asked` names, whose own checks answered
-/// `checked`, judged first. A refusal of one that names a held window
-/// drops it, but that of opening it twice.
+/// `checked`, judged first but for an abandon of none held. A refusal of
+/// one that names a held window drops it, but that of opening it twice.
 pub(crate) fn run(
     lake: Arc<Lake>,
     (who, context, source): (Principal, WriteContext, SourceId),
@@ -135,14 +135,15 @@ pub(crate) fn run(
         let mut held = lock(&lake.staged);
         let now = crate::lake::wall_clock();
         held.sweep(now, secs);
-        if let Err(e) = checked {
+        let holds = held.windows.contains_key(&key);
+        if let (Err(e), false) = (checked, !holds && end == WindowEnd::Abandon) {
             held.end(&key, None);
             return Err(e);
         }
         if max == 0 {
             return Err(Error::invalid(Case::IngestWindowOver { max }));
         }
-        match (held.windows.contains_key(&key), end) {
+        match (holds, end) {
             (true, WindowEnd::Open) => return Err(Error::invalid(Case::IngestWindowOpen)),
             (false, WindowEnd::Hold | WindowEnd::Commit) => return Err(unknown()),
             (false, WindowEnd::Abandon) => return Ok(Box::pin(Receiver(rx))),

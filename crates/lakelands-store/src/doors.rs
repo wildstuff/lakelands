@@ -1343,6 +1343,7 @@ impl Catalog for Doors {
         opts: IngestOpts,
         refused: HostRefused,
     ) -> Result<Quarantining> {
+        same_lake(&self.lake, who)?;
         self.may_ingest(who, false)?;
         self.ingest_shape(source, &opts)?;
         let who = (who.clone(), self.context.clone());
@@ -1463,8 +1464,7 @@ impl Catalog for Doors {
         opts: IngestOpts,
         records: SourceStream,
     ) -> Result<CommitStream> {
-        // Judged at every call of a window; a refusal drops it, and an
-        // abandon, which only lets go, needs no grant (135).
+        // Judged at every call of a window; an abandon needs no grant (135).
         same_lake(&self.lake, who)?;
         let lets_go = (opts.window.as_ref())
             .is_some_and(|w| w.end == lakelands_api::write::WindowEnd::Abandon);
@@ -1523,11 +1523,10 @@ impl Catalog for Doors {
 }
 
 impl Doors {
-    /// Whether `who` may ingest here, the context first, as on every
-    /// write door, and before a record is taken; a call that `lets_go` of
-    /// its window needs no grant.
+    /// Whether `who`, of this lake, may ingest here, the context first, as
+    /// on every write door, and before a record is taken; a call that
+    /// `lets_go` of its window needs no grant.
     fn may_ingest(&self, who: &Principal, lets_go: bool) -> Result<()> {
-        same_lake(&self.lake, who)?;
         writes::check_context(&self.lake, &self.context, who)?;
         writes::granted(lets_go || who.grants.ingest)
     }
