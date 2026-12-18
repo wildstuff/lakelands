@@ -295,6 +295,12 @@ pub struct Limits {
     /// How long a held window may stay idle, in seconds, before it is
     /// dropped.
     pub held_window_secs: u32,
+    /// How long, in milliseconds, an open lake bound to an embedder waits
+    /// before it first asks again for the texts that failed for an outage.
+    pub embed_retry_first_ms: u32,
+    /// The longest wait, in milliseconds, between two such asks; the wait
+    /// doubles from the first up to it.
+    pub embed_retry_max_ms: u32,
     /// The most records a whole-graph measure may reach; past it the
     /// measure is refused `too_large`, never cut. Also the largest
     /// `limit` a measure may ask for, where it is above `max_limit`.
@@ -402,6 +408,8 @@ impl Default for Limits {
             commit_window_max: 4096,
             held_window_records: 65_536,
             held_window_secs: 600,
+            embed_retry_first_ms: 60_000,
+            embed_retry_max_ms: 3_600_000,
             max_graph_nodes: 100_000,
             max_offset: 100_000,
             max_set_changes: 20_000,

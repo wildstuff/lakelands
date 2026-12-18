@@ -145,6 +145,20 @@ How long a held ingest window may stay idle before it is dropped. Windows past i
 - **Takes:** seconds.
 - **Default:** `600`.
 
+### `limits.embed_retry_first_ms`
+
+How long a lake open and bound to an embedder waits before it first asks again for the texts that failed for an outage; the wait doubles after each ask, eight times, up to `limits.embed_retry_max_ms`. An open or a bind asks at once and starts the count again.
+
+- **Takes:** milliseconds.
+- **Default:** `60000`.
+
+### `limits.embed_retry_max_ms`
+
+The longest wait between two asks for the texts that failed for an outage.
+
+- **Takes:** milliseconds.
+- **Default:** `3600000`.
+
 ### `limits.max_graph_nodes`
 
 The most records a whole-graph measure may reach; past it the measure is refused, never cut.
