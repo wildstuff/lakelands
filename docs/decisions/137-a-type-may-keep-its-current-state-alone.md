@@ -252,7 +252,7 @@ engine:
 ### What it costs
 
 Measured by the run: 361 product lines (api 22, core 4, store 239, the
-engines 96 together, net) and 548 specification lines, 333 of them the
+engines 96 together, net) and 600 specification lines, 385 of them the
 conformance checks and 211 the store's unit tests. The round's caps
 (130 200 product, 229 500 specification) hold it. The cfg-feature budget is
 untouched, the seam stays at 116, and the log format does not move.

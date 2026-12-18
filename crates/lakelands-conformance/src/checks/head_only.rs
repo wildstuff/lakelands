@@ -13,6 +13,7 @@ use crate::prelude::*;
 
 check! { HEAD_ONLY_KEEPS_ONE_STATE = a_key_written_five_times_keeps_one_state, "137 (lakelands#2292): a key of a type declared `head_only` written five times keeps one state below the store, and reads the last write at the head", given }
 check! { HEAD_ONLY_PAST_REFUSED = a_read_behind_the_last_change_is_refused, "137 (lakelands#2292): a `find` and a `get` of a `head_only` type as of a position before its last change are refused `head_only_past`, naming the type and the position asked; as of its last change, and after it once another type moved the head, they are answered", given }
+check! { HEAD_ONLY_NEXT_PAGE_REFUSED = a_next_page_over_a_change_is_refused, "137 (lakelands#2292): a `find` of a `head_only` type paged a record at a time reads its next page when only another type moved the head between the pages, and is refused `head_only_past` at the cursor's position when the type itself changed between them", given }
 check! { HEAD_ONLY_BESIDE_HISTORY = a_type_with_its_history_beside_one_alone_keeps_it, "137 (lakelands#2292): beside a `head_only` type, a type that keeps its history keeps a state per write below the store, and answers as of each write what it held there, while the type alone is refused there", given }
 check! { HEAD_ONLY_REBUILD_KEEPS_THE_RULE = a_rebuild_keeps_one_state_of_a_type_alone, "137 (lakelands#2292): after a rebuild, the `head_only` type keeps one state of its key and the type beside it one per write, a read behind the last change is refused `head_only_past` again, and the head reads as before", given }
 check! { HEAD_ONLY_SHRINK_ONCE = a_type_declared_alone_drops_its_past_once, "137 (lakelands#2292): a type with five states of one key and two of another, declared again `head_only`, keeps one state of each, and its heads read as before; declared so again, written again and rebuilt, it still keeps one state of each, and the heads read the last writes", given }
@@ -60,6 +61,29 @@ async fn found_at(l: &Lake, ty: &str, at: Position) -> lakelands_api::Result<Vec
 fn past<T>(answer: &lakelands_api::Result<T>, ty: &str, at: Position) -> bool {
     let case = answer.as_ref().err().and_then(invalid_case);
     matches!(case, Some(Case::HeadOnlyPast { ty: t, position }) if t.as_str() == ty && *position == at)
+}
+
+/// A page of one record of `ty` at the head, or after `cursor`: the
+/// keys read and where the next page starts.
+async fn page(
+    l: &Lake,
+    ty: &str,
+    cursor: Option<Cursor>,
+) -> lakelands_api::Result<(Vec<String>, Option<Cursor>)> {
+    let asked = Find {
+        limit: Some(1),
+        cursor,
+        ..find_at(None)
+    };
+    match l.cat.find(&l.own, &TypeName::from(ty), asked).await?.data {
+        Found::Records {
+            rows, next_cursor, ..
+        } => Ok((
+            rows.iter().map(|r| r.key.to_string()).collect(),
+            next_cursor,
+        )),
+        Found::Groups { .. } => Ok((Vec::new(), None)),
+    }
 }
 
 /// The states the engine keeps of each key asked, counted as the writer
@@ -191,6 +215,33 @@ async fn a_read_behind_the_last_change_is_refused(store: Store, _given: Given) -
             "a get as of {p}, at or after the last change {last}, answered {got:?}"
         );
     }
+    Ok(())
+}
+
+async fn a_next_page_over_a_change_is_refused(store: Store, _given: Given) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare(ty("alone", true)).await?;
+    l.declare(ty("other", false)).await?;
+    writes(&l, "alone", "a", 1).await?;
+    writes(&l, "alone", "b", 1).await?;
+    let (first, next) = page(&l, "alone", None).await.must("a first page")?;
+    l.upsert("other", "o", json!({ "n": 1 })).await?;
+    let (second, _) = page(&l, "alone", next)
+        .await
+        .must("a next page after another type moved")?;
+    let read: Vec<_> = first.iter().chain(&second).collect();
+    ensure!(
+        read == ["a", "b"],
+        "paged across a write of another type, `alone` read {read:?}, not `a` then `b`"
+    );
+    let at = writes(&l, "alone", "c", 1).await?[0];
+    let (_, next) = page(&l, "alone", None).await.must("a first page")?;
+    writes(&l, "alone", "a", 2).await?;
+    let refused = page(&l, "alone", next).await;
+    ensure!(
+        past(&refused, "alone", at),
+        "a next page as of {at}, before `alone` changed again, answered {refused:?}, not `head_only_past`"
+    );
     Ok(())
 }
 

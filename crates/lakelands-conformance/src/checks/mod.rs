@@ -1532,6 +1532,7 @@ pub const ALL: &[Check] = &[
     thinned::THIN_AS_OF_SAYS_UNANSWERABLE,
     head_only::HEAD_ONLY_KEEPS_ONE_STATE,
     head_only::HEAD_ONLY_PAST_REFUSED,
+    head_only::HEAD_ONLY_NEXT_PAGE_REFUSED,
     head_only::HEAD_ONLY_BESIDE_HISTORY,
     head_only::HEAD_ONLY_REBUILD_KEEPS_THE_RULE,
     head_only::HEAD_ONLY_SHRINK_ONCE,
