@@ -1466,6 +1466,9 @@ impl Catalog for Doors {
         // Judged at every call of a window; a refusal drops it (135).
         same_lake(&self.lake, who)?;
         let checked = (self.may_ingest(who)).and_then(|()| self.ingest_shape(source, &opts));
+        if checked.is_ok() && self.lake.refuses_writes() {
+            return Err(crate::lake::no_lease());
+        }
         if let Some(asked) = opts.window.clone() {
             let call = (who.clone(), self.context.clone(), source.clone());
             return ingest::held::run(self.lake.clone(), call, (asked, opts), records, checked);
