@@ -95,9 +95,10 @@ after `commit_window_max`, and to WIT's `limits` record as
 `held-window-records` and `held-window-secs`:
 
 ```rust
-    /// The most records the lake's held ingest windows stage together.
-    /// Past it the call is refused `ingest_window_over` and its window
-    /// dropped. 0 turns held windows off.
+    /// The most records the lake's held ingest windows stage together,
+    /// each window open counted as at least one. Past it the call is
+    /// refused `ingest_window_over` and its window dropped, or not
+    /// opened. 0 turns held windows off.
     pub held_window_records: u32, // default 65 536
     /// How long a held window may stay idle before it is dropped.
     pub held_window_secs: u32, // default 600
@@ -118,7 +119,7 @@ Four cases are added to `Case`, snake_case on the wire:
 | `IngestWindowOpen` | a window by this name is held already; open another name, or commit or abandon it |
 | `IngestWindowUnknown` | no window by this name is held for this caller: it was never opened, was committed, abandoned, dropped by a refusal, expired, or the lake was reopened or lost its lease; nothing more of it is written by this call |
 | `IngestWindowMismatch { option: String }` | a call naming a held window carries the options it was opened with; `{option}` differs, and the window is dropped |
-| `IngestWindowOver { max: u32 }` | the lake's held windows stage at most `{max}` records together; this window is dropped and nothing of it is written |
+| `IngestWindowOver { max: u32 }` | the lake's held windows hold at most `{max}` units together: one unit for each staged record, and at least one for each open window; this window is dropped and nothing of it is written |
 
 `conflicts_refuse_whole` and `defer_computed_fields` need no case of
 their own: the first answers `conflict` and 125's `all_or_nothing_over`,
@@ -298,7 +299,8 @@ and held, as one call delivering a record twice is today.
   `commit_window_max`) bounds the records staged across all the lake's
   held windows, each window counted as at least one. A call that
   would pass it is refused `ingest_window_over { max }` and its own
-  window dropped; other windows are kept.
+  window dropped; other windows are kept. The case's message counts
+  open windows as well as staged records.
 - `limits.held_window_secs` (600) drops a window whose last call is
   older. The sweep is lazy: made at every call that names a window,
   before that call's staging is counted against `held_window_records`,
