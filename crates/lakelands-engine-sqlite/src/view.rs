@@ -168,6 +168,27 @@ fn records_after_sql(
     )
 }
 
+/// The statement of [`ProjectionView::unvectored`] at the head: the keys of
+/// live records of `?1` after `?2`, at most `?3`, with no vector row in
+/// force under at least one of the `fields` named from `?4`.
+fn unvectored_sql(fields: usize) -> String {
+    let none = (0..fields)
+        .map(|i| {
+            format!(
+                "NOT EXISTS (SELECT 1 FROM vectors v WHERE v.ty = k.ty AND v.key = k.key \
+                 AND v.field = ?{} AND v.until IS NULL)",
+                4 + i
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    format!(
+        "SELECT k.key FROM keys k CROSS JOIN records r ON r.id = k.id \
+         WHERE k.ty = ?1 AND r.until IS NULL AND r.flags & 1 = 0 AND k.key > ?2 AND ({none}) \
+         ORDER BY k.key LIMIT ?3"
+    )
+}
+
 /// The statement of [`Read::count_in_force`]: the states in force of a
 /// stored type, or [`kept_sql`]'s of a kept name, under the two flags,
 /// which the row holds beside its state ([`projection::flags_of`]), and
@@ -1532,6 +1553,32 @@ impl ProjectionView for SqliteView<'_> {
     fn get_many(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<Vec<StoredRecord>> {
         self.read(Vec::new(), |r| {
             r.records_by_key(ty, keys.iter().map(|k| k.to_string()).collect())
+        })
+    }
+
+    fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+    ) -> Result<Vec<RecordKey>> {
+        let at_head = self.read(false, |r| Ok(r.head))?;
+        if fields.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !at_head || is_kept_name(ty) || engines::vectors_in_place(ty) {
+            return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
+        }
+        self.read(Vec::new(), |r| {
+            let (name, after) = (ty.as_str(), after.map_or("", RecordKey::as_str));
+            let fields: Vec<&str> = fields.iter().map(FieldName::as_str).collect();
+            let mut args: Vec<&dyn ToSql> = vec![&name, &after, &n];
+            args.extend(fields.iter().map(|f| f as &dyn ToSql));
+            let sql = unvectored_sql(fields.len());
+            column(r.conn, &sql, args.as_slice(), |k: String| {
+                Ok(RecordKey::from(k))
+            })
         })
     }
 

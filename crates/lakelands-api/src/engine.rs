@@ -759,6 +759,38 @@ pub struct KeyRange {
     pub until: Option<RecordKey>,
 }
 
+/// [`ProjectionView::unvectored`] read from the records: the live records
+/// of `ty` after `after` for which any of `fields` is null, decoded. What
+/// the default answers, and what an engine answers at a position other
+/// than its head.
+pub fn unvectored_by_scan<V: ProjectionView + ?Sized>(
+    view: &V,
+    ty: &TypeName,
+    fields: &[FieldName],
+    after: Option<&RecordKey>,
+    n: u32,
+) -> Result<Vec<RecordKey>> {
+    let empty = fields.iter().map(|f| Expr::IsNull {
+        arg: Box::new(Expr::Path {
+            path: vec![f.clone()],
+        }),
+    });
+    let scan = Scan {
+        filter: Some(Expr::Or {
+            args: empty.collect(),
+        }),
+        after: after.map(|key| After {
+            values: Vec::new(),
+            key: key.clone(),
+        }),
+        limit: n,
+        retired: false,
+        restricted: true,
+        ..Scan::default()
+    };
+    Ok(view.scan(ty, &scan)?.into_iter().map(|r| r.key).collect())
+}
+
 /// A scan of one type's records.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scan {
@@ -1072,6 +1104,21 @@ pub trait ProjectionView {
     /// Many records of one type; a key with no record is left out.
     /// Retired and restricted records included; ordered by key.
     fn get_many(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<Vec<StoredRecord>>;
+
+    /// The keys of live records of `ty`, in key order after `after`, at
+    /// most `n`, that hold no vector under at least one of `fields`. A
+    /// retired record is never named; a restricted one is. Decodes no
+    /// state where an engine answers from its vector rows; the default is
+    /// the filtered scan, whose rows are decoded.
+    fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+    ) -> Result<Vec<RecordKey>> {
+        unvectored_by_scan(self, ty, fields, after, n)
+    }
 
     /// The links of many records of one type, over one relation or all:
     /// one list per key, in the keys' order. A link between two of the

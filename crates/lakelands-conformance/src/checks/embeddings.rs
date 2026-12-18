@@ -10,7 +10,7 @@
 //! checks that ask for it. It makes every text `(1, 0)` and counts how often
 //! each text was sent; each check uses texts of its own.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lakelands_api::VerbName;
 
@@ -1699,6 +1699,131 @@ async fn no_request_carries_more_than_sixty_four_texts(store: Store, reopen: Reo
         sizes.iter().all(|n| *n <= 64) && sizes.iter().sum::<usize>() == 150,
         "declaring the embedding made 150 distinct texts due at once; every request carries at most 64 of them and \
          all 150 are sent once; the requests carried {sizes:?}"
+    );
+    Ok(())
+}
+
+check! { EMBED_DRAIN_JOBS = a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one, "lakelands#2233: the drain takes a batch's pages and records its answers in a constant number of writer jobs, however many calls the batch holds: the jobs a late bind costs to make one embedding and to make sixty-three are the same, and the vectors are recorded", reopens }
+
+/// A meter that counts the entries the writer is handed.
+#[derive(Default)]
+struct Jobs(std::sync::atomic::AtomicU64);
+
+impl lakelands_api::seam::Meter for Jobs {
+    fn count(&self, _: lakelands_api::seam::Metered<'_>, _: lakelands_api::seam::Count, _: u64) {}
+    fn observe(&self, _: lakelands_api::seam::Metered<'_>, _: lakelands_api::seam::Spread, _: u64) {
+    }
+    fn level(&self, _: lakelands_api::seam::Metered<'_>, n: lakelands_api::seam::Level, _: u64) {
+        if n == lakelands_api::seam::Level::Queued {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+}
+
+async fn a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    // The declaration is made with a backend; the lake is then opened with
+    // none, so what is written waits and the bind makes it as one batch.
+    let store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    notes(store.as_ref()).await?;
+    let mut store = store;
+    let mut costs = Vec::new();
+    for n in [1_usize, 63] {
+        let jobs = Arc::new(Jobs::default());
+        let seams = Seams {
+            meter: Some(jobs.clone()),
+            ..with_embedder(None)
+        };
+        store = reopen(store, seams)
+            .await
+            .map_err(|e| reopen_failed("with no embedding backend and a meter", e))?;
+        let l = Lake::of(store.as_ref());
+        for i in 0..n {
+            let title = format!("Drain jobs {n} note {i}");
+            l.upsert("note", &format!("j{n}-{i}"), json!({"title": title}))
+                .await?;
+        }
+        crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+        let from = store.head().await.must("reading the head")?;
+        jobs.0.store(0, Ordering::Release);
+        store
+            .bind_embed(backing::embedder())
+            .must("binding the suite's backend")?;
+        let got = settled(store.as_ref()).await?;
+        crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+        costs.push(jobs.0.load(Ordering::Acquire));
+        let recorded = crate::fixture::outputs_from(store.as_ref(), from).await?;
+        let (embedded, due) = coverage(store.as_ref(), "after the drain").await?;
+        let total = if n == 1 { 1 } else { 64 };
+        ensure!(
+            got.due == 0 && due == 0 && embedded == total && recorded.len() == n,
+            "the bind makes {n} due vectors: every one is recorded, one `output_recorded` each; \
+             coverage ({embedded}, {due}) of {total}, {} outputs",
+            recorded.len()
+        );
+    }
+    ensure!(
+        costs[0] == costs[1],
+        "the writer's jobs for one batch do not depend on its size: a bind making 1 vector \
+         queued {} entries and one making 63 queued {}",
+        costs[0],
+        costs[1]
+    );
+    Ok(())
+}
+
+check! { EMBED_OPEN_ASKS_OWED = an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed, "lakelands#2232 and lakelands#2280: a writer's open with the backend bound asks it for no text whose vector a record holds, and for exactly the text of the one record that lacks its vector, `vector_coverage` counting none due after; what the open reads to find that record is the store's, pinned beside it, not here", reopens }
+
+async fn an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let mut store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    notes(store.as_ref()).await?;
+    let texts: Vec<String> = (0..5).map(|i| format!("Open owes harbour {i}")).collect();
+    let l = Lake::of(store.as_ref());
+    for (i, t) in texts.iter().enumerate() {
+        l.upsert("note", &format!("o{i}"), json!({"title": t}))
+            .await?;
+    }
+    settled(store.as_ref()).await?;
+    let asked = |texts: &[String]| texts.iter().map(|t| embedded(t)).collect::<Vec<_>>();
+    let before = asked(&texts);
+    store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend again", e))?;
+    let got = settled(store.as_ref()).await?;
+    crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+    let after = asked(&texts);
+    ensure!(
+        before == [1; 5] && after == before && got.due == 0,
+        "a writer's open with every vector held asks the backend for nothing: the five texts \
+         were sent {before:?} times before the open and {after:?} after, coverage {got:?}"
+    );
+    store = reopen(store, with_embedder(None))
+        .await
+        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let owed = "Open owes the one lacking its vector";
+    Lake::of(store.as_ref())
+        .upsert("note", "owed", json!({"title": owed}))
+        .await?;
+    store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend, a vector owed", e))?;
+    let got = settled(store.as_ref()).await?;
+    crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+    let (made, now) = (embedded(owed), asked(&texts));
+    let (held, due) = coverage(store.as_ref(), "after the open").await?;
+    ensure!(
+        made == 1 && now == before && got.due == 0 && (held, due) == (6, 0),
+        "a writer's open with one vector owed asks for exactly its text: it was sent {made} \
+         times, the five held ones {now:?}; coverage ({held}, {due}) of 6"
     );
     Ok(())
 }

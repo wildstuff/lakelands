@@ -197,6 +197,19 @@ fn count_in_force_sql(records: &str, head: bool, range: Option<&KeyRange>) -> St
     )
 }
 
+/// The statement of [`ProjectionView::unvectored`] at the head: the keys of
+/// live records of `$1` after `$2`, at most `$3`, with no vector row in
+/// force under at least one of the fields `$4` names.
+fn unvectored_sql(records: &str, vectors: &str) -> String {
+    format!(
+        "SELECT h.key FROM {records}_head h WHERE h.ty = $1 AND h.key > $2 \
+         AND h.flags & {retired} = 0 AND EXISTS (SELECT 1 FROM unnest($4::text[]) f(name) \
+         WHERE NOT EXISTS (SELECT 1 FROM {vectors} v WHERE v.ty = h.ty AND v.key = h.key \
+         AND v.field = f.name AND v.until IS NULL)) ORDER BY h.key LIMIT $3",
+        retired = projection::RETIRED,
+    )
+}
+
 /// The statement of a recorded output's read from the table `outputs`:
 /// the latest state of the seam and input at or before the position. A
 /// view's state is recorded again at every change of its counters; none
@@ -1755,6 +1768,30 @@ impl ProjectionView for PgView<'_> {
     fn get_many(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<Vec<StoredRecord>> {
         self.single(Vec::new(), |r| {
             r.records_by_key(ty, keys.iter().map(|k| k.to_string()).collect())
+        })
+    }
+
+    fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+    ) -> Result<Vec<RecordKey>> {
+        if fields.is_empty() {
+            return Ok(Vec::new());
+        }
+        let at_head = self.read(false, |r| Ok(r.head))?;
+        if !at_head || is_kept_name(ty) || engines::vectors_in_place(ty) {
+            return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
+        }
+        self.read(Vec::new(), |r| {
+            let (name, after) = (ty.as_str(), after.map_or("", RecordKey::as_str));
+            let fields: Vec<&str> = fields.iter().map(FieldName::as_str).collect();
+            let limit = i64::from(n);
+            let sql = unvectored_sql(&r.names.t("records"), &r.names.t("vectors"));
+            let keys: Vec<String> = r.db.column(&sql, &[&name, &after, &limit, &fields])?;
+            Ok(keys.into_iter().map(RecordKey::from).collect())
         })
     }
 

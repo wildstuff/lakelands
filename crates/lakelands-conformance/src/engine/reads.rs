@@ -34,6 +34,8 @@ use lakelands_core::engines::{self as core_engines, Counts};
 
 engine_check! { COUNT_IS_THE_SCAN = a_count_is_the_number_of_records_its_scan_selects, "seams §ProjectionView and 029: `count` answers the number of records `scan` selects, its flags, `valid_at`, `filter` and `equal` applied and its order, keyset position and limit ignored, at the head and at an earlier position, across more than one batch, a superseded state and a retired record not counted" }
 engine_check! { KEPT_NAME = a_kept_name_answers_as_a_stored_type_holding_the_same_states, "seams §ProjectionStore, lakelands#575 and 098: the same states put under a view's kept name, `sys:kept.<view>`, and under an ordinary one answer alike at the head through `get`, `get_many`, a walk by key from `after` across batches, a page under a filter, in a field's order and under `equal`, and a count under each flag and under a filter, over a key put thousands of times, keys first put after an earlier position between older ones, and a retired and a restricted key; a key ended under the kept name, before that position or after it, answers as one the ordinary name never held, since a kept name keeps no state of an ended key; an output recorded as often is read at the head and at that position" }
+engine_check! { UNVECTORED_READS_NO_ROW = unvectored_reads_no_row_when_every_record_holds_its_vector, "seams §ProjectionView and lakelands#2232: `unvectored` of a type whose 200 live records each hold a vector under the field answers none, and no row is handed the rulebook for it" }
+engine_check! { UNVECTORED_NAMES_THE_RECORD = unvectored_names_the_one_record_without_its_vector, "seams §ProjectionView and lakelands#2232: `unvectored` answers the keys of the live records of a type, in key order after `after` and at most `n`, that hold no vector under at least one of the fields; a retired record is never answered and a restricted one is" }
 engine_check! { MIXED_KINDS = mixed_kinds_sort_the_same_on_every_engine, "029: a scan orders numbers, then instants, then text, then booleans, then JSON, a missing value last in either direction, ties by key, so every engine puts the same records in the same places" }
 engine_check! { AFTER_AND_LIMIT = a_scan_continues_strictly_after_its_keyset_position, "seams §scan: a scan answers only what sorts strictly after `after`, and at most `limit` of it, 0 answering nothing, so an engine that pages natively gives the store's pages" }
 engine_check! { KEY_BATCHES = a_key_ordered_scan_answers_across_its_batches_as_one_scan, "seams §scan and lakelands#134: a scan ordered by the key alone, read in batches from `after`, answers what one scan over every state answers, whatever its limit, its `after`, its flags and its filter, at the head and at an earlier position, however many rows each batch passes over" }
@@ -5993,5 +5995,87 @@ fn a_kept_pair_is_read_without_an_index_on_its_order_field(engine: &dyn LakeEngi
          {walked} and read {read}; the pair's window's 100 rows answer it",
         keys_read.len()
     );
+    Ok(())
+}
+
+/// A type `t` of two vector fields, `n` records in one fold, the vectors
+/// of `held` put under the field `v`.
+fn unvectored_lake(
+    engine: &dyn LakeEngine,
+    n: usize,
+    held: impl Fn(usize) -> bool,
+    edit: impl Fn(usize, &mut StoredRecord),
+) -> Held {
+    let decl = declare(json!({"declare": "type", "name": "t", "fields": [
+        {"name": "v", "type": {"kind": "vector", "dimensions": 2}}
+    ]}));
+    let index = vectors(engine)?;
+    let ty = TypeName::from("t");
+    fold(engine, 1, |p| {
+        p.put_declaration(&decl, 1, None, Position(0))?;
+        for i in 0..n {
+            let mut r = record("t", &format!("k{i:04}"), json!({}), 1);
+            edit(i, &mut r);
+            p.put_record(&r)?;
+            if held(i) {
+                index.put(&ty, &r.key, "v", &[0.5, 0.25])?;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn unvectored_reads_no_row_when_every_record_holds_its_vector(engine: &dyn LakeEngine) -> Held {
+    unvectored_lake(engine, 200, |_| true, |_, _| {})?;
+    let (ty, fields) = (TypeName::from("t"), [FieldName::from("v")]);
+    let head = view(engine, None)?;
+    let before = core_engines::rows_read();
+    let none = head
+        .unvectored(&ty, &fields, None, 64)
+        .must("asking the records without a vector")?;
+    let read = core_engines::rows_read() - before;
+    is!(none.len(), 0, "200 records each hold a vector under `v`");
+    is!(
+        read,
+        0,
+        "rows handed the rulebook to learn that none is owed"
+    );
+    Ok(())
+}
+
+fn unvectored_names_the_one_record_without_its_vector(engine: &dyn LakeEngine) -> Held {
+    // k0003 holds none, k0004 holds none and is retired, k0005 holds none
+    // and is restricted, k0007 holds none.
+    unvectored_lake(
+        engine,
+        10,
+        |i| ![3, 4, 5, 7].contains(&i),
+        |i, r| {
+            r.retired = i == 4;
+            r.restricted = i == 5;
+        },
+    )?;
+    let (ty, fields) = (TypeName::from("t"), [FieldName::from("v")]);
+    let head = view(engine, None)?;
+    let ask = |after: Option<&str>, n: u32| -> Result<Vec<String>, Failure> {
+        let after = after.map(RecordKey::from);
+        let keys = head
+            .unvectored(&ty, &fields, after.as_ref(), n)
+            .must("asking the records without a vector")?;
+        Ok(keys.iter().map(|k| k.to_string()).collect())
+    };
+    is!(
+        ask(None, 64)?,
+        ["k0003", "k0005", "k0007"],
+        "the live records without a vector, a restricted one among them and a retired one not"
+    );
+    is!(ask(Some("k0003"), 64)?, ["k0005", "k0007"], "after k0003");
+    is!(
+        ask(Some("k0007"), 64)?,
+        Vec::<String>::new(),
+        "after the last"
+    );
+    is!(ask(None, 1)?, ["k0003"], "a page of one");
+    is!(ask(None, 0)?, Vec::<String>::new(), "a page of none");
     Ok(())
 }
