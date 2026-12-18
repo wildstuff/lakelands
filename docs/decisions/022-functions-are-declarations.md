@@ -206,6 +206,9 @@ failure, instead of retrying it on the next occasion, keeps the
 one-input-one-call promise that makes a backing's cost and side effects
 predictable, and makes a replay reproduce the failure too.
 
+*Superseded for embeddings by 136: the lake asks a transient failure of an
+embedding again; a refused one stays final.*
+
 ### A settle forced by a `declared` event calls again for a recorded failure, and one forced by a value type's rename does not
 
 A settle forced by a `declared` event calls again for an input whose
@@ -316,6 +319,9 @@ calls. A
 write waits for the batch in flight and its own; a declaration answers
 once its sweep is done. The calls a fill makes due are owed to the write
 behind the output.
+
+*Superseded in part by 136: a declaration answers once it is in force, and
+its sweep is made by the lake's own task.*
 
 An entry whose write no longer waits (its drain failed, or its caller
 went away) is an orphan: each later write that owes something makes one
@@ -472,7 +478,8 @@ recorded failure is not called again: the sweep fills its field from
 the recorded output, as any settle does, since a bind cannot tell a
 failure recorded while the backend was away from one that is final.
 `recompute` of the type calls again for each, and it is the act the log
-shows. A record written again or `recompute` makes a waiting field as
+shows. (136 supersedes this for an embedding that failed transiently: the
+bind asks it again.) A record written again or `recompute` makes a waiting field as
 before.
 
 Only a writer sweeps, and only where a record waits: a lake none of
