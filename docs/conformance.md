@@ -1341,6 +1341,7 @@ belongs in the suite, not beside one engine:
 - `an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_drain` — 058: an ingest window that applied and was answered `key_missing` leaves its embedding call owed: sent again it is a duplicate and `vec` is still absent; with the key given back the next drain, an unrelated write's, makes the call and `p1` reads its vector
 - `a_backed_field_of_a_type_with_no_provenance_is_not_called_for_an_input_left_behind` — 129: on a type with `field_meta` off, after the host said `crm`'s keys were left behind, a later write, `recompute` and rebuild make no call of the backed `loud` over the left-behind `name`, and `p1` reads no `loud`
 - `a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased` — 058: forgetting `crm` leaves the backed `loud`, computed from the `name` it erases, as no value marked erased and not left behind, and a later write and a rebuild leave it so and make no call
+- `a_backed_field_of_a_type_with_no_provenance_keeps_the_mark_of_an_erased_input` — 058: on a type with `field_meta` off, forgetting `crm` leaves the backed `loud` as no value marked erased, and a later write and a rebuild leave it so and make no call
 - `a_rebuild_puts_no_output_recorded_under_a_key_left_behind` — 129: after the host said `crm`'s keys were left behind, a rebuild puts no row of the backed outputs recorded under them into the projection
 
 **forgotten**

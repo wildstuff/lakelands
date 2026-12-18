@@ -695,10 +695,27 @@ async fn a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased(
     store: Store,
     given: Given,
 ) -> Held {
+    erased_input(store, given, "unreached_erased_input", true).await
+}
+
+check!(
+    ERASED_INPUT_MARKS_BARE =
+        a_backed_field_of_a_type_with_no_provenance_keeps_the_mark_of_an_erased_input,
+    "058: on a type with `field_meta` off, forgetting `crm` leaves the backed `loud` as no value marked erased, and a later write and a rebuild leave it so and make no call",
+    given
+);
+
+async fn a_backed_field_of_a_type_with_no_provenance_keeps_the_mark_of_an_erased_input(
+    store: Store,
+    given: Given,
+) -> Held {
+    erased_input(store, given, "unreached_erased_input_bare", false).await
+}
+
+async fn erased_input(store: Store, given: Given, token: &str, field_meta: bool) -> Held {
     let (_, store) =
         crate::fixture::reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
-    let token = "unreached_erased_input";
     l.declare_json(
         json!({"declare": "function", "name": "shout", "backing": KIND,
         "inputs": [{"name": "name", "type": {"kind": "text"}}],
@@ -706,6 +723,7 @@ async fn a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased(
     )
     .await?;
     let mut t = person();
+    t.field_meta = field_meta;
     t.fields
         .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
     l.declare(t).await?;

@@ -978,6 +978,7 @@ pub const ALL: &[Check] = &[
     keys_unreached::KEY_WINDOW_OWED,
     keys_unreached::LEFT_BEHIND_UNCALLED_BARE,
     keys_unreached::ERASED_INPUT_MARKS,
+    keys_unreached::ERASED_INPUT_MARKS_BARE,
     keys_unreached::LEFT_BEHIND_OUTPUT_UNPUT,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
