@@ -702,7 +702,7 @@ async fn a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased(
     l.declare_json(
         json!({"declare": "function", "name": "shout", "backing": KIND,
         "inputs": [{"name": "name", "type": {"kind": "text"}}],
-        "config": {"token": token, "echo": "name"}}),
+        "config": {"token": token, "echo": "name", "fail_on": "Bo"}}),
     )
     .await?;
     let mut t = person();
@@ -710,7 +710,10 @@ async fn a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased(
         .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
     l.declare(t).await?;
     let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
-    l.ingest("crm", vec![ada]).await.must("ingesting p1")?;
+    // `p2`'s call fails, so its `loud` holds no value to take away.
+    let bo = source_record("person", "p2", json!({"id": "p2", "name": "Bo"}));
+    l.ingest("crm", vec![ada, bo]).await.must("ingesting")?;
+    l.upsert("person", "p2", json!({"note": "kept"})).await?;
     // The note keeps `p1` when its source is forgotten.
     l.upsert("person", "p1", json!({"note": "kept"})).await?;
     let loud = read(&l, "p1", "loud").await?;
@@ -722,6 +725,11 @@ async fn a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased(
         .forget_source(&crm, Some(&report.report_id))
         .await
         .must("forgetting crm")?;
+    let p2 = l.read("person", "p2").await?;
+    ensure!(
+        p2.meta.get("loud").is_some_and(|m| m.erased),
+        "`p2`'s `loud`, which held no value, is marked erased; `p2` reads {p2:?}"
+    );
     let gone = async |l: &Lake, when: &str| -> Held {
         let p1 = l.read("person", "p1").await?;
         let marked = (p1.meta.get("loud")).is_some_and(|m| m.erased && !m.left_behind);
@@ -733,8 +741,14 @@ async fn a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased(
         Ok(())
     };
     gone(&l, "after the forget").await?;
+    let marked = l.read("person", "p1").await?.meta.get("loud").cloned();
     l.upsert("person", "p1", json!({"note": "later"})).await?;
     gone(&l, "after a later write").await?;
+    let later = l.read("person", "p1").await?.meta.get("loud").cloned();
+    ensure!(
+        later == marked,
+        "the mark stays as the forget set it, {marked:?}; after a later write it is {later:?}"
+    );
     store.rebuild().await.must("rebuilding")?;
     gone(&Lake::of(store.as_ref()), "after a rebuild").await
 }
