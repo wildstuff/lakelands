@@ -117,6 +117,10 @@ is what a read after the write is answered:
   answer otherwise.
 - **A type that keeps no per-field provenance** (`field_meta: false`)
   has none to read, at a write as at a read.
+  The `erased` and `left_behind` marks are not provenance: such a type
+  keeps the metadata of a field that carries one, until it is written
+  again, so that the field and a backed field that reads it say why
+  they have no value (058, 129).
 
 Where no record stands there is no provenance to read, and the two
 functions are refused

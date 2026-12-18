@@ -16,7 +16,7 @@ use lakelands_api::id::KeyId;
 use lakelands_api::seam::DataKey;
 
 use crate::Leaving;
-use crate::backing::{EMBED_MODEL, KIND, plug, unplug};
+use crate::backing::{EMBED_MODEL, KIND, made, plug, unplug};
 use crate::checks::erasable::{Keys, again, first, person, read, with};
 use crate::checks::quarantine::fed;
 use crate::fixture::{computed_by, embedding, field, source_record};
@@ -148,11 +148,13 @@ struct Left {
 }
 
 /// The type is `person` with `loud`, computed outside the lake from
-/// `name`, so a backed output is sealed under `crm`'s key too.
+/// `name`, so a backed output is sealed under `crm`'s key too, keeping
+/// per-field provenance where `field_meta` says.
 async fn left_behind(
     store: Store,
     given: &Given,
     token: &'static str,
+    field_meta: bool,
 ) -> Result<Option<Left>, Failure> {
     let reopen = &given.reopen;
     let (was, store) = crate::fixture::reopen_with_keys(reopen, store, "with a key store").await?;
@@ -164,6 +166,7 @@ async fn left_behind(
     )
     .await?;
     let mut t = person();
+    t.field_meta = field_meta;
     t.fields
         .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
     l.declare(t).await?;
@@ -250,7 +253,7 @@ async fn a_key_the_host_said_was_left_behind_is_never_sealed_under_again(
     store: Store,
     given: Given,
 ) -> Held {
-    let Some(left) = left_behind(store, &given, "unreached_given_back").await? else {
+    let Some(left) = left_behind(store, &given, "unreached_given_back", true).await? else {
         return Ok(());
     };
     left.restored();
@@ -306,7 +309,7 @@ async fn a_key_store_that_makes_a_version_under_an_id_the_log_names_is_damaged(
     store: Store,
     given: Given,
 ) -> Held {
-    let Some(left) = left_behind(store, &given, "unreached_named_again").await? else {
+    let Some(left) = left_behind(store, &given, "unreached_named_again", true).await? else {
         return Ok(());
     };
     let store = &left.store;
@@ -458,7 +461,7 @@ async fn a_migration_keeps_what_a_key_left_behind_sealed_as_left_behind(
     store: Store,
     given: Given,
 ) -> Held {
-    let Some(left) = left_behind(store, &given, "unreached_migrated").await? else {
+    let Some(left) = left_behind(store, &given, "unreached_migrated", true).await? else {
         return Ok(());
     };
     left.restored();
@@ -543,4 +546,91 @@ async fn an_ingest_window_answered_key_missing_leaves_its_call_owed_to_the_next_
         "with the key given back, the next write's drain makes the owed call; `vec` reads {made}"
     );
     Ok(())
+}
+
+check!(
+    LEFT_BEHIND_UNCALLED_BARE =
+        a_backed_field_of_a_type_with_no_provenance_is_not_called_for_an_input_left_behind,
+    "129: on a type with `field_meta` off, after the host said `crm`'s keys were left behind, a later write, `recompute` and rebuild make no call of the backed `loud` over the left-behind `name`, and `p1` reads no `loud`",
+    given
+);
+
+async fn a_backed_field_of_a_type_with_no_provenance_is_not_called_for_an_input_left_behind(
+    store: Store,
+    given: Given,
+) -> Held {
+    let token = "unreached_bare";
+    let Some(left) = left_behind(store, &given, token, false).await? else {
+        return Ok(());
+    };
+    let store = &left.store;
+    let l = Lake::of(store.as_ref());
+    let calls = made(token);
+    l.upsert("person", "p1", json!({"note": "later"})).await?;
+    let shout = Recompute::Function("shout".into());
+    (l.cat.recompute(&l.own, shout).await).must("recomputing")?;
+    store.rebuild().await.must("rebuilding")?;
+    let l = Lake::of(store.as_ref());
+    l.upsert("person", "p1", json!({"note": "rebuilt"})).await?;
+    let p1 = l.read("person", "p1").await?;
+    ensure!(
+        made(token) == calls && !p1.fields.contains_key("loud"),
+        "`shout` is called {calls} times, all before the act, and `p1` reads no `loud`; it is called {} times and `p1` reads {p1:?}",
+        made(token)
+    );
+    Ok(())
+}
+
+check!(
+    ERASED_INPUT_MARKS = a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased,
+    "058: forgetting `crm` leaves the backed `loud`, computed from the `name` it erases, as no value marked erased and not left behind, and a later write and a rebuild leave it so and make no call",
+    given
+);
+
+async fn a_backed_field_whose_input_was_erased_reads_as_no_value_marked_erased(
+    store: Store,
+    given: Given,
+) -> Held {
+    let (_, store) =
+        crate::fixture::reopen_with_keys(&given.reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    let token = "unreached_erased_input";
+    l.declare_json(
+        json!({"declare": "function", "name": "shout", "backing": KIND,
+        "inputs": [{"name": "name", "type": {"kind": "text"}}],
+        "config": {"token": token, "echo": "name"}}),
+    )
+    .await?;
+    let mut t = person();
+    t.fields
+        .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
+    l.declare(t).await?;
+    let ada = source_record("person", "p1", json!({"id": "p1", "name": "Ada"}));
+    l.ingest("crm", vec![ada]).await.must("ingesting p1")?;
+    // The note keeps `p1` when its source is forgotten.
+    l.upsert("person", "p1", json!({"note": "kept"})).await?;
+    let loud = read(&l, "p1", "loud").await?;
+    ensure!(loud == json!("Ada"), "`loud` reads Ada; it reads {loud}");
+    let calls = made(token);
+    let crm: SourceId = "crm".into();
+    let report = store.forget_preflight(&crm).await.must("the preflight")?;
+    store
+        .forget_source(&crm, Some(&report.report_id))
+        .await
+        .must("forgetting crm")?;
+    let gone = async |l: &Lake, when: &str| -> Held {
+        let p1 = l.read("person", "p1").await?;
+        let marked = (p1.meta.get("loud")).is_some_and(|m| m.erased && !m.left_behind);
+        ensure!(
+            made(token) == calls && !p1.fields.contains_key("loud") && marked,
+            "{when} `p1` reads no `loud`, marked erased, and `shout` is called {calls} times; it is called {} times and `p1` reads {p1:?}",
+            made(token)
+        );
+        Ok(())
+    };
+    gone(&l, "after the forget").await?;
+    l.upsert("person", "p1", json!({"note": "later"})).await?;
+    gone(&l, "after a later write").await?;
+    store.rebuild().await.must("rebuilding")?;
+    gone(&Lake::of(store.as_ref()), "after a rebuild").await
 }
