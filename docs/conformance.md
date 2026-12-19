@@ -429,6 +429,17 @@ belongs in the suite, not beside one engine:
 - `a_value_type_migration_under_a_refusing_step_is_not_granted_unread` — 128: where such a constraint refuses, a value type's migration that may move a field it reads is `not_granted` to a principal kept or masked from the account's unit, whatever the account holds, and, where it moves a leg, to a holder of `schema` and `restricted` to whom that unit is lowered on the account, and never `constraint_left_broken` nor taken
 - `a_value_type_migration_counts_a_leg_only_where_its_account_is_answered` — 128: a leg whose account its principal is not answered, a restricted one to a principal without `restricted`, or whose account's field is lowered to it, is neither counted nor sampled under `breaches` of a value type's migration; a leg whose account it is answered, field and all, is
 
+**unique**
+
+- `a_uniqueness_is_refused_unless_its_fields_can_be_compared` — 133: a uniqueness naming no field, one twice, an undeclared one, a derived, function or view field, a `json` one, only booleans and dates, or named as another uniqueness or constraint is, is refused, as is a borrowed reference in one; one with a text field beside them is taken
+- `a_second_record_in_force_may_not_hold_a_uniquenesss_values` — 133: a write that would leave a second record in force with a uniqueness's values is refused `unique_held` naming the first, not the value, and appends nothing; text is compared exactly, a number or decimal by its value; a record lacking or nulling a field claims nothing; the holder rewrites itself; retiring it frees the values, and a retired record is judged when revived
+- `a_holder_the_caller_may_not_read_is_not_named` — 133: the refusal names no holder, `unshown`, to a caller whose sight of rows does not answer it, and to one who may not read a field of the uniqueness, an addressed write included
+- `a_uniqueness_is_judged_over_what_a_unit_leaves` — 133: a uniqueness is judged at the end of its unit: a window that swaps two values lands, one that claims a value twice is refused whole, `accept_many` refuses two claims of one value
+- `an_addressed_record_meets_the_holder_as_a_named_write_does` — 133 and 125: a later record of a window finds by address the one an earlier record created; on an `insert_only` type the same values sent again are a duplicate and others are refused `written_once`; a patch whose key field is not the holder's is refused `key_disagrees`
+- `a_value_is_free_once_it_is_purged_taken_back_erased_or_forgotten` — 133, 115 and 058: a value is free for another record once its holder is purged, or once the value is taken back, erased or its source forgotten, the record staying in force
+- `a_read_as_of_shows_who_held_a_value_then` — 133: a value that moved from one record to another reads on the first `as_of` before and on the second at the head
+- `a_rebuilt_lake_still_holds_its_uniquenesses` — 133: after a rebuild a held value is still refused, over several fields and over the single text key field
+
 **unique walk**
 
 - `a_declaration_over_records_that_share_values_is_refused_with_the_pairs` — lakelands#2206 and 133: a declaration that adds a uniqueness over records in force that share its values is refused `unique_left_broken`, naming the uniqueness and the type, how many records share, and the first pairs in key order, each later record paired with the first of its group; a retired record, and one without a value, share nothing; the type stays as it was, and the declaration is taken once the records are fixed
