@@ -2630,6 +2630,7 @@ async fn a_backfill_sends_each_distinct_text_once_in_batches_of_at_most_sixty_fo
     cat.add_field(&o, &"doc".into(), embedding("m"))
         .await
         .unwrap();
+    swept(&store).await;
     assert_eq!(*backend.calls.lock().unwrap(), [64, 5]);
     for i in [0, 63, 68, 69] {
         let r = cat
@@ -2670,6 +2671,7 @@ async fn a_failed_request_records_a_failure_for_each_text() {
     cat.add_field(&o, &"doc".into(), embedding("m"))
         .await
         .unwrap();
+    swept(&store).await;
     assert_eq!(*backend.calls.lock().unwrap(), [2]);
     let timed_out = "the storage failed while writing the projection: the endpoint timed out";
     for k in ["a", "b"] {
@@ -3237,7 +3239,28 @@ async fn picky_lake(backend: &Arc<Picky>) -> (Arc<dyn LakeStore>, lakelands_api:
     cat.add_field(&o, &"doc".into(), embedding("m"))
         .await
         .unwrap();
+    swept(&store).await;
     (store, o)
+}
+
+/// The field answers in force (record 136): its sweep is waited for until
+/// every due text has failed or none is due.
+async fn swept(store: &Arc<dyn LakeStore>) {
+    let l = lakelands_conformance::fixture::Lake::of(store.as_ref());
+    let covered = lakelands_conformance::fixture::covered(&l, "doc").await;
+    covered.expect("the sweep settled");
+}
+
+/// How often `text` was sent, once it was sent more than `sent` times or
+/// the bound passed: a sweep that sends nothing has no signal to wait for.
+async fn sent_after(backend: &Picky, text: &str, sent: usize) -> usize {
+    for _ in 0..500 {
+        if backend.times(text) > sent {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    backend.times(text)
 }
 
 async fn recompute_docs(store: &Arc<dyn LakeStore>, o: &lakelands_api::Principal) {
@@ -3258,7 +3281,7 @@ async fn a_text_refused_for_good_is_not_sent_again_by_a_recompute() {
     let sent = backend.times("unembeddable");
     assert!(sent >= 1);
     recompute_docs(&store, &o).await;
-    assert_eq!(backend.times("unembeddable"), sent);
+    assert_eq!(sent_after(&backend, "unembeddable", sent).await, sent);
     let cat = store.catalog(WriteContext::default());
     let r = cat.get(&o, &"doc".into(), get("b")).await.unwrap().data;
     assert!(r.meta["vec"].error.is_some() && !r.fields.contains_key("vec"));
@@ -3272,7 +3295,7 @@ async fn a_text_that_failed_as_weather_is_sent_again_by_a_recompute() {
     let sent = backend.times("stormy");
     assert!(sent >= 1);
     recompute_docs(&store, &o).await;
-    assert!(backend.times("stormy") > sent);
+    assert!(sent_after(&backend, "stormy", sent).await > sent);
 }
 
 /// A refused text whose content changed has a new digest and is asked.
@@ -3334,7 +3357,7 @@ async fn redeclared_sends(
         ],
     );
     cat.declare(&o, Declaration::Type(decl)).await.unwrap();
-    (sent, backend.times(text), outputs)
+    (sent, sent_after(&backend, text, sent).await, outputs)
 }
 
 /// A text refused for good is not sent again by a declaration of the type

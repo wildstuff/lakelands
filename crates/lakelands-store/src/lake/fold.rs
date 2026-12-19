@@ -75,14 +75,12 @@ impl Lake {
         let owed = (!of_log).then_some(Position::GENESIS).or(w.failed);
         let owed = owed.filter(|_| !scoped);
         let projection = self.store();
-        let (start, mut due) = (w.owed.len(), w.owed.len());
-        // A migration carries the entries in place: a fold that fails puts
+        let start = w.owed.len();
+        // A migration carries the entries in place, and a declaration
+        // replaces its type's owed sweep in place: a fold that fails puts
         // them back as its last commit left them, for the fold that
-        // catches up to carry once.
-        let carries = events
-            .iter()
-            .any(|e| matches!(e.body, EventBody::Migrated { .. }));
-        let mut kept = carries.then(|| w.owed.clone());
+        // catches up to carry or replace once.
+        let mut kept = w.owed.clone();
         let mut ciphers = crate::sealing::Ciphers::default();
         // A thinning asks its states by the declarations this transaction
         // replaced, which no view of the projection holds yet.
@@ -115,10 +113,7 @@ impl Lake {
                     drop(view);
                     self.commit_at(projection, events[i - 1].position)?;
                     // What is committed stays owed, whatever fails next.
-                    due = w.owed.len();
-                    if let Some(kept) = kept.as_mut() {
-                        kept.clone_from(&w.owed);
-                    }
+                    kept.clone_from(&w.owed);
                     projection.begin()?;
                     // No door drafts one inside a set; a foreign log may.
                     staged = Staged {
@@ -161,10 +156,7 @@ impl Lake {
                 projection.rollback();
                 w.behind = true;
                 self.lose(w, &e);
-                match kept {
-                    Some(kept) => w.owed = kept,
-                    None => w.owed.truncate(due),
-                }
+                w.owed = kept;
                 if !of_log && !scoped {
                     w.failed = Some(events[0].position);
                 }
