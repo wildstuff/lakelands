@@ -12,14 +12,17 @@
 use std::collections::BTreeMap;
 
 use lakelands_api::error::Result;
-use lakelands_api::id::{RecordKey, TypeName};
+use lakelands_api::id::{Position, RecordKey, TypeName};
 
 /// One write of the index: a record's vector for one field, or its end.
 pub(crate) type Indexed = (TypeName, RecordKey, String, Option<Vec<f32>>);
 
 /// Every indexed vector, by type and field, then by record key.
 #[derive(Debug, Default)]
-pub(crate) struct Vectors(BTreeMap<(TypeName, String), BTreeMap<RecordKey, Vec<f32>>>);
+pub(crate) struct Vectors(
+    BTreeMap<(TypeName, String), BTreeMap<RecordKey, Vec<f32>>>,
+    BTreeMap<(TypeName, String, RecordKey), Position>,
+);
 
 impl Vectors {
     /// Indexes one record's vector for one field, replacing any before.
@@ -32,15 +35,20 @@ impl Vectors {
 
     /// Removes one record's vector for one field, if there is one.
     pub(crate) fn remove(&mut self, ty: &TypeName, key: &RecordKey, field: &str) {
-        if let Some(field) = self.0.get_mut(&(ty.clone(), field.to_owned())) {
-            field.remove(key);
+        if let Some(vectors) = self.0.get_mut(&(ty.clone(), field.to_owned())) {
+            vectors.remove(key);
         }
+        self.1.remove(&(ty.clone(), field.to_owned(), key.clone()));
     }
 
-    /// Applies one write.
-    pub(crate) fn set(&mut self, (ty, key, field, vector): Indexed) {
+    /// Applies one write at `at`; a vector is held since the position its
+    /// first put landed at, a replacement keeping it.
+    pub(crate) fn set(&mut self, (ty, key, field, vector): Indexed, at: Position) {
         match vector {
-            Some(v) => self.put(&ty, &key, &field, &v),
+            Some(v) => {
+                self.put(&ty, &key, &field, &v);
+                self.1.entry((ty, field, key)).or_insert(at);
+            }
             None => self.remove(&ty, &key, &field),
         }
     }
@@ -74,6 +82,16 @@ impl Vectors {
             .is_some_and(|v| v.contains_key(key))
     }
 
+    /// Whether `key` held a vector under `field` at `at`: `None` is the head.
+    pub(crate) fn holds_at(
+        &self,
+        (ty, field, key): (&TypeName, &str, &RecordKey),
+        at: Option<Position>,
+    ) -> bool {
+        let since = self.1.get(&(ty.clone(), field.to_owned(), key.clone()));
+        self.holds(ty, field, key) && at.is_none_or(|at| since.is_none_or(|s| *s <= at))
+    }
+
     /// How many vectors one field holds.
     pub(crate) fn count(&self, ty: &TypeName, field: &str) -> u64 {
         self.0
@@ -84,6 +102,7 @@ impl Vectors {
     /// Forgets every vector.
     pub(crate) fn clear(&mut self) {
         self.0.clear();
+        self.1.clear();
     }
 }
 

@@ -82,7 +82,11 @@ impl MemoryLake {
     fn index(&self, vector: Indexed) {
         match lock(&self.pending).is_some() {
             true => lock(&self.indexing).push(vector),
-            false => lock(&self.shared).vectors.set(vector),
+            false => {
+                let mut lake = lock(&self.shared);
+                let at = lake.projection.folded.unwrap_or(Position(0));
+                lake.vectors.set(vector, at);
+            }
         }
     }
 
@@ -256,7 +260,9 @@ impl ProjectionStore for MemoryLake {
         let vectors = std::mem::take(&mut *lock(&self.indexing));
         let mut lake = lock(&self.shared);
         lake.projection.commit(puts, through)?;
-        vectors.into_iter().for_each(|v| lake.vectors.set(v));
+        vectors
+            .into_iter()
+            .for_each(|v| lake.vectors.set(v, through));
         Ok(())
     }
 

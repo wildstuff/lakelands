@@ -233,7 +233,8 @@ impl ProjectionView for MemView {
             drop(lake);
             return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
         }
-        let held = |f: &FieldName, key: &RecordKey| lake.vectors.holds(ty, f.as_str(), key);
+        let held =
+            |f: &FieldName, key: &RecordKey| lake.vectors.holds_at((ty, f.as_str(), key), self.at);
         Ok(lake
             .projection
             .unvectored(ty, self.at, fields, after, n, held))

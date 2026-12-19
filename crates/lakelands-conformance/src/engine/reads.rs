@@ -6064,18 +6064,15 @@ fn unvectored_names_the_one_record_without_its_vector(engine: &dyn LakeEngine) -
     is!(ask(None, Some("k0007"), 64)?, [""; 0], "after the last");
     is!(ask(None, None, 1)?, ["k0003"], "a page of one");
     is!(ask(None, None, 0)?, [""; 0], "a page of none");
-    // Later: k0010 first put, k0005 retired (mem holds vectors at the head only).
-    let mut gone = record("t", "k0005", json!({}), 2);
+    // Later: k0010 first put, k0005 retired, k0003 given a vector alone.
+    let (index, mut gone) = (vectors(engine)?, record("t", "k0005", json!({}), 2));
     gone.retired = true;
     fold(engine, 2, |p| {
+        index.put(&ty, &"k0003".into(), "v", &[0.5, 0.25])?;
         p.put_record(&record("t", "k0010", json!({}), 2))?;
         p.put_record(&gone)
     })?;
-    is!(
-        ask(None, None, 64)?,
-        ["k0003", "k0007", "k0010"],
-        "the head"
-    );
+    is!(ask(None, None, 64)?, ["k0007", "k0010"], "at the head");
     is!(ask(Some(1), None, 64)?, live, "behind the head");
     Ok(())
 }
