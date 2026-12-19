@@ -515,6 +515,7 @@ What a refusal is about.
 | `writes_nothing` | — | it writes nothing | A write effect that sets nothing. |
 | `aggregate_here` | `name` (String) | {name}() folds a set of records and has no meaning here | An aggregate where no set of records is. |
 | `aggregate_needs_field` | `name` (String) | {name}() needs a field | An aggregate other than `count` with no argument. |
+| `brought_by_counts_only` | — | `brought_by` counts the records a source brought, and only that: give it with an `aggregate` of `count()` measures alone, and no page, `total`, `retired` or other aggregate | A `brought_by` beside anything but a count of the records. |
 | `bucket_arguments` | — | date_bucket() takes a calendar unit quoted ('day', 'week', 'month', 'quarter' or 'year'), and no origin but the time zone it is cut in quoted or none, or a width above zero and the origin its windows are counted from, as in date_bucket(t, 'day', 'Europe/Berlin') or date_bucket(t, 30d, origin) | A `date_bucket` given neither a unit nor a width and an origin. |
 | `bucket_unit` | `unit` (String) | date_bucket() knows no unit '{unit}'; the units are 'day', 'week', 'month', 'quarter' and 'year', and a width is written unquoted, as in date_bucket(t, 30d, origin) | A `date_bucket` unit it does not know. |
 | `bucket_zone` | `zone` (String) | date_bucket() knows no time zone '{zone}'; a zone is named as the IANA time-zone database names it, as in 'Europe/Berlin' | A `date_bucket` zone the time-zone database does not name. |
