@@ -1033,17 +1033,21 @@ async fn an_ingest_ended_early_takes_the_body_beside_its_answer() {
 /// How many windows fill the connection is set by the server's own send
 /// buffer, which the test cannot reach (the server binds its own listener
 /// and has no setting for it), plus the client's, which `narrow` pins at
-/// 4 KiB. With the fix withdrawn the ingest stalled at about 8 300
-/// windows of one record on a host with small buffers (an earlier
-/// measurement), at 24 000–26 000 on macOS, and at 45 000–52 000 on a
-/// Linux host whose `tcp_wmem` maximum is 4 MiB. The test writes 17 000,
-/// about twice the first of these, so it runs in about 11 s alone there.
-/// On a host with larger buffers it is green with or without the fix: it
-/// proves the fix only where the buffers are small, and the proof that
-/// does not depend on the host is lakelands#2306.
+/// 4 KiB. With the fix withdrawn the ingest stalled at 24 000–26 000
+/// windows of one record on macOS, at 45 000–52 000 on a Linux host whose
+/// `tcp_wmem` maximum is 4 MiB, and at about 8 300 on a host with small
+/// buffers (an earlier measurement). macOS writes 30 000, past its stall.
+/// Linux writes 20 000, which keeps the test under fifteen seconds alone
+/// (about 12 s there) and is below that stall: INTERIM, the Linux count
+/// proves nothing about the fix, and the proof that does not depend on the
+/// host is lakelands#2306.
 #[tokio::test]
 async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window() {
-    const WINDOWS: usize = 17_000;
+    const WINDOWS: usize = if cfg!(target_os = "macos") {
+        30_000
+    } else {
+        20_000
+    };
     let store = rest_lake(Backend::Memory).await;
     let (addr, task) = serve(store.clone()).await;
     let request = ingest_of(addr, WINDOWS);
@@ -1124,8 +1128,16 @@ fn answer_lines(raw: &[u8]) -> Vec<serde_json::Value> {
 #[tokio::test]
 async fn an_answer_past_the_body_bound_needs_a_client_that_reads() {
     // A body larger than a socket buffer grows to on any system, so the
-    // client's write cannot end in the kernel.
-    const WINDOWS: usize = 100_000;
+    // client's write cannot end in the kernel. Linux needs more than 40 000
+    // windows here (40 000 was taken whole) and takes about 52 s, since the
+    // server's own 15 s wait for the stalled client is part of the claim:
+    // INTERIM, the count is only the smallest measured to stall on that
+    // host, and lakelands#2306 is the proof that does not depend on it.
+    const WINDOWS: usize = if cfg!(target_os = "macos") {
+        100_000
+    } else {
+        50_000
+    };
     const STALL: std::time::Duration = std::time::Duration::from_secs(15);
     let store = rest_lake(Backend::Memory).await;
     let bounds = Bounds {
