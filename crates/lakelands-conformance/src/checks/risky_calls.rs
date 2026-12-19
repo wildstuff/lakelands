@@ -423,7 +423,7 @@ async fn two_declarations_in_a_row_owe_their_types_sweep_once(store: Store) -> H
     l.upsert("doc", "d", json!({"body": held})).await?;
     let vec = embedding("vec", 2, &["body"], EMBED_MODEL);
     l.declare(type_decl("doc", vec![body(), vec])).await?;
-    let asked = || async { Ok(Some(()).filter(|_| embedded(held) == 1)) };
+    let asked = || async { Ok((embedded(held) == 1).then_some(())) };
     if swept(asked).await?.is_none() {
         return Err(Failure::new("the held text never reached the backend"));
     }
