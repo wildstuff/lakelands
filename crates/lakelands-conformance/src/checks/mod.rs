@@ -186,6 +186,7 @@ mod thinned;
 mod trigger_firing;
 mod triggers;
 mod undeclared;
+mod unique_walk;
 mod upgrade;
 mod upsert_preflight;
 mod valid_cells;
@@ -377,6 +378,12 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NAME_UNTOLD,
     constraints::UNIQUE_UNTOLD,
     constraints::UNIQUE_DESCRIBED,
+    unique_walk::UNIQUE_WALK_REFUSED,
+    unique_walk::UNIQUE_WALK_UNSHOWN,
+    unique_walk::UNIQUE_WALK_AT_ACCEPT,
+    unique_walk::UNIQUE_MIGRATION_CARRIES_AND_FREES,
+    unique_walk::UNIQUE_WALK_CANONICAL,
+    unique_walk::UNIQUE_WALK_KIND_CHANGE,
     constraints::UNIQUE_BY_CANONICAL_FORM,
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,

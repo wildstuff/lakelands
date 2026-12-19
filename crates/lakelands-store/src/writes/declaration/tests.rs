@@ -601,3 +601,79 @@ fn a_type_is_held_as_put_only_as_it_was_declared() {
     other.name = "u".into();
     assert!(!o.holds_as_put(&other));
 }
+
+/// A group whose first record, in key order, its author is not shown is
+/// counted and gives no pair, though its later records are shown; a group
+/// whose later record is not shown gives the pairs of the first with the
+/// records shown. An author holds no `only` when it declares, so the
+/// walk is read here, as a plan that tells walks it.
+#[test]
+fn a_group_whose_first_record_is_not_shown_names_no_pair_with_it() {
+    use lakelands_api::principal::{Access, Principal, TypeGrants};
+    let to: TypeDecl = serde_json::from_value(serde_json::json!({"name": "acct", "key": ["no"],
+        "fields": [{"name": "no", "type": {"kind": "text"}},
+            {"name": "code", "type": {"kind": "text"}},
+            {"name": "region", "type": {"kind": "text"}}],
+        "unique": [{"name": "by_code", "fields": ["code"]}]}))
+    .unwrap();
+    let was = TypeDecl {
+        unique: vec![],
+        ..to.clone()
+    };
+    let mut who = Principal::store(&"lake".into());
+    who.grants.default = Access::Read;
+    who.grants.types.insert(
+        "acct".into(),
+        TypeGrants {
+            only: [("region".into(), serde_json::json!("mine"))].into(),
+            ..Default::default()
+        },
+    );
+    let mut o = Ontology::default().named();
+    o.put(Declaration::Type(was.clone()), 0, None);
+    let sees = Sight::held(&who, &o);
+    let mut shared = Shared::new(&was, &to, &[], &sees);
+    assert!(shared.walks());
+    let rows = [
+        ("a", "x", "other"),
+        ("b", "x", "mine"),
+        ("c", "x", "mine"),
+        ("d", "y", "mine"),
+        ("e", "y", "other"),
+        ("f", "y", "mine"),
+    ];
+    for (key, code, region) in rows {
+        let mut r = StoredRecord::ended("acct".into(), key.into(), Position(1));
+        r.retired = false;
+        r.fields = [
+            ("no".into(), serde_json::json!(key)),
+            ("code".into(), serde_json::json!(code)),
+            ("region".into(), serde_json::json!(region)),
+        ]
+        .into();
+        shared.note(&r);
+    }
+    let e = shared.refused().unwrap_err();
+    let Some(said) = e.case() else {
+        unreachable!("a case: {e:?}")
+    };
+    let Case::UniqueLeftBroken {
+        records,
+        pairs,
+        unshown,
+        ..
+    } = &said.case
+    else {
+        unreachable!("unique_left_broken: {said:?}")
+    };
+    assert_eq!((records, unshown), (&6, &true));
+    let keys: Vec<_> = pairs
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    assert_eq!(
+        keys,
+        [("d", "f")],
+        "the group of `a` names none, `d` only `f`"
+    );
+}
