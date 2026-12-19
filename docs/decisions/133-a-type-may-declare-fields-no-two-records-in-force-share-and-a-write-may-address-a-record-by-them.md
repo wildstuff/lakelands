@@ -335,6 +335,10 @@ anything else is judged:
   overwrites a record it did not match. A retired record under the
   candidate is revived as an upsert to that key revives it today.
 
+A write that takes no address — anything but a record write and an ingest
+record — and still names `by` is refused as `by_on_unaddressed`, so that an
+address is never silently dropped.
+
 The write is judged on its resolved key, so the uniqueness check that
 follows is the ordinary one. A patch that moves the uniqueness's own
 fields to values another record holds is refused as `unique_held`.
@@ -373,9 +377,11 @@ resolves again when it is run again.
 **A proposed write** keeps its address and resolves when it is
 accepted, against the records in force then.
 
-**The log carries no address.** The event names the resolved key and
-the fields as written. A reader of the log never needs the uniqueness to
-replay it, and the format step above is the declaration's alone.
+**The write event carries no address.** It names the resolved key and the
+fields as written, so a reader of the log never needs the uniqueness to
+replay a write. The one event that keeps `by` is a quarantine entry's, so
+that the entry resolves again when it is run again; it rides on log format
+31, this round's step, and the format step stays the declaration's.
 
 **Borrowed types** take no write, so they take no addressed write.
 
@@ -389,7 +395,8 @@ The doors carry `by` as record 125 carried `expected_version`
   `no_parameter` for an unknown parameter, `invalid` for an unknown line
   member.
 - **The client** sets it, and maps `unique_held`, `unique_left_broken`,
-  `address_incomplete` and `candidate_held` back to their cases.
+  `address_incomplete`, `candidate_held` and `by_on_unaddressed` back to
+  their cases.
 - **The write tool** gains a `by` parameter, made by the catalog
   generator. No tool name is added, and no LLM tool ingests.
 
@@ -500,8 +507,9 @@ acceptance and the paths it owns.
 
 **E. The doors.**
 - Acceptance:
-  - REST, the client and MCP carry `by` and the four cases, and
-    `strict-doors` is green.
+  - REST, the client and MCP carry `by` and the cases `unique_held`,
+    `unique_left_broken`, `address_incomplete`, `candidate_held` and
+    `by_on_unaddressed`, and `strict-doors` is green.
   - `docs/refusals.md` has every row, and `refusals` is green.
   - The catalog generator makes the write tool's `by` parameter, and
     `single-catalog` is green.

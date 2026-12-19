@@ -12,6 +12,7 @@ pub use forgotten::{Fails, failing};
 
 mod accepted_whole;
 mod acts;
+mod addressed;
 mod admitted;
 mod after;
 mod aggregates;
@@ -1169,6 +1170,15 @@ pub const ALL: &[Check] = &[
     ingest_condition::CONFLICT_WHOLE_BOUNDED,
     ingest_condition::CONFLICT_HELD_DUPLICATE,
     ingest_condition::CONFLICT_QUARANTINES_THE_REST,
+    addressed::ADDRESS_RESOLVES,
+    addressed::ADDRESS_REFUSED,
+    addressed::ADDRESS_INGEST_ID,
+    addressed::ADDRESS_PROPOSED,
+    addressed::ADDRESS_QUARANTINED,
+    addressed::ADDRESS_ONLY_RECORDS,
+    addressed::ADDRESS_HELD_WINDOW,
+    addressed::ADDRESS_STALE,
+    addressed::ADDRESS_ADMITTED,
     ingest_window::WINDOW_LANDS_ONCE,
     ingest_window::WINDOW_UNSEEN,
     ingest_window::WINDOW_REFUSED_WHOLE,

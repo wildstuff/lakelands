@@ -220,6 +220,11 @@ pub struct SourceRecord {
     /// `conflict` (`docs/decisions/125-*`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_version: Option<Version>,
+    /// Address the record by this uniqueness's values in its fields: a
+    /// record in force that holds them is written; if none does, the
+    /// record is created under `key` (133).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::id::ConstraintName>,
 }
 
 /// Where values read from another lake's log came from: that lake, and

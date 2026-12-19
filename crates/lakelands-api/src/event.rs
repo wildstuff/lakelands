@@ -507,6 +507,9 @@ crate::tagged_enum! {
             /// Where the values were read from, for a mirror's.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             upstream: Option<crate::record::Upstream>,
+            /// The uniqueness the record addressed, kept for a run again (133).
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            by: Option<crate::id::ConstraintName>,
             /// The refusal its writer would have been answered.
             refusal: crate::Error,
         },
