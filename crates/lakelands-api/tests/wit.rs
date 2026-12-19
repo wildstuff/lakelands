@@ -641,6 +641,7 @@ fn records_only() -> BTreeMap<lakelands_api::FieldName, Value> {
 fn migration_report() -> MigrationReport {
     MigrationReport {
         breaches: vec![breach()],
+        added: vec!["owner".into()],
         recomputed: Some(1),
         unlive: vec![unlive()],
         ty: "invoice".into(),
@@ -775,6 +776,10 @@ fn type_description() -> TypeDescription {
         stranded: 1,
         cut: vec!["2024a".into()],
         constraints: vec![constraint_decl()],
+        unique: vec![UniqueDecl {
+            name: "u".into(),
+            fields: vec!["f".into()],
+        }],
         value_types: vec![ValueTypeDecl {
             name: "money".into(),
             kind: StorageKind::Decimal,

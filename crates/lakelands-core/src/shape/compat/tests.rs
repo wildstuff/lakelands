@@ -29,6 +29,17 @@ fn relation(name: &str, target: &str) -> RelationDecl {
     serde_json::from_value(json!({ "name": name, "target": target, "via": "a" })).unwrap()
 }
 
+fn links(name: &str, target: &str) -> RelationDecl {
+    serde_json::from_value(json!({ "name": name, "target": target })).unwrap()
+}
+
+fn derived(name: &str, target: &str) -> RelationDecl {
+    serde_json::from_value(json!({
+        "name": name, "target": target, "derived": { "match": [{ "from": "a", "to": "k" }] }
+    }))
+    .unwrap()
+}
+
 fn with(edit: impl FnOnce(&mut TypeDecl)) -> TypeDecl {
     let mut t = base();
     edit(&mut t);
@@ -165,8 +176,8 @@ fn a_key_change_needs_a_migration_and_key_order_counts() {
 }
 
 #[test]
-fn removing_a_relation_needs_a_migration() {
-    let before = with(|t| t.relations.push(relation("links", "other")));
+fn removing_a_link_relation_needs_a_migration() {
+    let before = with(|t| t.relations.push(links("links", "other")));
     assert_eq!(
         migrates(&before, &base()),
         vec![Reason::RelationRemoved {
@@ -176,9 +187,9 @@ fn removing_a_relation_needs_a_migration() {
 }
 
 #[test]
-fn retargeting_a_relation_needs_a_migration() {
-    let before = with(|t| t.relations.push(relation("links", "other")));
-    let after = with(|t| t.relations.push(relation("links", "elsewhere")));
+fn retargeting_a_link_relation_needs_a_migration() {
+    let before = with(|t| t.relations.push(links("links", "other")));
+    let after = with(|t| t.relations.push(links("links", "elsewhere")));
     assert!(matches!(
         &migrates(&before, &after)[..],
         [Reason::RelationRetargeted { .. }]
@@ -189,7 +200,7 @@ fn retargeting_a_relation_needs_a_migration() {
 fn a_widening_cardinality_is_declared_a_narrowing_one_migrated() {
     let at = |c: Cardinality| {
         with(|t| {
-            let mut r = relation("links", "other");
+            let mut r = links("links", "other");
             r.cardinality = c;
             t.relations.push(r);
         })
@@ -219,7 +230,7 @@ fn a_widening_cardinality_is_declared_a_narrowing_one_migrated() {
 
 #[test]
 fn link_fields_follow_the_field_rules() {
-    let before = with(|t| t.relations.push(relation("links", "other")));
+    let before = with(|t| t.relations.push(links("links", "other")));
     let add = |required: bool| {
         let mut t = before.clone();
         t.relations[0]
@@ -243,6 +254,48 @@ fn link_fields_follow_the_field_rules() {
             relation: Some("links".into())
         }]
     );
+}
+
+#[test]
+fn a_relation_that_stores_no_edge_changes_by_a_declaration() {
+    for make in [derived, relation] {
+        let before = with(|t| t.relations.push(make("r", "other")));
+        let dropped = classify(&before, &base());
+        assert_eq!(
+            dropped,
+            Change::Declare {
+                changes: vec![Reason::RelationRemoved {
+                    relation: "r".into()
+                }]
+            }
+        );
+        let retargeted = with(|t| t.relations.push(make("r", "elsewhere")));
+        assert!(matches!(
+            &declares_over(&before, &retargeted)[..],
+            [Reason::RelationRetargeted { .. }]
+        ));
+        let narrowed = |c: Cardinality| {
+            with(|t| {
+                let mut r = make("r", "other");
+                r.cardinality = c;
+                t.relations.push(r);
+            })
+        };
+        assert!(matches!(
+            &declares_over(
+                &narrowed(Cardinality::ManyToMany),
+                &narrowed(Cardinality::OneToOne)
+            )[..],
+            [Reason::CardinalityChanged { .. }]
+        ));
+    }
+}
+
+fn declares_over(before: &TypeDecl, after: &TypeDecl) -> Vec<Reason> {
+    match classify(before, after) {
+        Change::Declare { changes } => changes,
+        other => panic!("expected a declaration, got {other:?}"),
+    }
 }
 
 #[test]

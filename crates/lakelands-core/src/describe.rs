@@ -1237,6 +1237,12 @@ impl Sight<'_> {
                 })
                 .cloned()
                 .collect(),
+            // Told to one who reads every field it names, as a
+            // constraint is; a set with one hidden field is left out.
+            unique: (t.unique.iter())
+                .filter(|u| self.reads_all(&u.fields, &t.name))
+                .cloned()
+                .collect(),
             name: t.name.clone(),
             // `describe_type` fills them; `describe` names them once.
             value_types: Vec::new(),

@@ -300,6 +300,75 @@ pub fn vector_read(value: &Value) -> Option<Value> {
     Some(Value::Array(widened.collect()))
 }
 
+/// The `state` of an outputs row that holds a vector as its bytes, or
+/// holds nothing because the log does (a cold output).
+#[doc(hidden)]
+pub const OUTPUT_IN_LOG: &str = "";
+
+/// The `state` of an outputs row that stays as it is: its value is sealed
+/// in the log, or the log holds it only as of a position, so no step reads
+/// it again.
+#[doc(hidden)]
+pub const OUTPUT_PINNED: &str = "=";
+
+/// The position of the output a vector field of `r` was filled from: the
+/// event its provenance names, where a procedure produced it (an
+/// embedding's is named by its model alone, so the seam is not told apart
+/// here; an outputs row is matched by this position, and a function's
+/// event is never one of them). A vector row
+/// notes it, and an output no head vector row names holds no value of its
+/// own (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
+#[doc(hidden)]
+pub fn vector_source(
+    r: &lakelands_api::record::StoredRecord,
+    field: &lakelands_api::FieldName,
+) -> Option<i64> {
+    let m = r.meta.get(field)?;
+    m.procedure.as_ref()?;
+    Some(m.position.0 as i64)
+}
+
+/// The output an `output_recorded` event holds, as the projection kept it:
+/// a recorded vector read as [`vector_read`] reads it. `None` where the
+/// event holds none in the clear (it names another by `output_at`, or its
+/// value is sealed), so that a projection that dropped its copy could not
+/// answer from the log.
+#[doc(hidden)]
+pub fn output_held(stored: &CanonicalEvent) -> std::result::Result<Option<Value>, Flaw> {
+    let (event, _) = restore(stored)?;
+    let sealed = event.get("sealed").is_some_and(|s| !s.is_null());
+    let output = (event.get("body"))
+        .and_then(|b| b.get("output"))
+        .filter(|_| !sealed);
+    Ok(output.map(|o| vector_read(o).unwrap_or_else(|| o.clone())))
+}
+
+/// The bytes a projection keeps of an embedding output: its numbers as
+/// little-endian `f32`s, the form of `vectors.data`. `None` for a value
+/// that is no non-empty array of numbers, each the exact double of an
+/// `f32` in the log's number form, so that [`vector_blob_value`] reads it
+/// back as it was.
+#[doc(hidden)]
+pub fn vector_blob(value: &Value) -> Option<Vec<u8>> {
+    let items = value.as_array().filter(|a| !a.is_empty())?;
+    let mut numbers = Vec::with_capacity(items.len());
+    for item in items {
+        let x = item.as_f64()? as f32;
+        if !is_vector_component(item) || number(f64::from(x)) != *item {
+            return None;
+        }
+        numbers.push(x);
+    }
+    Some(vector_bytes(&numbers))
+}
+
+/// The array of numbers [`vector_blob`] kept.
+#[doc(hidden)]
+pub fn vector_blob_value(bytes: &[u8]) -> Value {
+    let widened = vector_of(bytes).into_iter().map(|x| number(f64::from(x)));
+    Value::Array(widened.collect())
+}
+
 /// Whether `body` records an embedding as a [`vector_text`].
 fn base64_vector(body: &EventBody) -> bool {
     matches!(body, EventBody::OutputRecorded { seam, output: Some(output), .. }

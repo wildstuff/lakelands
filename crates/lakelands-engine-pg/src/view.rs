@@ -25,7 +25,7 @@ use lakelands_api::engine::{
     Chosen, Declared, HolderBatch, KeyRange, Matched, ProjectionView, Rankings, Scan, SeriesState,
     WindowAt, WindowBatch, WindowSides,
 };
-use lakelands_api::error::Result;
+use lakelands_api::error::{Flaw, Part, Result, damaged};
 use lakelands_api::event::{Digest, EventId};
 use lakelands_api::id::{FieldName, Position, RecordKey, RelationName, SourceId, TypeName};
 use lakelands_api::ontology::TypeDecl;
@@ -38,6 +38,7 @@ use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Declaration, Proposal, ProposalFilter};
 use lakelands_core::engines::{self, decode};
 use lakelands_core::feed::{self, Seek};
+use lakelands_core::log::vector_blob_value;
 use postgres::types::ToSql;
 
 use crate::connect::Db;
@@ -215,7 +216,7 @@ fn unvectored_sql(records: &str, vectors: &str) -> String {
 /// of its other states is read (lakelands#575).
 fn output_sql(outputs: &str) -> String {
     format!(
-        "SELECT since, state FROM {outputs} WHERE seam = $1 AND input = $2 AND since <= $3 \
+        "SELECT since, state, data FROM {outputs} WHERE seam = $1 AND input = $2 AND since <= $3 \
          ORDER BY since DESC LIMIT 1"
     )
 }
@@ -2354,7 +2355,17 @@ impl ProjectionView for PgView<'_> {
             )?
             .map(|row| {
                 let since = Position(row.get::<_, i64>(0) as u64);
-                Ok((since, decode(&row.get::<_, String>(1), "an output")?))
+                let state = row.get::<_, String>(1);
+                let value = match row.get::<_, Option<Vec<u8>>>(2) {
+                    Some(bytes) => vector_blob_value(&bytes),
+                    // A cold output: its value went, the log holds it.
+                    None if state == lakelands_core::log::OUTPUT_IN_LOG => {
+                        crate::log::output_at(r.db, r.names, since)?
+                            .ok_or_else(|| damaged(Part::Log, Some(since), Flaw::Disagrees))?
+                    }
+                    None => decode(&state, "an output")?,
+                };
+                Ok((since, value))
             })
             .transpose()
         })

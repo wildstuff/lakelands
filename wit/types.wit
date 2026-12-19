@@ -651,6 +651,9 @@ interface types {
         /// whose values the apply discards.
         dropped: list<tuple<field-name, u64>>,
         relations: list<relation-rename>,
+        /// The relations `to` declares and the declaration in force does
+        /// not, but a renamed relation's new name.
+        added: list<relation-name>,
         carried: list<carried>,
         rekeyed: list<rekeyed>,
         references: list<reference-rewrite>,
@@ -1567,6 +1570,8 @@ interface types {
         value-types: list<value-type-decl>,
         /// The constraints whose fields its reader reads.
         constraints: list<constraint-decl>,
+        /// The unique sets whose fields its reader reads all.
+        unique: list<unique-decl>,
         /// The acts that thinned the type, oldest first; for a view,
         /// those on its sources.
         thinned: list<thinned-act>,

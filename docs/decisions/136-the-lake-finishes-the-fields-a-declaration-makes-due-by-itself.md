@@ -148,8 +148,8 @@ Each run adds conformance checks that run on every engine:
 ### What it costs
 
 Measured on the run that put a declaration's answer in force (lakelands#2265):
-22 product lines (128 848 to 128 870) and 191 specification lines (227 498 to
-227 689). The estimate before it, 250 and 400 lines, counted the coverage
+22 product lines (129 323 to 129 345) and 191 specification lines (228 478 to
+228 669). The estimate before it, 250 and 400 lines, counted the coverage
 waits alone and missed three kinds of check that assumed the sweep ran
 before the answer: those reading a high-risk sweep's proposal, those reading
 a function-backed field, and those asserting the order of a backlog behind

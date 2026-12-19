@@ -190,6 +190,32 @@ async fn a_decimal_is_held_in_its_canonical_form() {
         .expect("another value");
 }
 
+/// A bulk ingest under a decimal uniqueness reads rows by the engine's
+/// index, never the type per write (133, lakelands#2254): the rows read
+/// stay a few per write, where a scan reads the type each time.
+#[tokio::test]
+async fn a_bulk_ingest_under_a_decimal_uniqueness_does_not_scan_the_type() {
+    let (own, cat) = lake("bulk").await;
+    let cat = cat.as_ref();
+    const N: u64 = 100;
+    let before = lakelands_core::engines::rows_read_in_process();
+    for i in 0..N {
+        upsert(
+            cat,
+            &own,
+            &format!("B-{i}"),
+            json!({"amount": format!("{i}.50")}),
+        )
+        .await
+        .expect("a fresh value");
+    }
+    let read = lakelands_core::engines::rows_read_in_process() - before;
+    assert!(
+        read < 10 * N,
+        "{N} writes read {read} rows: a scan per write"
+    );
+}
+
 /// A unit is judged by its final state: two records that trade their
 /// values pass, two that claim one value are refused (133).
 #[tokio::test]
