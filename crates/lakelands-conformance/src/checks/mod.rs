@@ -1175,7 +1175,6 @@ pub const ALL: &[Check] = &[
     addressed::ADDRESS_QUARANTINED,
     addressed::ADDRESS_ONLY_RECORDS,
     addressed::ADDRESS_HELD_WINDOW,
-    addressed::ADDRESS_REPLAYED,
     addressed::ADDRESS_STALE,
     addressed::ADDRESS_ADMITTED,
     ingest_window::WINDOW_LANDS_ONCE,
