@@ -764,8 +764,9 @@ pub struct KeyRange {
 
 /// [`ProjectionView::unvectored`] read from the records: the live records
 /// of `ty` after `after` for which any of `fields` is null, decoded. What
-/// the default answers, and what an engine answers at a position other
-/// than its head.
+/// the default answers: right only where the states hold their vectors in
+/// place; an engine that keeps them apart answers from its own rows, at
+/// every position.
 pub fn unvectored_by_scan<V: ProjectionView + ?Sized>(
     view: &V,
     ty: &TypeName,

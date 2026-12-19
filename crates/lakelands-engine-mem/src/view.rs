@@ -229,12 +229,14 @@ impl ProjectionView for MemView {
         n: u32,
     ) -> Result<Vec<RecordKey>> {
         let lake = lock(&self.lake);
-        if self.at != lake.projection.folded || engines::vectors_in_place(ty) {
+        if engines::vectors_in_place(ty) {
             drop(lake);
             return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
         }
         let held = |f: &FieldName, key: &RecordKey| lake.vectors.holds(ty, f.as_str(), key);
-        Ok(lake.projection.unvectored(ty, fields, after, n, held))
+        Ok(lake
+            .projection
+            .unvectored(ty, self.at, fields, after, n, held))
     }
 
     fn window_keys(

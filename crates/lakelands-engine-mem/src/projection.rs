@@ -1576,12 +1576,13 @@ impl Projection {
             .map(|h| h.record(&self.bases))
     }
 
-    /// The keys of at most `n` live records of `ty` at the head after the
+    /// The keys of at most `n` live records of `ty` at `at` after the
     /// key `after`, in key order, that `held` has no vector for under at
     /// least one of `fields`: no state is decoded.
     pub(crate) fn unvectored(
         &self,
         ty: &TypeName,
+        at: Option<Position>,
         fields: &[FieldName],
         after: Option<&RecordKey>,
         n: u32,
@@ -1595,7 +1596,7 @@ impl Projection {
         self.records
             .range((start, Bound::Unbounded))
             .take_while(|((t, _), _)| t == ty)
-            .filter_map(|((_, key), h)| Some((key, h.at(self.folded)?)))
+            .filter_map(|((_, key), h)| Some((key, h.at(at)?)))
             .filter(|(key, h)| !h.is_retired() && fields.iter().any(|f| !held(f, key)))
             .take(n as usize)
             .map(|(key, _)| key.clone())
