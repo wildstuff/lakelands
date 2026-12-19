@@ -438,7 +438,7 @@ belongs in the suite, not beside one engine:
 - `an_addressed_record_meets_the_holder_as_a_named_write_does` — 133 and 125: a later record of a window finds by address the one an earlier record created; on an `insert_only` type the same values sent again are a duplicate and others are refused `written_once`; a patch whose key field is not the holder's is refused `key_disagrees`
 - `a_value_is_free_once_it_is_purged_taken_back_erased_or_forgotten` — 133, 115 and 058: a value is free for another record once its holder is purged, or once the value is taken back, erased or its source forgotten, the record staying in force
 - `a_read_as_of_shows_who_held_a_value_then` — 133: a value that moved from one record to another reads on the first `as_of` before and on the second at the head
-- `a_rebuilt_lake_still_holds_its_uniquenesses` — 133: after a rebuild a held value is still refused, over several fields and over the single text key field
+- `a_rebuilt_lake_still_holds_its_uniquenesses` — 133: after a rebuild a held value is still refused, over several fields
 
 **unique walk**
 

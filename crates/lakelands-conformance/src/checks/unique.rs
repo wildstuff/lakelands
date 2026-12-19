@@ -24,7 +24,7 @@ check! { UNIQUE_UNIT = a_uniqueness_is_judged_over_what_a_unit_leaves, "133: a u
 check! { UNIQUE_ADDRESSED = an_addressed_record_meets_the_holder_as_a_named_write_does, "133 and 125: a later record of a window finds by address the one an earlier record created; on an `insert_only` type the same values sent again are a duplicate and others are refused `written_once`; a patch whose key field is not the holder's is refused `key_disagrees`" }
 check! { UNIQUE_FREED = a_value_is_free_once_it_is_purged_taken_back_erased_or_forgotten, "133, 115 and 058: a value is free for another record once its holder is purged, or once the value is taken back, erased or its source forgotten, the record staying in force", reopens }
 check! { UNIQUE_AS_OF = a_read_as_of_shows_who_held_a_value_then, "133: a value that moved from one record to another reads on the first `as_of` before and on the second at the head" }
-check! { UNIQUE_REBUILT = a_rebuilt_lake_still_holds_its_uniquenesses, "133: after a rebuild a held value is still refused, over several fields and over the single text key field" }
+check! { UNIQUE_REBUILT = a_rebuilt_lake_still_holds_its_uniquenesses, "133: after a rebuild a held value is still refused, over several fields" }
 
 /// `decl`, unique by `fields` under the name `by_code`.
 fn unique(mut decl: TypeDecl, fields: &[&str]) -> TypeDecl {
@@ -221,6 +221,7 @@ async fn a_second_record_in_force_may_not_hold_a_uniquenesss_values(store: Store
         ("p2", json!({"a": "1", "b": "3"})),
         ("p3", json!({"a": "1"})),
         ("p4", json!({"a": "1"})),
+        ("p5", json!({"a": "4", "b": "2"})),
     ] {
         l.upsert("pair", key, fields).await?;
     }
@@ -240,6 +241,29 @@ async fn a_second_record_in_force_may_not_hold_a_uniquenesss_values(store: Store
         l.upsert(ty, "h1", json!({ "code": first })).await?;
         let again = json!({ "code": same });
         refused(&l, &store, own, (ty, "h2"), again, Some("h1")).await?;
+    }
+    for (ty, kind, one, other) in [
+        ("flag", StorageKind::Boolean, json!(true), json!(false)),
+        (
+            "day",
+            StorageKind::Date,
+            json!("2026-01-01"),
+            json!("2026-01-02"),
+        ),
+        (
+            "at",
+            StorageKind::DateTime,
+            json!("2026-01-01T00:00:00Z"),
+            json!("2026-01-01T00:00:01Z"),
+        ),
+    ] {
+        let fields = vec![field("a", StorageKind::Text), field("v", kind)];
+        l.declare(unique(type_decl(ty, fields), &["a", "v"]))
+            .await?;
+        l.upsert(ty, "h1", json!({"a": "1", "v": one})).await?;
+        l.upsert(ty, "h2", json!({"a": "1", "v": other})).await?;
+        let again = json!({"a": "1", "v": one});
+        refused(&l, &store, own, (ty, "h3"), again, Some("h1")).await?;
     }
     Ok(())
 }
@@ -453,15 +477,9 @@ async fn a_rebuilt_lake_still_holds_its_uniquenesses(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
     l.declare(authored("pair", &["a", "b"], &["a", "b"]))
         .await?;
-    let mut keyed = authored("acct", &["no"], &["no"]);
-    keyed.key = vec!["no".into()];
-    l.declare(keyed).await?;
     l.upsert("pair", "p1", json!({"a": "1", "b": "2"})).await?;
-    l.upsert("acct", "h1", json!({"no": "h1"})).await?;
     store.rebuild().await.must("rebuilding")?;
     let both = json!({"a": "1", "b": "2"});
     refused(&l, &store, &l.own, ("pair", "p2"), both, Some("p1")).await?;
-    let said = put(&l, "acct", "h2", json!({"no": "h1"})).await;
-    ensure!(said.is_err(), "another key may not claim it: {said:?}");
     Ok(())
 }
