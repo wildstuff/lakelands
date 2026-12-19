@@ -1373,7 +1373,8 @@ impl Catalog for Doors {
     }
 
     async fn recompute(&self, who: &Principal, what: Recompute) -> Result<Outcome> {
-        self.write_settled(who, true, move |c| c.recompute(&what)).await
+        self.write_settled(who, true, move |c| c.recompute(&what))
+            .await
     }
 
     async fn add_field(&self, who: &Principal, ty: &TypeName, field: FieldDecl) -> Result<Outcome> {
@@ -1436,7 +1437,8 @@ impl Catalog for Doors {
 
     async fn enact(&self, who: &Principal, change: Change, plan_id: &str) -> Result<Outcome> {
         let id = plan_id.to_owned();
-        self.write_settled(who, false, move |c| c.enact(change, &id)).await
+        self.write_settled(who, false, move |c| c.enact(change, &id))
+            .await
     }
 
     async fn migrate_value_type_apply(

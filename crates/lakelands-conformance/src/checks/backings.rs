@@ -617,8 +617,12 @@ async fn a_redeclaration_retries_a_failed_call_once_and_the_later_output_holds(
         "the door's caller, shown `place` without `name`, is described the type as before \
          the call; it was described {before} and then {after}"
     );
+    let (p1, p2) = (
+        filled(&l, "place", "p1", "name"),
+        filled(&l, "place", "p2", "name"),
+    );
+    let (p1, p2) = (p1.await?, p2.await?);
     let calls = made(token) - failed;
-    let (p1, p2) = (l.read("place", "p1").await?, l.read("place", "p2").await?);
     ensure!(
         calls == 1
             && value(&p1, "name") == Some(&json!("AT"))
@@ -665,7 +669,7 @@ async fn a_redeclaration_retries_a_failed_call_once_and_the_later_output_holds(
         "config": {"token": token, "echo": "code"}}),
     )
     .await?;
-    let p3 = l.read("place", "p3").await?;
+    let p3 = filled(&l, "place", "p3", "name").await?;
     ensure!(
         made(token) - failed == 1 && value(&p3, "name") == Some(&json!("BE")),
         "`lookup` declared again with a description retries the failed call for code BE once \

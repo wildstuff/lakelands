@@ -45,8 +45,13 @@ declaration in force has already cleared the type's vectors, so a read at
 the answer finds the records with their fields waiting, as 022 describes: no
 value and no `error`.
 
-**A host break, named for the release notes:** a host that reads vectors
-right after a declare now waits on `vector_coverage` first.
+**A host break, named for the release notes:** a host that reads what a
+declaration's sweep makes, right after the declaration answers, now waits
+for it: for vectors on `vector_coverage`; for a function-backed field by
+reading the record until the field holds a value or an `error`, as the
+reader of a `defer_computed_fields` write does (022); for a high-risk
+sweep's proposal by reading the proposals until it is there. No "sweep
+done" signal is added.
 
 ### A newer declaration of a type replaces that type's sweep still owed
 
@@ -136,13 +141,22 @@ Each run adds conformance checks that run on every engine:
 
 ### What it costs
 
-An estimate, to be measured by each run: roughly 250 product and 400
-specification lines across both runs. Conformance checks that read vectors
-right after a declare will need a wait on coverage, which is the bulk of the
-specification lines. The round's caps (129 500 product, 229 500
-specification) may need a raise, which is the operator's, by the rule in
-`docs/budgets.md`. The cfg-feature budget is untouched, the seam stays at
-116, and the log format does not move.
+Measured on the run that put a declaration's answer in force (lakelands#2265):
+22 product lines (128 848 to 128 870) and 180 specification lines (227 498 to
+227 678). The estimate before it, 250 and 400 lines, counted the coverage
+waits alone and missed three kinds of check that assumed the sweep ran
+before the answer: those reading a high-risk sweep's proposal, those reading
+a function-backed field, and those asserting the order of a backlog behind
+a sweep. Each now waits through one shared helper that asks again what the
+check reads, bounded at half a minute, and then asserts what it asserted
+before. The specification base is raised to its measured count by the rule
+in `docs/budgets.md`. The cfg-feature budget is untouched, the seam stays
+at 116, and the log format does not move.
+
+A deferred `recompute` raises one question this record does not settle: a
+key refusal (058) answers the write it stopped, and a sweep the lake runs by
+itself has no write left to answer. The three checks of that claim stay as
+they are until the question is decided.
 
 ## Why
 

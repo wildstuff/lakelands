@@ -147,7 +147,11 @@ impl Lake {
         match result {
             Ok(()) => {
                 w.behind = false;
-                let causes = w.owed[start..].iter().map(|o| o.cause);
+                // A sweep this fold replaced in place is owed by it too.
+                let first = events[0].position;
+                let causes = (w.owed.iter().enumerate())
+                    .filter(|(i, o)| *i >= start || o.cause >= first)
+                    .map(|(_, o)| o.cause);
                 OWING.with(|o| o.borrow_mut().extend(causes));
                 Ok(())
             }

@@ -324,7 +324,11 @@ async fn a_holder_of_only_proposes_its_own_records(store: Store) -> Held {
     let recomputed = cat.recompute(&l.own, Recompute::Function("pin_lookup".into()));
     let recomputed = recomputed.await;
     recomputed.must("recomputing `pin_lookup`")?;
-    let name = l.read("bill", "k2").await?.fields.get("name").cloned();
+    let name = filled(&l, "bill", "k2", "name")
+        .await?
+        .fields
+        .get("name")
+        .cloned();
     ensure!(
         name == Some(json!("k2")),
         "`k2`'s name must be filled; it reads {name:?}"

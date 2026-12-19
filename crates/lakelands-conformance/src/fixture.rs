@@ -1635,3 +1635,63 @@ pub async fn redescribed(l: &Lake, n: u64) -> Result<std::time::Duration, Failur
     times.sort();
     Ok(times[2])
 }
+
+/// Asks `look` until it answers `Some`, every 50 ms for half a minute at
+/// most, and answers that, or `None` once the time is up. A declaration
+/// answers once it is in force, and its sweep is the lake's own task
+/// (136): a check that reads what the sweep makes waits here, asking what
+/// it reads — [`covered`] for an embedding, the field for a function's
+/// output until it holds a value or an error, the proposals for a sweep
+/// proposed.
+pub async fn swept<T, F: Future<Output = Result<Option<T>, Failure>>>(
+    mut look: impl FnMut() -> F,
+) -> Result<Option<T>, Failure> {
+    for _ in 0..600 {
+        if let Some(t) = look().await? {
+            return Ok(Some(t));
+        }
+        pause(std::time::Duration::from_millis(50)).await;
+    }
+    Ok(None)
+}
+
+/// [`swept`] over the owner's read of `ty`'s `key` until `field` holds a value
+/// or an error other than the one it held when asked, as the reader of a
+/// deferred write waits (022); answers the last read.
+pub async fn filled(l: &Lake, ty: &str, key: &str, field: &str) -> Result<Record, Failure> {
+    let at = |r: &Record| {
+        r.meta
+            .get(field)
+            .filter(|m| m.error.is_some())
+            .map(|m| m.position)
+    };
+    let stale = at(&l.read(ty, key).await?);
+    let done = || async move {
+        let r = l.read(ty, key).await?;
+        let error = at(&r).is_some_and(|p| Some(p) != stale);
+        Ok((value(&r, field).is_some() || error).then_some(r))
+    };
+    match swept(done).await? {
+        Some(r) => Ok(r),
+        None => l.read(ty, key).await,
+    }
+}
+
+/// [`swept`] over `vector_coverage` of `ty`, until no embedding is due but
+/// one that failed, and fewer failed than when asked if any had: the sweep
+/// has asked for every text, a retry included.
+pub async fn covered(l: &Lake, ty: &str) -> Held {
+    let ty = &TypeName::from(ty);
+    let failed = || async move {
+        let c = l.cat.vector_coverage(&l.own, ty).await;
+        let c = c.must(&format!("asking vector_coverage of `{ty}`"))?.data;
+        let failed: u64 = c.iter().map(|c| c.failed).sum();
+        Ok::<_, Failure>((c.iter().all(|c| c.due == c.failed), failed))
+    };
+    let (_, was) = failed().await?;
+    let done = || async move {
+        let (asked, now) = failed().await?;
+        Ok((asked && (was == 0 || now < was)).then_some(()))
+    };
+    swept(done).await.map(drop)
+}

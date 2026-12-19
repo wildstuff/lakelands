@@ -93,6 +93,7 @@ async fn a_vector_the_log_holds_is_named_by_its_position_not_carried_again(
     }
     let from = store.head().await.must("reading the head")?;
     l.declare(notes_by(&["body"], EMBED_MODEL, 2)).await?;
+    covered(&l, "note").await?;
     let (carried, named) = carried_and_named(store.as_ref(), from).await?;
     ensure!(
         carried.len() == 2 && named.len() == 8,
@@ -165,6 +166,7 @@ async fn a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried(stor
     }
     let from = store.head().await.must("reading the head")?;
     l.declare(notes_by(&["body"], EMBED_MODEL, 2)).await?;
+    covered(&l, "note").await?;
     let (failed, named) = carried_and_named(store.as_ref(), from).await?;
     ensure!(
         failed.len() == 2 && named.is_empty(),
@@ -222,7 +224,8 @@ pub(super) fn notes_by(
 async fn recomputed(l: &Lake) -> Held {
     let what = lakelands_api::write::Recompute::Type("note".into());
     let done = l.cat.recompute(&l.own, what).await;
-    done.must("computing `note` again").map(drop)
+    done.must("computing `note` again")?;
+    covered(l, "note").await
 }
 
 /// Declare `note`, whose `vec` embeds `title` and `body`.
@@ -415,6 +418,7 @@ async fn a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_em
     }
     // Now made from `body` alone: two distinct texts for three records.
     l.declare(notes_by(&["body"], EMBED_MODEL, 2)).await?;
+    covered(&l, "note").await?;
     let (shared, own_body) = (
         embedded("Redeclared shared body"),
         embedded("Redeclared own body"),
@@ -479,6 +483,7 @@ async fn a_redeclaration_that_computes_nothing_differently_derives_no_record_aga
         vec![field("shelf", StorageKind::Text)],
     ))
     .await?;
+    covered(&l, "note").await?;
     let again = vec_of(store.as_ref(), "n1").await?;
     ensure!(
         is_east(&again),
@@ -582,7 +587,7 @@ async fn a_changed_function_declaration_derives_the_live_records_again(store: St
     };
     let (l, calls) = spot_failed(store.as_ref(), token, &spot(&["code"])).await?;
     l.declare(spot(&["code", "alt"])).await?;
-    let r = l.read("spot", "s1").await?;
+    let r = filled(&l, "spot", "s1", "name").await?;
     ensure!(
         made(token) > calls && value(&r, "name").is_some(),
         "`name` listing another input is a changed computing declaration: the live record is \
@@ -682,8 +687,9 @@ async fn an_embedded_vector_recomputes_the_derived_fields_that_read_it(store: St
     Ok(())
 }
 
-check! { EMBED_BESIDE_BACKLOG = a_write_beside_a_backlog_waits_for_the_batch_in_flight_and_its_own, "022, extended, and 008: while the embeddings a declaration made due over a type are being made, a write that owes nothing answers at once, and one that owes a call answers after the batch in flight and its own, its field visible from its answer, while the rest is still being made; the declaration answers once all of it is made, each text once", embedding }
-check! { EMBED_ORPHAN_SWEEP = an_abandoned_sweep_advances_one_batch_with_each_write_that_owes, "022, extended: the embeddings a declaration whose caller went away left due wait for no one; a later write that owes a call answers after its own batch and one batch of them, with the head as it stood before that batch (lakelands#935), and each such write advances them by a batch", embedding }
+check! { EMBED_BESIDE_BACKLOG = a_write_beside_a_backlog_waits_for_the_batch_in_flight_and_its_own, "022, extended, and 008: while the embeddings a declaration made due over a type are being made, a write that owes nothing answers at once, and one that owes a call answers after the batch in flight and its own, its field visible from its answer, while the rest is still being made; the declaration answers once in force (136), and the lake makes the rest, each text once", embedding }
+check! { EMBED_ORPHAN_SWEEP = a_sweep_whose_caller_went_away_is_finished_by_the_lake, "022, extended, and 136: the embeddings a declaration whose caller went away made due wait for no one; the lake makes every one of them by itself, each text once, and a later write that owes a call answers at its own output, no batch of theirs after it", embedding }
+check! { DECLARED_IN_FORCE = a_declaration_answers_in_force_before_the_embeddings_it_made_due, "136 (lakelands#2265): a declaration that makes embeddings due answers once it is in force, before they are made: as of its answer `vector_coverage` counts its records due and the record whose text the backend holds holds no vector; the lake then makes every one by itself, each text once", embedding }
 check! { EMBED_SWEEP_REKEYED = a_rekey_while_a_type_is_embedded_leaves_every_record_embedded_once, "022, extended, and 027: a re-key that lands while the embeddings a declaration made due over its type are being made answers at once, and every record is then embedded under its new key, each text once", embedding }
 
 /// `doc`, keyed by the writer, with `code` and `body`, holding `N` records
@@ -732,14 +738,22 @@ async fn came<F: std::future::Future<Output = bool>>(done: impl Fn() -> F) -> bo
     false
 }
 
-/// The embedding of `body` added to `doc`, setting `done` once answered.
-fn embedded_over<'a>(l: &'a Lake, done: &'a AtomicBool) -> Caller<'a, Held> {
+/// The embedding of `body` added to `doc`.
+fn embedded_over(l: &Lake) -> Caller<'_, Held> {
     Box::pin(async move {
         let vec = embedding("vec", 2, &["body"], EMBED_MODEL);
         let added = l.cat.add_field(&l.own, &"doc".into(), vec).await;
-        done.store(true, Ordering::Release);
         added.must("adding `vec` over `doc`").map(drop)
     })
+}
+
+/// Whether the first request of `doc`'s backlog reached the backend.
+async fn first_held(texts: &[String]) -> Held {
+    ensure!(
+        came(|| async { embedded(&texts[0]) == 1 }).await,
+        "the first request of `vec`'s backlog never reached the backend"
+    );
+    Ok(())
 }
 
 /// Every record of `doc` holds a vector, and each text was sent once.
@@ -763,65 +777,55 @@ async fn a_write_beside_a_backlog_waits_for_the_batch_in_flight_and_its_own(stor
     l.declare(type_decl("memo", vec![field("text", StorageKind::Text)]))
         .await?;
     let texts = backlog(&l, "beside", &[0, 150]).await?;
-    let done = AtomicBool::new(false);
-    let beside: Caller<'_, Held> = Box::pin(async {
-        ensure!(
-            came(|| async { embedded(&texts[0]) == 1 }).await,
-            "the first request of `vec`'s backlog never reached the backend"
-        );
-        l.upsert("memo", "m", json!({"text": "aside"})).await?;
-        ensure!(
-            !done.load(Ordering::Acquire) && embedded(&texts[N - 1]) == 0,
-            "a write that owes nothing answers while the backlog's first request is held: \
-             the backlog's last text must not be sent yet, and was sent {} times",
-            embedded(&texts[N - 1])
-        );
-        let before = store.head().await.must("reading the head")?;
-        let own: Caller<'_, Result<Option<Outcome>, Failure>> = Box::pin(async {
-            l.upsert("place", "p1", json!({"code": "AT"}))
-                .await
-                .map(Some)
-        });
-        let freed: Caller<'_, Result<Option<Outcome>, Failure>> = Box::pin(async {
-            let moved = || async { store.head().await.is_ok_and(|h| h > before) };
-            ensure!(came(moved).await, "the write of `p1` was never appended");
-            release(&texts[0]);
-            Ok(None)
-        });
-        let [own, released] = <[_; 2]>::try_from(join_all(vec![own, freed]).await)
-            .map_err(|_| Failure::new("two callers answer two outcomes"))?;
-        let (at, _) = (own?.map(|o| o.position()), released?);
-        let got = l.cat.get(&l.own, &"place".into(), get_at("p1", at)).await;
-        let name = got
-            .must("reading `p1` at its answer")?
-            .data
-            .fields
-            .get("name")
-            .cloned();
-        ensure!(
-            name == Some(json!("AT")) && !done.load(Ordering::Acquire),
-            "a write whose own call is due answers after the batch in flight and its own, \
-             while the backlog waits at its held request: as of its answer {at:?} `name` \
-             reads {name:?}, and the declaration had answered: {}",
-            done.load(Ordering::Acquire)
-        );
-        release(&texts[150]);
-        Ok(())
+    // The declaration answers once in force, its sweep the lake's (136).
+    embedded_over(&l).await?;
+    first_held(&texts).await?;
+    l.upsert("memo", "m", json!({"text": "aside"})).await?;
+    let last = || embedded(&texts[N - 1]);
+    ensure!(
+        last() == 0,
+        "a write that owes nothing answers while the backlog's first request is held: \
+         the backlog's last text must not be sent yet, and was sent {} times",
+        last()
+    );
+    let before = store.head().await.must("reading the head")?;
+    let own: Caller<'_, Result<Option<Outcome>, Failure>> = Box::pin(async {
+        l.upsert("place", "p1", json!({"code": "AT"}))
+            .await
+            .map(Some)
     });
-    for r in join_all(vec![embedded_over(&l, &done), beside]).await {
-        r?;
-    }
+    let freed: Caller<'_, Result<Option<Outcome>, Failure>> = Box::pin(async {
+        let moved = || async { store.head().await.is_ok_and(|h| h > before) };
+        ensure!(came(moved).await, "the write of `p1` was never appended");
+        release(&texts[0]);
+        Ok(None)
+    });
+    let [own, released] = <[_; 2]>::try_from(join_all(vec![own, freed]).await)
+        .map_err(|_| Failure::new("two callers answer two outcomes"))?;
+    let (at, _) = (own?.map(|o| o.position()), released?);
+    let got = l.cat.get(&l.own, &"place".into(), get_at("p1", at)).await;
+    let got = got.must("reading `p1` at its answer")?.data.fields;
+    let name = got.get("name").cloned();
+    ensure!(
+        name == Some(json!("AT")) && last() == 0,
+        "a write whose own call is due answers after the batch in flight and its own, \
+         while the backlog waits at its held request: as of its answer {at:?} `name` \
+         reads {name:?}, and the backlog's last text was sent {} times",
+        last()
+    );
+    release(&texts[150]);
+    covered(&l, "doc").await?;
     each_once(store.as_ref(), &texts).await
 }
 
-async fn an_abandoned_sweep_advances_one_batch_with_each_write_that_owes(store: Store) -> Held {
+async fn a_sweep_whose_caller_went_away_is_finished_by_the_lake(store: Store) -> Held {
     let token = "abandoned_sweep";
     let config = json!({"token": token, "echo": "code"});
     let l = super::backings::places(store.as_ref(), config).await?;
     let texts = backlog(&l, "abandoned", &[0]).await?;
-    // The declaration's caller goes away while its first request is held.
-    let done = AtomicBool::new(false);
-    let mut declared = embedded_over(&l, &done);
+    // The declaration's caller goes away, at its answer or before it, while
+    // the first request of its sweep is held.
+    let mut declared = embedded_over(&l);
     std::future::poll_fn(|cx| match declared.as_mut().poll(cx) {
         _ if embedded(&texts[0]) == 1 => std::task::Poll::Ready(()),
         std::task::Poll::Ready(_) => std::task::Poll::Ready(()),
@@ -829,51 +833,60 @@ async fn an_abandoned_sweep_advances_one_batch_with_each_write_that_owes(store: 
     })
     .await;
     drop(declared);
+    first_held(&texts).await?;
     release(&texts[0]);
-    let (mut covered, mut before) = (Vec::new(), Vec::new());
+    covered(&l, "doc").await?;
+    each_once(store.as_ref(), &texts).await?;
+    let mut last = Vec::new();
     for code in ["AT", "BE"] {
         let answered = l.upsert("place", code, json!({"code": code})).await?;
-        let c = store.vector_coverage(&"doc".into()).await;
-        covered.push(c.must("asking vector_coverage of `doc`")?[0].embedded);
-        before.push(answered.position() < store.head().await.must("reading the head")?);
+        last.push(answered.position() == store.head().await.must("reading the head")?);
     }
     ensure!(
-        before == [true, true],
-        "each write answers the head before the batch of the declaration's records it makes \
-         after its own; it answered the head after it: {before:?}"
-    );
-    ensure!(
-        !done.load(Ordering::Acquire) && covered == [64, 128],
-        "the declaration's caller went away; each later write that owes a call makes its own \
-         and one batch of the 64 records the declaration left, so `doc` holds 64 vectors and \
-         then 128; it held {covered:?}"
+        last == [true, true],
+        "the sweep was the lake's, finished without a later write: each write that owes a \
+         call answers the head at its own output, with no batch of the sweep after it; \
+         {last:?}"
     );
     Ok(())
+}
+
+async fn a_declaration_answers_in_force_before_the_embeddings_it_made_due(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let texts = backlog(&l, "in_force", &[0]).await?;
+    let mut doc = coded();
+    doc.fields.push(embedding("vec", 2, &["body"], EMBED_MODEL));
+    l.declare(doc).await?;
+    let c = l.cat.vector_coverage(&l.own, &"doc".into()).await;
+    let c = c.must("asking vector_coverage of `doc`")?.data;
+    let first = value(&l.read("doc", "m000").await?, "vec").cloned();
+    let due = matches!(c.as_slice(), [one] if one.due > 0);
+    release(&texts[0]);
+    ensure!(
+        due && first.is_none(),
+        "declaring `vec` over {N} records, the first text held by the backend, answers \
+         once in force, before its sweep: as of the answer some record is due and `m000` \
+         holds no vector; vector_coverage answered {c:?} and `m000` holds {first:?}"
+    );
+    covered(&l, "doc").await?;
+    each_once(store.as_ref(), &texts).await
 }
 
 async fn a_rekey_while_a_type_is_embedded_leaves_every_record_embedded_once(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
     let texts = backlog(&l, "rekeyed", &[0]).await?;
-    let done = AtomicBool::new(false);
-    let rekey: Caller<'_, Held> = Box::pin(async {
-        ensure!(
-            came(|| async { embedded(&texts[0]) == 1 }).await,
-            "the first request of `vec`'s backlog never reached the backend"
-        );
-        let mut to = coded();
-        to.fields.push(embedding("vec", 2, &["body"], EMBED_MODEL));
-        to.key = vec!["code".into()];
-        l.migrate(to).await?;
-        ensure!(
-            !done.load(Ordering::Acquire),
-            "the re-key answers while the backlog's first request is held"
-        );
-        release(&texts[0]);
-        Ok(())
-    });
-    for r in join_all(vec![embedded_over(&l, &done), rekey]).await {
-        r?;
-    }
+    embedded_over(&l).await?;
+    first_held(&texts).await?;
+    let mut to = coded();
+    to.fields.push(embedding("vec", 2, &["body"], EMBED_MODEL));
+    to.key = vec!["code".into()];
+    l.migrate(to).await?;
+    ensure!(
+        embedded(&texts[N - 1]) == 0,
+        "the re-key answers while the backlog's first request is held"
+    );
+    release(&texts[0]);
+    covered(&l, "doc").await?;
     each_once(store.as_ref(), &texts).await
 }
 
@@ -1591,6 +1604,7 @@ async fn no_request_carries_more_than_sixty_four_texts(store: Store, reopen: Reo
         vec![title(), embedding("vec", 2, &["title"], model)],
     ))
     .await?;
+    covered(&l, "batch").await?;
     let sizes = backing::embed_call_sizes(model);
     ensure!(
         sizes.iter().all(|n| *n <= 64) && sizes.iter().sum::<usize>() == 150,
@@ -1741,6 +1755,7 @@ async fn piers(l: &Lake, titles: &[String]) -> Result<usize, Failure> {
     let before = backing::embed_calls();
     let vec = embedding("vec", 2, &["title"], EMBED_MODEL);
     l.declare(type_decl("pier", vec![title(), vec])).await?;
+    covered(l, "pier").await?;
     Ok(backing::embed_calls() - before)
 }
 
@@ -1783,6 +1798,7 @@ async fn a_text_the_backend_refuses_fails_alone_in_its_batch(store: Store) -> He
     let what = lakelands_api::write::Recompute::Type("pier".into());
     let fut = l.cat.recompute(&l.own, what);
     fut.await.must("computing `pier` again")?;
+    covered(&l, "pier").await?;
     let calls = backing::embed_calls() - before;
     ensure!(
         p8.as_deref() == Some("east") && calls == 0 && embedded(&titles[5]) == sent,

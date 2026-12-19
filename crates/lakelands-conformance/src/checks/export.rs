@@ -1145,6 +1145,9 @@ async fn exported_lake(store: Store, reopen: &crate::Reopen) -> Result<(Store, P
     let echoed = computed_by("echoed", Text, "echo", &["word"]);
     let added = cat.add_field(own, &"said".into(), echoed).await;
     added.must("adding `echoed` to `said`")?;
+    for key in ["w1", "w2"] {
+        crate::fixture::filled(&l, "said", key, "echoed").await?;
+    }
     let earlier = store.head().await.must("reading the head")?;
     store.checkpoint().await.must("checkpointing")?;
     invoices(store, 3, 2).await?;
