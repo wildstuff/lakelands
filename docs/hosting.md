@@ -503,26 +503,34 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     values arrive redacted, and needs no key for a version it destroyed,
     while a value under a version it left needs the key store as
     before;
-  - **its cost** grows with the log, not with the selection: the act
-    is a rebuild. Taking back half of a lake of one event a record, in
-    a release build, held the writer 9.3 s at 100 000 records and
-    149 s at 1 000 000 on SQLite, and 77 s and 891 s (14.8 min) on
-    PostgreSQL, about 1.4 times a plain rebuild after it (644 s); that
-    PostgreSQL database was 3.1 GB. The preflight's `expected_ms`
-    under-reads the act on both: 59 s at 1 000 000 on SQLite and 402 s
-    on PostgreSQL, 2.5 and 2.2 times too low, read at the engine's
-    constant. That figure is an estimate: the log's events at the rate
-    the handle's last rebuild measured (a `rebuild()`, an act's, or an
-    open's that rebuilt the projection), or, on a handle that has not
-    rebuilt, at the engine's constant rate, measured on a plain type,
-    which a lake of derived fields and kept views folds slower than;
-    the time of the handle's last reclaim, which a handle that has not
-    reclaimed does not count; and the preflight's own walk of the log,
-    which the act walks again. The rate and the reclaim's time live with the open handle, never
-    in the lake: a host that runs `rebuild()` and `compact()` through
-    the handle it will forget from, in a quiet moment, has its preflight
-    read the lake's own figures (lakelands#1152), while each CLI command
-    opens a handle of its own and reads the constant. Plan the act's
+  - **its cost** follows the selection where the act goes the scoped
+    way, and the log where it falls back. Since 0.23.0 a take-back or an
+    erase plans a scoped refold: it refolds the records the selection
+    touches, a page at a time, each page a turn of the writer. It takes
+    the rebuild instead where the preflight's `way` says so: a page that
+    refolds more events than `limits.page_events`, a case the planner
+    does not handle, or a scoped refold expected to take longer than
+    the rebuild. The figures below are of the rebuild, which is what
+    the act did before 0.23.0 and still does on that fallback: taking
+    back half of a lake of one event a record, in a release build, held
+    the writer 9.3 s at 100 000 records and 149 s at 1 000 000 on SQLite,
+    and 77 s and 891 s (14.8 min) on PostgreSQL, about 1.4 times a plain
+    rebuild after it (644 s); that PostgreSQL database was 3.1 GB. The
+    preflight's `expected_ms` under-read the rebuild on both: 59 s at
+    1 000 000 on SQLite and 402 s on PostgreSQL, 2.5 and 2.2 times too
+    low, read at the engine's constant. The rebuild's estimate is the
+    log's events at the rate the last rebuild measured (a `rebuild()`, an
+    act's, or an open's that rebuilt the projection), or, where none was
+    measured, at the engine's constant rate, measured on a plain type,
+    which a lake of derived fields and kept views folds slower than; the
+    time of the last reclaim, which a lake that has not reclaimed does
+    not count; and the preflight's own walk of the log, which the act
+    walks again. The rate and the reclaim's time are kept in the
+    projection's `sys:timed` row, put at each reclaim (lakelands#1486),
+    so a handle that has run neither reads the lake's measured figures,
+    and so does each CLI command after an act; a rebuild forgets the row
+    until the reclaim after it, and where the row holds none the constant
+    stands. Plan the act's
     window by the measured times all the same.
   **Erasing a record's or a field's values**
   (`docs/decisions/115-a-record-s-or-a-field-s-values-can-be-erased.md`):
@@ -533,7 +541,9 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   source and taking back its values. It never takes key fields, reference
   fields, `initial` values or those of a `sys.` type: it counts them in
   `kept` and the record stays live. A record's or a field's erase
-  redacts and destroys no key; it appends one `values_erased`, and
+  redacts, and destroys the key of a delivery sealed apart that it takes
+  whole (item 6 of the delivery list below); it appends one
+  `values_erased`, and
   `require_shredded` refuses it, `erase_not_shredded`, while a value is
   plaintext. Erasing a quarantined row destroys the apart key of its
   delivery, if it had one. It has no command and no door: a host calls
@@ -1196,7 +1206,7 @@ fit (`docs/decisions/087-an-ingest-may-carry-a-delivery-per-record-each-sealed-a
 5. **What the report says.** `RemoveReport::said`: the values taken,
    those shredded and those redacted only, the records retired, what is
    kept of another hand, and the keys destroyed. Read the preflight's
-   first; the act is a rebuild, as the cost note above says.
+   first; the act's cost is the one the cost note above gives.
 6. **What stays plaintext whatever is done.** Key fields, reference
    fields and source ids: a person named in a key, a reference or the
    source's id is not erased by this act. Keep people out of them (a
@@ -1409,6 +1419,31 @@ write to the writer over the writer's REST door, the link between hosts.
   orders and mirrors start once every lease is held. A takeover that
   fails ends the command with its error. A lake never written yet has
   no writer to stand by: the first `serve` makes it and holds its lease.
+
+  **A standby's keys.** The lease moves; the keys do not. A lake's
+  keys are the file `<lake>.keys.db` of the keyring directory the
+  standby's own root names (`keys.keyring`), and the lease says nothing
+  of it. On SQLite the standby runs where the lake's directory is, and
+  so can share the root and its keyring. On PostgreSQL a standby may run
+  on another machine, under a root and a keyring of its own, and that
+  keyring is a copy of the writer's. A copy goes wrong two ways until
+  lakelands#2268 is built:
+  - a key the writer makes after the copy is not in it: after a takeover
+    the values sealed under it cannot be read there, `key_missing`;
+  - a destroy on the writer does not reach it: a value erased or
+    forgotten on the writer stays readable on the standby.
+
+  Until then a host refreshes the standby's copy from the writer's
+  keyring, regularly and after every erasure: `lakelands backup --to
+  <dir> --keys-to <staging>` on the writer's root writes a consistent
+  copy of the whole file, which holds the new keys and knows the
+  destroys (`--keys-to` must be outside the keyring's own directory);
+  move that file over the standby's `<lake>.keys.db`, then restart the
+  standby, since a running process holds the file it opened and does not
+  see a replaced one. A copy taken between refreshes still lacks the
+  newest keys, so the refresh is a bound on the gap, not the end of it,
+  and an erasure on the writer is not complete for the lake until the
+  standby has been refreshed after it.
 
 `Location.writers` is a new member and `Location` has no `Default`: a
 host that builds a location as a literal adds `writers: vec![]`. A host
