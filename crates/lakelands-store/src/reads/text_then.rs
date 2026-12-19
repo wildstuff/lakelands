@@ -5,7 +5,7 @@
 use super::*;
 
 use lakelands_api::engine::TextCounts;
-use lakelands_core::engines::Counts;
+use lakelands_core::engines::{Counts, Text};
 
 impl<'a> Reader<'a> {
     /// The first stage of a search with `text_as_of`: its page and one
@@ -16,7 +16,7 @@ impl<'a> Reader<'a> {
     /// the head (025).
     pub(super) fn text_then(&self, s: &Search) -> Result<First> {
         let (decl, named, filter, ranks) = self.searched(s)?;
-        let SearchMode::Lexical { text, .. } = &s.mode else {
+        let Some(text) = Text::of(&s.mode) else {
             unreachable!("a search with `text_as_of` is lexical (`Search::misfit`)");
         };
         let (read, mut offset) = (search_read(s), 0);
@@ -56,13 +56,13 @@ impl<'a> Reader<'a> {
         weights.extend(own.map(|(f, w)| (f.to_string(), *w)));
         let weight = |f: &FieldName| Some((f.clone(), *weights.get(f.as_str())?));
         let weights = fields.iter().filter_map(weight).collect();
-        let (mut counts, asked) = (TextCounts::default(), (text.as_str(), Some(&fields[..])));
+        let (mut counts, asked) = (TextCounts::default(), (text, Some(&fields[..])));
         core_engines::text_stats(&decl, &told, asked, &mut counts);
         let counted = Counts::Counted(&counts);
         let ranked =
             core_engines::lexical(&decl, &told, text, asked.1, &weights, counted, u32::MAX);
         let tag = decl.language.clone().unwrap_or_default();
-        let query = core_engines::tokens(text, &tag);
+        let query = text.terms(&tag);
         let (mut hits, page) = (Vec::new(), s.k.max(1) as usize + 1);
         for (key, score) in ranked.into_iter().skip(offset).take(page) {
             let r = rows.iter().find(|r| r.key == key);

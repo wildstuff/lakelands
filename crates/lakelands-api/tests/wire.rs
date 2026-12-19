@@ -3,7 +3,7 @@
 //! a change every client notices.
 
 use lakelands_api::expr::{CmpOp, Condition, Expr, Literal};
-use lakelands_api::query::{Pattern, Projection, Walk};
+use lakelands_api::query::{Pattern, Projection, Search, SearchMode, Walk};
 use lakelands_api::write::ProposedWrite;
 use lakelands_api::{Error, Find, Outcome, Position, ReadAt, Refusal, Timestamp, Version};
 use serde_json::json;
@@ -592,4 +592,21 @@ fn write_context_asked_through_on_the_wire() {
     let wire = serde_json::to_value(&named).unwrap();
     assert_eq!(wire["asked_through"], "mcp_stdio");
     assert_eq!(serde_json::from_value::<WriteContext>(wire).unwrap(), named);
+}
+
+#[test]
+fn a_lexical_search_takes_prefix_last_and_one_without_it_reads_as_before() {
+    let older = json!({"type": "person", "mode": "lexical", "text": "An", "k": 5});
+    let mut newer = older.clone();
+    newer["prefix_last"] = json!(true);
+    for (written, asked) in [(older, false), (newer, true)] {
+        let search: Search = serde_json::from_value(written.clone()).unwrap();
+        let SearchMode::Lexical { prefix_last, .. } = search.mode else {
+            panic!("not lexical")
+        };
+        assert_eq!(prefix_last, asked);
+        let again = serde_json::to_value(&search).unwrap();
+        assert_eq!(again.get("prefix_last"), written.get("prefix_last"));
+        assert_eq!(serde_json::from_value::<Search>(again).unwrap(), search);
+    }
 }

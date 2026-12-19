@@ -2584,6 +2584,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     text: "t".into(),
                     fields: Some(vec!["f".into()]),
                     text_fields: None,
+                    prefix_last: false,
                 },
                 SearchMode::Vector {
                     field: "f".into(),

@@ -32,6 +32,7 @@
 
 mod snowball;
 
+pub(crate) use snowball::spelled_last;
 pub use snowball::stem_tokens;
 
 /// The one token loop of the pipeline: each run of alphanumeric

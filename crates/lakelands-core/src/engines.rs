@@ -48,7 +48,7 @@ use lakelands_api::event::SegmentDigest;
 use lakelands_api::expr::{CmpOp, Condition, Expr, Literal};
 use lakelands_api::id::{FieldName, LakeId, Position, RecordKey, RelationName, TypeName};
 use lakelands_api::ontology::{ComputedAt, FieldDecl, StorageKind, TypeDecl};
-use lakelands_api::query::{Edge, MATCH_SPANS, Matched, Span};
+use lakelands_api::query::{Edge, MATCH_SPANS, Matched, SearchMode, Span};
 use lakelands_api::read::{Direction, Order, OrderBy};
 use lakelands_api::record::{FieldMeta, Origin, Record, StoredRecord, Value};
 use lakelands_api::time::Timestamp;
@@ -2815,6 +2815,83 @@ pub fn tokens(text: &str, tag: &str) -> BTreeSet<String> {
     token_list(text, tag).collect()
 }
 
+/// Sets a query's prefix term apart, `begun*word`: the start a record's
+/// token may have, or the word it may be. No token holds it.
+const BEGINS: char = '*';
+
+/// The text a search ranks by, as it was asked.
+#[derive(Clone, Copy, Debug)]
+pub struct Text<'a> {
+    pub words: &'a str,
+    /// The last word also matches every indexed term it begins.
+    pub prefix_last: bool,
+}
+
+impl<'a> From<&'a str> for Text<'a> {
+    fn from(words: &'a str) -> Self {
+        let prefix_last = false;
+        Self { words, prefix_last }
+    }
+}
+
+impl<'a> Text<'a> {
+    /// The text `mode` ranks by; a vector search has none.
+    pub fn of(mode: &'a SearchMode) -> Option<Self> {
+        match mode {
+            SearchMode::Lexical {
+                text, prefix_last, ..
+            } => Some(Self {
+                words: text,
+                prefix_last: *prefix_last,
+            }),
+            SearchMode::Hybrid { text, .. } => Some(text.as_str().into()),
+            SearchMode::Vector { .. } => None,
+        }
+    }
+
+    /// The query terms under the language `tag`: the distinct tokens,
+    /// and with `prefix_last`, for a last word of two characters or
+    /// more, one more. A token counts toward that one where it begins
+    /// with the word as typed, not stemmed and spelled as the index
+    /// spells letters, or is the word's own token: a record holding the word itself counts both,
+    /// so it ranks above one holding only a longer word.
+    pub fn terms(self, tag: &str) -> BTreeSet<String> {
+        let mut terms = tokens(self.words, tag);
+        let typed = token_list(self.words, "").last();
+        let typed = typed.filter(|t| self.prefix_last && t.chars().count() >= 2);
+        if let (Some(_), Some(word)) = (typed, token_list(self.words, tag).last()) {
+            let begun = crate::stem::spelled_last(self.words, tag);
+            terms.extend(begun.map(|begun| format!("{begun}{BEGINS}{word}")));
+        }
+        terms
+    }
+}
+
+fn prefix_term(query: &BTreeSet<String>) -> Option<&String> {
+    query.iter().find(|t| t.contains(BEGINS))
+}
+
+/// The start `query`'s prefix term asks for: an engine's candidates hold
+/// every token that begins with it too.
+pub fn begun(query: &BTreeSet<String>) -> Option<&str> {
+    prefix_term(query)?.split_once(BEGINS).map(|t| t.0)
+}
+
+/// The terms of `query` a record's `token` counts toward: itself where
+/// asked, and `begins`, the query's prefix term, where the token begins
+/// with its start or is its word.
+fn counted<'q>(
+    query: &'q BTreeSet<String>,
+    begins: Option<&'q String>,
+    token: &str,
+) -> impl Iterator<Item = &'q String> {
+    let begins = begins.filter(|t| {
+        let parts = t.split_once(BEGINS);
+        parts.is_some_and(|(begun, word)| token.starts_with(begun) || token == word)
+    });
+    query.get(token).into_iter().chain(begins)
+}
+
 /// The tokens of `text` under the language `tag`, in text order, repeats
 /// kept: a field's length and a token's frequency in it count these.
 fn token_list(text: &str, tag: &str) -> impl Iterator<Item = String> {
@@ -2869,10 +2946,11 @@ pub fn matched(
     tag: &str,
 ) -> BTreeMap<FieldName, Matched> {
     let at = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-    let mut out = BTreeMap::new();
+    let (mut out, begins) = (BTreeMap::new(), prefix_term(query));
     for (field, text) in searched_texts(decl, &record.fields, Some(fields)) {
         let (mut spans, mut count) = (Vec::new(), 0u32);
-        let found = crate::stem::stem_tokens(text, tag).filter(|t| query.contains(&t.2));
+        let asked = |t: &str| counted(query, begins, t).next().is_some();
+        let found = crate::stem::stem_tokens(text, tag).filter(|t| asked(&t.2));
         for (start, end, _) in found {
             count = count.saturating_add(1);
             if spans.len() < MATCH_SPANS {
@@ -2900,12 +2978,13 @@ fn field_counts<'d>(
     query: &BTreeSet<String>,
 ) -> impl Iterator<Item = (&'d FieldName, u64, BTreeMap<String, u64>)> {
     let tag = decl.language.as_deref().unwrap_or("");
+    let begins = prefix_term(query);
     searched_texts(decl, &record.fields, fields).filter_map(move |(f, text)| {
         let (mut len, mut tf) = (0, BTreeMap::new());
         for t in token_list(text, tag) {
             len += 1;
-            if query.contains(&t) {
-                *tf.entry(t).or_insert(0u64) += 1;
+            for term in counted(query, begins, &t) {
+                *tf.entry(term.clone()).or_insert(0u64) += 1;
             }
         }
         (len > 0).then_some((f, len, tf))
@@ -2926,13 +3005,13 @@ pub fn text_lengths(decl: &TypeDecl, record: &StoredRecord) -> Vec<(FieldName, u
 /// heads whose field holds a token and the tokens they hold there; for
 /// each query token, the heads that hold it in a searched field. `heads`
 /// are live heads counted over, each as its reader is told it.
-pub fn text_stats(
+pub fn text_stats<'t>(
     decl: &TypeDecl,
     heads: impl IntoIterator<Item = impl std::borrow::Borrow<StoredRecord>>,
-    (text, fields): (&str, Option<&[FieldName]>),
+    (text, fields): (impl Into<Text<'t>>, Option<&[FieldName]>),
     out: &mut TextCounts,
 ) {
-    let query = tokens(text, decl.language.as_deref().unwrap_or(""));
+    let query = text.into().terms(decl.language.as_deref().unwrap_or(""));
     for r in heads {
         let mut held = BTreeSet::new();
         for (f, len, tf) in field_counts(decl, r.borrow(), fields, &query) {
@@ -2963,6 +3042,10 @@ pub fn ranked_text<E>(
         return Ok(Vec::new());
     };
     let (fields, weights) = (fields.as_deref(), &asked.text_weights);
+    let text = Text {
+        words: text,
+        prefix_last: asked.prefix_last,
+    };
     let candidates = candidates.into_iter();
     Ok(match &asked.text_stats {
         Some(TextStats::Counted(counted)) => {
@@ -3010,16 +3093,16 @@ const B: f64 = 0.75;
 /// An engine may hand in any superset of the hits: a record whose named
 /// fields hold no query token scores nothing and is dropped here, before
 /// the ranking is cut at `k`.
-pub fn lexical(
+pub fn lexical<'t>(
     decl: &TypeDecl,
     candidates: impl IntoIterator<Item = impl std::borrow::Borrow<StoredRecord>>,
-    text: &str,
+    text: impl Into<Text<'t>>,
     fields: Option<&[FieldName]>,
     weights: &BTreeMap<FieldName, f64>,
     counts: Counts<'_>,
     k: u32,
 ) -> Vec<(RecordKey, f64)> {
-    let query = tokens(text, decl.language.as_deref().unwrap_or(""));
+    let query = text.into().terms(decl.language.as_deref().unwrap_or(""));
     let held: Vec<_> = candidates
         .into_iter()
         .filter(|r| !r.borrow().retired)

@@ -86,6 +86,7 @@ fn lexical_in(names: &[&str]) -> SearchMode {
         text: "harbour quayside".into(),
         fields: named(names),
         text_fields: None,
+        prefix_last: false,
     }
 }
 
@@ -349,6 +350,7 @@ async fn a_hybrid_search_limited_to_named_fields_still_probes_what_its_vector_is
             text: "harbour".into(),
             fields: named(&["note"]),
             text_fields: None,
+            prefix_last: false,
         },
         "the reader's lexical search in `note`",
     )
