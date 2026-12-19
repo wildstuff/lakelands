@@ -20,7 +20,7 @@ use lakelands_api::ontology::{
 };
 use lakelands_api::principal::TypeGrants;
 use lakelands_api::query::{Depth, Pattern, Projection, Search, SearchMode, Start, Step, Walk};
-use lakelands_api::read::{AggFunc, AggMeasure, Direction, Order, OrderBy};
+use lakelands_api::read::{AggFunc, AggMeasure, Direction, Order, OrderBy, VectorCoverage};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::write::Declaration;
 use lakelands_api::{
@@ -1677,21 +1677,21 @@ pub async fn filled(l: &Lake, ty: &str, key: &str, field: &str) -> Result<Record
     }
 }
 
-/// [`swept`] over `vector_coverage` of `ty`, until no embedding is due but
-/// one that failed, and fewer failed than when asked if any had: the sweep
-/// has asked for every text, a retry included.
+/// [`swept`] over `vector_coverage` of `ty` until every text due was asked and failed.
 pub async fn covered(l: &Lake, ty: &str) -> Held {
-    let ty = &TypeName::from(ty);
-    let failed = || async move {
-        let c = l.cat.vector_coverage(&l.own, ty).await;
-        let c = c.must(&format!("asking vector_coverage of `{ty}`"))?.data;
-        let failed: u64 = c.iter().map(|c| c.failed).sum();
-        Ok::<_, Failure>((c.iter().all(|c| c.due == c.failed), failed))
-    };
-    let (_, was) = failed().await?;
+    coverage_until(l, ty, |c| c.due == c.failed).await
+}
+
+/// [`covered`] for a retry meant to embed every failed text: until none is due.
+pub async fn recovered(l: &Lake, ty: &str) -> Held {
+    coverage_until(l, ty, |c| c.due == 0).await
+}
+
+async fn coverage_until(l: &Lake, ty: &str, done: fn(&VectorCoverage) -> bool) -> Held {
     let done = || async move {
-        let (asked, now) = failed().await?;
-        Ok((asked && (was == 0 || now < was)).then_some(()))
+        let c = l.cat.vector_coverage(&l.own, &TypeName::from(ty)).await;
+        let c = c.must(&format!("asking vector_coverage of `{ty}`"))?.data;
+        Ok(c.iter().all(done).then_some(()))
     };
     swept(done).await.map(drop)
 }

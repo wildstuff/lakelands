@@ -228,7 +228,7 @@ async fn recomputed(l: &Lake) -> Held {
     let what = lakelands_api::write::Recompute::Type("note".into());
     let done = l.cat.recompute(&l.own, what).await;
     done.must("computing `note` again")?;
-    covered(l, "note").await
+    crate::fixture::recovered(l, "note").await
 }
 
 /// Declare `note`, whose `vec` embeds `title` and `body`.
@@ -486,7 +486,7 @@ async fn a_redeclaration_that_computes_nothing_differently_derives_no_record_aga
         vec![field("shelf", StorageKind::Text)],
     ))
     .await?;
-    covered(&l, "note").await?;
+    crate::fixture::recovered(&l, "note").await?;
     let again = vec_of(store.as_ref(), "n1").await?;
     ensure!(
         is_east(&again),

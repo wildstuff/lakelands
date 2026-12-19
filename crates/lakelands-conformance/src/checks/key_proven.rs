@@ -686,7 +686,7 @@ async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
         .recompute(&l.own, Recompute::Type("person".into()))
         .await
         .must("recomputing with the key given back")?;
-    covered(&l, "person").await?;
+    crate::fixture::recovered(&l, "person").await?;
     let v1 = read(&l, "p1", "vec").await?;
     ensure!(
         east(&v1),
