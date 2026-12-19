@@ -1128,16 +1128,12 @@ fn answer_lines(raw: &[u8]) -> Vec<serde_json::Value> {
 #[tokio::test]
 async fn an_answer_past_the_body_bound_needs_a_client_that_reads() {
     // A body larger than a socket buffer grows to on any system, so the
-    // client's write cannot end in the kernel. Linux needs more than 40 000
-    // windows here (40 000 was taken whole) and takes about 52 s, since the
-    // server's own 15 s wait for the stalled client is part of the claim:
-    // INTERIM, the count is only the smallest measured to stall on that
-    // host, and lakelands#2306 is the proof that does not depend on it.
-    const WINDOWS: usize = if cfg!(target_os = "macos") {
-        100_000
-    } else {
-        50_000
-    };
+    // client's write cannot end in the kernel. 50 000 windows stall the
+    // ingest on one Linux host (40 000 do not) and are taken whole on the CI
+    // runner, whose buffers are larger, so no smaller count holds on every
+    // host: INTERIM, and lakelands#2306 is the proof that does not depend
+    // on the host.
+    const WINDOWS: usize = 100_000;
     const STALL: std::time::Duration = std::time::Duration::from_secs(15);
     let store = rest_lake(Backend::Memory).await;
     let bounds = Bounds {
