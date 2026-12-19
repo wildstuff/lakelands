@@ -1053,8 +1053,9 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// how many of the next views are had as asked (123); and how many of
 /// the next appends land and then answer that the lease was lost, the
 /// commit in doubt, and how many are refused so, appending nothing; either
-/// gives the lease up first (126).
-pub type Fails = Arc<[AtomicU32; 19]>;
+/// gives the lease up first (126); and how many output rows of a seam
+/// outside `sys:` the projection was asked to put (lakelands#2105).
+pub type Fails = Arc<[AtomicU32; 20]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1395,6 +1396,9 @@ impl ProjectionStore for Reclaims {
         output: &Value,
         at: Position,
     ) -> lakelands_api::Result<()> {
+        if !seam.starts_with("sys:") {
+            self.fails[19].fetch_add(1, Ordering::SeqCst);
+        }
         self.inner.projection().put_output(seam, input, output, at)
     }
     fn mark_applied(&self, applied: &lakelands_api::engine::Applied) -> lakelands_api::Result<()> {

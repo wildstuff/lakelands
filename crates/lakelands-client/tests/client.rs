@@ -16,7 +16,9 @@ use lakelands_api::location::Limits;
 use lakelands_api::read::Get;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::{FEED_EXAMINED, FeedFilter};
-use lakelands_api::write::{MigrationReport, WriteOpts};
+use lakelands_api::write::{
+    Committed, IngestOpts, IngestWindow, MigrationReport, Outcome, WindowEnd, WindowId, WriteOpts,
+};
 use lakelands_api::{LakeId, LakeStore, Principal, Timestamp, WriteContext};
 use lakelands_client::{ApiKey, RemoteConfig, RemoteLake};
 use lakelands_door_checks::checks::{Cast, patch, setup};
@@ -132,6 +134,7 @@ async fn every_error_comes_back_as_the_error_the_server_answered() {
         report_id: "r".into(),
         more: true,
         relations: Vec::new(),
+        added: Vec::new(),
         carried: Vec::new(),
         recomputed: None,
         unlive: Vec::new(),
@@ -285,6 +288,7 @@ async fn ingest_answers_each_window_and_ends_on_a_refused_record() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let collect = |records: Vec<SourceRecord>| {
         let (c, who) = (f.catalog.clone(), f.cast.importer.clone());
@@ -571,6 +575,7 @@ async fn a_poll_over_the_wire_that_matches_nothing_reaches_the_head() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     });
     let records = lakelands_door_checks::stream::of(records.collect());
     let bank = SourceId::from("bank");
@@ -1227,6 +1232,7 @@ async fn an_ingests_delivery_id_goes_over_the_wire() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let (bank, who) = (SourceId::from("bank"), &f.cast.importer);
     let remote = remote.catalog(WriteContext::default());
@@ -1373,7 +1379,6 @@ async fn an_ingests_sealed_apart_goes_over_the_wire() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_ingests_commit_window_goes_over_the_wire() {
     use lakelands_api::ontology::StorageKind;
-    use lakelands_api::write::IngestOpts;
     use lakelands_conformance::fixture::{self as fx, Lake};
     let store = common::memory_lake("window", Limits::default()).await;
     let feed = fx::type_decl("feed", vec![fx::sourced("body", StorageKind::Text)]);
@@ -1401,6 +1406,133 @@ async fn an_ingests_commit_window_goes_over_the_wire() {
             && matches!(err.case(), Some(Said { case: Case::LimitRange { max: m }, .. }) if *m == max),
         "{err:?}"
     );
+}
+
+/// A served lake that takes the type `feed`, and the client of it.
+async fn held_windows(lake: &str) -> (Arc<dyn LakeStore>, RemoteLake) {
+    use lakelands_api::ontology::StorageKind;
+    use lakelands_conformance::fixture::{self as fx, Lake};
+    let store = common::memory_lake(lake, Limits::default()).await;
+    let feed = fx::type_decl("feed", vec![fx::sourced("body", StorageKind::Text)]);
+    Lake::of(store.as_ref()).declare(feed).await.unwrap();
+    let (addr, keys) = common::serve(store.clone()).await;
+    let remote = common::remote(addr, store.lake(), keys);
+    (store, remote)
+}
+
+/// The options of a call of the held window `w` that ends in `end`.
+fn window(end: WindowEnd) -> IngestOpts {
+    let id = WindowId("w".into());
+    IngestOpts {
+        window: Some(IngestWindow { id, end }),
+        ..IngestOpts::default()
+    }
+}
+
+/// `records`, sent into the window `w` from the source `wire`, and what the
+/// call answered.
+async fn held(
+    store: &dyn LakeStore,
+    end: WindowEnd,
+    keys: &[&str],
+) -> lakelands_api::Result<Vec<Committed>> {
+    use lakelands_conformance::fixture as fx;
+    let records = (keys.iter())
+        .map(|k| fx::source_record("feed", k, json!({"body": "x"})))
+        .collect();
+    let (catalog, own) = (store.catalog(WriteContext::default()), owner(store.lake()));
+    let source = SourceId::from("wire");
+    lakelands_api::ingest_all_with(catalog.as_ref(), &own, &source, window(end), records).await
+}
+
+/// Whether a call was refused as one of a window that is not held.
+fn unheld(said: &lakelands_api::Result<Vec<Committed>>) -> bool {
+    let case = said.as_ref().err().and_then(Error::case);
+    matches!(case, Some(said) if said.case == Case::IngestWindowUnknown)
+}
+
+/// A held window goes over the wire, its id and its end each in its own
+/// parameter: an `open` and a `hold` answer nothing and move no head, the
+/// `commit` answers one window of all their records, and an `abandon`
+/// leaves nothing to commit (lakelands#2201).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_window_goes_over_the_wire() {
+    let (store, remote) = held_windows("held").await;
+    let head = store.head().await.unwrap();
+    for (end, keys) in [
+        (WindowEnd::Open, ["k0", "k1"]),
+        (WindowEnd::Hold, ["k2", "k3"]),
+    ] {
+        let said = held(&remote, end, &keys).await.expect("staged");
+        assert!(said.is_empty(), "{end:?}: {said:?}");
+    }
+    assert_eq!(store.head().await.unwrap(), head, "staged alone");
+    let said = held(&remote, WindowEnd::Commit, &["k4"]).await;
+    let said = said.expect("committed");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].records, 5, "{said:?}");
+
+    let head = store.head().await.unwrap();
+    for (end, keys) in [(WindowEnd::Open, &["k5"][..]), (WindowEnd::Abandon, &[])] {
+        let said = held(&remote, end, keys)
+            .await
+            .expect("staged, then dropped");
+        assert!(said.is_empty(), "{end:?}: {said:?}");
+    }
+    let said = held(&remote, WindowEnd::Commit, &[]).await;
+    assert!(unheld(&said), "it was abandoned: {said:?}");
+    assert_eq!(store.head().await.unwrap(), head, "nothing landed");
+}
+
+/// The records a test sends one by one.
+struct Sent(tokio::sync::mpsc::Receiver<SourceRecord>);
+
+impl futures_core::Stream for Sent {
+    type Item = SourceRecord;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<SourceRecord>> {
+        self.0.poll_recv(cx)
+    }
+}
+
+/// A caller that drops the answer to a window's `commit` while it still
+/// sends has sent no whole window: the body is cut off, not ended, so the
+/// server drops what was staged and appends nothing (lakelands#2201).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_whose_answer_is_dropped_midway_lands_nothing() {
+    use lakelands_conformance::fixture as fx;
+    let (store, remote) = held_windows("dropped").await;
+    let said = held(&remote, WindowEnd::Open, &["k0"]).await;
+    assert!(said.expect("staged").is_empty());
+    let head = store.head().await.unwrap();
+
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    let (catalog, own) = (remote.catalog(WriteContext::default()), owner(store.lake()));
+    let records = Box::pin(Sent(rx));
+    let answer = catalog
+        .ingest_with(&own, &"wire".into(), window(WindowEnd::Commit), records)
+        .await
+        .expect("the call is taken");
+    let k1 = fx::source_record("feed", "k1", json!({"body": "x"}));
+    tx.send(k1).await.unwrap();
+    drop(answer);
+    tx.closed().await;
+
+    let ended = async {
+        while !unheld(&held(store.as_ref(), WindowEnd::Hold, &[]).await) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    let wait = std::time::Duration::from_secs(30);
+    tokio::time::timeout(wait, ended)
+        .await
+        .expect("the window is dropped");
+    // A commit takes its window before it appends: give one the time to.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(store.head().await.unwrap(), head, "nothing landed");
 }
 
 /// A change to records goes over `schema/plan`, `schema/enact`, `proposals`
@@ -1535,4 +1667,47 @@ async fn an_answer_whose_struct_is_a_sequence_is_not_the_contracts() {
         "{message}"
     );
     assert!(!message.contains("k-owner"), "{message}");
+}
+
+/// A write's `by` crosses the wire (133): the server is sent it and
+/// answers the key it wrote under, on the first send and on a replay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_by_a_uniqueness_crosses_the_wire() {
+    let store = common::memory_lake("addressed", Limits::default()).await;
+    let lake = store.lake().clone();
+    let decl = json!({"declare": "type", "name": "acct",
+        "fields": [{"name": "code", "type": {"kind": "text"}}],
+        "unique": [{"name": "by_code", "fields": ["code"]}]});
+    let cat = store.catalog(WriteContext::default());
+    cat.declare(&owner(&lake), serde_json::from_value(decl).unwrap())
+        .await
+        .unwrap();
+    let (addr, keys) = common::serve(store).await;
+    let remote = common::remote(addr, &lake, keys);
+    let cat = remote.catalog(WriteContext::default());
+    let (ty, who) = (TypeName::from("acct"), owner(&lake));
+    let code = patch(&[("code", json!("A"))]);
+    let by = WriteOpts {
+        by: Some("by_code".into()),
+        ..WriteOpts::default()
+    };
+    let held = RecordKey::from("h1");
+    cat.upsert(&who, &ty, &held, code.clone(), WriteOpts::default())
+        .await
+        .unwrap();
+    let again = WriteOpts {
+        idempotency_key: Some("once".into()),
+        ..by
+    };
+    let other = RecordKey::from("h2");
+    for _ in 0..2 {
+        let answer = cat
+            .upsert(&who, &ty, &other, code.clone(), again.clone())
+            .await
+            .unwrap();
+        let Outcome::Applied { key, .. } = answer else {
+            panic!("applied: {answer:?}");
+        };
+        assert_eq!(key, Some(held.clone()));
+    }
 }

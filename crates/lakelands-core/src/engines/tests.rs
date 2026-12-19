@@ -875,6 +875,27 @@ fn a_key_of_one_text_field_is_read_by_key_and_no_other_key_is() {
     assert_eq!(key_lookup(None, &Scan::default()), None, "no declaration");
 }
 
+/// The fields of a uniqueness join the looked-up set, a number and a
+/// decimal included; a single text key and a kind the index does not
+/// carry stay out (133).
+#[test]
+fn the_fields_of_a_uniqueness_are_looked_up() {
+    let decl: Declaration = serde_json::from_value(json!({"declare": "type", "name": "t",
+        "key": ["id"], "fields": [
+            {"name": "id", "type": {"kind": "text"}},
+            {"name": "code", "type": {"kind": "text"}},
+            {"name": "n", "type": {"kind": "number"}},
+            {"name": "d", "type": {"kind": "decimal"}},
+            {"name": "free", "type": {"kind": "decimal"}},
+            {"name": "flag", "type": {"kind": "boolean"}}],
+        "unique": [{"name": "u", "fields": ["id"]},
+                   {"name": "v", "fields": ["code", "n", "d", "flag"]}]}))
+    .unwrap();
+    let got = looked_up(&"t".into(), &[decl], None).unwrap();
+    let want: BTreeSet<FieldName> = ["code", "n", "d"].map(FieldName::from).into();
+    assert_eq!(got, want);
+}
+
 #[test]
 fn every_kind_has_the_code_the_projections_store() {
     let codes: Vec<_> = KIND_CODES.iter().map(|(k, c)| (*k, *c)).collect();
@@ -944,6 +965,47 @@ fn lexical_scores_bm25f_over_the_counts_it_is_handed() {
         10,
     );
     assert_eq!(by_store, a);
+}
+
+/// The mutation lane runs this crate's tests alone, so the prefix term's
+/// rules are held here as well as through the doors.
+#[test]
+fn a_last_word_of_two_characters_adds_one_term_for_what_it_begins() {
+    let terms = |words, prefix_last, tag| Text { words, prefix_last }.terms(tag);
+    let set = |of: &[&str]| of.iter().map(|t| t.to_string()).collect::<BTreeSet<_>>();
+    assert_eq!(terms("Ab An", false, ""), set(&["ab", "an"]));
+    assert_eq!(terms("Ab An", true, ""), set(&["ab", "an", "an*an"]));
+    assert_eq!(terms("Ab A", true, ""), set(&["a", "ab"]));
+    assert_eq!(terms(" . ", true, ""), set(&[]));
+    assert_eq!(terms("Running", true, "en"), set(&["run", "running*run"]));
+    // The begun word is spelled as the index spells letters; the two
+    // characters are counted on what was typed.
+    for (words, tag, begins) in [
+        ("Groß", "de-CH", Some("gross")),
+        ("ß", "de", None),
+        ("Groß", "", Some("groß")),
+        ("Οδος", "el", Some("οδοσ")),
+        ("أح", "ar", Some("ءح")),
+        ("ab ــ", "ar", None),
+    ] {
+        assert_eq!(begun(&terms(words, true, tag)), begins, "{words} {tag}");
+    }
+    let query = terms("Running", true, "en");
+    assert_eq!(begun(&query), Some("running"));
+    assert_eq!(begun(&terms("Running", false, "en")), None);
+    for (token, want) in [
+        ("run", &["run", "running*run"][..]),
+        ("runnings", &["running*run"]),
+        ("rung", &[]),
+    ] {
+        let got = counted(&query, prefix_term(&query), token);
+        assert_eq!(got.collect::<Vec<_>>(), want, "{token}");
+    }
+    let mut asked = SearchMode::lexical("An");
+    if let SearchMode::Lexical { prefix_last, .. } = &mut asked {
+        *prefix_last = true;
+    }
+    assert!(Text::of(&asked).is_some_and(|t| t.words == "An" && t.prefix_last));
 }
 
 #[test]

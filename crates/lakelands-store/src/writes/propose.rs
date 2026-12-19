@@ -2,6 +2,7 @@
 //! proposer is told of it.
 
 use super::declaration::Judged;
+use super::record::unaddressed;
 use super::*;
 use crate::lake::Reads;
 use lakelands_api::engine::{CanonicalEvent, Lease};
@@ -75,9 +76,10 @@ impl Call<'_> {
         opts: WriteOpts,
     ) -> Result<(Outcome, Option<External>)> {
         check_context(self.lake, &self.context, self.who)?;
+        unaddressed(&opts)?;
         let mut w = self.writer()?;
         let view = self.lake.engine.view(None)?;
-        if let Some(o) = self.replay(&w, &opts.idempotency_key, view.as_ref())? {
+        if let Some(o) = self.replay(&w, (&opts.idempotency_key, false), view.as_ref())? {
             return Ok((o, None));
         }
         let now = self.lake.clock(&mut w);
@@ -147,7 +149,7 @@ impl Call<'_> {
             | ProposedWrite::Call { opts, .. } => opts.idempotency_key.clone(),
             _ => None,
         };
-        if let Some(o) = self.replay(&w, &key_opt, view.as_ref())? {
+        if let Some(o) = self.replay(&w, (&key_opt, false), view.as_ref())? {
             return Ok(o);
         }
         let now = self.lake.clock(&mut w);
@@ -202,7 +204,13 @@ impl Call<'_> {
             } => {
                 pinned = pin(&d, ty)?;
                 steps_granted(ty, key, patch)?;
-                let mut plan = d.plan(Op::Upsert(ty, key, patch), opts.expected_version)?;
+                // An addressed write is previewed under the key it resolves
+                // to now; it is resolved again when accepted (133).
+                let at = match &opts.by {
+                    Some(by) => d.address(ty, key, patch, by)?,
+                    None => key.clone(),
+                };
+                let mut plan = d.plan(Op::Upsert(ty, &at, patch), opts.expected_version)?;
                 let EventBody::RecordUpserted {
                     patch: mut checked, ..
                 } = plan.drafts.remove(0).body
@@ -229,6 +237,7 @@ impl Call<'_> {
                 *patch = checked;
             }
             ProposedWrite::Retire { ty, key, opts } => {
+                unaddressed(opts)?;
                 pinned = pin(&d, ty)?;
                 d.plan(Op::Retire(ty, key), opts.expected_version)?;
             }
@@ -238,6 +247,7 @@ impl Call<'_> {
                 payload,
                 opts,
             } => {
+                unaddressed(opts)?;
                 let (key, expected) = (key.as_ref(), opts.expected_version);
                 let (decl, checked, may) = self.callable(&w, verb, true, key, payload, expected)?;
                 // A call that could not run when accepted is not proposed (013).
@@ -802,7 +812,11 @@ impl Call<'_> {
             let then = self.lake.engine.view(Some(p.position))?.get(ty, key)?;
             let now = view.get(ty, key)?;
             let made = crate::backed::call_now(self.lake, w, view.as_ref(), ty, now.as_ref())?;
-            if !made.iter().any(|(f, i)| f == field && i == input) {
+            // A type kept at its head alone has no state then to judge
+            // against: its key written since is a conflict (137).
+            let alone = w.ontology.ty(ty).is_ok_and(|t| t.head_only);
+            let since = alone && now.as_ref().is_some_and(|r| r.position > p.position);
+            if since || !made.iter().any(|(f, i)| f == field && i == input) {
                 let version = |r: Option<&lakelands_api::record::StoredRecord>| {
                     r.map_or(Version(0), |r| r.version)
                 };
@@ -893,6 +907,15 @@ impl Call<'_> {
         // the key and the one it leaves hold its pairs (006).
         let mut run = |op: Op<'_>, opts: &WriteOpts| -> Result<Vec<Draft>> {
             let told = |e| self.told(&w.ontology, write, listed.0.as_ref(), e);
+            // An addressed upsert resolves now, at the accept (133).
+            let at_key;
+            let op = match (op, &opts.by) {
+                (Op::Upsert(ty, key, patch), Some(by)) => {
+                    at_key = d.address(ty, key, patch, by).map_err(told)?;
+                    Op::Upsert(ty, &at_key, patch)
+                }
+                (op, _) => op,
+            };
             let (o, sees) = (&w.ontology, Sight::held(self.who, &w.ontology));
             let at = match op {
                 Op::Upsert(ty, key, _) | Op::Retire(ty, key) => Some((ty, Some(key))),

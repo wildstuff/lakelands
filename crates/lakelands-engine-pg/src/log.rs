@@ -535,6 +535,18 @@ fn events_of(row: &Row) -> Result<Vec<CanonicalEvent>> {
         .map_err(|flaw| damaged(Part::Log, at, flaw))
 }
 
+/// The output the event at `at` records, in the clear, or none when it is
+/// sealed or only names an earlier one (`output_held`).
+pub(crate) fn output_at(db: &mut Db, names: &Names, at: Position) -> Result<Option<Value>> {
+    let events = read(db, names, at, 1)?;
+    match events.iter().find(|e| e.position == at) {
+        Some(e) => {
+            lakelands_core::log::output_held(e).map_err(|flaw| damaged(Part::Log, Some(at), flaw))
+        }
+        None => Err(damaged(Part::Log, Some(at), Flaw::NoEvent { position: at })),
+    }
+}
+
 /// At most `limit` events from `from` on, as appended.
 pub(crate) fn read(
     db: &mut Db,

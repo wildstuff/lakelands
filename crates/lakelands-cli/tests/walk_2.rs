@@ -222,8 +222,8 @@ fn the_walks_commands_fill_band_and_summary_vec_through_the_fakes() {
         "the ingest answers the position its calls' outputs are visible from"
     );
 
-    // Twelve outputs, 23 to 34, in the page's order: INV-5001's band, the
-    // six embeddings, then the other five bands.
+    // Twelve outputs, 23 to 34, in the order the drain's one job records them:
+    // each record's band and embedding, the entries read together.
     let feed = ok(&["--root", &r, "feed", "--kind", "output_recorded"]);
     let outputs: Vec<(u64, String, String, Value)> = feed
         .lines()
@@ -245,14 +245,14 @@ fn the_walks_commands_fill_band_and_summary_vec_through_the_fakes() {
         band("INV-5001", "mid"),
         vec("INV-5001", "AACAPwAAAAAAAAAAAAAAAA=="),
         vec("INV-5002", "AAAAQAAAAAAAAAAAAAAAAA=="),
-        vec("INV-5003", "AAAAAAAAAAAAAIA/AAAAAA=="),
-        vec("INV-5004", "AAAAAAAAAEAAAAAAAAAAAA=="),
-        vec("INV-5005", "AAAAAAAAAAAAAAAAAACAPw=="),
-        vec("INV-5006", "AACAPwAAAAAAAAAAAACAPw=="),
         band("INV-5002", "low"),
         band("INV-5003", "high"),
+        vec("INV-5003", "AAAAAAAAAAAAAIA/AAAAAA=="),
+        vec("INV-5004", "AAAAAAAAAEAAAAAAAAAAAA=="),
         band("INV-5004", "low"),
         band("INV-5005", "mid"),
+        vec("INV-5005", "AAAAAAAAAAAAAAAAAACAPw=="),
+        vec("INV-5006", "AACAPwAAAAAAAAAAAACAPw=="),
         band("INV-5006", "mid"),
     ];
     assert_eq!(outputs.len(), expected.len(), "{feed}");

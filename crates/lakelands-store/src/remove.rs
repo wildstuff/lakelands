@@ -1521,7 +1521,7 @@ impl Job for Remove {
         {
             let window = preflight::window_of(id, Act::Remove)?;
             if let Some(through) = &preflight::through(&window, head, Act::Remove)? {
-                let past = lake.engine.view(Some(*through))?;
+                let past = preflight::then(lake, *through, Act::Remove)?;
                 let past_ontology = Ontology::at(past.as_ref())?;
                 let past_acts = acts(lake, past.as_ref())?;
                 let earlier: Vec<Removal> =

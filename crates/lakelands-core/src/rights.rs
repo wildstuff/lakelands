@@ -1960,6 +1960,8 @@ impl Sight<'_> {
         // A renamed relation is shown as a dropped one is: by the name it had.
         let named = |r: &lakelands_api::write::RelationRename| holds(&was, &r.from.as_str().into());
         report.relations.retain(named);
+        // A relation added is named to one who is shown it in `to`.
+        report.added.retain(|n| holds(&to, &n.as_str().into()));
         // A declaration the migration carries is named as `describe` names it:
         // a trigger, a verb or a set to one who is described it, a view to one
         // who is described the view. The lake is described only for a report

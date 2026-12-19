@@ -27,6 +27,7 @@ use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Declaration, Proposal, ProposalFilter};
 use lakelands_core::engines::{self, Holders, decode};
 use lakelands_core::feed::{self, Seek};
+use lakelands_core::log::vector_blob_value;
 use rusqlite::{Connection, ToSql, params};
 
 use crate::handle::SqliteLake;
@@ -164,6 +165,27 @@ fn records_after_sql(
         holds_at(2),
         key_range("k.key", range, base + 1),
         key_from("k.key", after.then_some(base + 1 + key_range_len(range)))
+    )
+}
+
+/// The statement of [`ProjectionView::unvectored`] at the head: the keys of
+/// live records of `?1` after `?2`, at most `?3`, with no vector row in
+/// force under at least one of the `fields` named from `?4`.
+fn unvectored_sql(fields: usize) -> String {
+    let none = (0..fields)
+        .map(|i| {
+            format!(
+                "NOT EXISTS (SELECT 1 FROM vectors v WHERE v.ty = k.ty AND v.key = k.key \
+                 AND v.field = ?{} AND v.until IS NULL)",
+                4 + i
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    format!(
+        "SELECT k.key FROM keys k CROSS JOIN records r ON r.id = k.id \
+         WHERE k.ty = ?1 AND r.until IS NULL AND r.flags & 1 = 0 AND k.key > ?2 AND ({none}) \
+         ORDER BY k.key LIMIT ?3"
     )
 }
 
@@ -405,7 +427,7 @@ pub(crate) const RECORD_AT: &str = "SELECT ty, key, since, state FROM (SELECT r.
 /// seam and input at or before the position, and whether it still holds
 /// there. A view's state is recorded again at every change of its
 /// counters; none of its other states is read (lakelands#575).
-const OUTPUT_AT: &str = "SELECT since, state FROM (SELECT since, state, until FROM outputs WHERE seam = ?1 \
+const OUTPUT_AT: &str = "SELECT since, state, data FROM (SELECT since, state, data, until FROM outputs WHERE seam = ?1 \
      AND input = ?2 AND since <= ?3 ORDER BY since DESC LIMIT 1) WHERE until IS NULL OR until > ?3";
 
 /// The statements that seek one record's state, as the engine runs them:
@@ -518,7 +540,11 @@ pub(crate) fn lexical(
     let (Some(decl), Some((text, _))) = (projection::type_at(conn, ty, None)?, &asked.text) else {
         return Ok(Vec::new());
     };
-    let query = engines::tokens(text, decl.language.as_deref().unwrap_or(""));
+    let text = engines::Text {
+        words: text,
+        prefix_last: asked.prefix_last,
+    };
+    let query = text.terms(decl.language.as_deref().unwrap_or(""));
     if query.is_empty() {
         return Ok(Vec::new());
     }
@@ -527,11 +553,11 @@ pub(crate) fn lexical(
     // every searchable field's tokens: limited to named fields, these are
     // a superset, and the shared scoring keeps the records whose named
     // fields match before it cuts at `k`.
-    let matching = query
-        .iter()
-        .map(|t| projection::fts_term(t))
-        .collect::<Vec<_>>()
-        .join(" OR ");
+    // A term's hex begins with the hex of its start, so a prefix term of
+    // the query is one of the table's.
+    let begun = engines::begun(&query).map(|p| format!("{}*", projection::fts_term(p)));
+    let terms = query.iter().map(|t| projection::fts_term(t));
+    let matching = terms.chain(begun).collect::<Vec<_>>().join(" OR ");
     let keys: BTreeSet<String> = column(
         conn,
         "SELECT s.key FROM full_text f JOIN search_rows s ON s.id = f.rowid \
@@ -548,6 +574,23 @@ pub(crate) fn lexical(
 }
 
 impl SqliteView<'_> {
+    /// The value of the cold output recorded at `at`, read from the log:
+    /// the projection dropped its copy of it ([`Compact::Outputs`]).
+    fn cold(&self, at: Position) -> Result<Value> {
+        use lakelands_api::error::{Part, damaged};
+        let events = crate::lock(&self.lake.log).read(at, 1)?;
+        let held = (events.iter().find(|e| e.position == at)).map(lakelands_core::log::output_held);
+        match held {
+            Some(Ok(Some(value))) => Ok(value),
+            Some(Err(flaw)) => Err(damaged(Part::Log, Some(at), flaw)),
+            _ => Err(damaged(
+                Part::Log,
+                Some(at),
+                lakelands_api::error::Flaw::Disagrees,
+            )),
+        }
+    }
+
     /// Run `f` in one read transaction at the view's position; an empty
     /// projection answers `empty`.
     fn read<R>(&self, empty: R, f: impl FnOnce(&Read<'_>) -> Result<R>) -> Result<R> {
@@ -1517,6 +1560,32 @@ impl ProjectionView for SqliteView<'_> {
         })
     }
 
+    fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+    ) -> Result<Vec<RecordKey>> {
+        let at_head = self.read(false, |r| Ok(r.head))?;
+        if fields.is_empty() {
+            return Ok(Vec::new());
+        }
+        if !at_head || is_kept_name(ty) || engines::vectors_in_place(ty) {
+            return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
+        }
+        self.read(Vec::new(), |r| {
+            let (name, after) = (ty.as_str(), after.map_or("", RecordKey::as_str));
+            let fields: Vec<&str> = fields.iter().map(FieldName::as_str).collect();
+            let mut args: Vec<&dyn ToSql> = vec![&name, &after, &n];
+            args.extend(fields.iter().map(|f| f as &dyn ToSql));
+            let sql = unvectored_sql(fields.len());
+            column(r.conn, &sql, args.as_slice(), |k: String| {
+                Ok(RecordKey::from(k))
+            })
+        })
+    }
+
     fn count(&self, ty: &TypeName, scan: &Scan) -> Result<u64> {
         self.read(0, |r| {
             // At the head, and of a kept name at any position, a count that
@@ -1921,12 +1990,23 @@ impl ProjectionView for SqliteView<'_> {
             let row = (r.conn.prepare_cached(OUTPUT_AT))
                 .and_then(|mut s| {
                     let args = params![seam, input.0, r.at()];
-                    s.query_row(args, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
-                        .optional()
+                    s.query_row(args, |r| {
+                        let data = r.get::<_, Option<Vec<u8>>>(2)?;
+                        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, data))
+                    })
+                    .optional()
                 })
                 .map_err(sql)?;
-            let decoded =
-                row.map(|(since, s)| Ok((Position(since as u64), decode(&s, "a state")?)));
+            let decoded = row.map(|(since, s, data)| {
+                let at = Position(since as u64);
+                let value = match data {
+                    Some(bytes) => vector_blob_value(&bytes),
+                    // A cold output (`state` empty) is held by the log.
+                    None if s == lakelands_core::log::OUTPUT_IN_LOG => self.cold(at)?,
+                    None => decode(&s, "a state")?,
+                };
+                Ok((at, value))
+            });
             decoded.transpose()
         })
     }

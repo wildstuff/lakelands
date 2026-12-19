@@ -25,14 +25,14 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use lakelands_api::engine::OpenMode;
-use lakelands_api::error::{Error, Exchange, Remote, Situation};
+use lakelands_api::error::{Case, Error, Exchange, Remote, Situation};
 use lakelands_api::id::{Position, RecordKey, SourceId, TypeName};
 use lakelands_api::location::{EngineConfig, PgTls, PgTlsMode, PgTuning, WriterDoor};
 use lakelands_api::principal::WriteOrigin;
 use lakelands_api::read::{Get, ReadAt};
 use lakelands_api::seam::{FeedFilter, Seams};
 use lakelands_api::time::Timestamp;
-use lakelands_api::write::{Outcome, WriteOpts};
+use lakelands_api::write::{IngestOpts, IngestWindow, Outcome, WindowEnd, WindowId, WriteOpts};
 use lakelands_api::{LakeStore, Location, SourceRecord, WriteContext};
 use lakelands_client::{ForwardConfig, ForwardingLake};
 use lakelands_door_checks::checks::{patch, setup};
@@ -258,6 +258,7 @@ fn opts(key: Option<&str>) -> WriteOpts {
         expected_version: None,
         idempotency_key: key.map(Into::into),
         defer_computed_fields: false,
+        by: None,
     }
 }
 
@@ -266,6 +267,55 @@ fn position(o: &Outcome) -> Position {
         Outcome::Applied { position, .. } => *position,
         o => panic!("not applied: {o:?}"),
     }
+}
+
+/// A held window is the writer's, whoever passes its calls on: opened and
+/// committed through a handle without the lease, it lands once, and one
+/// abandoned there is held no more (lakelands#2201).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_window_is_passed_on_to_the_writer() {
+    use WindowEnd::{Abandon, Commit, Hold, Open};
+    let (handle, held) = forwarding(sqlite_at()).await;
+    let f = setup(handle.clone()).await;
+    let call = async |end, key: Option<&str>| {
+        let window = Some(IngestWindow {
+            id: WindowId("w".into()),
+            end,
+        });
+        let opts = IngestOpts {
+            window,
+            ..IngestOpts::default()
+        };
+        let records = (key.iter())
+            .map(|k| {
+                lakelands_conformance::fixture::source_record(
+                    "invoice",
+                    k,
+                    json!({"amount": "1.00"}),
+                )
+            })
+            .collect();
+        let source = SourceId::from("bank");
+        lakelands_api::ingest_all_with(f.catalog.as_ref(), &f.cast.owner, &source, opts, records)
+            .await
+    };
+    let head = held.writer.head().await.unwrap();
+    for (end, key) in [(Open, "INV-W1"), (Hold, "INV-W2")] {
+        let said = call(end, Some(key)).await.expect("staged");
+        assert!(said.is_empty(), "{end:?}: {said:?}");
+    }
+    assert_eq!(held.writer.head().await.unwrap(), head, "staged alone");
+    let said = call(Commit, Some("INV-W3")).await.expect("committed");
+    let landed: Vec<_> = said.iter().map(|c| c.records).collect();
+    assert_eq!(landed, [3], "{said:?}");
+    call(Open, Some("INV-W4")).await.expect("staged");
+    call(Abandon, None).await.expect("dropped");
+    let err = call(Commit, None).await.expect_err("it was abandoned");
+    assert!(
+        matches!(err.case(), Some(said) if said.case == Case::IngestWindowUnknown),
+        "{err:?}"
+    );
+    held.release().await;
 }
 
 /// A write through the handle is read back through it at once: the
@@ -651,6 +701,7 @@ async fn the_host_operations_that_need_the_lease_are_read_only() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = (f.catalog)
         .ingest(&f.cast.importer, &"bank".into(), stream::of(vec![banked]))

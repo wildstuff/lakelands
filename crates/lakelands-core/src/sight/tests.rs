@@ -247,7 +247,13 @@ fn a_report_is_shown_only_as_its_principal_may_know_it() {
     use lakelands_api::write::{Carried, Rekeyed};
     let declared = declared();
     let sight = Sight::new(who(), &[], None, &declared);
-    let invoice = declared.ty(&"invoice".into()).expect("declared").clone();
+    let mut invoice = declared.ty(&"invoice".into()).expect("declared").clone();
+    let relation = |name: &str, target: &str| lakelands_api::ontology::RelationDecl {
+        name: name.into(),
+        target: target.into(),
+        ..Default::default()
+    };
+    invoice.relations = vec![relation("owner", "owner"), relation("note", "note")];
     let rekeyed = |ty: &str| Rekeyed {
         ty: ty.into(),
         records: 1,
@@ -262,6 +268,7 @@ fn a_report_is_shown_only_as_its_principal_may_know_it() {
         ty: "invoice".into(),
         rekeyed: vec![rekeyed("owner"), rekeyed("note")],
         carried: vec![carried("owner"), carried("note")],
+        added: vec!["owner".into(), "note".into()],
         ..Default::default()
     };
     let m = Migration::to(invoice.clone());
@@ -271,6 +278,8 @@ fn a_report_is_shown_only_as_its_principal_may_know_it() {
     assert_eq!(report.rekeyed, [rekeyed("note")]);
     assert_eq!(report.carried, [carried("note")]);
     assert!(report.more);
+    // An added relation toward it is not named either.
+    assert_eq!(report.added, ["note"]);
 }
 
 #[test]

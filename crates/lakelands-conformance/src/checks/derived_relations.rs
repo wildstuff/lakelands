@@ -8,7 +8,7 @@
 use lakelands_api::Value;
 use lakelands_api::write::WriteOpts;
 
-use crate::fixture::{doors, owner, step, type_of};
+use crate::fixture::{doors, owner, reference, step, type_of};
 use crate::prelude::*;
 
 check!(
@@ -52,6 +52,12 @@ check!(
     "044: `declare` refuses a match pair whose fields are of different storage kinds, naming both fields, since identity would never match; a derived relation with `via` or fields of its own is refused too"
 );
 
+check!(
+    NO_EDGE_NO_MIGRATION =
+        a_relation_storing_no_edge_is_dropped_retargeted_and_narrowed_by_a_declare,
+    "027, 044 and 091 (lakelands#2191): dropping, retargeting or narrowing a relation that stores no edge, derived or `via`, is taken by `declare`, the head moving by that declaration alone and no migration asked, and a walk over a relation that is kept answers as before and one over the dropped relation is refused as unknown; dropping a relation carried by link records is still refused `reshapes`"
+);
+
 fn pair(from: &str, to: &str) -> MatchPair {
     MatchPair {
         from: from.into(),
@@ -69,6 +75,11 @@ fn derived(name: &str, target: &str, pairs: Vec<MatchPair>) -> RelationDecl {
         ..RelationDecl::to(name, target)
     }
 }
+
+check!(
+    DERIVED_GOES_VIA = a_derived_relation_goes_via_its_field_made_a_reference,
+    "027, 044 and 091 (lakelands#2194): a migration that makes the one field a derived relation matches on a reference to its target, and declares the relation `via` that field, keeps every edge; a declaration of the same change, a match of two fields or a filter, a reference to another type, and a relation left derived over the reference are each refused, the head unmoved"
+);
 
 fn customer() -> TypeDecl {
     let mut t = type_of(
@@ -570,5 +581,203 @@ async fn a_match_pair_of_two_kinds_is_refused_naming_both(store: Store) -> Held 
         refused_like(what, l.try_declare(t).await, &case)?;
         head_unmoved(store.as_ref(), head, what).await?;
     }
+    Ok(())
+}
+
+async fn a_relation_storing_no_edge_is_dropped_retargeted_and_narrowed_by_a_declare(
+    store: Store,
+) -> Held {
+    lake(store.as_ref()).await?;
+    let l = Lake::of(store.as_ref());
+    let mut partner = customer();
+    partner.name = "partner".into();
+    l.declare(partner).await?;
+    // A `via` relation over a reference field, and a link-carried one.
+    let mut order = type_decl("order", vec![reference("cust", "customer")]);
+    order.relations = vec![
+        RelationDecl {
+            via: Some("cust".into()),
+            ..RelationDecl::to("by", "customer")
+        },
+        RelationDecl::to("seen", "customer"),
+    ];
+    l.declare(order.clone()).await?;
+    l.upsert("order", "o1", json!({"cust": "10"})).await?;
+    let walk_by = |ty, key, rel| walk(ty, key, rel, Walk::Out, None);
+    let answer = async |p: Pattern| format!("{:?}", l.cat.query(&l.own, p).await.map(|r| r.data));
+    let kept = answer(walk_by("invoice", "i1", "customer")).await;
+    // Derived: dropped, retargeted, narrowed.
+    let mut next = invoice();
+    next.relations.remove(2);
+    next.relations[1] = derived(
+        "local_customer",
+        "partner",
+        vec![pair("customer_no", "no"), pair("region", "region")],
+    );
+    next.relations[0].cardinality = Cardinality::OneToOne;
+    let head = store.head().await.must("reading the head")?;
+    l.declare(next.clone()).await?;
+    ensure!(
+        store.head().await.must("reading the head")? != head,
+        "the declaration of a derived relation dropped, retargeted and narrowed moved no head"
+    );
+    // Via: retargeted and narrowed, then dropped.
+    let mut by = order.clone();
+    by.relations[0].cardinality = Cardinality::OneToOne;
+    l.declare(by.clone()).await?;
+    by.relations[0].target = "partner".into();
+    l.declare(by.clone()).await?;
+    by.relations.remove(0);
+    by.relations.push(RelationDecl::to("seen", "customer"));
+    by.relations.dedup_by(|a, b| a.name == b.name);
+    l.declare(by.clone()).await?;
+    let after = answer(walk_by("invoice", "i1", "customer")).await;
+    ensure!(
+        kept == after,
+        "a kept relation answered {kept} before and {after} after"
+    );
+    // A dropped relation is unknown to a walk, as one never declared.
+    let gone = answer(walk_by("invoice", "i1", "same_region")).await;
+    let never = answer(walk_by("invoice", "i1", "never_declared")).await;
+    ensure!(
+        gone.contains("NoRelationToWalk") == never.contains("NoRelationToWalk"),
+        "a dropped relation is answered {gone}, one never declared {never}"
+    );
+    // A relation carried by link records is still a migration.
+    let mut linked = by.clone();
+    linked.relations.clear();
+    let head = store.head().await.must("reading the head")?;
+    let case = json!({"code": "reshapes"});
+    refused_like(
+        "dropping a link-carried relation",
+        l.try_declare(linked).await,
+        &case,
+    )?;
+    head_unmoved(store.as_ref(), head, "dropping a link-carried relation").await?;
+    Ok(())
+}
+
+async fn a_derived_relation_goes_via_its_field_made_a_reference(store: Store) -> Held {
+    lake(store.as_ref()).await?;
+    let l = Lake::of(store.as_ref());
+    let mut partner = customer();
+    partner.name = "partner".into();
+    l.declare(partner).await?;
+    let mut order = type_decl(
+        "order",
+        vec![
+            field("cust", StorageKind::Text),
+            field("note", StorageKind::Text),
+        ],
+    );
+    order.relations = vec![derived("by", "customer", vec![pair("cust", "no")])];
+    l.declare(order.clone()).await?;
+    for (key, fields) in [
+        ("o1", json!({"cust": "10"})),
+        ("o2", json!({"cust": "20"})),
+        ("o3", json!({"note": "none"})),
+    ] {
+        l.upsert("order", key, fields).await?;
+    }
+    let edges = async || -> Result<Vec<Vec<String>>, Failure> {
+        let mut out = Vec::new();
+        for k in ["o1", "o2", "o3"] {
+            let p = walk("order", k, "by", Walk::Out, None);
+            out.push(reached(l.cat.as_ref(), &l.own, p, "customer").await?);
+        }
+        for k in ["10", "20"] {
+            let p = walk("customer", k, "by", Walk::In, None);
+            out.push(reached(l.cat.as_ref(), &l.own, p, "order").await?);
+        }
+        Ok(out)
+    };
+    let was = edges().await?;
+    ensure!(
+        was[0] == ["10"] && was[1] == ["20"] && was[2].is_empty(),
+        "the derived relation reached {was:?} before the migration"
+    );
+    let mut via = type_decl(
+        "order",
+        vec![
+            reference("cust", "customer"),
+            field("note", StorageKind::Text),
+        ],
+    );
+    via.relations = vec![RelationDecl {
+        via: Some("cust".into()),
+        cardinality: Cardinality::ManyToOne,
+        ..RelationDecl::to("by", "customer")
+    }];
+    // Refused: by a declaration, over another target, with a filter or
+    // two pairs, and left derived over the reference.
+    let mut other = via.clone();
+    other.fields[0] = reference("cust", "partner");
+    let mut paired = type_decl(
+        "twin",
+        vec![
+            field("cust", StorageKind::Text),
+            field("region", StorageKind::Text),
+        ],
+    );
+    paired.relations = vec![derived(
+        "twin_by",
+        "customer",
+        vec![pair("cust", "no"), pair("region", "region")],
+    )];
+    l.declare(paired.clone()).await?;
+    let mut paired_via = paired.clone();
+    paired_via.fields[0] = reference("cust", "customer");
+    paired_via.relations = vec![RelationDecl {
+        via: Some("cust".into()),
+        cardinality: Cardinality::ManyToOne,
+        ..RelationDecl::to("twin_by", "customer")
+    }];
+    let mut kept = via.clone();
+    kept.relations = order.relations.clone();
+    for (what, result) in [
+        (
+            "a declaration of derived to via",
+            l.try_declare(via.clone()).await,
+        ),
+        (
+            "a field made a reference to another type",
+            l.try_declare(other).await,
+        ),
+        (
+            "a relation left derived over the reference",
+            l.try_declare(kept).await,
+        ),
+    ] {
+        let head = store.head().await.must("reading the head")?;
+        ensure!(result.is_err(), "{what} was taken");
+        head_unmoved(store.as_ref(), head, what).await?;
+    }
+    let head = store.head().await.must("reading the head")?;
+    let refused = l.cat.migrate(&l.own, migration(paired_via)).await;
+    ensure!(
+        refused.is_err(),
+        "a migration of a two-pair derived relation to via was taken"
+    );
+    head_unmoved(store.as_ref(), head, "a migration of a two-pair relation").await?;
+    // Taken: the preflight is lossless, names the carrier change, and the
+    // edges are the same after.
+    let report = l.cat.migrate(&l.own, migration(via.clone())).await;
+    let report = report.must("the preflight of derived to via")?.data;
+    ensure!(
+        report.lossless,
+        "the preflight of derived to via is lossy: {report:?}"
+    );
+    ensure!(
+        report.restated.iter().any(|r| r.member == "derived")
+            && report.restated.iter().any(|r| r.member == "via"),
+        "the report restates neither `derived` nor `via`: {:?}",
+        report.restated
+    );
+    l.migrate(via).await?;
+    let now = edges().await?;
+    ensure!(
+        was == now,
+        "the edges were {was:?} before and {now:?} after"
+    );
     Ok(())
 }

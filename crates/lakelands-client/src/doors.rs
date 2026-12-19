@@ -162,6 +162,7 @@ impl RemoteCatalog {
     ) -> Result<CommitStream> {
         let path = format!("ingest/{}", seg(source.as_str(), Segment::Source)?);
         let upload = Arc::new(Upload::default());
+        let windowed = opts.window.is_some();
         let body = Ndjson {
             records,
             upload: upload.clone(),
@@ -170,7 +171,7 @@ impl RemoteCatalog {
         }
         .boxed_unsync();
         let call = Call::new(Method::POST, path.clone())
-            .query(crate::wire::query_of(&serde_json::json!(opts)))
+            .query(ingest_query(&opts))
             .stream("application/x-ndjson", body);
         let (key, call) = self.as_who(who, call)?;
         let r = self.wire.send(key, call).await?;
@@ -180,6 +181,7 @@ impl RemoteCatalog {
             upload.stop();
             return Err(self.wire.failure(r).await);
         }
+        upload.cut.store(windowed, Ordering::SeqCst);
         if let Some(gate) = gate {
             gate.open();
         }
@@ -195,6 +197,17 @@ impl RemoteCatalog {
             ended: false,
         }))
     }
+}
+
+/// The options of an ingest as its query: a member each, but a held
+/// window, whose id is `window` and whose end is `window_end`.
+fn ingest_query(opts: &IngestOpts) -> String {
+    let mut query = serde_json::json!(opts);
+    if let Some(w) = &opts.window {
+        query["window"] = serde_json::json!(w.id);
+        query["window_end"] = serde_json::json!(w.end);
+    }
+    crate::wire::query_of(&query)
 }
 
 /// Whether a held source may be read: once the answer's head has come.
@@ -281,6 +294,9 @@ fn write_headers(mut call: Call, opts: &WriteOpts, put: bool) -> Result<Call> {
         Some(v) if v.0 == 0 && put => call = call.header("if-none-match", "*".into()),
         Some(v) => call = call.header("if-match", format!("\"{}\"", v.0)),
         None => {}
+    }
+    if let Some(by) = &opts.by {
+        call = call.query(query_of(&json!({"by": by.as_str()})));
     }
     if let Some(k) = &opts.idempotency_key {
         if HeaderValue::from_str(k.as_str()).is_err() {
@@ -717,6 +733,9 @@ const READ_EVERY: usize = 256 << 10;
 /// source, of the stream's end.
 struct Upload {
     over: AtomicBool,
+    /// Whether a body stopped before its source's end is cut off rather
+    /// than ended: a held window's, which would else pass for whole.
+    cut: AtomicBool,
     ended: AtomicBool,
     taken: Mutex<Taken>,
     waiting: Mutex<Option<Waker>>,
@@ -735,6 +754,7 @@ impl Default for Upload {
     fn default() -> Upload {
         Upload {
             over: AtomicBool::new(false),
+            cut: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             taken: Mutex::new(Taken {
                 at: Instant::now(),
@@ -766,6 +786,13 @@ impl Upload {
     fn end(&self) {
         self.ended.store(true, Ordering::SeqCst);
         wake(&self.waiting);
+    }
+
+    /// The end of a body whose answer is over before its source is.
+    fn broken_off<T>(&self) -> Option<std::io::Result<T>> {
+        self.end();
+        let cut = self.cut.load(Ordering::SeqCst);
+        cut.then(|| Err(std::io::ErrorKind::Interrupted.into()))
     }
 
     /// The answer's stream has ended: nobody hears what more records
@@ -809,8 +836,7 @@ impl Body for Ndjson {
         if this.upload.over.load(Ordering::SeqCst) {
             // The source is not asked again: the body ends, and the
             // connection drops it with its source.
-            this.upload.end();
-            return Poll::Ready(None);
+            return Poll::Ready(this.upload.broken_off());
         }
         if this.since >= READ_EVERY {
             // Pending once lets the connection read the answer. It is not
@@ -830,8 +856,7 @@ impl Body for Ndjson {
                     .unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
                 if this.upload.over.load(Ordering::SeqCst) {
                     // It ended before this could hear of it.
-                    this.upload.end();
-                    return Poll::Ready(None);
+                    return Poll::Ready(this.upload.broken_off());
                 }
                 Poll::Pending
             }

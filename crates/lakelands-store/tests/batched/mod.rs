@@ -316,6 +316,7 @@ impl Writes {
             expected_version,
             idempotency_key,
             defer_computed_fields: false,
+            by: None,
         };
         (WriteContext::default(), who, write, opts)
     }
@@ -354,6 +355,7 @@ impl Writes {
                         expected_version: None,
                         idempotency_key,
                         defer_computed_fields: false,
+                        by: None,
                     };
                     (ctx, who, write, opts)
                 };
@@ -728,6 +730,7 @@ pub fn refused(lake: &str, key: &str) -> Asked {
         expected_version: Some(Version(7)),
         idempotency_key: None,
         defer_computed_fields: false,
+        by: None,
     };
     (ctx, who, write, opts)
 }
@@ -738,6 +741,7 @@ pub fn keyed((ctx, who, write, _): Asked, key: &str) -> Asked {
         expected_version: None,
         idempotency_key: Some(IdempotencyKey::from(key)),
         defer_computed_fields: false,
+        by: None,
     };
     (ctx, who, write, opts)
 }
@@ -1093,6 +1097,7 @@ pub async fn an_ingest_window_closes_a_batch(place: &Place, name: &str) {
                 resubmits: None,
                 line: None,
                 expected_version: None,
+                by: None,
             };
             let source = SourceId::from("feed");
             let who = owner(&lake, "owner");

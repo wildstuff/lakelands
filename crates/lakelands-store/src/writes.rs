@@ -86,6 +86,7 @@ mod record;
 mod sets;
 mod stands;
 mod touched;
+mod unique;
 mod viewed;
 
 use across::{Across, Heads, VerbScope, fires_on, link_from};
@@ -490,6 +491,14 @@ pub(crate) fn judge_retire(
     let before = reach()?;
     granted(sees.writes_record(decl, Some(&before.fields), None))?;
     Ok(before)
+}
+
+/// Whether the principal of `sees` may write some record of `ty` at all:
+/// the checks a write of it makes that need none of its fields.
+pub(crate) fn writes_some(sees: &Sight<'_>, ty: &TypeName) -> Result<()> {
+    let decl = sees.ty(ty)?;
+    sees.check_writes_only(decl)?;
+    granted(sees.writes_record(decl, None, None))
 }
 
 /// Refuse as not granted unless `ok`.
@@ -993,11 +1002,12 @@ impl Call<'_> {
 
     /// The first write's outcome, if this key was used before, with what
     /// it set off, told as the first write was told it: its append is
-    /// read back whole ([`Self::appended`]).
+    /// read back whole ([`Self::appended`]). One sent with a `by` is
+    /// answered its key again (133).
     fn replay(
         &self,
         w: &Writer,
-        key: &Option<IdempotencyKey>,
+        (key, by): (&Option<IdempotencyKey>, bool),
         view: &dyn ProjectionView,
     ) -> Result<Option<Outcome>> {
         let Some(k) = key else { return Ok(None) };
@@ -1013,6 +1023,7 @@ impl Call<'_> {
             return Ok(None);
         }
         let outcome = self.told_of(&w.ontology, &events, outcome_of(&events), None)?;
+        let outcome = record::keyed_of(outcome, &events, by);
         // An external verb is answered its executor's answer, recorded in
         // a later append that other writes may precede.
         match called_out(&events, &outcome) {
@@ -1363,6 +1374,7 @@ fn applied(position: Position, version: Option<Version>) -> Outcome {
         renamed: Vec::new(),
         declared: Vec::new(),
         plan: None,
+        key: None,
     }
 }
 
@@ -1766,7 +1778,9 @@ fn held_then(
     // declarations, its record, the settings in force and the proposal's
     // time. A record held, a field retyped, a setting changed since is no
     // proof of the grant.
-    let then = lake.engine.view(Some(p.position))?;
+    // A type the head keeps alone is read by key: a key unchanged since
+    // holds its state then, one changed since is a conflict (137).
+    let then = crate::reads::judged(lake, lake.engine.view(Some(p.position))?)?;
     if stepped_then(then.as_ref(), write)? {
         return Ok(true);
     }
@@ -2332,6 +2346,7 @@ fn read_then(
     payload: &Patch,
 ) -> Result<Vec<(TypeName, RecordKey)>> {
     let then = lake.engine.view(Some(logged.position))?;
+    let then = crate::reads::judged(lake, then)?;
     let ontology = Ontology::at(then.as_ref())?;
     let Ok(v) = ontology.verb(verb) else {
         return Ok(Vec::new());

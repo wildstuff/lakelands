@@ -183,6 +183,7 @@ pub fn mirror_type() -> TypeDecl {
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         language: None,
@@ -1191,6 +1192,7 @@ impl Mirror {
                             resubmits: None,
                             line: None,
                             expected_version: None,
+                            by: None,
                         },
                     ));
                 }
@@ -1302,6 +1304,7 @@ impl Mirror {
                     resubmits: None,
                     line: None,
                     expected_version: None,
+                    by: None,
                 },
             ));
         }

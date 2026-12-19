@@ -117,6 +117,9 @@ pub struct Quarantined {
     /// Where the values were read from, for a mirror's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upstream: Option<Upstream>,
+    /// The uniqueness the record addressed, kept so a run again resolves it (133).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<crate::id::ConstraintName>,
     /// The refusal its writer was answered; to a reader not shown every
     /// name it holds, its kind alone, and `more`.
     pub refusal: crate::Error,

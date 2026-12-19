@@ -1070,7 +1070,7 @@ async fn a_backed_answer_that_holds_an_old_value_is_a_misfit_of_the_rename(store
     head_unmoved(store.as_ref(), before, "a rename over a backed answer").await
 }
 
-check! { RENAMES_NO_RETRY = a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_again, "022 and 027, extended (lakelands#857): a value type's rename calls once where a call reads a renamed value, and calls no recorded failure again: not of a type that uses the value type, whether its call reads that field or another and whether or not its record was renamed, for a function as for an embedding, not of another record of the type whose call moved, and not of a type that uses another value type or none; each kept failure still reads with its `error`, and the rename is the cause of the one output; `recompute` retries as before; and a rename folded with no backing bound leaves, in the lake opened again, the failures failures and the one moved call waiting, made when its record is next written", reopens }
+check! { RENAMES_NO_RETRY = a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_again, "022 and 027, extended (lakelands#857): a value type's rename calls once where a call reads a renamed value, and calls no recorded failure again: not of a type that uses the value type, whether its call reads that field or another and whether or not its record was renamed, for a function as for an embedding, not of another record of the type whose call moved, and not of a type that uses another value type or none; each kept failure still reads with its `error`, and the rename is the cause of the one output; `recompute` retries as before; and a rename folded with no backing bound leaves, in the lake opened again, the functions' failures failures, the embedding that failed for an outage asked again (136), and the one moved call waiting, made when its record is next written", reopens }
 
 /// The types of [`RENAMES_NO_RETRY`]: the value type each uses, what its
 /// call reads, and its record's value of that type. Each has a backing
@@ -1223,13 +1223,25 @@ async fn a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_a
     let m = renamed(&["live", "done"], &[("active", "live")]);
     apply(store.as_ref(), &l, m).await?;
     store = reopen(store, bound()).await.map_err(again)?;
-    let (called, kept) = (more(before), failed(store.as_ref()).await?);
+    // The open asks again for the embedding that failed for an outage
+    // (136), in a task of its own; the functions' failures stay.
+    healed[6] = None;
+    let mut kept = failed(store.as_ref()).await?;
+    for _ in 0..600 {
+        if kept[6].is_none() {
+            break;
+        }
+        crate::fixture::pause(std::time::Duration::from_millis(50)).await;
+        kept = failed(store.as_ref()).await?;
+    }
+    let called = more(before);
     ensure!(
-        called == [0; 7] && kept == healed,
-        "a rename folded with no backing bound, and the lake opened again, call nothing, and \
-         the failures are failures still, not fields that wait; they called {called:?} and \
-         the failures read {kept:?}"
+        called == only(6) && kept == healed,
+        "a rename folded with no backing bound, and the lake opened again, call nothing but \
+         the embedding that failed for an outage, and the functions' failures are failures \
+         still, not fields that wait; they called {called:?} and the failures read {kept:?}"
     );
+    let before = calls();
     let l = Lake::of(store.as_ref());
     let records = RETRIED.iter().map(|(ty, ..)| (*ty, "r1"));
     for (ty, key) in records.chain([("read_moved", "r2")]) {

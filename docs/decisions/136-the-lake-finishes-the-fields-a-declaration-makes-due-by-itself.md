@@ -1,0 +1,200 @@
+# 136 — The lake finishes the fields a declaration makes due by itself: a declaration answers once it is in force, and an embedding that failed for an outage is asked again
+
+## What is decided
+
+**Accepted** on lakelands#2265, lakelands#2266 and lakelands#2238 (2026-12-17),
+in the epic lakelands#2203. It decides two things together, because they
+meet in the same place, the lake's own task that makes the calls a write
+left owed (`backed::apart`): a declaration stops waiting for its sweep, and
+an embedding that failed for an outage is asked again by that task. It
+extends 022 and supersedes two of its sentences, named below.
+
+Neither adds a method to `LakeStore` or to an engine trait; the seam stays
+at 116. Neither moves the log format: what is asked again is recorded as
+any output is. On the wire three members are added, each additive:
+`VectorCoverage.failed`, and the two `Limits` settings
+`embed_retry_first_ms` and `embed_retry_max_ms` (WIT `limits`:
+`embed-retry-first-ms`, `embed-retry-max-ms`), below. No door parameter is
+added.
+
+The host's case: a host that declares a type with an embedding over 100 000
+records waited about 20 minutes in its caller's future for the sweep, and a
+caller with a time limit that went away left the sweep owed, advancing one
+batch per later write, on the time of callers who never asked for it. A
+host whose embedder was unavailable for an hour found every text written
+meanwhile out of meaning search for good: coverage stayed at 3 of 4 across
+a healthy restart.
+
+### A declaration answers once it is in force
+
+A write whose events are declarations answers with its own last event's
+position, once it is in the log and folded, as a write made with
+`defer_computed_fields` does (022, "A write may answer before its computed
+fields"). The sweep it owes is made by the lake's own task (`backed::apart`),
+not in the caller's future. This covers `declare`, `apply`, `recompute`,
+`add_field` and a migration's apply: all go through `Doors::write_settled`
+(`crates/lakelands-store/src/doors.rs`). `reject` and `enact` are unchanged.
+No signature changes and no method is added.
+
+It supersedes 022, "A write waits for what it owes, not for what others
+owe", in its sentence "a declaration answers once its sweep is done"; that
+section gains one line pointing here.
+
+A sweep is the type's, not the caller's. The writer turn that puts the
+declaration in force has already cleared the type's vectors, so a read at
+the answer finds the records with their fields waiting, as 022 describes: no
+value and no `error`.
+
+**A host break, named for the release notes:** a host that reads vectors
+right after a declare now waits on `vector_coverage` first.
+
+### A newer declaration of a type replaces that type's sweep still owed
+
+In the fold (`crates/lakelands-store/src/lake/fold.rs`, the `owing` loop that
+pushes `Of::Sweep`), a declaration of a type that already has a sweep owed
+replaces it instead of appending a second. A sweep walks every record of its
+type and makes every call due there, so the newer covers what the older
+left. If either sweep retries recorded failures (`retried` set), the
+replacing one does. An older batch already in flight fills nothing whose
+input has moved on (022, "Of two outputs recorded for one call, the later
+holds").
+
+### An embedding that failed for an outage is asked again by the lake
+
+A transient failure is a recorded `{"error": …}` without `"refused": true`;
+a refused one is final, as 0.41.0 made it. The lake asks a transient failure
+again:
+
+- at a writer's open with a backend bound;
+- at `bind_embed`;
+- while the lake stays open and bound, on a timer: first after 1 minute, the
+  delay doubling up to 1 hour, at most 8 timed attempts per call in one
+  process. An open or a bind starts the count again.
+
+The two delays are the host's to set, per lake, in its `Location`: two
+members are added to `Limits` (`crates/lakelands-api/src/location.rs`),
+after `held_window_secs`, and to WIT's `limits` record as
+`embed-retry-first-ms` and `embed-retry-max-ms`:
+
+```rust
+    /// How long, in milliseconds, an open lake bound to an embedder waits
+    /// before it first asks again for the texts that failed for an outage.
+    pub embed_retry_first_ms: u32, // default 60 000
+    /// The longest wait, in milliseconds, between two such asks; the wait
+    /// doubles from the first up to it.
+    pub embed_retry_max_ms: u32, // default 3 600 000
+```
+
+`Limits` carries `#[serde(default)]`, so a location written before this
+record reads with the defaults. They are additions to the host surface
+(056): a constructible struct gains members, nothing is removed. The
+conformance suite opens its lake with small values to see a timed retry
+happen.
+
+A retry that fails again records nothing, because the failure already
+recorded says it. One that answers records its output, and the later output
+holds. A refusal records `refused`. So the log does not grow with an
+outage's length, and a replay still reads what was recorded.
+
+It supersedes, for embeddings only, 022, "A failure is recorded as an
+output, and the same call is not made again", and the bind section's "A
+recorded failure is not called again … since a bind cannot tell a failure
+recorded while the backend was away from one that is final". Since 0.41.0
+the lake can tell them apart by `refused`. Backed functions other than
+embeddings keep 022's rule.
+
+### `VectorCoverage` counts the failed
+
+`VectorCoverage` (`crates/lakelands-api/src/read.rs`) gains `failed: u64`,
+with `#[serde(default)]`; the struct is `non_exhaustive`, so it is no Rust
+break. It counts the live records whose recorded output for their current
+input is a transient failure. `failed` is part of `due`, so `due` keeps its
+meaning and a host that waits on `due` alone still waits. Records waiting
+with no attempt yet are `due - failed`. `due` now falls by itself after an
+outage, which is what its doc already promised. The wire docs and the WIT
+record name the new member; `docs/refusals.md` is generated from the refusal
+codes and has no coverage member, so it does not.
+
+### The build, cut into two runs
+
+Both runs own `crates/lakelands-store/src/backed.rs`, so they are serial,
+after lakelands#2264.
+
+- **A.** lakelands#2238 with lakelands#2266: the asked-again embeddings and
+  `failed`.
+- **B.** lakelands#2265: the declaration that answers once in force, and the
+  replaced sweep.
+
+Each run adds conformance checks that run on every engine:
+
+- a declare answers before its sweep, and coverage reaches full by itself;
+- two declarations in a row leave one sweep;
+- a backend that fails as unavailable, then serves, fills every failed text
+  after a bind, and within the timed retry without one;
+- a refused text is never asked again;
+- `failed` stays within `due`.
+
+### What it costs
+
+An estimate, to be measured by each run: roughly 250 product and 400
+specification lines across both runs. Conformance checks that read vectors
+right after a declare will need a wait on coverage, which is the bulk of the
+specification lines. The round's caps (129 500 product, 229 500
+specification) may need a raise, which is the operator's, by the rule in
+`docs/budgets.md`. The cfg-feature budget is untouched, the seam stays at
+116, and the log format does not move.
+
+## Why
+
+- **A sweep is the type's, not the caller's.** The sweep walks every record
+  of a type for a change the caller made once. At 100 000 records it ran
+  about 20 minutes; making a caller's future carry it ties the work to a
+  lifetime that is not the work's. When the caller goes away the sweep is
+  left owed and paid by others' writes.
+- **Answering at the fold is already honest.** The fold distinguishes a
+  field that waits from one that holds a value or an error, so a read never
+  has to guess; 022 built the answer-before-fields path, and the declaration
+  takes it over with the same task of the lake's.
+- **A newer declaration makes the older sweep's inputs stale.** Two sweeps
+  of one type do the older one's work for an input no longer in force.
+- **The lake knows a failure was transient.** Since 0.41.0 a refusal is
+  recorded as such, so the reason 022 gave for never asking again, that a
+  bind cannot tell a failure of the backend's absence from a final one, is
+  gone for embeddings. Asking where that distinction lives avoids a consumer
+  recomputing every function of a type to retry a few embeddings.
+- **A bounded timer, and no record of a repeated failure.** An outage has no
+  end the lake can know; a bounded backoff gives it time without hammering
+  the backend, and recording nothing for a failure already recorded keeps
+  the log's size independent of the outage's length.
+- **`failed` inside `due`.** A host that waits on `due` keeps waiting, and a
+  host that wants to tell an outage from a queue subtracts.
+
+Rejected:
+
+- **An option `defer_computed_fields` on `declare` and `apply`.** It changes
+  signatures on every door, leaves the default that strands a sweep, and
+  asks each caller to know what a sweep costs.
+- **Retrying only at a bind or an open.** A lake that stays open through an
+  outage and a recovery would stay without vectors until a restart.
+- **Retrying without a bound.** An unavailable backend would be asked
+  forever by every open lake.
+- **Recording each failed retry.** The log would grow with the length of an
+  outage, and a replay would read the same failure many times.
+- **Leaving `failed` out and counting it in `due` alone.** A host cannot tell
+  an outage from a queue.
+
+## What it is not
+
+- **Not a faster declaration.** The writer turn that puts a declaration in
+  force stays linear in its type's records (`docs/hosting.md`: 4.1–4.5 s per
+  100 000). A sublinear turn needs a record of its own.
+- **Not a waiver of the unbound refusal.** A declaration with no embedding
+  backend bound is still refused as unbound; that is lakelands#2267, next
+  round.
+- **Not a retry of a refusal.** A refused text is final.
+- **Not a retry of other backings.** Backed functions other than embeddings
+  keep 022's rule: a recorded failure is not called again except by a
+  declaration or `recompute`.
+- **Not an option or a door parameter.** Nothing is added to any door, and a
+  caller that wants to wait for the sweep waits on `vector_coverage`.
+- **Not a change to `reject` or `enact`.**

@@ -1576,6 +1576,7 @@ fn otherwise(
         ("`language`", a.language != b.language),
         ("`field_meta`", a.field_meta != b.field_meta),
         ("`insert_only`", a.insert_only != b.insert_only),
+        ("`head_only`", a.head_only != b.head_only),
         ("`secret`", a.secret != b.secret),
         ("`retired_by`", a.retired_by != b.retired_by),
         ("`constraints`", a.constraints != b.constraints),
@@ -1617,6 +1618,52 @@ fn carrier(r: &RelationDecl) -> Carrier {
         (Some(_), None) => Carrier::Via,
         (None, None) => Carrier::Links,
     }
+}
+
+/// `before` with each derived relation that `to` carries by `via` instead
+/// already carried so, where the change keeps every edge: the relation
+/// matches one pair, no condition, from a field `F` to the one key field
+/// of its target; `to` carries it by `F` with the same target and
+/// cardinality (an inverse may stay, `holds` may be added); `F` is not
+/// renamed, and is a reference to the target in `to`, where before it was
+/// text or already that reference. A migration may make that change and
+/// `declare` may not: the edges are those the matched values gave, and a
+/// value that names no live record is counted as lossy as for a retarget.
+pub(crate) fn carried_by_via(
+    o: &Ontology,
+    before: &TypeDecl,
+    to: &TypeDecl,
+    renames: &[(FieldName, FieldName)],
+) -> TypeDecl {
+    let mut seen = before.clone();
+    for r in &mut seen.relations {
+        let Some(d) = &r.derived else { continue };
+        let Some(now) = to.relations.iter().find(|x| x.name == r.name) else {
+            continue;
+        };
+        let (Some(f), [p], None) = (&now.via, d.pairs.as_slice(), &d.filter) else {
+            continue;
+        };
+        let target = if r.target == before.name {
+            Some(before)
+        } else {
+            o.ty(&r.target).ok()
+        };
+        let keyed = target.is_some_and(|t| t.key.len() == 1 && t.key[0] == p.to);
+        let renamed = renames.iter().any(|(a, b)| a == f || b == f);
+        let was = before.field(f).is_some_and(|b| {
+            b.ty.kind == StorageKind::Text
+                || (b.ty.kind == StorageKind::Reference && b.ty.target.as_ref() == Some(&r.target))
+        });
+        let is = to.field(f).is_some_and(|t| {
+            t.ty.kind == StorageKind::Reference && t.ty.target.as_ref() == Some(&r.target)
+        });
+        let same = (now.target == r.target) && (now.cardinality == r.cardinality);
+        if keyed && &p.from == f && !renamed && was && is && same && r.fields.is_empty() {
+            (r.derived, r.via, r.holds) = (None, Some(f.clone()), now.holds);
+        }
+    }
+    seen
 }
 
 /// A derived relation's match: one or more pairs, each a field of the

@@ -1650,6 +1650,11 @@
    "type": "t"
   },
   {
+   "code": "head_only_past",
+   "position": 1,
+   "type": "t"
+  },
+  {
    "code": "kept_over_thinned",
    "type": "t",
    "view": "t"
@@ -1903,6 +1908,42 @@
    "type": "t"
   },
   {
+   "code": "unique_held",
+   "holder": "k",
+   "key": "k",
+   "type": "t",
+   "unique": "c",
+   "unshown": true
+  },
+  {
+   "code": "unique_left_broken",
+   "pairs": [
+    [
+     "k",
+     "k"
+    ]
+   ],
+   "records": 1,
+   "type": "t",
+   "unique": "c",
+   "unshown": true
+  },
+  {
+   "code": "address_incomplete",
+   "field": "f",
+   "type": "t",
+   "unique": "c"
+  },
+  {
+   "code": "candidate_held",
+   "key": "k",
+   "type": "t",
+   "unique": "c"
+  },
+  {
+   "code": "by_on_unaddressed"
+  },
+  {
    "code": "set_rule_needs_whole_call",
    "constraint": "c"
   },
@@ -1912,6 +1953,20 @@
   },
   {
    "code": "all_or_nothing_quarantine"
+  },
+  {
+   "code": "ingest_window_open"
+  },
+  {
+   "code": "ingest_window_unknown"
+  },
+  {
+   "code": "ingest_window_mismatch",
+   "option": "s"
+  },
+  {
+   "code": "ingest_window_over",
+   "max": 1
   },
   {
    "carried": "t",
@@ -2348,6 +2403,10 @@
    "renamed": "f",
    "type": "t",
    "unnamed": true
+  },
+  {
+   "code": "head_only_kept",
+   "type": "t"
   },
   {
    "code": "migration_to_view",

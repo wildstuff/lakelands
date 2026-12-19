@@ -195,7 +195,8 @@ pub async fn build_ahead(location: Location, seams: Seams) -> Result<crate::lake
 /// How many bytes the projection of the lake at `location` takes, about
 /// what a build ahead beside it takes, measured without opening it
 /// ([`EngineOpener::room`](lakelands_api::engine::EngineOpener::room)).
-/// Refused as unbound by an engine that keeps no scratch.
+/// Refused as unbound by an engine that cannot measure it; the memory
+/// engine answers zero.
 pub async fn room_ahead(location: Location, seams: Seams) -> Result<u64> {
     exec::run(move || crate::lake::opener(&location, &seams)?.room(&location)).await
 }
@@ -414,10 +415,11 @@ fn reading<T>(
     let (sight, _) = lake.sight(who, (at.as_of, true), renames, shape.as_ref())?;
     // A record held now is not there at any position to a reader without
     // the grant, and one released since is (006, extended).
-    let held_now = at.as_of.is_some() && !sight.sees_restricted();
-    let view = match held_now {
-        true => Box::new(crate::reads::HeldNow::new(lake, view, at_head.as_ref())?),
-        false => view,
+    // And a type the head keeps the current state of alone is not read
+    // where it changed since (137).
+    let view = match at.as_of {
+        Some(_) => crate::reads::past(lake, view, at_head.as_ref(), !sight.sees_restricted())?,
+        None => view,
     };
     let mut r = Reader::open(lake, &sight, (at, clock), asked, view, shape.clone())?;
     r.head = at_head;
@@ -1342,7 +1344,9 @@ impl Catalog for Doors {
         opts: IngestOpts,
         refused: HostRefused,
     ) -> Result<Quarantining> {
-        self.ingest_opts(who, source, &opts)?;
+        same_lake(&self.lake, who)?;
+        self.may_ingest(who, false)?;
+        self.ingest_shape(source, &opts)?;
         let who = (who.clone(), self.context.clone());
         ingest::host(self.lake.clone(), who, source.clone(), opts, refused).await
     }
@@ -1461,7 +1465,20 @@ impl Catalog for Doors {
         opts: IngestOpts,
         records: SourceStream,
     ) -> Result<CommitStream> {
-        self.ingest_opts(who, source, &opts)?;
+        // Judged at every call of a window; an abandon needs no grant (135).
+        same_lake(&self.lake, who)?;
+        let lets_go = (opts.window.as_ref())
+            .is_some_and(|w| w.end == lakelands_api::write::WindowEnd::Abandon);
+        let checked =
+            (self.may_ingest(who, lets_go)).and_then(|()| self.ingest_shape(source, &opts));
+        if checked.is_ok() && self.lake.refuses_writes() {
+            return Err(crate::lake::no_lease());
+        }
+        if let Some(asked) = opts.window.clone() {
+            let call = (who.clone(), self.context.clone(), source.clone());
+            return ingest::held::run(self.lake.clone(), call, (asked, opts), records, checked);
+        }
+        checked?;
         Ok(ingest::run(
             self.lake.clone(),
             who.clone(),
@@ -1507,14 +1524,19 @@ impl Catalog for Doors {
 }
 
 impl Doors {
-    /// The checks of an ingest's call, the context first, as on every
-    /// write door, and before a record is taken.
-    fn ingest_opts(&self, who: &Principal, source: &SourceId, opts: &IngestOpts) -> Result<()> {
-        same_lake(&self.lake, who)?;
+    /// Whether `who`, of this lake, may ingest here, the context first, as
+    /// on every write door, and before a record is taken; a call that
+    /// `lets_go` of its window needs no grant.
+    fn may_ingest(&self, who: &Principal, lets_go: bool) -> Result<()> {
         writes::check_context(&self.lake, &self.context, who)?;
-        writes::granted(who.grants.ingest)?;
+        writes::granted(lets_go || who.grants.ingest)
+    }
+
+    /// The checks of an ingest call's source and options.
+    fn ingest_shape(&self, source: &SourceId, opts: &IngestOpts) -> Result<()> {
         writes::check_source(source)?;
-        for d in opts.delivery.iter().chain(&opts.run) {
+        let window = (opts.window.as_ref()).map(|w| w.id.0.as_str().into());
+        for d in opts.delivery.iter().chain(&opts.run).chain(&window) {
             writes::check_delivery(d)?;
         }
         let max = self.lake.limits.commit_window_max;

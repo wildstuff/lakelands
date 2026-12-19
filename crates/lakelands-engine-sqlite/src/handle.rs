@@ -29,6 +29,7 @@ use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Declaration, Proposal};
 use lakelands_core::engines;
 use lakelands_core::engines::pool::{self, Pool, Taken};
+use lakelands_core::log::vector_blob;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, params};
 
@@ -68,7 +69,7 @@ pub struct SqliteLake {
     lake: LakeId,
     mode: OpenMode,
     path: PathBuf,
-    log: Mutex<Log>,
+    pub(crate) log: Mutex<Log>,
     lease_file: LeaseFile,
     held: Mutex<Option<Held>>,
     /// The writer's connection, none on a handle opened read-only and
@@ -197,13 +198,9 @@ fn hold(dir: &std::path::Path) -> Result<File> {
 }
 
 impl SqliteLake {
-    /// Where the log ends, its segment flushed, as a release records it.
+    /// Where the log ends, as a release records it.
     fn ended(&self) -> Option<(u64, u64)> {
-        let mut log = lock(&self.log);
-        if log.owed == 2 {
-            log.flush_owed().ok()?;
-        }
-        log.end()
+        lock(&self.log).end()
     }
 
     pub(crate) fn open(
@@ -661,21 +658,26 @@ impl LakeEngine for SqliteLake {
     fn release_lease(&self, lease: &Lease) -> Result<()> {
         let mut held = lock(&self.held);
         if held.as_ref().is_some_and(|h| h.lease == *lease) {
-            // A `lease_taken` owed its flush is flushed before the journal is
-            // checkpointed past it, and its mark goes: a log ending before it
-            // is damaged, not cut. The journal is truncated, not waiting for
-            // a reader's snapshot (the next release or `compact` does it), and
-            // begun again with one page, its header and directory flushed now.
+            // A session that appended nothing but its `lease_taken` owes the
+            // disk nothing: no flush, no journal checkpoint, and its `owed`
+            // mark stays, so a power cut that loses the event is found by
+            // the next open (132). Any other close deletes the mark, truncates
+            // the journal, not waiting for a reader's snapshot (the next
+            // release or `compact` does it), and begins it again with one
+            // page, its header and directory flushed now.
+            let idle = lock(&self.log).lone();
             let ended = self.ended();
             let owed = ended.map_or("", |_| "DELETE FROM meta WHERE k = 'owed';");
-            let _ = self.write(|conn| {
-                conn.busy_timeout(Duration::ZERO).map_err(sql)?;
-                let truncated = truncate_journal(conn);
-                conn.busy_timeout(BUSY).map_err(sql)?;
-                conn.execute_batch(&format!("{owed} PRAGMA user_version = 0"))
-                    .map_err(sql)?;
-                truncated
-            });
+            if !idle {
+                let _ = self.write(|conn| {
+                    conn.busy_timeout(Duration::ZERO).map_err(sql)?;
+                    let truncated = truncate_journal(conn);
+                    conn.busy_timeout(BUSY).map_err(sql)?;
+                    conn.execute_batch(&format!("{owed} PRAGMA user_version = 0"))
+                        .map_err(sql)?;
+                    truncated
+                });
+            }
             // A closed lake writes nothing until a lease is taken again: its
             // writer's connection, and the cache it keeps, is let go.
             *lock(&self.transaction) = None;
@@ -1002,6 +1004,7 @@ impl ProjectionStore for SqliteLake {
     fn drop_states(&self, of: StatesOf<'_>) -> Result<()> {
         self.stage(Position::GENESIS, |conn, t| match of {
             StatesOf::Record(ty, key) => projection::drop_record(conn, ty, key),
+            StatesOf::Superseded(ty, key) => projection::drop_superseded(conn, ty, key),
             StatesOf::Output(seam, input) => projection::drop_output(conn, seam, &input.0),
             // A row the write kept may go: its later states count afresh.
             StatesOf::Bases(ids, past) => {
@@ -1104,10 +1107,20 @@ impl ProjectionStore for SqliteLake {
     }
 
     fn put_output(&self, seam: &str, input: &Digest, output: &Value, at: Position) -> Result<()> {
-        let state = serde_json::to_string(output).expect("a value serialises");
+        // An embedding is kept as the bytes of its `f32`s, as a vector is
+        // (lakelands#2137); anything else, and a state, as JSON.
+        let blob = seam
+            .starts_with("embed:")
+            .then(|| vector_blob(output))
+            .flatten();
+        let state = match blob {
+            Some(_) => String::new(),
+            None => serde_json::to_string(output).expect("a value serialises"),
+        };
         self.stage(at, |conn, _| {
+            let columns: [(&str, &dyn rusqlite::ToSql); 2] = [("state", &state), ("data", &blob)];
             OUTPUTS
-                .put(conn, &[&seam, &input.0.as_str()], at, &state)
+                .put_row(conn, &[&seam, &input.0.as_str()], at, &columns)
                 .map(drop)
         })
     }
@@ -1185,7 +1198,9 @@ impl ProjectionStore for SqliteLake {
                 (conn.query_row("PRAGMA freelist_count", [], |r| r.get(0))).map_err(sql)
             };
             let was = free()?;
+            let mut cold = None;
             match how {
+                Compact::Outputs(n) => cold = Some(cool(self, conn, n)?),
                 Compact::Pages(bytes) => {
                     let size: i64 =
                         (conn.query_row("PRAGMA page_size", [], |r| r.get(0))).map_err(sql)?;
@@ -1217,7 +1232,7 @@ impl ProjectionStore for SqliteLake {
             // `incremental_vacuum`: a pages step that gave none back is the
             // last, or the act's turns would never end.
             let left = free()?;
-            let more = left > 0 && (how == Compact::Journal || left < was);
+            let more = cold.unwrap_or(left > 0 && (how == Compact::Journal || left < was));
             // The pages given back went through the journal: the last step
             // truncates it again, unless a reader holds it, so `after` is
             // the file without them.
@@ -1339,4 +1354,61 @@ impl VectorIndex for SqliteLake {
             .map(|n| n as u64)
             .map_err(sql)
     }
+}
+
+/// One step of [`Compact::Outputs`]: the value of at most `n` outputs
+/// of an embedding that no head vector came from goes, each read back
+/// from the log first. An output the log holds only sealed stays as it
+/// is, marked so that no later step reads it again. Answers whether
+/// more may go.
+fn cool(lake: &SqliteLake, conn: &Connection, n: u32) -> Result<bool> {
+    use lakelands_api::error::{Flaw, Part, damaged};
+    use lakelands_core::log::{OUTPUT_IN_LOG, OUTPUT_PINNED, output_held};
+    let mut log = lock(&lake.log);
+    let mut dropped = 0;
+    while dropped < n {
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT seam, input, since FROM outputs o WHERE state = ?2 \
+                 AND data IS NOT NULL AND NOT EXISTS (SELECT 1 FROM vectors v \
+                 WHERE v.out = o.since AND v.until IS NULL) ORDER BY since LIMIT ?1",
+            )
+            .map_err(sql)?;
+        let rows = stmt.query_map(params![n - dropped, OUTPUT_IN_LOG], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        });
+        let rows: Vec<_> = rows.and_then(Iterator::collect).map_err(sql)?;
+        if rows.is_empty() {
+            break;
+        }
+        for (seam, input, since) in rows {
+            let at = Position(since as u64);
+            let events = log.read(at, 1)?;
+            let Some(event) = events.iter().find(|e| e.position == at) else {
+                return Err(damaged(Part::Log, Some(at), Flaw::NoEvent { position: at }));
+            };
+            let held = output_held(event)
+                .map_err(|flaw| damaged(Part::Log, Some(at), flaw))?
+                .is_some();
+            // A pinned row keeps its bytes: its state is no longer `OUTPUT_IN_LOG`.
+            let (set, mark) = match held {
+                true => ("data = NULL", OUTPUT_IN_LOG),
+                false => ("state = ?4", OUTPUT_PINNED),
+            };
+            let q =
+                format!("UPDATE outputs SET {set} WHERE seam = ?1 AND input = ?2 AND since = ?3");
+            let mut st = conn.prepare_cached(&q).map_err(sql)?;
+            match held {
+                true => st.execute(params![seam, input, since]),
+                false => st.execute(params![seam, input, since, mark]),
+            }
+            .map_err(sql)?;
+            dropped += u32::from(held);
+        }
+    }
+    Ok(dropped == n && n > 0)
 }

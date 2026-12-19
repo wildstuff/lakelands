@@ -294,6 +294,18 @@ impl<T: Param> Param for Vec<T> {
     }
 }
 
+/// A pair says both, joined by a slash.
+impl<A: Param, B: Param> Param for (A, B) {
+    fn said(&self) -> Option<String> {
+        Some(format!("{}/{}", self.0.said()?, self.1.said()?))
+    }
+
+    fn names(&self, n: &mut Named) {
+        self.0.names(n);
+        self.1.names(n);
+    }
+}
+
 /// A flag is there when it is set, and says nothing.
 impl Param for bool {
     fn said(&self) -> Option<String> {
@@ -1823,6 +1835,13 @@ catalog! {
             ty: TypeName,
             position: Position,
         } => "`{ty}` at position {position} cannot be answered: its group held a member that was thinned, and a stranded group answers at the head alone",
+        /// A read before the head of a type that keeps its current state
+        /// alone and has changed since (137).
+        HeadOnlyPast {
+            #[serde(rename = "type")]
+            ty: TypeName,
+            position: Position,
+        } => "`{ty}` keeps its current state alone and has changed since position {position}, so it is not read there: the log keeps every state it held",
         /// A view made a kept one over a type whose records a thinning
         /// took.
         KeptOverThinned {
@@ -1966,12 +1985,37 @@ catalog! {
         /// group of the set that breaks it, `each` and the value as read
         /// (null for the null group), absent without `each` (127).
         SetRuleBroken { constraint: ConstraintName, #[serde(rename = "type")] ty: TypeName, parent: Box<crate::write::RecordRef>, #[serde(default, skip_serializing_if = "Option::is_none")] each: Option<Box<FieldName>>, #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "Group::present")] group: Option<Group> } => "the `{ty}` records of {parent}[ with `{each}` `{group}`] would break the constraint `{constraint}`",
+        /// A write that would make a second record in force hold the
+        /// values of a uniqueness; the holder is named where the caller may
+        /// read it, else `unshown` (133). The values are never named.
+        UniqueHeld { unique: ConstraintName, #[serde(rename = "type")] ty: Box<TypeName>, key: Box<RecordKey>, #[serde(default, skip_serializing_if = "Option::is_none")] holder: Option<Box<RecordKey>>, unshown: bool } => "`{ty}` `{key}` would hold the values of the uniqueness `{unique}` that [{?unshown}a record you are not shown|`{holder}`] already holds",
+        /// A declaration that adds or tightens a uniqueness over records
+        /// in force that already share its values: how many share, and
+        /// the first sixteen pairs in key order, the pairs the caller may
+        /// not read left out and `unshown` (133). No value is named.
+        UniqueLeftBroken { unique: ConstraintName, #[serde(rename = "type")] ty: Box<TypeName>, records: u64, pairs: Vec<(RecordKey, RecordKey)>, unshown: bool } => "{records} record(s) of `{ty}` share the values of the uniqueness `{unique}`[{?unshown}, some of them records you are not shown]; fix them first[ (pairs: {pairs})]",
+        /// An addressed write whose patch lacks a value of the uniqueness it
+        /// addresses by: the first field missing or null (133).
+        AddressIncomplete { unique: ConstraintName, #[serde(rename = "type")] ty: TypeName, field: FieldName } => "`{ty}` is addressed by `{unique}`, and the patch has no value for `{field}`",
+        /// An addressed write that matched no record, whose candidate key
+        /// a record in force holds already (133).
+        CandidateHeld { unique: ConstraintName, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "no `{ty}` holds the values of `{unique}`, and `{key}`, the key given, is held by another record",
+        /// A `by` on a write that takes no address: only a record write and an ingested record are addressed (133).
+        ByOnUnaddressed => "by addresses a record write only",
         /// A set rule asked of a write that cannot hold the whole set.
         SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
         /// An all-or-nothing ingest with more records than one window holds.
         AllOrNothingOver { max: u32 } => "an ingest that writes all or nothing holds at most {max} records, one window; nothing is written",
         /// An all-or-nothing ingest that also quarantines.
         AllOrNothingQuarantine => "an ingest that writes all or nothing quarantines no refused record: keeping one aside would write the rest",
+        /// An ingest that opens a held window already open (135).
+        IngestWindowOpen => "a window by this name is held already; open another name, or commit or abandon it",
+        /// An ingest that names a window nobody holds for its caller.
+        IngestWindowUnknown => "no window by this name is held for this caller: it was never opened, was committed, abandoned, dropped by a refusal, expired, or the lake was reopened or lost its lease; nothing more of it is written by this call",
+        /// An ingest whose options are not its held window's.
+        IngestWindowMismatch { option: String } => "a call naming a held window carries the options it was opened with; `{option}` differs, and the window is dropped",
+        /// A staged record or an opened window past the lake's held units.
+        IngestWindowOver { max: u32 } => "the lake's held windows hold at most `{max}` units together: one unit for each staged record, and at least one for each open window; this window is dropped and nothing of it is written",
         /// A judge's candidate whose own type is not the type the call
         /// names; nothing of the call is judged (113).
         CandidateOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type",
@@ -2221,6 +2265,8 @@ catalog! {
         MigrationTakesTarget { unnamed: bool, relation: RelationName, #[serde(rename = "type")] ty: TypeName } => "[{?unnamed}a declaration|it] refers to `{ty}`, the link type of the relation `{relation}`, which the migration removes; retarget or remove it first",
         /// A migration that takes away a field a declaration reads.
         MigrationTakesRead { unnamed: bool, field: FieldName, #[serde(rename = "type")] ty: TypeName, renamed: Option<FieldName> } => "[{?unnamed}a declaration|it] reads `{field}` of `{ty}`, which the migration [renames to `{renamed}`|drops]",
+        /// A declaration or migration that takes `head_only` off a type (137).
+        HeadOnlyKept { #[serde(rename = "type")] ty: TypeName } => "`{ty}` keeps its current state alone, and `head_only` is not taken off it: what it dropped is not brought back; declare a new type and migrate to it",
         /// A migration that would make a stored type a view.
         MigrationToView { #[serde(rename = "type")] ty: TypeName } => "the migration would turn the stored type `{ty}` into a view; declare the view under another name, and the type keeps its name and its records",
         /// A view a migration declares again that is no view over the type it migrates.

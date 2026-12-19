@@ -818,6 +818,7 @@ async fn csv(
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         });
     }
     Ok(out)
@@ -1252,6 +1253,9 @@ async fn room(
         }
         Err(e) => return Err(e.into()),
     };
+    if matches!(location.engine, EngineConfig::Memory) {
+        return Ok("building ahead keeps nothing on this engine".to_owned());
+    }
     let mib = bytes as f64 / (1024.0 * 1024.0);
     let place = match &location.engine {
         EngineConfig::Sqlite {

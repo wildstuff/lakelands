@@ -258,6 +258,7 @@ impl Lake {
             let w = lake.writer();
             if w.lease.is_some() {
                 lake.publish(&w);
+                lake.projection_bytes();
             }
         }
         assembled.rebuilt_at_open = said;
@@ -395,6 +396,7 @@ impl Lake {
             limits: location.limits,
             location: location.clone(),
             calls: tokio::sync::Mutex::new(()),
+            retrying: AtomicU64::new(0),
             queue: Arc::default(),
             waiting: Mutex::new(BTreeMap::new()),
             sorted_whole: Mutex::new(BTreeMap::new()),
@@ -412,6 +414,7 @@ impl Lake {
             regained: AtomicBool::new(false),
             erased: AtomicBool::new(false),
             held: AtomicUsize::new(0),
+            staged: Mutex::default(),
             owned: AtomicBool::new(false),
             shapes: Mutex::default(),
             rebuilds: AtomicU64::new(0),

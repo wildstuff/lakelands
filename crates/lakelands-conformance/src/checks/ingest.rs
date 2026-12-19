@@ -796,6 +796,7 @@ async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held
     let l = Lake::of(store.as_ref());
     let marked = |name: &str, once: bool| TypeDecl {
         insert_only: once,
+        head_only: false,
         ..TypeDecl {
             name: name.into(),
             ..feed()

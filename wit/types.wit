@@ -368,6 +368,8 @@ interface types {
         field-meta: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// Whether the projection keeps each record's current state alone.
+        head-only: bool,
         /// Whether the type's existence is kept from a principal who may
         /// not see it: it answers as not declared, not refused by name.
         secret: bool,
@@ -649,6 +651,9 @@ interface types {
         /// whose values the apply discards.
         dropped: list<tuple<field-name, u64>>,
         relations: list<relation-rename>,
+        /// The relations `to` declares and the declaration in force does
+        /// not, but a renamed relation's new name.
+        added: list<relation-name>,
         carried: list<carried>,
         rekeyed: list<rekeyed>,
         references: list<reference-rewrite>,
@@ -1149,6 +1154,11 @@ interface types {
         /// A weight for a match of the text in each searchable field
         /// named, over its type's `search_weights` setting's.
         text-fields: option<list<tuple<field-name, f64>>>,
+        /// The last word of `text` also matches every indexed word it
+        /// begins, for a caller searching as the operator types: two
+        /// characters or more, and a record holding the word itself ranks
+        /// above one holding only a longer word.
+        prefix-last: bool,
     }
 
     record vector-term {
@@ -1405,6 +1415,8 @@ interface types {
         sourced: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// Whether the projection keeps each record's current state alone.
+        head-only: bool,
         /// Who retires its records: only its verbs, or its authors too.
         retired-by: retired-by,
         view-of: option<type-name>,
@@ -1563,6 +1575,8 @@ interface types {
         value-types: list<value-type-decl>,
         /// The constraints whose fields its reader reads.
         constraints: list<constraint-decl>,
+        /// The unique sets whose fields its reader reads all.
+        unique: list<unique-decl>,
         /// The acts that thinned the type, oldest first; for a view,
         /// those on its sources.
         thinned: list<thinned-act>,
@@ -1973,7 +1987,10 @@ interface types {
     record vector-coverage {
         field: field-name,
         embedded: u64,
+        /// Never embedded, or failed and asked again; `failed` of them failed.
         due: u64,
+        /// Of `due`, those whose recorded output is a failure for an outage.
+        failed: u64,
         refused: u64,
     }
 
@@ -2281,6 +2298,10 @@ interface types {
         max-reactive-depth: u32,
         commit-window-events: u32,
         commit-window-max: u32,
+        held-window-records: u32,
+        held-window-secs: u32,
+        embed-retry-first-ms: u32,
+        embed-retry-max-ms: u32,
         max-graph-nodes: u32,
         max-offset: u32,
         max-set-changes: u32,

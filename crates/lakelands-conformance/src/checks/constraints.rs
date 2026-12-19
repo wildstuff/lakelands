@@ -55,6 +55,16 @@ check!(
 );
 
 check!(
+    UNIQUE_DESCRIBED = a_description_tells_the_unique_sets_its_reader_reads_whole,
+    "lakelands#2240 and 133: `describe_type` tells a type's unique sets to one who reads every field a set names; a set with a field its reader may not read is left out whole, never cut"
+);
+
+check!(
+    UNIQUE_BY_CANONICAL_FORM = a_numeric_uniqueness_is_held_by_canonical_form_without_a_scan,
+    "lakelands#2254 and 133: a uniqueness over a decimal or a number refuses a value that is the same number written otherwise (`1.0` when `1` is held, `1.00` when `1.0` is held, `1e0` for a number), and a bulk ingest into one reads rows by the index and never scans the type per write"
+);
+
+check!(
     CONSTRAINT_NOT_GRANTED_UNREAD =
         a_writer_kept_from_what_a_constraint_reads_is_not_granted_what_it_judges,
     "lakelands#1119 and 006: a writer that does not read every field a constraint reads is refused `not_granted` for a write the constraint judges, one that creates the record or sends a field it reads, whether it would hold or not, so the answer tells nothing of the field it may not read; its writes to other fields are judged as before"
@@ -820,6 +830,96 @@ async fn a_constraint_reads_its_record_alone_and_is_added_by_a_migration(store: 
         owner == ["never_overpaid", "closed_stays"] && theirs == ["closed_stays"],
         "`describe_type` tells the owner both constraints and one kept from `amount` the \
          other: {owner:?}, {theirs:?}"
+    );
+    Ok(())
+}
+
+async fn a_description_tells_the_unique_sets_its_reader_reads_whole(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let mut t = invoice("invoice", "authored", "refuse");
+    t["unique"] = json!([{"name": "once", "fields": ["no"]},
+                         {"name": "pair", "fields": ["no", "amount"]}]);
+    l.declare_json(t).await?;
+    let kept = field_access(
+        store.as_ref(),
+        "kept",
+        "invoice",
+        &[("amount", Access::None)],
+    );
+    let told = |d: TypeDescription| {
+        d.unique
+            .iter()
+            .map(|u| u.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    let owner = told(l.describe_type("invoice").await?);
+    let theirs = told(describe_type(l.cat.as_ref(), &kept, "invoice").await?);
+    ensure!(
+        owner == ["once", "pair"] && theirs == ["once"],
+        "`describe_type` tells the owner both unique sets and one kept from `amount` the set \
+         that names no hidden field: {owner:?}, {theirs:?}"
+    );
+    Ok(())
+}
+
+async fn a_numeric_uniqueness_is_held_by_canonical_form_without_a_scan(store: Store) -> Held {
+    use lakelands_api::error::Case;
+    let l = Lake::of(store.as_ref());
+    l.declare_json(json!({"declare": "type", "name": "price", "key": ["id"],
+        "fields": [{"name": "id", "type": {"kind": "text"}},
+                   {"name": "d", "type": {"kind": "decimal"}},
+                   {"name": "n", "type": {"kind": "number"}}],
+        "unique": [{"name": "d_once", "fields": ["d"]}, {"name": "n_once", "fields": ["n"]}]}))
+        .await?;
+    l.upsert("price", "p1", json!({"id": "p1", "d": "1", "n": 1}))
+        .await?;
+    let held = |r: &lakelands_api::Result<Outcome>| {
+        matches!(reason(r), Some(Refusal::Constraint(said))
+            if matches!(said.case, Case::UniqueHeld { .. }))
+    };
+    for (k, d, n) in [
+        ("p2", "1.0", json!(2)),
+        ("p3", "1.00", json!(3)),
+        ("p4", "2", json!(1.0)),
+        ("p5", "3", json!(1e0)),
+    ] {
+        let got = try_upsert(
+            l.cat.as_ref(),
+            &l.own,
+            "price",
+            k,
+            json!({"id": k, "d": d, "n": n}),
+        )
+        .await;
+        ensure!(
+            held(&got),
+            "`{k}` (d {d}, n {n}) holds what `p1` holds in another form and is refused as held: {got:?}"
+        );
+    }
+    let fresh = try_upsert(
+        l.cat.as_ref(),
+        &l.own,
+        "price",
+        "p6",
+        json!({"id": "p6", "d": "2", "n": 2}),
+    )
+    .await;
+    ensure!(fresh.is_ok(), "a value no record holds is taken: {fresh:?}");
+    const N: usize = 100;
+    let before = lakelands_core::engines::rows_read_in_process();
+    for i in 0..N {
+        let k = format!("b{i}");
+        l.upsert(
+            "price",
+            &k,
+            json!({"id": k, "d": format!("{}.5", 100 + i), "n": 100 + i}),
+        )
+        .await?;
+    }
+    let read = lakelands_core::engines::rows_read_in_process() - before;
+    ensure!(
+        read < 10 * N as u64,
+        "{N} writes under a numeric uniqueness read {read} rows: each is answered by the index, not a scan of the type"
     );
     Ok(())
 }

@@ -54,6 +54,7 @@ use crate::stream;
 
 // The slice walks (`crate::walks`) run with the door checks.
 pub use crate::walks::{
+    a_conflict_refuses_a_quarantining_ingest_whole, a_held_window_lands_whole_on_its_commit,
     an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it,
     an_ingest_answers_a_stale_version_and_what_it_held,
     legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
@@ -216,7 +217,7 @@ macro_rules! door_checks {
             apply_refuses_the_whole_set_naming_every_problem,
             apply_dry_run_answers_as_apply_and_appends_nothing,
             declare_refuses_a_reference_to_an_undeclared_type,
-            a_relation_removed_retargeted_or_narrowed_or_a_type_turned_view_is_a_migration,
+            a_relation_without_an_edge_is_declared_and_a_type_turned_view_is_a_migration,
             a_reference_key_field_filled_from_the_key_must_name_a_live_record,
             key_components_and_source_ids_use_each_values_one_form,
             schema_hashes_and_proposal_ids_have_the_stores_form,
@@ -283,7 +284,9 @@ macro_rules! door_checks {
             a_verb_that_reads_a_field_its_caller_may_not_read_is_not_callable,
             legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
             an_ingest_answers_a_stale_version_and_what_it_held,
-            an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it);
+            an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it,
+            a_held_window_lands_whole_on_its_commit,
+            a_conflict_refuses_a_quarantining_ingest_whole);
     };
     (@each $at:ident, $new:expr, $block_on:path;
         $($(#[$mark:ident])? $name:ident),* $(,)?) => {
@@ -371,6 +374,7 @@ pub fn fixture() -> Vec<Declaration> {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: INVOICE.into(),
@@ -904,6 +908,7 @@ pub async fn a_stale_expected_version_is_a_conflict(store: Arc<dyn LakeStore>) {
         expected_version: Some(Version(v)),
         idempotency_key: None,
         defer_computed_fields: false,
+        by: None,
     };
     let p = || patch(&[("status", json!("open"))]);
     let o = c
@@ -936,6 +941,7 @@ pub async fn a_retried_idempotency_key_answers_the_first_outcome(store: Arc<dyn 
         expected_version: None,
         idempotency_key: Some("retry-1".into()),
         defer_computed_fields: false,
+        by: None,
     };
     let (invoice, k) = (ty(INVOICE), key("INV-1"));
     let write = || {
@@ -2281,6 +2287,7 @@ fn partner_totals_view() -> TypeDecl {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "partner_totals".into(),
@@ -5658,6 +5665,7 @@ pub async fn sys_types_cannot_be_declared(store: Arc<dyn LakeStore>) {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "sys.setting".into(),
@@ -5858,6 +5866,7 @@ pub async fn ingest_is_content_addressed(store: Arc<dyn LakeStore>) {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let feed = || async {
         let mut acks = f
@@ -5913,6 +5922,7 @@ pub async fn a_refused_record_is_quarantined_listed_and_dismissed(store: Arc<dyn
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let amount = ("amount", json!("1.00"));
     // A quarantining delivery names each record's line (085).
@@ -6040,6 +6050,7 @@ pub async fn an_ingested_upstream_is_answered_per_field(store: Arc<dyn LakeStore
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = f
         .catalog
@@ -7218,6 +7229,7 @@ pub async fn a_feed_poll_examines_at_most_the_bound(store: Arc<dyn LakeStore>) {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     });
     let (bank, records) = ("bank".into(), stream::of(records.collect()));
     let ingested = f.catalog.ingest(&f.cast.importer, &bank, records).await;
@@ -7599,6 +7611,7 @@ pub async fn ingest_judges_a_record_around_its_duplicate_test(store: Arc<dyn Lak
                 resubmits: None,
                 line: None,
                 expected_version: None,
+                by: None,
             };
             let fed = lakelands_api::ingest_all(c.as_ref(), &who, &"feed".into(), vec![r]).await;
             fed.map_err(|e| e.unwrapped().clone())
@@ -8247,11 +8260,11 @@ pub async fn declare_refuses_a_reference_to_an_undeclared_type(store: Arc<dyn La
     catalog.declare(&cast.owner, invoice).await.unwrap();
 }
 
-/// A revision that would reshape stored records is a migration, for
-/// relations and views as for fields (027): removing or retargeting a
-/// relation, narrowing its cardinality, or turning a stored type into a
-/// view is refused by `declare`; widening a cardinality is not.
-pub async fn a_relation_removed_retargeted_or_narrowed_or_a_type_turned_view_is_a_migration(
+/// A revision that would reshape stored records is a migration (027):
+/// turning a stored type into a view is refused by `declare`. A relation
+/// that stores no edge is reshaped by a declaration, narrowing, widening
+/// and removing it (lakelands#2191).
+pub async fn a_relation_without_an_edge_is_declared_and_a_type_turned_view_is_a_migration(
     store: Arc<dyn LakeStore>,
 ) {
     use lakelands_api::ontology::Cardinality;
@@ -8285,21 +8298,28 @@ pub async fn a_relation_removed_retargeted_or_narrowed_or_a_type_turned_view_is_
             );
         }
     };
-    let mut removed = invoice.clone();
-    removed.relations.clear();
-    refused_whole(removed, "removing the relation `billed_by`").await;
-    let mut retargeted = invoice.clone();
-    retargeted.relations[0].target = INVOICE.into();
-    refused_whole(retargeted, "retargeting `billed_by` to `invoice`").await;
+    // `billed_by` is carried by a field of the record and stores no edge:
+    // narrowing it, widening it and removing it are declarations
+    // (lakelands#2191).
+    let declare = |decl: TypeDecl| {
+        let (cat, owner) = (f.catalog.clone(), f.cast.owner.clone());
+        async move { cat.declare(&owner, Declaration::Type(decl)).await }
+    };
     let mut narrowed = invoice.clone();
     narrowed.relations[0].cardinality = Cardinality::OneToOne;
-    refused_whole(narrowed, "narrowing `billed_by` to one-to-one").await;
+    declare(narrowed)
+        .await
+        .expect("narrowing `billed_by` to one-to-one is a declaration");
     let mut widened = invoice.clone();
     widened.relations[0].cardinality = Cardinality::ManyToMany;
-    f.catalog
-        .declare(&f.cast.owner, Declaration::Type(widened))
+    declare(widened)
         .await
         .expect("widening `billed_by` to many-to-many is a declaration");
+    let mut removed = invoice.clone();
+    removed.relations.clear();
+    declare(removed)
+        .await
+        .expect("removing `billed_by` is a declaration");
 
     // A stored type becomes a view with the same fields: still a migration.
     let tally = |view: bool| -> TypeDecl {
@@ -8444,6 +8464,7 @@ pub async fn key_components_and_source_ids_use_each_values_one_form(store: Arc<d
                 resubmits: None,
                 line: None,
                 expected_version: None,
+                by: None,
             };
             let mut acks = cat
                 .ingest(&owner, &"gauge".into(), stream::of(vec![record]))
@@ -8499,6 +8520,7 @@ pub async fn schema_hashes_and_proposal_ids_have_the_stores_form(store: Arc<dyn 
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "open_by_partner".into(),
@@ -8927,6 +8949,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         },
         SourceRecord {
             source: None,
@@ -8939,6 +8962,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         },
     ];
     let mut commits = c
@@ -9012,6 +9036,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let fed = |to: &str| {
         let window = stream::of(vec![witness(to)]);
@@ -9677,6 +9702,7 @@ pub async fn a_purge_preflight_names_what_the_purge_strands_and_its_id_goes_stal
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = c
         .ingest(own, &"crm".into(), stream::of(vec![p1]))
@@ -9832,6 +9858,7 @@ pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = c
         .ingest(
@@ -9932,6 +9959,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
                     resubmits: None,
                     line: None,
                     expected_version: None,
+                    by: None,
                 })
                 .collect();
             let mut acks = c
@@ -10000,6 +10028,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = c
         .ingest(own, &"crm".into(), stream::of(vec![clear]))
@@ -10032,6 +10061,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
                 resubmits: None,
                 line: None,
                 expected_version: None,
+                by: None,
             };
             let mut acks = c
                 .ingest(&own, &src.into(), stream::of(vec![rec]))
@@ -10092,6 +10122,7 @@ async fn purge_lake(store: &Arc<dyn LakeStore>) -> (Arc<dyn Catalog>, Principal)
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let mut acks = c
             .ingest(&own, &source.into(), stream::of(vec![record]))
@@ -10413,6 +10444,7 @@ pub async fn a_sort_index_setting_names_declared_scalar_fields_and_describe_show
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "reading".into(),
@@ -11170,6 +11202,7 @@ async fn write_doors(
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let acks = c.ingest(who, &"bank".into(), stream::of(vec![rec])).await;
         let mut acks = acks.expect("one with the grant feeds");
@@ -11242,6 +11275,7 @@ async fn read_doors(c: &Arc<dyn Catalog>, who: &Principal, t: &str) -> Vec<(&'st
             text: "open".into(),
             fields: None,
             text_fields: None,
+            prefix_last: false,
         },
         k: 5,
         cursor: None,
@@ -11675,6 +11709,7 @@ pub async fn a_record_event_says_whether_it_made_the_record(store: Arc<dyn LakeS
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     });
     let fed = c.ingest(&f.cast.importer, &bank, stream::of(twice.into()));
     let acks = stream::collect(&mut fed.await.unwrap()).await;
@@ -11788,6 +11823,7 @@ pub async fn a_required_field_is_judged_over_the_record_whole(store: Arc<dyn Lak
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let mut acks = (c
             .ingest(&own, &"erp".into(), stream::of(vec![record]))
@@ -11884,6 +11920,7 @@ pub async fn a_field_that_declares_initial_makes_no_owner(store: Arc<dyn LakeSto
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let acks = c.ingest(&own, &erp, stream::of(vec![record])).await;
         stream::collect(&mut acks.expect("the stream opens"))
@@ -11931,6 +11968,7 @@ pub async fn a_retry_is_answered_before_its_writer_is_asked_what_it_is_shown(
         expected_version: None,
         idempotency_key: Some(k.into()),
         defer_computed_fields: false,
+        by: None,
     };
     let (vault, r1, seal) = (ty("vault"), key("r1"), "seal".into());
     let code = || patch(&[("code", json!("r1"))]);
@@ -11990,6 +12028,7 @@ pub async fn a_vector_index_setting_names_vector_fields_and_search_says_it_ranke
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
@@ -12300,6 +12339,7 @@ pub async fn an_order_by_latest_takes_no_field_and_no_view(store: Arc<dyn LakeSt
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "partner_totals".into(),
@@ -12503,6 +12543,7 @@ pub async fn a_trigger_watches_a_link_type_and_not_a_reference_relations(
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
@@ -12982,6 +13023,7 @@ pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_m
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
@@ -13043,6 +13085,7 @@ pub async fn a_search_over_a_field_the_caller_may_not_read_is_refused_in_every_m
                     text: "quayside".into(),
                     fields: fields.clone(),
                     text_fields: None,
+                    prefix_last: false,
                 },
             ),
             (
@@ -13182,6 +13225,7 @@ pub async fn a_search_limited_to_named_fields_matches_and_probes_only_those(
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         language: None,
@@ -13217,6 +13261,7 @@ pub async fn a_search_limited_to_named_fields_matches_and_probes_only_those(
             text: "quayside".into(),
             fields: names,
             text_fields: None,
+            prefix_last: false,
         },
         k: 5,
         cursor: None,
@@ -13401,6 +13446,7 @@ pub async fn a_search_weighs_its_own_text_fields_over_its_types(store: Arc<dyn L
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         language: None,
@@ -13435,6 +13481,7 @@ pub async fn a_search_weighs_its_own_text_fields_over_its_types(store: Arc<dyn L
             text: "quayside".into(),
             fields: None,
             text_fields: serde_json::from_value(weights).expect("weights read"),
+            prefix_last: false,
         },
         k: 5,
         cursor: None,
@@ -13502,6 +13549,7 @@ pub async fn a_hybrid_search_fuses_its_text_and_vector_ranks(store: Arc<dyn Lake
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "doc".into(),
@@ -14175,6 +14223,7 @@ pub async fn a_grant_admits_only_the_records_whose_fields_hold_its_values(
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let fed = lakelands_api::ingest_all(c.as_ref(), alice, &"feed".into(), vec![fed]).await;
     let tagged = patch(&[("tag", json!("y"))]);

@@ -12,6 +12,7 @@ pub use forgotten::{Fails, failing};
 
 mod accepted_whole;
 mod acts;
+mod addressed;
 mod admitted;
 mod after;
 mod aggregates;
@@ -49,6 +50,7 @@ mod derived_fields;
 mod derived_relations;
 mod describe;
 mod durations;
+mod embed_retry;
 mod embeddings;
 pub(crate) mod erasable;
 mod erase;
@@ -70,6 +72,7 @@ mod graph_steps;
 mod grid;
 mod guard_in_force;
 mod head_hash;
+mod head_only;
 mod hidden_readers;
 mod hidden_where;
 mod host_cause;
@@ -77,6 +80,7 @@ mod host_settings;
 mod in_force;
 mod ingest;
 mod ingest_condition;
+mod ingest_window;
 mod initial;
 mod judge;
 mod judged;
@@ -94,6 +98,7 @@ mod lake_format;
 mod landing;
 mod latest;
 mod lender;
+mod lexical_prefix;
 mod lexical_score;
 mod link_paths;
 mod link_triggers;
@@ -182,6 +187,7 @@ mod thinned;
 mod trigger_firing;
 mod triggers;
 mod undeclared;
+mod unique_walk;
 mod upgrade;
 mod upsert_preflight;
 mod valid_cells;
@@ -214,6 +220,7 @@ pub const ALL: &[Check] = &[
     flushes::SURVIVES_A_POWER_CUT,
     flushes::FENCE_PAST_A_ROLLED_BACK_LEASE,
     flushes::CLEAN_OPEN_SKIPS_THE_SETTLE,
+    flushes::CLEAN_CLOSE_SKIPS_THE_FLUSH,
     flushes::LOST_LEASE_TAKEN,
     flushes::ONE_FLUSH_PER_APPEND,
     flushes::PLANTED_LEASE_TAKEN,
@@ -371,6 +378,14 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_WALK_GRANTED_BY_FIELDS,
     constraints::CONSTRAINT_NAME_UNTOLD,
     constraints::UNIQUE_UNTOLD,
+    constraints::UNIQUE_DESCRIBED,
+    unique_walk::UNIQUE_WALK_REFUSED,
+    unique_walk::UNIQUE_WALK_UNSHOWN,
+    unique_walk::UNIQUE_WALK_AT_ACCEPT,
+    unique_walk::UNIQUE_MIGRATION_CARRIES_AND_FREES,
+    unique_walk::UNIQUE_WALK_CANONICAL,
+    unique_walk::UNIQUE_WALK_KIND_CHANGE,
+    constraints::UNIQUE_BY_CANONICAL_FORM,
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
@@ -641,6 +656,8 @@ pub const ALL: &[Check] = &[
     shown_hash::STALE_BY_ITS_NAMES,
     restated::EVERY_MEMBER,
     restated::AS_ITS_READERS,
+    restated::ADDED_NAMED,
+    restated::TEXT_TO_REFERENCE,
     schema_proposals::DECLARED_ON_ACCEPT,
     schema_proposals::SCHEMA_TO_ACCEPT,
     schema_proposals::MIGRATION_PREFLIGHTED_AGAIN,
@@ -887,6 +904,8 @@ pub const ALL: &[Check] = &[
     derived_relations::RANK_AS_LINKS,
     derived_relations::DECLARED_NOT_MIGRATED,
     derived_relations::PAIR_OF_TWO_KINDS,
+    derived_relations::NO_EDGE_NO_MIGRATION,
+    derived_relations::DERIVED_GOES_VIA,
     conditional_edges::CONDITIONAL_WALK,
     conditional_edges::CONDITION_PROBED,
     conditional_edges::CONDITION_DECLARED,
@@ -972,8 +991,13 @@ pub const ALL: &[Check] = &[
     keys_unreached::KEYS_GIVEN_BACK,
     keys_unreached::KEY_NAMED_AGAIN,
     keys_unreached::KEY_REFUSED_FROM,
+    keys_unreached::KEY_REFUSED_ONCE,
     keys_unreached::KEYS_LEFT_BEHIND_MIGRATED,
     keys_unreached::KEY_WINDOW_OWED,
+    keys_unreached::LEFT_BEHIND_UNCALLED_BARE,
+    keys_unreached::ERASED_INPUT_MARKS,
+    keys_unreached::ERASED_INPUT_MARKS_BARE,
+    keys_unreached::LEFT_BEHIND_OUTPUT_UNPUT,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
     forgotten::FORGET_GROUPS_BY_ACT,
@@ -1103,6 +1127,9 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_FAILURE_RETRIED,
     embeddings::EMBED_NAMED,
     embeddings::EMBED_NAMES_LATEST,
+    embeddings::EMBED_REBUILD_LAYOUT,
+    embeddings::EMBED_COLD,
+    embeddings::EMBED_ERROR_KEPT,
     embeddings::EMBED_FILL_REACTS,
     embeddings::EMBED_REFUSED_ALONE,
     embeddings::EMBED_WEATHER,
@@ -1112,6 +1139,7 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_DEFERRED,
     embeddings::EMBED_DEFERRED_UPDATE,
     embeddings::EMBED_DEFERRED_VERB,
+    embeddings::INGEST_DEFERRED,
     rebuild::INDEXES_AFTER_REBUILD,
     rebuild::ONE_JSON_FORM,
     ingest::DUPLICATE_ACROSS_WINDOWS,
@@ -1133,6 +1161,37 @@ pub const ALL: &[Check] = &[
     ingest_condition::ALL_NAMES_FIRST,
     ingest_condition::ALL_OVER_BOUND,
     ingest_condition::ALL_NO_QUARANTINE,
+    ingest_condition::CONFLICT_REFUSES_WHOLE,
+    ingest_condition::CONFLICT_BEFORE_CONTENT,
+    ingest_condition::CONFLICT_FIRST_NAMED,
+    ingest_condition::CONFLICT_UNQUARANTINED,
+    ingest_condition::CONFLICT_WHOLE_BOUNDED,
+    ingest_condition::CONFLICT_HELD_DUPLICATE,
+    ingest_condition::CONFLICT_QUARANTINES_THE_REST,
+    addressed::ADDRESS_RESOLVES,
+    addressed::ADDRESS_REFUSED,
+    addressed::ADDRESS_INGEST_ID,
+    addressed::ADDRESS_PROPOSED,
+    addressed::ADDRESS_QUARANTINED,
+    addressed::ADDRESS_ONLY_RECORDS,
+    addressed::ADDRESS_HELD_WINDOW,
+    addressed::ADDRESS_STALE,
+    addressed::ADDRESS_ADMITTED,
+    ingest_window::WINDOW_LANDS_ONCE,
+    ingest_window::WINDOW_UNSEEN,
+    ingest_window::WINDOW_REFUSED_WHOLE,
+    ingest_window::WINDOW_CONFLICT,
+    ingest_window::WINDOW_ABANDONED,
+    ingest_window::WINDOW_UNKNOWN,
+    ingest_window::WINDOW_OPEN_TWICE,
+    ingest_window::WINDOW_MISMATCH,
+    ingest_window::WINDOW_OVER,
+    ingest_window::WINDOW_OPENINGS_COUNTED,
+    ingest_window::WINDOW_OPEN_GRANTED,
+    ingest_window::WINDOW_STAGE_GRANTED,
+    ingest_window::WINDOW_STAGE_TYPE_GRANTED,
+    ingest_window::WINDOW_OTHER_PRINCIPAL,
+    ingest_window::WINDOW_REOPENED,
     ingest::REFERENCE_WITH_NUL,
     aging::MOVES_WHAT_HOLDS_FROM,
     aging::TWICE_IS_ONCE,
@@ -1344,6 +1403,8 @@ pub const ALL: &[Check] = &[
     lexical_score::LEXICAL_ONLY,
     lexical_score::LEXICAL_HIDDEN_AS_OF,
     lexical_score::LEXICAL_RECOUNT,
+    lexical_prefix::PREFIX_LAST,
+    lexical_prefix::PREFIX_LAST_TOLD,
     search_text_weights::WEIGHTS_TEXT_REFUSED,
     search_text_weights::WEIGHTS_TEXT_OWN,
     search_text_weights::WEIGHTS_TEXT_OWN_HIDDEN,
@@ -1397,6 +1458,10 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_UNBOUND_KEPT,
     embeddings::EMBED_RULES,
     embeddings::EMBED_BATCH,
+    embeddings::EMBED_DRAIN_JOBS,
+    embeddings::EMBED_OPEN_ASKS_OWED,
+    embed_retry::EMBED_RETRIED_AT_BIND,
+    embed_retry::EMBED_RETRIED_ON_TIMER,
     proposals::EXECUTOR_RECORDED,
     proposals::EXECUTOR_DECLINES,
     proposals::RETRY_EXTERNAL_PAST_HOST,
@@ -1498,6 +1563,21 @@ pub const ALL: &[Check] = &[
     thinned::THIN_VIEW_KEPT_AFTER_REFUSED,
     thinned::THIN_OWED_ACT_REFUSES_A_LATER_KEY,
     thinned::THIN_AS_OF_SAYS_UNANSWERABLE,
+    head_only::HEAD_ONLY_KEEPS_ONE_STATE,
+    head_only::HEAD_ONLY_PAST_REFUSED,
+    head_only::HEAD_ONLY_NEXT_PAGE_REFUSED,
+    head_only::HEAD_ONLY_BESIDE_HISTORY,
+    head_only::HEAD_ONLY_REBUILD_KEEPS_THE_RULE,
+    head_only::HEAD_ONLY_SHRINK_ONCE,
+    head_only::HEAD_ONLY_NOT_TAKEN_OFF,
+    head_only::HEAD_ONLY_FILL_IS_A_CHANGE,
+    head_only::HEAD_ONLY_ACCEPT_BY_KEY,
+    head_only::HEAD_ONLY_REKEY_IS_A_CHANGE,
+    head_only::HEAD_ONLY_THIN_TAKES_THE_REFILLED,
+    head_only::HEAD_ONLY_REACTION_STANDS,
+    head_only::HEAD_ONLY_PREFLIGHT_STALE,
+    head_only::HEAD_ONLY_PAST_WALK_REFUSED,
+    head_only::HEAD_ONLY_CALL_SINCE_CONFLICT,
     reactive_depth::TOO_DEEP,
     read_your_writes::REACHES,
     read_your_writes::REACHES_UNLEASED,
@@ -1556,6 +1636,7 @@ pub const ALL: &[Check] = &[
     grid::GRID,
     metered::METERED,
     metered::METERED_LEASE,
+    metered::METERED_PROJECTION,
     window::WINDOW_AGGREGATE_JUDGES_A_LINKS_ENDS,
     window::WINDOW_PAST_ITS_BOUNDS,
     extract::EXTRACT,

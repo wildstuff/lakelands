@@ -221,7 +221,7 @@ impl Lake {
         let mut applied = BTreeSet::new();
         let mut put = |pre: &StoredRecord, post: &StoredRecord| -> Result<()> {
             if post.ty == *migrated || post != pre {
-                projection.put_record(post)?;
+                put_state(&w.ontology, projection, post)?;
             }
             // A record of the migrated type, and every record whose key the
             // step moves, a link of a re-keyed end among them, takes its
@@ -238,14 +238,14 @@ impl Lake {
             if post.ty != pre.ty {
                 // A link type's records moved to another: its keys end.
                 let ended = StoredRecord::ended(pre.ty.clone(), pre.key.clone(), step.at);
-                projection.put_record(&ended)?;
+                put_state(&w.ontology, projection, &ended)?;
                 self.index_vectors(&w.ontology, &ended)?;
                 self.index_vectors_as(&w.ontology, &pre.ty, post)?;
             }
             if post.key != pre.key {
                 if !step.arrives(&pre.ty, &pre.key) {
                     let ended = StoredRecord::ended(pre.ty.clone(), pre.key.clone(), step.at);
-                    projection.put_record(&ended)?;
+                    put_state(&w.ontology, projection, &ended)?;
                 }
                 applied.insert((pre.ty.clone(), pre.key.clone()));
             }
@@ -340,6 +340,7 @@ impl Lake {
     /// put; no key moves and no type.
     fn step_values(
         &self,
+        o: &Ontology,
         view: &dyn ProjectionView,
         projection: &dyn lakelands_api::engine::ProjectionStore,
         staged: &mut Staged,
@@ -353,7 +354,7 @@ impl Lake {
                 let pre = staged.stepped(view, row)?;
                 let post = step.apply(pre.clone());
                 match post != pre {
-                    true => projection.put_record(&post),
+                    true => put_state(o, projection, &post),
                     false => Ok(()),
                 }
             })?;
@@ -363,7 +364,7 @@ impl Lake {
             for (_, r) in written.filter(|(_, r)| !r.is_ended()) {
                 let post = step.apply(r.clone());
                 if post != *r {
-                    projection.put_record(&post)?;
+                    put_state(o, projection, &post)?;
                     *r = post;
                 }
             }
@@ -407,7 +408,7 @@ impl Lake {
                 let owes = owed.is_some_and(|p| s.event.position >= p);
                 let mut due: Vec<Due> = Vec::new();
                 if let Some(next) = s.apply(r, view, recorded, owes.then_some(&mut due))? {
-                    projection.put_record(&next)?;
+                    put_state(&s.entries, projection, &next)?;
                     self.index_vectors(&s.entries, &next)?;
                     (*r, *put) = (next, true);
                 }
@@ -952,6 +953,7 @@ impl Lake {
                 with_the_set,
             } => {
                 let rederive = computes_again(&w.ontology, declaration);
+                let shrinks = shrinks(&w.ontology, declaration);
                 // A set withdrawn holds no member from here on, with no
                 // event for each: a read as of before still holds them.
                 if let Declaration::Withdraw(s) = declaration
@@ -971,6 +973,9 @@ impl Lake {
                     schema_hash.as_deref(),
                     e.position,
                 )?;
+                if let Some(ty) = shrinks {
+                    projection.drop_states(StatesOf::Superseded(ty, None))?;
+                }
                 // A declaration of a set that goes on computes nothing yet:
                 // what it would compute again is computed at the set's last
                 // declaration, once, as that event leaves the ontology.
@@ -993,6 +998,7 @@ impl Lake {
                 ..
             } => {
                 let before = w.ontology.ty(&migration.to.name)?.clone();
+                let shrinks = migration.to.head_only && !before.head_only;
                 let decl = Declaration::Type(migration.to.clone());
                 let again = computing_changed(&before, &w.ontology.completed(&migration.to));
                 replacing(w, staged, &decl);
@@ -1024,6 +1030,9 @@ impl Lake {
                 }
                 step.carry(&mut w.owed);
                 self.step(w, view, projection, staged, step)?;
+                if shrinks {
+                    projection.drop_states(StatesOf::Superseded(&migration.to.name, None))?;
+                }
                 // What reads a filled field is computed again, as of this
                 // event, as a create computes it (050): queued as a value's
                 // rename queues it.
@@ -1062,7 +1071,7 @@ impl Lake {
                     .filter(|t| computes(&w.ontology, t))
                     .cloned()
                     .collect();
-                self.step_values(view, projection, staged, step)?;
+                self.step_values(&w.ontology, view, projection, staged, step)?;
                 staged.rederive(w, e, &rederive);
             }
             EventBody::RecordUpserted { ty, key, .. }
@@ -1072,6 +1081,7 @@ impl Lake {
             | EventBody::RecordUnrestricted { ty, key, .. } => {
                 let before = staged.record(view, ty, key)?;
                 let mut due = Vec::new();
+                left.retain(|f| !erased.contains(f));
                 let mut outputs = Outputs {
                     view,
                     staged: Some(&staged.outputs),
@@ -1081,6 +1091,7 @@ impl Lake {
                     plans: &w.plans,
                     keys: Some(&self.keys),
                     apart: Some(&staged.apart),
+                    gone: (&erased, &left),
                 };
                 let after =
                     record::apply(&w.ontology, before.as_ref(), e, &w.settings, &mut outputs)?;
@@ -1094,7 +1105,7 @@ impl Lake {
                             m.erased = true;
                         }
                     }
-                    for f in left.iter().filter(|f| !erased.contains(f)) {
+                    for f in &left {
                         if let Some(m) = after.meta.get_mut(f) {
                             m.left_behind = true;
                         }
@@ -1104,6 +1115,7 @@ impl Lake {
                         lakelands_api::settings::hold(&mut w.settings, key.as_str(), fields);
                     }
                     projection.put_record_for(&after, whole)?;
+                    alone(&w.ontology, projection, &after)?;
                     self.index_vectors(&w.ontology, &after)?;
                     let before = before.as_ref();
                     kept::note(&kept_at!(w, view, projection), staged, before, &after)?;
@@ -1225,6 +1237,7 @@ impl Lake {
                         plans: &w.plans,
                         keys: Some(&self.keys),
                         apart: Some(&staged.apart),
+                        gone: (&[], &[]),
                     };
                     let next = record::fill(
                         &w.ontology,
@@ -1242,7 +1255,7 @@ impl Lake {
                             .push(Owed::new(e, ty.clone(), Of::Record(key.clone())));
                     }
                     if let Some(next) = next {
-                        projection.put_record(&next)?;
+                        put_state(&w.ontology, projection, &next)?;
                         self.index_vectors(&w.ontology, &next)?;
                         kept::note(&kept_at!(w, view, projection), staged, Some(&r), &next)?;
                         staged.put(next);
@@ -1915,6 +1928,43 @@ pub(crate) struct Recomputed {
     pub(super) keys: Option<Arc<crate::sealing::Keys>>,
 }
 
+/// The type `declaration` turns to keep its current state alone, over the
+/// ontology in force `o`: its states before each key's head are dropped in
+/// the fold of the declaration, at once (137).
+fn shrinks<'a>(o: &Ontology, declaration: &'a Declaration) -> Option<&'a TypeName> {
+    match declaration {
+        Declaration::Type(t) if t.head_only => {
+            let was = o.ty(&t.name).is_ok_and(|w| !w.head_only);
+            was.then_some(&t.name)
+        }
+        _ => None,
+    }
+}
+
+/// Put `r`, and when its type keeps its current state alone in `o`, drop
+/// the key's states before it (137): the log keeps them.
+fn put_state(
+    o: &Ontology,
+    projection: &dyn lakelands_api::engine::ProjectionStore,
+    r: &StoredRecord,
+) -> Result<()> {
+    projection.put_record(r)?;
+    alone(o, projection, r)
+}
+
+/// Drop the states of `r`'s key before it when its type, in `o`, keeps its
+/// current state alone (137).
+fn alone(
+    o: &Ontology,
+    projection: &dyn lakelands_api::engine::ProjectionStore,
+    r: &StoredRecord,
+) -> Result<()> {
+    match o.ty(&r.ty) {
+        Ok(t) if t.head_only => projection.drop_states(StatesOf::Superseded(&r.ty, Some(&r.key))),
+        _ => Ok(()),
+    }
+}
+
 /// Put `list` at the output `(seam, at)` as of `p`, as the transaction's
 /// later steps read it.
 fn put_list(
@@ -2056,6 +2106,7 @@ impl Recomputed {
             plans: &self.plans,
             keys: self.keys.as_deref(),
             apart: None,
+            gone: (&[], &[]),
         };
         record::rederive(&self.entries, r, &self.event, &self.settings, &mut outputs)
     }

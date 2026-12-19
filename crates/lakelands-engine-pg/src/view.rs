@@ -25,7 +25,7 @@ use lakelands_api::engine::{
     Chosen, Declared, HolderBatch, KeyRange, Matched, ProjectionView, Rankings, Scan, SeriesState,
     WindowAt, WindowBatch, WindowSides,
 };
-use lakelands_api::error::Result;
+use lakelands_api::error::{Flaw, Part, Result, damaged};
 use lakelands_api::event::{Digest, EventId};
 use lakelands_api::id::{FieldName, Position, RecordKey, RelationName, SourceId, TypeName};
 use lakelands_api::ontology::TypeDecl;
@@ -38,6 +38,7 @@ use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Declaration, Proposal, ProposalFilter};
 use lakelands_core::engines::{self, decode};
 use lakelands_core::feed::{self, Seek};
+use lakelands_core::log::vector_blob_value;
 use postgres::types::ToSql;
 
 use crate::connect::Db;
@@ -196,13 +197,26 @@ fn count_in_force_sql(records: &str, head: bool, range: Option<&KeyRange>) -> St
     )
 }
 
+/// The statement of [`ProjectionView::unvectored`] at the head: the keys of
+/// live records of `$1` after `$2`, at most `$3`, with no vector row in
+/// force under at least one of the fields `$4` names.
+fn unvectored_sql(records: &str, vectors: &str) -> String {
+    format!(
+        "SELECT h.key FROM {records}_head h WHERE h.ty = $1 AND h.key > $2 \
+         AND h.flags & {retired} = 0 AND EXISTS (SELECT 1 FROM unnest($4::text[]) f(name) \
+         WHERE NOT EXISTS (SELECT 1 FROM {vectors} v WHERE v.ty = h.ty AND v.key = h.key \
+         AND v.field = f.name AND v.until IS NULL)) ORDER BY h.key LIMIT $3",
+        retired = projection::RETIRED,
+    )
+}
+
 /// The statement of a recorded output's read from the table `outputs`:
 /// the latest state of the seam and input at or before the position. A
 /// view's state is recorded again at every change of its counters; none
 /// of its other states is read (lakelands#575).
 fn output_sql(outputs: &str) -> String {
     format!(
-        "SELECT since, state FROM {outputs} WHERE seam = $1 AND input = $2 AND since <= $3 \
+        "SELECT since, state, data FROM {outputs} WHERE seam = $1 AND input = $2 AND since <= $3 \
          ORDER BY since DESC LIMIT 1"
     )
 }
@@ -538,9 +552,16 @@ pub(crate) fn lexical(
     let (Some(decl), Some((text, _))) = (decl, &asked.text) else {
         return Ok(Vec::new());
     };
-    let query: Vec<String> = engines::tokens(text, decl.language.as_deref().unwrap_or(""))
-        .into_iter()
-        .collect();
+    let text = engines::Text {
+        words: text,
+        prefix_last: asked.prefix_last,
+    };
+    let terms = text.terms(decl.language.as_deref().unwrap_or(""));
+    // The bounds, in byte order, of the tokens a prefix term begins; with
+    // none, the range is empty.
+    let from = engines::begun(&terms).map(str::to_owned);
+    let below = from.as_ref().map(|p| format!("{p}{}", char::MAX));
+    let query: Vec<String> = terms.into_iter().collect();
     if query.is_empty() {
         return Ok(Vec::new());
     }
@@ -550,10 +571,12 @@ pub(crate) fn lexical(
     // scoring keeps the records whose named fields match before it cuts
     // at `k`.
     let sql = format!(
-        "SELECT DISTINCT key FROM {} WHERE ty = $1 AND token = ANY($2::text[])",
-        names.t("full_text")
+        "SELECT key FROM {t} WHERE ty = $1 AND token = ANY($2::text[]) UNION \
+         SELECT key FROM {t} WHERE ty = $1 \
+         AND token COLLATE \"C\" >= $3 AND token COLLATE \"C\" < $4",
+        t = names.t("full_text")
     );
-    let keys: Vec<String> = db.column(&sql, &[&ty.as_str(), &query])?;
+    let keys: Vec<String> = db.column(&sql, &[&ty.as_str(), &query, &from, &below])?;
     // A page of keys at a time, so that no candidate costs a statement of
     // its own; the ranking does not depend on the order they are read in.
     let mut head = Vec::with_capacity(keys.len());
@@ -1757,6 +1780,30 @@ impl ProjectionView for PgView<'_> {
         })
     }
 
+    fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+    ) -> Result<Vec<RecordKey>> {
+        if fields.is_empty() {
+            return Ok(Vec::new());
+        }
+        let at_head = self.read(false, |r| Ok(r.head))?;
+        if !at_head || is_kept_name(ty) || engines::vectors_in_place(ty) {
+            return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
+        }
+        self.read(Vec::new(), |r| {
+            let (name, after) = (ty.as_str(), after.map_or("", RecordKey::as_str));
+            let fields: Vec<&str> = fields.iter().map(FieldName::as_str).collect();
+            let limit = i64::from(n);
+            let sql = unvectored_sql(&r.names.t("records"), &r.names.t("vectors"));
+            let keys: Vec<String> = r.db.column(&sql, &[&name, &after, &limit, &fields])?;
+            Ok(keys.into_iter().map(RecordKey::from).collect())
+        })
+    }
+
     fn count(&self, ty: &TypeName, scan: &Scan) -> Result<u64> {
         self.read(0, |r| {
             // At the head, and of a kept name at any position, a count that
@@ -2317,7 +2364,17 @@ impl ProjectionView for PgView<'_> {
             )?
             .map(|row| {
                 let since = Position(row.get::<_, i64>(0) as u64);
-                Ok((since, decode(&row.get::<_, String>(1), "an output")?))
+                let state = row.get::<_, String>(1);
+                let value = match row.get::<_, Option<Vec<u8>>>(2) {
+                    Some(bytes) => vector_blob_value(&bytes),
+                    // A cold output: its value went, the log holds it.
+                    None if state == lakelands_core::log::OUTPUT_IN_LOG => {
+                        crate::log::output_at(r.db, r.names, since)?
+                            .ok_or_else(|| damaged(Part::Log, Some(since), Flaw::Disagrees))?
+                    }
+                    None => decode(&state, "an output")?,
+                };
+                Ok((since, value))
             })
             .transpose()
         })

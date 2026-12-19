@@ -88,6 +88,7 @@ pub(crate) fn version_row(ontology: &Ontology, e: &Event) -> Option<Quarantined>
         cells,
         seen_at,
         upstream,
+        by,
         refusal,
         ..
     } = &e.body
@@ -111,6 +112,7 @@ pub(crate) fn version_row(ontology: &Ontology, e: &Event) -> Option<Quarantined>
         sensitive,
         seen_at: *seen_at,
         upstream: upstream.clone(),
+        by: by.clone(),
         refusal: refusal.clone(),
         more: false,
         cause: None,

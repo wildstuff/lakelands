@@ -467,7 +467,7 @@ async fn computed_fields_that_read_each_other_in_a_cycle_are_refused(store: Stor
 }
 
 /// Declares a function of the suite's backing, `name`, echoing `input`.
-async fn echoing(
+pub(super) async fn echoing(
     store: &dyn LakeStore,
     name: &str,
     input: &str,
