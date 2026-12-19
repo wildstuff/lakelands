@@ -51,8 +51,8 @@ use lakelands_api::record::Origin;
 use lakelands_api::seam::DataKey;
 use lakelands_api::write::{Committed, IngestOpts};
 use lakelands_api::{
-    DeliveryId, Error, Missing, Position, Principal, RecordKey, Result, SourceId, SourceRecord,
-    Timestamp, TypeName,
+    ConstraintName, DeliveryId, Error, Missing, Position, Principal, RecordKey, Result, SourceId,
+    SourceRecord, Timestamp, TypeName,
 };
 use lakelands_core::sight::Door;
 
@@ -244,6 +244,7 @@ fn decide(
         duplicates,
         quarantined,
         held,
+        addressed,
         ids,
     } = judged?;
     drop(view);
@@ -278,6 +279,7 @@ fn decide(
         delivery,
         quarantined,
         held,
+        addressed,
     };
     Ok((committed, ids))
 }
@@ -314,6 +316,7 @@ struct Judged {
     duplicates: u32,
     quarantined: Vec<u64>,
     held: Vec<u64>,
+    addressed: Vec<(u64, RecordKey)>,
     ids: Vec<QuarantineId>,
 }
 
@@ -487,6 +490,7 @@ fn judge(
         open: BTreeMap::new(),
     };
     let (mut quarantined, mut ids) = (Vec::new(), Vec::new());
+    let mut addressed = Vec::new();
     // Where the call refuses whole on a conflict and does not quarantine,
     // the first refusal not a conflict, kept while versions are compared.
     let mut refused = None;
@@ -508,6 +512,10 @@ fn judge(
         // quarantine: it is not judged by the type's rules (085, extended).
         let host = quarantine.and_then(|a| a.host);
         let judged = host.map(|e| gate(&d, r, source, &forgotten).and(Err(e.clone())));
+        // The record's door is its source's, whatever judges it first.
+        d.envelope.source = Some(source.clone());
+        let by = r.by.as_ref();
+        let by = by.or_else(|| target.as_ref().and_then(|q| q.by.as_ref()));
         let judged = judged.unwrap_or_else(|| {
             let insert_only = d.at.sight.ty(&r.ty)?.insert_only;
             d.pending.step = i;
@@ -523,7 +531,27 @@ fn judge(
             let hold: &mut Hold<'_> =
                 &mut |d, decl, live, after, sent| d.constraints_hold(decl, live, after, sent);
             let had: Had<'_> = (lake, w, view, &forgotten);
-            let stepped = step(&mut d, had, (r, Some(source), &once), Some(ledger), hold)?;
+            // An addressed record goes under the key of the record in force
+            // that holds its values, resolved here, in window order, over
+            // the head and the window's writes so far (133).
+            let moved;
+            let r = match by {
+                Some(by) => {
+                    let key = d.address(&r.ty, &r.key, &r.fields, by)?;
+                    if key != r.key {
+                        addressed.push((index, key.clone()));
+                    }
+                    moved = SourceRecord { key, ..r.clone() };
+                    &moved
+                }
+                None => r,
+            };
+            let stepped = step(&mut d, had, (r, Some(source), &once), Some(ledger), hold);
+            let stepped = stepped.inspect_err(|_| {
+                if addressed.last().is_some_and(|(i, _)| *i == index) {
+                    addressed.pop();
+                }
+            })?;
             let Some((plan, id)) = stepped else {
                 duplicates += 1;
                 held.push(index);
@@ -545,7 +573,7 @@ fn judge(
         // conflict: it is compared before the record is refused (135).
         let judged = match judged {
             Err(e) if refuse && !matches!(e, Error::Conflict { .. }) => {
-                Err(stale(&d, r).unwrap_or(e))
+                Err(stale(&d, r, by).unwrap_or(e))
             }
             judged => judged,
         };
@@ -626,14 +654,20 @@ fn judge(
         quarantined,
         held,
         ids,
+        addressed,
     })
 }
 
 /// The conflict of `r`'s expected version with its target's, where it has
-/// one and its type and target resolve (135).
-fn stale(d: &Decide<'_>, r: &SourceRecord) -> Option<Error> {
+/// one and its type and target resolve (135). An addressed record's target
+/// is the key it resolves to, and it has none where it resolves to none (133).
+fn stale(d: &Decide<'_>, r: &SourceRecord, by: Option<&ConstraintName>) -> Option<Error> {
     let decl = d.at.sight.ty(&r.ty).ok()?;
-    let t = d.target(decl, &r.key).ok()?;
+    let key = match by {
+        Some(by) => d.addressed_at(&r.ty, &r.key, &r.fields, by)?,
+        None => r.key.clone(),
+    };
+    let t = d.target(decl, &key).ok()?;
     crate::writes::cas(r.expected_version, t.own()).err()
 }
 
@@ -947,6 +981,7 @@ fn quarantining(
         |q| q.id.clone(),
     );
     let last = (target.cloned()).map_or_else(|| rows.row(view, &id), |q| Ok(Some(q)))?;
+    let by = r.by.clone().or_else(|| target.and_then(|q| q.by.clone()));
     let sealed = sealing((lake, w, view, now), apart, pair, (decl, &r.fields));
     let sealed = sealed.map_err(|e| ingested(e, index, first, r))?;
     let body = |version: u32| EventBody::RecordQuarantined {
@@ -958,6 +993,7 @@ fn quarantining(
         sealed: None,
         seen_at: r.seen_at,
         upstream: r.upstream.clone(),
+        by: by.clone(),
         refusal: e.clone(),
     };
     let written = serde_json::to_value(body(1)).expect("an event body serialises to JSON");
@@ -1019,6 +1055,7 @@ fn quarantining(
         sensitive: Vec::new(),
         seen_at: r.seen_at,
         upstream: r.upstream.clone(),
+        by,
         refusal: e,
         more: false,
         cause: None,

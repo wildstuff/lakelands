@@ -591,6 +591,7 @@ fn the_outcome_schema_names_every_member_an_outcome_answers() {
             appended: true,
         }],
         plan: None,
+        key: None,
     };
     let proposed = Outcome::Proposed {
         position: crate::Position(4),

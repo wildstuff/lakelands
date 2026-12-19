@@ -93,7 +93,9 @@ impl Decide<'_> {
                 if !moved {
                     continue;
                 }
-                if let Some(holder) = self.holder_of(decl, &u.fields, &now, &mine)? {
+                if let Some(holder) =
+                    self.holder_of(decl, &u.fields, (Some(&now.key), &now.fields), &mine)?
+                {
                     let shown = self.shown(decl, &u.fields, &holder);
                     let case = Case::UniqueHeld {
                         unique: u.name.clone(),
@@ -116,13 +118,13 @@ impl Decide<'_> {
         &self,
         decl: &TypeDecl,
         fields: &[FieldName],
-        now: &StoredRecord,
+        (except, have): (Option<&RecordKey>, &BTreeMap<FieldName, Value>),
         mine: &[String],
     ) -> Result<Option<StoredRecord>> {
         let p = &self.pending;
         let ty = &decl.name;
         let holds = |r: &StoredRecord| {
-            r.key != now.key && !r.retired && claims(decl, fields, r).as_deref() == Some(mine)
+            except != Some(&r.key) && !r.retired && claims(decl, fields, r).as_deref() == Some(mine)
         };
         if let Some(r) = p.of_type(ty).find(|r| holds(r)) {
             return Ok(Some(r.clone()));
@@ -135,7 +137,7 @@ impl Decide<'_> {
             let numeric = decl
                 .field(f)
                 .is_some_and(|d| matches!(d.ty.kind, StorageKind::Decimal | StorageKind::Number));
-            match (numeric, now.fields.get(f)) {
+            match (numeric, have.get(f)) {
                 (true, _) => same.push(Expr::Cmp {
                     cmp: CmpOp::Eq,
                     lhs: Box::new(Expr::Path {
@@ -165,6 +167,80 @@ impl Decide<'_> {
             .find(|r| !p.holds(ty, &r.key) && !p.left_earlier(ty, &r.key) && holds(r)))
     }
 
+    /// The key a write addressed by `by` goes under (133): the key of the
+    /// record in force that holds the patch's values of the uniqueness, else
+    /// the candidate. A candidate another record in force holds is refused.
+    pub(crate) fn address(
+        &self,
+        ty: &TypeName,
+        candidate: &RecordKey,
+        patch: &Patch,
+        by: &ConstraintName,
+    ) -> Result<RecordKey> {
+        let decl = self.at.sight.ty(ty)?;
+        let u = uniqueness(decl, by)?;
+        let patch = self.checked(decl, candidate, patch)?;
+        self.resolve(decl, u, candidate, &patch)
+    }
+
+    /// The key [`Self::address`] resolves to, read from the fields of the
+    /// uniqueness alone, so that a refusal of any other value, or of the
+    /// door, leaves it what it is; none where they resolve to none.
+    pub(crate) fn addressed_at(
+        &self,
+        ty: &TypeName,
+        candidate: &RecordKey,
+        patch: &Patch,
+        by: &ConstraintName,
+    ) -> Option<RecordKey> {
+        let decl = self.at.sight.ty(ty).ok()?;
+        let u = uniqueness(decl, by).ok()?;
+        let held = patch.iter().filter(|(f, _)| u.fields.contains(f));
+        let held: Patch = held.map(|(f, v)| (f.clone(), v.clone())).collect();
+        let held = check_values(self.ontology, decl, &held, &decl.fields).ok()?;
+        self.resolve(decl, u, candidate, &held).ok()
+    }
+
+    /// The holder's key of `patch`'s values of `u`, else the candidate.
+    fn resolve(
+        &self,
+        decl: &TypeDecl,
+        u: &UniqueDecl,
+        candidate: &RecordKey,
+        patch: &Patch,
+    ) -> Result<RecordKey> {
+        let (ty, by) = (&decl.name, &u.name);
+        let mut mine = Vec::new();
+        for f in &u.fields {
+            let kind = decl.field(f).map(|d| d.ty.kind);
+            let claimed = kind.zip(patch.get(f)).and_then(|(k, v)| claim(k, v));
+            let Some(c) = claimed else {
+                let case = Case::AddressIncomplete {
+                    unique: by.clone(),
+                    ty: ty.clone(),
+                    field: f.clone(),
+                };
+                return Err(Error::invalid_at(f, case));
+            };
+            mine.push(c);
+        }
+        if let Some(h) = self.holder_of(decl, &u.fields, (None, patch), &mine)?
+            && self.shown(decl, &u.fields, &h)
+        {
+            return Ok(h.key);
+        }
+        let held = self.pending.record(self.at.view(), ty, candidate)?;
+        if held.is_some_and(|r| !r.retired) {
+            let case = Case::CandidateHeld {
+                unique: by.clone(),
+                ty: ty.clone(),
+                key: candidate.clone(),
+            };
+            return Err(Error::constraint(None, case));
+        }
+        Ok(candidate.clone())
+    }
+
     /// Whether every sight the unit is judged in answers `holder` and
     /// reads the fields of the uniqueness.
     fn shown(&self, decl: &TypeDecl, fields: &[FieldName], holder: &StoredRecord) -> bool {
@@ -177,6 +253,12 @@ impl Decide<'_> {
                 })
         })
     }
+}
+
+/// The uniqueness `decl` declares under `by`.
+fn uniqueness<'d>(decl: &'d TypeDecl, by: &ConstraintName) -> Result<&'d UniqueDecl> {
+    let found = decl.unique.iter().find(|u| &u.name == by);
+    found.ok_or_else(|| Error::invalid(Case::UniqueNoField { unique: by.clone() }))
 }
 
 #[cfg(test)]

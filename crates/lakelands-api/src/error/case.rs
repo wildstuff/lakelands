@@ -1994,6 +1994,14 @@ catalog! {
         /// the first sixteen pairs in key order, the pairs the caller may
         /// not read left out and `unshown` (133). No value is named.
         UniqueLeftBroken { unique: ConstraintName, #[serde(rename = "type")] ty: Box<TypeName>, records: u64, pairs: Vec<(RecordKey, RecordKey)>, unshown: bool } => "{records} record(s) of `{ty}` share the values of the uniqueness `{unique}`[{?unshown}, some of them records you are not shown]; fix them first[ (pairs: {pairs})]",
+        /// An addressed write whose patch lacks a value of the uniqueness it
+        /// addresses by: the first field missing or null (133).
+        AddressIncomplete { unique: ConstraintName, #[serde(rename = "type")] ty: TypeName, field: FieldName } => "`{ty}` is addressed by `{unique}`, and the patch has no value for `{field}`",
+        /// An addressed write that matched no record, whose candidate key
+        /// a record in force holds already (133).
+        CandidateHeld { unique: ConstraintName, #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "no `{ty}` holds the values of `{unique}`, and `{key}`, the key given, is held by another record",
+        /// A `by` on a write that takes no address: only a record write and an ingested record are addressed (133).
+        ByOnUnaddressed => "by addresses a record write only",
         /// A set rule asked of a write that cannot hold the whole set.
         SetRuleNeedsWholeCall { constraint: ConstraintName } => "the constraint `{constraint}` is read over a whole set, so its records are written in one call",
         /// An all-or-nothing ingest with more records than one window holds.

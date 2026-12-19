@@ -1381,7 +1381,8 @@ impl Call<'_> {
             };
         drop(view);
         let events = self.lake.append(&mut w, drafts)?;
-        self.told_of(&w.ontology, &events, outcome_of(&events), None)
+        let told = self.told_of(&w.ontology, &events, outcome_of(&events), None)?;
+        Ok(keyed_of(told, &events, opts.by.is_some()))
     }
 
     /// A record door's own questions of its context: its depth, and for
@@ -1411,7 +1412,9 @@ impl Call<'_> {
         let key = &opts.idempotency_key;
         let first = match again {
             Some(job) => Ok(Some(Decided::Again(job, head(w)))),
-            None => (self.replay(w, key, view)).map(|f| f.map(Decided::Replayed)),
+            None => {
+                (self.replay(w, (key, opts.by.is_some()), view)).map(|f| f.map(Decided::Replayed))
+            }
         };
         let mut d = Lent(self.decide(w, view, now, 0), pending);
         std::mem::swap(&mut d.0.pending, d.1);
@@ -1419,9 +1422,22 @@ impl Call<'_> {
             return first?.ok_or(gone);
         }
         d.0.shape(op)?;
+        if !matches!(op, Op::Upsert(..)) {
+            unaddressed(opts)?;
+        }
         if let Some(first) = first? {
             return Ok(first);
         }
+        // An addressed write goes under the key of the record in force
+        // that holds its values, else its own (133).
+        let resolved = match (op, &opts.by) {
+            (Op::Upsert(ty, key, patch), Some(by)) => Some(d.0.address(ty, key, patch, by)?),
+            _ => None,
+        };
+        let op = match (op, &resolved) {
+            (Op::Upsert(ty, _, patch), Some(key)) => Op::Upsert(ty, key, patch),
+            _ => op,
+        };
         let mut drafts = d.0.plan(op, opts.expected_version)?.drafts;
         d.0.sets_hold()?;
         self.keyed(&mut drafts[0], key);
@@ -1654,15 +1670,38 @@ impl Drop for Lent<'_, '_> {
 /// A job of a batch once it is decided: its caller, where it is answered,
 /// and its events' range in the batch's append or its answer.
 struct Decision {
+    by: bool,
     who: Principal,
     answer: Answer,
     told: Result<Told>,
 }
 
+/// A write that takes no address is refused one (133).
+pub(super) fn unaddressed(opts: &WriteOpts) -> Result<()> {
+    match opts.by {
+        Some(_) => Err(Error::invalid(Case::ByOnUnaddressed)),
+        None => Ok(()),
+    }
+}
+
+/// `outcome` with the key its write went under, where the write was addressed.
+pub(super) fn keyed_of(mut outcome: Outcome, events: &[Event], by: bool) -> Outcome {
+    if let Outcome::Applied { position, key, .. } = &mut outcome {
+        let written = events.iter().find(|e| e.position == *position);
+        if let (true, Some(Event { body, .. })) = (by, written)
+            && let EventBody::RecordUpserted { key: k, .. }
+            | EventBody::RecordIngested { key: k, .. } = body
+        {
+            *key = Some(k.clone());
+        }
+    }
+    outcome
+}
+
 enum Told {
     Events(std::ops::Range<usize>),
     Again(usize, Position),
-    Replayed(Outcome),
+    Replayed(Box<Outcome>),
 }
 
 /// The head of record writes queued together, decided under one turn;
@@ -1769,6 +1808,7 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
             opts,
             answer,
         } = job;
+        let by = opts.by.is_some();
         let mark = pending.mark();
         let now = turn.clock(&mut w);
         let id = (opts.idempotency_key.as_ref()).map(|k| log::authored_id(&who.writer(), k));
@@ -1790,7 +1830,7 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
                     (Told::Events(0..0), Some(stamped?))
                 }
                 Decided::Again(j, tip) => (Told::Again(j, tip), None),
-                Decided::Replayed(first) => (Told::Replayed(first), None),
+                Decided::Replayed(first) => (Told::Replayed(Box::new(first)), None),
             };
             Ok((told, judged))
         }));
@@ -1824,7 +1864,12 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
             Ok(_) => pending.keep(),
             Err(_) => pending.undo(mark),
         }
-        decisions.push(Decision { who, answer, told });
+        decisions.push(Decision {
+            by,
+            who,
+            answer,
+            told,
+        });
         if stopped || events.len() >= bound {
             break;
         }
@@ -1841,22 +1886,23 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
             None => (Vec::new(), BTreeSet::new()),
         };
         debug_assert_eq!(w.owed.len(), owed, "a batched write makes no call due");
-        let tell = |r: &std::ops::Range<usize>, who: &Principal, at: Position| {
+        let tell = |r: &std::ops::Range<usize>, who: &Principal, at: Position, by: bool| {
             let call = call(turn, who, (WriteContext::default(), None, None));
             let e = &events[r.clone()];
-            call.told_of(&w.ontology, e, outcome_of(e), Some(at))
+            let told = call.told_of(&w.ontology, e, outcome_of(e), Some(at))?;
+            Ok::<_, Error>(keyed_of(told, e, by))
         };
         let told = |d: &Decision| match d.told.as_ref().map_err(Clone::clone)? {
             Told::Events(r) => {
                 let (from, to) = (events[r.start].position, events[r.end - 1].position);
                 let own = causes.range(from..=to).copied().collect();
-                Ok((tell(r, &d.who, to)?, own))
+                Ok((tell(r, &d.who, to, d.by)?, own))
             }
             Told::Again(j, tip) => match &decisions[*j].told {
-                Ok(Told::Events(r)) => Ok((tell(r, &d.who, *tip)?, BTreeSet::new())),
+                Ok(Told::Events(r)) => Ok((tell(r, &d.who, *tip, d.by)?, BTreeSet::new())),
                 _ => unreachable!("a key is kept for a job that appended"),
             },
-            Told::Replayed(first) => Ok((first.clone(), BTreeSet::new())),
+            Told::Replayed(first) => Ok(((**first).clone(), BTreeSet::new())),
         };
         Ok(decisions.iter().map(told).collect::<Vec<_>>())
     }));

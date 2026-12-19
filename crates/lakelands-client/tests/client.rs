@@ -17,7 +17,7 @@ use lakelands_api::read::Get;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::{FEED_EXAMINED, FeedFilter};
 use lakelands_api::write::{
-    Committed, IngestOpts, IngestWindow, MigrationReport, WindowEnd, WindowId, WriteOpts,
+    Committed, IngestOpts, IngestWindow, MigrationReport, Outcome, WindowEnd, WindowId, WriteOpts,
 };
 use lakelands_api::{LakeId, LakeStore, Principal, Timestamp, WriteContext};
 use lakelands_client::{ApiKey, RemoteConfig, RemoteLake};
@@ -288,6 +288,7 @@ async fn ingest_answers_each_window_and_ends_on_a_refused_record() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let collect = |records: Vec<SourceRecord>| {
         let (c, who) = (f.catalog.clone(), f.cast.importer.clone());
@@ -574,6 +575,7 @@ async fn a_poll_over_the_wire_that_matches_nothing_reaches_the_head() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     });
     let records = lakelands_door_checks::stream::of(records.collect());
     let bank = SourceId::from("bank");
@@ -1230,6 +1232,7 @@ async fn an_ingests_delivery_id_goes_over_the_wire() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let (bank, who) = (SourceId::from("bank"), &f.cast.importer);
     let remote = remote.catalog(WriteContext::default());
@@ -1664,4 +1667,47 @@ async fn an_answer_whose_struct_is_a_sequence_is_not_the_contracts() {
         "{message}"
     );
     assert!(!message.contains("k-owner"), "{message}");
+}
+
+/// A write's `by` crosses the wire (133): the server is sent it and
+/// answers the key it wrote under, on the first send and on a replay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_by_a_uniqueness_crosses_the_wire() {
+    let store = common::memory_lake("addressed", Limits::default()).await;
+    let lake = store.lake().clone();
+    let decl = json!({"declare": "type", "name": "acct",
+        "fields": [{"name": "code", "type": {"kind": "text"}}],
+        "unique": [{"name": "by_code", "fields": ["code"]}]});
+    let cat = store.catalog(WriteContext::default());
+    cat.declare(&owner(&lake), serde_json::from_value(decl).unwrap())
+        .await
+        .unwrap();
+    let (addr, keys) = common::serve(store).await;
+    let remote = common::remote(addr, &lake, keys);
+    let cat = remote.catalog(WriteContext::default());
+    let (ty, who) = (TypeName::from("acct"), owner(&lake));
+    let code = patch(&[("code", json!("A"))]);
+    let by = WriteOpts {
+        by: Some("by_code".into()),
+        ..WriteOpts::default()
+    };
+    let held = RecordKey::from("h1");
+    cat.upsert(&who, &ty, &held, code.clone(), WriteOpts::default())
+        .await
+        .unwrap();
+    let again = WriteOpts {
+        idempotency_key: Some("once".into()),
+        ..by
+    };
+    let other = RecordKey::from("h2");
+    for _ in 0..2 {
+        let answer = cat
+            .upsert(&who, &ty, &other, code.clone(), again.clone())
+            .await
+            .unwrap();
+        let Outcome::Applied { key, .. } = answer else {
+            panic!("applied: {answer:?}");
+        };
+        assert_eq!(key, Some(held.clone()));
+    }
 }

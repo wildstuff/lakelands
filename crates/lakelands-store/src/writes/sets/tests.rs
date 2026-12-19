@@ -195,6 +195,7 @@ async fn a_set_rule_that_refuses_at_ingest_needs_the_whole_call() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let apart = lakelands_api::ingest_all(cat.as_ref(), &own, &src, vec![sent("F-1", 10)]).await;
     assert!(
@@ -250,6 +251,7 @@ async fn a_parent_of_a_set_rule_that_refuses_at_ingest_needs_the_whole_call() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let apart = lakelands_api::ingest_all(cat.as_ref(), &own, &src, vec![sent()]).await;
     assert!(
@@ -512,6 +514,7 @@ fn sent(key: &str, amount: u32) -> SourceRecord {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     }
 }
 

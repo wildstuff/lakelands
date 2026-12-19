@@ -1563,6 +1563,18 @@ belongs in the suite, not beside one engine:
 - `a_held_duplicate_is_not_a_conflict_of_an_ingest_refusing_whole` — 125/135: a record already held at a stale version is held, not a conflict, under `conflicts_refuse_whole`
 - `an_ingest_refusing_whole_on_a_conflict_quarantines_its_other_refusals` — 125/135: with `quarantine_refused`, a call under `conflicts_refuse_whole` that has no conflict quarantines its content refusals and writes the rest
 
+**addressed**
+
+- `a_write_by_a_uniqueness_goes_under_the_key_of_its_holder_or_creates_its_candidate` — 133: a write that names a uniqueness `by` and carries its fields is applied under the key of the record in force that holds those values, its version moved and its candidate not created, and answers that key, again when it is replayed under its idempotency key; with no holder it creates its candidate and answers it
+- `an_addressed_write_is_refused_incomplete_or_for_a_held_candidate` — 133: an addressed write whose patch lacks or nulls a field of the uniqueness is refused `address_incomplete` naming the first; one with no holder whose candidate key is held by a record in force is refused `candidate_held`; a retired record under the candidate is revived, as an upsert does
+- `an_addressed_redelivery_with_a_fresh_candidate_is_a_duplicate` — 133: a record ingested with `by` seals under the key it resolved to: the same values redelivered under a fresh candidate are a duplicate, and the window names the line and the holder's key in `addressed`, and no line it refused
+- `a_proposed_addressed_write_resolves_when_it_is_accepted` — 133: a proposed addressed write keeps its address and resolves at its accept, against the records in force then
+- `a_refused_addressed_record_is_quarantined_under_its_candidate` — 133: an addressed record refused at ingest is quarantined under its candidate key and keeps its `by`: run again after a holder lands under another key, it writes the holder, not its candidate
+- `by_on_a_write_that_takes_no_address_is_refused` — 133: `by` on a retire, a link, an unlink or a verb call, run or proposed, is refused `invalid`: it addresses a record write only, and nothing is written
+- `a_held_window_resolves_an_addressed_record_at_its_commit` — 133 and 135: an addressed record staged in a held window resolves at the window's commit, against what is in force then, not what was when it was staged
+- `an_addressed_records_version_is_compared_with_its_holders` — 133 and 135: under `conflicts_refuse_whole` the expected version of an addressed record refused for its content is compared with the version of the record it resolves to, not of its candidate key; without it the record is quarantined for its content
+- `an_addressed_record_is_admitted_under_its_own_source` — 133 and 069: an addressed record that carries an authored field admitting its source is judged under that source, the first of its window included
+
 **ingest window**
 
 - `a_held_window_lands_at_one_position_on_its_commit` — 135: the records of a window's calls are answered nothing until its `commit`, which writes them all in one window at the head, `records`, `duplicates` and `held` counted over the window from 0; the window is then gone
