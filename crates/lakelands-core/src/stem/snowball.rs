@@ -57,6 +57,29 @@ pub fn stem_tokens<'t>(
     })
 }
 
+/// The last token of `text`, not stemmed but spelled as the index of
+/// `tag` spells its letters: what a half-typed word is the start of.
+///
+/// Some stemmers rewrite letters wherever they stand (German `ß` to `ss`,
+/// Greek final sigma, Arabic hamza forms and digits). Each letter is
+/// stemmed alone, which leaves no suffix to strip and applies exactly
+/// those rewrites. `None` where nothing is left.
+pub(crate) fn spelled_last(text: &str, tag: &str) -> Option<String> {
+    let stemmer = algorithm(tag).map(Stemmer::create);
+    let spelled = walk(text, move |t| match &stemmer {
+        Some(stemmer) => {
+            let mut c = [0; 4];
+            let letters = t.chars();
+            let alone: String = letters
+                .map(|l| stemmer.stem(l.encode_utf8(&mut c)).into_owned())
+                .collect();
+            fold_diacritics(&alone)
+        }
+        None => fold_diacritics(t),
+    });
+    spelled.last().map(|t| t.2).filter(|t| !t.is_empty())
+}
+
 /// Strips combining marks after canonical decomposition: `Grüße` becomes
 /// `Gruße`, `café` becomes `cafe`; `ß` is a letter and stays.
 ///

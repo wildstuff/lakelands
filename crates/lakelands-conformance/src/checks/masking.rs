@@ -1834,6 +1834,7 @@ fn lexical(ty: &str, text: &str, fields: Option<Vec<FieldName>>, with_meta: bool
             text: text.into(),
             fields,
             text_fields: None,
+            prefix_last: false,
         },
         k: 5,
         cursor: None,

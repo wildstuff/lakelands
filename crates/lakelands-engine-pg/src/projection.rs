@@ -246,6 +246,7 @@ CREATE TABLE IF NOT EXISTS {s}.full_text (
     PRIMARY KEY (ty, token, key)
 ){pt};
 CREATE INDEX IF NOT EXISTS full_text_key ON {s}.full_text (ty, key);
+CREATE INDEX IF NOT EXISTS full_text_begun ON {s}.full_text (ty, token COLLATE \"C\", key);
 CREATE TABLE IF NOT EXISTS {s}.sort_index (
     ty TEXT NOT NULL, field TEXT NOT NULL, key TEXT NOT NULL, sort_key BYTEA NOT NULL,
     PRIMARY KEY (ty, key, field)

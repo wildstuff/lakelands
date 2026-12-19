@@ -552,9 +552,16 @@ pub(crate) fn lexical(
     let (Some(decl), Some((text, _))) = (decl, &asked.text) else {
         return Ok(Vec::new());
     };
-    let query: Vec<String> = engines::tokens(text, decl.language.as_deref().unwrap_or(""))
-        .into_iter()
-        .collect();
+    let text = engines::Text {
+        words: text,
+        prefix_last: asked.prefix_last,
+    };
+    let terms = text.terms(decl.language.as_deref().unwrap_or(""));
+    // The bounds, in byte order, of the tokens a prefix term begins; with
+    // none, the range is empty.
+    let from = engines::begun(&terms).map(str::to_owned);
+    let below = from.as_ref().map(|p| format!("{p}{}", char::MAX));
+    let query: Vec<String> = terms.into_iter().collect();
     if query.is_empty() {
         return Ok(Vec::new());
     }
@@ -564,10 +571,12 @@ pub(crate) fn lexical(
     // scoring keeps the records whose named fields match before it cuts
     // at `k`.
     let sql = format!(
-        "SELECT DISTINCT key FROM {} WHERE ty = $1 AND token = ANY($2::text[])",
-        names.t("full_text")
+        "SELECT key FROM {t} WHERE ty = $1 AND token = ANY($2::text[]) UNION \
+         SELECT key FROM {t} WHERE ty = $1 \
+         AND token COLLATE \"C\" >= $3 AND token COLLATE \"C\" < $4",
+        t = names.t("full_text")
     );
-    let keys: Vec<String> = db.column(&sql, &[&ty.as_str(), &query])?;
+    let keys: Vec<String> = db.column(&sql, &[&ty.as_str(), &query, &from, &below])?;
     // A page of keys at a time, so that no candidate costs a statement of
     // its own; the ranking does not depend on the order they are read in.
     let mut head = Vec::with_capacity(keys.len());

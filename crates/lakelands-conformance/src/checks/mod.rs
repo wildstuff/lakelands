@@ -97,6 +97,7 @@ mod lake_format;
 mod landing;
 mod latest;
 mod lender;
+mod lexical_prefix;
 mod lexical_score;
 mod link_paths;
 mod link_triggers;
@@ -1394,6 +1395,8 @@ pub const ALL: &[Check] = &[
     lexical_score::LEXICAL_ONLY,
     lexical_score::LEXICAL_HIDDEN_AS_OF,
     lexical_score::LEXICAL_RECOUNT,
+    lexical_prefix::PREFIX_LAST,
+    lexical_prefix::PREFIX_LAST_TOLD,
     search_text_weights::WEIGHTS_TEXT_REFUSED,
     search_text_weights::WEIGHTS_TEXT_OWN,
     search_text_weights::WEIGHTS_TEXT_OWN_HIDDEN,
