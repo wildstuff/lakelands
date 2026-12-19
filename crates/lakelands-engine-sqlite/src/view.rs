@@ -540,7 +540,11 @@ pub(crate) fn lexical(
     let (Some(decl), Some((text, _))) = (projection::type_at(conn, ty, None)?, &asked.text) else {
         return Ok(Vec::new());
     };
-    let query = engines::tokens(text, decl.language.as_deref().unwrap_or(""));
+    let text = engines::Text {
+        words: text,
+        prefix_last: asked.prefix_last,
+    };
+    let query = text.terms(decl.language.as_deref().unwrap_or(""));
     if query.is_empty() {
         return Ok(Vec::new());
     }
@@ -549,11 +553,11 @@ pub(crate) fn lexical(
     // every searchable field's tokens: limited to named fields, these are
     // a superset, and the shared scoring keeps the records whose named
     // fields match before it cuts at `k`.
-    let matching = query
-        .iter()
-        .map(|t| projection::fts_term(t))
-        .collect::<Vec<_>>()
-        .join(" OR ");
+    // A term's hex begins with the hex of its start, so a prefix term of
+    // the query is one of the table's.
+    let begun = engines::begun(&query).map(|p| format!("{}*", projection::fts_term(p)));
+    let terms = query.iter().map(|t| projection::fts_term(t));
+    let matching = terms.chain(begun).collect::<Vec<_>>().join(" OR ");
     let keys: BTreeSet<String> = column(
         conn,
         "SELECT s.key FROM full_text f JOIN search_rows s ON s.id = f.rowid \

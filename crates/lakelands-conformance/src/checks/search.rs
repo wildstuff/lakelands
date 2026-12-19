@@ -1887,6 +1887,7 @@ async fn a_search_as_of_a_position_ranks_by_the_heads_declaration(
         text: "quayside".into(),
         fields: Some(vec!["t".into()]),
         text_fields: None,
+        prefix_last: false,
     };
     let got = as_of(s, &own, "s5", mode, p).await;
     row(

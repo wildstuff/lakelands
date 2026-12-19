@@ -494,6 +494,12 @@ crate::tagged_enum! {
             /// A field `fields` leaves out is not searched, so weighs nothing.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             text_fields: Option<BTreeMap<FieldName, f64>>,
+            /// The last word of `text` also matches every indexed word it
+            /// begins, for a caller searching as the operator types: two
+            /// characters or more, and a record holding the word itself
+            /// ranks above one holding only a longer word. Off by default.
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            prefix_last: bool,
         },
         /// Nearest neighbours of a vector the caller supplies, or of its
         /// `text` embedded by the lake.
@@ -618,6 +624,7 @@ impl SearchMode {
             text: text.into(),
             fields: None,
             text_fields: None,
+            prefix_last: false,
         }
     }
 
@@ -970,7 +977,7 @@ impl<'de> Deserialize<'de> for Search {
             "mode", "text", "fields", "field", "vector", "weight", "also", "model",
         ];
         let mode: serde_json::Map<String, Value> = (members.iter())
-            .chain(&["text_weight", "text_fields"])
+            .chain(&["text_weight", "text_fields", "prefix_last"])
             .filter_map(|m| own.remove_entry(*m))
             .collect();
         // A vector or hybrid search ranks over a vector field: say so

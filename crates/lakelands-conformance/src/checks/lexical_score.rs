@@ -131,6 +131,7 @@ async fn a_lexical_score_is_the_one_functions_bits_on_every_engine(store: Store)
             text: text.into(),
             fields: fields.map(|f| f.iter().map(|&f| f.into()).collect()),
             text_fields: None,
+            prefix_last: false,
         };
         let got = scored(store.as_ref(), &own, "memo", mode).await?;
         let one = bm25f(&memo(), &heads, (text, fields), &[]);

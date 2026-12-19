@@ -39,6 +39,7 @@ async fn hits(l: &Lake, text: &str) -> Result<Vec<String>, Failure> {
         text: text.into(),
         fields: None,
         text_fields: None,
+        prefix_last: false,
     };
     let found = l.cat.search(&l.own, searched("row", mode, 10)).await;
     Ok(keys(

@@ -1157,6 +1157,11 @@ interface types {
         /// A weight for a match of the text in each searchable field
         /// named, over its type's `search_weights` setting's.
         text-fields: option<list<tuple<field-name, f64>>>,
+        /// The last word of `text` also matches every indexed word it
+        /// begins, for a caller searching as the operator types: two
+        /// characters or more, and a record holding the word itself ranks
+        /// above one holding only a longer word.
+        prefix-last: bool,
     }
 
     record vector-term {
