@@ -222,7 +222,7 @@ enum Kind {
 
 const AT: [(&str, Kind); 2] = [("as_of", Kind::Int), ("valid_at", Kind::Text)];
 const PREFLIGHT: [(&str, Kind); 1] = [("type", Kind::Text)];
-const FIND: [(&str, Kind); 13] = [
+const FIND: [(&str, Kind); 14] = [
     ("where", Kind::Text),
     ("order_by", Kind::Order),
     ("limit", Kind::Int),
@@ -233,6 +233,7 @@ const FIND: [(&str, Kind); 13] = [
     ("after", Kind::Json),
     ("aggregate", Kind::Json),
     ("with_meta", Kind::Flag),
+    ("brought_by", Kind::Text),
     ("params", Kind::Json),
     AT[0],
     AT[1],

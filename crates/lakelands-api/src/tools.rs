@@ -893,6 +893,11 @@ fn type_tools(ty: &TypeDescription, lake: &LakeDescription, out: &mut Vec<ToolSp
                     "required": ["measures"], "additionalProperties": false}),
             ),
             ("with_meta", json!({"type": "boolean"})),
+            (
+                "brought_by",
+                json!({"type": "string",
+                       "description": "Count only the records this source brought: those with a field the source wrote as it ingested. Only with an aggregate of count() measures alone."}),
+            ),
         ]);
         time_axes(&mut p);
         let params = view_params(ty, lake, &mut p);

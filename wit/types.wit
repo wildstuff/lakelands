@@ -859,6 +859,9 @@ interface types {
         retired: bool,
         aggregate: option<aggregate>,
         with-meta: bool,
+        /// Count only the records this source brought; only with an
+        /// `aggregate` of plain `count()` measures.
+        brought-by: option<source-id>,
         /// The values bound to a view's parameters, each as JSON.
         params: list<tuple<param-name, json>>,
         at: read-at,
