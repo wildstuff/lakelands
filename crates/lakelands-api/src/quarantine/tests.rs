@@ -19,6 +19,7 @@ fn row(source: &str, delivery: &str, index: u64, closed: bool) -> Quarantined {
         sensitive: Vec::new(),
         seen_at: None,
         upstream: None,
+        by: None,
         refusal: Error::not_granted(),
         more: false,
         cause: None,

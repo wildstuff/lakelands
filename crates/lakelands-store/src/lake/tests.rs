@@ -837,6 +837,7 @@ async fn a_removals_restate_is_scoped() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let records = (0..20).map(|i| record(&format!("k{i}"))).collect();
     let fed = lakelands_api::ingest_all(cat.as_ref(), &owner, &crm, records);

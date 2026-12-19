@@ -258,6 +258,7 @@ fn opts(key: Option<&str>) -> WriteOpts {
         expected_version: None,
         idempotency_key: key.map(Into::into),
         defer_computed_fields: false,
+        by: None,
     }
 }
 
@@ -700,6 +701,7 @@ async fn the_host_operations_that_need_the_lease_are_read_only() {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = (f.catalog)
         .ingest(&f.cast.importer, &"bank".into(), stream::of(vec![banked]))

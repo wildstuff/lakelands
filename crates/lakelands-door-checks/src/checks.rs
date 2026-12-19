@@ -908,6 +908,7 @@ pub async fn a_stale_expected_version_is_a_conflict(store: Arc<dyn LakeStore>) {
         expected_version: Some(Version(v)),
         idempotency_key: None,
         defer_computed_fields: false,
+        by: None,
     };
     let p = || patch(&[("status", json!("open"))]);
     let o = c
@@ -940,6 +941,7 @@ pub async fn a_retried_idempotency_key_answers_the_first_outcome(store: Arc<dyn 
         expected_version: None,
         idempotency_key: Some("retry-1".into()),
         defer_computed_fields: false,
+        by: None,
     };
     let (invoice, k) = (ty(INVOICE), key("INV-1"));
     let write = || {
@@ -5864,6 +5866,7 @@ pub async fn ingest_is_content_addressed(store: Arc<dyn LakeStore>) {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let feed = || async {
         let mut acks = f
@@ -5919,6 +5922,7 @@ pub async fn a_refused_record_is_quarantined_listed_and_dismissed(store: Arc<dyn
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let amount = ("amount", json!("1.00"));
     // A quarantining delivery names each record's line (085).
@@ -6046,6 +6050,7 @@ pub async fn an_ingested_upstream_is_answered_per_field(store: Arc<dyn LakeStore
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = f
         .catalog
@@ -7224,6 +7229,7 @@ pub async fn a_feed_poll_examines_at_most_the_bound(store: Arc<dyn LakeStore>) {
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     });
     let (bank, records) = ("bank".into(), stream::of(records.collect()));
     let ingested = f.catalog.ingest(&f.cast.importer, &bank, records).await;
@@ -7605,6 +7611,7 @@ pub async fn ingest_judges_a_record_around_its_duplicate_test(store: Arc<dyn Lak
                 resubmits: None,
                 line: None,
                 expected_version: None,
+                by: None,
             };
             let fed = lakelands_api::ingest_all(c.as_ref(), &who, &"feed".into(), vec![r]).await;
             fed.map_err(|e| e.unwrapped().clone())
@@ -8457,6 +8464,7 @@ pub async fn key_components_and_source_ids_use_each_values_one_form(store: Arc<d
                 resubmits: None,
                 line: None,
                 expected_version: None,
+                by: None,
             };
             let mut acks = cat
                 .ingest(&owner, &"gauge".into(), stream::of(vec![record]))
@@ -8941,6 +8949,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         },
         SourceRecord {
             source: None,
@@ -8953,6 +8962,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         },
     ];
     let mut commits = c
@@ -9026,6 +9036,7 @@ pub async fn links_are_written_walked_and_held_to_their_relation(store: Arc<dyn 
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let fed = |to: &str| {
         let window = stream::of(vec![witness(to)]);
@@ -9691,6 +9702,7 @@ pub async fn a_purge_preflight_names_what_the_purge_strands_and_its_id_goes_stal
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = c
         .ingest(own, &"crm".into(), stream::of(vec![p1]))
@@ -9846,6 +9858,7 @@ pub async fn a_principal_asks_coverage_and_a_purge_preflight_through_the_door(
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = c
         .ingest(
@@ -9946,6 +9959,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
                     resubmits: None,
                     line: None,
                     expected_version: None,
+                    by: None,
                 })
                 .collect();
             let mut acks = c
@@ -10014,6 +10028,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let mut acks = c
         .ingest(own, &"crm".into(), stream::of(vec![clear]))
@@ -10046,6 +10061,7 @@ pub async fn a_purge_retires_what_one_source_brought_in_and_refuses_a_shared_rec
                 resubmits: None,
                 line: None,
                 expected_version: None,
+                by: None,
             };
             let mut acks = c
                 .ingest(&own, &src.into(), stream::of(vec![rec]))
@@ -10106,6 +10122,7 @@ async fn purge_lake(store: &Arc<dyn LakeStore>) -> (Arc<dyn Catalog>, Principal)
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let mut acks = c
             .ingest(&own, &source.into(), stream::of(vec![record]))
@@ -11185,6 +11202,7 @@ async fn write_doors(
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let acks = c.ingest(who, &"bank".into(), stream::of(vec![rec])).await;
         let mut acks = acks.expect("one with the grant feeds");
@@ -11691,6 +11709,7 @@ pub async fn a_record_event_says_whether_it_made_the_record(store: Arc<dyn LakeS
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     });
     let fed = c.ingest(&f.cast.importer, &bank, stream::of(twice.into()));
     let acks = stream::collect(&mut fed.await.unwrap()).await;
@@ -11804,6 +11823,7 @@ pub async fn a_required_field_is_judged_over_the_record_whole(store: Arc<dyn Lak
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let mut acks = (c
             .ingest(&own, &"erp".into(), stream::of(vec![record]))
@@ -11900,6 +11920,7 @@ pub async fn a_field_that_declares_initial_makes_no_owner(store: Arc<dyn LakeSto
             resubmits: None,
             line: None,
             expected_version: None,
+            by: None,
         };
         let acks = c.ingest(&own, &erp, stream::of(vec![record])).await;
         stream::collect(&mut acks.expect("the stream opens"))
@@ -11947,6 +11968,7 @@ pub async fn a_retry_is_answered_before_its_writer_is_asked_what_it_is_shown(
         expected_version: None,
         idempotency_key: Some(k.into()),
         defer_computed_fields: false,
+        by: None,
     };
     let (vault, r1, seal) = (ty("vault"), key("r1"), "seal".into());
     let code = || patch(&[("code", json!("r1"))]);
@@ -14201,6 +14223,7 @@ pub async fn a_grant_admits_only_the_records_whose_fields_hold_its_values(
         resubmits: None,
         line: None,
         expected_version: None,
+        by: None,
     };
     let fed = lakelands_api::ingest_all(c.as_ref(), alice, &"feed".into(), vec![fed]).await;
     let tagged = patch(&[("tag", json!("y"))]);

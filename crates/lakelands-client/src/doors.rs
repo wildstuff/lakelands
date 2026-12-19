@@ -295,6 +295,9 @@ fn write_headers(mut call: Call, opts: &WriteOpts, put: bool) -> Result<Call> {
         Some(v) => call = call.header("if-match", format!("\"{}\"", v.0)),
         None => {}
     }
+    if let Some(by) = &opts.by {
+        call = call.query(query_of(&json!({"by": by.as_str()})));
+    }
     if let Some(k) = &opts.idempotency_key {
         if HeaderValue::from_str(k.as_str()).is_err() {
             return Err(Error::invalid(Case::IdempotencyKeyHeader));

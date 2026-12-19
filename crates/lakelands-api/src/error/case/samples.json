@@ -1932,6 +1932,21 @@
    "unshown": true
   },
   {
+   "code": "address_incomplete",
+   "field": "f",
+   "type": "t",
+   "unique": "c"
+  },
+  {
+   "code": "candidate_held",
+   "key": "k",
+   "type": "t",
+   "unique": "c"
+  },
+  {
+   "code": "by_on_unaddressed"
+  },
+  {
    "code": "set_rule_needs_whole_call",
    "constraint": "c"
   },

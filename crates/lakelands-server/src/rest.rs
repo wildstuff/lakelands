@@ -563,7 +563,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             Door::Upsert { ty: (*ty).into() },
             "PUT …/types/<type>/records/<key>",
             arg("key", key),
-            &[],
+            &[("by", Kind::Text)],
             BodyAs::One("fields", true),
             Writes::CasOrNew,
         ),
