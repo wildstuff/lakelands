@@ -55,6 +55,11 @@ check!(
 );
 
 check!(
+    UNIQUE_DESCRIBED = a_description_tells_the_unique_sets_its_reader_reads_whole,
+    "lakelands#2240 and 133: `describe_type` tells a type's unique sets to one who reads every field a set names; a set with a field its reader may not read is left out whole, never cut"
+);
+
+check!(
     CONSTRAINT_NOT_GRANTED_UNREAD =
         a_writer_kept_from_what_a_constraint_reads_is_not_granted_what_it_judges,
     "lakelands#1119 and 006: a writer that does not read every field a constraint reads is refused `not_granted` for a write the constraint judges, one that creates the record or sends a field it reads, whether it would hold or not, so the answer tells nothing of the field it may not read; its writes to other fields are judged as before"
@@ -820,6 +825,34 @@ async fn a_constraint_reads_its_record_alone_and_is_added_by_a_migration(store: 
         owner == ["never_overpaid", "closed_stays"] && theirs == ["closed_stays"],
         "`describe_type` tells the owner both constraints and one kept from `amount` the \
          other: {owner:?}, {theirs:?}"
+    );
+    Ok(())
+}
+
+async fn a_description_tells_the_unique_sets_its_reader_reads_whole(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let mut t = invoice("invoice", "authored", "refuse");
+    t["unique"] = json!([{"name": "once", "fields": ["no"]},
+                         {"name": "pair", "fields": ["no", "amount"]}]);
+    l.declare_json(t).await?;
+    let kept = field_access(
+        store.as_ref(),
+        "kept",
+        "invoice",
+        &[("amount", Access::None)],
+    );
+    let told = |d: TypeDescription| {
+        d.unique
+            .iter()
+            .map(|u| u.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    let owner = told(l.describe_type("invoice").await?);
+    let theirs = told(describe_type(l.cat.as_ref(), &kept, "invoice").await?);
+    ensure!(
+        owner == ["once", "pair"] && theirs == ["once"],
+        "`describe_type` tells the owner both unique sets and one kept from `amount` the set \
+         that names no hidden field: {owner:?}, {theirs:?}"
     );
     Ok(())
 }

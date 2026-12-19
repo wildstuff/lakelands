@@ -38,6 +38,9 @@ check! { CHANGED_BACKED_DERIVES = a_changed_function_declaration_derives_the_liv
 check! { EMBED_NO_TEXT = a_record_with_nothing_to_embed_holds_no_vector_and_embeds_nothing, "022, extended: with no `from` field holding text, the field holds no value and keeps metadata without an error, and nothing is called; the text written later makes it due", embedding }
 check! { EMBED_FAILURE_RETRIED = a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it, "022, extended: a failure is recorded, clears the field and puts its reason in the metadata, which names the model; `recompute` calls again for that text once, the later output holds and the vector fills every record holding it", embedding }
 check! { EMBED_NAMED = a_vector_the_log_holds_is_named_by_its_position_not_carried_again, "053 and log-format §2.5: an embedding declared over ten records sharing two texts leaves two `output_recorded` that carry a vector and eight that name their call's by `output_at`, which the feed answers at that position, carrying the vector, for the same seam and input; every record holds the vector, after a rebuild, a reopen without a backend and an export's import too, and nothing is embedded again", given, embedding }
+check! { EMBED_REBUILD_LAYOUT = a_rebuilt_projection_reads_a_vector_output_as_the_replay_does, "130 (lakelands#2137): a vector output kept as its bytes reads, after a rebuild, as it did before and as a replay of the log answers: a record written with a recorded text takes the same vector with no call, and the record as of an earlier position reads as before", embedding }
+check! { EMBED_COLD = an_output_no_head_vector_came_from_leaves_the_projection_and_is_read_from_the_log, "130 and 040 (lakelands#2138): once no head vector came from an embedding's output, a compact may drop its value from the projection; every read answers as before, a record written with that text takes the same vector with no call, an earlier position reads as before and so does a rebuild", embedding }
+check! { EMBED_ERROR_KEPT = a_failed_embedding_is_kept_through_a_compact, "130 and 040 (lakelands#2138): the recorded failure of a text is never dropped by a compact; a record written with that text after it reads the failure and calls no backend", embedding }
 check! { EMBED_NAMES_LATEST = a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried, "053, and 022, extended: a failure is carried, and so is the answer of the retry `recompute` makes; a second record's fill of the same call then names the new answer, not the failure, and holds its vector", embedding }
 
 /// The `output_recorded` events from `from` on: those that carry their
@@ -653,6 +656,110 @@ async fn a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it(stor
          more for both records that hold it (twice in all, not {}), and the later output \
          holds, so `vec` reads (1, 0) on both; they read {n1:?} and {n2:?}",
         embedded(text)
+    );
+    Ok(())
+}
+
+/// Write `title` as `key`, then overwrite it, so no head vector comes from
+/// the output recorded for `title`; the position the first write is
+/// visible from.
+async fn superseded(
+    store: &dyn LakeStore,
+    l: &Lake,
+    key: &str,
+    title: &str,
+) -> Result<Position, Failure> {
+    l.upsert("note", key, json!({"title": title})).await?;
+    let at = store.head().await.must("reading the head")?;
+    l.upsert("note", key, json!({"title": format!("{title}, changed")}))
+        .await?;
+    Ok(at)
+}
+
+async fn vec_at(l: &Lake, key: &str, at: Position) -> Result<Option<Value>, Failure> {
+    let got = l
+        .cat
+        .get(&l.own, &TypeName::from("note"), get_at(key, Some(at)))
+        .await
+        .must("reading a note as of an earlier position")?;
+    Ok(value(&got.data, "vec").cloned())
+}
+
+async fn a_rebuilt_projection_reads_a_vector_output_as_the_replay_does(store: Store) -> Held {
+    let l = notes(store.as_ref()).await?;
+    let text = "Layout harbour";
+    let at = superseded(store.as_ref(), &l, "n1", text).await?;
+    let calls = embedded(text);
+    store.rebuild().await.must("rebuilding the lake")?;
+    l.upsert("note", "n2", json!({"title": text})).await?;
+    let (n2, then) = (
+        vec_of(store.as_ref(), "n2").await?,
+        vec_at(&l, "n1", at).await?,
+    );
+    ensure!(
+        is_east(&n2) && is_east(&then) && embedded(text) == calls,
+        "after a rebuild a record written with {text:?} must take the recorded (1, 0) with no \
+         call, and `n1` as of {at} read it too; they read {n2:?} and {then:?}, with {} new calls",
+        embedded(text) - calls
+    );
+    Ok(())
+}
+
+async fn an_output_no_head_vector_came_from_leaves_the_projection_and_is_read_from_the_log(
+    store: Store,
+) -> Held {
+    let l = notes(store.as_ref()).await?;
+    let text = "Cold harbour";
+    let at = superseded(store.as_ref(), &l, "n1", text).await?;
+    let calls = embedded(text);
+    let head = store.head().await.must("reading the head")?;
+    let report = store.compact().await.must("compacting the lake")?;
+    ensure!(
+        report.head == head,
+        "a compact moved the head to {}",
+        report.head
+    );
+    l.upsert("note", "n2", json!({"title": text})).await?;
+    let (n2, then) = (
+        vec_of(store.as_ref(), "n2").await?,
+        vec_at(&l, "n1", at).await?,
+    );
+    ensure!(
+        is_east(&n2) && is_east(&then) && embedded(text) == calls,
+        "after a compact a record written with {text:?} must take the recorded (1, 0) from the \
+         log with no call, and `n1` as of {at} read it too; they read {n2:?} and {then:?}, with \
+         {} new calls",
+        embedded(text) - calls
+    );
+    store.rebuild().await.must("rebuilding the lake")?;
+    l.upsert("note", "n3", json!({"title": text})).await?;
+    let n3 = vec_of(store.as_ref(), "n3").await?;
+    ensure!(
+        is_east(&n3) && embedded(text) == calls,
+        "after a compact and a rebuild a write of {text:?} reads (1, 0), not {n3:?}, and calls \
+         no backend ({} new calls)",
+        embedded(text) - calls
+    );
+    Ok(())
+}
+
+async fn a_failed_embedding_is_kept_through_a_compact(store: Store) -> Held {
+    let l = notes(store.as_ref()).await?;
+    let text = "Kept failing harbour";
+    unplug_text(text);
+    l.upsert("note", "n1", json!({"title": text})).await?;
+    let calls = embedded(text);
+    store.compact().await.must("compacting the lake")?;
+    l.upsert("note", "n2", json!({"title": text})).await?;
+    let r = l.read("note", "n2").await?;
+    let failed = r.meta.get("vec").is_some_and(|m| m.error.is_some());
+    ensure!(
+        value(&r, "vec").is_none() && failed && embedded(text) == calls,
+        "after a compact a record written with the failed {text:?} reads the recorded failure \
+         and calls no backend; `vec` reads {:?}, its metadata {:?}, with {} new calls",
+        value(&r, "vec"),
+        r.meta.get("vec"),
+        embedded(text) - calls
     );
     Ok(())
 }

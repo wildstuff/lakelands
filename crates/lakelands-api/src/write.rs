@@ -1690,6 +1690,12 @@ pub struct MigrationReport {
     /// carried and the link records that move with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relations: Vec<RelationRename>,
+    /// The relations `to` declares that the declaration in force does not,
+    /// but those that are the new name of a renamed relation, which
+    /// `relations` says. Each is restated from null in `restated`, member
+    /// by member; this names it once (lakelands#2195).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<RelationName>,
     /// The declarations that name a link type a renamed relation's
     /// records move from: the lake declares each again under the new name,
     /// in the same append.

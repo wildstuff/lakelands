@@ -505,7 +505,16 @@ impl Call<'_> {
             sees.ty(&m.to.name)?;
             reads_stand(&sees, &before.decl, &m.to, Some(m))?;
         }
-        self.reads_as_author(o, &[Declaration::Type(m.to.clone())], true)?;
+        // A derived relation a migration carries by `via` is judged as the
+        // one it becomes (lakelands#2194).
+        let mut seen = std::borrow::Cow::Borrowed(o);
+        if let Some(held) = o.types.get(&m.to.name) {
+            let was = declare::carried_by_via(o, &held.decl, &m.to, &m.renames);
+            if was != held.decl {
+                seen.to_mut().put(Declaration::Type(was), 0, None);
+            }
+        }
+        self.reads_as_author(&seen, &[Declaration::Type(m.to.clone())], true)?;
         super::migrate::views_over(&sees, o, m)?;
         initials(o, &mut m.to);
         let Some(before) = o.types.get(&m.to.name) else {

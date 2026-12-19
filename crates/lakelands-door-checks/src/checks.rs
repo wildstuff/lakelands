@@ -217,7 +217,7 @@ macro_rules! door_checks {
             apply_refuses_the_whole_set_naming_every_problem,
             apply_dry_run_answers_as_apply_and_appends_nothing,
             declare_refuses_a_reference_to_an_undeclared_type,
-            a_relation_removed_retargeted_or_narrowed_or_a_type_turned_view_is_a_migration,
+            a_relation_without_an_edge_is_declared_and_a_type_turned_view_is_a_migration,
             a_reference_key_field_filled_from_the_key_must_name_a_live_record,
             key_components_and_source_ids_use_each_values_one_form,
             schema_hashes_and_proposal_ids_have_the_stores_form,
@@ -8253,11 +8253,11 @@ pub async fn declare_refuses_a_reference_to_an_undeclared_type(store: Arc<dyn La
     catalog.declare(&cast.owner, invoice).await.unwrap();
 }
 
-/// A revision that would reshape stored records is a migration, for
-/// relations and views as for fields (027): removing or retargeting a
-/// relation, narrowing its cardinality, or turning a stored type into a
-/// view is refused by `declare`; widening a cardinality is not.
-pub async fn a_relation_removed_retargeted_or_narrowed_or_a_type_turned_view_is_a_migration(
+/// A revision that would reshape stored records is a migration (027):
+/// turning a stored type into a view is refused by `declare`. A relation
+/// that stores no edge is reshaped by a declaration, narrowing, widening
+/// and removing it (lakelands#2191).
+pub async fn a_relation_without_an_edge_is_declared_and_a_type_turned_view_is_a_migration(
     store: Arc<dyn LakeStore>,
 ) {
     use lakelands_api::ontology::Cardinality;
@@ -8291,21 +8291,28 @@ pub async fn a_relation_removed_retargeted_or_narrowed_or_a_type_turned_view_is_
             );
         }
     };
-    let mut removed = invoice.clone();
-    removed.relations.clear();
-    refused_whole(removed, "removing the relation `billed_by`").await;
-    let mut retargeted = invoice.clone();
-    retargeted.relations[0].target = INVOICE.into();
-    refused_whole(retargeted, "retargeting `billed_by` to `invoice`").await;
+    // `billed_by` is carried by a field of the record and stores no edge:
+    // narrowing it, widening it and removing it are declarations
+    // (lakelands#2191).
+    let declare = |decl: TypeDecl| {
+        let (cat, owner) = (f.catalog.clone(), f.cast.owner.clone());
+        async move { cat.declare(&owner, Declaration::Type(decl)).await }
+    };
     let mut narrowed = invoice.clone();
     narrowed.relations[0].cardinality = Cardinality::OneToOne;
-    refused_whole(narrowed, "narrowing `billed_by` to one-to-one").await;
+    declare(narrowed)
+        .await
+        .expect("narrowing `billed_by` to one-to-one is a declaration");
     let mut widened = invoice.clone();
     widened.relations[0].cardinality = Cardinality::ManyToMany;
-    f.catalog
-        .declare(&f.cast.owner, Declaration::Type(widened))
+    declare(widened)
         .await
         .expect("widening `billed_by` to many-to-many is a declaration");
+    let mut removed = invoice.clone();
+    removed.relations.clear();
+    declare(removed)
+        .await
+        .expect("removing `billed_by` is a declaration");
 
     // A stored type becomes a view with the same fields: still a migration.
     let tally = |view: bool| -> TypeDecl {
