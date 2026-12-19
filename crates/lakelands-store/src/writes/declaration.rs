@@ -496,11 +496,99 @@ impl Call<'_> {
         report
     }
 
+    /// A declaration that adds a uniqueness, or makes one stricter (a field
+    /// dropped from its list, or one of its fields changed in kind), walks
+    /// the records of its type in force once, and is refused if any share
+    /// its values: how many, and the first sixteen pairs in key order that
+    /// its author is shown (133). One that loosens or drops a uniqueness
+    /// walks nothing.
+    fn unique_walked(&self, w: &Writer, view: &dyn ProjectionView, t: &TypeDecl) -> Result<()> {
+        let Some(held) = w.ontology.types.get(&t.name).map(|e| &e.decl) else {
+            return Ok(());
+        };
+        let kind = |d: &TypeDecl, f: &FieldName| d.field(f).map(|x| x.ty.kind);
+        let stricter = |u: &UniqueDecl| {
+            let Some(was) = held.unique.iter().find(|x| x.name == u.name) else {
+                return true;
+            };
+            was.fields.iter().any(|f| !u.fields.contains(f))
+                || u.fields
+                    .iter()
+                    .any(|f| kind(held, f).is_some_and(|k| Some(k) != kind(t, f)))
+        };
+        let sight = Sight::held(self.who, &w.ontology);
+        for u in t.unique.iter().filter(|u| stricter(u)) {
+            let mut groups: BTreeMap<Vec<String>, Vec<StoredRecord>> = BTreeMap::new();
+            super::live(view, &t.name, |r| {
+                let claim = |f: &FieldName| {
+                    let (v, kind) = (r.fields.get(f)?, kind(t, f)?);
+                    match kind {
+                        _ if v.is_null() => None,
+                        lakelands_api::ontology::StorageKind::Decimal => {
+                            let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+                            Some(lakelands_api::canonical::decimal(&text))
+                        }
+                        lakelands_api::ontology::StorageKind::Number => {
+                            lakelands_core::engines::lookup_token(v, Some(kind))
+                        }
+                        _ => Some(v.to_string()),
+                    }
+                };
+                let claims: Option<Vec<String>> = u.fields.iter().map(claim).collect();
+                if let (false, Some(c)) = (r.retired, claims) {
+                    groups.entry(c).or_default().push(r.clone());
+                }
+                Ok(())
+            })?;
+            let shown = |r: &StoredRecord| {
+                sight.answers(&t.name, r)
+                    && u.fields
+                        .iter()
+                        .all(|f| t.field(f).is_some_and(|x| sight.field_access(t, x).reads()))
+            };
+            let (mut records, mut pairs, mut unshown) = (0, Vec::new(), false);
+            for mut group in groups.into_values().filter(|g| g.len() > 1) {
+                records += group.len() as u64;
+                group.sort_by(|a, b| a.key.cmp(&b.key));
+                for later in &group[1..] {
+                    if shown(&group[0]) && shown(later) {
+                        pairs.push((group[0].key.clone(), later.key.clone()));
+                    } else {
+                        unshown = true;
+                    }
+                }
+            }
+            if records > 0 {
+                pairs.sort();
+                pairs.truncate(16);
+                let case = Case::UniqueLeftBroken {
+                    unique: u.name.clone(),
+                    ty: Box::new(t.name.clone()),
+                    records,
+                    pairs,
+                    unshown,
+                };
+                return Err(Error::constraint(None, case));
+            }
+        }
+        Ok(())
+    }
+
     /// Reads a migration as its author's view of its type ([`as_author`]),
     /// and answers that view, for [`Self::preflight_plan`] to judge its
     /// names against.
     pub(super) fn authored(&self, o: &Ontology, m: &mut Migration) -> Result<Option<Authored>> {
         let sees = Sight::held(self.who, o);
+        // A field renamed carries its new name into the uniqueness that
+        // names it (133).
+        let declared: BTreeSet<FieldName> = m.to.fields.iter().map(|f| f.name.clone()).collect();
+        for f in m.to.unique.iter_mut().flat_map(|u| u.fields.iter_mut()) {
+            if !declared.contains(f) {
+                if let Some((_, new)) = m.renames.iter().find(|(old, _)| old == f) {
+                    *f = new.clone();
+                }
+            }
+        }
         if let Some(before) = o.types.get(&m.to.name) {
             sees.ty(&m.to.name)?;
             reads_stand(&sees, &before.decl, &m.to, Some(m))?;
@@ -739,6 +827,9 @@ impl Call<'_> {
             let (schema_hash, with) = match &declaration {
                 Declaration::Type(t) => {
                     self.name_held(w, t)?;
+                    if !judging.tells() {
+                        self.unique_walked(w, head.as_ref(), t)?;
+                    }
                     let hash = shape::schema_hash(t).map_err(Error::invalid)?;
                     (Some(hash), link_type_drafts(&w.ontology, t, now)?)
                 }
