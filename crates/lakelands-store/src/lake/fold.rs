@@ -79,8 +79,18 @@ impl Lake {
         // A migration carries the entries in place, and a declaration
         // replaces its type's owed sweep in place: a fold that fails puts
         // them back as its last commit left them, for the fold that
-        // catches up to carry or replace once.
-        let mut kept = w.owed.clone();
+        // catches up to carry or replace once. Any other fold only pushes,
+        // and a failure cuts back to the last commit's length.
+        let mut due = start;
+        let carries = events.iter().any(|e| {
+            matches!(
+                e.body,
+                EventBody::Migrated { .. }
+                    | EventBody::Declared { .. }
+                    | EventBody::ValueTypeMigrated { .. }
+            )
+        });
+        let mut kept = carries.then(|| w.owed.clone());
         let mut ciphers = crate::sealing::Ciphers::default();
         // A thinning asks its states by the declarations this transaction
         // replaced, which no view of the projection holds yet.
@@ -113,7 +123,10 @@ impl Lake {
                     drop(view);
                     self.commit_at(projection, events[i - 1].position)?;
                     // What is committed stays owed, whatever fails next.
-                    kept.clone_from(&w.owed);
+                    due = w.owed.len();
+                    if let Some(kept) = kept.as_mut() {
+                        kept.clone_from(&w.owed);
+                    }
                     projection.begin()?;
                     // No door drafts one inside a set; a foreign log may.
                     staged = Staged {
@@ -156,7 +169,10 @@ impl Lake {
                 projection.rollback();
                 w.behind = true;
                 self.lose(w, &e);
-                w.owed = kept;
+                match kept {
+                    Some(kept) => w.owed = kept,
+                    None => w.owed.truncate(due),
+                }
                 if !of_log && !scoped {
                     w.failed = Some(events[0].position);
                 }
@@ -444,8 +460,9 @@ impl Lake {
             let event = &pending[i].event;
             let renames = matches!(event.body, EventBody::ValueTypeMigrated { .. });
             // A newer declaration replaces its type's sweep still owed: it
-            // walks every record and makes every call due there (136), and
-            // keeps the retried set where either has one.
+            // walks every record and makes every call due there (136). A
+            // value type's migration keeps the replaced sweep's retried
+            // set; a declaration starts it empty.
             let old = (w.owed.iter()).position(|o| {
                 o.ty == ty && o.decided.is_none() && matches!(o.of, Of::Sweep { .. })
             });

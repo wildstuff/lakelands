@@ -427,7 +427,9 @@ async fn two_declarations_in_a_row_owe_their_types_sweep_once(store: Store) -> H
     if swept(asked).await?.is_none() {
         return Err(Failure::new("the held text never reached the backend"));
     }
+    let mut later = Position::GENESIS;
     for v in [2, 3] {
+        later = store.head().await.must("reading the head")?;
         let config = json!({"token": token, "echo": "subject", "v": v});
         notify(&l, config, Risk::High).await?;
     }
@@ -443,6 +445,17 @@ async fn two_declarations_in_a_row_owe_their_types_sweep_once(store: Store) -> H
         "declaring `notify` high twice while the lake's calls wait owes `ticket`'s sweep \
          once: one proposal of s1's and s2's calls; the sweeps pending are {:?}",
         listed.iter().map(|p| &p.write).collect::<Vec<_>>()
+    );
+    // The one owed is the later declaration's: its proposal names it.
+    let proposed = events_after(store.as_ref(), later).await?;
+    let cause = proposed.iter().find_map(|e| match &e.body {
+        EventBody::WriteProposed { proposal, .. } if *proposal == listed[0].id => Some(e.cause),
+        _ => None,
+    });
+    ensure!(
+        matches!(cause, Some(Some(at)) if at > later),
+        "the sweep owed once is the later declaration's, after {later:?}; its proposal \
+         names {cause:?}"
     );
     Ok(())
 }

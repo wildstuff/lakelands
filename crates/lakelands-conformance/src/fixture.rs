@@ -1677,7 +1677,8 @@ pub async fn filled(l: &Lake, ty: &str, key: &str, field: &str) -> Result<Record
     }
 }
 
-/// [`swept`] over `vector_coverage` of `ty` until every text due was asked and failed.
+/// [`swept`] over `vector_coverage` of `ty` until every text due was asked and
+/// failed; fails once the time is up.
 pub async fn covered(l: &Lake, ty: &str) -> Held {
     coverage_until(l, ty, |c| c.due == c.failed).await
 }
@@ -1693,5 +1694,6 @@ async fn coverage_until(l: &Lake, ty: &str, done: fn(&VectorCoverage) -> bool) -
         let c = c.must(&format!("asking vector_coverage of `{ty}`"))?.data;
         Ok(c.iter().all(done).then_some(()))
     };
-    swept(done).await.map(drop)
+    let late = || Failure::new(format!("`{ty}`'s embeddings were not all asked in time"));
+    swept(done).await?.ok_or_else(late)
 }
