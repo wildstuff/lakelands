@@ -200,13 +200,34 @@ fn count_in_force_sql(records: &str, head: bool, range: Option<&KeyRange>) -> St
 /// The statement of [`ProjectionView::unvectored`] at the head: the keys of
 /// live records of `$1` after `$2`, at most `$3`, with no vector row in
 /// force under at least one of the fields `$4` names.
-fn unvectored_sql(records: &str, vectors: &str) -> String {
+fn unvectored_sql(records: &str, vectors: &str, head: bool) -> String {
+    // A vector is held at a position when a row of it began by then and has
+    // not ended by it ($5); at the head, when none has ended.
+    let held = if head {
+        "v.until IS NULL"
+    } else {
+        "v.since <= $5 AND (v.until IS NULL OR v.until > $5)"
+    };
+    let (from, live) = if head {
+        (
+            format!("{records}_head h"),
+            format!("h.flags & {} = 0", projection::RETIRED),
+        )
+    } else {
+        (
+            format!(
+                "{records}_head h CROSS JOIN LATERAL (SELECT x.flags FROM {records} x \
+                 WHERE x.ty = h.ty AND x.key = h.key AND x.since <= $5 \
+                 ORDER BY x.since DESC LIMIT 1) r"
+            ),
+            format!("r.flags & {} = 0", projection::RETIRED),
+        )
+    };
     format!(
-        "SELECT h.key FROM {records}_head h WHERE h.ty = $1 AND h.key > $2 \
-         AND h.flags & {retired} = 0 AND EXISTS (SELECT 1 FROM unnest($4::text[]) f(name) \
+        "SELECT h.key FROM {from} WHERE h.ty = $1 AND h.key > $2 \
+         AND {live} AND EXISTS (SELECT 1 FROM unnest($4::text[]) f(name) \
          WHERE NOT EXISTS (SELECT 1 FROM {vectors} v WHERE v.ty = h.ty AND v.key = h.key \
-         AND v.field = f.name AND v.until IS NULL)) ORDER BY h.key LIMIT $3",
-        retired = projection::RETIRED,
+         AND v.field = f.name AND {held})) ORDER BY h.key LIMIT $3",
     )
 }
 
@@ -1790,16 +1811,20 @@ impl ProjectionView for PgView<'_> {
         if fields.is_empty() {
             return Ok(Vec::new());
         }
-        let at_head = self.read(false, |r| Ok(r.head))?;
-        if !at_head || is_kept_name(ty) || engines::vectors_in_place(ty) {
+        if is_kept_name(ty) || engines::vectors_in_place(ty) {
             return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
         }
         self.read(Vec::new(), |r| {
             let (name, after) = (ty.as_str(), after.map_or("", RecordKey::as_str));
             let fields: Vec<&str> = fields.iter().map(FieldName::as_str).collect();
             let limit = i64::from(n);
-            let sql = unvectored_sql(&r.names.t("records"), &r.names.t("vectors"));
-            let keys: Vec<String> = r.db.column(&sql, &[&name, &after, &limit, &fields])?;
+            let sql = unvectored_sql(&r.names.t("records"), &r.names.t("vectors"), r.head);
+            let at = r.at;
+            let mut args: Vec<&(dyn ToSql + Sync)> = vec![&name, &after, &limit, &fields];
+            if !r.head {
+                args.push(&at);
+            }
+            let keys: Vec<String> = r.db.column(&sql, &args)?;
             Ok(keys.into_iter().map(RecordKey::from).collect())
         })
     }
