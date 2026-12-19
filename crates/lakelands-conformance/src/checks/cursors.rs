@@ -351,6 +351,7 @@ async fn a_cursor_continues_only_the_read_it_was_handed_out_for(store: Store) ->
         text: "same".into(),
         fields: Some(vec!["name".into()]),
         text_fields: None,
+        prefix_last: false,
     };
     let refused = [
         (

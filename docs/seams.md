@@ -831,7 +831,14 @@ from `libm`, the same bits on every engine (025 holds the formula and
 its constants). `asked`'s `text_weights` give a field's weight under its
 name at the head, and a field they do not name weighs 1. Hits come best
 first, equal scores ordered by key ascending; at most `k`, cut by that
-score. What the function reads:
+score. With `asked.prefix_last` the text holds one term more: a token
+counts toward it if it begins with the text's last word, not stemmed but
+spelled as the language's index spells letters (two typed characters or
+more), or is that word's token, and a hit holds it as it holds any term
+(025). The candidates an engine hands
+the function hold those tokens too: PostgreSQL reads them as a byte-order
+range over `full_text`, SQLite as an FTS5 prefix. What the function
+reads:
 
 - **The class.** `asked.text_stats` absent: every live head, as for a
   reader holding `restricted`. `Unheld`: the heads that are not held,
@@ -1027,7 +1034,7 @@ holds it to.
 | `count` is the number of records its scan selects, across batches, at the head and earlier; `find`'s `count()` is a full walk's length, holding a batch | engine: `a_count_is_the_number_of_records_its_scan_selects`; suite: `a_count_answers_as_many_records_as_a_full_find_walk`, the streaming check's `count` rows |
 | a `find` page crosses the seam as about `limit` rows, with or without a filter only the store evaluates | store: `tests/find_pages.rs` |
 | `scan`'s filter matches the evaluator exactly, including comparisons across kinds and filters that error; the flags and `valid_at` | engine: `scan_filters_exactly_as_the_evaluator_including_mixed_kinds_and_errors`, `scan_honours_retired_restricted_and_valid_at` |
-| `ranked`'s text list: its hit set, its language, searchable fields only, live at the head only (restricted included for a reader of every live head, none for one of the heads not held), its BM25F scores, weights and statistics, kept or counted at open, ties by key, `k` | engine: `lexical_hits_are_the_pipelines_over_searchable_live_records`, `lexical_finds_every_token_the_pipeline_makes_beyond_ascii`, `lexical_over_named_fields_is_the_pipelines_over_those_fields`, `a_weighed_text_scores_each_fields_frequency_by_its_weight_before_the_cut`, `a_projection_without_statistics_counts_them_at_open`; suite: `lexical_score.rs` |
+| `ranked`'s text list: its hit set, its language, searchable fields only, live at the head only (restricted included for a reader of every live head, none for one of the heads not held), its BM25F scores, weights and statistics, kept or counted at open, ties by key, `k` | engine: `lexical_hits_are_the_pipelines_over_searchable_live_records`, `lexical_finds_every_token_the_pipeline_makes_beyond_ascii`, `lexical_over_named_fields_is_the_pipelines_over_those_fields`, `a_weighed_text_scores_each_fields_frequency_by_its_weight_before_the_cut`, `a_projection_without_statistics_counts_them_at_open`; suite: `lexical_score.rs`, `lexical_prefix.rs` |
 | `ranked`'s lists are of one state, with its position: an open transaction moves neither, a commit both; a record retired at the head is no candidate | engine: `ranked_answers_every_list_from_one_state_and_says_its_position` |
 | a fold that commits between two statements of one `ranked` call is in none of its lists; on PostgreSQL the call holds every table it reads from its first statement, and a `clear` queued ahead of it is in its position | SQLite: `src/tests.rs`, `a_fold_committed_inside_one_ranked_call_is_in_none_of_its_lists` (the reader's statement trace commits the fold); PostgreSQL: `tests/ranked.rs`, `a_fold_committed_inside_one_call_is_in_none_of_its_lists`, `a_call_holds_every_table_it_reads_from_its_first_statement`, `a_clear_queued_ahead_of_a_call_is_in_its_position` |
 | A search's candidates are judged at the position they were read at: a re-key, a hold placed or lifted, a write between two pulls, a field or a link type renamed in between, a searchable field the reader may not read declared in between; a hold placed in between keeps its record out of a pattern started by a search and out of a fused search, and a record given to another is no hit of a holder of `only` | store: `tests/search_position.rs` (the memory engine, a write planted before `ranked` answers), the ten rows of the file |
