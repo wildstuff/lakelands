@@ -115,22 +115,23 @@ async fn rejected_sweep(shape: &[(&str, &[&str])], ends: bool) {
     }
     // Declared again, above low, with another configuration: every
     // record's call is due again and is proposed as one sweep.
+    // It answers in force (record 136): the proposal is waited for.
     cat.declare(&owner, fit("fit", "medium", 2)).await.unwrap();
-    let pending = cat
-        .proposals(
-            &rev,
-            ProposalFilter {
-                state: Some(ProposalState::Pending),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap()
-        .data;
-    let sweeps: Vec<_> = pending
-        .iter()
-        .filter(|p| matches!(p.write, Some(ProposedWrite::ComputeSweep { .. })))
-        .collect();
+    let pending = ProposalFilter {
+        state: Some(ProposalState::Pending),
+        ..Default::default()
+    };
+    let mut sweeps = Vec::new();
+    for _ in 0..600 {
+        let all = cat.proposals(&rev, pending.clone()).await.unwrap().data;
+        sweeps = (all.into_iter())
+            .filter(|p| matches!(p.write, Some(ProposedWrite::ComputeSweep { .. })))
+            .collect();
+        if !sweeps.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert!(
         !sweeps.is_empty(),
         "re-declaring above low proposes a compute_sweep"

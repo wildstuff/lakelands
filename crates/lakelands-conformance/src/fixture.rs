@@ -20,7 +20,7 @@ use lakelands_api::ontology::{
 };
 use lakelands_api::principal::TypeGrants;
 use lakelands_api::query::{Depth, Pattern, Projection, Search, SearchMode, Start, Step, Walk};
-use lakelands_api::read::{AggFunc, AggMeasure, Direction, Order, OrderBy};
+use lakelands_api::read::{AggFunc, AggMeasure, Direction, Order, OrderBy, VectorCoverage};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::write::Declaration;
 use lakelands_api::{
@@ -1634,4 +1634,64 @@ pub async fn redescribed(l: &Lake, n: u64) -> Result<std::time::Duration, Failur
     }
     times.sort();
     Ok(times[2])
+}
+
+/// Asks `look` until it answers `Some`, every 50 ms for half a minute at
+/// most, and answers that, or `None` once the time is up. A declaration
+/// answers once it is in force, and its sweep is the lake's own task
+/// (136): a check that reads what the sweep makes waits here, asking what
+/// it reads — [`covered`] for an embedding, the field for a function's
+/// output until it holds a value or an error, the proposals for a sweep
+/// proposed.
+pub async fn swept<T, F: Future<Output = Result<Option<T>, Failure>>>(
+    mut look: impl FnMut() -> F,
+) -> Result<Option<T>, Failure> {
+    for _ in 0..600 {
+        if let Some(t) = look().await? {
+            return Ok(Some(t));
+        }
+        pause(std::time::Duration::from_millis(50)).await;
+    }
+    Ok(None)
+}
+
+/// [`swept`] over the owner's read of `ty`'s `key` until `field` holds a value
+/// or an error other than the one it held when asked, as the reader of a
+/// deferred write waits (022); answers the last read.
+pub async fn filled(l: &Lake, ty: &str, key: &str, field: &str) -> Result<Record, Failure> {
+    let at = |r: &Record| {
+        r.meta
+            .get(field)
+            .filter(|m| m.error.is_some())
+            .map(|m| m.position)
+    };
+    let stale = at(&l.read(ty, key).await?);
+    let done = || async move {
+        let r = l.read(ty, key).await?;
+        let error = at(&r).is_some_and(|p| Some(p) != stale);
+        Ok((value(&r, field).is_some() || error).then_some(r))
+    };
+    match swept(done).await? {
+        Some(r) => Ok(r),
+        None => l.read(ty, key).await,
+    }
+}
+
+/// [`swept`] over `vector_coverage` of `ty` until every text due was asked and failed.
+pub async fn covered(l: &Lake, ty: &str) -> Held {
+    coverage_until(l, ty, |c| c.due == c.failed).await
+}
+
+/// [`covered`] for a retry meant to embed every failed text: until none is due.
+pub async fn recovered(l: &Lake, ty: &str) -> Held {
+    coverage_until(l, ty, |c| c.due == 0).await
+}
+
+async fn coverage_until(l: &Lake, ty: &str, done: fn(&VectorCoverage) -> bool) -> Held {
+    let done = || async move {
+        let c = l.cat.vector_coverage(&l.own, &TypeName::from(ty)).await;
+        let c = c.must(&format!("asking vector_coverage of `{ty}`"))?.data;
+        Ok(c.iter().all(done).then_some(()))
+    };
+    swept(done).await.map(drop)
 }

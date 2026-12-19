@@ -1018,6 +1018,7 @@ async fn an_embedding_over_a_renamed_value_is_embedded_again_caused_by_the_renam
     let before = embedded(new);
     let m = renamed(&[new, "renames-553-done"], &[(old, new)]);
     let (_, events) = apply(store.as_ref(), &l, m).await?;
+    crate::fixture::covered(&l, "task").await?;
     let at = events.first().map(|e| e.position);
     let recorded = crate::fixture::outputs_from(store.as_ref(), Position::GENESIS).await?;
     let caused: Vec<_> = (recorded.iter())
@@ -1178,6 +1179,11 @@ async fn a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_a
     let before = calls();
     let m = renamed(&["active", "done"], &[("open", "active")]);
     let (_, events) = apply(store.as_ref(), &l, m).await?;
+    let moved = || async {
+        let r = l.read("read_moved", "r1").await?;
+        Ok((value(&r, "out") == Some(&json!("active"))).then_some(()))
+    };
+    crate::fixture::swept(moved).await?;
     let (called, kept) = (more(before), failed(store.as_ref()).await?);
     let at = events.first().map(|e| e.position);
     let recorded = outputs_from(store.as_ref(), Position::GENESIS).await?;
@@ -1205,6 +1211,7 @@ async fn a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_a
     let before = calls();
     let what = lakelands_api::write::Recompute::Type("plain".into());
     l.cat.recompute(&l.own, what).await.must("the door")?;
+    crate::fixture::filled(&l, "plain", "r1", "out").await?;
     let (called, kept) = (more(before), failed(store.as_ref()).await?);
     let mut healed = first;
     healed[5] = None;

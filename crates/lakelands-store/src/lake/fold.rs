@@ -75,14 +75,12 @@ impl Lake {
         let owed = (!of_log).then_some(Position::GENESIS).or(w.failed);
         let owed = owed.filter(|_| !scoped);
         let projection = self.store();
-        let (start, mut due) = (w.owed.len(), w.owed.len());
-        // A migration carries the entries in place: a fold that fails puts
+        let start = w.owed.len();
+        // A migration carries the entries in place, and a declaration
+        // replaces its type's owed sweep in place: a fold that fails puts
         // them back as its last commit left them, for the fold that
-        // catches up to carry once.
-        let carries = events
-            .iter()
-            .any(|e| matches!(e.body, EventBody::Migrated { .. }));
-        let mut kept = carries.then(|| w.owed.clone());
+        // catches up to carry or replace once.
+        let mut kept = w.owed.clone();
         let mut ciphers = crate::sealing::Ciphers::default();
         // A thinning asks its states by the declarations this transaction
         // replaced, which no view of the projection holds yet.
@@ -115,10 +113,7 @@ impl Lake {
                     drop(view);
                     self.commit_at(projection, events[i - 1].position)?;
                     // What is committed stays owed, whatever fails next.
-                    due = w.owed.len();
-                    if let Some(kept) = kept.as_mut() {
-                        kept.clone_from(&w.owed);
-                    }
+                    kept.clone_from(&w.owed);
                     projection.begin()?;
                     // No door drafts one inside a set; a foreign log may.
                     staged = Staged {
@@ -147,7 +142,11 @@ impl Lake {
         match result {
             Ok(()) => {
                 w.behind = false;
-                let causes = w.owed[start..].iter().map(|o| o.cause);
+                // A sweep this fold replaced in place is owed by it too.
+                let first = events[0].position;
+                let causes = (w.owed.iter().enumerate())
+                    .filter(|(i, o)| *i >= start || o.cause >= first)
+                    .map(|(_, o)| o.cause);
                 OWING.with(|o| o.borrow_mut().extend(causes));
                 Ok(())
             }
@@ -157,10 +156,7 @@ impl Lake {
                 projection.rollback();
                 w.behind = true;
                 self.lose(w, &e);
-                match kept {
-                    Some(kept) => w.owed = kept,
-                    None => w.owed.truncate(due),
-                }
+                w.owed = kept;
                 if !of_log && !scoped {
                     w.failed = Some(events[0].position);
                 }
@@ -447,12 +443,26 @@ impl Lake {
         for (i, ty) in owing {
             let event = &pending[i].event;
             let renames = matches!(event.body, EventBody::ValueTypeMigrated { .. });
+            // A newer declaration replaces its type's sweep still owed: it
+            // walks every record and makes every call due there (136), and
+            // keeps the retried set where either has one.
+            let old = (w.owed.iter()).position(|o| {
+                o.ty == ty && o.decided.is_none() && matches!(o.of, Of::Sweep { .. })
+            });
+            let older = match old.map(|i| &w.owed[i].of) {
+                Some(Of::Sweep { retried, .. }) => retried.clone(),
+                _ => None,
+            };
             let sweep = Of::Sweep {
                 after: None,
-                retried: (!renames).then(BTreeSet::new),
+                retried: (!renames).then(BTreeSet::new).or(older),
                 waiting: false,
             };
-            w.owed.push(Owed::new(event, ty, sweep));
+            let owed = Owed::new(event, ty, sweep);
+            match old {
+                Some(i) => w.owed[i] = owed,
+                None => w.owed.push(owed),
+            }
         }
         let kept = put.contains(&true);
         let steps = pending.into_iter().zip(put);

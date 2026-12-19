@@ -1784,6 +1784,21 @@ async fn a_search_as_of_a_position_ranks_by_the_heads_declaration(
         .await?;
     let recomputed = l.cat.recompute(&l.own, Recompute::Type("s2".into()));
     recomputed.await.must("recomputing `s2`")?;
+    // Both records held another vector before: the sweep is done once
+    // both hold the model's.
+    let l = &l;
+    let made = || async move {
+        let mut e = Vec::new();
+        for key in ["a", "b"] {
+            e.push(value(&l.read("s2", key).await?, "e").cloned());
+        }
+        let model = |e: &Option<Value>| {
+            e.as_ref()
+                .is_some_and(|e| e.is_array() && e != &json!([0.0, 1.0]))
+        };
+        Ok(e.iter().all(model).then_some(()))
+    };
+    crate::fixture::swept(made).await?;
     let got = as_of(s, &own, "s2", hybrid_over("e", "quayside rh-s2", None), p).await;
     let ok = found(&got, &["a", "b"])
         && got.as_ref().is_ok_and(|h| h.ranked_by == "hybrid")
