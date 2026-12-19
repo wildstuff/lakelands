@@ -22,7 +22,9 @@ use std::sync::Arc;
 
 use lakelands_api::engine::{EngineOpener, OpenMode};
 use lakelands_api::error::{Case, Flaw, Part, Situation};
+use lakelands_api::ontology::StorageKind::Number;
 use lakelands_api::{Error, LakeStore, Location, Position};
+use lakelands_conformance::fixture::{Lake, type_of};
 use lakelands_engine_sqlite::SqliteOpener;
 
 const MODES: [OpenMode; 4] = [
@@ -104,6 +106,10 @@ async fn made(dir: &Path, seals: usize) -> (Location, PathBuf, Vec<u64>, Positio
     let location = Location::sqlite("kept", dir);
     let store = lakelands_store::open(location.clone(), seams(), OpenMode::Create);
     let store = store.await.unwrap();
+    Lake::of(store.as_ref())
+        .declare(type_of("doc", &[("n", Number)]))
+        .await
+        .unwrap();
     let mut firsts = Vec::new();
     for _ in 0..seals {
         firsts.push(store.checkpoint().await.unwrap().0);
@@ -114,10 +120,18 @@ async fn made(dir: &Path, seals: usize) -> (Location, PathBuf, Vec<u64>, Positio
     written.await.unwrap();
     store.close().await.unwrap();
     // Two more writers, so the active segment's index ends in groups of
-    // its own.
-    for _ in 0..2 {
+    // its own: the last writes, as a close that wrote nothing leaves its
+    // `lease_taken` unflushed and a power cut may take it (132).
+    for n in 0..2 {
         let again = lakelands_store::open(location.clone(), seams(), OpenMode::Write);
-        again.await.unwrap().close().await.unwrap();
+        let again = again.await.unwrap();
+        if n == 1 {
+            Lake::of(again.as_ref())
+                .upsert("doc", "k", serde_json::json!({"n": 1}))
+                .await
+                .unwrap();
+        }
+        again.close().await.unwrap();
     }
     let reader = lakelands_store::open(location.clone(), seams(), OpenMode::Read);
     let folded = reader.await.unwrap().head().await.unwrap();

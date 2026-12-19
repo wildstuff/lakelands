@@ -198,13 +198,9 @@ fn hold(dir: &std::path::Path) -> Result<File> {
 }
 
 impl SqliteLake {
-    /// Where the log ends, its segment flushed, as a release records it.
+    /// Where the log ends, as a release records it.
     fn ended(&self) -> Option<(u64, u64)> {
-        let mut log = lock(&self.log);
-        if log.owed == 2 {
-            log.flush_owed().ok()?;
-        }
-        log.end()
+        lock(&self.log).end()
     }
 
     pub(crate) fn open(
@@ -662,21 +658,26 @@ impl LakeEngine for SqliteLake {
     fn release_lease(&self, lease: &Lease) -> Result<()> {
         let mut held = lock(&self.held);
         if held.as_ref().is_some_and(|h| h.lease == *lease) {
-            // A `lease_taken` owed its flush is flushed before the journal is
-            // checkpointed past it, and its mark goes: a log ending before it
-            // is damaged, not cut. The journal is truncated, not waiting for
-            // a reader's snapshot (the next release or `compact` does it), and
-            // begun again with one page, its header and directory flushed now.
+            // A session that appended nothing but its `lease_taken` owes the
+            // disk nothing: no flush, no journal checkpoint, and its `owed`
+            // mark stays, so a power cut that loses the event is found by
+            // the next open (132). Any other close deletes the mark, truncates
+            // the journal, not waiting for a reader's snapshot (the next
+            // release or `compact` does it), and begins it again with one
+            // page, its header and directory flushed now.
+            let idle = lock(&self.log).lone();
             let ended = self.ended();
             let owed = ended.map_or("", |_| "DELETE FROM meta WHERE k = 'owed';");
-            let _ = self.write(|conn| {
-                conn.busy_timeout(Duration::ZERO).map_err(sql)?;
-                let truncated = truncate_journal(conn);
-                conn.busy_timeout(BUSY).map_err(sql)?;
-                conn.execute_batch(&format!("{owed} PRAGMA user_version = 0"))
-                    .map_err(sql)?;
-                truncated
-            });
+            if !idle {
+                let _ = self.write(|conn| {
+                    conn.busy_timeout(Duration::ZERO).map_err(sql)?;
+                    let truncated = truncate_journal(conn);
+                    conn.busy_timeout(BUSY).map_err(sql)?;
+                    conn.execute_batch(&format!("{owed} PRAGMA user_version = 0"))
+                        .map_err(sql)?;
+                    truncated
+                });
+            }
             // A closed lake writes nothing until a lease is taken again: its
             // writer's connection, and the cache it keeps, is let go.
             *lock(&self.transaction) = None;
