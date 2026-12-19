@@ -268,3 +268,19 @@ fn every_seam_and_lease_says_its_own_sentence() {
     let distinct: std::collections::BTreeSet<&String> = said.iter().collect();
     assert_eq!(distinct.len(), said.len(), "{said:#?}");
 }
+
+/// A lake its host closed for a while has a case of its own, apart from
+/// one the server does not serve: its code and its sentence.
+#[test]
+fn a_lake_closed_for_now_is_not_one_not_served() {
+    let closed = Error::unavailable(Situation::Closed { lake: "ops".into() });
+    let wire = serde_json::to_value(&closed).unwrap();
+    assert_eq!(wire["situation"]["code"], "closed");
+    assert_eq!(
+        wire["situation"]["message"],
+        "lake `ops` is closed for now; nothing was read or written"
+    );
+    let not_served = Error::unavailable(Situation::NotServed { lake: "ops".into() });
+    assert_ne!(serde_json::to_value(&not_served).unwrap()["situation"]["code"], "closed");
+    assert_eq!(serde_json::from_value::<Error>(wire).unwrap(), closed);
+}
