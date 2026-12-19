@@ -618,7 +618,7 @@ impl Doors {
     }
 
     /// Record writes, queued as one entry ([`writes::write_many`]), each
-    /// answered as [`Self::write_settled`] answers.
+    /// answered as [`Self::handed`] answers.
     pub(crate) async fn records(&self, writes: Vec<Asked>) -> Vec<Result<Outcome>> {
         let (mut jobs, mut asked) = (Vec::new(), Vec::new());
         for (context, who, write, opts) in writes {
@@ -742,14 +742,16 @@ impl Doors {
         task.await.unwrap_or_else(|e| Err(exec::stopped(&e)))
     }
 
-    /// A write whose outcome is [`Doors::handed`]'s.
-    async fn write_settled<F>(&self, who: &Principal, f: F) -> Result<Outcome>
+    /// A write whose outcome is [`Doors::handed`]'s. One of declarations
+    /// (`defer`) answers once it is in force, as a write made with
+    /// `defer_computed_fields` does: the sweep it owes is the lake's own (136).
+    async fn write_settled<F>(&self, who: &Principal, defer: bool, f: F) -> Result<Outcome>
     where
         F: FnOnce(&Call<'_>) -> Result<Outcome> + Send + 'static,
     {
         let (outcome, own) = self.write(who, |c| owing(|| f(c))).await?;
         let by = MadeDue::Call { keyed: false };
-        self.handed(who, ((outcome, None), own), (by, false)).await
+        self.handed(who, ((outcome, None), own), (by, defer)).await
     }
 
     /// Hand an external verb to its executor and record the answer; the
@@ -1299,7 +1301,7 @@ impl Catalog for Doors {
     ) -> Result<Outcome> {
         // A rejected call is recorded as its output, after the append (064).
         let (p, asked) = (proposal.clone(), who.clone());
-        self.write_settled(who, move |c| c.reject(&p, &asked, reason))
+        self.write_settled(who, false, move |c| c.reject(&p, &asked, reason))
             .await
     }
 
@@ -1352,12 +1354,12 @@ impl Catalog for Doors {
     }
 
     async fn declare(&self, who: &Principal, declaration: Declaration) -> Result<Outcome> {
-        self.write_settled(who, move |c| c.declare(declaration))
+        self.write_settled(who, true, move |c| c.declare(declaration))
             .await
     }
 
     async fn apply(&self, who: &Principal, declarations: Vec<Declaration>) -> Result<Outcome> {
-        self.write_settled(who, move |c| c.apply(declarations))
+        self.write_settled(who, true, move |c| c.apply(declarations))
             .await
     }
 
@@ -1371,12 +1373,12 @@ impl Catalog for Doors {
     }
 
     async fn recompute(&self, who: &Principal, what: Recompute) -> Result<Outcome> {
-        self.write_settled(who, move |c| c.recompute(&what)).await
+        self.write_settled(who, true, move |c| c.recompute(&what)).await
     }
 
     async fn add_field(&self, who: &Principal, ty: &TypeName, field: FieldDecl) -> Result<Outcome> {
         let ty = ty.clone();
-        self.write_settled(who, move |c| c.add_field(&ty, field))
+        self.write_settled(who, true, move |c| c.add_field(&ty, field))
             .await
     }
 
@@ -1403,7 +1405,7 @@ impl Catalog for Doors {
         report_id: &str,
     ) -> Result<Outcome> {
         let id = report_id.to_owned();
-        self.write_settled(who, move |c| c.migrate_apply(migration, &id))
+        self.write_settled(who, true, move |c| c.migrate_apply(migration, &id))
             .await
     }
 
@@ -1434,7 +1436,7 @@ impl Catalog for Doors {
 
     async fn enact(&self, who: &Principal, change: Change, plan_id: &str) -> Result<Outcome> {
         let id = plan_id.to_owned();
-        self.write_settled(who, move |c| c.enact(change, &id)).await
+        self.write_settled(who, false, move |c| c.enact(change, &id)).await
     }
 
     async fn migrate_value_type_apply(
@@ -1444,7 +1446,7 @@ impl Catalog for Doors {
         report_id: &str,
     ) -> Result<Outcome> {
         let id = report_id.to_owned();
-        self.write_settled(who, move |c| c.migrate_value_type_apply(m, &id))
+        self.write_settled(who, true, move |c| c.migrate_value_type_apply(m, &id))
             .await
     }
 

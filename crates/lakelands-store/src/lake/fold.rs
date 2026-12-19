@@ -447,12 +447,26 @@ impl Lake {
         for (i, ty) in owing {
             let event = &pending[i].event;
             let renames = matches!(event.body, EventBody::ValueTypeMigrated { .. });
+            // A newer declaration replaces its type's sweep still owed: it
+            // walks every record and makes every call due there (136), and
+            // keeps the retried set where either has one.
+            let old = (w.owed.iter()).position(|o| {
+                o.ty == ty && o.decided.is_none() && matches!(o.of, Of::Sweep { .. })
+            });
+            let older = match old.map(|i| &w.owed[i].of) {
+                Some(Of::Sweep { retried, .. }) => retried.clone(),
+                _ => None,
+            };
             let sweep = Of::Sweep {
                 after: None,
-                retried: (!renames).then(BTreeSet::new),
+                retried: (!renames).then(BTreeSet::new).or(older),
                 waiting: false,
             };
-            w.owed.push(Owed::new(event, ty, sweep));
+            let owed = Owed::new(event, ty, sweep);
+            match old {
+                Some(i) => w.owed[i] = owed,
+                None => w.owed.push(owed),
+            }
         }
         let kept = put.contains(&true);
         let steps = pending.into_iter().zip(put);
