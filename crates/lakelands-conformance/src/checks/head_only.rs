@@ -8,12 +8,13 @@ use std::sync::Mutex;
 use lakelands_api::Location;
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
 
+use lakelands_api::query::Edge;
 use lakelands_api::write::Thin;
 
 use super::forgotten::{Fails, failing};
 use super::stranded::HORIZON;
 use crate::fixture::{
-    computed_by, field, get_at, recorded_outputs, source_record, sourced, type_decl, type_of,
+    computed_by, field, get_at, recorded_outputs, source_record, sourced, step, type_decl, type_of,
 };
 use crate::prelude::*;
 
@@ -30,6 +31,8 @@ check! { HEAD_ONLY_REKEY_IS_A_CHANGE = a_rekey_changes_each_type_it_reaches, "13
 check! { HEAD_ONLY_THIN_TAKES_THE_REFILLED = an_owed_thinning_takes_what_a_recompute_rewrote, "137 and 102 (lakelands#2292): a thinning of 600 records of a `head_only` type stopped after its first part, and a function its records compute with computed again, so that no record the act has not reached keeps its state at the act's first position: an ingest at such a key is refused `thinned`, naming the type, the key and the horizon, and the writer's open finishes the act, taking each of the 600 once, `find` answering none and a `get` of the last refused `thinned`", given }
 check! { HEAD_ONLY_REACTION_STANDS = a_reaction_on_a_type_alone_stands_after_an_erase, "137 (lakelands#2292): an act that takes back the value a trigger's `when` read overrules the firing on a type that keeps its history, and leaves the firing on a `head_only` type standing as it was decided: its states as of the firing are gone, so it is not judged again", given }
 check! { HEAD_ONLY_PREFLIGHT_STALE = a_preflight_behind_a_change_is_stale, "137 and 116 (lakelands#2292): a removal under the id of a preflight read before a `head_only` type changed, by another source at another key, is refused `remove_report_stale`, as its past is not held; under the id of a preflight read after, it takes what it said", given }
+check! { HEAD_ONLY_PAST_WALK_REFUSED = a_past_walk_over_a_type_alone_is_refused, "137 (lakelands#2292): a walk as of a position before a `head_only` type's last change, out of it over a relation its field carries or one derived from its values, or into its target over the field's relation, is refused `head_only_past`, naming the type and the position; the same walks over a type that keeps its history answer the edges it held then", given }
+check! { HEAD_ONLY_CALL_SINCE_CONFLICT = a_call_on_a_key_written_since_is_a_conflict, "137 and 064 (lakelands#2292): a proposed call of a `head_only` type's record, whose key was written again since with the same inputs, is refused `Conflict` on accept, and the backing is not called", given }
 
 /// A type of one number field, alone when `alone`.
 fn ty(name: &str, alone: bool) -> TypeDecl {
@@ -694,5 +697,111 @@ async fn a_preflight_behind_a_change_is_stale(store: Store, _given: Given) -> He
         left == ["b"],
         "the removal of `s1` takes `a`'s amount and leaves `b`'s: {left:?}"
     );
+    Ok(())
+}
+
+/// The edges (from key, to key) a walk over `relation` answers as of `at`.
+async fn walked(
+    l: &Lake,
+    (ty, key): (&str, &str),
+    relation: &str,
+    walk: Walk,
+    at: Position,
+) -> lakelands_api::Result<Vec<(String, String)>> {
+    let mut p = pattern(ty, Some(key), vec![step(relation, walk)], Projection::Graph);
+    p.at.as_of = Some(at);
+    let edges = match l.cat.query(&l.own, p).await?.data {
+        QueryResult::Graph { edges, .. } => edges,
+        _ => Vec::new(),
+    };
+    let ends = |e: &Edge| (e.from.1.as_str().to_owned(), e.to.1.as_str().to_owned());
+    Ok(edges.iter().map(ends).collect())
+}
+
+async fn a_past_walk_over_a_type_alone_is_refused(store: Store, _given: Given) -> Held {
+    let l = Lake::of(store.as_ref());
+    let name = json!([{"name": "name", "type": {"kind": "text"}}]);
+    l.declare_json(json!({"declare": "type", "name": "account", "fields": name}))
+        .await?;
+    let fields = json!([{"name": "account", "type": {"kind": "reference", "target": "account"}},
+                        {"name": "region", "type": {"kind": "text"}}]);
+    let near = json!({"match": [{"from": "region", "to": "name"}]});
+    for (ty, alone, via, by) in [
+        ("payment", true, "pays", "near"),
+        ("invoice", false, "bills", "close"),
+    ] {
+        l.declare_json(
+            json!({"declare": "type", "name": ty, "head_only": alone, "fields": fields,
+            "relations": [{"name": via, "target": "account", "via": "account"},
+                          {"name": by, "target": "account", "derived": near}]}),
+        )
+        .await?;
+    }
+    for (key, region) in [("a1", "north"), ("a2", "south")] {
+        l.upsert("account", key, json!({"name": region})).await?;
+    }
+    let to = |a: &str, r: &str| json!({"account": a, "region": r});
+    for ty in ["payment", "invoice"] {
+        l.upsert(ty, "p", to("a1", "north")).await?;
+    }
+    let at = store.head().await.must("reading the head")?;
+    for ty in ["payment", "invoice"] {
+        l.upsert(ty, "p", to("a2", "south")).await?;
+    }
+    let walks = |ty: &'static str, via: &'static str, by: &'static str| {
+        [
+            ((ty, "p"), via, Walk::Out),
+            (("account", "a1"), via, Walk::In),
+            ((ty, "p"), by, Walk::Out),
+        ]
+    };
+    for (from, relation, walk) in walks("payment", "pays", "near") {
+        let got = walked(&l, from, relation, walk, at).await;
+        ensure!(
+            past(&got, "payment", at),
+            "`payment` changed after {at:?}: a walk from {from:?} over `{relation}` as of it \
+             must be refused `head_only_past`, not {got:?}"
+        );
+    }
+    let held = [("p", "a1")].map(|(a, b)| (a.to_owned(), b.to_owned()));
+    for (from, relation, walk) in walks("invoice", "bills", "close") {
+        let got = walked(&l, from, relation, walk, at).await;
+        ensure!(
+            got.as_ref().is_ok_and(|e| *e == held),
+            "`invoice` keeps its history: a walk from {from:?} over `{relation}` as of {at:?} \
+             answers the edge it held then, p to a1, not {got:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn a_call_on_a_key_written_since_is_a_conflict(store: Store, _given: Given) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(json!({
+        "declare": "function", "name": "notify", "backing": crate::backing::KIND,
+        "risk": "high", "inputs": [{"name": "subject", "type": {"kind": "text"}}],
+        "config": {"token": "head_only_call", "echo": "subject"}
+    }))
+    .await?;
+    let text = |n| field(n, StorageKind::Text);
+    let notice = computed_by("notice", StorageKind::Text, "notify", &["subject"]);
+    let mut ticket = type_decl("ticket", vec![text("subject"), text("note"), notice]);
+    ticket.head_only = true;
+    l.declare(ticket).await?;
+    l.upsert("ticket", "t", json!({"subject": "a"})).await?;
+    let listed = l.cat.proposals(&l.own, ProposalFilter::default()).await;
+    let listed = listed.must("listing proposals")?.data;
+    let [call] = listed.as_slice() else {
+        return Err(Failure::new(format!("one call proposed, not {listed:?}")));
+    };
+    l.upsert("ticket", "t", json!({"note": "n"})).await?;
+    let accepted = l.cat.accept(&l.own, &call.id).await;
+    ensure!(
+        matches!(accepted, Err(Error::Conflict { .. })),
+        "`t` was written after its call was proposed, its state then not held: the accept \
+         must be refused `Conflict`, not answer {accepted:?}"
+    );
+    let made = crate::backing::made("head_only_call");
+    ensure!(made == 0, "a refused accept made {made} calls");
     Ok(())
 }

@@ -171,9 +171,15 @@ Read: the line names the code read. Reckoned: an estimate from it.
   recorded into the record and a function declared again over it. A proposal listing that cannot read what an
   entry reached then withholds the entry rather than show it unrestricted.
   Read; the branches are reckoned.
-- **Derived relations and edges.** Edges are kept for the head alone on
-  every engine already (`edges`, no `since`). A derived relation is folded
-  from the head. A past read of either over `T` is refused. Read.
+- **Derived relations and edges.** An edge a reference field of `T`
+  carries is read from `T`'s state then, out of `T` and into its target
+  alike, so a past walk over it after `T` changed would answer without the
+  edge: it is refused `head_only_past`, by key where the view is a
+  proposal's. A derived relation reads its two ends through `get` and
+  `find`, refused there. A relation carried by links keeps its history in
+  the link type, which the store declares without the flag, and
+  a past walk over it answers what it held. The walks over a field's and
+  a derived relation are probed on every engine; the links' case is read.
 - **Views and merges.** A computed view over `T` read at the head reads
   `T`'s head; read before it, it is refused at its first read of `T`. A
   kept view keeps its own rows and is refolded from the head. Read.
@@ -278,11 +284,17 @@ engine:
   type standing;
 - a removal under a preflight read before another source changed the
   `head_only` type at another key is refused `remove_report_stale`, and
-  one under a preflight read after takes what it said.
+  one under a preflight read after takes what it said;
+- a past walk out of a `head_only` type over its field's relation or a
+  derived one, or into the target over the field's, is refused
+  `head_only_past`, and the same walks over a type that keeps its history
+  answer the edges it held then;
+- a proposed call on a `head_only` key written since with the same inputs
+  is refused `Conflict` on accept, and nothing is called.
 
 ### What it costs
 
-Measured by the run against develop: 580 product lines and 870
+Measured by the run against develop: 599 product lines and 893
 specification lines, net; at the first build, before the review's
 changes, 361 product lines (api 22, core 4, store 239, the engines 96
 together) and 600 specification lines (385 of them the conformance checks

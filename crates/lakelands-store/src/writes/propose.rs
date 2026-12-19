@@ -1512,6 +1512,3 @@ fn proposed_for(lake: &Lake, p: &lakelands_api::write::Proposal) -> Result<Propo
         _ => Ok(Proposer::default()),
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -19,6 +19,7 @@ use std::rc::Rc;
 use lakelands_api::engine::{After, Declared, Matched, ProjectionView, Scan};
 use lakelands_api::error::{Case, Error};
 use lakelands_api::event::{Digest, EventBody, EventId};
+use lakelands_api::ontology::RelationDecl;
 use lakelands_api::quarantine::{QuarantineFilter, Quarantined};
 use lakelands_api::query::{Edge, Walk};
 use lakelands_api::record::StoredRecord;
@@ -596,6 +597,27 @@ impl ProjectionView for HeldNow<'_> {
         relation: Option<&RelationName>,
         walk: Walk,
     ) -> Result<Vec<Vec<Edge>>> {
+        // An edge a reference field carries is read from its owner's state
+        // then, refused where that owner is kept alone and changed since; a
+        // link type keeps its history, and a derived relation reads through
+        // `get` and `find`, refused there (137).
+        let carried = |r: &RelationDecl| r.via.is_some() && relation.is_none_or(|n| *n == r.name);
+        let (name, types) = (self.since.name(ty), &self.shape.ontology.types);
+        let owns = types
+            .get(&name)
+            .is_some_and(|e| e.decl.relations.iter().any(carried));
+        if walk != Walk::In && owns {
+            self.kept_keys(ty, keys)?;
+        }
+        for e in types.values().filter(|_| walk != Walk::Out) {
+            if e.decl
+                .relations
+                .iter()
+                .any(|r| r.target == name && carried(r))
+            {
+                self.kept(&e.decl.name)?;
+            }
+        }
         self.then.edges(ty, keys, relation, walk)
     }
 

@@ -1546,6 +1546,8 @@ pub const ALL: &[Check] = &[
     head_only::HEAD_ONLY_THIN_TAKES_THE_REFILLED,
     head_only::HEAD_ONLY_REACTION_STANDS,
     head_only::HEAD_ONLY_PREFLIGHT_STALE,
+    head_only::HEAD_ONLY_PAST_WALK_REFUSED,
+    head_only::HEAD_ONLY_CALL_SINCE_CONFLICT,
     reactive_depth::TOO_DEEP,
     read_your_writes::REACHES,
     read_your_writes::REACHES_UNLEASED,
