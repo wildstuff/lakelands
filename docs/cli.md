@@ -4,6 +4,24 @@
 process. This page names the options a command takes where they are not
 obvious from `lakelands <command> --help`.
 
+## Beside a running `serve`
+
+One process holds a lake's lease (`docs/decisions/008-one-writer-per-lake.md`);
+a command that needs it is refused as unavailable while a `serve` holds
+it. These run beside it:
+
+- `feed`, `export`, `backup`, `verify` and `settings` (without a
+  subcommand) open read-only and take no lease.
+- `query` and `search` open as the writer where the lease is free, as
+  before, and read-only where it is held elsewhere: they read what the
+  writer folded, and say so in one line on stderr. A `query` that writes
+  is the writer's, and prints its plan only (no `--plan`) or is refused.
+- Every preflight (`purge`, `forget`, `values remove`, …) needs the
+  writer's handle. Beside `serve`, ask its door: `GET …/purge/<source>`
+  and `POST …/purge/<source>/values` (`docs/rest.md`).
+
+Every other command takes the lease and is refused while it is held.
+
 ## `lakelands ingest FILE --source ID [--map FILE] [--delivery ID] [--sealed-apart]`
 
 Feeds the lake from a file: one JSON source record per line, or CSV with

@@ -8,6 +8,7 @@
 //! |---|---|
 //! | any value already in the target's form | kept byte for byte, never rewritten |
 //! | same storage kind, other value type, target or length | kept when it fits the new type, else lossy; a reference given another target is kept where it names a live record of that target, which the store looks up, else lossy (lakelands#1071) |
+//! | text → reference | kept where it names a live record of the reference's target, which the store looks up as for a retarget, else lossy (lakelands#2195) |
 //! | number → text | its canonical number form (`42`, `4.5`, `1e+21`) |
 //! | boolean → text | `"true"` / `"false"` |
 //! | text or decimal → number | a numeral whose binary floating-point value is numerically the same (`"4.50"` → `4.5`; `"0.10000000000000001"` is lossy) |
@@ -36,7 +37,7 @@ use lakelands_api::ontology::{
     Authority, FieldDecl, FieldType, StorageKind, TypeDecl, is_vector_component,
 };
 use lakelands_api::write::{FieldConversion, Migration, MigrationReport};
-use lakelands_api::{FieldName, RecordKey, Timestamp};
+use lakelands_api::{FieldName, RecordKey, RelationName, Timestamp};
 use serde_json::Value;
 
 use super::schema_hash;
@@ -212,6 +213,7 @@ pub fn referring(
         report_id: String::new(),
         more: false,
         relations: Vec::new(),
+        added: added(before, migration),
         carried: Vec::new(),
         restated: Vec::new(),
         filled: Vec::new(),
@@ -222,6 +224,15 @@ pub fn referring(
         &serde_json::to_value(&report).expect("a migration report serialises to JSON"),
     );
     Ok(report)
+}
+
+/// The relations `migration.to` declares that `before` does not, apart
+/// from the new names of its renamed relations.
+fn added(before: &TypeDecl, migration: &Migration) -> Vec<RelationName> {
+    let renamed = |n: &RelationName| migration.relation_renames.iter().any(|(_, new)| new == n);
+    let new = migration.to.relations.iter().map(|r| &r.name);
+    let new = new.filter(|n| before.relation(n).is_none() && !renamed(n));
+    new.cloned().collect()
 }
 
 /// Convert one stored record by a migration: renamed fields move to

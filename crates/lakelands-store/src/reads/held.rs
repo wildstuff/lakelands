@@ -7,18 +7,29 @@
 //! The head is asked once per page of records, by key, as 051 asks it of a
 //! search's candidates for a holder of `only`, each record found there by
 //! the name and the key it bears there ([`Since`]).
+//!
+//! It also refuses, to every reader, a type the head says keeps its
+//! current state alone and that changed after the read's position: its
+//! states then were dropped, and its head is not what it held then (137).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use lakelands_api::engine::{After, Declared, Matched, ProjectionView, Scan};
+use lakelands_api::error::{Case, Error};
 use lakelands_api::event::{Digest, EventBody, EventId};
+use lakelands_api::ontology::RelationDecl;
 use lakelands_api::quarantine::{QuarantineFilter, Quarantined};
 use lakelands_api::query::{Edge, Walk};
 use lakelands_api::record::StoredRecord;
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::write::{Declaration, Proposal, ProposalFilter};
-use lakelands_api::{Position, RecordKey, RelationName, Result, SourceId, TypeName, Value};
+
+use crate::preflight::Act;
+use lakelands_api::{
+    Position, RecordKey, RelationName, Result, SourceId, TypeName, Value, Version,
+};
 use lakelands_core::engines as core_engines;
 
 use crate::lake::Lake;
@@ -160,9 +171,103 @@ impl Since {
 }
 
 pub(crate) struct HeldNow<'a> {
+    lake: &'a Lake,
     then: Box<dyn ProjectionView + 'a>,
     head: Rc<dyn ProjectionView + 'a>,
     since: Rc<Since>,
+    /// The head's shape: what computes the types kept alone.
+    shape: std::sync::Arc<crate::lake::Shape>,
+    /// Whether the holds are read at the head: not for a reader with the
+    /// `restricted` grant.
+    hold: bool,
+    /// The types the head keeps the current state of alone, each with
+    /// whether it changed after `then`, once a read asks.
+    alone: RefCell<BTreeMap<TypeName, Option<bool>>>,
+    /// The act whose report this view reads, if it is one: a read of a
+    /// type kept alone that changed since makes the report stale.
+    stale: Option<Act>,
+    /// Whether a type kept alone that changed since is judged by key, as
+    /// a proposal's accept judges it: a key changed since is a conflict,
+    /// one unchanged reads its head state, the state it held then.
+    by_key: bool,
+}
+
+/// `then`, a view of `lake` at an earlier position, as a read by a reader
+/// who `hold`s by the head reads it: through [`HeldNow`] where it holds
+/// or the head keeps a type's current state alone, else as it is.
+pub(crate) fn past<'a>(
+    lake: &'a Lake,
+    then: Box<dyn ProjectionView + 'a>,
+    ranks: Option<&super::Head<'a>>,
+    hold: bool,
+) -> Result<Box<dyn ProjectionView + 'a>> {
+    // The head's shape is known: a reader who does not hold, of a lake
+    // with no type alone, reads the view as it is, at no cost.
+    if !hold {
+        let shape = match ranks {
+            Some(h) => lake.shape(h.view.as_ref())?,
+            None => lake.shape(lake.engine.view(None)?.as_ref())?,
+        };
+        if !shape.ontology.types.values().any(|e| e.decl.head_only) {
+            return Ok(then);
+        }
+    }
+    let mut held = HeldNow::new(lake, then, ranks)?;
+    held.hold = hold;
+    Ok(Box::new(held))
+}
+
+/// `then`, the view at a proposal's position, as its accept reads it: a
+/// record of a type kept alone that changed since is read where its key
+/// is unchanged, its key changed since being a `Conflict` (137).
+pub(crate) fn judged<'a>(
+    lake: &'a Lake,
+    then: Box<dyn ProjectionView + 'a>,
+) -> Result<Box<dyn ProjectionView + 'a>> {
+    let shape = lake.shape(lake.engine.view(None)?.as_ref())?;
+    if !shape.ontology.types.values().any(|e| e.decl.head_only) {
+        return Ok(then);
+    }
+    let mut held = HeldNow::new(lake, then, None)?;
+    (held.hold, held.by_key) = (false, true);
+    Ok(Box::new(held))
+}
+
+/// Whether an event `about` came after `asked` through `to`: `head`'s
+/// feed index answers as far as it has decided, the log after.
+pub(crate) fn touched(
+    lake: &Lake,
+    head: &dyn ProjectionView,
+    about: &FeedFilter,
+    (asked, to): (Position, Position),
+) -> Result<bool> {
+    let m = head.matching(about, asked.next(), to, 1)?;
+    if !m.positions.is_empty() {
+        return Ok(true);
+    }
+    let from = m.through.map_or(asked, |t| t.max(asked)).next();
+    for page in lake.pages(from) {
+        for e in page?.into_iter().filter(|e| e.position <= to) {
+            let of = lakelands_core::feed::about(&e.body);
+            if lakelands_core::feed::admits(about, e.body.kind(), &of) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// `then`, the view at a report's position, as [`past`] reads it for a
+/// reader who holds by its own position, a refused read being `act`'s
+/// stale report: what the report counted moved (137).
+pub(crate) fn reported<'a>(
+    lake: &'a Lake,
+    then: Box<dyn ProjectionView + 'a>,
+    act: Act,
+) -> Result<Box<dyn ProjectionView + 'a>> {
+    let mut held = HeldNow::new(lake, then, None)?;
+    (held.hold, held.stale) = (false, Some(act));
+    Ok(Box::new(held))
 }
 
 impl<'a> HeldNow<'a> {
@@ -184,12 +289,185 @@ impl<'a> HeldNow<'a> {
                 (head, since)
             }
         };
-        Ok(HeldNow { then, head, since })
+        let shape = lake.shape(head.as_ref())?;
+        let alone = (shape.ontology.types.values())
+            .filter(|e| e.decl.head_only)
+            .map(|e| (e.decl.name.clone(), None));
+        let alone = RefCell::new(alone.collect());
+        let hold = true;
+        Ok(HeldNow {
+            lake,
+            then,
+            head,
+            since,
+            shape,
+            hold,
+            alone,
+            stale: None,
+            by_key: false,
+        })
+    }
+
+    /// Refuse `ty` where the head keeps its current state alone and an
+    /// event about it came after this position: the feed's index answers,
+    /// else the log (137).
+    fn kept(&self, ty: &TypeName) -> Result<()> {
+        let Some(asked) = self.moved(ty)? else {
+            return Ok(());
+        };
+        match self.stale {
+            Some(act) => Err(act.stale()),
+            None => Err(Error::invalid(Case::HeadOnlyPast {
+                ty: ty.clone(),
+                position: asked,
+            })),
+        }
+    }
+
+    /// [`Self::kept`] for a read of `keys`, judged by key where the view
+    /// is a proposal's: a key of `ty` changed since is a `Conflict`, one
+    /// unchanged holds at the head the state it held then.
+    fn kept_keys(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<()> {
+        if !self.by_key {
+            return self.kept(ty);
+        }
+        let (Some(asked), Some(to)) = (self.moved(ty)?, self.head.position()) else {
+            return Ok(());
+        };
+        let name = self.since.name(ty);
+        for key in keys {
+            let at = self.since.key(&name, key);
+            let now = self.head.get(&name, &at)?;
+            let since = match &now {
+                Some(r) => r.position > asked,
+                None => {
+                    let about = FeedFilter {
+                        types: vec![name.clone()],
+                        keys: vec![at],
+                        ..Default::default()
+                    };
+                    self.touched(&about, asked, to)?
+                }
+            };
+            if since {
+                let version = |r: Option<StoredRecord>| r.map_or(Version(0), |r| r.version);
+                let expected = version(self.then.get(ty, key)?);
+                let actual = version(now);
+                return Err(Error::Conflict { expected, actual });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an event `about` came after `asked` through `to`: the
+    /// feed's index answers as far as it has decided, the log after.
+    fn touched(&self, about: &FeedFilter, asked: Position, to: Position) -> Result<bool> {
+        touched(self.lake, self.head.as_ref(), about, (asked, to))
+    }
+
+    /// The position asked where the head keeps `ty`'s current state alone
+    /// and it changed after it.
+    fn moved(&self, ty: &TypeName) -> Result<Option<Position>> {
+        let name = self.since.name(ty);
+        let (Some(asked), Some(to)) = (self.then.position(), self.head.position()) else {
+            return Ok(None);
+        };
+        let Some(known) = self.alone.borrow().get(&name).copied() else {
+            return Ok(None);
+        };
+        let changed = match known {
+            Some(changed) => changed,
+            None => {
+                let changed = self.changed(&name, asked, to)?;
+                self.alone.borrow_mut().insert(name, Some(changed));
+                changed
+            }
+        };
+        Ok(changed.then_some(asked))
+    }
+
+    /// Whether an event after `asked` through `to` put a state of the type
+    /// named `name`, dropping the one before: one about it, an output
+    /// filling one of its fields, a function it computes by declared again,
+    /// a re-key it refers to. The feed's index answers as far as it has
+    /// decided, the log after.
+    fn changed(&self, name: &TypeName, asked: Position, to: Position) -> Result<bool> {
+        let about = FeedFilter {
+            types: vec![name.clone()],
+            ..Default::default()
+        };
+        let m = self.head.matching(&about, asked.next(), to, 1)?;
+        if !m.positions.is_empty() {
+            return Ok(true);
+        }
+        let decided = m.through.unwrap_or(asked);
+        let others = FeedFilter {
+            kinds: ["output_recorded", "declared", "migrated"]
+                .map(Into::into)
+                .into(),
+            ..Default::default()
+        };
+        let mut from = asked.next();
+        while from <= decided {
+            let k = self.head.matching(&others, from, decided, 64)?;
+            let read = self.lake.read_these(&k.positions)?;
+            if read.iter().any(|e| self.fills(name, &e.body)) {
+                return Ok(true);
+            }
+            match k.through {
+                Some(t) => from = t.next(),
+                None => break,
+            }
+        }
+        for page in self.lake.pages(from) {
+            for e in page?.into_iter().filter(|e| e.position <= to) {
+                let kind = e.body.kind();
+                let about = lakelands_core::feed::admits(
+                    &about,
+                    kind,
+                    &lakelands_core::feed::about(&e.body),
+                );
+                if about || self.fills(name, &e.body) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether `body` puts a state of the type named `name` though the feed
+    /// does not name it: a fill of its field, a function it computes by, a
+    /// re-key of a type it refers to, whose step rewrites its references.
+    fn fills(&self, name: &TypeName, body: &EventBody) -> bool {
+        match body {
+            EventBody::Migrated { rekeyed, .. } => {
+                let moved: BTreeSet<TypeName> =
+                    rekeyed.iter().map(|r| self.since.name(&r.ty)).collect();
+                let decl = self.shape.ontology.types.get(name).map(|e| &e.decl);
+                // As the step reaches a type (`rekey::moved_references`).
+                let refers = |d: &lakelands_api::ontology::TypeDecl| {
+                    d.fields.iter().any(|f| {
+                        f.ty.kind == lakelands_api::ontology::StorageKind::Reference
+                            && f.ty.target.as_ref().is_some_and(|t| moved.contains(t))
+                    })
+                };
+                moved.contains(name) || decl.is_some_and(refers)
+            }
+            EventBody::OutputRecorded {
+                field: Some((ty, ..)),
+                ..
+            } => ty == name || self.since.name(ty) == *name,
+            EventBody::Declared {
+                declaration: d @ Declaration::Function(_),
+                ..
+            } => crate::lake::computes_again(&self.shape.ontology, d).contains(name),
+            _ => false,
+        }
     }
 
     /// `rows` of `ty`, each with its hold at the head.
     fn now(&self, ty: &TypeName, rows: Vec<StoredRecord>) -> Result<Vec<StoredRecord>> {
-        if rows.is_empty() {
+        if rows.is_empty() || !self.hold {
             return Ok(rows);
         }
         let name = self.since.name(ty);
@@ -227,6 +505,7 @@ impl ProjectionView for HeldNow<'_> {
     }
 
     fn get(&self, ty: &TypeName, key: &RecordKey) -> Result<Option<StoredRecord>> {
+        self.kept_keys(ty, std::slice::from_ref(key))?;
         let row = self.then.get(ty, key)?.into_iter().collect();
         Ok(self.now(ty, row)?.pop())
     }
@@ -248,6 +527,10 @@ impl ProjectionView for HeldNow<'_> {
     /// the records held now is read on until it is full: a short page is
     /// the last.
     fn scan(&self, ty: &TypeName, scan: &Scan) -> Result<Vec<StoredRecord>> {
+        self.kept(ty)?;
+        if !self.hold {
+            return self.then.scan(ty, scan);
+        }
         let mut asked = Scan {
             restricted: true,
             ..scan.clone()
@@ -275,7 +558,8 @@ impl ProjectionView for HeldNow<'_> {
     }
 
     fn count(&self, ty: &TypeName, scan: &Scan) -> Result<u64> {
-        if scan.restricted {
+        self.kept(ty)?;
+        if scan.restricted || !self.hold {
             return self.then.count(ty, scan);
         }
         let mut page = Scan {
@@ -302,6 +586,7 @@ impl ProjectionView for HeldNow<'_> {
     }
 
     fn get_many(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<Vec<StoredRecord>> {
+        self.kept_keys(ty, keys)?;
         self.now(ty, self.then.get_many(ty, keys)?)
     }
 
@@ -312,6 +597,27 @@ impl ProjectionView for HeldNow<'_> {
         relation: Option<&RelationName>,
         walk: Walk,
     ) -> Result<Vec<Vec<Edge>>> {
+        // An edge a reference field carries is read from its owner's state
+        // then, refused where that owner is kept alone and changed since; a
+        // link type keeps its history, and a derived relation reads through
+        // `get` and `find`, refused there (137).
+        let carried = |r: &RelationDecl| r.via.is_some() && relation.is_none_or(|n| *n == r.name);
+        let (name, types) = (self.since.name(ty), &self.shape.ontology.types);
+        let owns = types
+            .get(&name)
+            .is_some_and(|e| e.decl.relations.iter().any(carried));
+        if walk != Walk::In && owns {
+            self.kept_keys(ty, keys)?;
+        }
+        for e in types.values().filter(|_| walk != Walk::Out) {
+            if e.decl
+                .relations
+                .iter()
+                .any(|r| r.target == name && carried(r))
+            {
+                self.kept(&e.decl.name)?;
+            }
+        }
         self.then.edges(ty, keys, relation, walk)
     }
 

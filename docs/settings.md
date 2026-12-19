@@ -132,7 +132,7 @@ The largest commit window an ingest may ask for its own delivery (`commit_window
 
 ### `limits.held_window_records`
 
-The most records the lake's held ingest windows (`window`) stage together. The call that would pass it is refused and its window dropped; the others are kept.
+The most records the lake's held ingest windows (`window`) stage together, each window open counted as at least one. The call that would pass it is refused and its window dropped, or not opened; the others are kept.
 
 - **Takes:** a count; 0 turns held windows off.
 - **Default:** `65536`.
@@ -144,6 +144,20 @@ How long a held ingest window may stay idle before it is dropped. Windows past i
 
 - **Takes:** seconds.
 - **Default:** `600`.
+
+### `limits.embed_retry_first_ms`
+
+How long a lake open and bound to an embedder waits before it first asks again for the texts that failed for an outage; the wait doubles after each ask, eight times, up to `limits.embed_retry_max_ms`. An open or a bind asks at once and starts the count again.
+
+- **Takes:** milliseconds.
+- **Default:** `60000`.
+
+### `limits.embed_retry_max_ms`
+
+The longest wait between two asks for the texts that failed for an outage.
+
+- **Takes:** milliseconds.
+- **Default:** `3600000`.
 
 ### `limits.max_graph_nodes`
 

@@ -94,6 +94,8 @@ pub(crate) struct Held {
     apart: Vec<(FieldName, Elements)>,
     /// The id of the base its state names.
     base: Option<i64>,
+    /// Whether the state retires its record, known without a decode.
+    retired: bool,
 }
 
 impl Held {
@@ -116,7 +118,13 @@ impl Held {
             state,
             apart,
             base,
+            retired: r.retired,
         }
+    }
+
+    /// Whether this state retires its record.
+    pub(crate) fn is_retired(&self) -> bool {
+        self.retired
     }
 
     pub(crate) fn record(&self, bases: &Bases) -> StoredRecord {
@@ -206,6 +214,9 @@ pub(crate) enum Put {
     Applied(Applied),
     /// Every state of a record, its memberships and its rows, deleted.
     DroppedRecord(TypeName, RecordKey),
+    /// The states of a type that are not its head, every key's or one
+    /// key's, deleted (137).
+    DroppedSuperseded(TypeName, Option<RecordKey>),
     /// Every state of a seam's output for one input, deleted.
     DroppedOutput(String, Digest),
     /// A thinning act's row from `at`, keeping the `at` of a row already
@@ -228,9 +239,10 @@ impl Put {
             Put::Record(r) | Put::Live(r) | Put::Head(r) => r.position,
             Put::Applied(a) => a.at,
             Put::Order { .. } | Put::OrdersEnded { .. } => Position::GENESIS,
-            Put::DroppedRecord(..) | Put::DroppedOutput(..) | Put::DroppedBases(_) => {
-                Position::GENESIS
-            }
+            Put::DroppedRecord(..)
+            | Put::DroppedSuperseded(..)
+            | Put::DroppedOutput(..)
+            | Put::DroppedBases(_) => Position::GENESIS,
             Put::Membership { at, .. }
             | Put::HeadsEnded { at, .. }
             | Put::Proposal { at, .. }
@@ -1412,6 +1424,23 @@ impl Projection {
                 self.members
                     .retain(|(_, ty, key), _| (ty, key) != (&id.0, &id.1));
             }
+            Put::DroppedSuperseded(ty, key) => {
+                let from = (
+                    ty.clone(),
+                    key.clone().unwrap_or_else(|| RecordKey::from("")),
+                );
+                let of = self.records.range_mut(from..);
+                let of = of
+                    .take_while(|((t, k), _)| *t == ty && key.as_ref().is_none_or(|key| k == key));
+                for ((_, k), states) in of {
+                    let past = states.0.len().saturating_sub(1);
+                    for (at, _) in states.0.drain(..past) {
+                        if let Some(changes) = self.changes.get_mut(&ty) {
+                            changes.remove(&(at, k.clone()));
+                        }
+                    }
+                }
+            }
             Put::DroppedOutput(seam, input) => drop(self.outputs.remove(&(seam, input))),
             Put::DroppedBases(chunk) => {
                 let named = self.named_bases();
@@ -1545,6 +1574,32 @@ impl Projection {
             .take_while(move |((t, _), _)| t == ty)
             .filter_map(move |(_, h)| h.at(at))
             .map(|h| h.record(&self.bases))
+    }
+
+    /// The keys of at most `n` live records of `ty` at the head after the
+    /// key `after`, in key order, that `held` has no vector for under at
+    /// least one of `fields`: no state is decoded.
+    pub(crate) fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+        held: impl Fn(&FieldName, &RecordKey) -> bool,
+    ) -> Vec<RecordKey> {
+        use std::ops::Bound;
+        let start = match after {
+            Some(k) => Bound::Excluded((ty.clone(), k.clone())),
+            None => Bound::Included((ty.clone(), RecordKey::from(""))),
+        };
+        self.records
+            .range((start, Bound::Unbounded))
+            .take_while(|((t, _), _)| t == ty)
+            .filter_map(|((_, key), h)| Some((key, h.at(self.folded)?)))
+            .filter(|(key, h)| !h.is_retired() && fields.iter().any(|f| !held(f, key)))
+            .take(n as usize)
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// At most `n` records of `ty` in their state at `at` after the key

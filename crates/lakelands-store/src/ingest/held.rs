@@ -2,7 +2,11 @@
 //! `ingest` calls in this process's memory, judged as one window and
 //! appended once at the call that commits it (135). No read sees a staged
 //! record, staging takes no writer, and a window ends with the lease, the
-//! process, a refusal of its caller's, or a time without a call.
+//! process, a refusal of a call naming it (its caller's grant, and its
+//! right to write a staged record's type, among them), or a time without
+//! a call.
+//! A window costs the lake's bound a unit a record staged and never less
+//! than one, so windows left empty fill it too.
 
 use lakelands_api::PrincipalKind;
 use lakelands_api::write::{IngestWindow, WindowEnd, WindowId};
@@ -12,11 +16,11 @@ use super::*;
 /// A window's name: the principal that opened it, and its id.
 type Key = (PrincipalKind, String, WindowId);
 
-/// A lake's held windows, and the records staged in all of them.
+/// A lake's held windows, and the units they cost against its bound.
 #[derive(Default)]
 pub(crate) struct Held {
     windows: BTreeMap<Key, Staged>,
-    records: usize,
+    units: usize,
     opened: u64,
 }
 
@@ -34,14 +38,14 @@ impl Held {
     /// Drop every window.
     pub(crate) fn drop_all(&mut self) {
         self.windows.clear();
-        self.records = 0;
+        self.units = 0;
     }
 
     /// Drop the windows no call has named for `secs`.
     fn sweep(&mut self, now: Timestamp, secs: u32) {
         let idle = i64::from(secs) * 1_000_000;
         self.windows.retain(|_, w| now.0 - w.called.0 <= idle);
-        self.records = self.windows.values().map(|w| w.records.len()).sum();
+        self.units = self.windows.values().map(|w| w.records.len().max(1)).sum();
     }
 
     /// The window of `key`, held no more; only `opening`, where one is
@@ -51,7 +55,7 @@ impl Held {
         if opening.is_some_and(|o| o != w.opening) {
             return None;
         }
-        self.records -= w.records.len();
+        self.units -= w.records.len().max(1);
         self.windows.remove(key)
     }
 
@@ -59,12 +63,13 @@ impl Held {
     fn stage(&mut self, (key, opening): &(Key, u64), r: SourceRecord, max: u32) -> Result<()> {
         let w = self.windows.get_mut(key).filter(|w| w.opening == *opening);
         let w = w.ok_or_else(unknown)?;
-        if self.records >= max as usize {
+        let more = usize::from(!w.records.is_empty());
+        if self.units + more > max as usize {
             return Err(Error::invalid(Case::IngestWindowOver { max }));
         }
         w.called = crate::lake::wall_clock();
         w.records.push(r);
-        self.records += 1;
+        self.units += more;
         Ok(())
     }
 }
@@ -110,8 +115,8 @@ fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<(
 }
 
 /// Run a call of the held window `asked` names, whose own checks answered
-/// `checked`. A refusal of one that names a held window drops it, but that
-/// of opening it twice.
+/// `checked`, judged first but for an abandon of none held. A refusal of
+/// one that names a held window drops it, but that of opening it twice.
 pub(crate) fn run(
     lake: Arc<Lake>,
     (who, context, source): (Principal, WriteContext, SourceId),
@@ -130,21 +135,30 @@ pub(crate) fn run(
         let mut held = lock(&lake.staged);
         let now = crate::lake::wall_clock();
         held.sweep(now, secs);
+        let holds = held.windows.contains_key(&key);
+        if let (Err(e), false) = (checked, !holds && end == WindowEnd::Abandon) {
+            held.end(&key, None);
+            return Err(e);
+        }
         if max == 0 {
             return Err(Error::invalid(Case::IngestWindowOver { max }));
         }
-        match (held.windows.contains_key(&key), end) {
+        match (holds, end) {
             (true, WindowEnd::Open) => return Err(Error::invalid(Case::IngestWindowOpen)),
             (false, WindowEnd::Hold | WindowEnd::Commit) => return Err(unknown()),
             (false, WindowEnd::Abandon) => return Ok(Box::pin(Receiver(rx))),
             _ => {}
         }
-        if let Err(e) = fits(held.windows.get(&key), &source, &opts).and(checked) {
+        if let Err(e) = fits(held.windows.get(&key), &source, &opts) {
             held.end(&key, None);
             return Err(e);
         }
         if end == WindowEnd::Open {
+            if held.units >= max as usize {
+                return Err(Error::invalid(Case::IngestWindowOver { max }));
+            }
             held.opened += 1;
+            held.units += 1;
             let w = Staged {
                 opening: held.opened,
                 source: source.clone(),
@@ -182,6 +196,16 @@ pub(crate) fn run(
     Ok(Box::pin(Receiver(rx)))
 }
 
+/// [`crate::writes::writes_some`] of `ty` in `head`, as its commit judges
+/// it; a type `head` lacks, or one secret from `who`, is the commit's.
+fn writable(lake: &Lake, who: &Principal, head: &crate::lake::Shape, ty: &TypeName) -> Result<()> {
+    let (sees, _) = lake.sight(who.clone(), (None, false), Some(&head.renames), head)?;
+    match crate::writes::writes_some(&sees, ty) {
+        Err(Error::NotFound { .. }) => Ok(()),
+        judged => judged,
+    }
+}
+
 /// Stage `records`, and at a commit judge and append the window.
 async fn called(
     lake: &Arc<Lake>,
@@ -192,8 +216,19 @@ async fn called(
     mut records: SourceStream,
 ) -> Result<Option<Committed>> {
     let max = lake.limits.held_window_records;
+    // A record of a type its caller may write none of, the right its commit
+    // judges first, is refused as it is staged, against the head.
+    let head = {
+        let lake = lake.clone();
+        exec::run(move || lake.engine.view(None).and_then(|v| lake.shape(v.as_ref()))).await?
+    };
+    let mut judged = std::collections::BTreeSet::new();
     while let Some(Some(mut r)) = next_before(&mut records, None).await {
         taken(&mut r, &opts, opts.delivery.as_ref())?;
+        if !judged.contains(&r.ty) {
+            writable(lake, &call.0, &head, &r.ty)?;
+            judged.insert(r.ty.clone());
+        }
         lock(&lake.staged).stage(at, r, max)?;
     }
     if end != WindowEnd::Commit {

@@ -50,6 +50,7 @@ mod derived_fields;
 mod derived_relations;
 mod describe;
 mod durations;
+mod embed_retry;
 mod embeddings;
 pub(crate) mod erasable;
 mod erase;
@@ -71,6 +72,7 @@ mod graph_steps;
 mod grid;
 mod guard_in_force;
 mod head_hash;
+mod head_only;
 mod hidden_readers;
 mod hidden_where;
 mod host_cause;
@@ -373,6 +375,7 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_WALK_GRANTED_BY_FIELDS,
     constraints::CONSTRAINT_NAME_UNTOLD,
     constraints::UNIQUE_UNTOLD,
+    constraints::UNIQUE_DESCRIBED,
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,
@@ -643,6 +646,8 @@ pub const ALL: &[Check] = &[
     shown_hash::STALE_BY_ITS_NAMES,
     restated::EVERY_MEMBER,
     restated::AS_ITS_READERS,
+    restated::ADDED_NAMED,
+    restated::TEXT_TO_REFERENCE,
     schema_proposals::DECLARED_ON_ACCEPT,
     schema_proposals::SCHEMA_TO_ACCEPT,
     schema_proposals::MIGRATION_PREFLIGHTED_AGAIN,
@@ -889,6 +894,8 @@ pub const ALL: &[Check] = &[
     derived_relations::RANK_AS_LINKS,
     derived_relations::DECLARED_NOT_MIGRATED,
     derived_relations::PAIR_OF_TWO_KINDS,
+    derived_relations::NO_EDGE_NO_MIGRATION,
+    derived_relations::DERIVED_GOES_VIA,
     conditional_edges::CONDITIONAL_WALK,
     conditional_edges::CONDITION_PROBED,
     conditional_edges::CONDITION_DECLARED,
@@ -974,8 +981,13 @@ pub const ALL: &[Check] = &[
     keys_unreached::KEYS_GIVEN_BACK,
     keys_unreached::KEY_NAMED_AGAIN,
     keys_unreached::KEY_REFUSED_FROM,
+    keys_unreached::KEY_REFUSED_ONCE,
     keys_unreached::KEYS_LEFT_BEHIND_MIGRATED,
     keys_unreached::KEY_WINDOW_OWED,
+    keys_unreached::LEFT_BEHIND_UNCALLED_BARE,
+    keys_unreached::ERASED_INPUT_MARKS,
+    keys_unreached::ERASED_INPUT_MARKS_BARE,
+    keys_unreached::LEFT_BEHIND_OUTPUT_UNPUT,
     forgotten::FORGOTTEN,
     forgotten::FORGET_CRASH,
     forgotten::FORGET_GROUPS_BY_ACT,
@@ -1105,6 +1117,9 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_FAILURE_RETRIED,
     embeddings::EMBED_NAMED,
     embeddings::EMBED_NAMES_LATEST,
+    embeddings::EMBED_REBUILD_LAYOUT,
+    embeddings::EMBED_COLD,
+    embeddings::EMBED_ERROR_KEPT,
     embeddings::EMBED_FILL_REACTS,
     embeddings::EMBED_REFUSED_ALONE,
     embeddings::EMBED_WEATHER,
@@ -1159,6 +1174,10 @@ pub const ALL: &[Check] = &[
     ingest_window::WINDOW_OPEN_TWICE,
     ingest_window::WINDOW_MISMATCH,
     ingest_window::WINDOW_OVER,
+    ingest_window::WINDOW_OPENINGS_COUNTED,
+    ingest_window::WINDOW_OPEN_GRANTED,
+    ingest_window::WINDOW_STAGE_GRANTED,
+    ingest_window::WINDOW_STAGE_TYPE_GRANTED,
     ingest_window::WINDOW_OTHER_PRINCIPAL,
     ingest_window::WINDOW_REOPENED,
     ingest::REFERENCE_WITH_NUL,
@@ -1425,6 +1444,10 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_UNBOUND_KEPT,
     embeddings::EMBED_RULES,
     embeddings::EMBED_BATCH,
+    embeddings::EMBED_DRAIN_JOBS,
+    embeddings::EMBED_OPEN_ASKS_OWED,
+    embed_retry::EMBED_RETRIED_AT_BIND,
+    embed_retry::EMBED_RETRIED_ON_TIMER,
     proposals::EXECUTOR_RECORDED,
     proposals::EXECUTOR_DECLINES,
     proposals::RETRY_EXTERNAL_PAST_HOST,
@@ -1526,6 +1549,21 @@ pub const ALL: &[Check] = &[
     thinned::THIN_VIEW_KEPT_AFTER_REFUSED,
     thinned::THIN_OWED_ACT_REFUSES_A_LATER_KEY,
     thinned::THIN_AS_OF_SAYS_UNANSWERABLE,
+    head_only::HEAD_ONLY_KEEPS_ONE_STATE,
+    head_only::HEAD_ONLY_PAST_REFUSED,
+    head_only::HEAD_ONLY_NEXT_PAGE_REFUSED,
+    head_only::HEAD_ONLY_BESIDE_HISTORY,
+    head_only::HEAD_ONLY_REBUILD_KEEPS_THE_RULE,
+    head_only::HEAD_ONLY_SHRINK_ONCE,
+    head_only::HEAD_ONLY_NOT_TAKEN_OFF,
+    head_only::HEAD_ONLY_FILL_IS_A_CHANGE,
+    head_only::HEAD_ONLY_ACCEPT_BY_KEY,
+    head_only::HEAD_ONLY_REKEY_IS_A_CHANGE,
+    head_only::HEAD_ONLY_THIN_TAKES_THE_REFILLED,
+    head_only::HEAD_ONLY_REACTION_STANDS,
+    head_only::HEAD_ONLY_PREFLIGHT_STALE,
+    head_only::HEAD_ONLY_PAST_WALK_REFUSED,
+    head_only::HEAD_ONLY_CALL_SINCE_CONFLICT,
     reactive_depth::TOO_DEEP,
     read_your_writes::REACHES,
     read_your_writes::REACHES_UNLEASED,

@@ -1823,6 +1823,13 @@ catalog! {
             ty: TypeName,
             position: Position,
         } => "`{ty}` at position {position} cannot be answered: its group held a member that was thinned, and a stranded group answers at the head alone",
+        /// A read before the head of a type that keeps its current state
+        /// alone and has changed since (137).
+        HeadOnlyPast {
+            #[serde(rename = "type")]
+            ty: TypeName,
+            position: Position,
+        } => "`{ty}` keeps its current state alone and has changed since position {position}, so it is not read there: the log keeps every state it held",
         /// A view made a kept one over a type whose records a thinning
         /// took.
         KeptOverThinned {
@@ -1990,8 +1997,8 @@ catalog! {
         IngestWindowUnknown => "no window by this name is held for this caller: it was never opened, was committed, abandoned, dropped by a refusal, expired, or the lake was reopened or lost its lease; nothing more of it is written by this call",
         /// An ingest whose options are not its held window's.
         IngestWindowMismatch { option: String } => "a call naming a held window carries the options it was opened with; `{option}` differs, and the window is dropped",
-        /// An ingest past the records the lake's held windows may stage.
-        IngestWindowOver { max: u32 } => "the lake's held windows stage at most `{max}` records together; this window is dropped and nothing of it is written",
+        /// A staged record or an opened window past the lake's held units.
+        IngestWindowOver { max: u32 } => "the lake's held windows hold at most `{max}` units together: one unit for each staged record, and at least one for each open window; this window is dropped and nothing of it is written",
         /// A judge's candidate whose own type is not the type the call
         /// names; nothing of the call is judged (113).
         CandidateOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type",
@@ -2241,6 +2248,8 @@ catalog! {
         MigrationTakesTarget { unnamed: bool, relation: RelationName, #[serde(rename = "type")] ty: TypeName } => "[{?unnamed}a declaration|it] refers to `{ty}`, the link type of the relation `{relation}`, which the migration removes; retarget or remove it first",
         /// A migration that takes away a field a declaration reads.
         MigrationTakesRead { unnamed: bool, field: FieldName, #[serde(rename = "type")] ty: TypeName, renamed: Option<FieldName> } => "[{?unnamed}a declaration|it] reads `{field}` of `{ty}`, which the migration [renames to `{renamed}`|drops]",
+        /// A declaration or migration that takes `head_only` off a type (137).
+        HeadOnlyKept { #[serde(rename = "type")] ty: TypeName } => "`{ty}` keeps its current state alone, and `head_only` is not taken off it: what it dropped is not brought back; declare a new type and migrate to it",
         /// A migration that would make a stored type a view.
         MigrationToView { #[serde(rename = "type")] ty: TypeName } => "the migration would turn the stored type `{ty}` into a view; declare the view under another name, and the type keeps its name and its records",
         /// A view a migration declares again that is no view over the type it migrates.

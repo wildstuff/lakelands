@@ -195,7 +195,7 @@ mod text_then;
 
 pub(crate) use edges::{Ends, answered, answered_of, answered_rows};
 use edges::{Reach, Visible, fuse};
-pub(crate) use held::HeldNow;
+pub(crate) use held::{judged, past, reported, touched};
 use proposals::stands;
 use stage::First;
 pub use stage::{Staged, Window};
@@ -203,7 +203,7 @@ pub use stage::{Staged, Window};
 /// The head as a search as of a position reads it, from one view: its
 /// shape, the reader with its grants followed there, and where each record
 /// of the read's position stands there. The read's holds are read from
-/// this view too ([`HeldNow`]): a re-key landing between two views of the
+/// this view too ([`held::HeldNow`]): a re-key landing between two views of the
 /// head would be in one and not in the other's moves.
 ///
 /// The indexes are not a view: the engine reads them as they stand when

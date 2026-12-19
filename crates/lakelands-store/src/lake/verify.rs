@@ -188,6 +188,10 @@ impl Lake {
         // field's meta says so.
         let refused =
             |f: &FieldDecl, r: &StoredRecord| r.meta.get(&f.name).is_some_and(|m| m.refused);
+        // One that failed otherwise is due and `failed`: the lake asks again.
+        let failed = |f: &FieldDecl, r: &StoredRecord| {
+            (r.meta.get(&f.name)).is_some_and(|m| m.error.is_some() && !m.refused)
+        };
         if let Some(sees) = narrowed
             && !fields.is_empty()
         {
@@ -204,6 +208,7 @@ impl Lake {
                             true => n.refused += 1,
                             false => n.due += 1,
                         }
+                        n.failed += u64::from(failed(f, &r));
                     }
                 }
                 Ok(())
@@ -231,6 +236,7 @@ impl Lake {
                         true => n.refused += 1,
                         false => n.due += 1,
                     }
+                    n.failed += u64::from(failed(f, r));
                 }
                 match rows.last() {
                     Some(last) if rows.len() == PAGE as usize => {
@@ -322,14 +328,23 @@ impl Turn<'_> {
     /// (`docs/decisions/040-maintenance-never-changes-an-answer.md`). A
     /// lost writer takes the lease again before it, as a write does: its
     /// `lease_taken` changes no answer. It is an act's own reclaim: one
-    /// that runs clears a reclaim owed (lakelands#1179).
+    /// that runs clears a reclaim owed (lakelands#1179). It lets go of
+    /// the values of the outputs no head vector came from before it gives
+    /// the pages back ([`Compact::Outputs`]).
     pub(crate) fn compact(&self) -> Result<lakelands_api::write::CompactReport> {
         let mut w = self.writer();
         self.regain(&mut w)?;
         if w.lease.is_none() {
             return Err(read_only());
         }
-        self.reclaim(lakelands_api::engine::Compact::Whole)?
+        // The outputs no head vector came from let go of their values
+        // first, as an act's reclaim does.
+        let projection = self.engine.projection();
+        while projection
+            .compact_step(Compact::Outputs(scrub::OUTPUT_TURN))?
+            .more
+        {}
+        self.reclaim(Compact::Whole)?
     }
 
     /// Give the lease up. The handle reads on; it no longer writes.

@@ -133,7 +133,7 @@
 //!       since: date_time
 //! ```
 //!
-//! `valid_to` and `field_meta` (on unless `false`) are also accepted. A
+//! `valid_to`, `field_meta` (on unless `false`) and `head_only` are also accepted. A
 //! view type has a `view`, and declares the fields it computes: one for
 //! each `group_by` field and each measure, of the kind its value holds. A
 //! read answers declared fields only, so a measure without a field, or a

@@ -277,6 +277,7 @@ fn the_entries_of_a_recomputation_mirror_the_writers_ontology() {
             plans: &record::Plans::default(),
             keys: None,
             apart: None,
+            gone: (&[], &[]),
         };
         record::rederive(o, &r, &event, &BTreeMap::new(), &mut outputs).unwrap()
     };
@@ -361,6 +362,7 @@ fn a_plan_stands_until_what_it_was_made_from_is_declared_again() {
             plans: &plans,
             keys: None,
             apart: None,
+            gone: (&[], &[]),
         };
         let r = record::rederive(o, &r, &event, &BTreeMap::new(), &mut outputs).unwrap();
         r.unwrap().fields["twice"].clone()
@@ -418,6 +420,7 @@ fn a_type_that_cannot_be_ordered_fails_only_at_a_live_record() {
             plans: &record::Plans::default(),
             keys: None,
             apart: None,
+            gone: (&[], &[]),
         };
         let r = StoredRecord {
             retired,
@@ -995,6 +998,11 @@ async fn an_abandoned_window_leaves_the_calls_still_sending_nothing_of_it() {
     drop(beside);
     let said = std::future::poll_fn(|cx| staged.as_mut().poll_next(cx)).await;
     assert!(said.is_none(), "both fit: {said:?}");
+    let left = windowed(&o, ("beside", WindowEnd::Abandon), &[]).await;
+    assert!(
+        left.expect("abandoned").is_empty(),
+        "an open window costs the bound"
+    );
     let open = windowed(&o, ("w", WindowEnd::Open), &[]).await;
     assert!(open.expect("its name is free").is_empty());
     late.send(sent("4")).expect("the call reads on");
@@ -1013,6 +1021,7 @@ async fn a_lost_lease_drops_the_lakes_held_windows() {
     let o = owned("window-lease");
     let open = windowed(&o, ("w", WindowEnd::Open), &["1"]).await;
     assert!(open.expect("staged").is_empty());
+    lock(&o.0.writer).lost = true;
     o.0.unleased();
     let hold = windowed(&o, ("w", WindowEnd::Hold), &["2"]).await;
     let hold = hold.expect_err("the window is gone");
@@ -1020,6 +1029,23 @@ async fn a_lost_lease_drops_the_lakes_held_windows() {
     assert!(matches!(case, Some(Case::IngestWindowUnknown)), "{hold:?}");
     let open = windowed(&o, ("w", WindowEnd::Open), &["3"]).await;
     assert!(open.expect("its name is free").is_empty());
+}
+
+/// A handle with no lease, and no lost one to take again, refuses an
+/// ingest before any line; the lost writer above is let through.
+#[tokio::test]
+async fn a_handle_without_the_lease_refuses_an_ingest_whole() {
+    let o = owned("ingest-standby");
+    o.0.unleased();
+    let refused = windowed(&o, ("w", WindowEnd::Open), &[]).await;
+    let situation = refused.expect_err("refused").situation().cloned();
+    assert!(matches!(
+        situation,
+        Some(Situation::ReadOnly {
+            leased_elsewhere: true,
+            ..
+        })
+    ));
 }
 
 /// A window no call named for `held_window_secs` is dropped at the next
@@ -1040,4 +1066,31 @@ async fn an_idle_window_expires() {
         let hold = windowed(&o, ("w", WindowEnd::Hold), &[]).await;
         assert_eq!(hold.is_err(), expired, "{hold:?}");
     }
+}
+
+/// A purge report's view of a type that keeps its current state alone,
+/// changed since the report was read, is the report's stale refusal (137,
+/// lakelands#2292); the suite holds the plain past read and the removal.
+#[tokio::test]
+async fn a_purge_report_behind_a_type_alone_is_stale() {
+    let (lake, cat, owner) = owned("alone");
+    let mut t = text_type("t", &["a"]);
+    t["head_only"] = json!(true);
+    cat.declare(&owner, declaration(t)).await.unwrap();
+    let (ty, key) = (TypeName::from("t"), RecordKey::from("k"));
+    let mut at = Vec::new();
+    for a in ["one", "two"] {
+        let fields = serde_json::from_value(json!({ "a": a })).unwrap();
+        (cat.upsert(&owner, &ty, &key, fields, Default::default()))
+            .await
+            .unwrap();
+        at.push(lake.head());
+    }
+    let view = lake.engine.view(Some(at[0])).unwrap();
+    let report = crate::reads::reported(&lake, view, crate::preflight::Act::Purge).unwrap();
+    let stale = report.get(&ty, &key).unwrap_err();
+    assert_eq!(
+        stale.case().map(|said| &said.case),
+        Some(&Case::PurgeReportStale)
+    );
 }

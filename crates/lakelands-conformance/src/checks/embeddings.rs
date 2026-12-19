@@ -10,7 +10,7 @@
 //! checks that ask for it. It makes every text `(1, 0)` and counts how often
 //! each text was sent; each check uses texts of its own.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lakelands_api::VerbName;
 
@@ -38,6 +38,9 @@ check! { CHANGED_BACKED_DERIVES = a_changed_function_declaration_derives_the_liv
 check! { EMBED_NO_TEXT = a_record_with_nothing_to_embed_holds_no_vector_and_embeds_nothing, "022, extended: with no `from` field holding text, the field holds no value and keeps metadata without an error, and nothing is called; the text written later makes it due", embedding }
 check! { EMBED_FAILURE_RETRIED = a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it, "022, extended: a failure is recorded, clears the field and puts its reason in the metadata, which names the model; `recompute` calls again for that text once, the later output holds and the vector fills every record holding it", embedding }
 check! { EMBED_NAMED = a_vector_the_log_holds_is_named_by_its_position_not_carried_again, "053 and log-format §2.5: an embedding declared over ten records sharing two texts leaves two `output_recorded` that carry a vector and eight that name their call's by `output_at`, which the feed answers at that position, carrying the vector, for the same seam and input; every record holds the vector, after a rebuild, a reopen without a backend and an export's import too, and nothing is embedded again", given, embedding }
+check! { EMBED_REBUILD_LAYOUT = a_rebuilt_projection_reads_a_vector_output_as_the_replay_does, "130 (lakelands#2137): a vector output kept as its bytes reads, after a rebuild, as it did before and as a replay of the log answers: a record written with a recorded text takes the same vector with no call, and the record as of an earlier position reads as before", embedding }
+check! { EMBED_COLD = an_output_no_head_vector_came_from_leaves_the_projection_and_is_read_from_the_log, "130 and 040 (lakelands#2138): once no head vector came from an embedding's output, a compact may drop its value from the projection; every read answers as before, a record written with that text takes the same vector with no call, an earlier position reads as before and so does a rebuild", embedding }
+check! { EMBED_ERROR_KEPT = a_failed_embedding_is_kept_through_a_compact, "130 and 040 (lakelands#2138): the recorded failure of a text is never dropped by a compact; a record written with that text after it reads the failure and calls no backend", embedding }
 check! { EMBED_NAMES_LATEST = a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried, "053, and 022, extended: a failure is carried, and so is the answer of the retry `recompute` makes; a second record's fill of the same call then names the new answer, not the failure, and holds its vector", embedding }
 
 /// The `output_recorded` events from `from` on: those that carry their
@@ -210,7 +213,11 @@ fn notes_with(vec: FieldDecl, extra: Vec<FieldDecl>) -> lakelands_api::ontology:
 }
 
 /// `note` whose `vec` of `dimensions` embeds `from` with `model`.
-fn notes_by(from: &[&str], model: &str, dimensions: u32) -> lakelands_api::ontology::TypeDecl {
+pub(super) fn notes_by(
+    from: &[&str],
+    model: &str,
+    dimensions: u32,
+) -> lakelands_api::ontology::TypeDecl {
     notes_with(embedding("vec", dimensions, from, model), vec![])
 }
 
@@ -649,6 +656,110 @@ async fn a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it(stor
          more for both records that hold it (twice in all, not {}), and the later output \
          holds, so `vec` reads (1, 0) on both; they read {n1:?} and {n2:?}",
         embedded(text)
+    );
+    Ok(())
+}
+
+/// Write `title` as `key`, then overwrite it, so no head vector comes from
+/// the output recorded for `title`; the position the first write is
+/// visible from.
+async fn superseded(
+    store: &dyn LakeStore,
+    l: &Lake,
+    key: &str,
+    title: &str,
+) -> Result<Position, Failure> {
+    l.upsert("note", key, json!({"title": title})).await?;
+    let at = store.head().await.must("reading the head")?;
+    l.upsert("note", key, json!({"title": format!("{title}, changed")}))
+        .await?;
+    Ok(at)
+}
+
+async fn vec_at(l: &Lake, key: &str, at: Position) -> Result<Option<Value>, Failure> {
+    let got = l
+        .cat
+        .get(&l.own, &TypeName::from("note"), get_at(key, Some(at)))
+        .await
+        .must("reading a note as of an earlier position")?;
+    Ok(value(&got.data, "vec").cloned())
+}
+
+async fn a_rebuilt_projection_reads_a_vector_output_as_the_replay_does(store: Store) -> Held {
+    let l = notes(store.as_ref()).await?;
+    let text = "Layout harbour";
+    let at = superseded(store.as_ref(), &l, "n1", text).await?;
+    let calls = embedded(text);
+    store.rebuild().await.must("rebuilding the lake")?;
+    l.upsert("note", "n2", json!({"title": text})).await?;
+    let (n2, then) = (
+        vec_of(store.as_ref(), "n2").await?,
+        vec_at(&l, "n1", at).await?,
+    );
+    ensure!(
+        is_east(&n2) && is_east(&then) && embedded(text) == calls,
+        "after a rebuild a record written with {text:?} must take the recorded (1, 0) with no \
+         call, and `n1` as of {at} read it too; they read {n2:?} and {then:?}, with {} new calls",
+        embedded(text) - calls
+    );
+    Ok(())
+}
+
+async fn an_output_no_head_vector_came_from_leaves_the_projection_and_is_read_from_the_log(
+    store: Store,
+) -> Held {
+    let l = notes(store.as_ref()).await?;
+    let text = "Cold harbour";
+    let at = superseded(store.as_ref(), &l, "n1", text).await?;
+    let calls = embedded(text);
+    let head = store.head().await.must("reading the head")?;
+    let report = store.compact().await.must("compacting the lake")?;
+    ensure!(
+        report.head == head,
+        "a compact moved the head to {}",
+        report.head
+    );
+    l.upsert("note", "n2", json!({"title": text})).await?;
+    let (n2, then) = (
+        vec_of(store.as_ref(), "n2").await?,
+        vec_at(&l, "n1", at).await?,
+    );
+    ensure!(
+        is_east(&n2) && is_east(&then) && embedded(text) == calls,
+        "after a compact a record written with {text:?} must take the recorded (1, 0) from the \
+         log with no call, and `n1` as of {at} read it too; they read {n2:?} and {then:?}, with \
+         {} new calls",
+        embedded(text) - calls
+    );
+    store.rebuild().await.must("rebuilding the lake")?;
+    l.upsert("note", "n3", json!({"title": text})).await?;
+    let n3 = vec_of(store.as_ref(), "n3").await?;
+    ensure!(
+        is_east(&n3) && embedded(text) == calls,
+        "after a compact and a rebuild a write of {text:?} reads (1, 0), not {n3:?}, and calls \
+         no backend ({} new calls)",
+        embedded(text) - calls
+    );
+    Ok(())
+}
+
+async fn a_failed_embedding_is_kept_through_a_compact(store: Store) -> Held {
+    let l = notes(store.as_ref()).await?;
+    let text = "Kept failing harbour";
+    unplug_text(text);
+    l.upsert("note", "n1", json!({"title": text})).await?;
+    let calls = embedded(text);
+    store.compact().await.must("compacting the lake")?;
+    l.upsert("note", "n2", json!({"title": text})).await?;
+    let r = l.read("note", "n2").await?;
+    let failed = r.meta.get("vec").is_some_and(|m| m.error.is_some());
+    ensure!(
+        value(&r, "vec").is_none() && failed && embedded(text) == calls,
+        "after a compact a record written with the failed {text:?} reads the recorded failure \
+         and calls no backend; `vec` reads {:?}, its metadata {:?}, with {} new calls",
+        value(&r, "vec"),
+        r.meta.get("vec"),
+        embedded(text) - calls
     );
     Ok(())
 }
@@ -1596,6 +1707,131 @@ async fn no_request_carries_more_than_sixty_four_texts(store: Store, reopen: Reo
     Ok(())
 }
 
+check! { EMBED_DRAIN_JOBS = a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one, "lakelands#2233: the drain takes a batch's pages and records its answers in a constant number of writer jobs, however many calls the batch holds: the jobs a late bind costs to make one embedding and to make sixty-three are the same, and the vectors are recorded", reopens }
+
+/// A meter that counts the entries the writer is handed.
+#[derive(Default)]
+struct Jobs(std::sync::atomic::AtomicU64);
+
+impl lakelands_api::seam::Meter for Jobs {
+    fn count(&self, _: lakelands_api::seam::Metered<'_>, _: lakelands_api::seam::Count, _: u64) {}
+    fn observe(&self, _: lakelands_api::seam::Metered<'_>, _: lakelands_api::seam::Spread, _: u64) {
+    }
+    fn level(&self, _: lakelands_api::seam::Metered<'_>, n: lakelands_api::seam::Level, _: u64) {
+        if n == lakelands_api::seam::Level::Queued {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+}
+
+async fn a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    // The declaration is made with a backend; the lake is then opened with
+    // none, so what is written waits and the bind makes it as one batch.
+    let store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    notes(store.as_ref()).await?;
+    let mut store = store;
+    let mut costs = Vec::new();
+    for n in [1_usize, 63] {
+        let jobs = Arc::new(Jobs::default());
+        let seams = Seams {
+            meter: Some(jobs.clone()),
+            ..with_embedder(None)
+        };
+        store = reopen(store, seams)
+            .await
+            .map_err(|e| reopen_failed("with no embedding backend and a meter", e))?;
+        let l = Lake::of(store.as_ref());
+        for i in 0..n {
+            let title = format!("Drain jobs {n} note {i}");
+            l.upsert("note", &format!("j{n}-{i}"), json!({"title": title}))
+                .await?;
+        }
+        crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+        let from = store.head().await.must("reading the head")?;
+        jobs.0.store(0, Ordering::Release);
+        store
+            .bind_embed(backing::embedder())
+            .must("binding the suite's backend")?;
+        let got = settled(store.as_ref()).await?;
+        crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+        costs.push(jobs.0.load(Ordering::Acquire));
+        let recorded = crate::fixture::outputs_from(store.as_ref(), from).await?;
+        let (embedded, due) = coverage(store.as_ref(), "after the drain").await?;
+        let total = if n == 1 { 1 } else { 64 };
+        ensure!(
+            got.due == 0 && due == 0 && embedded == total && recorded.len() == n,
+            "the bind makes {n} due vectors: every one is recorded, one `output_recorded` each; \
+             coverage ({embedded}, {due}) of {total}, {} outputs",
+            recorded.len()
+        );
+    }
+    ensure!(
+        costs[0] == costs[1],
+        "the writer's jobs for one batch do not depend on its size: a bind making 1 vector \
+         queued {} entries and one making 63 queued {}",
+        costs[0],
+        costs[1]
+    );
+    Ok(())
+}
+
+check! { EMBED_OPEN_ASKS_OWED = an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed, "lakelands#2232 and lakelands#2280: a writer's open with the backend bound asks it for no text whose vector a record holds, and for exactly the text of the one record that lacks its vector, `vector_coverage` counting none due after; what the open reads to find that record is the store's, pinned beside it, not here", reopens }
+
+async fn an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let mut store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    notes(store.as_ref()).await?;
+    let texts: Vec<String> = (0..5).map(|i| format!("Open owes harbour {i}")).collect();
+    let l = Lake::of(store.as_ref());
+    for (i, t) in texts.iter().enumerate() {
+        l.upsert("note", &format!("o{i}"), json!({"title": t}))
+            .await?;
+    }
+    settled(store.as_ref()).await?;
+    let asked = |texts: &[String]| texts.iter().map(|t| embedded(t)).collect::<Vec<_>>();
+    let before = asked(&texts);
+    store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend again", e))?;
+    let got = settled(store.as_ref()).await?;
+    crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+    let after = asked(&texts);
+    ensure!(
+        before == [1; 5] && after == before && got.due == 0,
+        "a writer's open with every vector held asks the backend for nothing: the five texts \
+         were sent {before:?} times before the open and {after:?} after, coverage {got:?}"
+    );
+    store = reopen(store, with_embedder(None))
+        .await
+        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let owed = "Open owes the one lacking its vector";
+    Lake::of(store.as_ref())
+        .upsert("note", "owed", json!({"title": owed}))
+        .await?;
+    store = reopen(store, with_embedder(Some(backing::embedder())))
+        .await
+        .map_err(|e| reopen_failed("with the suite's embedding backend, a vector owed", e))?;
+    let got = settled(store.as_ref()).await?;
+    crate::fixture::pause(std::time::Duration::from_millis(200)).await;
+    let (made, now) = (embedded(owed), asked(&texts));
+    let (held, due) = coverage(store.as_ref(), "after the open").await?;
+    ensure!(
+        made == 1 && now == before && got.due == 0 && (held, due) == (6, 0),
+        "a writer's open with one vector owed asks for exactly its text: it was sent {made} \
+         times, the five held ones {now:?}; coverage ({held}, {due}) of 6"
+    );
+    Ok(())
+}
+
 check! { EMBED_REFUSED_ALONE = a_text_the_backend_refuses_fails_alone_in_its_batch, "lakelands#658 and seams, EmbedBackend: a request the backend refuses for what it carries is asked again in halves, so only the text refused alone records the refusal and the others in its batch are embedded; a later record with one of their texts reads its vector, and `recompute` does not send the refused text again, for the refusal is recorded for good (lakelands#2144)", embedding }
 check! { EMBED_WEATHER = weather_fails_every_text_its_request_had_not_answered, "lakelands#658 and seams, EmbedBackend: a failure that is not a refusal ends the asking and is recorded for every text not answered yet, while the texts answered before it keep their vectors and a text refused alone its refusal", embedding }
 
@@ -2187,10 +2423,10 @@ async fn a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_w
     Ok(())
 }
 
-/// `(embedded, due)` of `vec` in a coverage answer, or what it answered.
-fn of_vec(c: &[lakelands_api::read::VectorCoverage]) -> Result<(u64, u64), String> {
+/// `(embedded, due, failed)` of `vec` in a coverage answer, or what it answered.
+fn of_vec(c: &[lakelands_api::read::VectorCoverage]) -> Result<(u64, u64, u64), String> {
     match c {
-        [one] if one.field.as_str() == "vec" => Ok((one.embedded, one.due)),
+        [one] if one.field.as_str() == "vec" => Ok((one.embedded, one.due, one.failed)),
         other => Err(format!("{other:?}")),
     }
 }
@@ -2217,8 +2453,13 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
         l.upsert("note", key, json!({"title": title})).await?;
     }
     plug_text(failing);
-    let host = coverage(store.as_ref(), "by the host").await?;
     let note = TypeName::from("note");
+    let host = of_vec(
+        &store
+            .vector_coverage(&note)
+            .await
+            .must("the host's coverage")?,
+    );
     let s = store.as_ref();
     let mine =
         json!({"default": "read", "types": {"note": {"only": {"title": "Asked harbour mine"}}}});
@@ -2228,9 +2469,12 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
     let lowered =
         json!({"default": "read", "restricted": true, "types": {"note": {"hide_where": [theirs]}}});
     for (who, want) in [
-        (holder(s, "reader", json!({"default": "read"})), Ok(host)),
-        (holder(s, "mine", mine), Ok((1, 0))),
-        (holder(s, "lowered", lowered), Ok((1, 2))),
+        (
+            holder(s, "reader", json!({"default": "read"})),
+            host.clone(),
+        ),
+        (holder(s, "mine", mine), Ok((1, 0, 0))),
+        (holder(s, "lowered", lowered), Ok((1, 2, 1))),
         (
             crate::fixture::field_access(s, "blind", "note", &[("vec", Access::None)]),
             Err("[]".to_owned()),
@@ -2241,8 +2485,8 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
         let got = of_vec(&got.data);
         ensure!(
             got == want,
-            "`{}` asked vector_coverage of `note`, whose (embedded, due) is {host:?} to the \
-             host, and was answered {got:?}; {want:?} was expected",
+            "`{}` asked vector_coverage of `note`, whose (embedded, due, failed) is \
+             {host:?} to the host, and was answered {got:?}; {want:?} was expected",
             who.id
         );
     }

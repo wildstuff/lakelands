@@ -356,6 +356,7 @@ fn type_decl() -> TypeDecl {
         constraints: vec![constraint_decl()],
         annotations: [("acme.icon".to_owned(), serde_json::json!("x"))].into(),
         insert_only: true,
+        head_only: true,
         secret: true,
         retired_by: RetiredBy::Verbs,
         name: "invoice".into(),
@@ -641,6 +642,7 @@ fn records_only() -> BTreeMap<lakelands_api::FieldName, Value> {
 fn migration_report() -> MigrationReport {
     MigrationReport {
         breaches: vec![breach()],
+        added: vec!["owner".into()],
         recomputed: Some(1),
         unlive: vec![unlive()],
         ty: "invoice".into(),
@@ -775,6 +777,10 @@ fn type_description() -> TypeDescription {
         stranded: 1,
         cut: vec!["2024a".into()],
         constraints: vec![constraint_decl()],
+        unique: vec![UniqueDecl {
+            name: "u".into(),
+            fields: vec!["f".into()],
+        }],
         value_types: vec![ValueTypeDecl {
             name: "money".into(),
             kind: StorageKind::Decimal,
@@ -805,6 +811,7 @@ fn type_description() -> TypeDescription {
         lineage: TypeLineage {
             sourced: true,
             insert_only: true,
+            head_only: true,
             retired_by: RetiredBy::Verbs,
             view_of: Some("t".into()),
             renamed: vec![renamed()],
@@ -1973,6 +1980,8 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 commit_window_max: 18,
                 held_window_records: 25,
                 held_window_secs: 26,
+                embed_retry_first_ms: 27,
+                embed_retry_max_ms: 28,
                 max_graph_nodes: 6,
                 max_offset: 7,
                 max_set_changes: 8,

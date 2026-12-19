@@ -351,7 +351,7 @@ fn settled(
     window: &Window,
 ) -> Result<Settled> {
     if let Some(through) = &preflight::through(window, view.position(), Act::Purge)? {
-        let at = lake.engine.view(Some(*through))?;
+        let at = preflight::then(lake, *through, Act::Purge)?;
         let past = settle_at(lake, at.as_ref(), ontology, (source, ty), &|_: Position| {
             true
         })?;

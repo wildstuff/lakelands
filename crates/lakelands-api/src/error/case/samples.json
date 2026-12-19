@@ -1650,6 +1650,11 @@
    "type": "t"
   },
   {
+   "code": "head_only_past",
+   "position": 1,
+   "type": "t"
+  },
+  {
    "code": "kept_over_thinned",
    "type": "t",
    "view": "t"
@@ -2385,6 +2390,10 @@
    "renamed": "f",
    "type": "t",
    "unnamed": true
+  },
+  {
+   "code": "head_only_kept",
+   "type": "t"
   },
   {
    "code": "migration_to_view",

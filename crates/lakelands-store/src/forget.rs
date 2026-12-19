@@ -1044,7 +1044,7 @@ impl Job for Forget {
         {
             let window = preflight::window_of(id, Of::Forget)?;
             if let Some(through) = &preflight::through(&window, head, Of::Forget)? {
-                let past = lake.engine.view(Some(*through))?;
+                let past = preflight::then(lake, *through, Of::Forget)?;
                 // A removal act written after the report selects what it
                 // counted, wherever it came: what is left moves (099).
                 let earlier = crate::remove::acts(lake, view)?;
@@ -1383,7 +1383,7 @@ impl Forget {
         if all.iter().all(|r| self.walked.contains(&r.at)) {
             return Ok(());
         }
-        let past = lake.engine.view(Some(*through))?;
+        let past = preflight::then(lake, *through, Of::Forget)?;
         let seen = selection_events(lake, past.as_ref(), &self.set, &all)?;
         preflight::same(
             &self.window,

@@ -1106,6 +1106,10 @@ fn falls_back(
             if d.fields.iter().any(vectors) {
                 why.push(format!("`{name}` keeps vectors"));
             }
+            // Its past states are gone: a refold reads it from the start.
+            if d.head_only {
+                why.push(format!("`{name}` keeps its current state alone"));
+            }
             if d.relations.iter().any(|r| r.via.is_none()) {
                 why.push(format!("`{name}` has a relation carried by link records"));
             }
@@ -1278,6 +1282,8 @@ impl Swept {
 #[derive(Default)]
 struct Reclaiming {
     beside: bool,
+    /// Whether no output is left whose value may go.
+    cooled: bool,
     journal: bool,
     before: Option<u64>,
     after: Option<u64>,
@@ -1287,6 +1293,9 @@ struct Reclaiming {
 
 /// What one turn of a reclaim gives back, at most: 10 MiB of free pages.
 const RECLAIM_TURN: u64 = 10 << 20;
+
+/// How many outputs a turn of a reclaim lets go of the value of.
+pub(super) const OUTPUT_TURN: u32 = 512;
 
 impl Reclaiming {
     /// One step: whether free pages are left for the next. A step that
@@ -1525,7 +1534,9 @@ impl Restate {
         Ok(Stepped::More)
     }
 
-    /// One turn of the reclaim: the journal truncated first, then at most
+    /// One turn of the reclaim: the embedding outputs no head vector came
+    /// from leave the projection first ([`OUTPUT_TURN`] a turn), the journal
+    /// is truncated, then at most
     /// [`RECLAIM_TURN`] of free pages a turn, and the last turn tells what
     /// came back. A step that fails ends it, owed.
     fn reclaim(&mut self, lake: &Lake) -> Result<Stepped> {
@@ -1534,6 +1545,12 @@ impl Restate {
         };
         if !std::mem::replace(&mut r.beside, true) {
             r.run(lake, Compact::Beside)?;
+        }
+        if !r.cooled {
+            if r.run(lake, Compact::Outputs(OUTPUT_TURN))? {
+                return Ok(Stepped::More);
+            }
+            r.cooled = true;
         }
         let how = match std::mem::replace(&mut r.journal, true) {
             true => Compact::Pages(RECLAIM_TURN),

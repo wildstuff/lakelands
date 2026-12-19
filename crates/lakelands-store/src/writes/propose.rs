@@ -811,7 +811,11 @@ impl Call<'_> {
             let then = self.lake.engine.view(Some(p.position))?.get(ty, key)?;
             let now = view.get(ty, key)?;
             let made = crate::backed::call_now(self.lake, w, view.as_ref(), ty, now.as_ref())?;
-            if !made.iter().any(|(f, i)| f == field && i == input) {
+            // A type kept at its head alone has no state then to judge
+            // against: its key written since is a conflict (137).
+            let alone = w.ontology.ty(ty).is_ok_and(|t| t.head_only);
+            let since = alone && now.as_ref().is_some_and(|r| r.position > p.position);
+            if since || !made.iter().any(|(f, i)| f == field && i == input) {
                 let version = |r: Option<&lakelands_api::record::StoredRecord>| {
                     r.map_or(Version(0), |r| r.version)
                 };
