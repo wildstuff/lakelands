@@ -834,6 +834,13 @@ impl Call<'_> {
         // The references it may move, told as `shown_report` tells them, and
         // the live records it computes again (062).
         let (mut unlived, mut recomputed) = (Unlived::of(&m.to, &moved, &sees), 0);
+        // A conversion that merges the values of a uniqueness leaves its
+        // records sharing them (133): walked as the migration leaves them,
+        // where it is not a proposal's to be walked at its accept.
+        let mut shared = declaration::Shared::new(&before, &m.to, &m.renames, &sees);
+        if judging.tells() {
+            shared = declaration::Shared::new(&m.to, &m.to, &[], &sees);
+        }
         let mut report = shaped(view, (&sees, &onto), &before, m, |r| {
             for (field, records, samples) in fills.iter_mut().filter(|_| !r.retired) {
                 let held = m.renames.iter().find(|(_, to)| to == field);
@@ -848,8 +855,9 @@ impl Call<'_> {
             }
             if !r.retired {
                 recomputed += u64::from(again && !sees.withheld(r));
-                if !breaking.is_empty() || unlived.watches() {
+                if !breaking.is_empty() || unlived.watches() || shared.walks() {
                     let is = migrated(&BTreeMap::new(), &m.to, r, convert(&before, m, r)?)?;
+                    shared.note(&is);
                     if !breaking.is_empty() {
                         tally(&mut breaking, r, &is)?;
                     }
@@ -870,6 +878,7 @@ impl Call<'_> {
                 None => Ok(()),
             }
         })?;
+        shared.refused()?;
         let filled = |(field, records, sample_keys)| FieldFill {
             field,
             records,
