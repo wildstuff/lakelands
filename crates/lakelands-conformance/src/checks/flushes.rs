@@ -31,6 +31,11 @@ check!(
     given
 );
 check!(
+    CLEAN_CLOSE_SKIPS_THE_FLUSH = a_close_that_wrote_nothing_flushes_nothing,
+    "lakelands#2255 and 132: closing a reopened lake that wrote nothing flushes nothing, the mirror of a clean open, and the next open settles nothing",
+    given
+);
+check!(
     LOST_LEASE_TAKEN = a_lost_lease_taken_is_flushed_before_a_seal_and_fenced_past,
     "132: a `lease_taken` lost in a power cut before its flush, its fold kept, leaves the log without it and the next fence past the log's; a seal before any append flushes it first",
     given
@@ -140,6 +145,22 @@ async fn rolled_back(store: Store, given: &Given) -> Result<Option<Rolled>, Fail
     let settled = flushes(lake) - from;
     let after = fences(store.as_ref()).await?;
     Ok(Some((clean, settled, before, after)))
+}
+
+async fn a_close_that_wrote_nothing_flushes_nothing(store: Store, given: Given) -> Held {
+    let Some(lake) = noted(&store, &given).await? else {
+        return Ok(());
+    };
+    let store = cut(store, &given, lake, Power::Clean).await?;
+    let from = flushes(lake);
+    let store = cut(store, &given, lake, Power::Clean).await?;
+    let closed = flushes(lake) - from;
+    ensure!(
+        closed == 0,
+        "closing a lake that wrote nothing, and opening it again, flushed {closed} times"
+    );
+    Lake::of(store.as_ref()).read("note", "n1").await?;
+    Ok(())
 }
 
 async fn a_lease_rolled_back_still_takes_a_fence_past_the_log(store: Store, given: Given) -> Held {
