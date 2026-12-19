@@ -83,7 +83,7 @@ fn name_ids<'a>(r: &mut Read<'_>, wanted: impl IntoIterator<Item = &'a str>) -> 
     r.db.column(&query, &[&wanted])
 }
 
-/// The records in force at the position `$2`, `r`, each beside its head
+/// The records in force at the position `$at`, `r`, each beside its head
 /// `h`, from the table `records` and its heads: read in key order, they
 /// are a walk of the heads' primary key, each head's state sought by a
 /// seek (`History::at_head` says why not by a join). At the head it is
@@ -92,10 +92,10 @@ fn name_ids<'a>(r: &mut Read<'_>, wanted: impl IntoIterator<Item = &'a str>) -> 
 /// kept name deletes the states its key held, so a kept key holds one
 /// state and the seek meets only it; a stored type's keys often hold many,
 /// and none of the others is read.
-fn in_force_sql(records: &str, head: bool) -> String {
+fn in_force_sql(records: &str, head: bool, at: usize) -> String {
     let at = match head {
-        true => "x.since = h.since AND x.since <= $2",
-        false => "x.since <= $2 ORDER BY x.since DESC",
+        true => format!("x.since = h.since AND x.since <= ${at}"),
+        false => format!("x.since <= ${at} ORDER BY x.since DESC"),
     };
     format!(
         "{records}_head h CROSS JOIN LATERAL (SELECT x.* FROM {records} x \
@@ -153,7 +153,7 @@ fn records_after_sql(
     }
     format!(
         "SELECT {RECORD} FROM {} WHERE h.ty = $1 {from} {text} {range} ORDER BY h.key LIMIT $3",
-        in_force_sql(records, false)
+        in_force_sql(records, false, 2)
     )
 }
 
@@ -186,7 +186,7 @@ fn key_range(column: &str, range: Option<&KeyRange>, at: usize) -> String {
 fn count_in_force_sql(records: &str, head: bool, range: Option<&KeyRange>) -> String {
     let (from, f) = match head {
         true => (format!("{records}_head h WHERE h.since <= $2 AND"), "h"),
-        false => (format!("{} WHERE", in_force_sql(records, false)), "r"),
+        false => (format!("{} WHERE", in_force_sql(records, false, 2)), "r"),
     };
     format!(
         "SELECT COUNT(*) FROM {from} h.ty = $1 \
@@ -215,11 +215,7 @@ fn unvectored_sql(records: &str, vectors: &str, head: bool) -> String {
         )
     } else {
         (
-            format!(
-                "{records}_head h CROSS JOIN LATERAL (SELECT x.flags FROM {records} x \
-                 WHERE x.ty = h.ty AND x.key = h.key AND x.since <= $5 \
-                 ORDER BY x.since DESC LIMIT 1) r"
-            ),
+            in_force_sql(records, false, 5),
             format!("r.flags & {} = 0", projection::RETIRED),
         )
     };

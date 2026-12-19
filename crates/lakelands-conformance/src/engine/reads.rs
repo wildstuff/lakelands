@@ -6052,29 +6052,30 @@ fn unvectored_names_the_one_record_without_its_vector(engine: &dyn LakeEngine) -
         },
     )?;
     let (ty, fields) = (TypeName::from("t"), [FieldName::from("v")]);
-    let head = view(engine, None)?;
-    let ask = |after: Option<&str>, n: u32| -> Result<Vec<String>, Failure> {
-        let after = after.map(RecordKey::from);
-        let keys = head
-            .unvectored(&ty, &fields, after.as_ref(), n)
-            .must("asking the records without a vector")?;
+    let ask = |at: Option<u64>, after: Option<&str>, n: u32| -> Result<Vec<String>, Failure> {
+        let (view, after) = (view(engine, at.map(Position))?, after.map(RecordKey::from));
+        let keys = view.unvectored(&ty, &fields, after.as_ref(), n);
+        let keys = keys.must("asking the records without a vector")?;
         Ok(keys.iter().map(|k| k.to_string()).collect())
     };
+    let live = ["k0003", "k0005", "k0007"];
+    is!(ask(None, None, 64)?, live, "the live ones, restricted too");
+    is!(ask(None, Some("k0003"), 64)?, ["k0005", "k0007"], "after 3");
+    is!(ask(None, Some("k0007"), 64)?, [""; 0], "after the last");
+    is!(ask(None, None, 1)?, ["k0003"], "a page of one");
+    is!(ask(None, None, 0)?, [""; 0], "a page of none");
+    // Later: k0010 first put, k0005 retired (mem holds vectors at the head only).
+    let mut gone = record("t", "k0005", json!({}), 2);
+    gone.retired = true;
+    fold(engine, 2, |p| {
+        p.put_record(&record("t", "k0010", json!({}), 2))?;
+        p.put_record(&gone)
+    })?;
     is!(
-        ask(None, 64)?,
-        ["k0003", "k0005", "k0007"],
-        "the live records without a vector, a restricted one among them and a retired one not"
+        ask(None, None, 64)?,
+        ["k0003", "k0007", "k0010"],
+        "the head"
     );
-    is!(ask(Some("k0003"), 64)?, ["k0005", "k0007"], "after k0003");
-    is!(
-        ask(Some("k0007"), 64)?,
-        Vec::<String>::new(),
-        "after the last"
-    );
-    is!(ask(None, 1)?, ["k0003"], "a page of one");
-    is!(ask(None, 0)?, Vec::<String>::new(), "a page of none");
-    fold_one(engine, 2, record("t", "k0010", json!({}), 2))?;
-    let then = view(engine, Some(Position(1)))?.unvectored(&ty, &fields, None, 64);
-    is!(then.must("behind the head")?.len(), 3, "behind the head");
+    is!(ask(Some(1), None, 64)?, live, "behind the head");
     Ok(())
 }

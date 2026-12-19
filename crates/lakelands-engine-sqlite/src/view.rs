@@ -96,6 +96,15 @@ fn key_range_len(range: Option<&KeyRange>) -> usize {
     })
 }
 
+/// The condition that `r` is the state of the id `k.id` in force at the
+/// position bound as `?n`: the latest at or before it, if not yet ended.
+fn state_at(n: usize) -> String {
+    format!(
+        "r.rowid = (SELECT rowid FROM records WHERE id = k.id AND since <= ?{n} \
+         ORDER BY since DESC LIMIT 1) AND (r.until IS NULL OR r.until > ?{n})"
+    )
+}
+
 /// The statement that reads a kept name (`lakelands_api::seam::KEPT_PREFIX`):
 /// `select` of its states in force at the position `?2`, from the key
 /// that `after` numbers, inside the interval `range` whose ends the
@@ -125,8 +134,8 @@ fn kept_sql(
     }
     format!(
         "SELECT {select} FROM keys k CROSS JOIN records r \
-         WHERE k.ty = ?1 {from} AND r.rowid = (SELECT rowid FROM records WHERE id = k.id \
-         AND since <= ?2 ORDER BY since DESC LIMIT 1) AND (r.until IS NULL OR r.until > ?2) {tail}"
+         WHERE k.ty = ?1 {from} AND {} {tail}",
+        state_at(2)
     )
 }
 
@@ -177,7 +186,7 @@ fn unvectored_sql(fields: usize, head: bool) -> String {
     let held = if head {
         "v.until IS NULL"
     } else {
-        "v.since <= ?4 AND (v.until IS NULL OR v.until > ?4)"
+        &holds_at(4)
     };
     let first = if head { 4 } else { 5 };
     let none = (0..fields)
@@ -193,9 +202,7 @@ fn unvectored_sql(fields: usize, head: bool) -> String {
     let in_force = if head {
         "r.until IS NULL AND r.flags & 1 = 0".to_owned()
     } else {
-        "r.rowid = (SELECT rowid FROM records WHERE id = k.id AND since <= ?4 \
-         ORDER BY since DESC LIMIT 1) AND (r.until IS NULL OR r.until > ?4) AND r.flags & 1 = 0"
-            .to_owned()
+        format!("{} AND r.flags & 1 = 0", state_at(4))
     };
     format!(
         "SELECT k.key FROM keys k CROSS JOIN records r ON r.id = k.id \
