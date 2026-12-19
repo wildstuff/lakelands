@@ -34,6 +34,17 @@ check!(
     "lakelands#2206 and 133: a rename a migration makes is carried into the uniqueness that names the field, which still holds under the new name; a migration that drops a field a uniqueness names is refused `unique_field_undeclared`; a declaration that adds a field to a uniqueness walks nothing, and one that drops the uniqueness frees every value"
 );
 
+check!(
+    UNIQUE_WALK_CANONICAL = a_walk_compares_decimals_and_numbers_in_their_canonical_form,
+    "lakelands#2206 and 133: the walk compares a decimal and a number as a write does: `12450.00` and `12450` share a decimal uniqueness, and `12450.0` and `12450` a number one"
+);
+
+check!(
+    UNIQUE_WALK_KIND_CHANGE =
+        a_migration_that_changes_a_fields_kind_walks_the_records_it_leaves_sharing,
+    "lakelands#2206 and 133: a migration that changes the kind of a field a uniqueness names walks the records as it converts them, and one that leaves records sharing values in the new kind is refused `unique_left_broken`, appending nothing; with the sharing record retired it is taken"
+);
+
 /// A type of `no`, `code` and `region`, with `unique` declared over them.
 fn acct(unique: Value) -> Value {
     let field = |n: &str| json!({"name": n, "type": {"kind": "text"}, "authority": "authored"});
@@ -215,6 +226,67 @@ async fn a_migration_carries_a_rename_into_a_uniqueness_and_a_loosening_walks_no
     let a = try_declare(&l, loose).await?;
     ensure!(a.is_ok(), "a uniqueness is dropped: {a:?}");
     l.upsert("acct", "e", json!({"no": "e", "ref": "x", "region": "s"}))
+        .await?;
+    Ok(())
+}
+
+/// `acct` with its `code` a decimal and its `region` a number.
+fn measured(unique: Value) -> Value {
+    let mut t = acct(unique);
+    t["fields"][1]["type"] = json!({"kind": "decimal"});
+    t["fields"][2]["type"] = json!({"kind": "number"});
+    t
+}
+
+/// `acct` with its `code` of `kind`, `by_code` over it.
+fn coded(kind: &str, unique: Value) -> Value {
+    let mut t = acct(unique);
+    t["fields"][1]["type"] = json!({"kind": kind});
+    t
+}
+
+async fn a_walk_compares_decimals_and_numbers_in_their_canonical_form(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(measured(json!([]))).await?;
+    let (a, b) = (
+        json!({"no": "a", "code": "12450.00", "region": 12450.0}),
+        json!({"no": "b", "code": "12450", "region": 12450}),
+    );
+    l.upsert("acct", "a", a).await?;
+    l.upsert("acct", "b", b).await?;
+    for field in ["code", "region"] {
+        let a = try_declare(&l, measured(by_code(&[field]))).await?;
+        ensure!(
+            left(&a) == Some((2, pairs(&[("a", "b")]), false)),
+            "`{field}` is compared in its canonical form: {a:?}"
+        );
+    }
+    l.retire("acct", "b").await?;
+    let a = try_declare(&l, measured(by_code(&["code"]))).await?;
+    ensure!(a.is_ok(), "retired, they share nothing: {a:?}");
+    Ok(())
+}
+
+async fn a_migration_that_changes_a_fields_kind_walks_the_records_it_leaves_sharing(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare_json(coded("text", by_code(&["code"]))).await?;
+    l.upsert("acct", "a", json!({"no": "a", "code": "1.0"}))
+        .await?;
+    l.upsert("acct", "b", json!({"no": "b", "code": "1.00"}))
+        .await?;
+    let to = type_of(coded("decimal", by_code(&["code"])))?;
+    let a = l
+        .cat
+        .migrate(&l.own, lakelands_api::write::Migration::to(to))
+        .await;
+    ensure!(
+        left(&a) == Some((2, pairs(&[("a", "b")]), false)),
+        "a conversion that merges them is refused: {a:?}"
+    );
+    l.retire("acct", "b").await?;
+    l.migrate(type_of(coded("decimal", by_code(&["code"])))?)
         .await?;
     Ok(())
 }

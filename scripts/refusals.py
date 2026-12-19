@@ -249,6 +249,8 @@ def shown(ty):
     """A parameter's type as the page says it, and whether it is optional."""
     optional = ty.startswith("Option<")
     kind, listed = bare(ty)
+    if re.search(r"<\(\w+,\s*\w+\)>", ty):
+        return f"list of pairs of {kind}", optional
     return (f"list of {kind}" if listed else kind), optional
 
 

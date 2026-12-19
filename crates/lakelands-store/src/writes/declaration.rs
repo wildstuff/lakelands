@@ -496,82 +496,22 @@ impl Call<'_> {
         report
     }
 
-    /// A declaration that adds a uniqueness, or makes one stricter (a field
-    /// dropped from its list, or one of its fields changed in kind), walks
-    /// the records of its type in force once, and is refused if any share
-    /// its values: how many, and the first sixteen pairs in key order that
-    /// its author is shown (133). One that loosens or drops a uniqueness
-    /// walks nothing.
+    /// A declaration that adds a uniqueness, or makes one stricter, walks
+    /// the records of its type in force once ([`Shared`]); one that loosens
+    /// or drops a uniqueness walks nothing (133).
     fn unique_walked(&self, w: &Writer, view: &dyn ProjectionView, t: &TypeDecl) -> Result<()> {
         let Some(held) = w.ontology.types.get(&t.name).map(|e| &e.decl) else {
             return Ok(());
         };
-        let kind = |d: &TypeDecl, f: &FieldName| d.field(f).map(|x| x.ty.kind);
-        let stricter = |u: &UniqueDecl| {
-            let Some(was) = held.unique.iter().find(|x| x.name == u.name) else {
-                return true;
-            };
-            was.fields.iter().any(|f| !u.fields.contains(f))
-                || u.fields
-                    .iter()
-                    .any(|f| kind(held, f).is_some_and(|k| Some(k) != kind(t, f)))
-        };
         let sight = Sight::held(self.who, &w.ontology);
-        for u in t.unique.iter().filter(|u| stricter(u)) {
-            let mut groups: BTreeMap<Vec<String>, Vec<StoredRecord>> = BTreeMap::new();
+        let mut shared = Shared::new(held, t, &[], &sight);
+        if shared.walks() {
             super::live(view, &t.name, |r| {
-                let claim = |f: &FieldName| {
-                    let (v, kind) = (r.fields.get(f)?, kind(t, f)?);
-                    match kind {
-                        _ if v.is_null() => None,
-                        lakelands_api::ontology::StorageKind::Decimal => {
-                            let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
-                            Some(lakelands_api::canonical::decimal(&text))
-                        }
-                        lakelands_api::ontology::StorageKind::Number => {
-                            lakelands_core::engines::lookup_token(v, Some(kind))
-                        }
-                        _ => Some(v.to_string()),
-                    }
-                };
-                let claims: Option<Vec<String>> = u.fields.iter().map(claim).collect();
-                if let (false, Some(c)) = (r.retired, claims) {
-                    groups.entry(c).or_default().push(r.clone());
-                }
+                shared.note(r);
                 Ok(())
             })?;
-            let shown = |r: &StoredRecord| {
-                sight.answers(&t.name, r)
-                    && u.fields
-                        .iter()
-                        .all(|f| t.field(f).is_some_and(|x| sight.field_access(t, x).reads()))
-            };
-            let (mut records, mut pairs, mut unshown) = (0, Vec::new(), false);
-            for mut group in groups.into_values().filter(|g| g.len() > 1) {
-                records += group.len() as u64;
-                group.sort_by(|a, b| a.key.cmp(&b.key));
-                for later in &group[1..] {
-                    if shown(&group[0]) && shown(later) {
-                        pairs.push((group[0].key.clone(), later.key.clone()));
-                    } else {
-                        unshown = true;
-                    }
-                }
-            }
-            if records > 0 {
-                pairs.sort();
-                pairs.truncate(16);
-                let case = Case::UniqueLeftBroken {
-                    unique: u.name.clone(),
-                    ty: Box::new(t.name.clone()),
-                    records,
-                    pairs,
-                    unshown,
-                };
-                return Err(Error::constraint(None, case));
-            }
         }
-        Ok(())
+        shared.refused()
     }
 
     /// Reads a migration as its author's view of its type ([`as_author`]),
@@ -2014,3 +1954,105 @@ pub(super) fn no_link_relation(ty: &TypeName, relation: &RelationName) -> Error 
 
 #[cfg(test)]
 mod tests;
+
+/// The records of a type in force that share the values of a uniqueness its
+/// declaration adds or makes stricter (a field dropped from its list, or
+/// one of its fields changed in kind; a rename alone is not): how many,
+/// and the first sixteen pairs in key order that its author is shown (133).
+pub(super) struct Shared<'a> {
+    to: &'a TypeDecl,
+    sight: &'a Sight<'a>,
+    /// Each stricter uniqueness, with its records by claim: the key, and
+    /// whether the author is shown the record and the fields it names.
+    walked: Vec<(&'a UniqueDecl, Groups)>,
+}
+
+/// Records by their claim: the key, and whether it is shown.
+type Groups = BTreeMap<Vec<String>, Vec<(RecordKey, bool)>>;
+
+impl<'a> Shared<'a> {
+    /// What `to` makes stricter than `was`, where `renames` name the fields
+    /// it carries under a new name.
+    pub(super) fn new(
+        was: &TypeDecl,
+        to: &'a TypeDecl,
+        renames: &[(FieldName, FieldName)],
+        sight: &'a Sight<'a>,
+    ) -> Self {
+        fn new<'f>(rs: &'f [(FieldName, FieldName)], f: &'f FieldName) -> &'f FieldName {
+            rs.iter().find(|(o, _)| o == f).map_or(f, |(_, n)| n)
+        }
+        let kind = |d: &TypeDecl, f: &FieldName| d.field(f).map(|x| x.ty.kind);
+        let stricter = |u: &UniqueDecl| {
+            let Some(was_u) = was.unique.iter().find(|x| x.name == u.name) else {
+                return true;
+            };
+            was_u
+                .fields
+                .iter()
+                .any(|f| !u.fields.contains(new(renames, f)))
+                || was_u
+                    .fields
+                    .iter()
+                    .any(|f| kind(was, f).is_some_and(|k| Some(k) != kind(to, new(renames, f))))
+        };
+        let walked = to.unique.iter().filter(|u| stricter(u));
+        let walked = walked.map(|u| (u, BTreeMap::new())).collect();
+        Self { to, sight, walked }
+    }
+
+    /// Whether any uniqueness is to be walked.
+    pub(super) fn walks(&self) -> bool {
+        !self.walked.is_empty()
+    }
+
+    /// A record `to` holds, as it will be held: counted if live.
+    pub(super) fn note(&mut self, r: &StoredRecord) {
+        if r.retired {
+            return;
+        }
+        for (u, groups) in &mut self.walked {
+            let Some(claim) = super::unique::claims(self.to, &u.fields, r) else {
+                continue;
+            };
+            let read = |f: &FieldName| {
+                (self.to.field(f)).is_some_and(|x| self.sight.field_access(self.to, x).reads())
+            };
+            let shown = self.sight.answers(&self.to.name, r) && u.fields.iter().all(read);
+            groups
+                .entry(claim)
+                .or_default()
+                .push((r.key.clone(), shown));
+        }
+    }
+
+    /// Refused if records share the values of a uniqueness walked.
+    pub(super) fn refused(self) -> Result<()> {
+        for (u, groups) in self.walked {
+            let (mut records, mut pairs, mut unshown) = (0, Vec::new(), false);
+            for mut group in groups.into_values().filter(|g| g.len() > 1) {
+                records += group.len() as u64;
+                group.sort();
+                for later in &group[1..] {
+                    match group[0].1 && later.1 {
+                        true => pairs.push((group[0].0.clone(), later.0.clone())),
+                        false => unshown = true,
+                    }
+                }
+            }
+            if records > 0 {
+                pairs.sort();
+                pairs.truncate(16);
+                let case = Case::UniqueLeftBroken {
+                    unique: u.name.clone(),
+                    ty: Box::new(self.to.name.clone()),
+                    records,
+                    pairs,
+                    unshown,
+                };
+                return Err(Error::constraint(None, case));
+            }
+        }
+        Ok(())
+    }
+}

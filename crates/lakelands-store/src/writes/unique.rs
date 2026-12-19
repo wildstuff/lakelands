@@ -40,7 +40,11 @@ fn claim(kind: StorageKind, v: &Value) -> Option<String> {
 }
 
 /// The claim `r` holds under `fields`, `None` where one is without a value.
-fn claims(decl: &TypeDecl, fields: &[FieldName], r: &StoredRecord) -> Option<Vec<String>> {
+pub(super) fn claims(
+    decl: &TypeDecl,
+    fields: &[FieldName],
+    r: &StoredRecord,
+) -> Option<Vec<String>> {
     fields
         .iter()
         .map(|f| claim(decl.field(f)?.ty.kind, r.fields.get(f)?))

@@ -380,6 +380,8 @@ pub const ALL: &[Check] = &[
     unique_walk::UNIQUE_WALK_UNSHOWN,
     unique_walk::UNIQUE_WALK_AT_ACCEPT,
     unique_walk::UNIQUE_MIGRATION_CARRIES_AND_FREES,
+    unique_walk::UNIQUE_WALK_CANONICAL,
+    unique_walk::UNIQUE_WALK_KIND_CHANGE,
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,

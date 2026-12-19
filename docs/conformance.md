@@ -433,6 +433,8 @@ belongs in the suite, not beside one engine:
 - `a_pair_the_caller_may_not_read_is_counted_and_not_named` — lakelands#2206 and 133: a record the declaring caller may not read is counted in `unique_left_broken` and left out of its pairs, `unshown` saying so
 - `a_proposed_uniqueness_is_walked_at_its_accept` — lakelands#2206 and 133: a proposal that adds a uniqueness is walked when it is accepted and not when it is proposed: records written between the two that share its values refuse the accept `unique_left_broken`, and records that shared them already do not refuse the proposal
 - `a_migration_carries_a_rename_into_a_uniqueness_and_a_loosening_walks_nothing` — lakelands#2206 and 133: a rename a migration makes is carried into the uniqueness that names the field, which still holds under the new name; a migration that drops a field a uniqueness names is refused `unique_field_undeclared`; a declaration that adds a field to a uniqueness walks nothing, and one that drops the uniqueness frees every value
+- `a_walk_compares_decimals_and_numbers_in_their_canonical_form` — lakelands#2206 and 133: the walk compares a decimal and a number as a write does: `12450.00` and `12450` share a decimal uniqueness, and `12450.0` and `12450` a number one
+- `a_migration_that_changes_a_fields_kind_walks_the_records_it_leaves_sharing` — lakelands#2206 and 133: a migration that changes the kind of a field a uniqueness names walks the records as it converts them, and one that leaves records sharing values in the new kind is refused `unique_left_broken`, appending nothing; with the sharing record retired it is taken
 
 **constraints extremes**
 
