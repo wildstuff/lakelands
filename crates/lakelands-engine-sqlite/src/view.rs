@@ -177,9 +177,10 @@ fn records_after_sql(
     )
 }
 
-/// The statement of [`ProjectionView::unvectored`] at the head: the keys of
-/// live records of `?1` after `?2`, at most `?3`, with no vector row in
-/// force under at least one of the `fields` named from `?4`.
+/// The statement of [`ProjectionView::unvectored`] at the head, or at the
+/// position `?4` where `head` is false: the keys of live records of `?1`
+/// after `?2`, at most `?3`, with no vector row in force under at least one
+/// of the `fields` named from `?4` (`?5` at a position).
 fn unvectored_sql(fields: usize, head: bool) -> String {
     // A vector is held at a position when a row of it began by then and has
     // not ended by it; at the head, when none has ended.

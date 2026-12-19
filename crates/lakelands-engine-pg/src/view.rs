@@ -197,9 +197,10 @@ fn count_in_force_sql(records: &str, head: bool, range: Option<&KeyRange>) -> St
     )
 }
 
-/// The statement of [`ProjectionView::unvectored`] at the head: the keys of
-/// live records of `$1` after `$2`, at most `$3`, with no vector row in
-/// force under at least one of the fields `$4` names.
+/// The statement of [`ProjectionView::unvectored`] at the head, or at the
+/// position `$5` where `head` is false: the keys of live records of `$1`
+/// after `$2`, at most `$3`, with no vector row in force under at least one
+/// of the fields `$4` names.
 fn unvectored_sql(records: &str, vectors: &str, head: bool) -> String {
     // A vector is held at a position when a row of it began by then and has
     // not ended by it ($5); at the head, when none has ended.
