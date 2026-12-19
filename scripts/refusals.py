@@ -137,6 +137,7 @@ def bare(ty):
     it is a list."""
     ty = re.sub(r"^(?:Option|Box)<(.*)>$", r"\1", ty)
     ty = re.sub(r"^(?:Option|Box)<(.*)>$", r"\1", ty)
+    ty = re.sub(r"\((\w+),\s*\w+\)", r"\1", ty)
     listed = re.match(r"^Vec<(.*)>$", ty)
     ty = listed.group(1) if listed else ty
     return ty.split("::")[-1], bool(listed)
@@ -220,7 +221,7 @@ def catalog():
             for e in ENTRY.finditer(entries):
                 cdoc = " ".join(l.strip()[3:].strip() for l in e.group(1).splitlines() if l.strip())
                 params = []
-                fields = r"((?:#\[[^\]]*\]\s*)*)(\w+)\s*:\s*([\w:<>]+(?:<[\w:<>]+>)?)"
+                fields = r"((?:#\[[^\]]*\]\s*)*)(\w+)\s*:\s*((?:[\w:<>]|\([\w:<>, ]*\))+(?:<[\w:<>]+>)?)"
                 for attrs, name, ty in re.findall(fields, e.group(3) or ""):
                     wire = re.search(r'rename\s*=\s*"([^"]+)"', attrs)
                     params.append((name, wire.group(1) if wire else name, ty))
@@ -248,6 +249,8 @@ def shown(ty):
     """A parameter's type as the page says it, and whether it is optional."""
     optional = ty.startswith("Option<")
     kind, listed = bare(ty)
+    if re.search(r"<\(\w+,\s*\w+\)>", ty):
+        return f"list of pairs of {kind}", optional
     return (f"list of {kind}" if listed else kind), optional
 
 
@@ -641,6 +644,8 @@ SAMPLE = {
 def sample_of(ty, sets, depth=0):
     """A value of a parameter's type, as the wire writes it."""
     kind, listed = bare(ty)
+    if listed and re.search(r"<\(\w+,\s*\w+\)>", ty):
+        return [[SAMPLE[kind]] * 2]
     if kind in SAMPLE:
         one = SAMPLE[kind]
     elif kind in NAMED:
