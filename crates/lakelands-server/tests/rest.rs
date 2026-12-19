@@ -1043,6 +1043,8 @@ async fn an_ingest_ended_early_takes_the_body_beside_its_answer() {
 /// host is lakelands#2306.
 #[tokio::test]
 async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window() {
+    // INTERIM: lakelands#2306 — the Linux count does not tell the fix apart;
+    // it goes when a proof that does not depend on the host's buffers lands.
     const WINDOWS: usize = if cfg!(target_os = "macos") {
         30_000
     } else {
@@ -1133,6 +1135,8 @@ async fn an_answer_past_the_body_bound_needs_a_client_that_reads() {
     // runner, whose buffers are larger, so no smaller count holds on every
     // host: INTERIM, and lakelands#2306 is the proof that does not depend
     // on the host.
+    // INTERIM: lakelands#2306 — the count is the one every host stalls at;
+    // it goes when a proof that does not depend on the host's buffers lands.
     const WINDOWS: usize = 100_000;
     const STALL: std::time::Duration = std::time::Duration::from_secs(15);
     let store = rest_lake(Backend::Memory).await;
