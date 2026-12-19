@@ -165,10 +165,11 @@ async fn an_addressed_redelivery_with_a_fresh_candidate_is_a_duplicate(store: St
     );
     ensure!(count(&l, "feed").await? == 1, "one record in force");
     delivered(&l, "h2", json!({"code": "B", "n": 1})).await?;
-    let mixed = vec![
+    let mut mixed = vec![
         feed_record("c4", json!({"code": "A", "n": 3})),
-        feed_record("c5", json!({"code": "B", "n": "many"})),
+        feed_record("c5", json!({"code": "B", "n": 2})),
     ];
+    mixed[1].expected_version = Some(Version(9)); // stale: refused past the resolve
     let done = fed(&l, kept("page"), mixed).await?;
     ensure!(
         named(&done) == [RecordKey::from("c1")],
@@ -178,8 +179,7 @@ async fn an_addressed_redelivery_with_a_fresh_candidate_is_a_duplicate(store: St
 }
 
 async fn delivered(l: &Lake, key: &str, fields: Value) -> Result<Vec<Committed>, crate::Failure> {
-    let one = vec![feed_record(key, fields)];
-    fed(l, IngestOpts::default(), one).await
+    fed(l, IngestOpts::default(), vec![feed_record(key, fields)]).await
 }
 
 async fn a_proposed_addressed_write_resolves_when_it_is_accepted(store: Store) -> Held {
