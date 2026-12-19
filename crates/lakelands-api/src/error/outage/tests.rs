@@ -276,11 +276,10 @@ fn a_lake_closed_for_now_is_not_one_not_served() {
     let closed = Error::unavailable(Situation::Closed { lake: "ops".into() });
     let wire = serde_json::to_value(&closed).unwrap();
     assert_eq!(wire["situation"]["code"], "closed");
-    assert_eq!(
-        wire["situation"]["message"],
-        "lake `ops` is closed for now; nothing was read or written"
-    );
+    let said = "lake `ops` is closed for now; nothing was read or written";
+    assert_eq!(wire["situation"]["message"], said);
     let not_served = Error::unavailable(Situation::NotServed { lake: "ops".into() });
-    assert_ne!(serde_json::to_value(&not_served).unwrap()["situation"]["code"], "closed");
+    let other = serde_json::to_value(&not_served).unwrap();
+    assert_ne!(other["situation"]["code"], "closed");
     assert_eq!(serde_json::from_value::<Error>(wire).unwrap(), closed);
 }
