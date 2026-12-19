@@ -15,12 +15,3 @@ slow-timeout = { period = "60s", terminate-after = 25 }
 [[profile.default.overrides]]
 filter = 'test(/every_registered_check|every_engine_check/)'
 slow-timeout = { period = "60s", terminate-after = 50 }
-
-# These two tests write tens of thousands of ingest windows, so their own
-# time is their volume: a few seconds to half a minute alone, and a
-# multiple of that beside the rest of a loaded workspace run, which passes
-# the 60 s `WAIT` they are bound by. They run with the machine to
-# themselves instead of a wider bound.
-[[profile.default.overrides]]
-filter = 'package(lakelands-server) & (test(=a_client_that_writes_everything_first_takes_the_answer_to_every_window) | test(=an_answer_past_the_body_bound_needs_a_client_that_reads))'
-threads-required = "num-cpus"
