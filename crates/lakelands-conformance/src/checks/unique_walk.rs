@@ -47,7 +47,9 @@ fn by_code(fields: &[&str]) -> Value {
 }
 
 /// What a refusal `unique_left_broken` of `acct` says, if that is it.
-fn left<T>(a: &lakelands_api::Result<T>) -> Option<(u64, Vec<(String, String)>, bool)> {
+type Left = (u64, Vec<(String, String)>, bool);
+
+fn left<T>(a: &lakelands_api::Result<T>) -> Option<Left> {
     match case_of(a) {
         Some(Case::UniqueLeftBroken {
             unique,

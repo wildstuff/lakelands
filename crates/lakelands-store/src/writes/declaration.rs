@@ -583,10 +583,10 @@ impl Call<'_> {
         // names it (133).
         let declared: BTreeSet<FieldName> = m.to.fields.iter().map(|f| f.name.clone()).collect();
         for f in m.to.unique.iter_mut().flat_map(|u| u.fields.iter_mut()) {
-            if !declared.contains(f) {
-                if let Some((_, new)) = m.renames.iter().find(|(old, _)| old == f) {
-                    *f = new.clone();
-                }
+            if !declared.contains(f)
+                && let Some((_, new)) = m.renames.iter().find(|(old, _)| old == f)
+            {
+                *f = new.clone();
             }
         }
         if let Some(before) = o.types.get(&m.to.name) {

@@ -304,9 +304,8 @@ async fn an_erased_value_holds_no_claim() {
         .expect("a record without the field holds no claim");
 }
 
-/// A record is judged only where its claim moved: a record that already
-/// shares a claim (the uniqueness was declared over it) is rewritten
-/// in a field outside the uniqueness without refusal (133).
+/// A uniqueness cannot be declared over records that already share a
+/// claim, so a rewrite outside the uniqueness never meets one (133).
 #[tokio::test]
 async fn a_rewrite_outside_the_uniqueness_is_not_judged() {
     let (own, cat) = lake("moved").await;
@@ -334,9 +333,8 @@ async fn a_rewrite_outside_the_uniqueness_is_not_judged() {
         "unique": [{"name": "by_code", "fields": ["code"]}]});
     let again: Declaration = serde_json::from_value(again).expect("a declaration");
     let declared = cat.declare(own, again).await;
-    assert!(declared.is_ok(), "{declared:?}");
+    let refused = format!("{declared:?}");
+    assert!(refused.contains("UniqueLeftBroken"), "{refused}");
     let r = slip("S-2", json!({"free": "t"})).await;
     assert!(r.is_ok(), "{r:?}");
-    let moved = slip("S-2", json!({"code": "x"})).await;
-    assert!(moved.is_ok(), "an unmoved claim is not judged: {moved:?}");
 }
