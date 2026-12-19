@@ -1412,7 +1412,9 @@ impl Call<'_> {
         let key = &opts.idempotency_key;
         let first = match again {
             Some(job) => Ok(Some(Decided::Again(job, head(w)))),
-            None => (self.replay(w, key, view)).map(|f| f.map(Decided::Replayed)),
+            None => {
+                (self.replay(w, (key, opts.by.is_some()), view)).map(|f| f.map(Decided::Replayed))
+            }
         };
         let mut d = Lent(self.decide(w, view, now, 0), pending);
         std::mem::swap(&mut d.0.pending, d.1);
@@ -1420,8 +1422,8 @@ impl Call<'_> {
             return first?.ok_or(gone);
         }
         d.0.shape(op)?;
-        if opts.by.is_some() && !matches!(op, Op::Upsert(..)) {
-            return Err(Error::invalid(Case::ByOnUnaddressed));
+        if !matches!(op, Op::Upsert(..)) {
+            unaddressed(opts)?;
         }
         if let Some(first) = first? {
             return Ok(first);
@@ -1674,8 +1676,16 @@ struct Decision {
     told: Result<Told>,
 }
 
+/// A write that takes no address is refused one (133).
+pub(super) fn unaddressed(opts: &WriteOpts) -> Result<()> {
+    match opts.by {
+        Some(_) => Err(Error::invalid(Case::ByOnUnaddressed)),
+        None => Ok(()),
+    }
+}
+
 /// `outcome` with the key its write went under, where the write was addressed.
-fn keyed_of(mut outcome: Outcome, events: &[Event], by: bool) -> Outcome {
+pub(super) fn keyed_of(mut outcome: Outcome, events: &[Event], by: bool) -> Outcome {
     if let Outcome::Applied { position, key, .. } = &mut outcome {
         let written = events.iter().find(|e| e.position == *position);
         if let (true, Some(Event { body, .. })) = (by, written)

@@ -2,6 +2,7 @@
 //! proposer is told of it.
 
 use super::declaration::Judged;
+use super::record::unaddressed;
 use super::*;
 use crate::lake::Reads;
 use lakelands_api::engine::{CanonicalEvent, Lease};
@@ -75,12 +76,10 @@ impl Call<'_> {
         opts: WriteOpts,
     ) -> Result<(Outcome, Option<External>)> {
         check_context(self.lake, &self.context, self.who)?;
-        if opts.by.is_some() {
-            return Err(Error::invalid(Case::ByOnUnaddressed));
-        }
+        unaddressed(&opts)?;
         let mut w = self.writer()?;
         let view = self.lake.engine.view(None)?;
-        if let Some(o) = self.replay(&w, &opts.idempotency_key, view.as_ref())? {
+        if let Some(o) = self.replay(&w, (&opts.idempotency_key, false), view.as_ref())? {
             return Ok((o, None));
         }
         let now = self.lake.clock(&mut w);
@@ -150,7 +149,7 @@ impl Call<'_> {
             | ProposedWrite::Call { opts, .. } => opts.idempotency_key.clone(),
             _ => None,
         };
-        if let Some(o) = self.replay(&w, &key_opt, view.as_ref())? {
+        if let Some(o) = self.replay(&w, (&key_opt, false), view.as_ref())? {
             return Ok(o);
         }
         let now = self.lake.clock(&mut w);
@@ -238,6 +237,7 @@ impl Call<'_> {
                 *patch = checked;
             }
             ProposedWrite::Retire { ty, key, opts } => {
+                unaddressed(opts)?;
                 pinned = pin(&d, ty)?;
                 d.plan(Op::Retire(ty, key), opts.expected_version)?;
             }
@@ -247,6 +247,7 @@ impl Call<'_> {
                 payload,
                 opts,
             } => {
+                unaddressed(opts)?;
                 let (key, expected) = (key.as_ref(), opts.expected_version);
                 let (decl, checked, may) = self.callable(&w, verb, true, key, payload, expected)?;
                 // A call that could not run when accepted is not proposed (013).

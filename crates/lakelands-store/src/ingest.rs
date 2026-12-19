@@ -51,8 +51,8 @@ use lakelands_api::record::Origin;
 use lakelands_api::seam::DataKey;
 use lakelands_api::write::{Committed, IngestOpts};
 use lakelands_api::{
-    DeliveryId, Error, Missing, Position, Principal, RecordKey, Result, SourceId, SourceRecord,
-    Timestamp, TypeName,
+    ConstraintName, DeliveryId, Error, Missing, Position, Principal, RecordKey, Result, SourceId,
+    SourceRecord, Timestamp, TypeName,
 };
 use lakelands_core::sight::Door;
 
@@ -512,6 +512,10 @@ fn judge(
         // quarantine: it is not judged by the type's rules (085, extended).
         let host = quarantine.and_then(|a| a.host);
         let judged = host.map(|e| gate(&d, r, source, &forgotten).and(Err(e.clone())));
+        // The record's door is its source's, whatever judges it first.
+        d.envelope.source = Some(source.clone());
+        let by = r.by.as_ref();
+        let by = by.or_else(|| target.as_ref().and_then(|q| q.by.as_ref()));
         let judged = judged.unwrap_or_else(|| {
             let insert_only = d.at.sight.ty(&r.ty)?.insert_only;
             d.pending.step = i;
@@ -531,11 +535,7 @@ fn judge(
             // that holds its values, resolved here, in window order, over
             // the head and the window's writes so far (133).
             let moved;
-            let r = match r
-                .by
-                .as_ref()
-                .or(target.as_ref().and_then(|q| q.by.as_ref()))
-            {
+            let r = match by {
                 Some(by) => {
                     let key = d.address(&r.ty, &r.key, &r.fields, by)?;
                     if key != r.key {
@@ -573,7 +573,7 @@ fn judge(
         // conflict: it is compared before the record is refused (135).
         let judged = match judged {
             Err(e) if refuse && !matches!(e, Error::Conflict { .. }) => {
-                Err(stale(&d, r).unwrap_or(e))
+                Err(stale(&d, r, by).unwrap_or(e))
             }
             judged => judged,
         };
@@ -659,10 +659,15 @@ fn judge(
 }
 
 /// The conflict of `r`'s expected version with its target's, where it has
-/// one and its type and target resolve (135).
-fn stale(d: &Decide<'_>, r: &SourceRecord) -> Option<Error> {
+/// one and its type and target resolve (135). An addressed record's target
+/// is the key it resolves to, and it has none where it resolves to none (133).
+fn stale(d: &Decide<'_>, r: &SourceRecord, by: Option<&ConstraintName>) -> Option<Error> {
     let decl = d.at.sight.ty(&r.ty).ok()?;
-    let t = d.target(decl, &r.key).ok()?;
+    let key = match by {
+        Some(by) => d.addressed_at(&r.ty, &r.key, &r.fields, by)?,
+        None => r.key.clone(),
+    };
+    let t = d.target(decl, &key).ok()?;
     crate::writes::cas(r.expected_version, t.own()).err()
 }
 

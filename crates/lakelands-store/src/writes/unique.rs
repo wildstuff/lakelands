@@ -154,10 +154,38 @@ impl Decide<'_> {
         by: &ConstraintName,
     ) -> Result<RecordKey> {
         let decl = self.at.sight.ty(ty)?;
-        let Some(u) = decl.unique.iter().find(|u| &u.name == by) else {
-            return Err(Error::invalid(Case::UniqueNoField { unique: by.clone() }));
-        };
+        let u = uniqueness(decl, by)?;
         let patch = self.checked(decl, candidate, patch)?;
+        self.resolve(decl, u, candidate, &patch)
+    }
+
+    /// The key [`Self::address`] resolves to, read from the fields of the
+    /// uniqueness alone, so that a refusal of any other value, or of the
+    /// door, leaves it what it is; none where they resolve to none.
+    pub(crate) fn addressed_at(
+        &self,
+        ty: &TypeName,
+        candidate: &RecordKey,
+        patch: &Patch,
+        by: &ConstraintName,
+    ) -> Option<RecordKey> {
+        let decl = self.at.sight.ty(ty).ok()?;
+        let u = uniqueness(decl, by).ok()?;
+        let held = patch.iter().filter(|(f, _)| u.fields.contains(f));
+        let held: Patch = held.map(|(f, v)| (f.clone(), v.clone())).collect();
+        let held = check_values(self.ontology, decl, &held, &decl.fields).ok()?;
+        self.resolve(decl, u, candidate, &held).ok()
+    }
+
+    /// The holder's key of `patch`'s values of `u`, else the candidate.
+    fn resolve(
+        &self,
+        decl: &TypeDecl,
+        u: &UniqueDecl,
+        candidate: &RecordKey,
+        patch: &Patch,
+    ) -> Result<RecordKey> {
+        let (ty, by) = (&decl.name, &u.name);
         let mut mine = Vec::new();
         for f in &u.fields {
             let kind = decl.field(f).map(|d| d.ty.kind);
@@ -172,7 +200,7 @@ impl Decide<'_> {
             };
             mine.push(c);
         }
-        if let Some(h) = self.holder_of(decl, &u.fields, (None, &patch), &mine)?
+        if let Some(h) = self.holder_of(decl, &u.fields, (None, patch), &mine)?
             && self.shown(decl, &u.fields, &h)
         {
             return Ok(h.key);
@@ -201,6 +229,12 @@ impl Decide<'_> {
                 })
         })
     }
+}
+
+/// The uniqueness `decl` declares under `by`.
+fn uniqueness<'d>(decl: &'d TypeDecl, by: &ConstraintName) -> Result<&'d UniqueDecl> {
+    let found = decl.unique.iter().find(|u| &u.name == by);
+    found.ok_or_else(|| Error::invalid(Case::UniqueNoField { unique: by.clone() }))
 }
 
 #[cfg(test)]

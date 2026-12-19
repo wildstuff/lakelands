@@ -1002,11 +1002,12 @@ impl Call<'_> {
 
     /// The first write's outcome, if this key was used before, with what
     /// it set off, told as the first write was told it: its append is
-    /// read back whole ([`Self::appended`]).
+    /// read back whole ([`Self::appended`]). One sent with a `by` is
+    /// answered its key again (133).
     fn replay(
         &self,
         w: &Writer,
-        key: &Option<IdempotencyKey>,
+        (key, by): (&Option<IdempotencyKey>, bool),
         view: &dyn ProjectionView,
     ) -> Result<Option<Outcome>> {
         let Some(k) = key else { return Ok(None) };
@@ -1022,6 +1023,7 @@ impl Call<'_> {
             return Ok(None);
         }
         let outcome = self.told_of(&w.ontology, &events, outcome_of(&events), None)?;
+        let outcome = record::keyed_of(outcome, &events, by);
         // An external verb is answered its executor's answer, recorded in
         // a later append that other writes may precede.
         match called_out(&events, &outcome) {
