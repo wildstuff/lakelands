@@ -217,6 +217,7 @@ pub const ALL: &[Check] = &[
     flushes::SURVIVES_A_POWER_CUT,
     flushes::FENCE_PAST_A_ROLLED_BACK_LEASE,
     flushes::CLEAN_OPEN_SKIPS_THE_SETTLE,
+    flushes::CLEAN_CLOSE_SKIPS_THE_FLUSH,
     flushes::LOST_LEASE_TAKEN,
     flushes::ONE_FLUSH_PER_APPEND,
     flushes::PLANTED_LEASE_TAKEN,
