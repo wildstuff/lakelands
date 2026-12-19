@@ -1266,6 +1266,9 @@ impl ProjectionStore for PgLake {
     fn drop_states(&self, of: StatesOf<'_>) -> Result<()> {
         self.stage(Position::GENESIS, |b| match of {
             StatesOf::Record(ty, key) => b.drop_record(ty.as_str(), key.as_str()),
+            StatesOf::Superseded(ty, key) => {
+                b.drop_superseded(ty.as_str(), key.map(RecordKey::as_str))
+            }
             StatesOf::Output(seam, input) => b.drop_output(seam, input.0.as_str()),
             StatesOf::Bases(ids, past) => b.drop_bases(ids, past),
         })

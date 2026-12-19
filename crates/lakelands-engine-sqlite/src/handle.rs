@@ -1003,6 +1003,7 @@ impl ProjectionStore for SqliteLake {
     fn drop_states(&self, of: StatesOf<'_>) -> Result<()> {
         self.stage(Position::GENESIS, |conn, t| match of {
             StatesOf::Record(ty, key) => projection::drop_record(conn, ty, key),
+            StatesOf::Superseded(ty, key) => projection::drop_superseded(conn, ty, key),
             StatesOf::Output(seam, input) => projection::drop_output(conn, seam, &input.0),
             // A row the write kept may go: its later states count afresh.
             StatesOf::Bases(ids, past) => {

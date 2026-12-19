@@ -35,6 +35,7 @@ pub async fn ledger(store: Arc<dyn LakeStore>, with_legs: bool) -> Fixture {
             ..text("memo")
         }],
         insert_only: true,
+        head_only: false,
         ..plain()
     };
     let leg = TypeDecl {
@@ -82,6 +83,7 @@ fn plain() -> TypeDecl {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         name: "plain".into(),

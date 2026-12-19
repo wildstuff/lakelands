@@ -1576,6 +1576,7 @@ fn otherwise(
         ("`language`", a.language != b.language),
         ("`field_meta`", a.field_meta != b.field_meta),
         ("`insert_only`", a.insert_only != b.insert_only),
+        ("`head_only`", a.head_only != b.head_only),
         ("`secret`", a.secret != b.secret),
         ("`retired_by`", a.retired_by != b.retired_by),
         ("`constraints`", a.constraints != b.constraints),

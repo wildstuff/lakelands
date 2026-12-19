@@ -2376,6 +2376,10 @@ pub(crate) struct Buffer {
     /// The sweep's chunk: the bases of its ids that no state put after its
     /// position names go, once every put is written.
     dropped_bases: Option<(Vec<i64>, i64)>,
+    /// The types, or one key of a type, whose states that are not the
+    /// head go, with the vector rows they ended, once every put is
+    /// written (137).
+    superseded: BTreeSet<(String, Option<String>)>,
     /// The vector index's last put (`Some`) or remove of each field of a
     /// key whose state it holds, by type, key and field: made when it is
     /// written where the rows its last state leaves differ.
@@ -2412,7 +2416,8 @@ impl Buffer {
         );
         let dropped = self.dropped.len()
             + self.dropped_outputs.len()
-            + usize::from(self.dropped_bases.is_some());
+            + usize::from(self.dropped_bases.is_some())
+            + self.superseded.len();
         records
             + states
             + self.members.len()
@@ -2459,6 +2464,22 @@ impl Buffer {
         self.outputs.retain(|k, _| gone(k));
         self.output_data.retain(|k, _| gone(k));
         (self.dropped_outputs).insert((seam.to_owned(), input.to_owned()));
+    }
+
+    /// The states of `ty` that are not the head, every key's or `key`'s
+    /// alone, go: the buffer keeps each key's latest, and the rows the
+    /// table holds go once the buffer's puts are written (137).
+    pub(crate) fn drop_superseded(&mut self, ty: &str, key: Option<&str>) {
+        let mut latest: BTreeMap<String, i64> = BTreeMap::new();
+        for (ident, at) in self.records.keys() {
+            if ident[0] == ty && key.is_none_or(|k| ident[1] == k) {
+                latest.insert(ident[1].clone(), *at);
+            }
+        }
+        (self.records).retain(|(ident, at), _| {
+            ident[0] != ty || latest.get(&ident[1]).is_none_or(|last| at == last)
+        });
+        (self.superseded).insert((ty.to_owned(), key.map(str::to_owned)));
     }
 
     /// The bases of `ids` no state put after `past` names go, once the
@@ -3077,6 +3098,25 @@ impl Buffer {
                 ),
                 &[&at, &kinds, &tys, &keys, &sources],
             )?;
+        }
+        for (ty, key) in &self.superseded {
+            let (records, heads) = (names.t("records"), names.t("records_head"));
+            let only = if key.is_some() { " AND r.key = $2" } else { "" };
+            let vectors = names.t("vectors");
+            let only_v = if key.is_some() { " AND key = $2" } else { "" };
+            let past = [
+                format!(
+                    "DELETE FROM {records} r USING {heads} h WHERE r.ty = $1 AND h.ty = r.ty \
+                     AND h.key = r.key AND r.since < h.since{only}"
+                ),
+                format!("DELETE FROM {vectors} WHERE ty = $1 AND until IS NOT NULL{only_v}"),
+            ];
+            for statement in &past {
+                match key {
+                    None => db.execute(statement, &[ty])?,
+                    Some(key) => db.execute(statement, &[ty, key])?,
+                };
+            }
         }
         if let Some((ids, past)) = &self.dropped_bases {
             // The states past the view, each type's first found by its

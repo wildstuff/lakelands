@@ -1106,6 +1106,10 @@ fn falls_back(
             if d.fields.iter().any(vectors) {
                 why.push(format!("`{name}` keeps vectors"));
             }
+            // Its past states are gone: a refold reads it from the start.
+            if d.head_only {
+                why.push(format!("`{name}` keeps its current state alone"));
+            }
             if d.relations.iter().any(|r| r.via.is_none()) {
                 why.push(format!("`{name}` has a relation carried by link records"));
             }

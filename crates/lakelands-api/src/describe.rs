@@ -398,6 +398,10 @@ pub struct TypeLineage {
     /// Whether a source writes each of its records once (lakelands#1044).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// Whether the projection keeps each record's current state alone
+    /// (137).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub head_only: bool,
     /// Who retires its records: only its verbs, or its authors too
     /// (lakelands#1148).
     #[serde(default, skip_serializing_if = "RetiredBy::is_authors")]

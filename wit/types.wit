@@ -368,6 +368,8 @@ interface types {
         field-meta: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// Whether the projection keeps each record's current state alone.
+        head-only: bool,
         /// Whether the type's existence is kept from a principal who may
         /// not see it: it answers as not declared, not refused by name.
         secret: bool,
@@ -1408,6 +1410,8 @@ interface types {
         sourced: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// Whether the projection keeps each record's current state alone.
+        head-only: bool,
         /// Who retires its records: only its verbs, or its authors too.
         retired-by: retired-by,
         view-of: option<type-name>,
