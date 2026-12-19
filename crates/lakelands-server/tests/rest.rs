@@ -1028,10 +1028,22 @@ async fn an_ingest_ended_early_takes_the_body_beside_its_answer() {
 /// takes the whole answer, however many windows it has: the ingest goes
 /// on reading the body while the answer waits to be read, where it would
 /// stop once the answer's lines filled the connection and leave both sides
-/// writing (lakelands#1916; measured from some 8300 windows of one record).
+/// writing (lakelands#1916).
+///
+/// How many windows fill the connection is set by the server's own send
+/// buffer, which the test cannot reach (the server binds its own listener
+/// and has no setting for it), plus the client's, which `narrow` pins at
+/// 4 KiB. With the fix withdrawn the ingest stalled at about 8 300
+/// windows of one record on a host with small buffers (an earlier
+/// measurement), at 24 000–26 000 on macOS, and at 45 000–52 000 on a
+/// Linux host whose `tcp_wmem` maximum is 4 MiB. The test writes 17 000,
+/// about twice the first of these, so it runs in about 11 s alone there.
+/// On a host with larger buffers it is green with or without the fix: it
+/// proves the fix only where the buffers are small, and the proof that
+/// does not depend on the host is lakelands#2306.
 #[tokio::test]
 async fn a_client_that_writes_everything_first_takes_the_answer_to_every_window() {
-    const WINDOWS: usize = 30_000;
+    const WINDOWS: usize = 17_000;
     let store = rest_lake(Backend::Memory).await;
     let (addr, task) = serve(store.clone()).await;
     let request = ingest_of(addr, WINDOWS);
