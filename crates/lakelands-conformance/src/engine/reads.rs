@@ -35,7 +35,7 @@ use lakelands_core::engines::{self as core_engines, Counts};
 engine_check! { COUNT_IS_THE_SCAN = a_count_is_the_number_of_records_its_scan_selects, "seams §ProjectionView and 029: `count` answers the number of records `scan` selects, its flags, `valid_at`, `filter` and `equal` applied and its order, keyset position and limit ignored, at the head and at an earlier position, across more than one batch, a superseded state and a retired record not counted" }
 engine_check! { KEPT_NAME = a_kept_name_answers_as_a_stored_type_holding_the_same_states, "seams §ProjectionStore, lakelands#575 and 098: the same states put under a view's kept name, `sys:kept.<view>`, and under an ordinary one answer alike at the head through `get`, `get_many`, a walk by key from `after` across batches, a page under a filter, in a field's order and under `equal`, and a count under each flag and under a filter, over a key put thousands of times, keys first put after an earlier position between older ones, and a retired and a restricted key; a key ended under the kept name, before that position or after it, answers as one the ordinary name never held, since a kept name keeps no state of an ended key; an output recorded as often is read at the head and at that position" }
 engine_check! { UNVECTORED_READS_NO_ROW = unvectored_reads_no_row_when_every_record_holds_its_vector, "seams §ProjectionView and lakelands#2232: `unvectored` of a type whose 200 live records each hold a vector under the field answers none, and no row is handed the rulebook for it" }
-engine_check! { UNVECTORED_NAMES_THE_RECORD = unvectored_names_the_one_record_without_its_vector, "seams §ProjectionView and lakelands#2232: `unvectored` answers the keys of the live records of a type, in key order after `after` and at most `n`, that hold no vector under at least one of the fields; a retired record is never answered and a restricted one is; a view behind the head, asked after the vectors were stored, answers as the head did then (lakelands#2279)" }
+engine_check! { UNVECTORED_NAMES_THE_RECORD = unvectored_names_the_one_record_without_its_vector, "seams §ProjectionView and lakelands#2232: `unvectored` answers the keys of the live records of a type, in key order after `after` and at most `n`, that hold no vector under at least one of the fields; a retired record is never answered and a restricted one is; a view behind the head, asked after the vectors were stored, answers the records live then, and a vector the index was handed alone later holds there too, as a row with no state naming it holds at every position (decision 072, lakelands#2279)" }
 engine_check! { MIXED_KINDS = mixed_kinds_sort_the_same_on_every_engine, "029: a scan orders numbers, then instants, then text, then booleans, then JSON, a missing value last in either direction, ties by key, so every engine puts the same records in the same places" }
 engine_check! { AFTER_AND_LIMIT = a_scan_continues_strictly_after_its_keyset_position, "seams §scan: a scan answers only what sorts strictly after `after`, and at most `limit` of it, 0 answering nothing, so an engine that pages natively gives the store's pages" }
 engine_check! { KEY_BATCHES = a_key_ordered_scan_answers_across_its_batches_as_one_scan, "seams §scan and lakelands#134: a scan ordered by the key alone, read in batches from `after`, answers what one scan over every state answers, whatever its limit, its `after`, its flags and its filter, at the head and at an earlier position, however many rows each batch passes over" }
@@ -6064,18 +6064,16 @@ fn unvectored_names_the_one_record_without_its_vector(engine: &dyn LakeEngine) -
     is!(ask(None, Some("k0007"), 64)?, [""; 0], "after the last");
     is!(ask(None, None, 1)?, ["k0003"], "a page of one");
     is!(ask(None, None, 0)?, [""; 0], "a page of none");
-    // Later: k0010 first put, k0005 retired (mem holds vectors at the head only).
+    // Later: k0010 put, k0005 retired, k0003's vector held alone (072: -1).
     let mut gone = record("t", "k0005", json!({}), 2);
     gone.retired = true;
+    let index = vectors(engine)?;
     fold(engine, 2, |p| {
         p.put_record(&record("t", "k0010", json!({}), 2))?;
-        p.put_record(&gone)
+        p.put_record(&gone)?;
+        index.put(&ty, &RecordKey::from("k0003"), "v", &[0.5, 0.25])
     })?;
-    is!(
-        ask(None, None, 64)?,
-        ["k0003", "k0007", "k0010"],
-        "the head"
-    );
-    is!(ask(Some(1), None, 64)?, live, "behind the head");
+    is!(ask(None, None, 64)?, ["k0007", "k0010"], "the head");
+    is!(ask(Some(1), None, 64)?, ["k0005", "k0007"], "behind it");
     Ok(())
 }
