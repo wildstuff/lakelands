@@ -191,6 +191,32 @@ async fn a_decimal_is_held_in_its_canonical_form() {
         .expect("another value");
 }
 
+/// A bulk ingest under a decimal uniqueness reads rows by the engine's
+/// index, never the type per write (133, lakelands#2254): the rows read
+/// stay a few per write, where a scan reads the type each time.
+#[tokio::test]
+async fn a_bulk_ingest_under_a_decimal_uniqueness_does_not_scan_the_type() {
+    let (own, cat) = lake("bulk").await;
+    let cat = cat.as_ref();
+    const N: u64 = 100;
+    let before = lakelands_core::engines::rows_read_in_process();
+    for i in 0..N {
+        upsert(
+            cat,
+            &own,
+            &format!("B-{i}"),
+            json!({"amount": format!("{i}.50")}),
+        )
+        .await
+        .expect("a fresh value");
+    }
+    let read = lakelands_core::engines::rows_read_in_process() - before;
+    assert!(
+        read < 10 * N,
+        "{N} writes read {read} rows: a scan per write"
+    );
+}
+
 /// A unit is judged by its final state: two records that trade their
 /// values pass, two that claim one value are refused (133).
 #[tokio::test]
@@ -305,9 +331,8 @@ async fn an_erased_value_holds_no_claim() {
         .expect("a record without the field holds no claim");
 }
 
-/// A record is judged only where its claim moved: a record that already
-/// shares a claim (the uniqueness was declared over it) is rewritten
-/// in a field outside the uniqueness without refusal (133).
+/// A uniqueness cannot be declared over records that already share a
+/// claim, so a rewrite outside the uniqueness never meets one (133).
 #[tokio::test]
 async fn a_rewrite_outside_the_uniqueness_is_not_judged() {
     let (own, cat) = lake("moved").await;
@@ -335,9 +360,8 @@ async fn a_rewrite_outside_the_uniqueness_is_not_judged() {
         "unique": [{"name": "by_code", "fields": ["code"]}]});
     let again: Declaration = serde_json::from_value(again).expect("a declaration");
     let declared = cat.declare(own, again).await;
-    assert!(declared.is_ok(), "{declared:?}");
+    let refused = format!("{declared:?}");
+    assert!(refused.contains("UniqueLeftBroken"), "{refused}");
     let r = slip("S-2", json!({"free": "t"})).await;
     assert!(r.is_ok(), "{r:?}");
-    let moved = slip("S-2", json!({"code": "x"})).await;
-    assert!(moved.is_ok(), "an unmoved claim is not judged: {moved:?}");
 }

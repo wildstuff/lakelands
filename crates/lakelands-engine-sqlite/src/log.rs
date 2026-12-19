@@ -1638,11 +1638,20 @@ impl Log {
             .find_map(|s| Some((Position(s.last()?), Digest(s.last_hash.clone()?))))
     }
 
-    /// Where the log ends, `(first, end)`, unless its segment is unflushed:
-    /// an index a power cut shortened is written again from it (`derive`).
+    /// Where the log ends, `(first, end)`, unless a flush failed: an index a
+    /// power cut shortened is written again from it (`derive`). A lone
+    /// `lease_taken` still owed its flush ends it too: a close owes it
+    /// nothing, the mirror of a clean open, and a power cut that loses it
+    /// leaves the end unmatched, so the next taker settles (132).
     pub(crate) fn end(&self) -> Option<(u64, u64)> {
         let active = self.segments.last()?;
-        (!self.unsynced && self.owed < 2).then_some((active.first, active.end))
+        (!self.unsynced).then_some((active.first, active.end))
+    }
+
+    /// Whether the session appended nothing but the lone `lease_taken` of
+    /// its lease, whose flush waits: a close pays no flush for it.
+    pub(crate) fn lone(&self) -> bool {
+        self.owed == 2 && !self.unsynced
     }
 
     /// Flush the last group where it is owed its flush, before anything

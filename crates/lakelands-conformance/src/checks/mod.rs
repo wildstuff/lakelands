@@ -186,6 +186,7 @@ mod thinned;
 mod trigger_firing;
 mod triggers;
 mod undeclared;
+mod unique_walk;
 mod upgrade;
 mod upsert_preflight;
 mod valid_cells;
@@ -218,6 +219,7 @@ pub const ALL: &[Check] = &[
     flushes::SURVIVES_A_POWER_CUT,
     flushes::FENCE_PAST_A_ROLLED_BACK_LEASE,
     flushes::CLEAN_OPEN_SKIPS_THE_SETTLE,
+    flushes::CLEAN_CLOSE_SKIPS_THE_FLUSH,
     flushes::LOST_LEASE_TAKEN,
     flushes::ONE_FLUSH_PER_APPEND,
     flushes::PLANTED_LEASE_TAKEN,
@@ -376,6 +378,13 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NAME_UNTOLD,
     constraints::UNIQUE_UNTOLD,
     constraints::UNIQUE_DESCRIBED,
+    unique_walk::UNIQUE_WALK_REFUSED,
+    unique_walk::UNIQUE_WALK_UNSHOWN,
+    unique_walk::UNIQUE_WALK_AT_ACCEPT,
+    unique_walk::UNIQUE_MIGRATION_CARRIES_AND_FREES,
+    unique_walk::UNIQUE_WALK_CANONICAL,
+    unique_walk::UNIQUE_WALK_KIND_CHANGE,
+    constraints::UNIQUE_BY_CANONICAL_FORM,
     constraints::CONSTRAINT_NOT_GRANTED_UNREAD,
     constraints::CONSTRAINT_READS_ITS_RECORD_ALONE,
     constraints::CONSTRAINT_BROKEN_IN_THE_PREFLIGHT,

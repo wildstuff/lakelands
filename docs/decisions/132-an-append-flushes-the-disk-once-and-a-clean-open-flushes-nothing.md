@@ -886,6 +886,17 @@ against 22.6 ms) and is not a flush: strace shows the append's one
 of the first fold. The open of an empty lake is 1.83 ms with zero
 flushes, met.
 
+**A clean close flushes nothing.** The mirror of a clean open
+(lakelands#2255): a session that appended nothing but the lone
+`lease_taken` of its lease owes the disk nothing, so its release pays
+no flush of the segment or the index and no checkpoint of the
+projection, and leaves the `owed` mark where it was. The log's end is
+recorded as it is. A power cut that takes the lone `lease_taken`
+leaves the projection ahead of the log by exactly it, which the mark
+names, and the next writer's open settles as it does for any lost
+`lease_taken`. A session that appended anything else is flushed and
+checkpointed at its release, as before.
+
 ## How it came to be
 
 - lakelands#2069, on the apply's speed, measured the first apply on the

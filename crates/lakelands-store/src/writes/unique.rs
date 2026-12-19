@@ -10,8 +10,11 @@
 //!
 //! Values compare in one form per field: text, reference, boolean, date
 //! and date_time as they are stored, a decimal by its canonical form, a
-//! number by its normalised token. The scan asks the engine only for the
-//! fields whose stored form is the comparison; the rest is compared here.
+//! number by its normalised token. The scan asks the engine for the fields
+//! held as stored by `equal` and for those held in a canonical form by an
+//! `=` of the filter, both of which the engines' exact lookup answers
+//! (`lakelands_core::engines::looked_up` keeps a uniqueness's fields), so
+//! no write reads the type; the rest is compared here.
 //!
 //! The holder is named where every sight the unit is judged in answers it
 //! and reads the fields; otherwise the refusal says only that there is
@@ -20,6 +23,7 @@
 use std::collections::BTreeMap;
 
 use lakelands_api::engine::Scan;
+use lakelands_api::expr::{CmpOp, Expr, Literal};
 use lakelands_api::ontology::StorageKind;
 
 use super::*;
@@ -40,7 +44,11 @@ fn claim(kind: StorageKind, v: &Value) -> Option<String> {
 }
 
 /// The claim `r` holds under `fields`, `None` where one is without a value.
-fn claims(decl: &TypeDecl, fields: &[FieldName], r: &StoredRecord) -> Option<Vec<String>> {
+pub(super) fn claims(
+    decl: &TypeDecl,
+    fields: &[FieldName],
+    r: &StoredRecord,
+) -> Option<Vec<String>> {
     fields
         .iter()
         .map(|f| claim(decl.field(f)?.ty.kind, r.fields.get(f)?))
@@ -121,20 +129,36 @@ impl Decide<'_> {
         if let Some(r) = p.of_type(ty).find(|r| holds(r)) {
             return Ok(Some(r.clone()));
         }
-        // INTERIM: lakelands#2205 — a uniqueness of only decimal or number fields scans the
-        // whole type per write (O(n), O(n²) on a bulk ingest) until the seam or the stored form
-        // carries a canonical lookup; the choice is the leader's.
-        let mut equal = Vec::new();
-        for f in fields {
-            let exact = decl
+        // A text, reference, boolean or date is held exactly (`equal`); a number or decimal by
+        // its canonical form, which the engines' exact lookup keys it by, so each is an `=` of
+        // the filter and no write reads the type (the evaluator's `=` is the one the claim is).
+        let (mut equal, mut same) = (Vec::new(), Vec::new());
+        for (f, claimed) in fields.iter().zip(mine) {
+            let numeric = decl
                 .field(f)
-                .is_some_and(|d| !matches!(d.ty.kind, StorageKind::Decimal | StorageKind::Number));
-            if let (true, Some(v)) = (exact, have.get(f)) {
-                equal.push((f.clone(), v.clone()));
+                .is_some_and(|d| matches!(d.ty.kind, StorageKind::Decimal | StorageKind::Number));
+            match (numeric, have.get(f)) {
+                (true, _) => same.push(Expr::Cmp {
+                    cmp: CmpOp::Eq,
+                    lhs: Box::new(Expr::Path {
+                        path: vec![f.clone()],
+                    }),
+                    rhs: Box::new(Expr::Lit {
+                        value: Literal::Number(claimed.clone()),
+                    }),
+                }),
+                (false, Some(v)) => equal.push((f.clone(), v.clone())),
+                (false, None) => {}
             }
         }
+        let filter = match same.len() {
+            0 => None,
+            1 => same.pop(),
+            _ => Some(Expr::And { args: same }),
+        };
         let scan = Scan {
             equal,
+            filter,
             ..crate::lake::every(false)
         };
         let head = self.at.view().scan(ty, &scan)?;

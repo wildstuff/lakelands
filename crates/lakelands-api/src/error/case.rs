@@ -294,6 +294,18 @@ impl<T: Param> Param for Vec<T> {
     }
 }
 
+/// A pair says both, joined by a slash.
+impl<A: Param, B: Param> Param for (A, B) {
+    fn said(&self) -> Option<String> {
+        Some(format!("{}/{}", self.0.said()?, self.1.said()?))
+    }
+
+    fn names(&self, n: &mut Named) {
+        self.0.names(n);
+        self.1.names(n);
+    }
+}
+
 /// A flag is there when it is set, and says nothing.
 impl Param for bool {
     fn said(&self) -> Option<String> {
@@ -1977,6 +1989,11 @@ catalog! {
         /// values of a uniqueness; the holder is named where the caller may
         /// read it, else `unshown` (133). The values are never named.
         UniqueHeld { unique: ConstraintName, #[serde(rename = "type")] ty: Box<TypeName>, key: Box<RecordKey>, #[serde(default, skip_serializing_if = "Option::is_none")] holder: Option<Box<RecordKey>>, unshown: bool } => "`{ty}` `{key}` would hold the values of the uniqueness `{unique}` that [{?unshown}a record you are not shown|`{holder}`] already holds",
+        /// A declaration that adds or tightens a uniqueness over records
+        /// in force that already share its values: how many share, and
+        /// the first sixteen pairs in key order, the pairs the caller may
+        /// not read left out and `unshown` (133). No value is named.
+        UniqueLeftBroken { unique: ConstraintName, #[serde(rename = "type")] ty: Box<TypeName>, records: u64, pairs: Vec<(RecordKey, RecordKey)>, unshown: bool } => "{records} record(s) of `{ty}` share the values of the uniqueness `{unique}`[{?unshown}, some of them records you are not shown]; fix them first[ (pairs: {pairs})]",
         /// An addressed write whose patch lacks a value of the uniqueness it
         /// addresses by: the first field missing or null (133).
         AddressIncomplete { unique: ConstraintName, #[serde(rename = "type")] ty: TypeName, field: FieldName } => "`{ty}` is addressed by `{unique}`, and the patch has no value for `{field}`",

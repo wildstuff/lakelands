@@ -1916,6 +1916,19 @@
    "unshown": true
   },
   {
+   "code": "unique_left_broken",
+   "pairs": [
+    [
+     "k",
+     "k"
+    ]
+   ],
+   "records": 1,
+   "type": "t",
+   "unique": "c",
+   "unshown": true
+  },
+  {
    "code": "address_incomplete",
    "field": "f",
    "type": "t",
