@@ -256,10 +256,12 @@ async fn a_read_as_of_a_position_is_shown_the_shape_there() {
         "declared after the position read"
     );
     assert!(!shown(&l, "u", at).await);
+    // A read behind the head asks the head's shape too, whether a type
+    // keeps its current state alone (137): one build each, kept.
     assert_eq!(
         builds(&probe),
-        was + 1,
-        "two reads as of one position: one build"
+        was + 2,
+        "two reads as of one position: one build there, one at the head"
     );
     assert!(shown(&l, "u", None).await, "at the head");
     assert_eq!(builds(&probe), was + 2);

@@ -34,6 +34,8 @@ struct AsOf<'l> {
     views: BTreeMap<Position, Box<dyn ProjectionView + 'l>>,
     shapes: BTreeMap<Position, Arc<Shape>>,
     ends: BTreeMap<Position, bool>,
+    /// The types the head keeps the current state of alone, read once.
+    alone: Option<BTreeSet<TypeName>>,
 }
 
 impl<'l> AsOf<'l> {
@@ -65,6 +67,17 @@ impl<'l> AsOf<'l> {
         Ok(ends)
     }
 
+    /// Whether the head keeps `ty`'s current state alone: its past states
+    /// are gone, so a reaction to it stands as its write decided it (137).
+    fn alone(&mut self, ty: &TypeName) -> Result<bool> {
+        if self.alone.is_none() {
+            let shape = self.lake.shape(self.lake.engine.view(None)?.as_ref())?;
+            let alone = (shape.ontology.types.values()).filter(|e| e.decl.head_only);
+            self.alone = Some(alone.map(|e| e.decl.name.clone()).collect());
+        }
+        Ok(self.alone.as_ref().is_some_and(|a| a.contains(ty)))
+    }
+
     fn get(
         &mut self,
         at: Position,
@@ -93,6 +106,7 @@ pub(crate) fn overruled<'e>(
         views: BTreeMap::new(),
         shapes: BTreeMap::new(),
         ends: BTreeMap::new(),
+        alone: None,
     };
     let (mut out, mut folded, mut owed) = (Vec::new(), None, None);
     // The act's end decided its retirements' reactions over the values it
@@ -135,6 +149,15 @@ fn stands(asof: &mut AsOf<'_>, e: &Event, cause: Position) -> Result<bool> {
     // A cause is never the lake's first event.
     let before = Position(cause.0.saturating_sub(1));
     let max = asof.lake.limits.max_depth;
+    let alone = match &e.body {
+        EventBody::TriggerFired { ty, .. }
+        | EventBody::TriggerDropped { ty, .. }
+        | EventBody::ObjectSetChanged { ty, .. } => asof.alone(ty)?,
+        _ => false,
+    };
+    if alone {
+        return Ok(true);
+    }
     match &e.body {
         EventBody::TriggerFired {
             trigger, ty, key, ..

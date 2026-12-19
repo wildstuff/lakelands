@@ -1066,3 +1066,30 @@ async fn an_idle_window_expires() {
         assert_eq!(hold.is_err(), expired, "{hold:?}");
     }
 }
+
+/// A purge report's view of a type that keeps its current state alone,
+/// changed since the report was read, is the report's stale refusal (137,
+/// lakelands#2292); the suite holds the plain past read and the removal.
+#[tokio::test]
+async fn a_purge_report_behind_a_type_alone_is_stale() {
+    let (lake, cat, owner) = owned("alone");
+    let mut t = text_type("t", &["a"]);
+    t["head_only"] = json!(true);
+    cat.declare(&owner, declaration(t)).await.unwrap();
+    let (ty, key) = (TypeName::from("t"), RecordKey::from("k"));
+    let mut at = Vec::new();
+    for a in ["one", "two"] {
+        let fields = serde_json::from_value(json!({ "a": a })).unwrap();
+        (cat.upsert(&owner, &ty, &key, fields, Default::default()))
+            .await
+            .unwrap();
+        at.push(lake.head());
+    }
+    let view = lake.engine.view(Some(at[0])).unwrap();
+    let report = crate::reads::reported(&lake, view, crate::preflight::Act::Purge).unwrap();
+    let stale = report.get(&ty, &key).unwrap_err();
+    assert_eq!(
+        stale.case().map(|said| &said.case),
+        Some(&Case::PurgeReportStale)
+    );
+}

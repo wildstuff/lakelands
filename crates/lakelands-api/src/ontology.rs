@@ -1666,6 +1666,12 @@ pub struct TypeDecl {
     /// the schema hash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// Whether the projection keeps each record's current state alone: a
+    /// superseded state is deleted, not closed, and a read before the head
+    /// of a changed type is refused (137). The log keeps every state. Not
+    /// part of the schema hash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub head_only: bool,
     /// Whether the type's existence is kept from a principal who may not see
     /// it: such a type answers as a type that is not declared, where one not
     /// marked is refused as not granted, naming the type (120). Not part of

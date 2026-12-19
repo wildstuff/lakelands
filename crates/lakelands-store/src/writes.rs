@@ -1775,7 +1775,9 @@ fn held_then(
     // declarations, its record, the settings in force and the proposal's
     // time. A record held, a field retyped, a setting changed since is no
     // proof of the grant.
-    let then = lake.engine.view(Some(p.position))?;
+    // A type the head keeps alone is read by key: a key unchanged since
+    // holds its state then, one changed since is a conflict (137).
+    let then = crate::reads::judged(lake, lake.engine.view(Some(p.position))?)?;
     if stepped_then(then.as_ref(), write)? {
         return Ok(true);
     }
@@ -2341,6 +2343,7 @@ fn read_then(
     payload: &Patch,
 ) -> Result<Vec<(TypeName, RecordKey)>> {
     let then = lake.engine.view(Some(logged.position))?;
+    let then = crate::reads::judged(lake, then)?;
     let ontology = Ontology::at(then.as_ref())?;
     let Ok(v) = ontology.verb(verb) else {
         return Ok(Vec::new());

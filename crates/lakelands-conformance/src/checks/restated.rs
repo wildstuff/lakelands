@@ -44,7 +44,7 @@ type Kind = (&'static str, Vec<&'static str>, fn(&str) -> bool);
 #[rustfmt::skip]
 fn kinds() -> [Kind; 3] {
     [
-        ("the type", members!(TypeDecl { name, key, fields, relations, view, valid_from, valid_to, language, field_meta, insert_only, secret, retired_by, description, label, annotations, constraints, unique }), |t| t == "-"),
+        ("the type", members!(TypeDecl { name, key, fields, relations, view, valid_from, valid_to, language, field_meta, insert_only, head_only, secret, retired_by, description, label, annotations, constraints, unique }), |t| t == "-"),
         ("a field", members!(FieldDecl { name, ty, required, authority, admits, derived, function, computed_at, depends_on, on_input_change, initial, sensitive, searchable, erasable, state_move, stamp, description, label, embed, annotations }), |t| t != "-" && !RELATIONS.contains(&t)),
         ("a relation", members!(RelationDecl { name, target, cardinality, inverse, via, fields, authority, description, annotations, derived, holds }), |t| RELATIONS.contains(&t)),
     ]
@@ -66,6 +66,7 @@ const ROWS: &str = r#"
 - language "en" restated
 - field_meta true restated
 - insert_only true restated
+- head_only true restated
 - secret true restated
 - retired_by "verbs" restated
 - constraints [{"name":"always","holds":"1 = 1"}] restated

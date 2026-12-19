@@ -2075,6 +2075,34 @@ pub(crate) fn remove_vector(conn: &Connection, (ty, key, field): (&str, &str, &s
     )
 }
 
+/// Delete the states of `ty` that are not its head, every key's or
+/// `key`'s alone, with the vector rows they ended (137). The head's rows
+/// and every index of the head stay as they are.
+pub(crate) fn drop_superseded(
+    conn: &Connection,
+    ty: &TypeName,
+    key: Option<&RecordKey>,
+) -> Result<()> {
+    let (vectors, records) = match key {
+        None => (
+            "DELETE FROM vectors WHERE ty = ?1 AND until IS NOT NULL",
+            "DELETE FROM records WHERE ty = ?1 AND until IS NOT NULL",
+        ),
+        Some(_) => (
+            "DELETE FROM vectors WHERE ty = ?1 AND key = ?2 AND until IS NOT NULL",
+            "DELETE FROM records WHERE ty = ?1 AND until IS NOT NULL \
+             AND id = (SELECT id FROM keys WHERE ty = ?1 AND key = ?2)",
+        ),
+    };
+    for statement in [vectors, records] {
+        match key {
+            None => run(conn, statement, [ty.as_str()])?,
+            Some(key) => run(conn, statement, params![ty.as_str(), key.as_str()])?,
+        }
+    }
+    Ok(())
+}
+
 /// Delete every state of a record, its memberships in every set the
 /// projection ever declared, and its rows in the engine's indexes.
 pub(crate) fn drop_record(conn: &Connection, ty: &TypeName, key: &RecordKey) -> Result<()> {

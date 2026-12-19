@@ -123,3 +123,34 @@ fn the_bound_counts_a_page_not_the_whole_restate() {
     assert_eq!(plan.events(), 12);
     assert_eq!(Plan::default().page_events(), None);
 }
+
+/// A type that keeps its current state alone has no past to refold from:
+/// a scope over it falls back to the full rebuild, which reads it from
+/// the start (137, lakelands#2292).
+#[test]
+fn a_type_alone_falls_back_to_a_rebuild() {
+    use lakelands_api::event::{Digest, EventBody};
+    use lakelands_api::ontology::TypeDecl;
+    use lakelands_api::write::Declaration;
+    let declared = |head_only: bool| {
+        let t: TypeDecl = serde_json::from_value(json!({"name": "t", "fields": [],
+            "head_only": head_only}))
+        .unwrap();
+        let body = EventBody::Declared {
+            declaration: Declaration::Type(t),
+            schema_hash: None,
+            version: 1,
+            with_the_set: false,
+        };
+        let draft = crate::log::Draft::system(lakelands_api::Timestamp(5), body);
+        crate::log::seal(&"l".into(), Position(1), &Digest::zero(), 1, draft).0
+    };
+    let types = BTreeSet::from([TypeName::from("t")]);
+    let why = |head_only| {
+        let mut why = Vec::new();
+        super::falls_back(&mut why, &types, &BTreeSet::new(), &[declared(head_only)]);
+        why
+    };
+    assert_eq!(why(true), ["`t` keeps its current state alone"]);
+    assert!(why(false).is_empty(), "a type with a past is scoped");
+}

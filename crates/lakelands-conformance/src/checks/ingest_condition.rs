@@ -57,6 +57,7 @@ pub(super) async fn declared(l: &Lake) -> Held {
     ];
     l.declare(TypeDecl {
         insert_only: true,
+        head_only: false,
         ..type_decl("fact", fields)
     })
     .await?;
