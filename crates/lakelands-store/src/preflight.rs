@@ -38,6 +38,18 @@ impl Act {
     }
 }
 
+/// The view of `lake` at `through`, a report's position, as the report
+/// read it: a type the head keeps the current state of alone is read
+/// where it is unchanged since, and a read of one changed since makes the
+/// report `act`'s stale one, as any move under it does (137).
+pub(crate) fn then(
+    lake: &Lake,
+    through: Position,
+    act: Act,
+) -> Result<Box<dyn ProjectionView + '_>> {
+    crate::reads::reported(lake, lake.engine.view(Some(through))?, act)
+}
+
 /// The stretch of the log an act takes.
 #[derive(Clone, Debug)]
 pub(crate) enum Window {

@@ -12,11 +12,14 @@
 
 use std::sync::Arc;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use lakelands_api::engine::{CanonicalEvent, Frame};
 use lakelands_api::error::{Case, Detail, Error, Flaw, Part, Result, Situation, damaged};
 use lakelands_api::event::{
     Digest, Event, EventBody, EventId, LOG_FORMAT_VERSION, OLDEST_LOG_FORMAT,
 };
+use lakelands_api::ontology::is_vector_component;
 use lakelands_api::{
     IdempotencyKey, LakeId, Patch, Position, ProposalId, RecordKey, SourceId, TypeName,
 };
@@ -24,6 +27,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 
 use crate::canonical;
+use crate::engines::{number, vector_bytes, vector_of};
 
 pub use lakelands_api::key::record_key;
 
@@ -261,14 +265,120 @@ pub(crate) const LEFT_BEHIND_SINCE: u32 = 29;
 /// not ask again. Before it a failure is the one-member `{"error": …}`.
 pub(crate) const REFUSED_SINCE: u32 = 30;
 
-/// Whether `body` declares a type, or migrates one to a shape, with a
-/// constraint `named` holds of.
-fn set_rule_in(
-    body: &EventBody,
-    named: fn(&lakelands_api::ontology::ConstraintDecl) -> bool,
-) -> bool {
+/// The log format that brought a type's `unique` declaration
+/// (`docs/decisions/133-a-type-may-declare-fields-no-two-records-in-force-share-and-a-write-may-address-a-record-by-them.md`).
+pub(crate) const UNIQUE_SINCE: u32 = 31;
+
+/// The log format that writes a recorded `vector` as [`vector_text`]: an
+/// event of an earlier one holds its numbers and reads as it was written.
+#[doc(hidden)]
+pub const VECTOR_SINCE: u32 = 31;
+
+/// A recorded vector as `output_recorded` writes it: canonical base64 of
+/// its components as little-endian `f32`s (`docs/log-format.md` §2.5).
+/// `None` for a value that is no array of numbers each finite as one.
+#[doc(hidden)]
+pub fn vector_text(value: &Value) -> Option<String> {
+    let items = value.as_array()?;
+    if !items.iter().all(is_vector_component) {
+        return None;
+    }
+    let numbers = items.iter().filter_map(Value::as_f64).map(|x| x as f32);
+    Some(STANDARD.encode(vector_bytes(&numbers.collect::<Vec<_>>())))
+}
+
+/// The numbers a [`vector_text`] spells, each its `f32` widened to a
+/// double, as a vector is read; `None` for any other value.
+#[doc(hidden)]
+pub fn vector_read(value: &Value) -> Option<Value> {
+    let bytes = STANDARD.decode(value.as_str()?).ok()?;
+    let numbers = vector_of(&bytes);
+    if !bytes.len().is_multiple_of(4) || !numbers.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    let widened = numbers.iter().map(|x| number(f64::from(*x)));
+    Some(Value::Array(widened.collect()))
+}
+
+/// The `state` of an outputs row that holds a vector as its bytes, or
+/// holds nothing because the log does (a cold output).
+#[doc(hidden)]
+pub const OUTPUT_IN_LOG: &str = "";
+
+/// The `state` of an outputs row that stays as it is: its value is sealed
+/// in the log, or the log holds it only as of a position, so no step reads
+/// it again.
+#[doc(hidden)]
+pub const OUTPUT_PINNED: &str = "=";
+
+/// The position of the output a vector field of `r` was filled from: the
+/// event its provenance names, where a procedure produced it (an
+/// embedding's is named by its model alone, so the seam is not told apart
+/// here; an outputs row is matched by this position, and a function's
+/// event is never one of them). A vector row
+/// notes it, and an output no head vector row names holds no value of its
+/// own (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
+#[doc(hidden)]
+pub fn vector_source(
+    r: &lakelands_api::record::StoredRecord,
+    field: &lakelands_api::FieldName,
+) -> Option<i64> {
+    let m = r.meta.get(field)?;
+    m.procedure.as_ref()?;
+    Some(m.position.0 as i64)
+}
+
+/// The output an `output_recorded` event holds, as the projection kept it:
+/// a recorded vector read as [`vector_read`] reads it. `None` where the
+/// event holds none in the clear (it names another by `output_at`, or its
+/// value is sealed), so that a projection that dropped its copy could not
+/// answer from the log.
+#[doc(hidden)]
+pub fn output_held(stored: &CanonicalEvent) -> std::result::Result<Option<Value>, Flaw> {
+    let (event, _) = restore(stored)?;
+    let sealed = event.get("sealed").is_some_and(|s| !s.is_null());
+    let output = (event.get("body"))
+        .and_then(|b| b.get("output"))
+        .filter(|_| !sealed);
+    Ok(output.map(|o| vector_read(o).unwrap_or_else(|| o.clone())))
+}
+
+/// The bytes a projection keeps of an embedding output: its numbers as
+/// little-endian `f32`s, the form of `vectors.data`. `None` for a value
+/// that is no non-empty array of numbers, each the exact double of an
+/// `f32` in the log's number form, so that [`vector_blob_value`] reads it
+/// back as it was.
+#[doc(hidden)]
+pub fn vector_blob(value: &Value) -> Option<Vec<u8>> {
+    let items = value.as_array().filter(|a| !a.is_empty())?;
+    let mut numbers = Vec::with_capacity(items.len());
+    for item in items {
+        let x = item.as_f64()? as f32;
+        if !is_vector_component(item) || number(f64::from(x)) != *item {
+            return None;
+        }
+        numbers.push(x);
+    }
+    Some(vector_bytes(&numbers))
+}
+
+/// The array of numbers [`vector_blob`] kept.
+#[doc(hidden)]
+pub fn vector_blob_value(bytes: &[u8]) -> Value {
+    let widened = vector_of(bytes).into_iter().map(|x| number(f64::from(x)));
+    Value::Array(widened.collect())
+}
+
+/// Whether `body` records an embedding as a [`vector_text`].
+fn base64_vector(body: &EventBody) -> bool {
+    matches!(body, EventBody::OutputRecorded { seam, output: Some(output), .. }
+        if seam.starts_with("embed:") && vector_read(output).is_some())
+}
+
+/// The types `body` declares, or migrates one to.
+fn types_in(body: &EventBody) -> Vec<&lakelands_api::ontology::TypeDecl> {
     use lakelands_api::write::Declaration;
-    let types: Vec<&lakelands_api::ontology::TypeDecl> = match body {
+    match body {
         EventBody::Declared {
             declaration: Declaration::Type(t),
             ..
@@ -277,8 +387,16 @@ fn set_rule_in(
             .chain(&migration.views)
             .collect(),
         _ => Vec::new(),
-    };
-    (types.iter()).any(|t| t.constraints.iter().any(named))
+    }
+}
+
+/// Whether `body` declares a type, or migrates one to a shape, with a
+/// constraint `named` holds of.
+fn set_rule_in(
+    body: &EventBody,
+    named: fn(&lakelands_api::ontology::ConstraintDecl) -> bool,
+) -> bool {
+    (types_in(body).iter()).any(|t| t.constraints.iter().any(named))
 }
 
 /// Whether a constraint's `holds` steps through a reference as format 29
@@ -451,6 +569,20 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             member: "refused".to_owned(),
             v: event.v,
             since: REFUSED_SINCE,
+        });
+    }
+    if event.v < UNIQUE_SINCE && types_in(&event.body).iter().any(|t| !t.unique.is_empty()) {
+        return Some(Flaw::MemberSince {
+            member: "unique".to_owned(),
+            v: event.v,
+            since: UNIQUE_SINCE,
+        });
+    }
+    if event.v < VECTOR_SINCE && base64_vector(&event.body) {
+        return Some(Flaw::MemberSince {
+            member: "output".to_owned(),
+            v: event.v,
+            since: VECTOR_SINCE,
         });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {

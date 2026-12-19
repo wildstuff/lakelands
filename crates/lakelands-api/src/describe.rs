@@ -158,6 +158,11 @@ pub struct TypeDescription {
     /// fields its reader reads (lakelands#1119).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<crate::ontology::ConstraintDecl>,
+    /// The unique sets of the type, those whose fields its reader reads
+    /// all: a write may be addressed by one (lakelands#2207). A set with
+    /// a field its reader may not read is left out whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unique: Vec<crate::ontology::UniqueDecl>,
     /// From `describe_type`: the declaration of each value type the
     /// lifecycle's `value_types` names, in name order. `describe` answers
     /// them once, in the lake's `value_types`.
@@ -393,6 +398,10 @@ pub struct TypeLineage {
     /// Whether a source writes each of its records once (lakelands#1044).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// Whether the projection keeps each record's current state alone
+    /// (137).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub head_only: bool,
     /// Who retires its records: only its verbs, or its authors too
     /// (lakelands#1148).
     #[serde(default, skip_serializing_if = "RetiredBy::is_authors")]

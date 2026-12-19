@@ -12,8 +12,8 @@ use lakelands_api::error::Naming;
 use lakelands_api::expr::Condition;
 use lakelands_api::ontology::{
     Assignment, ConstraintDecl, EmbedDecl, FieldDecl, FieldType, FunctionInput, Measure,
-    Precondition, RelationDecl, StorageKind, TriggerDecl, TypeDecl, ValueTypeDecl, VerbDecl,
-    VerbEffect, ViewDecl, ViewParam, ViewSource,
+    Precondition, RelationDecl, StorageKind, TriggerDecl, TypeDecl, UniqueDecl, ValueTypeDecl,
+    VerbDecl, VerbEffect, ViewDecl, ViewParam, ViewSource,
 };
 use lakelands_api::read::GroupKey;
 use lakelands_api::write::{
@@ -488,8 +488,15 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
             }
         })
         .collect();
+    let unique = (doc.unique.0.into_iter())
+        .map(|(name, fields)| UniqueDecl {
+            name: ConstraintName::new(name),
+            fields: (fields.0.into_iter().map(FieldName::new)).collect(),
+        })
+        .collect();
     let t = TypeDecl {
         constraints,
+        unique,
         annotations: doc.annotations,
         name: TypeName::new(doc.name),
         key,
@@ -500,12 +507,17 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
         valid_to: doc.valid_to.map(FieldName::new),
         field_meta: doc.field_meta,
         insert_only: doc.insert_only,
+        head_only: doc.head_only,
         secret: doc.secret,
         retired_by: doc.retired_by,
         language: doc.language,
         description: doc.description,
         label: doc.label,
     };
+    // The declare door's own judgement of a uniqueness, the one copy.
+    if let Err(e) = crate::unique::check(&t) {
+        l.fail(Problem::Contradiction, e.to_string());
+    }
     l.annotated(&Declaration::Type(t.clone()));
     t
 }

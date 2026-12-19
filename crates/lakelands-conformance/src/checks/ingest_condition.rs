@@ -26,11 +26,18 @@ check! { ALL_ONE_POSITION = all_or_nothing_writes_one_position_or_nothing, "125:
 check! { ALL_NAMES_FIRST = all_or_nothing_names_the_refused_record_from_zero, "125: a call under `all_or_nothing` refused at a record names the first such record by `index` and `record`, with `from` 0 whatever its `commit_window`, `conflict` and `written_once` alike, and nothing of it is written" }
 check! { ALL_OVER_BOUND = all_or_nothing_over_bound, "125: a call under `all_or_nothing` holds at most its `commit_window`, else the lake's `limits.commit_window_max`; the record one past is refused `all_or_nothing_over` naming the bound, with `from` 0, and nothing is written", given }
 check! { ALL_NO_QUARANTINE = all_or_nothing_with_quarantine_is_invalid, "125: a call that asks both `all_or_nothing` and `quarantine_refused` is refused `all_or_nothing_quarantine` as invalid, and appends nothing" }
+check! { CONFLICT_REFUSES_WHOLE = a_conflict_refuses_a_quarantining_ingest_whole_and_writes_none_of_it, "125/135: a call under `conflicts_refuse_whole` and `quarantine_refused` where a record conflicts is refused whole, nothing written and nothing quarantined; with no conflict its content refusals are quarantined and the rest lands" }
+check! { CONFLICT_BEFORE_CONTENT = a_stale_version_is_named_before_the_content_refusal_of_its_record, "125/135: a record refused for its content whose expected version is also stale is named a conflict, not quarantined, under `conflicts_refuse_whole`" }
+check! { CONFLICT_UNQUARANTINED = an_ingest_refusing_whole_without_quarantine_names_a_conflict_after_a_content_refusal, "125/135: without `quarantine_refused`, a call under `conflicts_refuse_whole` names a conflict past a content refusal, from 0, and writes nothing; a content refusal alone is refused naming its record" }
+check! { CONFLICT_FIRST_NAMED = the_first_conflict_of_an_ingest_refusing_whole_is_named_from_its_start, "125/135: the first conflict by index is named, with `from` 0 whatever the `commit_window`" }
+check! { CONFLICT_WHOLE_BOUNDED = an_ingest_refusing_whole_on_a_conflict_holds_at_most_one_window, "125/135: a call under `conflicts_refuse_whole` holds at most its `commit_window`, else the lake's `limits.commit_window_max`; the record one past is refused `all_or_nothing_over` naming the bound, with `from` 0, and nothing is written", given }
+check! { CONFLICT_HELD_DUPLICATE = a_held_duplicate_is_not_a_conflict_of_an_ingest_refusing_whole, "125/135: a record already held at a stale version is held, not a conflict, under `conflicts_refuse_whole`" }
+check! { CONFLICT_QUARANTINES_THE_REST = an_ingest_refusing_whole_on_a_conflict_quarantines_its_other_refusals, "125/135: with `quarantine_refused`, a call under `conflicts_refuse_whole` that has no conflict quarantines its content refusals and writes the rest" }
 
 /// `doc`, a source's `body` and an author's `verdict`; `fact`, a record
 /// of two source fields written once, and an author's `note` that admits
 /// the source `wire`.
-async fn declared(l: &Lake) -> Held {
+pub(super) async fn declared(l: &Lake) -> Held {
     l.declare(type_decl(
         "doc",
         vec![
@@ -50,6 +57,7 @@ async fn declared(l: &Lake) -> Held {
     ];
     l.declare(TypeDecl {
         insert_only: true,
+        head_only: false,
         ..type_decl("fact", fields)
     })
     .await?;
@@ -57,7 +65,7 @@ async fn declared(l: &Lake) -> Held {
 }
 
 /// A `doc` from `wire`, expecting `v` where given.
-fn doc(key: &str, body: &str, v: Option<u64>) -> SourceRecord {
+pub(super) fn doc(key: &str, body: &str, v: Option<u64>) -> SourceRecord {
     SourceRecord {
         expected_version: v.map(Version),
         ..source_record("doc", key, json!({"body": body}))
@@ -73,12 +81,17 @@ fn fact(key: &str, fields: Value, v: Option<u64>) -> SourceRecord {
 }
 
 /// `records` fed from `wire` by `who` under `opts`.
-async fn fed(
+pub(super) async fn fed(
     l: &Lake,
     who: &Principal,
     opts: IngestOpts,
-    records: Vec<SourceRecord>,
+    mut records: Vec<SourceRecord>,
 ) -> lakelands_api::Result<Vec<Committed>> {
+    if opts.delivery.is_some() {
+        for (i, r) in records.iter_mut().enumerate() {
+            r.line.get_or_insert(i as u64);
+        }
+    }
     ingest_all_with(l.cat.as_ref(), who, &"wire".into(), opts, records).await
 }
 
@@ -99,7 +112,7 @@ fn all_or_nothing(window: Option<u32>) -> IngestOpts {
 
 /// What a refused record's answer says: its place and window start, and
 /// the refusal under the wrapper.
-fn refusal(e: &Error) -> (Option<(u64, u64, String)>, &Error) {
+pub(super) fn refusal(e: &Error) -> (Option<(u64, u64, String)>, &Error) {
     match e {
         Error::Ingested {
             index,
@@ -113,7 +126,7 @@ fn refusal(e: &Error) -> (Option<(u64, u64, String)>, &Error) {
 
 /// Whether `e` refuses a record at `index`, `key`, from `from`, as a
 /// conflict of `expected` against `actual`.
-fn conflicts(e: &Error, at: (u64, u64, &str), expected: u64, actual: u64) -> bool {
+pub(super) fn conflicts(e: &Error, at: (u64, u64, &str), expected: u64, actual: u64) -> bool {
     let (place, inner) = refusal(e);
     place == Some((at.0, at.1, at.2.to_string()))
         && matches!(inner, Error::Conflict { expected: x, actual: y } if (x.0, y.0) == (expected, actual))
@@ -135,7 +148,7 @@ async fn version(l: &Lake, ty: &str, key: &str) -> Result<u64, Failure> {
 }
 
 /// The stream indexes the windows found held.
-fn held(windows: &[Committed]) -> Vec<u64> {
+pub(super) fn held(windows: &[Committed]) -> Vec<u64> {
     windows.iter().flat_map(|w| w.held.clone()).collect()
 }
 
@@ -617,6 +630,263 @@ async fn all_or_nothing_with_quarantine_is_invalid(store: Store) -> Held {
     ensure!(
         invalid_case(e.unwrapped()) == Some(&Case::AllOrNothingQuarantine),
         "asking both is refused `all_or_nothing_quarantine`: {e:?}"
+    );
+    Ok(())
+}
+
+pub(super) fn refusing(window: Option<u32>, quarantine: bool) -> IngestOpts {
+    IngestOpts {
+        conflicts_refuse_whole: true,
+        quarantine_refused: quarantine,
+        delivery: quarantine.then(|| "d".into()),
+        commit_window: window,
+        ..IngestOpts::default()
+    }
+}
+
+/// A `doc` whose content is refused: `verdict` is not the source's.
+pub(super) fn broken(key: &str, v: Option<u64>) -> SourceRecord {
+    SourceRecord {
+        expected_version: v.map(Version),
+        ..source_record("doc", key, json!({"verdict": "no"}))
+    }
+}
+
+async fn a_conflict_refuses_a_quarantining_ingest_whole_and_writes_none_of_it(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    l.ingest("wire", vec![doc("s", "x", None)])
+        .await
+        .must("the standing record")?;
+    let stream = vec![
+        doc("n0", "x", None),
+        broken("n1", None),
+        doc("s", "y", Some(7)),
+        doc("n2", "x", None),
+    ];
+    let before = store.head().await.must("reading the head")?;
+    let said = fed(&l, &l.own, refusing(None, true), stream).await;
+    let e = refused_unmoved(store.as_ref(), before, "a call with a conflict", said).await?;
+    ensure!(
+        conflicts(&e, (2, 0, "s"), 7, 1),
+        "the conflict is named: {e:?}"
+    );
+    ensure!(
+        l.read("doc", "n0").await.is_err() && l.read("doc", "n2").await.is_err(),
+        "nothing of it is written"
+    );
+    Ok(())
+}
+
+async fn a_stale_version_is_named_before_the_content_refusal_of_its_record(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    l.ingest("wire", vec![doc("s", "x", None)])
+        .await
+        .must("the standing record")?;
+    let before = store.head().await.must("reading the head")?;
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, true),
+        vec![doc("n0", "x", None), broken("s", Some(7))],
+    )
+    .await;
+    let e = refused_unmoved(store.as_ref(), before, "a stale, broken record", said).await?;
+    ensure!(conflicts(&e, (1, 0, "s"), 7, 1), "named a conflict: {e:?}");
+    Ok(())
+}
+
+async fn an_ingest_refusing_whole_without_quarantine_names_a_conflict_after_a_content_refusal(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    l.ingest("wire", vec![doc("s", "x", None)])
+        .await
+        .must("the standing record")?;
+    let before = store.head().await.must("reading the head")?;
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![
+            doc("n0", "x", None),
+            broken("b", None),
+            doc("s", "y", Some(7)),
+        ],
+    )
+    .await;
+    let e = refused_unmoved(store.as_ref(), before, "a refusal then a conflict", said).await?;
+    ensure!(
+        conflicts(&e, (2, 0, "s"), 7, 1),
+        "the conflict is named: {e:?}"
+    );
+    ensure!(
+        l.read("doc", "n0").await.is_err(),
+        "nothing of it is written"
+    );
+    let unformed = source_record("nosuch", "k", json!({}));
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![unformed, doc("s", "y", Some(7))],
+    )
+    .await;
+    let e = refused_unmoved(
+        store.as_ref(),
+        before,
+        "an unformed record, a conflict",
+        said,
+    )
+    .await?;
+    ensure!(conflicts(&e, (1, 0, "s"), 7, 1), "named a conflict: {e:?}");
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![doc("n1", "x", None), broken("s", Some(7))],
+    )
+    .await;
+    let e = refused_unmoved(store.as_ref(), before, "a stale, broken record", said).await?;
+    ensure!(conflicts(&e, (1, 0, "s"), 7, 1), "named a conflict: {e:?}");
+    let said = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![doc("n1", "x", None), broken("b", None)],
+    )
+    .await;
+    let e = refused_unmoved(store.as_ref(), before, "a content refusal alone", said).await?;
+    let (place, _) = refusal(&e);
+    ensure!(
+        place.map(|p| (p.0, p.1)) == Some((1, 0)),
+        "the refused record is named: {e:?}"
+    );
+    ensure!(
+        l.read("doc", "n1").await.is_err(),
+        "nothing of it is written"
+    );
+    Ok(())
+}
+
+async fn the_first_conflict_of_an_ingest_refusing_whole_is_named_from_its_start(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    let mut stream: Vec<_> = (0..4).map(|i| doc(&format!("d{i}"), "x", None)).collect();
+    stream.push(doc("d4", "x", Some(5)));
+    stream.push(doc("d5", "x", Some(6)));
+    for (window, quarantine) in [(Some(6), false), (Some(8), true), (None, false)] {
+        let before = store.head().await.must("reading the head")?;
+        let said = fed(&l, &l.own, refusing(window, quarantine), stream.clone()).await;
+        let e = refused_unmoved(store.as_ref(), before, "a call with conflicts", said).await?;
+        ensure!(
+            conflicts(&e, (4, 0, "d4"), 5, 0),
+            "at {window:?} the first conflict is named from 0: {e:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn an_ingest_refusing_whole_on_a_conflict_holds_at_most_one_window(
+    store: Store,
+    given: Given,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    let docs = |n: u32| {
+        (0..n)
+            .map(|i| doc(&format!("o{n}-{i}"), "x", None))
+            .collect::<Vec<_>>()
+    };
+    let over = |e: &Error, max: u32, index: u64| {
+        let (place, inner) = refusal(e);
+        place.map(|p| (p.0, p.1)) == Some((index, 0))
+            && inner.case().map(|s| &s.case) == Some(&Case::AllOrNothingOver { max })
+    };
+    let w = fed(&l, &l.own, refusing(Some(3), false), docs(3))
+        .await
+        .must("exactly the bound")?;
+    ensure!(
+        w.len() == 1 && committed(&w) == (3, 0),
+        "three at a bound of 3 are one window: {w:?}"
+    );
+    let before = store.head().await.must("reading the head")?;
+    let said = fed(&l, &l.own, refusing(Some(3), false), docs(4)).await;
+    let e = refused_unmoved(store.as_ref(), before, "one past the bound", said).await?;
+    ensure!(
+        over(&e, 3, 3),
+        "the fourth is `all_or_nothing_over` 3: {e:?}"
+    );
+    let lower = Limits {
+        commit_window_events: 4,
+        commit_window_max: 4,
+        ..limits()
+    };
+    let store = (given.relimit)(store, Seams::default(), lower)
+        .await
+        .map_err(|e| Failure::new(format!("a lake with a ceiling of 4: {e}")))?;
+    let l = Lake::of(store.as_ref());
+    let said = fed(&l, &l.own, refusing(None, false), docs(5)).await;
+    ensure!(
+        matches!(&said, Err(e) if over(e, 4, 4)),
+        "five are refused naming 4: {said:?}"
+    );
+    Ok(())
+}
+
+async fn a_held_duplicate_is_not_a_conflict_of_an_ingest_refusing_whole(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    l.ingest("wire", vec![doc("k1", "a", None)])
+        .await
+        .must("the first sending")?;
+    l.upsert("doc", "k1", json!({"verdict": "moved"})).await?;
+    let w = fed(
+        &l,
+        &l.own,
+        refusing(None, false),
+        vec![doc("k1", "a", Some(1)), doc("k2", "a", None)],
+    )
+    .await
+    .must("a held duplicate at a stale version")?;
+    ensure!(
+        committed(&w) == (1, 1) && held(&w) == [0],
+        "the duplicate is held, the rest lands: {w:?}"
+    );
+    Ok(())
+}
+
+async fn an_ingest_refusing_whole_on_a_conflict_quarantines_its_other_refusals(
+    store: Store,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    declared(&l).await?;
+    let w = fed(
+        &l,
+        &l.own,
+        refusing(None, true),
+        vec![
+            doc("n0", "x", None),
+            broken("n1", None),
+            doc("n2", "x", None),
+        ],
+    )
+    .await
+    .must("a call with no conflict")?;
+    let apart: Vec<u64> = w.iter().flat_map(|w| w.quarantined.clone()).collect();
+    ensure!(
+        committed(&w).0 == 2 && apart == [1],
+        "the content refusal is quarantined, the rest lands: {w:?}"
+    );
+    ensure!(
+        l.read("doc", "n0").await.is_ok() && l.read("doc", "n2").await.is_ok(),
+        "the others are written"
     );
     Ok(())
 }

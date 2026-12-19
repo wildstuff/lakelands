@@ -1,5 +1,8 @@
 use super::*;
+use lakelands_api::id::KeyId;
 use lakelands_api::ontology::FunctionInput;
+use lakelands_api::seam::DataKey;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 fn text(name: &str) -> FieldDecl {
     serde_json::from_value(json!({"name": name, "type": {"kind": "text"}})).unwrap()
@@ -166,4 +169,126 @@ fn a_forced_redeclare_asks_again_only_for_a_transient_failure() {
     assert!(!retries(true, false, None));
     assert!(!retries(false, false, Some(&weather)));
     assert!(!retries(true, true, Some(&weather)));
+}
+
+#[test]
+fn only_a_vector_fields_output_is_read_from_base64_and_only_since_format_31() {
+    let mut ontology = Ontology::default();
+    let doc = json!({"declare": "type", "name": "doc", "fields": [
+        {"name": "v", "type": {"kind": "vector", "dimensions": 2}},
+        {"name": "j", "type": {"kind": "json"}}]});
+    ontology.put(serde_json::from_value(doc).unwrap(), 1, None);
+    let (ty, output) = (TypeName::from("doc"), json!("AACAPwAAAAA="));
+    let read = |v: u32, name: &str| {
+        let name = FieldName::from(name);
+        recorded_vector(&ontology, v, Some((&ty, &name)), &output)
+    };
+    assert_eq!(read(VECTOR_SINCE, "v"), Some(json!([1, 0])));
+    assert_eq!(read(VECTOR_SINCE - 1, "v"), None);
+    assert_eq!(read(VECTOR_SINCE, "j"), None);
+    assert_eq!(
+        recorded_vector(&ontology, VECTOR_SINCE, None, &output),
+        None
+    );
+}
+
+/// A key store failing its `n`th lookup once armed: unreachable, not refusing.
+#[derive(Default)]
+struct FailsAt(std::sync::Mutex<Option<usize>>);
+
+impl lakelands_api::seam::KeyStore for FailsAt {
+    fn create(&self, _: &LakeId, _: &SourceId) -> Result<KeyId> {
+        Ok(KeyId::from("k1".to_owned()))
+    }
+    fn key(&self, _: &LakeId, _: &SourceId, _: &KeyId) -> Result<Option<DataKey>> {
+        let mut armed = self.0.lock().unwrap();
+        if *armed == Some(1) {
+            *armed = None;
+            return Err(Error::unavailable(Situation::Moved));
+        }
+        *armed = armed.map(|n| n - 1);
+        Ok(Some(DataKey([7; 32])))
+    }
+    fn destroy(&self, _: &LakeId, _: &SourceId) -> Result<()> {
+        Ok(())
+    }
+    fn ids(&self, _: &LakeId, _: &SourceId) -> Result<Vec<KeyId>> {
+        Ok(vec![KeyId::from("k1".to_owned())])
+    }
+}
+
+/// An embedder whose every ask, while armed, has the key store fail the
+/// next lookup: the one that records the batch's vectors.
+struct Arming(Arc<FailsAt>, AtomicBool);
+
+#[async_trait::async_trait]
+impl EmbedBackend for Arming {
+    fn model(&self) -> &str {
+        "lengths"
+    }
+    fn dimensions(&self) -> u32 {
+        2
+    }
+    async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
+        if self.1.load(SeqCst) {
+            *self.0.0.lock().unwrap() = Some(1);
+        }
+        Ok(texts.iter().map(|t| vec![t.len() as f32, 1.0]).collect())
+    }
+}
+
+/// The drain's entries owed, by their cause.
+async fn owed(lake: &Arc<Lake>) -> BTreeSet<Position> {
+    let causes = |l: &Turn<'_>| Ok(l.writer().owed.iter().map(|o| o.cause).collect());
+    exec::write(lake, causes).await.unwrap()
+}
+
+/// A key store failing, not refusing, where the drain records a batch's
+/// vectors fails the drain, and the entry stays owed (lakelands#2280).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_store_failing_where_the_drain_records_surfaces_it_and_leaves_the_entry_owed() {
+    use lakelands_api::ontology::StorageKind::Text;
+    use lakelands_api::{LakeStore, Location, WriteContext, engine::OpenMode, seam::Seams};
+    use lakelands_conformance::fixture::{embedding, ingest, owner_of, source_record, sourced};
+    let keys = Arc::new(FailsAt::default());
+    let embed = Arc::new(Arming(keys.clone(), true.into()));
+    let seams = Seams {
+        engines: vec![Arc::new(lakelands_engine_mem::MemoryOpener::new())],
+        keys: Some(keys),
+        embed: Some(embed.clone()),
+        ..Seams::default()
+    };
+    let lake = Lake::open(&Location::memory("fails_at"), seams, OpenMode::Create);
+    let lake = Arc::new(lake.expect("the lake opens"));
+    let doors = crate::doors::Store {
+        lake: lake.clone(),
+        owns: false,
+    };
+    let (cat, own) = (doors.catalog(WriteContext::default()), owner_of("fails_at"));
+    let name = FieldDecl {
+        erasable: true,
+        ..sourced("name", Text)
+    };
+    let mut ty = TypeDecl {
+        key: vec!["id".into()],
+        ..lakelands_conformance::fixture::type_decl("person", vec![sourced("id", Text), name])
+    };
+    ty.fields.push(embedding("vec", 2, &["name"], "lengths"));
+    let declared = cat.declare(&own, lakelands_api::write::Declaration::Type(ty));
+    declared.await.expect("`person` is declared");
+    let p1 = source_record("person", "p1", json!({"id": "p1", "name": "name p1"}));
+    let ingested = ingest(cat.as_ref(), &own, "crm", vec![p1]).await;
+    ingested.expect("the write is applied: its vector is the drain's");
+    let causes = owed(&lake).await;
+    assert_eq!(causes.len(), 1, "`p1`'s vector is owed");
+    // The ingest's own wait swallows it. Held answers live in memory alone:
+    // dropped, as a reopen drops them, the next batch asks again.
+    let clear = |l: &Turn<'_>| Ok(std::mem::take(&mut l.writer().held));
+    exec::write(&lake, clear).await.unwrap();
+    let e = settle(&lake, &causes).await.expect_err("surfaced");
+    assert!(!refused_key(&e), "not a refused key: {e:?}");
+    assert_eq!(owed(&lake).await, causes, "the entry stays owed");
+    embed.1.store(false, SeqCst);
+    settle(&lake, &causes).await.expect("the key store answers");
+    assert!(owed(&lake).await.is_empty(), "the vector is recorded");
 }

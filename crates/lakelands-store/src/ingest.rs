@@ -28,6 +28,8 @@
 //! the same key with different values moves its version on, within a
 //! window too, in stream order.
 
+pub(crate) mod held;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -101,8 +103,12 @@ fn pair_of(r: &SourceRecord, source: &SourceId) -> Pair {
 type Quarantine = (bool, Option<DeliveryId>, Option<Error>);
 
 /// How a window writes: its values sealed apart, its records compared
-/// whole, and the call written all or nothing.
-type Writes<'a> = (Option<&'a Apart>, bool, bool);
+/// whole, the call written all or nothing, and a conflict refusing the
+/// call whole (135).
+type Writes<'a> = (Option<&'a Apart>, bool, bool, bool);
+
+/// `Writes` with the values sealed apart in the call's delivery.
+type Sealing<'a> = (Option<Within<'a>>, bool, bool, bool);
 
 /// Decide and append one window, in the call's `delivery` where one is
 /// named or decided already, its values sealed apart too where `apart`
@@ -165,7 +171,7 @@ fn decide(
     lake: &Turn<'_>,
     (w, named): (&mut Writer, &mut BTreeSet<KeyId>),
     who: &Principal,
-    (context, delivery, (apart, whole, once), (quarantine, run, host)): (
+    (context, delivery, (apart, whole, once, refuse), (quarantine, run, host)): (
         WriteContext,
         Option<DeliveryId>,
         Writes<'_>,
@@ -211,7 +217,7 @@ fn decide(
     let apart = apart.map(|a| (a, &keyed));
     let judged = loop {
         let judged = judge(
-            (&call, (apart, whole, once), quarantine),
+            (&call, (apart, whole, once, refuse), quarantine),
             w,
             (view.as_ref(), now),
             (source, first, &records, &places),
@@ -413,11 +419,7 @@ fn resubmitted(
 }
 
 fn judge(
-    (call, (apart, whole, all), quarantine): (
-        &Call<'_>,
-        (Option<Within<'_>>, bool, bool),
-        Option<Asked<'_>>,
-    ),
+    (call, (apart, whole, all, refuse), quarantine): (&Call<'_>, Sealing<'_>, Option<Asked<'_>>),
     w: &Writer,
     (view, now): (&dyn ProjectionView, Timestamp),
     (source, first, records, places): (&SourceId, u64, &[SourceRecord], &[u64]),
@@ -445,9 +447,11 @@ fn judge(
     };
     // Where the call quarantines, the window goes on past a record so
     // refused, and every formed record is read.
-    let primed: Vec<_> = match quarantine {
-        None => records.iter().take_while(formed).collect(),
-        Some(_) => records.iter().filter(formed).collect(),
+    // A call that refuses whole on a conflict compares every record's
+    // version, so it reads them all too (135).
+    let primed: Vec<_> = match (quarantine, refuse) {
+        (None, false) => records.iter().take_while(formed).collect(),
+        _ => records.iter().filter(formed).collect(),
     };
     for r in &primed {
         keys.entry(&r.ty).or_default().push(r.key.clone());
@@ -483,6 +487,9 @@ fn judge(
         open: BTreeMap::new(),
     };
     let (mut quarantined, mut ids) = (Vec::new(), Vec::new());
+    // Where the call refuses whole on a conflict and does not quarantine,
+    // the first refusal not a conflict, kept while versions are compared.
+    let mut refused = None;
     for (i, (r, place)) in records.iter().zip(places).enumerate() {
         let index = first + i as u64;
         // A set is judged over a call written all or nothing: the door
@@ -534,6 +541,14 @@ fn judge(
             committed += 1;
             Ok(())
         });
+        // A record refused for its content whose version is stale is a
+        // conflict: it is compared before the record is refused (135).
+        let judged = match judged {
+            Err(e) if refuse && !matches!(e, Error::Conflict { .. }) => {
+                Err(stale(&d, r).unwrap_or(e))
+            }
+            judged => judged,
+        };
         match judged {
             // A resubmission written, or counted a duplicate, closes what
             // it names, in the window's append (085).
@@ -567,6 +582,12 @@ fn judge(
             // A record refused names itself and where its window began,
             // which nothing from was written (016, lakelands#1043); an
             // outage does not.
+            // A conflict refuses the call whole, as a gate failure does
+            // (135).
+            Err(e @ Error::Conflict { .. }) if refuse => return Err(ingested(e, index, first, r)),
+            Err(e) if rows.asked.is_none() && refuse => {
+                refused.get_or_insert_with(|| ingested(e, index, first, r));
+            }
             Err(e) if rows.asked.is_none() => return Err(ingested(e, index, first, r)),
             Err(e) => {
                 let (id, made) = quarantining(
@@ -589,6 +610,9 @@ fn judge(
             }
         }
     }
+    if let Some(e) = refused {
+        return Err(e);
+    }
     // The call's sets, judged once its last record is (124).
     if let Some((i, e)) = d.sets_broken()? {
         return Err(ingested(e, first + i as u64, first, &records[i]));
@@ -603,6 +627,14 @@ fn judge(
         held,
         ids,
     })
+}
+
+/// The conflict of `r`'s expected version with its target's, where it has
+/// one and its type and target resolve (135).
+fn stale(d: &Decide<'_>, r: &SourceRecord) -> Option<Error> {
+    let decl = d.at.sight.ty(&r.ty).ok()?;
+    let t = d.target(decl, &r.key).ok()?;
+    crate::writes::cas(r.expected_version, t.own()).err()
 }
 
 /// Whether the record an `insert_only` patch would make on a free key —
@@ -1204,6 +1236,72 @@ async fn next_before(
     }
 }
 
+/// `r` as a call with `opts` takes it, its form alone looked at.
+fn taken(r: &mut SourceRecord, opts: &IngestOpts, named: Option<&DeliveryId>) -> Result<()> {
+    // A record that names the call's own delivery is in it: there is no
+    // second one of that name.
+    if r.delivery.as_ref() == named {
+        r.delivery = None;
+    }
+    // Places count per call, so under a delivery only a line keeps two
+    // calls' records apart (085).
+    let keyed = opts.run.is_none() && (named.is_some() || r.delivery.is_some());
+    if opts.quarantine_refused && keyed && r.line.is_none() {
+        let path = "line".to_owned();
+        let said = Said::from(Case::QuarantineLineMissing);
+        return Err(Error::invalid(said.within(Place::Member { path })));
+    }
+    Ok(())
+}
+
+/// The place of each record of `batch`, after those `places` counts: among
+/// the records its id is keyed under, the run's, where one is named, else
+/// its delivery's.
+fn placed(
+    places: &mut BTreeMap<Option<DeliveryId>, u64>,
+    by_run: bool,
+    batch: &[SourceRecord],
+) -> Vec<u64> {
+    (batch.iter())
+        .map(|r| {
+            let keyed = if by_run { None } else { r.delivery.clone() };
+            let place = places.entry(keyed).or_default();
+            *place += 1;
+            *place - 1
+        })
+        .collect()
+}
+
+/// One window of a call with `opts`, decided on the blocking pool, and its
+/// answer.
+async fn landed(
+    lake: &Arc<Lake>,
+    (who, context, source): (Principal, WriteContext, SourceId),
+    (opts, apart): (&IngestOpts, Option<Arc<Apart>>),
+    records: (u64, Vec<SourceRecord>, Vec<u64>),
+) -> Result<Committed> {
+    let (d, r) = (opts.delivery.clone(), opts.run.clone());
+    let (whole, quarantine) = (opts.whole_records, opts.quarantine_refused);
+    let (all, refuse) = (opts.all_or_nothing, opts.conflicts_refuse_whole);
+    let run = move |t: &Turn<'_>| {
+        let writes = (apart.as_deref(), whole, all, refuse);
+        let how = (context, d, writes, (quarantine, r, None));
+        crate::lake::owing(|| window(t, &who, how, &source, records))
+    };
+    let ((mut c, _), mut own) = exec::write(lake, run).await?;
+    // The calls the window made due are made before it answers, so its
+    // position is one the filled fields are visible from. With
+    // `defer_computed_fields` a task of the lake's own makes them, and the
+    // window answers at its append (135).
+    if opts.defer_computed_fields {
+        crate::backed::apart(lake, std::mem::take(&mut own));
+    }
+    if let Some(last) = crate::backed::settle_after(lake, &own).await? {
+        c.position = c.position.max(last);
+    }
+    Ok(c)
+}
+
 /// Run an ingest: windows are decided on the blocking pool as they fill,
 /// and their answers sent back through the returned stream.
 pub fn run(
@@ -1211,22 +1309,17 @@ pub fn run(
     who: Principal,
     context: WriteContext,
     source: SourceId,
-    opts: IngestOpts,
+    mut opts: IngestOpts,
     mut records: SourceStream,
 ) -> CommitStream {
-    let mut delivery = opts.delivery;
-    let named = delivery.clone();
-    let mut places: BTreeMap<Option<DeliveryId>, u64> = BTreeMap::new();
+    let named = opts.delivery.clone();
+    let mut places = BTreeMap::new();
     let apart = opts.sealed_apart.then(|| Arc::new(Apart::default()));
-    let quarantine = opts.quarantine_refused;
-    let run = opts.run;
-    let by_run = run.is_some();
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<Committed>>(4);
     let lakes = lake.limits.commit_window_events;
-    let whole = opts.whole_records;
     // A call that writes all or nothing is one window, closed by the
     // stream's end alone and bounded by the most any window holds (125).
-    let once = opts.all_or_nothing;
+    let once = opts.all_or_nothing || opts.conflicts_refuse_whole;
     let bound = opts.commit_window.unwrap_or(lake.limits.commit_window_max);
     let size = match once {
         true => bound as usize + 1,
@@ -1240,21 +1333,7 @@ pub fn run(
             while batch.len() < size {
                 match next_before(&mut records, deadline).await {
                     Some(Some(mut r)) => {
-                        // A record that names the call's own delivery is
-                        // in it: there is no second one of that name.
-                        if r.delivery.is_some() && r.delivery == named {
-                            r.delivery = None;
-                        }
-                        // Places count per call, so under a delivery only
-                        // a line keeps two calls' records apart (085).
-                        if quarantine
-                            && !by_run
-                            && r.line.is_none()
-                            && (named.is_some() || r.delivery.is_some())
-                        {
-                            let path = "line".to_owned();
-                            let said = Said::from(Case::QuarantineLineMissing);
-                            let e = Error::invalid(said.within(Place::Member { path }));
+                        if let Err(e) = taken(&mut r, &opts, named.as_ref()) {
                             let _ = tx.send(Err(e)).await;
                             return;
                         }
@@ -1278,42 +1357,13 @@ pub fn run(
             if batch.is_empty() {
                 continue;
             }
-            let (w, s, d) = (who.clone(), source.clone(), delivery.clone());
-            let (a, context, r) = (apart.clone(), context.clone(), run.clone());
             let first = next;
             next += batch.len() as u64;
-            // A place counts the records its id is keyed under: the
-            // run's, where one is named, else its delivery's.
-            let at = (batch.iter())
-                .map(|r| {
-                    let keyed = if by_run { None } else { r.delivery.clone() };
-                    let place = places.entry(keyed).or_default();
-                    *place += 1;
-                    *place - 1
-                })
-                .collect();
-            let run = move |t: &Turn<'_>| {
-                let how = (
-                    context,
-                    d,
-                    (a.as_deref(), whole, once),
-                    (quarantine, r, None),
-                );
-                crate::lake::owing(|| window(t, &w, how, &s, (first, batch, at)))
-            };
-            let mut answer = exec::write(&lake, run).await;
-            // The calls the window made due are made before it answers, so
-            // its position is one the filled fields are visible from.
-            let drained = match &answer {
-                Ok((_, own)) => crate::backed::settle_after(&lake, own).await,
-                Err(_) => Ok(None),
-            };
-            if let (Ok(((c, _), _)), Ok(Some(last))) = (&mut answer, &drained) {
-                c.position = c.position.max(*last);
-            }
-            let answer = drained.and(answer).map(|((c, _), _)| c);
+            let at = placed(&mut places, opts.run.is_some(), &batch);
+            let call = (who.clone(), context.clone(), source.clone());
+            let answer = landed(&lake, call, (&opts, apart.clone()), (first, batch, at)).await;
             if let Ok(c) = &answer {
-                delivery.clone_from(&c.delivery);
+                opts.delivery.clone_from(&c.delivery);
             }
             let failed = answer.is_err();
             if tx.send(answer).await.is_err() || failed {
@@ -1367,7 +1417,7 @@ pub async fn host(
         let how = (
             context,
             opts.delivery,
-            (apart.as_ref(), opts.whole_records, false),
+            (apart.as_ref(), opts.whole_records, false, false),
             (true, opts.run, Some(refusal)),
         );
         crate::lake::owing(|| window(t, &who, how, &source, (0, vec![record], vec![0])))

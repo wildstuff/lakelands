@@ -875,6 +875,27 @@ fn a_key_of_one_text_field_is_read_by_key_and_no_other_key_is() {
     assert_eq!(key_lookup(None, &Scan::default()), None, "no declaration");
 }
 
+/// The fields of a uniqueness join the looked-up set, a number and a
+/// decimal included; a single text key and a kind the index does not
+/// carry stay out (133).
+#[test]
+fn the_fields_of_a_uniqueness_are_looked_up() {
+    let decl: Declaration = serde_json::from_value(json!({"declare": "type", "name": "t",
+        "key": ["id"], "fields": [
+            {"name": "id", "type": {"kind": "text"}},
+            {"name": "code", "type": {"kind": "text"}},
+            {"name": "n", "type": {"kind": "number"}},
+            {"name": "d", "type": {"kind": "decimal"}},
+            {"name": "free", "type": {"kind": "decimal"}},
+            {"name": "flag", "type": {"kind": "boolean"}}],
+        "unique": [{"name": "u", "fields": ["id"]},
+                   {"name": "v", "fields": ["code", "n", "d", "flag"]}]}))
+    .unwrap();
+    let got = looked_up(&"t".into(), &[decl], None).unwrap();
+    let want: BTreeSet<FieldName> = ["code", "n", "d"].map(FieldName::from).into();
+    assert_eq!(got, want);
+}
+
 #[test]
 fn every_kind_has_the_code_the_projections_store() {
     let codes: Vec<_> = KIND_CODES.iter().map(|(k, c)| (*k, *c)).collect();
@@ -1220,4 +1241,46 @@ fn relooking_a_set_four_times_larger_costs_less_than_eight_times_as_much() {
         ratio < 8.0,
         "400 types took {ratio:.1} times 100: {large:?} against {small:?}"
     );
+}
+
+/// A type with a field, a relation with a field of its own and a
+/// constraint, each of the members `reindexes` reads, as `moved` names
+/// the one whose shape member is changed, and every documentation member
+/// worded as `words`.
+fn declared(words: &str, moved: &str) -> TypeDecl {
+    let ty = |kind: &str| if kind == moved { "number" } else { "text" };
+    serde_json::from_value(json!({
+        "name": "row", "description": words, "label": words, "annotations": {"a": words},
+        "fields": [{"name": "s", "type": {"kind": ty("field")}, "description": words,
+                    "label": words, "annotations": {"a": words}}],
+        "relations": [{"name": "owner", "target": "person", "description": words,
+                       "annotations": {"a": words}}],
+        "constraints": [{"name": "c", "holds": if moved == "constraint" { "s = 'x'" } else { "s = 'y'" },
+                         "description": words}]
+    }))
+    .expect("a declaration")
+}
+
+#[test]
+fn a_declaration_differing_in_documentation_alone_reindexes_nothing() {
+    let (old, new) = (declared("one", ""), declared("another", ""));
+    assert_ne!(old, new);
+    assert!(!reindexes(Some(&old), &new));
+    assert!(!reindexes(Some(&old), &old));
+}
+
+#[test]
+fn a_declaration_of_a_member_of_the_shape_reindexes() {
+    let old = declared("one", "");
+    for moved in ["field", "constraint"] {
+        assert!(reindexes(Some(&old), &declared("one", moved)), "{moved}");
+        assert!(
+            reindexes(Some(&old), &declared("another", moved)),
+            "{moved}"
+        );
+    }
+    let mut renamed = old.clone();
+    renamed.fields[0].required = true;
+    assert!(reindexes(Some(&old), &renamed));
+    assert!(reindexes(None, &old));
 }

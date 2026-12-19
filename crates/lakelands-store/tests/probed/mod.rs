@@ -266,6 +266,15 @@ impl ProjectionView for ProbedView<'_> {
             .or_default() += page.len();
         Ok(page)
     }
+    fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[lakelands_api::FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+    ) -> Result<Vec<RecordKey>> {
+        self.inner.unvectored(ty, fields, after, n)
+    }
     fn get_many(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<Vec<StoredRecord>> {
         self.probe.read_at(ty, keys);
         self.probe.got(ty, keys.len())?;

@@ -49,6 +49,37 @@ pub struct WriteOpts {
     pub defer_computed_fields: bool,
 }
 
+/// A window an ingest holds across calls, named by its caller (135).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IngestWindow {
+    /// The caller's name for the window, in the form of a delivery id.
+    pub id: WindowId,
+    /// What this call does with it.
+    #[serde(default)]
+    pub end: WindowEnd,
+}
+
+/// A held window's name: not empty, no NUL, not `d` and digits.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WindowId(pub String);
+
+/// What a call naming a held window does with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowEnd {
+    /// Begin the window and stage this call's records in it.
+    Open,
+    /// Stage this call's records in the window.
+    #[default]
+    Hold,
+    /// Judge the window with this call's records and append it once.
+    Commit,
+    /// Drop the window; nothing of it is written.
+    Abandon,
+}
+
 /// Options an `ingest` takes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +124,18 @@ pub struct IngestOpts {
     /// (`docs/decisions/125-*`). Off by default.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub all_or_nothing: bool,
+    /// A version conflict refuses the whole call, quarantine or not. The
+    /// call is one window, bounded as `all_or_nothing` is
+    /// (`docs/decisions/135-an-ingest-may-refuse-whole-on-a-conflict-hold-a-window-across-calls-and-answer-before-its-embeds.md`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conflicts_refuse_whole: bool,
+    /// The call stages into, or ends, a window held across calls (135).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<IngestWindow>,
+    /// The call answers at each window's append; computed fields the
+    /// window's records feed are filled after it (022, 135).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub defer_computed_fields: bool,
 }
 
 /// What a write did. A writer never has to know in advance whether its
@@ -1647,6 +1690,12 @@ pub struct MigrationReport {
     /// carried and the link records that move with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relations: Vec<RelationRename>,
+    /// The relations `to` declares that the declaration in force does not,
+    /// but those that are the new name of a renamed relation, which
+    /// `relations` says. Each is restated from null in `restated`, member
+    /// by member; this names it once (lakelands#2195).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added: Vec<RelationName>,
     /// The declarations that name a link type a renamed relation's
     /// records move from: the lake declares each again under the new name,
     /// in the same append.

@@ -247,7 +247,13 @@ fn a_report_is_shown_only_as_its_principal_may_know_it() {
     use lakelands_api::write::{Carried, Rekeyed};
     let declared = declared();
     let sight = Sight::new(who(), &[], None, &declared);
-    let invoice = declared.ty(&"invoice".into()).expect("declared").clone();
+    let mut invoice = declared.ty(&"invoice".into()).expect("declared").clone();
+    let relation = |name: &str, target: &str| lakelands_api::ontology::RelationDecl {
+        name: name.into(),
+        target: target.into(),
+        ..Default::default()
+    };
+    invoice.relations = vec![relation("owner", "owner"), relation("note", "note")];
     let rekeyed = |ty: &str| Rekeyed {
         ty: ty.into(),
         records: 1,
@@ -262,6 +268,7 @@ fn a_report_is_shown_only_as_its_principal_may_know_it() {
         ty: "invoice".into(),
         rekeyed: vec![rekeyed("owner"), rekeyed("note")],
         carried: vec![carried("owner"), carried("note")],
+        added: vec!["owner".into(), "note".into()],
         ..Default::default()
     };
     let m = Migration::to(invoice.clone());
@@ -271,6 +278,8 @@ fn a_report_is_shown_only_as_its_principal_may_know_it() {
     assert_eq!(report.rekeyed, [rekeyed("note")]);
     assert_eq!(report.carried, [carried("note")]);
     assert!(report.more);
+    // An added relation toward it is not named either.
+    assert_eq!(report.added, ["note"]);
 }
 
 #[test]
@@ -356,4 +365,38 @@ fn an_only_and_a_verb_are_judged_for_a_read_by_the_sight() {
     // One kept from the field the verb reads may not call it.
     named.fields.insert("text".into(), Access::None);
     assert!(!judged(Some(named)).2);
+}
+
+#[test]
+fn a_uniqueness_is_listed_only_over_fields_its_reader_may_name() {
+    let (declared, mut who) = (declared(), who());
+    let held = who.grants.types.entry("invoice".into()).or_default();
+    held.fields.insert("by".into(), Access::Masked);
+    let sight = Sight::held(&who, &declared);
+    let mut invoice = declared.ty(&"invoice".into()).expect("declared").clone();
+    let was = FieldDecl {
+        name: "was".into(),
+        ..Default::default()
+    };
+    invoice.fields.push(was);
+    let over = |name: &str, fields: &[&str]| lakelands_api::ontology::UniqueDecl {
+        name: name.into(),
+        fields: fields.iter().map(|f| (*f).into()).collect(),
+    };
+    invoice.unique = vec![
+        over("read", &["n"]),
+        over("masked", &["n", "by"]),
+        over("unknown", &["was"]),
+    ];
+    // A listing tells the one over fields it reads, as `describe` does.
+    let mut described = invoice.clone();
+    sight.described_fields(&mut described, &|n| declared.ty(n));
+    assert_eq!(described.unique, [over("read", &["n"])]);
+    // An author's view holds every one that names only fields it holds.
+    let mut known = invoice.clone();
+    sight.known_fields(&mut known, &|n| declared.ty(n));
+    assert_eq!(
+        known.unique,
+        [over("read", &["n"]), over("masked", &["n", "by"])]
+    );
 }

@@ -326,6 +326,7 @@ impl ProjectionStore for MemoryLake {
     fn drop_states(&self, of: StatesOf<'_>) -> Result<()> {
         self.stage(match of {
             StatesOf::Record(ty, key) => Put::DroppedRecord(ty.clone(), key.clone()),
+            StatesOf::Superseded(ty, key) => Put::DroppedSuperseded(ty.clone(), key.cloned()),
             StatesOf::Output(seam, input) => Put::DroppedOutput(seam.to_owned(), input.clone()),
             // Memory tests every state, not only those put after `past`:
             // it keeps every base the engines on disk keep, and more.
@@ -346,6 +347,7 @@ impl ProjectionStore for MemoryLake {
         let mine = |p: &&Put| match p {
             Put::Record(r) | Put::Live(r) | Put::Head(r) => (&r.ty, &r.key) == (ty, key),
             Put::DroppedRecord(t, k) => (t, k) == (ty, key),
+            Put::DroppedSuperseded(t, k) => t == ty && k.as_ref().is_none_or(|k| k == key),
             _ => false,
         };
         let pending: Vec<Put> = (lock(&self.pending).iter().flatten())
@@ -370,6 +372,7 @@ impl ProjectionStore for MemoryLake {
                 }
                 Put::Head(r) if (&r.ty, &r.key) == (ty, key) => states = vec![r.clone()],
                 Put::DroppedRecord(t, k) if (t, k) == (ty, key) => states.clear(),
+                Put::DroppedSuperseded(..) => drop(states.drain(..states.len().saturating_sub(1))),
                 _ => {}
             }
         }

@@ -46,7 +46,7 @@ use lakelands_api::event::{ChangeKind, Digest, Event, EventBody, EventId, Proced
 use lakelands_api::judge::ProposedDeclaration;
 use lakelands_api::ontology::{
     Assignment, Authority, ConstraintDecl, EmbedDecl, FieldDecl, RelationDecl, Risk, TriggerDecl,
-    TypeDecl, ValueTypeDecl, VerbDecl, VerbEffect,
+    TypeDecl, UniqueDecl, ValueTypeDecl, VerbDecl, VerbEffect,
 };
 use lakelands_api::principal::{ASKED_THROUGH_MAX_BYTES, OCCASION_MAX_BYTES, WriteContext};
 use lakelands_api::record::{Origin, StoredRecord};
@@ -86,6 +86,7 @@ mod record;
 mod sets;
 mod stands;
 mod touched;
+mod unique;
 mod viewed;
 
 use across::{Across, Heads, VerbScope, fires_on, link_from};
@@ -490,6 +491,14 @@ pub(crate) fn judge_retire(
     let before = reach()?;
     granted(sees.writes_record(decl, Some(&before.fields), None))?;
     Ok(before)
+}
+
+/// Whether the principal of `sees` may write some record of `ty` at all:
+/// the checks a write of it makes that need none of its fields.
+pub(crate) fn writes_some(sees: &Sight<'_>, ty: &TypeName) -> Result<()> {
+    let decl = sees.ty(ty)?;
+    sees.check_writes_only(decl)?;
+    granted(sees.writes_record(decl, None, None))
 }
 
 /// Refuse as not granted unless `ok`.
@@ -1766,7 +1775,9 @@ fn held_then(
     // declarations, its record, the settings in force and the proposal's
     // time. A record held, a field retyped, a setting changed since is no
     // proof of the grant.
-    let then = lake.engine.view(Some(p.position))?;
+    // A type the head keeps alone is read by key: a key unchanged since
+    // holds its state then, one changed since is a conflict (137).
+    let then = crate::reads::judged(lake, lake.engine.view(Some(p.position))?)?;
     if stepped_then(then.as_ref(), write)? {
         return Ok(true);
     }
@@ -2332,6 +2343,7 @@ fn read_then(
     payload: &Patch,
 ) -> Result<Vec<(TypeName, RecordKey)>> {
     let then = lake.engine.view(Some(logged.position))?;
+    let then = crate::reads::judged(lake, then)?;
     let ontology = Ontology::at(then.as_ref())?;
     let Ok(v) = ontology.verb(verb) else {
         return Ok(Vec::new());

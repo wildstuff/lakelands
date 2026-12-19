@@ -1666,6 +1666,12 @@ pub struct TypeDecl {
     /// the schema hash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// Whether the projection keeps each record's current state alone: a
+    /// superseded state is deleted, not closed, and a read before the head
+    /// of a changed type is refused (137). The log keeps every state. Not
+    /// part of the schema hash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub head_only: bool,
     /// Whether the type's existence is kept from a principal who may not see
     /// it: such a type answers as a type that is not declared, where one not
     /// marked is refused as not granted, naming the type (120). Not part of
@@ -1690,6 +1696,20 @@ pub struct TypeDecl {
     /// on the record as written (lakelands#1119).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub constraints: Vec<ConstraintDecl>,
+    /// Sets of fields whose values no two records in force share.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unique: Vec<UniqueDecl>,
+}
+
+/// Fields whose values, taken together, no two records of the type in
+/// force share.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UniqueDecl {
+    /// The uniqueness's name, distinct from the type's constraints.
+    pub name: ConstraintName,
+    /// The fields, in the order the address names their values.
+    pub fields: Vec<FieldName>,
 }
 
 /// A constraint over a record of its type: a condition over the record's

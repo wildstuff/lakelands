@@ -14,7 +14,7 @@
 //! fresh vocabulary without a reopen, under the open's rule: a change
 //! lands at a position, and an unchanged one appends nothing.
 
-use lakelands_api::ontology::ConstraintDecl;
+use lakelands_api::ontology::{ConstraintDecl, UniqueDecl};
 
 use crate::fixture::{doors, owner};
 use crate::prelude::*;
@@ -361,6 +361,13 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
     let rekeys: fn(&Revision) -> bool = |r| matches!(r, Revision::KeyChanged { .. });
     let constrains: fn(&Revision) -> bool =
         |r| matches!(r, Revision::Otherwise { part } if part == "`constraints`");
+    let claims: fn(&Revision) -> bool =
+        |r| matches!(r, Revision::Otherwise { part } if part == "`unique`");
+    let mut claimed = note(vec![text(StorageKind::Text), tone()]);
+    claimed.unique = vec![UniqueDecl {
+        name: "once".into(),
+        fields: vec!["text".into()],
+    }];
     for (changed, decl, reason, names) in [
         (
             "removes `text`",
@@ -393,6 +400,7 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
             "otherwise",
             constrains,
         ),
+        ("adds a uniqueness", claimed, "otherwise", claims),
     ] {
         let before = store.head().await.must("reading the head")?;
         let answer = reopen(store.clone(), hosting(vec![decl])).await;

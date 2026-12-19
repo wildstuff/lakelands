@@ -25,6 +25,31 @@ pub fn to_vec(value: &Value) -> Vec<u8> {
     out
 }
 
+/// A decimal's canonical form, as a JSON number says it, the one rule the
+/// borrow and a uniqueness's judge both read: no leading zero before the
+/// point, no trailing zero after it, no point without a
+/// fraction, and no sign on zero. `12450.00` and `12450` are both
+/// `12450`.
+pub fn decimal(text: &str) -> String {
+    let (minus, unsigned) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let (int, frac) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    let int = match int.trim_start_matches('0') {
+        "" => "0",
+        int => int,
+    };
+    let frac = frac.trim_end_matches('0');
+    let sign = if minus && (int != "0" || !frac.is_empty()) {
+        "-"
+    } else {
+        ""
+    };
+    let point = if frac.is_empty() { "" } else { "." };
+    format!("{sign}{int}{point}{frac}")
+}
+
 /// The canonical bytes of an object of `members`, each a name and its
 /// value's canonical bytes, given in any order and each name once: an
 /// object written from members a caller holds borrowed, without building

@@ -1,6 +1,6 @@
 # The log format
 
-**Format version 30.** Reviewed so that a verifier can be written from
+**Format version 31.** Reviewed so that a verifier can be written from
 this document alone (lakelands#14). A release writes one format version,
 this one, and reads the formats from 23 to it: a new lake carries this
 one from position 0, a lake of an older of them is carried up by a
@@ -388,7 +388,7 @@ is taken as given. So a wrong key store fails at the open or the write,
 not at a later rebuild. A key apart is not proven yet: other bytes under
 one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/30/` holds
+each sealed member, or of its box. `docs/log-format/vectors/31/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -923,9 +923,14 @@ is (`docs/decisions/053-a-recorded-output-is-recorded-once.md`).
 
 `output` is written in the JSON form of §5. When `field` names the field
 the output fills, it is that field's kind's form: an embedding is a
-`vector`, an array of numbers, like a vector a caller writes in a patch.
-Otherwise it is the JSON value the seam returned, under the number rule
-of §1.2.
+`vector`. From format 31 the `output` of an embedding is a string, the
+base64 (§5) of the vector's elements as little-endian 32-bit floats in
+their order; in a format before 31 it is an array of numbers, like a
+vector a caller writes in a patch, and a reader refuses the string on
+such an event as damage (`member_since`, naming `output`). A record's
+`vector` field is an array of numbers in every format. Otherwise
+`output` is the JSON value the seam returned, under the number rule of
+§1.2.
 
 ### 2.6 Checkpoints
 
@@ -1108,7 +1113,7 @@ commit line that does not parse, that names an offset where no line or
 block of its group begins, or that holds anything else is refused at
 its group's first position. Bytes hidden in a commit line are therefore
 refused, not skipped. An export and a backup write none. `committed/`
-in the format-30 vectors is the blocks lake with a commit line closing
+in the format-31 vectors is the blocks lake with a commit line closing
 each append, and `negative/commit-line-tampered/` is the same with one
 commit line naming the hash of the event before its own. The
 independent verifier (`verify.py`) checks both. Core's `export::verify`
@@ -1213,9 +1218,9 @@ number form of §1.2. A backend that computes in 32-bit floats widens each
 element to the double of the same value, never rounding it through a
 shorter decimal: `0.1` as a 32-bit float is written
 `0.10000000149011612`. So one embedding has one byte form whoever
-records it. The log does not use a denser binary form for vectors: one
-form per kind keeps a verifier to one codec, and a denser encoding would
-be a new format version (§6).
+records it. A vector in a patch or a record is that array of numbers.
+The one denser form is the `output` of an embedding from format 31
+(§2.5), which reads back as the same doubles.
 
 Every `vector` element is finite as a 32-bit float, the form a search
 ranks by; otherwise every search of the field would score the record
@@ -1363,6 +1368,13 @@ none may carry a failure with `refused`: a reader refuses it on an event
 of an earlier format as damage (`member_since`, naming `refused`). Lakes of
 formats 23 to 29 are read, and carried up to 30 by a writer's open.
 
+**Format 31** adds a declared type's `unique` (§2.3) and the base64
+form of an embedding's `output` (§2.5). Nothing else changes, so an
+event of format 23 to 30 reads as format 31 reads it, and none may carry
+either: a reader refuses them on an event of an earlier format as damage
+(`member_since`, naming `unique` or `output`). Lakes of formats 23 to 30
+are read, and carried up to 31 by a writer's open.
+
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
 first line, or, for a lake carried up, on its newest. A backup is the way back.
@@ -1397,7 +1409,7 @@ with that declaration's members beside it. Every member not marked
 
 | Declaration | Members (default when absent) |
 |---|---|
-| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash), `each` (none; format 29: a stored field of the type, of a kind with a string form, beside `over`, which divides the set into the groups the `holds` is read over, and kept out of the schema hash)) |
+| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash), `each` (none; format 29: a stored field of the type, of a kind with a string form, beside `over`, which divides the set into the groups the `holds` is read over, and kept out of the schema hash)), `unique` (`[]`; format 31: each `{ "name", "fields" }` required, a name of the constraints' name space and the fields whose values together no two live records of the type may hold) |
 | a field (in `fields`, a relation's `fields`, a verb's `payload`, a function's `inputs`; an input may leave `type` out, and is bound by a field of any kind) | `name` and `type` (required, but for such an input), `required` (`false`), `authority` (`authored`), `admits` (`[]`: the source ids an `ingest` may write the field under, on a type's own `authored` field alone), `derived` (none), `computed_at` (none), `depends_on` (`[]`), `on_input_change` (`keep`), `initial` (none; on a type's own field alone), `erasable` (`false`; on a type's own field alone), `state_move` (`false`; on a type's own field alone), `stamp` (`false`; on a type's own field alone), `sensitive` (`false`), `searchable` (`false`), `description`, `label` (none), `annotations` (`{}`) |
 | a field's `type` | `kind` (required), `value_type`, `target`, `dimensions` (none) |
 | a relation | `name` and `target` (required), `cardinality` (`many_to_one`), `authority` (`authored`; who writes its links, when link records carry it), `inverse`, `via` (none), `fields` (`[]`), `description` (none), `annotations` (`{}`), `derived` (none: `{ "match": [ { "from", "to" } ], "where" }`, a field of the owner and one of the target per pair, and `where` (none) a condition over `from.<field>` and `to.<field>`) |
@@ -1443,7 +1455,7 @@ report when it was proposed (`type`, `from_schema_hash`,
 `relations`, `carried`, `rekeyed`, `references`, `sample_collisions`,
 `lossless`, `report_id`, `restated`, left out when empty: a list of
 `{ "field", "member", "was", "to" }`, `field` left out for a member of
-the type itself, `filled`, left out when empty: a list of
+the type itself, `added`, left out when empty (format 31): the names of the relations `to` has and the type did not, a renamed one not among them, `filled`, left out when empty: a list of
 `{ "field", "records", "sample_keys" }`, the live records that take a
 field's `initial`, `breaches`, left out when empty: a list of
 `{ "type", "constraint", "records", "sample_keys" }`, and `recomputed`, the number of live records the migration computes
@@ -1676,7 +1688,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/30/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/31/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration

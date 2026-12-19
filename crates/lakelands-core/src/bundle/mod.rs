@@ -54,12 +54,14 @@
 //!   is single-quoted, so the YAML around it is double-quoted:
 //!   `"status = 'open'"`. The typed form (a mapping) is accepted too.
 //! - A type carries what the JSON form carries: its `constraints`, each
-//!   with its `holds` condition, and a field's `state_move` and `stamp`
+//!   with its `holds` condition, its `unique` uniquenesses (a name mapped to
+//!   a field or a list of fields, judged as the declare door judges them),
+//!   and a field's `state_move` and `stamp`
 //!   flags. A `borrows/` file names a type another lake holds, with its
 //!   `lender` and its `key` fields in order, each with its kind; a
 //!   reference may point at it.
 //! - Named parts of a declaration (fields, relations, measures, payload
-//!   fields, inputs, assignments, constraints, key fields) are written as a mapping from name to
+//!   fields, inputs, assignments, constraints, unique, key fields) are written as a mapping from name to
 //!   entry, and keep the order they are written in.
 //!
 //! # Field types
@@ -131,7 +133,7 @@
 //!       since: date_time
 //! ```
 //!
-//! `valid_to` and `field_meta` (on unless `false`) are also accepted. A
+//! `valid_to`, `field_meta` (on unless `false`) and `head_only` are also accepted. A
 //! view type has a `view`, and declares the fields it computes: one for
 //! each `group_by` field and each measure, of the kind its value holds. A
 //! read answers declared fields only, so a measure without a field, or a

@@ -613,6 +613,39 @@
    ]
   },
   {
+   "code": "unique_no_field",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_twice",
+   "field": "f",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_undeclared",
+   "field": "f",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_not_stored",
+   "field": "f",
+   "unique": "c"
+  },
+  {
+   "code": "unique_field_kind",
+   "field": "f",
+   "kind": "text",
+   "unique": "c"
+  },
+  {
+   "code": "unique_unindexed",
+   "unique": "c"
+  },
+  {
+   "code": "unique_name_taken",
+   "unique": "c"
+  },
+  {
    "axis": "s",
    "code": "valid_time_not_time",
    "field": "f",
@@ -1617,6 +1650,11 @@
    "type": "t"
   },
   {
+   "code": "head_only_past",
+   "position": 1,
+   "type": "t"
+  },
+  {
    "code": "kept_over_thinned",
    "type": "t",
    "view": "t"
@@ -1870,6 +1908,14 @@
    "type": "t"
   },
   {
+   "code": "unique_held",
+   "holder": "k",
+   "key": "k",
+   "type": "t",
+   "unique": "c",
+   "unshown": true
+  },
+  {
    "code": "set_rule_needs_whole_call",
    "constraint": "c"
   },
@@ -1879,6 +1925,20 @@
   },
   {
    "code": "all_or_nothing_quarantine"
+  },
+  {
+   "code": "ingest_window_open"
+  },
+  {
+   "code": "ingest_window_unknown"
+  },
+  {
+   "code": "ingest_window_mismatch",
+   "option": "s"
+  },
+  {
+   "code": "ingest_window_over",
+   "max": 1
   },
   {
    "carried": "t",
@@ -2315,6 +2375,10 @@
    "renamed": "f",
    "type": "t",
    "unnamed": true
+  },
+  {
+   "code": "head_only_kept",
+   "type": "t"
   },
   {
    "code": "migration_to_view",

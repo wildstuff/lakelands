@@ -1316,6 +1316,16 @@ What a host can do later, and what each way loses:
   promised. A dangling reference is listed with `eq` or `in` over the
   field, resolved, and read as `borrowed_gone`.
 
+## Refusing writes against a disk budget
+
+The store sets no limit on what a lake takes on disk. It tells the meter the bytes its
+projection takes as the level `lakelands_projection_bytes`, at a writer's open, after every
+seal and after every compact, so the interval follows the rate of writes. The host compares
+that level with the disk budget it sets for the lake and stops admitting writes before the
+disk fills; the log's own size is the host's to measure where it keeps it. The store's last
+line is the `no_room` outage, which a write meets only when the disk is already full. The memory
+engine tells 0.
+
 ## Serving a lake from more than one process
 
 A lake has one writer: the process that holds its lease. Another process
@@ -1772,6 +1782,34 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   `docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`
   and
   `docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`.
+- **A host holds an ingest window across calls (lakelands#2201).** A
+  release too long for one call's stream is staged by several
+  `Catalog::ingest_with` calls whose `IngestOpts::window` carries one
+  `WindowId`: `Open` begins the window, `Hold` adds to it, `Commit` adds
+  its own records, judges everything staged as one window and appends it
+  once, and `Abandon` drops it. No read sees a staged record. Every call
+  carries the same source and options as the one that opened it, else it
+  is refused `ingest_window_mismatch`, naming the first that differs, and
+  a window's calls set neither `commit_window` nor `run`. The rights to
+  ingest and the records' content are judged at `Commit` alone; the calls
+  before it check a record's form. **What it costs.** The staged records
+  are in the process's memory, at most `limits.held_window_records`
+  (65 536 unless set) over all of a lake's windows, each window counted
+  as at least one; the record or open past it
+  refuses its call `ingest_window_over` and drops that call's window,
+  never another's, and 0 turns held windows off. `Commit` holds the
+  writer for the whole window, as an all-or-nothing call of its size
+  does. **When it ends.** A window is gone at its commit, at any refusal
+  of a call that names it other than opening it twice, after
+  `limits.held_window_secs` without a call (600 unless set; noticed at
+  the next call that names any window), and when the lake is closed or
+  loses its lease. Nothing of it was written, the next call is refused
+  `ingest_window_unknown`, and the host opens it again and sends it from
+  the start. A `Commit` whose answer was lost is answered the same way
+  when it is sent again, so a host gives its records delivery ids and
+  reads the head, or sends the window anew and finds its records already
+  held. A window belongs to the principal that opened it. See
+  `docs/decisions/135-an-ingest-may-refuse-whole-on-a-conflict-hold-a-window-across-calls-and-answer-before-its-embeds.md`.
 - **A host asks whether a record write would land without writing it
   (lakelands#1329).** `LakeStore::upsert_preflight(who, context, ty,
   key, patch, expected)` is `upsert`'s own decision at the head,
@@ -1889,7 +1927,13 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   (lakelands#2189): `due` counts the texts still to embed, `refused`
   the live records whose text the backend refused for good. A refused
   text is not due, and `refused` never falls by itself, so a host waits
-  on `due` alone and reads `refused` as the count it has to act on. A
+  on `due` alone and reads `refused` as the count it has to act on.
+  `failed` counts the part of `due` whose last call failed for an
+  outage (lakelands#2266): the lake asks for them again at a writer's
+  open, at `bind_embed`, and on a timer while it is open and bound
+  (after `limits.embed_retry_first_ms`, a minute unless set, the wait
+  doubling up to `limits.embed_retry_max_ms`, an hour, eight times), and a
+  retry that fails again records nothing (decision 136). A
   read `with_meta` tells which records: a refused field holds no value
   and its meta has `error` and `refused: true`; a pending or transiently
   failed one has no `refused`.

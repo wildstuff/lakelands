@@ -465,6 +465,13 @@ pub trait ProjectionStore: Send + Sync {
     /// (`docs/decisions/040-maintenance-never-changes-an-answer.md`). An
     /// act reclaims in these steps, a turn each
     /// (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`).
+    /// [`Compact::Outputs`] lets go of the value an embedding output holds
+    /// once no head vector came from it: the row stays, and
+    /// [`ProjectionView::output`] answers its value from the log at the
+    /// position it was recorded at, so the answer is the same. An act's
+    /// reclaim and the operator's `compact` both run it, until a step
+    /// lets go of fewer values than it was given
+    /// (`docs/decisions/130-a-vector-output-is-kept-as-its-bytes-and-an-output-no-field-holds-leaves-the-projection.md`).
     fn compact_step(&self, how: Compact) -> Result<Reclaimed>;
 
     /// One step of keeping an order index the lake chose beside the log
@@ -506,6 +513,9 @@ pub trait ProjectionStore: Send + Sync {
 pub enum StatesOf<'a> {
     /// The record at a key of a type.
     Record(&'a TypeName, &'a RecordKey),
+    /// The states of a type that are not its head: every key's, or one
+    /// key's (137).
+    Superseded(&'a TypeName, Option<&'a RecordKey>),
     /// A seam's output for one input.
     Output(&'a str, &'a Digest),
     /// Of these bases, which no record's state named at a view at the
@@ -527,6 +537,10 @@ pub enum Compact {
     Journal,
     /// At most this many bytes of free pages.
     Pages(u64),
+    /// At most this many values of embedding outputs that no head vector
+    /// came from: the row stays, and a read of it is answered from the log
+    /// at its position. Needs the writer's lock.
+    Outputs(u32),
 }
 
 /// A step of building or dropping an order index the lake chose.
@@ -746,6 +760,38 @@ pub struct KeyRange {
     pub from: Option<RecordKey>,
     /// The first key the scan does not hand.
     pub until: Option<RecordKey>,
+}
+
+/// [`ProjectionView::unvectored`] read from the records: the live records
+/// of `ty` after `after` for which any of `fields` is null, decoded. What
+/// the default answers, and what an engine answers at a position other
+/// than its head.
+pub fn unvectored_by_scan<V: ProjectionView + ?Sized>(
+    view: &V,
+    ty: &TypeName,
+    fields: &[FieldName],
+    after: Option<&RecordKey>,
+    n: u32,
+) -> Result<Vec<RecordKey>> {
+    let empty = fields.iter().map(|f| Expr::IsNull {
+        arg: Box::new(Expr::Path {
+            path: vec![f.clone()],
+        }),
+    });
+    let scan = Scan {
+        filter: Some(Expr::Or {
+            args: empty.collect(),
+        }),
+        after: after.map(|key| After {
+            values: Vec::new(),
+            key: key.clone(),
+        }),
+        limit: n,
+        retired: false,
+        restricted: true,
+        ..Scan::default()
+    };
+    Ok(view.scan(ty, &scan)?.into_iter().map(|r| r.key).collect())
 }
 
 /// A scan of one type's records.
@@ -1065,6 +1111,21 @@ pub trait ProjectionView {
     /// Retired and restricted records included; ordered by key.
     fn get_many(&self, ty: &TypeName, keys: &[RecordKey]) -> Result<Vec<StoredRecord>>;
 
+    /// The keys of live records of `ty`, in key order after `after`, at
+    /// most `n`, that hold no vector under at least one of `fields`. A
+    /// retired record is never named; a restricted one is. Decodes no
+    /// state where an engine answers from its vector rows; the default is
+    /// the filtered scan, whose rows are decoded.
+    fn unvectored(
+        &self,
+        ty: &TypeName,
+        fields: &[FieldName],
+        after: Option<&RecordKey>,
+        n: u32,
+    ) -> Result<Vec<RecordKey>> {
+        unvectored_by_scan(self, ty, fields, after, n)
+    }
+
     /// The links of many records of one type, over one relation or all:
     /// one list per key, in the keys' order. A link between two of the
     /// keys is in both their lists.
@@ -1116,7 +1177,10 @@ pub trait ProjectionView {
     }
 
     /// A seam's recorded output for this input, if recorded, with the
-    /// position it was recorded at.
+    /// position it was recorded at. The projection may hold no copy of the
+    /// value (an embedding output no head vector came from, after a
+    /// [`Compact::Outputs`] step): it is then read from the log at that
+    /// position, and the answer is as it was.
     fn output(&self, seam: &str, input: &Digest) -> Result<Option<(Position, Value)>>;
 
     /// The ids of the bases no record's state names, ascending: what a
@@ -1237,8 +1301,9 @@ pub trait EngineOpener: Send + Sync {
     /// (`docs/decisions/071-a-rebuild-builds-beside-the-projection.md`).
     /// Measured without opening the projection or waiting on a handle that
     /// holds it: an engine that cannot measure it so may answer what its
-    /// catalogue last recorded. Zero where it keeps no projection yet. An
-    /// engine that keeps no scratch refuses as unbound, as this default
+    /// catalogue last recorded. Zero where it keeps no projection yet, and
+    /// where it keeps none outside the process, as the memory engine's.
+    /// An engine that cannot measure refuses as unbound, as this default
     /// does.
     fn room(&self, location: &Location) -> Result<u64> {
         let _ = location;

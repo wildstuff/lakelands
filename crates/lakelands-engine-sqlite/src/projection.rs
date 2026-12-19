@@ -115,9 +115,12 @@ CREATE TABLE IF NOT EXISTS members (
     state INTEGER NOT NULL,
     PRIMARY KEY (object_set, ty, key, since)
 );
+-- `state` '' with a `data` blob is a vector held as its bytes, with NULL
+-- `data` an output left the projection (read from the log at `since`),
+-- and '=' an output pinned in place (sealed, or read only as of a position).
 CREATE TABLE IF NOT EXISTS outputs (
     seam TEXT NOT NULL, input TEXT NOT NULL, since INTEGER NOT NULL, until INTEGER,
-    state TEXT NOT NULL,
+    state TEXT NOT NULL, data BLOB,
     PRIMARY KEY (seam, input, since)
 );
 CREATE TABLE IF NOT EXISTS applied (
@@ -166,8 +169,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS full_text USING fts5(
 CREATE TABLE IF NOT EXISTS vectors (
     ty TEXT NOT NULL, key TEXT NOT NULL, field TEXT NOT NULL,
     since INTEGER NOT NULL, until INTEGER, single INTEGER NOT NULL, data BLOB NOT NULL,
+    out INTEGER,
     PRIMARY KEY (ty, key, field, since)
 );
+CREATE INDEX IF NOT EXISTS vectors_out ON vectors (out) WHERE until IS NULL AND out IS NOT NULL;
 CREATE INDEX IF NOT EXISTS vectors_head ON vectors (ty, field, key) WHERE until IS NULL;
 CREATE TABLE IF NOT EXISTS text_stats (
     ty TEXT NOT NULL, field TEXT NOT NULL, held INTEGER NOT NULL,
@@ -596,7 +601,7 @@ fn routes_query(
 /// raised whenever a table changes so that a projection made before
 /// would answer wrongly, not fail: one made with another layout is never
 /// read, and is rebuilt from the log.
-pub(crate) const LAYOUT: u64 = 12;
+pub(crate) const LAYOUT: u64 = 13;
 
 /// The layout `conn`'s projection was made with: none where it holds no
 /// `meta`, or was made before projections were marked.
@@ -2007,10 +2012,20 @@ fn put_vectors(
     for (f, e) in &put.written {
         run(
             conn,
-            "INSERT INTO vectors (ty, key, field, since, until, single, data) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT DO UPDATE SET \
-             until = excluded.until, single = excluded.single, data = excluded.data",
-            params![ty, key, f.as_str(), at, until, e.single, e.data],
+            "INSERT INTO vectors (ty, key, field, since, until, single, data, out) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT DO UPDATE SET \
+             until = excluded.until, single = excluded.single, data = excluded.data, \
+             out = excluded.out",
+            params![
+                ty,
+                key,
+                f.as_str(),
+                at,
+                until,
+                e.single,
+                e.data,
+                lakelands_core::log::vector_source(r, f)
+            ],
         )?;
     }
     for (f, since) in &put.ended {
@@ -2073,6 +2088,34 @@ pub(crate) fn remove_vector(conn: &Connection, (ty, key, field): (&str, &str, &s
          AND until IS NULL",
         at,
     )
+}
+
+/// Delete the states of `ty` that are not its head, every key's or
+/// `key`'s alone, with the vector rows they ended (137). The head's rows
+/// and every index of the head stay as they are.
+pub(crate) fn drop_superseded(
+    conn: &Connection,
+    ty: &TypeName,
+    key: Option<&RecordKey>,
+) -> Result<()> {
+    let (vectors, records) = match key {
+        None => (
+            "DELETE FROM vectors WHERE ty = ?1 AND until IS NOT NULL",
+            "DELETE FROM records WHERE ty = ?1 AND until IS NOT NULL",
+        ),
+        Some(_) => (
+            "DELETE FROM vectors WHERE ty = ?1 AND key = ?2 AND until IS NOT NULL",
+            "DELETE FROM records WHERE ty = ?1 AND until IS NOT NULL \
+             AND id = (SELECT id FROM keys WHERE ty = ?1 AND key = ?2)",
+        ),
+    };
+    for statement in [vectors, records] {
+        match key {
+            None => run(conn, statement, [ty.as_str()])?,
+            Some(key) => run(conn, statement, params![ty.as_str(), key.as_str()])?,
+        }
+    }
+    Ok(())
 }
 
 /// Delete every state of a record, its memberships in every set the
@@ -2418,6 +2461,10 @@ pub(crate) fn put_declaration(
 ) -> Result<Option<TypeName>> {
     let ident = engines::declaration_key(&d.declaration);
     let state = serde_json::to_string(d).expect("a declaration serialises");
+    let old = match &d.declaration {
+        Declaration::Type(t) => type_at(conn, &t.name, None)?,
+        _ => None,
+    };
     let held = DECLARATIONS.put(conn, &[&ident], d.since, &state)?;
     let Declaration::Type(t) = &d.declaration else {
         return Ok(None);
@@ -2440,6 +2487,9 @@ pub(crate) fn put_declaration(
         if head.as_ref() != Some(t) {
             return Ok(None);
         }
+    }
+    if !engines::reindexes(old.as_ref(), t) {
+        return Ok(None);
     }
     // The rows go whole: the declaration may have dropped a field the index
     // kept. The mark follows the fields it leaves the index, which the

@@ -49,6 +49,7 @@ use lakelands_api::write::{
     Withdrawal,
 };
 use lakelands_api::{Error, FieldName, Refusal, RelationName, Result, TypeName, VerbName};
+use lakelands_core::engines;
 use lakelands_core::expr::{Place as Eval, parse};
 use lakelands_core::shape::{self, Change};
 use lakelands_core::{derive, is_system, links, names, value};
@@ -952,8 +953,8 @@ fn cannot_hold(o: &Ontology, t: &TypeDecl) -> Result<()> {
 
 /// Refuse what would step through a reference to a borrowed type, a record
 /// of another lake this lake never reads: an own type under a borrowed
-/// name, a relation to a borrowed type, a computed or key field that is
-/// such a reference. A path stepping through one is refused where its
+/// name, a relation to a borrowed type, a computed, key or unique field
+/// that is such a reference. A path stepping through one is refused where its
 /// expression is typed (`StepsIntoReference`).
 fn borrowed_use<'d>(o: &Ontology, t: &'d TypeDecl, owner: &[Place]) -> Result<()> {
     if o.borrowed.contains_key(&t.name) {
@@ -964,7 +965,8 @@ fn borrowed_use<'d>(o: &Ontology, t: &'d TypeDecl, owner: &[Place]) -> Result<()
     for f in &t.fields {
         let Some(ty) = borrowed(f) else { continue };
         let computed = f.function.is_some() || f.derived.is_some() || f.computed_at.is_some();
-        if computed || t.key.contains(&f.name) {
+        let claimed = t.unique.iter().any(|u| u.fields.contains(&f.name));
+        if computed || claimed || t.key.contains(&f.name) {
             let (field, ty) = (f.name.clone(), ty.clone());
             let on = [owner, &[of_field(&f.name)]].concat();
             let case = Case::BorrowedReference { field, ty };
@@ -1513,7 +1515,7 @@ fn otherwise(
     shaped: &[lakelands_api::error::Revision],
 ) -> Vec<String> {
     use lakelands_api::error::Revision;
-    let (a, b) = (worded(held), worded(t));
+    let (a, b) = (engines::worded(held), engines::worded(t));
     let fields = |a: &[FieldDecl], b: &[FieldDecl], of: &str| {
         let mut parts = Vec::new();
         for f in a {
@@ -1574,9 +1576,11 @@ fn otherwise(
         ("`language`", a.language != b.language),
         ("`field_meta`", a.field_meta != b.field_meta),
         ("`insert_only`", a.insert_only != b.insert_only),
+        ("`head_only`", a.head_only != b.head_only),
         ("`secret`", a.secret != b.secret),
         ("`retired_by`", a.retired_by != b.retired_by),
         ("`constraints`", a.constraints != b.constraints),
+        ("`unique`", a.unique != b.unique),
     ] {
         if differs {
             parts.push(part.into());
@@ -1597,26 +1601,6 @@ pub(crate) fn annotations(t: &TypeDecl) -> Vec<&lakelands_api::ontology::Annotat
     all
 }
 
-/// `t` without what people and the host read: its, its fields', its
-/// relations' and its constraints' descriptions, labels and annotations.
-fn worded(t: &TypeDecl) -> TypeDecl {
-    let mut t = t.clone();
-    (t.description, t.label) = (None, None);
-    t.annotations.clear();
-    let unword = |f: &mut FieldDecl| {
-        (f.description, f.label) = (None, None);
-        f.annotations.clear();
-    };
-    t.fields.iter_mut().for_each(unword);
-    for r in &mut t.relations {
-        r.description = None;
-        r.annotations.clear();
-        r.fields.iter_mut().for_each(unword);
-    }
-    t.constraints.iter_mut().for_each(|c| c.description = None);
-    t
-}
-
 /// Whether `ty` is a type of a host's vocabulary: a system type that is
 /// neither a link type nor one of the store's own four. No caller declares
 /// a system type, and the writer's open refuses those from a vocabulary,
@@ -1634,6 +1618,52 @@ fn carrier(r: &RelationDecl) -> Carrier {
         (Some(_), None) => Carrier::Via,
         (None, None) => Carrier::Links,
     }
+}
+
+/// `before` with each derived relation that `to` carries by `via` instead
+/// already carried so, where the change keeps every edge: the relation
+/// matches one pair, no condition, from a field `F` to the one key field
+/// of its target; `to` carries it by `F` with the same target and
+/// cardinality (an inverse may stay, `holds` may be added); `F` is not
+/// renamed, and is a reference to the target in `to`, where before it was
+/// text or already that reference. A migration may make that change and
+/// `declare` may not: the edges are those the matched values gave, and a
+/// value that names no live record is counted as lossy as for a retarget.
+pub(crate) fn carried_by_via(
+    o: &Ontology,
+    before: &TypeDecl,
+    to: &TypeDecl,
+    renames: &[(FieldName, FieldName)],
+) -> TypeDecl {
+    let mut seen = before.clone();
+    for r in &mut seen.relations {
+        let Some(d) = &r.derived else { continue };
+        let Some(now) = to.relations.iter().find(|x| x.name == r.name) else {
+            continue;
+        };
+        let (Some(f), [p], None) = (&now.via, d.pairs.as_slice(), &d.filter) else {
+            continue;
+        };
+        let target = if r.target == before.name {
+            Some(before)
+        } else {
+            o.ty(&r.target).ok()
+        };
+        let keyed = target.is_some_and(|t| t.key.len() == 1 && t.key[0] == p.to);
+        let renamed = renames.iter().any(|(a, b)| a == f || b == f);
+        let was = before.field(f).is_some_and(|b| {
+            b.ty.kind == StorageKind::Text
+                || (b.ty.kind == StorageKind::Reference && b.ty.target.as_ref() == Some(&r.target))
+        });
+        let is = to.field(f).is_some_and(|t| {
+            t.ty.kind == StorageKind::Reference && t.ty.target.as_ref() == Some(&r.target)
+        });
+        let same = (now.target == r.target) && (now.cardinality == r.cardinality);
+        if keyed && &p.from == f && !renamed && was && is && same && r.fields.is_empty() {
+            (r.derived, r.via, r.holds) = (None, Some(f.clone()), now.holds);
+        }
+    }
+    seen
 }
 
 /// A derived relation's match: one or more pairs, each a field of the
@@ -2561,6 +2591,7 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
             kept_names(o, t)?;
             read_as_stored(o, t)?;
             constraints(o, t)?;
+            lakelands_core::unique::check(t)?;
             // A change only a migration may make is told after every other
             // check, on the type and on each of its link types, so that a
             // migration meets them all; the first found, in a fixed order:

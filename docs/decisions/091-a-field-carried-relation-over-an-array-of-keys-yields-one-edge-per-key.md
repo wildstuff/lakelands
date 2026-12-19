@@ -329,3 +329,5 @@ not move.
 - Decided by the operator on lakelands#1551 (2026-10-29): accepted, with
   the layouts raised, so a lake 0.20.0 left is rebuilt by its first
   writer's open.
+- Amended 2026-12-17 (lakelands#2191): dropping, retargeting or narrowing a `via` relation is a `declare`, as for a derived one, since it stores no edge; its field is judged as a field. Held by `NO_EDGE_NO_MIGRATION`.
+- Amended 2026-12-17 (lakelands#2194): a `via` relation may take over a derived relation of the same name in a migration that makes its field a reference to the target (044); the edges are the same pairs after. Held by `DERIVED_GOES_VIA`.

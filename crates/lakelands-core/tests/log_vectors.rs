@@ -237,7 +237,7 @@ fn the_independent_verifier_passes_every_check_of_the_vectors() {
         said.lines().count(),
         "every line is a check that passed:\n{said}"
     );
-    assert_eq!(checks, 825, "the checks verify.py makes:\n{said}");
+    assert_eq!(checks, 829, "the checks verify.py makes:\n{said}");
 }
 
 /// An integer beyond ±(2^53 − 1) is one not every reader reads exactly
@@ -993,6 +993,35 @@ fn shows(what: &str, event: &Event, line: &str) -> bool {
     }
 }
 
+/// `vector.json`'s line, an embedding after the last of `further.json`:
+/// canonical, hashed as the file repeats, and written as the base64 of its
+/// vector's `f32`s.
+#[test]
+fn the_vector_line_recomputes_and_reads_as_its_vector() {
+    let entry = read_json("vector.json");
+    let line = str_of(&entry, "line");
+    let event: Event = serde_json::from_str(line).unwrap();
+    assert_eq!(
+        canonical::to_vec(&serde_json::to_value(&event).unwrap()),
+        line.as_bytes()
+    );
+    assert_eq!(hash_of(line), str_of(&entry, "hash"));
+    let last = further("events").pop().unwrap();
+    let written: Value = serde_json::from_str(line).unwrap();
+    assert_eq!(str_of(&written, "prev"), last.hash.unwrap());
+    let lakelands_api::event::EventBody::OutputRecorded {
+        output: Some(output),
+        ..
+    } = &event.body
+    else {
+        panic!("`vector.json` holds a recorded output");
+    };
+    assert_eq!(
+        lakelands_core::log::vector_read(output),
+        Some(serde_json::json!([1, 0]))
+    );
+}
+
 /// `further.json`'s events, the lake's lines after the segments. Each
 /// line is canonical, reads into the contract's event and back byte for
 /// byte, hashes to the hash the file repeats, follows the line before it
@@ -1520,7 +1549,7 @@ fn the_negative_vector_commit_line_tampered_is_refused_at_its_group() {
 fn a_commit_line_is_refused_for_each_rule_it_breaks() {
     let file = fs::read(vectors().join("committed/log/00000000000000000000.jsonl")).unwrap();
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("commit-rules");
-    let one = r#"["e",4,1,4202,615,"","","88a090f8bdfe66475a84d03d0b4239210ada8f38d9ff3a291765138f70c4ebaf"]"#;
+    let one = r#"["e",4,1,4202,615,"","","769054b71a071efa2513c7198d45d31d12f94fb8d466924877c88bb7b86053a9"]"#;
     let swaps = [
         // Bytes that are not the one form, parsing as it does.
         ("[\"c\",[", "[\"c\", [", 0),

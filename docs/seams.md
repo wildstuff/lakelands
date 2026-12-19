@@ -896,9 +896,11 @@ whose length differs from a stored vector's is `Invalid`.
 the type at the head, `embedded` and `due`. `embedded` counts the live
 records holding a vector, restricted ones included, read from `count`.
 `due` counts the live records holding no vector although their
-`embed.from` fields hold text: never embedded, failed, or waiting for a
-redeclaration's retry (022). A record with no text to embed is counted
-by neither. It is the host's, with no door yet; `lakelands-client`
+`embed.from` fields hold text: never embedded, or failed and asked again
+by the lake (136); `failed` counts those of them whose recorded output is
+a failure that is not a refusal, and `refused` the texts the backend
+refused for good, which are not due. A record with no text to embed is
+counted by none. It is the host's, with no door yet; `lakelands-client`
 answers it `unbound`. Counting `due` walks the type's records without a
 vector, a page at a time, so its time is linear in them (suite:
 `vector_coverage_counts_embedded_and_due_records_at_the_head`).

@@ -19,7 +19,7 @@ use lakelands_conformance::checks::ALL;
 use lakelands_conformance::{
     Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Fault, Formatted, FreshLake, Harness,
     ImportThrough, ImportedLake, LARGE_LAKE, Leave, Leaving, Meter, ReadDeclared, Relimit, Reopen,
-    Standby, Tipper, Twin, below, continue_below, run_all, run_one,
+    Roomer, Standby, Tipper, Twin, below, continue_below, run_all, run_one,
 };
 use lakelands_engine_mem::MemoryOpener;
 use peak_alloc::PeakAlloc;
@@ -234,6 +234,17 @@ impl Harness for Memory {
                     .into_iter()
                     .map(|l| (l.source, l.keys, l.apart))
                     .collect())
+            })
+        })
+    }
+
+    fn roomer(&self) -> Roomer {
+        let opener = self.opener.clone();
+        Arc::new(move |location, host| {
+            let opener = opener.clone();
+            Box::pin(async move {
+                let seams = engine(Arc::new(opener), host);
+                lakelands_store::room_ahead(location, seams).await
             })
         })
     }

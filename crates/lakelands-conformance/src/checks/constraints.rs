@@ -50,6 +50,16 @@ check!(
 );
 
 check!(
+    UNIQUE_UNTOLD = a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it,
+    "lakelands#2204 and 133: a uniqueness over a field its author may not read is treated as a constraint over one is: a migration that leaves it out leaves it standing, one under its name is not granted, the field it names stands as it is, and the preview's report does not name it"
+);
+
+check!(
+    UNIQUE_DESCRIBED = a_description_tells_the_unique_sets_its_reader_reads_whole,
+    "lakelands#2240 and 133: `describe_type` tells a type's unique sets to one who reads every field a set names; a set with a field its reader may not read is left out whole, never cut"
+);
+
+check!(
     CONSTRAINT_NOT_GRANTED_UNREAD =
         a_writer_kept_from_what_a_constraint_reads_is_not_granted_what_it_judges,
     "lakelands#1119 and 006: a writer that does not read every field a constraint reads is refused `not_granted` for a write the constraint judges, one that creates the record or sends a field it reads, whether it would hold or not, so the answer tells nothing of the field it may not read; its writes to other fields are judged as before"
@@ -619,6 +629,89 @@ async fn a_constraint_named_like_one_its_author_is_not_told_is_not_granted(store
     Ok(())
 }
 
+async fn a_uniqueness_over_a_field_its_author_may_not_read_is_not_told_to_it(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let shaped = |unique: Value| {
+        let mut t = invoice("invoice", "authored", "refuse");
+        (t["constraints"], t["unique"]) = (json!([]), unique);
+        t
+    };
+    let [once, kept] = [("once", "amount"), ("kept", "status")]
+        .map(|(name, field)| json!({"name": name, "fields": [field]}));
+    l.declare_json(shaped(json!([once, kept]))).await?;
+    let mut masked = field_access(
+        store.as_ref(),
+        "masked",
+        "invoice",
+        &[("amount", Access::Masked)],
+    );
+    (masked.grants.schema, masked.grants.restricted) = (true, true);
+    let to = |unique: Value| type_of(shaped(unique)).map(Migration::to);
+    let not_granted = |e: &lakelands_api::Result<_>| matches!(reason(e), Some(Refusal::NotGranted));
+    let taken = json!([{"name": "once", "fields": ["paid"]}]);
+    let named = l.cat.migrate(&masked, to(taken)?).await;
+    ensure!(
+        not_granted(&named),
+        "a uniqueness under the name of one its author is not told is not granted: {named:?}"
+    );
+    let fresh = json!({"name": "fresh", "fields": ["paid"]});
+    let free = json!([kept, fresh]);
+    let shown = (l.cat.migrate(&masked, to(free)?).await)
+        .must("previewing a uniqueness under a free name")?
+        .data;
+    let said: Vec<_> = (shown.restated.iter())
+        .filter(|r| r.member == "unique")
+        .map(|r| (r.was.clone(), r.to.clone()))
+        .collect();
+    ensure!(
+        said == [(json!([kept]), json!([kept, fresh]))],
+        "the report names what its author added and not the uniqueness it is not told: {said:?}"
+    );
+    let mut retyped = to(json!([]))?;
+    for f in retyped
+        .to
+        .fields
+        .iter_mut()
+        .filter(|f| f.name.as_str() == "amount")
+    {
+        f.ty.kind = StorageKind::Text;
+    }
+    let retyped = l.cat.migrate(&masked, retyped).await;
+    ensure!(
+        matches!(case_of(&retyped), Some(Case::FieldReadElsewhere { .. })),
+        "a field a uniqueness it is not told names stands as it is: {retyped:?}"
+    );
+    // One it adds over a field it does not read is no change it is told.
+    let mine = json!({"name": "mine", "fields": ["amount"]});
+    let shown = (l.cat.migrate(&masked, to(json!([kept, mine]))?).await)
+        .must("previewing a uniqueness over a field its author may not read")?
+        .data;
+    ensure!(
+        shown.restated.iter().all(|r| r.member != "unique"),
+        "a change of untold uniquenesses alone is not told: {:?}",
+        shown.restated
+    );
+    // Left out, it stands: declared again as it was, nothing is changed.
+    let left = to(json!([kept]))?;
+    let report = (l.cat.migrate(&masked, left.clone()).await)
+        .must("previewing a migration that leaves the uniqueness out")?
+        .data;
+    (l.cat.migrate_apply(&masked, left, &report.report_id).await)
+        .must("applying a migration that leaves the uniqueness out")?;
+    let held = (l.cat.migrate(&l.own, to(json!([]))?).await)
+        .must("previewing, as one who reads it, a migration that leaves the uniqueness out")?
+        .data;
+    let was: Vec<_> = (held.restated.iter())
+        .filter(|r| r.member == "unique")
+        .map(|r| r.was.clone())
+        .collect();
+    ensure!(
+        was == [json!([once, kept])],
+        "a uniqueness a migration's author is not told stands as declared: {was:?}"
+    );
+    Ok(())
+}
+
 async fn a_writer_kept_from_what_a_constraint_reads_is_not_granted_what_it_judges(
     store: Store,
 ) -> Held {
@@ -732,6 +825,34 @@ async fn a_constraint_reads_its_record_alone_and_is_added_by_a_migration(store: 
         owner == ["never_overpaid", "closed_stays"] && theirs == ["closed_stays"],
         "`describe_type` tells the owner both constraints and one kept from `amount` the \
          other: {owner:?}, {theirs:?}"
+    );
+    Ok(())
+}
+
+async fn a_description_tells_the_unique_sets_its_reader_reads_whole(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let mut t = invoice("invoice", "authored", "refuse");
+    t["unique"] = json!([{"name": "once", "fields": ["no"]},
+                         {"name": "pair", "fields": ["no", "amount"]}]);
+    l.declare_json(t).await?;
+    let kept = field_access(
+        store.as_ref(),
+        "kept",
+        "invoice",
+        &[("amount", Access::None)],
+    );
+    let told = |d: TypeDescription| {
+        d.unique
+            .iter()
+            .map(|u| u.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    let owner = told(l.describe_type("invoice").await?);
+    let theirs = told(describe_type(l.cat.as_ref(), &kept, "invoice").await?);
+    ensure!(
+        owner == ["once", "pair"] && theirs == ["once"],
+        "`describe_type` tells the owner both unique sets and one kept from `amount` the set \
+         that names no hidden field: {owner:?}, {theirs:?}"
     );
     Ok(())
 }

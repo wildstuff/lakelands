@@ -183,6 +183,7 @@ pub fn mirror_type() -> TypeDecl {
         valid_to: None,
         field_meta: true,
         insert_only: false,
+        head_only: false,
         secret: false,
         retired_by: Default::default(),
         language: None,
@@ -192,6 +193,7 @@ pub fn mirror_type() -> TypeDecl {
                 .into(),
         ),
         label: None,
+        unique: Vec::new(),
     }
 }
 

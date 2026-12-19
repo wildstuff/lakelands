@@ -140,6 +140,8 @@ fn only_a_reads_open_reads_the_wall_clock() {
         // The block an import with keys left behind appends: no earlier
         // than the export's last event, outside any read.
         ("store/import.rs", 1),
+        // When a held window was last called: no read and no event.
+        ("store/ingest/held.rs", 2),
         // The wall clock itself (its two names), a writer's first clock,
         // and a draft's stamp.
         ("store/lake.rs", 4),

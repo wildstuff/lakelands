@@ -56,13 +56,20 @@ impl Call<'_> {
     /// type reads through a reference: a read field moved where no step
     /// may read it, retyped or dropped, or `insert_only` taken off (128).
     /// An author who reads every field the constraint reads is told which;
-    /// any other is refused as not granted, the constraint unnamed.
+    /// any other is refused as not granted, the constraint unnamed. And
+    /// refuse `head_only` taken off a type: what it dropped is not brought
+    /// back, so the way back is a new type and a migration to it (137).
     pub(super) fn steps_kept(
         &self,
         held: &Ontology,
         set: &[Declaration],
         changed: &[(&TypeDecl, &TypeDecl, Place)],
     ) -> Result<()> {
+        let off = |(was, now, _): &&(&TypeDecl, &TypeDecl, Place)| was.head_only && !now.head_only;
+        if let Some((was, _, at)) = changed.iter().find(off) {
+            let ty = was.name.clone();
+            return Err(Error::invalid(Case::HeadOnlyKept { ty }).within(at.clone()));
+        }
         let sent = |n: &TypeName| {
             set.iter().find_map(|d| match d {
                 Declaration::Type(t) if &t.name == n => Some(t),
@@ -213,7 +220,8 @@ impl Call<'_> {
         let sees = Sight::held(self.who, o);
         // A constraint under the name of one its author is not told, as
         // `describe_type` tells it, is not granted, naming nothing, before
-        // anything judges the type as its author knows it (lakelands#1119).
+        // anything judges the type as its author knows it (lakelands#1119),
+        // and so is a uniqueness: the two share their names (lakelands#2204).
         for t in sent.iter().filter_map(|d| match d {
             Declaration::Type(t) => o.types.get(&t.name).map(|held| (t, &held.decl)),
             _ => None,
@@ -227,10 +235,12 @@ impl Call<'_> {
                         .all(|f| sees.reads_from(&held.name, f))
                 })
             };
-            let named_like = |c: &ConstraintDecl| {
-                (held.constraints.iter()).any(|h| h.name == c.name && untold(h))
+            let kept = |name: &ConstraintName| {
+                (held.constraints.iter()).any(|h| &h.name == name && untold(h))
+                    || (held.unique.iter()).any(|h| &h.name == name && unlisted(&sees, held, h))
             };
-            granted(!t.constraints.iter().any(named_like))?;
+            let sent = t.constraints.iter().map(|c| &c.name);
+            granted(!sent.chain(t.unique.iter().map(|u| &u.name)).any(kept))?;
         }
         // One who reads every field and holds `schema` is shown the lake
         // whole: its view is the lake, and nothing it adds or changes
@@ -495,7 +505,16 @@ impl Call<'_> {
             sees.ty(&m.to.name)?;
             reads_stand(&sees, &before.decl, &m.to, Some(m))?;
         }
-        self.reads_as_author(o, &[Declaration::Type(m.to.clone())], true)?;
+        // A derived relation a migration carries by `via` is judged as the
+        // one it becomes (lakelands#2194).
+        let mut seen = std::borrow::Cow::Borrowed(o);
+        if let Some(held) = o.types.get(&m.to.name) {
+            let was = declare::carried_by_via(o, &held.decl, &m.to, &m.renames);
+            if was != held.decl {
+                seen.to_mut().put(Declaration::Type(was), 0, None);
+            }
+        }
+        self.reads_as_author(&seen, &[Declaration::Type(m.to.clone())], true)?;
         super::migrate::views_over(&sees, o, m)?;
         initials(o, &mut m.to);
         let Some(before) = o.types.get(&m.to.name) else {
@@ -1301,6 +1320,12 @@ fn initials(o: &Ontology, t: &mut TypeDecl) -> bool {
     changed
 }
 
+/// Whether `u`, of the type declared as `held`, is not listed to `sees`'s
+/// principal: it names a field that principal does not read.
+fn unlisted(sees: &Sight<'_>, held: &TypeDecl, u: &UniqueDecl) -> bool {
+    !u.fields.iter().all(|f| sees.reads_from(&held.name, f))
+}
+
 /// Reads `to`, a migration's or a redeclaration's shape of the type
 /// declared as `before`, as its author's view of the type (027 and 006,
 /// extended): a field `who` may not know of, or a relation it is not
@@ -1339,6 +1364,9 @@ fn as_author(
     };
     let untold = |c: &ConstraintDecl| !read(c).iter().all(|n| sees.reads_from(&before.name, n));
     changed |= put_back(&before.constraints, untold, &mut to.constraints);
+    // A uniqueness it is not listed stands likewise (lakelands#2204).
+    let held_back = |u: &UniqueDecl| unlisted(sees, before, u);
+    changed |= put_back(&before.unique, held_back, &mut to.unique);
     // A valid time over a field it may not know of is not named to it, so
     // left out it stands as declared (024 and 027, extended).
     let unseen = |v: &Option<FieldName>| {
@@ -1401,7 +1429,8 @@ fn as_author(
 /// A field a part its author may not know of reads stands, to that
 /// author, as it is, judged on what it sent before anything else is: the
 /// parts are an embedding, a derived or computed field, a relation it is
-/// not shown, a constraint it is not told and a link field, and each
+/// not shown, a constraint it is not told, a uniqueness it is not listed
+/// and a link field, and each
 /// field of theirs it may know of (lakelands#1124).
 fn reads_stand(
     sees: &Sight<'_>,
@@ -1425,6 +1454,11 @@ fn reads_stand(
     let constrained: Vec<FieldName> = (before.constraints.iter().filter(|c| untold(c)))
         .flat_map(read)
         .collect();
+    // And what a uniqueness it is not listed names.
+    let unique: Vec<FieldName> = (before.unique.iter())
+        .filter(|u| unlisted(sees, before, u))
+        .flat_map(|u| u.fields.clone())
+        .collect();
     // What a relation it is not shown reads: its `via`, its match's own side.
     let hid = before.relations.iter().filter(|r| unshown(r));
     let owner_reads: Vec<FieldName> = hid
@@ -1436,6 +1470,7 @@ fn reads_stand(
         .chain(hid.flat_map(|r| r.via.iter()))
         .chain(&owner_reads)
         .chain(&constrained)
+        .chain(&unique)
         .filter(|n| known(before, &before.fields, n));
     stands(&to.name, reads, &before.fields, &to.fields, renames, fill)?;
     for r in &to.relations {

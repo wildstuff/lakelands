@@ -113,6 +113,12 @@ impl EngineOpener for MemoryOpener {
         Ok((lakes.get(&location.lake)).and_then(|lake| lock(lake).log.ends()))
     }
 
+    /// The memory engine keeps its projection in memory and takes nothing
+    /// where a host's disk budget counts: zero, for a lake it holds or not.
+    fn room(&self, _: &Location) -> Result<u64> {
+        Ok(0)
+    }
+
     /// Opens the lake `location` names. `Create` makes it when it does not
     /// exist yet; `Read` and `Write` on a lake this process never created
     /// answer `Unavailable`, since there is nothing to open.

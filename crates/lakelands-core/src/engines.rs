@@ -443,10 +443,11 @@ pub fn occurrences(key: &str) -> KeyRange {
 /// matches at either end, those a set's condition or a view's `where` over
 /// it compares to a text at the top level, those a constraint's or a
 /// trigger's `preceding` matches its series on, those another type's
-/// `in_force` or a trigger's matches it on) and those the setting names.
-/// A declaration looks a record up by a text or a reference only; a
-/// number or decimal field is looked up only when the setting names it, so
-/// no type pays that it did not ask
+/// `in_force` or a trigger's matches it on), the fields of a uniqueness
+/// (133) and those the setting names. A declaration looks a record up
+/// by a text or a reference only; a number or decimal field is looked up
+/// only when the setting or a uniqueness names it, so no type pays that
+/// it did not ask
 /// (`docs/decisions/057-an-exact-text-index-is-kept-where-it-is-looked-up.md`,
 /// `docs/decisions/097-a-read-in-a-window-walks-its-window.md` §A
 /// number's exact lookup). `None`, every field, for a name no type
@@ -516,6 +517,10 @@ pub fn looked_up<'a>(
         .filter(|f| f.ty.kind == StorageKind::Reference);
     out.extend(matched.into_iter().chain(t.key.iter().cloned()));
     out.extend(refs.map(|f| f.name.clone()));
+    // A uniqueness asked for its fields, so a number or decimal one is
+    // looked up too (133).
+    let uniques: BTreeSet<&FieldName> = t.unique.iter().flat_map(|u| &u.fields).collect();
+    out.extend(uniques.iter().map(|f| (*f).clone()));
     let named = index_fields(t, setting, false, |k| {
         matches!(
             k,
@@ -525,7 +530,8 @@ pub fn looked_up<'a>(
     out.extend(named.iter().cloned());
     let texts = |f: &FieldDecl| matches!(f.ty.kind, StorageKind::Text | StorageKind::Reference);
     let numbered = |f: &FieldDecl| {
-        matches!(f.ty.kind, StorageKind::Number | StorageKind::Decimal) && named.contains(&f.name)
+        matches!(f.ty.kind, StorageKind::Number | StorageKind::Decimal)
+            && (named.contains(&f.name) || uniques.contains(&f.name))
     };
     out.retain(|f| {
         t.fields
@@ -687,6 +693,32 @@ pub fn kept_view(ty: &TypeName) -> Option<TypeName> {
 /// `ty`'s own, and its kept name's where it is a view.
 pub fn ordered_names(ty: &TypeName) -> [TypeName; 2] {
     [ty.clone(), lakelands_api::seam::kept_name(ty)]
+}
+
+/// Whether declaring `new` over the head `old` may move what an engine's
+/// head indexes are written under. Only documentation is known not to.
+pub fn reindexes(old: Option<&TypeDecl>, new: &TypeDecl) -> bool {
+    old.is_none_or(|old| worded(old) != worded(new))
+}
+
+/// `t` without what people and the host read: its, its fields', its
+/// relations' and its constraints' descriptions, labels and annotations.
+pub fn worded(t: &TypeDecl) -> TypeDecl {
+    let unword = |f: &mut FieldDecl| {
+        (f.description, f.label) = (None, None);
+        f.annotations.clear();
+    };
+    let mut t = t.clone();
+    (t.description, t.label) = (None, None);
+    t.annotations.clear();
+    t.fields.iter_mut().for_each(unword);
+    for r in &mut t.relations {
+        r.description = None;
+        r.annotations.clear();
+        r.fields.iter_mut().for_each(unword);
+    }
+    t.constraints.iter_mut().for_each(|c| c.description = None);
+    t
 }
 
 /// The vector fields of `decl` a lake asks an index for, by `setting`, the
@@ -3974,7 +4006,7 @@ pub fn rejoin(r: &mut StoredRecord, field: FieldName, row: Option<Elements>) -> 
 
 /// A double as the log's number form reads it: an integral one within
 /// ±(2^53 − 1) an integer, `-0` among them as `0`; any other the double.
-fn number(x: f64) -> Value {
+pub(crate) fn number(x: f64) -> Value {
     const SAFE: f64 = 9_007_199_254_740_991.0;
     match x.fract() == 0.0 && x.abs() <= SAFE {
         true => Value::from(x as i64),

@@ -2651,7 +2651,7 @@ fn an_archive_of_an_older_log_format_is_refused_as_a_format_by_verify_restore_an
     assert_eq!(from.run(&["export", "--to", &dir]).code, 0);
     as_release_of_format_22(&dir);
     let format = "lake `finance` is written in log format 22, and this release reads log \
-                  formats 23 to 30 and writes 30";
+                  formats 23 to 31 and writes 31";
     let way_back = "a release that reads log format 22; it is not damaged";
 
     // `restore --check` verifies without opening: exit status 1, said as
@@ -2752,7 +2752,7 @@ fn the_first_writers_open_of_a_lake_of_format_23_says_it_carried_it_up() {
         "lakelands.json",
         r#"{"lakelands": 1, "owner": "owner", "keys": {"keyring": "keys"}}"#,
     );
-    let said = "lakelands: the lake was carried up from log format 23 to 30 at this open";
+    let said = "lakelands: the lake was carried up from log format 23 to 31 at this open";
     let imported = run(&["import", &kept.display().to_string()]);
     assert!(!imported.contains("carried up"), "{imported}");
     let first = run(&["compact"]);
@@ -3544,6 +3544,10 @@ limits.max_depth                        location  16 (default)
 limits.max_reactive_depth               location  8 (default)
 limits.commit_window_events             location  256 (default)
 limits.commit_window_max                location  4096 (default)
+limits.held_window_records              location  65536 (default)
+limits.held_window_secs                 location  600 (default)
+limits.embed_retry_first_ms             location  60000 (default)
+limits.embed_retry_max_ms               location  3600000 (default)
 limits.max_graph_nodes                  location  100000 (default)
 limits.max_offset                       location  100000 (default)
 limits.max_set_changes                  location  20000 (default)
