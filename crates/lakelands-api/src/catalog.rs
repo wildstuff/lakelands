@@ -653,8 +653,8 @@ pub trait LakeStore: Send + Sync {
     async fn position_at(&self, known_at: crate::time::Timestamp) -> Result<Option<Position>>;
 
     /// For each of a type's embedding fields, at the head: how many live
-    /// records hold a vector, and how many hold none although they have
-    /// text to embed. The host's; a principal asks [`Catalog::vector_coverage`].
+    /// records hold a vector, how many hold none although they have
+    /// text to embed, and of those how many failed for an outage. The host's; a principal asks [`Catalog::vector_coverage`].
     /// Counting what is due walks the type's records without a vector, a
     /// page at a time.
     async fn vector_coverage(&self, ty: &TypeName) -> Result<Vec<crate::read::VectorCoverage>>;
@@ -919,9 +919,10 @@ pub trait LakeStore: Send + Sync {
     /// binding is the host's configuration, not a fact of the log. What
     /// fell due while none of its model was bound is made in a task of
     /// the bind's own, as a writer's open with the backend makes it, a
-    /// recorded failure aside, which `recompute` calls again;
-    /// [`Self::vector_coverage`] counts it due until then
-    /// (`docs/decisions/022-functions-are-declarations.md`, extended).
+    /// recorded failure that is not a refusal included; a refused text
+    /// is not asked again. [`Self::vector_coverage`] counts it due until
+    /// then (`docs/decisions/022-functions-are-declarations.md`, extended
+    /// by `docs/decisions/136-the-lake-finishes-the-fields-a-declaration-makes-due-by-itself.md`).
     fn bind_embed(&self, backend: Arc<dyn crate::seam::EmbedBackend>) -> Result<()>;
 
     /// Bind the reranker a search's second stage reads from now on, in

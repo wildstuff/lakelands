@@ -1789,7 +1789,8 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   ingest and the records' content are judged at `Commit` alone; the calls
   before it check a record's form. **What it costs.** The staged records
   are in the process's memory, at most `limits.held_window_records`
-  (65 536 unless set) over all of a lake's windows; the record past it
+  (65 536 unless set) over all of a lake's windows, each window counted
+  as at least one; the record or open past it
   refuses its call `ingest_window_over` and drops that call's window,
   never another's, and 0 turns held windows off. `Commit` holds the
   writer for the whole window, as an all-or-nothing call of its size
@@ -1921,7 +1922,13 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   (lakelands#2189): `due` counts the texts still to embed, `refused`
   the live records whose text the backend refused for good. A refused
   text is not due, and `refused` never falls by itself, so a host waits
-  on `due` alone and reads `refused` as the count it has to act on. A
+  on `due` alone and reads `refused` as the count it has to act on.
+  `failed` counts the part of `due` whose last call failed for an
+  outage (lakelands#2266): the lake asks for them again at a writer's
+  open, at `bind_embed`, and on a timer while it is open and bound
+  (after `limits.embed_retry_first_ms`, a minute unless set, the wait
+  doubling up to `limits.embed_retry_max_ms`, an hour, eight times), and a
+  retry that fails again records nothing (decision 136). A
   read `with_meta` tells which records: a refused field holds no value
   and its meta has `error` and `refused: true`; a pending or transiently
   failed one has no `refused`.

@@ -181,7 +181,7 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         range: "a count; 0 turns held windows off",
-        says: "The most records the lake's held ingest windows (`window`) stage together. The call that would pass it is refused and its window dropped; the others are kept.",
+        says: "The most records the lake's held ingest windows (`window`) stage together, each window open counted as at least one. The call that would pass it is refused and its window dropped, or not opened; the others are kept.",
         cost: "staged records are held in the writing process's memory until their window is committed, abandoned or dropped, and a commit judges and appends its whole window at once, whatever `limits.commit_window_max` says",
         ..location("limits.held_window_records", "65536")
     },
@@ -189,6 +189,16 @@ pub const SETTINGS: &[Setting] = &[
         range: "seconds",
         says: "How long a held ingest window may stay idle before it is dropped. Windows past it are dropped at the next call that names one.",
         ..location("limits.held_window_secs", "600")
+    },
+    Setting {
+        range: "milliseconds",
+        says: "How long a lake open and bound to an embedder waits before it first asks again for the texts that failed for an outage; the wait doubles after each ask, eight times, up to `limits.embed_retry_max_ms`. An open or a bind asks at once and starts the count again.",
+        ..location("limits.embed_retry_first_ms", "60000")
+    },
+    Setting {
+        range: "milliseconds",
+        says: "The longest wait between two asks for the texts that failed for an outage.",
+        ..location("limits.embed_retry_max_ms", "3600000")
     },
     Setting {
         range: "a count",

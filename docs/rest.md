@@ -133,7 +133,7 @@ key may hold any character.
 |---|---|---|
 | `GET …/types/<type>/records` | find | query: `where`, `order_by`, `limit`, `cursor`, `offset`, `total`, `retired`, `after`, `aggregate`, `with_meta`, `params`, `as_of`, `valid_at` |
 | `GET …/types/<type>/records/<key>` | get | query: `with_meta`, `params`, `as_of`, `valid_at` |
-| `GET …/types/<type>/coverage` | vector coverage of one type, as the caller is answered it: the embedding fields it reads and, for each, how many are embedded and due | — |
+| `GET …/types/<type>/coverage` | vector coverage of one type, as the caller is answered it: the embedding fields it reads and, for each, how many are embedded, due, failed (of due) and refused | — |
 | `PUT …/types/<type>/records/<key>` | upsert | body: the fields to change; `If-Match`, `If-None-Match`, `Idempotency-Key` |
 | `DELETE …/types/<type>/records/<key>` | retire | `If-Match`, `Idempotency-Key` |
 | `PUT …/types/<type>/records/<key>/links/<relation>/<to>` | link | body: the link's own fields (none is `{}` or no body); `If-Match`, `If-None-Match`, `Idempotency-Key` |
@@ -515,8 +515,8 @@ lands, and a lake before it refuses each of them (below).
   and `?run=` are refused so too. A second `open` is refused
   `ingest_window_open` and the window kept; any other refusal drops it,
   and a window that is not held is `ingest_window_unknown`. A lake holds
-  at most `limits.held_window_records` records in all its windows
-  (`ingest_window_over`, `max`), and drops a window no call named for
+  at most `limits.held_window_records` records in all its windows,
+  each open window counted as at least one (`ingest_window_over`, `max`), and drops a window no call named for
   `limits.held_window_secs`. A body that is cut off, or that ends at a
   line which is no record or is too long, drops the window too, whatever
   the call's end: nothing of it is staged or appended, and the answer is

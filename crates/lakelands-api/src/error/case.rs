@@ -1982,8 +1982,8 @@ catalog! {
         IngestWindowUnknown => "no window by this name is held for this caller: it was never opened, was committed, abandoned, dropped by a refusal, expired, or the lake was reopened or lost its lease; nothing more of it is written by this call",
         /// An ingest whose options are not its held window's.
         IngestWindowMismatch { option: String } => "a call naming a held window carries the options it was opened with; `{option}` differs, and the window is dropped",
-        /// An ingest past the records the lake's held windows may stage.
-        IngestWindowOver { max: u32 } => "the lake's held windows stage at most `{max}` records together; this window is dropped and nothing of it is written",
+        /// A staged record or an opened window past the lake's held units.
+        IngestWindowOver { max: u32 } => "the lake's held windows hold at most `{max}` units together: one unit for each staged record, and at least one for each open window; this window is dropped and nothing of it is written",
         /// A judge's candidate whose own type is not the type the call
         /// names; nothing of the call is judged (113).
         CandidateOfAnotherType { named: TypeName, carried: TypeName } => "the judge names `{named}`, and a candidate is of `{carried}`; one call judges one type",

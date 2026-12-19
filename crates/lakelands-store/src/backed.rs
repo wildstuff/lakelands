@@ -53,7 +53,8 @@
 //! fold names the fields the event leaves behind in [`Outputs::left`].
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Weak};
 
 use lakelands_api::engine::{After, ProjectionView, Scan};
 use lakelands_api::error::{Case, Exchange, Flaw, Part, Remote, Situation, damaged, lock};
@@ -1077,7 +1078,8 @@ pub enum Of {
         /// Whether it reads only the records an embedding of the bound
         /// backend's model and dimensions is empty on, and makes those
         /// embeddings' waiting calls alone: what fell due while no backend
-        /// made it ([`make_waiting`]).
+        /// made it, and those whose recorded output is a failure that is
+        /// not a refusal ([`make_waiting`]).
         waiting: bool,
     },
 }
@@ -1420,12 +1422,45 @@ fn made_here(lake: &Lake, decl: &TypeDecl) -> Vec<FieldName> {
 /// dimensions that a live record holds none of is owed a sweep of those
 /// records, unless one is owed already (one that waits reads from the
 /// first record again, for the backend bound now), and [`apart`] makes
-/// the waiting calls. A call that failed is not made again; `recompute`
-/// makes it.
+/// the waiting calls. An embedding whose recorded output for its input is
+/// a failure that is not a refusal is asked again by that sweep; one
+/// refused for good never is, and another backed function that failed is
+/// made again by `recompute` alone. A retry that fails again records
+/// nothing. While the lake is open and bound, a timer owes the sweep
+/// again, first after `limits.embed_retry_first_ms` and then after twice
+/// the wait before, at most `limits.embed_retry_max_ms`, eight times; the
+/// next open or bind starts it over.
 pub(crate) fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
     if let Ok(own) = owe_waiting(turn) {
         apart(lake, own);
     }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let round = lake.retrying.fetch_add(1, Ordering::SeqCst) + 1;
+    let ms = |n: u32| std::time::Duration::from_millis(n.into());
+    let (first, longest) = (
+        ms(lake.limits.embed_retry_first_ms),
+        ms(lake.limits.embed_retry_max_ms),
+    );
+    let weak = Arc::downgrade(lake);
+    runtime.spawn(async move {
+        for i in 0..8u32 {
+            tokio::time::sleep(first.saturating_mul(1 << i).min(longest)).await;
+            let Some(lake) = weak.upgrade() else {
+                return;
+            };
+            if lake.retrying.load(Ordering::SeqCst) != round {
+                return;
+            }
+            if lake.embed().is_none() {
+                continue;
+            }
+            let owe = exec::write(&lake, owe_waiting).await;
+            drop(lake);
+            drain(&weak, owe.unwrap_or_default()).await;
+        }
+    });
 }
 
 /// Make what `own` owes as [`settle`] does, but in a task of its own that
@@ -1442,18 +1477,24 @@ pub(crate) fn apart(lake: &Arc<Lake>, own: BTreeSet<Position>) {
         return;
     };
     let weak = Arc::downgrade(lake);
-    runtime.spawn(async move {
-        while let Some(lake) = weak.upgrade() {
-            let _waits = Waits::new(&lake, &own);
-            let _lane = lake.calls.lock().await;
-            let Ok(Some(batch)) = take(&lake, Whose::Mine(own.clone())).await else {
-                return;
-            };
-            if make(&lake, batch).await.is_err() {
-                return;
-            }
+    runtime.spawn(async move { drain(&weak, own).await });
+}
+
+/// Make what `own` owes, a batch at a time, while the lake is open.
+async fn drain(weak: &Weak<Lake>, own: BTreeSet<Position>) {
+    if own.is_empty() {
+        return;
+    }
+    while let Some(lake) = weak.upgrade() {
+        let _waits = Waits::new(&lake, &own);
+        let _lane = lake.calls.lock().await;
+        let Ok(Some(batch)) = take(&lake, Whose::Mine(own.clone())).await else {
+            return;
+        };
+        if make(&lake, batch).await.is_err() {
+            return;
         }
-    });
+    }
 }
 
 /// The sweeps [`make_waiting`] owes, each caused by its type's
@@ -1471,10 +1512,16 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
         let made = made_here(lake, &entry.decl);
         let mut swept = false;
         for o in w.owed.iter_mut().filter(|o| o.ty == *ty) {
-            if let Of::Sweep { after, waiting, .. } = &mut o.of {
+            if let Of::Sweep {
+                after,
+                retried,
+                waiting,
+            } = &mut o.of
+            {
                 swept = true;
                 if *waiting {
-                    *after = None;
+                    (*after, *retried) = (None, Some(BTreeSet::new()));
+                    own.insert(o.cause);
                 }
             }
         }
@@ -1519,7 +1566,7 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
             context: WriteContext::default(),
             of: Of::Sweep {
                 after: None,
-                retried: None,
+                retried: Some(BTreeSet::new()),
                 waiting: true,
             },
             moved: 0,
@@ -1835,7 +1882,7 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
     let stopped = exec::write(lake, move |l| {
         l.writer().held.extend(hold);
         let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
-        for (t, d, _) in &calls {
+        for (t, d, recorded) in &calls {
             let k = key(d);
             if refused.contains_key(t) {
                 continue;
@@ -1843,6 +1890,16 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
             let Some(output) = answers.get(&k) else {
                 continue;
             };
+            // A waiting sweep that asks again for a failure and fails again
+            // records nothing: the failure recorded stands.
+            let waits = matches!(took[*t].read.of, Of::Sweep { waiting: true, .. });
+            if waits
+                && retries(true, false, recorded.as_ref())
+                && retries(true, false, Some(output))
+            {
+                drop(l.writer().held.remove(&k));
+                continue;
+            }
             match record(l, d.clone(), output.clone(), known.contains(&k)) {
                 Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),

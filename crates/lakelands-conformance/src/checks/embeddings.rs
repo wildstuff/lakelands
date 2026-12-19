@@ -213,7 +213,11 @@ fn notes_with(vec: FieldDecl, extra: Vec<FieldDecl>) -> lakelands_api::ontology:
 }
 
 /// `note` whose `vec` of `dimensions` embeds `from` with `model`.
-fn notes_by(from: &[&str], model: &str, dimensions: u32) -> lakelands_api::ontology::TypeDecl {
+pub(super) fn notes_by(
+    from: &[&str],
+    model: &str,
+    dimensions: u32,
+) -> lakelands_api::ontology::TypeDecl {
     notes_with(embedding("vec", dimensions, from, model), vec![])
 }
 
@@ -2419,10 +2423,10 @@ async fn a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_w
     Ok(())
 }
 
-/// `(embedded, due)` of `vec` in a coverage answer, or what it answered.
-fn of_vec(c: &[lakelands_api::read::VectorCoverage]) -> Result<(u64, u64), String> {
+/// `(embedded, due, failed)` of `vec` in a coverage answer, or what it answered.
+fn of_vec(c: &[lakelands_api::read::VectorCoverage]) -> Result<(u64, u64, u64), String> {
     match c {
-        [one] if one.field.as_str() == "vec" => Ok((one.embedded, one.due)),
+        [one] if one.field.as_str() == "vec" => Ok((one.embedded, one.due, one.failed)),
         other => Err(format!("{other:?}")),
     }
 }
@@ -2449,8 +2453,13 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
         l.upsert("note", key, json!({"title": title})).await?;
     }
     plug_text(failing);
-    let host = coverage(store.as_ref(), "by the host").await?;
     let note = TypeName::from("note");
+    let host = of_vec(
+        &store
+            .vector_coverage(&note)
+            .await
+            .must("the host's coverage")?,
+    );
     let s = store.as_ref();
     let mine =
         json!({"default": "read", "types": {"note": {"only": {"title": "Asked harbour mine"}}}});
@@ -2460,9 +2469,12 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
     let lowered =
         json!({"default": "read", "restricted": true, "types": {"note": {"hide_where": [theirs]}}});
     for (who, want) in [
-        (holder(s, "reader", json!({"default": "read"})), Ok(host)),
-        (holder(s, "mine", mine), Ok((1, 0))),
-        (holder(s, "lowered", lowered), Ok((1, 2))),
+        (
+            holder(s, "reader", json!({"default": "read"})),
+            host.clone(),
+        ),
+        (holder(s, "mine", mine), Ok((1, 0, 0))),
+        (holder(s, "lowered", lowered), Ok((1, 2, 1))),
         (
             crate::fixture::field_access(s, "blind", "note", &[("vec", Access::None)]),
             Err("[]".to_owned()),
@@ -2473,8 +2485,8 @@ async fn a_principals_coverage_counts_what_it_is_answered(store: Store) -> Held 
         let got = of_vec(&got.data);
         ensure!(
             got == want,
-            "`{}` asked vector_coverage of `note`, whose (embedded, due) is {host:?} to the \
-             host, and was answered {got:?}; {want:?} was expected",
+            "`{}` asked vector_coverage of `note`, whose (embedded, due, failed) is \
+             {host:?} to the host, and was answered {got:?}; {want:?} was expected",
             who.id
         );
     }

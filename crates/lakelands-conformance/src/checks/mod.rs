@@ -49,6 +49,7 @@ mod derived_fields;
 mod derived_relations;
 mod describe;
 mod durations;
+mod embed_retry;
 mod embeddings;
 pub(crate) mod erasable;
 mod erase;
@@ -1164,6 +1165,10 @@ pub const ALL: &[Check] = &[
     ingest_window::WINDOW_OPEN_TWICE,
     ingest_window::WINDOW_MISMATCH,
     ingest_window::WINDOW_OVER,
+    ingest_window::WINDOW_OPENINGS_COUNTED,
+    ingest_window::WINDOW_OPEN_GRANTED,
+    ingest_window::WINDOW_STAGE_GRANTED,
+    ingest_window::WINDOW_STAGE_TYPE_GRANTED,
     ingest_window::WINDOW_OTHER_PRINCIPAL,
     ingest_window::WINDOW_REOPENED,
     ingest::REFERENCE_WITH_NUL,
@@ -1432,6 +1437,8 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_BATCH,
     embeddings::EMBED_DRAIN_JOBS,
     embeddings::EMBED_OPEN_ASKS_OWED,
+    embed_retry::EMBED_RETRIED_AT_BIND,
+    embed_retry::EMBED_RETRIED_ON_TIMER,
     proposals::EXECUTOR_RECORDED,
     proposals::EXECUTOR_DECLINES,
     proposals::RETRY_EXTERNAL_PAST_HOST,
