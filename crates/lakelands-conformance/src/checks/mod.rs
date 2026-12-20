@@ -1633,7 +1633,7 @@ pub const ALL: &[Check] = &[
     made_of::VIEW_KEY_AT_SOURCES,
     backings::OUTPUT_NOT_A_VALUE,
     backings::FAILURE_FORMS,
-    backings::SWEEP_FAILURE_SEEN,
+    backings::UNWAITED_FAILURE_SEEN,
     made_of::REFERENCE_TO_UNSHOWN,
     sealed::SEEN_AT_IN_THE_YEARS,
     sealed::UPSTREAM_POSITION_EXACT,

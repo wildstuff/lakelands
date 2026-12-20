@@ -71,8 +71,9 @@ check!(
 );
 
 check!(
-    SWEEP_FAILURE_SEEN = a_sweep_whose_output_the_lake_fails_to_record_reads_as_failed,
-    "136, extended (lakelands#2297): a call of the sweep a declaration makes on the lake's own task, whose answer the lake fails to record, records that failure instead, so the field reads it as `error`, never as still waiting",
+    UNWAITED_FAILURE_SEEN =
+        a_call_no_caller_waits_for_whose_output_the_lake_fails_to_record_reads_as_failed,
+    "136, extended (lakelands#2297): a call no caller waits for, of the sweep a declaration makes or of a write made with `defer_computed_fields`, whose answer the lake fails to record records that failure, so the field reads it as `error`, never as still waiting",
     given
 );
 
@@ -686,7 +687,7 @@ async fn a_redeclaration_retries_a_failed_call_once_and_the_later_output_holds(
     Ok(())
 }
 
-async fn a_sweep_whose_output_the_lake_fails_to_record_reads_as_failed(
+async fn a_call_no_caller_waits_for_whose_output_the_lake_fails_to_record_reads_as_failed(
     store: Store,
     given: Given,
 ) -> Held {
@@ -710,12 +711,18 @@ async fn a_sweep_whose_output_the_lake_fails_to_record_reads_as_failed(
     )
     .await?;
     let p1 = filled(&l, "place", "p1", "name").await?;
-    let error = p1.meta.get("name").and_then(|m| m.error.as_deref());
-    ensure!(
-        value(&p1, "name").is_none() && error.is_some_and(|e| e.contains("the key store")),
-        "`lookup` declared again sweeps `p1` on the lake's own task and its recording fails: the \
-         field must read that failure, not the one before; it reads {:?}, error {error:?}",
-        value(&p1, "name")
-    );
+    // A write that defers its computed fields; the drain's recording, after it, fails.
+    fails[12].store(2, std::sync::atomic::Ordering::SeqCst);
+    super::embeddings::deferred(&l, "place", "p2", json!({"code": "BE"})).await?;
+    let p2 = filled(&l, "place", "p2", "name").await?;
+    for (key, r) in [("p1", p1), ("p2", p2)] {
+        let error = r.meta.get("name").and_then(|m| m.error.as_deref());
+        ensure!(
+            value(&r, "name").is_none() && error.is_some_and(|e| e.contains("the key store")),
+            "`{key}` is made on the lake's own task, swept or deferred, and its recording fails: \
+             the field must read that failure; it reads {:?}, error {error:?}",
+            value(&r, "name")
+        );
+    }
     Ok(())
 }

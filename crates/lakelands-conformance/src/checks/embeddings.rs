@@ -2,13 +2,12 @@
 //! (`docs/decisions/022-functions-are-declarations.md`, extended;
 //! `docs/log-format.md` §2.5; `docs/seams.md` §EmbedBackend).
 //!
-//! The store embeds a record's text through the bound backend after the
-//! write, records each vector as `output_recorded` under `embed:<model>`,
-//! and fills the field from the record, never from a second call. The
-//! checks use the suite's embedding backend
-//! ([`crate::backing::embedder`]), bound in the lakes of the
-//! checks that ask for it. It makes every text `(1, 0)` and counts how often
-//! each text was sent; each check uses texts of its own.
+//! The store embeds a record's text through the bound backend after the write,
+//! records each vector as `output_recorded` under `embed:<model>`, and fills
+//! the field from the record, never from a second call. The checks use the
+//! suite's embedding backend ([`crate::backing::embedder`]), bound in the lakes
+//! of the checks that ask for it. It makes every text `(1, 0)` and counts how
+//! often each text was sent; each check uses texts of its own.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -665,9 +664,8 @@ async fn a_failed_embedding_clears_the_field_and_a_redeclaration_retries_it(stor
     Ok(())
 }
 
-/// Write `title` as `key`, then overwrite it, so no head vector comes from
-/// the output recorded for `title`; the position the first write is
-/// visible from.
+/// Write `title` as `key`, then overwrite it, so no head vector comes from the
+/// output recorded for `title`; the position the first write is visible from.
 async fn superseded(
     store: &dyn LakeStore,
     l: &Lake,
@@ -1312,9 +1310,8 @@ fn berths() -> lakelands_api::ontology::TypeDecl {
     ty
 }
 
-/// `note` and `berths` declared with the suite's backend, with the
-/// note `kept` moored by the berth `b`, and the lake opened again with
-/// none bound.
+/// `note` and `berths` declared with the suite's backend, with the note `kept`
+/// moored by the berth `b`, and the lake opened again with none bound.
 async fn unbound_notes(store: Store, reopen: &Reopen) -> Result<Store, Failure> {
     let store = reopen(store, with_embedder(Some(backing::embedder())))
         .await
@@ -2171,17 +2168,22 @@ fn quays() -> lakelands_api::ontology::TypeDecl {
     type_decl("note", vec![searchable("title"), vec])
 }
 
-/// Upsert `fields` into the note `key` as the owner, its computed fields
-/// deferred.
-async fn deferred(l: &Lake, key: &str, fields: Value) -> Result<Outcome, Failure> {
+/// Upsert `fields` into the `ty` record `key` as the owner, its computed
+/// fields deferred.
+pub(super) async fn deferred(
+    l: &Lake,
+    ty: &str,
+    key: &str,
+    fields: Value,
+) -> Result<Outcome, Failure> {
     let opts = WriteOpts {
         defer_computed_fields: true,
         ..WriteOpts::default()
     };
-    let (ty, key) = (TypeName::from("note"), RecordKey::from(key));
+    let (ty, key) = (TypeName::from(ty), RecordKey::from(key));
     let fut = l.cat.upsert(&l.own, &ty, &key, patch(fields), opts);
     fut.await
-        .must(&format!("upserting `note` `{key}` deferred"))
+        .must(&format!("upserting `{ty}` `{key}` deferred"))
 }
 
 /// The keys a search of `note` by `mode` ranks for the owner.
@@ -2223,7 +2225,9 @@ async fn a_write_that_defers_its_computed_fields_answers_before_them(store: Stor
          as of its answer `n0`'s `vec` reads (1, 0); it reads {vec:?}"
     );
     let text = "held-deferred quay";
-    let at = deferred(&l, "n1", json!({"title": text})).await?.position();
+    let at = deferred(&l, "note", "n1", json!({"title": text}))
+        .await?
+        .position();
     let got = l.cat.get(&l.own, &note, get_at("n1", Some(at)));
     let r = got.await.must("reading `n1` at its answer")?.data;
     let (vec, error) = (
@@ -2284,7 +2288,7 @@ async fn a_record_written_again_while_its_deferred_embedding_is_made_ends_with_i
     l.upsert("note", "n0", json!({"title": latest})).await?;
     l.upsert("note", "n1", json!({"title": "Plain pier"}))
         .await?;
-    deferred(&l, "n1", json!({"title": stale})).await?;
+    deferred(&l, "note", "n1", json!({"title": stale})).await?;
     let earlier = vec_of(store.as_ref(), "n1").await?;
     ensure!(
         earlier.as_ref().is_none_or(Value::is_null),
@@ -2295,7 +2299,7 @@ async fn a_record_written_again_while_its_deferred_embedding_is_made_ends_with_i
         came(|| async { embedded(stale) == 1 }).await,
         "the deferred embedding of `n1` never reached the backend"
     );
-    let at = deferred(&l, "n1", json!({"title": latest}))
+    let at = deferred(&l, "note", "n1", json!({"title": latest}))
         .await?
         .position();
     release(stale);
@@ -2312,12 +2316,12 @@ async fn a_record_written_again_while_its_deferred_embedding_is_made_ends_with_i
     );
     // The latest text is new, so its own call waits behind the one in flight.
     let (stale, latest) = ("held-queued pier", "north pier, new");
-    deferred(&l, "n2", json!({"title": stale})).await?;
+    deferred(&l, "note", "n2", json!({"title": stale})).await?;
     ensure!(
         came(|| async { embedded(stale) == 1 }).await,
         "the deferred embedding of `n2` never reached the backend"
     );
-    deferred(&l, "n2", json!({"title": latest})).await?;
+    deferred(&l, "note", "n2", json!({"title": latest})).await?;
     release(stale);
     let c = settled(store.as_ref()).await?;
     let got = vec_of(store.as_ref(), "n2").await?;
