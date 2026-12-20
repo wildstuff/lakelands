@@ -67,11 +67,10 @@ impl Vectors {
         Ok(top.into_ranked())
     }
 
-    /// Whether `key` holds a vector under `field`.
-    pub(crate) fn holds(&self, ty: &TypeName, field: &str, key: &RecordKey) -> bool {
-        self.0
-            .get(&(ty.clone(), field.to_owned()))
-            .is_some_and(|v| v.contains_key(key))
+    /// The vector `key` holds under `field`, if any.
+    pub(crate) fn get(&self, ty: &TypeName, field: &str, key: &RecordKey) -> Option<&[f32]> {
+        let field = self.0.get(&(ty.clone(), field.to_owned()))?;
+        field.get(key).map(Vec::as_slice)
     }
 
     /// How many vectors one field holds.

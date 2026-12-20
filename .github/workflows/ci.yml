@@ -180,7 +180,11 @@ jobs:
           POSTGRES_DB: lakelands
         ports:
           - 5432:5432
+        # Docker gives a container 64 MB of /dev/shm; PostgreSQL's dynamic
+        # shared memory (parallel queries) outgrows it when the conformance
+        # shards run together and the server crashes into recovery mode.
         options: >-
+          --shm-size=1g
           --health-cmd "pg_isready -U lakelands -d lakelands"
           --health-interval 2s --health-timeout 5s --health-retries 30
     env:

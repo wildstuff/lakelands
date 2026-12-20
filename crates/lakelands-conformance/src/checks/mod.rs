@@ -187,6 +187,7 @@ mod thinned;
 mod trigger_firing;
 mod triggers;
 mod undeclared;
+mod unique;
 mod unique_walk;
 mod upgrade;
 mod upsert_preflight;
@@ -380,6 +381,14 @@ pub const ALL: &[Check] = &[
     constraints::CONSTRAINT_NAME_UNTOLD,
     constraints::UNIQUE_UNTOLD,
     constraints::UNIQUE_DESCRIBED,
+    unique::UNIQUE_DECLARATION,
+    unique::UNIQUE_HELD,
+    unique::UNIQUE_UNSHOWN,
+    unique::UNIQUE_UNIT,
+    unique::UNIQUE_ADDRESSED,
+    unique::UNIQUE_FREED,
+    unique::UNIQUE_AS_OF,
+    unique::UNIQUE_REBUILT,
     unique_walk::UNIQUE_WALK_REFUSED,
     unique_walk::UNIQUE_WALK_UNSHOWN,
     unique_walk::UNIQUE_WALK_AT_ACCEPT,
