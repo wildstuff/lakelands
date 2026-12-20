@@ -661,6 +661,7 @@ fn outcome_schema() -> Value {
             "outcome": {"enum": ["applied", "proposed"]},
             "position": {"type": "integer"},
             "version": {"type": "integer"},
+            "key": {"type": "string", "description": "For a write by `by`: the key written."},
             "output": {"description": "An external verb's recorded output."},
             "through": {"type": "integer",
                         "description": "The last position of what the write set off, when after `position`."},
@@ -957,6 +958,18 @@ fn type_tools(ty: &TypeDescription, lake: &LakeDescription, out: &mut Vec<ToolSp
             ),
         ]);
         write_opts(&mut p);
+        if !ty.unique.is_empty() {
+            let each = ty.unique.iter().map(|u| {
+                let fields: Vec<&str> = u.fields.iter().map(|f| f.as_str()).collect();
+                format!("`{}` ({})", u.name.as_str(), fields.join(", "))
+            });
+            let each: Vec<String> = each.collect();
+            p.insert(
+                "by".into(),
+                json!({"type": "string",
+                       "description": format!("Address the record by a uniqueness, its fields all in `fields`: the record that holds those values is written and the answer names its `key`; if none does, one is made under the `key` given. One of {}.", each.join("; "))}),
+            );
+        }
         let what = match &ty.may.create_why {
             Some(why) if !ty.may.create => {
                 format!(
