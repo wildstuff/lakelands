@@ -419,7 +419,7 @@ async fn migrated(l: &Lake, to: TypeDecl) -> lakelands_api::Result<()> {
 
 check! { PURGE_REFUSED_WHERE_IT_STRANDS = a_purge_that_would_strand_a_held_record_is_refused, "131 (lakelands#1851, lakelands#1907): `holds` on a derived relation is refused `relation_cannot_hold` naming the type and the relation; on a `via` relation and one carried by links it is declared. `crm` brings in partners `p1` and `p2`, a bill `b0` naming `p1` over `billed_to` and a link from it to `p2` over `approved_by`, both holding their target: the host's preflights of purging `crm` and of taking back its values are clean, and a purge of `crm`'s partners alone is refused for the link. Once bills `b1` and `b2`, the second owned by `me`, name `p1`, a principal shown only the bills it owns is refused both preflights `purge_strands`, counting `b2` and saying the rest as records it is not shown; the host's two preflights, and the purge and the take-back under the clean preflights' ids, are refused counting both, and the head does not move" }
 
-fn strands(what: &str, e: Error, held: &str, u: bool) -> Held {
+pub(super) fn strands(what: &str, e: Error, held: &str, u: bool) -> Held {
     let ok = matches!(invalid_case(&e), Some(Case::PurgeStrands { unshown, .. }) if *unshown == u);
     let ok = ok && e.to_string().contains(held);
     ensure!(ok, "{what}: {e}; not `purge_strands` saying {held:?}");

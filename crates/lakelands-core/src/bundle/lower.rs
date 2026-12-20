@@ -420,6 +420,7 @@ pub(super) fn type_decl(l: &mut Lower<'_>, doc: TypeDoc) -> TypeDecl {
                 cardinality: r.cardinality,
                 inverse: r.inverse.map(RelationName::new),
                 via: r.via.map(FieldName::new),
+                member: r.member.map(FieldName::new),
                 fields,
                 authority: r.authority,
                 description: r.description,

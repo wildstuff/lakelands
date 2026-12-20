@@ -97,7 +97,10 @@ declared cardinality says, since 044 enforces none. A derived relation
 whose match is not its target's key, or whose target keys nothing or
 is a view, is refused at the declaration (`match_not_key`), naming the
 relation and its target: it may reach several records, and a verb's
-condition has one record in scope.
+condition has one record in scope. A match that holds a member pair
+(`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`)
+is refused likewise, whatever field it names: it reaches one record for
+each element.
 
 At a call the record is read by its key, under the writer at the head
 and over the call's drafts, as a reference's is; its matched values are

@@ -100,6 +100,7 @@ fn paid() -> TypeDecl {
     paid.relations = vec![RelationDecl {
         derived: Some(Derived {
             pairs: vec![MatchPair {
+                member: None,
                 from: "account".into(),
                 to: "account".into(),
             }],
@@ -421,6 +422,7 @@ async fn a_step_arriving_at_a_view_with_parameters_is_refused_before_reading(sto
         t.relations.push(RelationDecl {
             derived: Some(Derived {
                 pairs: vec![MatchPair {
+                    member: None,
                     from: "account".into(),
                     to: "account".into(),
                 }],

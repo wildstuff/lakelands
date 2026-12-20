@@ -413,6 +413,15 @@
    "target": "t"
   },
   {
+   "code": "member_misplaced",
+   "field": "f",
+   "relation": "r"
+  },
+  {
+   "code": "member_pair_not_alone",
+   "relation": "r"
+  },
+  {
    "code": "measure_twice",
    "name": "f"
   },

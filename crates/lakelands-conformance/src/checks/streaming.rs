@@ -231,6 +231,7 @@ fn reading() -> TypeDecl {
     ty.relations.push(RelationDecl {
         derived: Some(lakelands_api::ontology::Derived {
             pairs: vec![lakelands_api::ontology::MatchPair {
+                member: None,
                 from: "note".into(),
                 to: "note".into(),
             }],

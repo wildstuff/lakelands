@@ -39,6 +39,7 @@ fn deal(with: Cardinality, target: &str) -> TypeDecl {
         [fields, vec![reference("cust", "customer")]].concat(),
     );
     let pairs = vec![MatchPair {
+        member: None,
         from: "owner".into(),
         to: "owner".into(),
     }];
@@ -433,10 +434,12 @@ async fn a_verb_that_reads_a_link_is_its_callers_only_where_the_relation_holds_n
     );
     let pairs = vec![
         MatchPair {
+            member: None,
             from: "d".into(),
             to: "from".into(),
         },
         MatchPair {
+            member: None,
             from: "c".into(),
             to: "to".into(),
         },

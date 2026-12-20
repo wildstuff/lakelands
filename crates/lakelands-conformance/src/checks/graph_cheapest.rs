@@ -84,6 +84,7 @@ async fn lake(store: &dyn LakeStore, roads: &[(&str, &str, Value)]) -> Held {
             cardinality: Cardinality::ManyToMany,
             derived: Some(Derived {
                 pairs: vec![MatchPair {
+                    member: None,
                     from: "name".into(),
                     to: "name".into(),
                 }],

@@ -290,8 +290,10 @@ fn embed_decl() -> EmbedDecl {
 
 fn relation_decl() -> RelationDecl {
     RelationDecl {
+        member: Some("name".into()),
         derived: Some(lakelands_api::ontology::Derived {
             pairs: vec![lakelands_api::ontology::MatchPair {
+                member: Some("name".into()),
                 from: "f".into(),
                 to: "g".into(),
             }],

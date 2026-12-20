@@ -357,6 +357,7 @@ async fn a_walk_over_a_derived_relation_reaches_a_views_records_both_ways(store:
         cardinality: Cardinality::OneToOne,
         derived: Some(Derived {
             pairs: vec![MatchPair {
+                member: None,
                 from: "name".into(),
                 to: "partner".into(),
             }],
@@ -517,6 +518,7 @@ async fn a_relation_on_a_view_is_derived_or_refused(store: Store) -> Held {
     let derived = RelationDecl {
         derived: Some(Derived {
             pairs: vec![MatchPair {
+                member: None,
                 from: "partner".into(),
                 to: "partner".into(),
             }],

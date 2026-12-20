@@ -797,6 +797,9 @@ belongs in the suite, not beside one engine:
 - `a_rewrite_of_an_array_of_keys_moves_its_edges_at_its_position` — 091 and 009: a write that drops a key from the array drops its edge and one that adds a key adds it, at the write's position, a read as of before answering the edges then; the same keys in another order answer the same bytes; a key written later is reached from that position on
 - `every_reader_of_the_graph_sees_one_edge_per_key_of_an_array` — 091, 018 and 026: over an array reaching three records a rows projection binds three rows, a two-step chain and a shortest path go through an array edge, a degree counts each distinct key once and the components hold the record with those it cites, at the head and at a position alike
 - `no_edge_of_an_array_is_walked_where_its_field_is_hidden` — 091 and 006: where a hiding lowers the array's field on one record, its holder is answered none of that record's edges, out of it or into what it cites, and every other record's; a reader who sees the field masked is refused the walk not granted, naming it; a reader shown it is answered every edge
+- `a_member_of_an_arrays_objects_links_once_to_each_distinct_string` — 134: a `via` over a `json` field naming a `member` links to the record of each distinct string an object in the array holds there, and nothing for an element that is no object, has no such member or holds no string there; one object is read as an array of one; walks out and in answer it at the head, as of then, after a rebuild and after a reopen
+- `a_rewritten_array_of_objects_moves_its_edges` — 134: writing the array again moves the edges, and a read as of before answers what the array named then
+- `a_derived_member_pair_answers_as_its_via_does` — 134 and 044: a derived relation whose one pair names a `member` answers, out and in, what `via` with that member does; a member pair beside another pair is refused `member_pair_not_alone`, and one to a number field `pair_kinds`, naming both fields
 
 **row pages**
 
@@ -1212,6 +1215,11 @@ belongs in the suite, not beside one engine:
 - `a_derived_field_its_expression_can_never_fill_is_refused` — 028, extended: a derived field whose expression is certainly of a kind its field never holds is refused as invalid on that field by declare, add_field and a migration, naming both kinds, and nothing is appended; a text into a number field and an expression whose kind depends on the record are taken
 - `a_view_value_its_field_never_holds_is_refused_and_a_function_names_both_kinds` — 028, extended (lakelands#563): a view whose measure or group value is certainly of a kind its field never holds, `max(due_on)` into a `number` field or a text group into a `boolean` field, is refused as invalid on that field, naming the kind, and nothing is appended; the same measure into a `date_time` field is taken; a field computed by a function whose input the type holds as another kind is refused naming both kinds
 - `what_can_never_be_evaluated_is_refused_and_a_records_own_failure_is_not` — 028, extended: an operation between two kinds that has no meaning is refused as invalid in a find's where and group key and a pattern's where, and in a trigger's when, an object set's where and a verb's requires and value, naming the operation; a reader kept from a field it names is answered as for a field the type lacks; an evaluation that fails for one record's value refuses nothing: that record does not match, and its key is null
+
+**declare**
+
+- `a_member_that_cannot_carry_is_refused_and_a_change_of_it_accepted` — 134: a `member` without `via`, over a `text` field or empty is refused `member_misplaced`; a redeclaration that changes the `member` is accepted, the head answering what the new one names and a read as of before what the old one did
+- `no_path_begins_at_a_member_pair` — 134 and 044: a derived relation matched by a member pair may reach many records even where its `to` is the key, so a verb's condition, a set's `where`, a trigger's `when` and an `exists` through it are refused `match_not_key`
 
 **borrowed**
 
@@ -1676,6 +1684,7 @@ belongs in the suite, not beside one engine:
 - `a_purge_from_a_type_it_cannot_take_from_is_refused` — 039, extended, and 010: a purge and a preflight that name a type that is not declared are not found; ones that name a view, or a type that keeps no per-field provenance, are refused as invalid saying why; nothing is appended
 - `a_purge_from_a_type_names_the_link_types_its_relations_carry` — 039, 044 and 035: a purge of a source from one type reads that type and the link types of the relations of it that link records carry; the migration that removes such a relation retires its links itself, so the preflight and the purge of the type take none after it, and none once the relation is declared again as derived, which has no link type
 - `a_purge_names_a_record_whose_array_names_what_it_takes_once` — 039, extended by 091: the preflight and the purge name a live record outside the purge whose `via` field holds an array that names records it takes, once under its relation however many of them it names, and no record whose array names none of them
+- `a_purge_reads_the_keys_an_arrays_objects_hold` — 134 and 131: a purge that takes the records a member of an array's objects names reports the record holding it once under the relation; with the relation declared `holds` the same purge is refused as stranding it, and a purge of a record it does not name is not
 
 **value types**
 
