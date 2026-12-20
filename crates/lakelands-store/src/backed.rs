@@ -1486,7 +1486,7 @@ async fn drain(weak: &Weak<Lake>, own: BTreeSet<Position>) {
         let Ok(Some(batch)) = take(&lake, Whose::Mine(own.clone())).await else {
             return;
         };
-        if make(&lake, batch, Some(own.clone())).await.is_err() {
+        if make(&lake, batch, own.clone()).await.is_err() {
             return;
         }
     }
@@ -1600,7 +1600,7 @@ pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result
     loop {
         let _lane = lake.calls.lock().await;
         if let Some(batch) = take(lake, Whose::Mine(own.clone())).await? {
-            let refused = make(lake, batch, None).await?;
+            let refused = make(lake, batch, BTreeSet::new()).await?;
             if let Some((_, e)) = refused.into_iter().find(|(c, _)| own.contains(c)) {
                 return Err(e);
             }
@@ -1610,7 +1610,7 @@ pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result
         // The orphans' batch is the drain's: its failure is not the write's.
         let head = lake.head();
         if let Ok(Some(batch)) = take(lake, Whose::Orphans).await {
-            let _ = make(lake, batch, None).await;
+            let _ = make(lake, batch, BTreeSet::new()).await;
         }
         return Ok(Some(head));
     }
@@ -1826,14 +1826,14 @@ fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSe
 /// queue; the backings are asked between them, holding no turn.
 ///
 /// A recording the key store refuses stops its entry alone, owed as read;
-/// the others go on. Any other failure to record an entry no caller waits
-/// for, `alone`'s (the drain's) or an orphan, is recorded as the call's
-/// failure (136); else it ends the batch, what is left owed, answers held.
+/// the others go on. Any other failure to record an entry of `alone` (a
+/// drain's own) or an orphan is recorded as the call's failure (136); one a
+/// caller or another drain waits for ends the batch: the rest owed, held.
 /// Answers the refusals, by the cause of the entry each stopped.
 async fn make(
     lake: &Arc<Lake>,
     batch: Batch,
-    alone: Option<BTreeSet<Position>>,
+    alone: BTreeSet<Position>,
 ) -> Result<Vec<(Position, Error)>> {
     let job = move |l: &Turn<'_>| Ok(answered(l, batch));
     let Answered {
@@ -1900,8 +1900,7 @@ async fn make(
                 continue;
             }
             let c = took[*t].read.cause;
-            let lone = (alone.as_ref())
-                .is_some_and(|o| o.contains(&c) || !lock(&l.waiting).contains_key(&c));
+            let lone = alone.contains(&c) || !lock(&l.waiting).contains_key(&c);
             match record(l, d.clone(), output.clone(), known.contains(&k)) {
                 Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),

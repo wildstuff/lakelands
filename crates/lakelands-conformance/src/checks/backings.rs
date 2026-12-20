@@ -73,7 +73,7 @@ check!(
 check!(
     UNWAITED_FAILURE_SEEN =
         a_call_no_caller_waits_for_whose_output_the_lake_fails_to_record_reads_as_failed,
-    "136, extended (lakelands#2297): a call no caller waits for, of the sweep a declaration makes or of a write made with `defer_computed_fields`, whose answer the lake fails to record records that failure, so the field reads it as `error`, never as still waiting",
+    "136, extended (lakelands#2297): a call no caller waits for, of the sweep a declaration makes, of a write made with `defer_computed_fields`, or an orphan a later write takes up, whose answer the lake fails to record records that failure, so the field reads it as `error`, never as still waiting",
     given
 );
 
@@ -715,12 +715,19 @@ async fn a_call_no_caller_waits_for_whose_output_the_lake_fails_to_record_reads_
     fails[12].store(2, std::sync::atomic::Ordering::SeqCst);
     super::embeddings::deferred(&l, "place", "p2", json!({"code": "BE"})).await?;
     let p2 = filled(&l, "place", "p2", "name").await?;
-    for (key, r) in [("p1", p1), ("p2", p2)] {
+    // A write in line fails its own recording, so `p3` is left an orphan; the
+    // next write takes it up after its own and fails to record it.
+    fails[12].store(2, std::sync::atomic::Ordering::SeqCst);
+    l.upsert("place", "p3", json!({"code": "CH"})).await?;
+    fails[12].store(3, std::sync::atomic::Ordering::SeqCst);
+    l.upsert("place", "p4", json!({"code": "DE"})).await?;
+    let p3 = l.read("place", "p3").await?;
+    for (key, r) in [("p1", p1), ("p2", p2), ("p3", p3)] {
         let error = r.meta.get("name").and_then(|m| m.error.as_deref());
         ensure!(
             value(&r, "name").is_none() && error.is_some_and(|e| e.contains("the key store")),
-            "`{key}` is made on the lake's own task, swept or deferred, and its recording fails: \
-             the field must read that failure; it reads {:?}, error {error:?}",
+            "`{key}` is made where no caller waits, swept, deferred or an orphan, and its \
+             recording fails: the field must read that failure; it reads {:?}, error {error:?}",
             value(&r, "name")
         );
     }
