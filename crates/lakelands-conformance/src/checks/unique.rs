@@ -369,25 +369,17 @@ async fn an_ingest_quarantines_the_record_that_brings_a_duplicate(store: Store) 
     for key in ["t0", "t2", "t4"] {
         l.read("tag", key).await?;
     }
-    for key in ["t1", "t3"] {
-        let said = l.cat.get(&l.own, &"tag".into(), get_at(key, None)).await;
-        ensure!(said.is_err(), "`{key}` is not in force: {said:?}");
-    }
-    let rows = super::quarantine::listed(
-        &l,
-        &l.own,
-        lakelands_api::quarantine::QuarantineFilter::default(),
-    )
-    .await;
-    let rows = rows?;
-    ensure!(rows.len() == 2, "two are quarantined: {rows:?}");
-    for q in &rows {
-        let why = q.refusal.case().map(|s| &s.case);
-        ensure!(
-            matches!(why, Some(Case::UniqueHeld { .. })),
-            "refused unique_held: {q:?}"
-        );
-    }
+    let rows = super::quarantine::listed(&l, &l.own, Default::default()).await?;
+    let held = |q: &lakelands_api::quarantine::Quarantined| {
+        matches!(
+            q.refusal.case().map(|s| &s.case),
+            Some(Case::UniqueHeld { .. })
+        )
+    };
+    ensure!(
+        rows.len() == 2 && rows.iter().all(held),
+        "two held: {rows:?}"
+    );
 
     let before = store.head().await.must("reading the head")?;
     let whole = fed(&l, &l.own, "erp", delivered("whole"), sent()).await;

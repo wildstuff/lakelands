@@ -441,6 +441,7 @@ belongs in the suite, not beside one engine:
 - `a_value_is_free_once_it_is_purged_taken_back_erased_or_forgotten` — 133, 115 and 058: a value is free for another record once its holder is purged, or once the value is taken back, erased or its source forgotten, the record staying in force
 - `a_read_as_of_shows_who_held_a_value_then` — 133: a value that moved from one record to another reads on the first `as_of` before and on the second at the head
 - `a_rebuilt_lake_still_holds_its_uniquenesses` — 133: after a rebuild a held value is still refused, over several fields
+- `an_ingest_quarantines_the_record_that_brings_a_duplicate` — 133 and 085: with `quarantine_refused`, a delivery in which a record repeats a value held in force, or one an earlier record of it brought, quarantines that record `unique_held` and lands the rest; without it the delivery is refused whole and writes nothing
 
 **unique walk**
 
