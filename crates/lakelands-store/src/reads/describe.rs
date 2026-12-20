@@ -714,7 +714,18 @@ impl<'a> Reader<'a> {
                 cursor.as_ref(),
                 core_engines::WINDOW_BATCH,
             )?;
-            let Some(batch) = batch else {
+            // Where more than a third are inside, the probe costs more
+            // than it saves: the plain page reads on from the key before
+            // this batch, which this batch's holders all lie after. So it
+            // does where the view answers no batch.
+            let sparse = batch.and_then(|batch| {
+                let inside: Vec<RecordKey> = (batch.holders.iter())
+                    .filter(|(_, inside)| *inside)
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                (inside.len() * 3 <= batch.holders.len()).then_some((batch, inside))
+            });
+            let Some((batch, inside)) = sparse else {
                 let rest = self.page_plain(
                     decl,
                     scan.filter.as_ref(),
@@ -725,24 +736,6 @@ impl<'a> Reader<'a> {
                 out.extend(rest);
                 return Ok(Some(out));
             };
-            let inside: Vec<RecordKey> = (batch.holders.iter())
-                .filter(|(_, inside)| *inside)
-                .map(|(key, _)| key.clone())
-                .collect();
-            // Where more than a third are inside, the probe costs more
-            // than it saves: the plain page reads on from the key before
-            // this batch, which this batch's holders all lie after.
-            if inside.len() * 3 > batch.holders.len() {
-                let rest = self.page_plain(
-                    decl,
-                    scan.filter.as_ref(),
-                    &[],
-                    cursor.map(|key| (Vec::new(), key)),
-                    want - out.len(),
-                )?;
-                out.extend(rest);
-                return Ok(Some(out));
-            }
             let rows = self.page_by(decl, scan, &inside, want - out.len())?;
             out.extend(rows);
             if out.len() >= want || batch.done {

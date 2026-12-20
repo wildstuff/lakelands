@@ -824,34 +824,7 @@ impl Call<'_> {
                 return Err(Error::Conflict { expected, actual });
             }
         }
-        if matches!(
-            write,
-            ProposedWrite::Compute { .. } | ProposedWrite::ComputeSweep { .. }
-        ) {
-            let now = self.lake.clock(w);
-            let accepted = Draft {
-                id: Some(log::accepted_id(&self.lake.id, proposal)),
-                ..self.draft(
-                    now,
-                    Origin::Authored,
-                    EventBody::WriteAccepted {
-                        proposal: proposal.clone(),
-                    },
-                )
-            };
-            drop(view);
-            let events = self.lake.append(w, vec![accepted])?;
-            return Ok(Some((outcome_of(&events), None)));
-        }
         let now = self.lake.clock(w);
-        // The write was checked under the proposer's grants when it was
-        // proposed; it is applied as the proposer, with what was checked.
-        // Its `restricted` grant is not logged: it held it where the write
-        // reached a record restricted then, or moved a field a step read
-        // then, which its propose granted only to a holder (128); else a
-        // record restricted since is not there to the accept (006).
-        let mut proposer = self.lake.system(p.proposer.clone());
-        proposer.grants.restricted = held_then(self.lake, &p, write)?;
         let accepted = Draft {
             id: Some(log::accepted_id(&self.lake.id, proposal)),
             ..self.draft(
@@ -862,6 +835,22 @@ impl Call<'_> {
                 },
             )
         };
+        if matches!(
+            write,
+            ProposedWrite::Compute { .. } | ProposedWrite::ComputeSweep { .. }
+        ) {
+            drop(view);
+            let events = self.lake.append(w, vec![accepted])?;
+            return Ok(Some((outcome_of(&events), None)));
+        }
+        // The write was checked under the proposer's grants when it was
+        // proposed; it is applied as the proposer, with what was checked.
+        // Its `restricted` grant is not logged: it held it where the write
+        // reached a record restricted then, or moved a field a step read
+        // then, which its propose granted only to a holder (128); else a
+        // record restricted since is not there to the accept (006).
+        let mut proposer = self.lake.system(p.proposer.clone());
+        proposer.grants.restricted = held_then(self.lake, &p, write)?;
         let accepted_at = position_after(w, 0);
         let mut drafts = vec![accepted];
         // Whom the proposer wrote for, its occasion and the door it was
