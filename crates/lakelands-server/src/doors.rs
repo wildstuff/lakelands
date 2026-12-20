@@ -441,13 +441,22 @@ impl<'de> VariantAccess<'de> for Variant {
 /// where the tool's schema does not list it, so that its refusal says
 /// why: a read's `params` on a type that is not a view with parameters is
 /// refused saying the type declares none, a `key` to a verb on its type
-/// naming the verb, and a statement's `plan_id` beside one with no plan.
+/// naming the verb, a statement's `plan_id` beside one with no plan, and a
+/// record write's `by` where no address is taken (133).
 fn catalog_answers(door: &Door, argument: &str) -> bool {
     matches!(
         (door, argument),
         (Door::Find { .. } | Door::Get { .. }, "params")
             | (Door::Call { .. }, "key")
             | (Door::Cypher, "plan_id")
+            | (
+                Door::Upsert { .. }
+                    | Door::Retire { .. }
+                    | Door::Link { .. }
+                    | Door::Unlink { .. }
+                    | Door::Call { .. },
+                "by"
+            )
     )
 }
 
