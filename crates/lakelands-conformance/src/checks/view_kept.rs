@@ -1,23 +1,22 @@
 //! A view kept as its sources are written answers as the same view
 //! computed (`view_kept.<type>`, `docs/seams.md` §SystemVocabulary).
 //!
-//! Each check is a table of events over one lake, one event a line, in
-//! rows that bear a name. A view of the table is declared twice: as
-//! `<name>`, which the table's `view_kept.` settings name, and as
-//! `<name>_twin`, which no setting names and which reads the twins of the
-//! views it reads. The two must answer alike: after each event the
-//! records the owner finds in the views that read what the event wrote;
-//! at each row's end what a reader without the `restricted` grant finds
-//! in them, and the owner as of the end of the row before; at a `read`
-//! line every door of the views it names, for the owner and, while a
-//! record is restricted, for that reader; at the table's end every door
-//! of every view for a reader kept from a field of it, for one kept from
-//! a field it reads of its source, whom both refuse where the view is
-//! grouped, and for one kept from a group field of a merged source. Then the lake is
-//! exported, rebuilt, compacted and imported: after the rebuild and in
-//! the imported lake the owner reads every door of every view, each time
-//! the five readers find their records, and the owner as of every row's
-//! end; and the lines after `then` are sent to the lake and to its copy.
+//! Each check is a table of events over one lake, one event a line, in rows
+//! that bear a name. A view of the table is declared twice: as `<name>`, which
+//! the table's `view_kept.` settings name, and as `<name>_twin`, which no
+//! setting names and which reads the twins of the views it reads. The two must
+//! answer alike: after each event the records the owner finds in the views that
+//! read what the event wrote; at each row's end what a reader without the
+//! `restricted` grant finds in them, and the owner as of the end of the row
+//! before; at a `read` line every door of the views it names, for the owner
+//! and, while a record is restricted, for that reader; at the table's end every
+//! door of every view for a reader kept from a field of it, for one kept from a
+//! field it reads of its source, whom both refuse where the view is grouped,
+//! and for one kept from a group field of a merged source. Then the lake is
+//! exported, rebuilt, compacted and imported: after the rebuild and in the
+//! imported lake the owner reads every door of every view, each time the five
+//! readers find their records, and the owner as of every row's end; and the
+//! lines after `then` are sent to the lake and to its copy.
 //!
 //! A lake is held to keep: a `says` line is exact, so a table is red at
 //! its first `says ... kept` on a lake that keeps no view, and each row is
@@ -723,8 +722,7 @@ struct Twin {
     /// Each stored type every write to which a `mirror` line sends to
     /// another type too.
     mirrors: BTreeMap<String, String>,
-    /// What `describe_type` first said of each type an `unchanged` line
-    /// names.
+    /// What `describe_type` first said of each type an `unchanged` line names.
     described: BTreeMap<String, String>,
     /// The rows that failed, each with the first thing that failed it.
     red: Vec<String>,
@@ -784,13 +782,12 @@ impl Twin {
         }
     }
 
-    /// Sends each line to the lake, `n* ` in front of one `n` times with
-    /// `#` as its number. After each event the owner finds, at the head,
-    /// the records of every view a setting has named that reads what the
-    /// event wrote (every one after a migration, a run and a purge), and
-    /// of its twin; at a `read` line the owner reads the views it names
-    /// through every door, and the reader without the `restricted` grant
-    /// too while a record is restricted.
+    /// Sends each line to the lake, `n* ` in front of one `n` times with `#` as
+    /// its number. After each event the owner finds, at the head, the records
+    /// of every view a setting has named that reads what the event wrote (every
+    /// one after a migration, a run and a purge), and of its twin; at a `read`
+    /// line the owner reads the views it names through every door, and the
+    /// reader without the `restricted` grant too while a record is restricted.
     async fn run(&mut self, store: &dyn LakeStore, lines: &[&str]) {
         for line in lines.iter().filter(|l| !l.is_empty() && **l != "then") {
             let (times, line) = match line.split_once("* ") {
@@ -855,10 +852,9 @@ impl Twin {
         self.ends.push((head, reached));
     }
 
-    /// Holds every view a setting has named to its twin at the head, each
-    /// of the three readers reading to its `depth` (see [`Twin::same`]),
-    /// and as of each row's end the views that row reached, as the owner
-    /// finds them.
+    /// Holds every view a setting has named to its twin at the head, each of
+    /// the three readers reading to its `depth` (see [`Twin::same`]), and as of
+    /// each row's end the views that row reached, as the owner finds them.
     async fn everywhere(&mut self, store: &dyn LakeStore, when: &str, depth: [u8; 3]) {
         self.row = when.to_owned();
         let asked = self.those(|p| p.asked);
@@ -965,14 +961,13 @@ impl Twin {
         Ok(())
     }
 
-    /// The declarations of a view and of its twin, from
-    /// `name = source by field:kind .. | measure:kind=expr; .. | rest`,
-    /// where a field a merged source fills has no `=expr` and `rest` is
-    /// the view's other members. A group field `rest` names in `terms`
-    /// is that term in the view, and in its twin the field of that name
-    /// of the source's mirror, which its twin reads. Each carries a
-    /// relation `of_<name>`, derived from its first group field to its
-    /// source's, unless that field is a term.
+    /// The declarations of a view and of its twin, from `name = source by
+    /// field:kind .. | measure:kind=expr; .. | rest`, where a field a merged
+    /// source fills has no `=expr` and `rest` is the view's other members. A
+    /// group field `rest` names in `terms` is that term in the view, and in its
+    /// twin the field of that name of the source's mirror, which its twin
+    /// reads. Each carries a relation `of_<name>`, derived from its first group
+    /// field to its source's, unless that field is a term.
     fn views(&mut self, spec: &str) -> Result<Vec<Value>, String> {
         let mut parts = spec.split(" | ");
         let head: Vec<&str> = parts.next().unwrap_or_default().split(' ').collect();
@@ -1074,15 +1069,14 @@ impl Twin {
         }
     }
 
-    /// Fails the row unless each of these views answers as its twin
-    /// does, as of `as_of`, and at the head at the table's valid time
-    /// too. `depth` is what each of the readers reads: nothing, the
-    /// view's records, or every door. They are the owner, a reader
-    /// without the `restricted` grant, one kept from each view's first
-    /// measure and, reading as far as that one, one kept from the field
-    /// a view groups by in each stored type that is a view's source, one
-    /// kept from the first group field of each merged source and one
-    /// holding `only` on each stored source by that field, to a value a
+    /// Fails the row unless each of these views answers as its twin does, as of
+    /// `as_of`, and at the head at the table's valid time too. `depth` is what
+    /// each of the readers reads: nothing, the view's records, or every door.
+    /// They are the owner, a reader without the `restricted` grant, one kept
+    /// from each view's first measure and, reading as far as that one, one kept
+    /// from the field a view groups by in each stored type that is a view's
+    /// source, one kept from the first group field of each merged source and
+    /// one holding `only` on each stored source by that field, to a value a
     /// view's record has there.
     async fn same(
         &mut self,
@@ -1298,15 +1292,14 @@ async fn says(l: &Lake, view: &str, want: &str) -> Held {
     Ok(())
 }
 
-/// What `who` is answered by the view, or by its twin (`end`), door by
-/// door, with the twin's names read as the view's: `find`; and, `deep`,
-/// a count and `find` by a value of its first group field, every page by
-/// its last measure, the owner writing a setting before each page a
-/// cursor continues, a page of two past an `offset`, `find` by that
-/// measure below 100, an aggregate of it, `get` of a key and of none, a
-/// pattern started on that group, and a walk to it from its source's
-/// records over its derived relation; and, where a `sort_index.` setting
-/// names it, its pages in every order ([`paged`]).
+/// What `who` is answered by the view, or by its twin (`end`), door by door,
+/// with the twin's names read as the view's: `find`; and, `deep`, a count and
+/// `find` by a value of its first group field, every page by its last measure,
+/// the owner writing a setting before each page a cursor continues, a page of
+/// two past an `offset`, `find` by that measure below 100, an aggregate of it,
+/// `get` of a key and of none, a pattern started on that group, and a walk to
+/// it from its source's records over its derived relation; and, where a
+/// `sort_index.` setting names it, its pages in every order ([`paged`]).
 async fn said(
     cat: &dyn Catalog,
     (who, own): (&Principal, &Principal),
@@ -1981,14 +1974,13 @@ async fn a_narrowed_read_answers_as_the_computation_at_an_earlier_position_and_a
     Ok(())
 }
 
-/// The lake the paged checks read: ticks of the series `a`, `b` and `c`
-/// and of the texts `9` and `10`, a view kept by `[g, at]`, one by `at`
-/// alone, one by the boolean, one by the text alone, one by the number,
-/// one by the three fields `[g, at, ok]` and one by the two `[g, ok]`, a
-/// view of a reference to a target keyed `9` and `10`, a view of a date
-/// bucketed from an instant, and a view by the remaining date of another,
-/// each with a twin computed, and an order index on the field its page is
-/// asked for where it keeps one.
+/// The lake the paged checks read: ticks of the series `a`, `b` and `c` and of
+/// the texts `9` and `10`, a view kept by `[g, at]`, one by `at` alone, one by
+/// the boolean, one by the text alone, one by the number, one by the three
+/// fields `[g, at, ok]` and one by the two `[g, ok]`, a view of a reference to
+/// a target keyed `9` and `10`, a view of a date bucketed from an instant, and
+/// a view by the remaining date of another, each with a twin computed, and an
+/// order index on the field its page is asked for where it keeps one.
 async fn pokes(store: Store) -> Result<Lake, Failure> {
     let l = Lake::of(store.as_ref());
     let field = |n: &str, k: &str| json!({"name": n, "type": {"kind": k}});
@@ -2324,8 +2316,7 @@ async fn a_kept_filter_page_answers_in_the_group_fields_order(store: Store) -> H
         },
     )
     .await?;
-    // A boolean group field's components order as `false` and `true`
-    // compare.
+    // A boolean group field's components order as `false` and `true` compare.
     let (keys, walked) = keys_walked(
         &l,
         "by_ok",
@@ -2357,8 +2348,7 @@ async fn a_kept_filter_page_answers_in_the_group_fields_order(store: Store) -> H
     )
     .await?;
     // Grouped `[g, ok]`, the filter fixes `g` and the page asks for the
-    // boolean: the key's two interval keys are read, `false` before
-    // `true`.
+    // boolean: the key's two interval keys are read, `false` before `true`.
     let (keys, walked) = keys_walked(
         &l,
         "booleans",
@@ -2435,9 +2425,8 @@ async fn a_kept_filter_page_answers_in_the_group_fields_order(store: Store) -> H
         },
     )
     .await?;
-    // A date group field a bucket fills, its key the bucket's start
-    // instant: the page of the three days `a` holds reads the interval's
-    // three keys.
+    // A date group field a bucket fills, its key the bucket's start instant:
+    // the page of the three days `a` holds reads the interval's three keys.
     let by_day = || vec![order("day", OrderBy::Value, Direction::Asc)];
     let (keys, walked) = keys_walked(
         &l,

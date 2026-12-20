@@ -138,10 +138,9 @@ pub struct Due {
     pub context: WriteContext,
 }
 
-/// Where the fold looks for recorded outputs, and where it hands out the
-/// calls it makes due. The write path, which sees the record a write will
-/// produce before it appends, looks in the same place and hands out
-/// nothing.
+/// Where the fold looks for recorded outputs, and hands out the calls it
+/// makes due. The write path, which sees the record a write will produce
+/// before it appends, looks in the same place and hands out nothing.
 pub(crate) struct Outputs<'a> {
     /// The projection before the append.
     pub view: &'a dyn ProjectionView,
@@ -363,9 +362,8 @@ fn retries(force: bool, renames: bool, recorded: Option<&Value>) -> bool {
     force && !renames && recorded.is_some_and(|o| is_failure(o) && !is_refused(o))
 }
 
-/// The output of a backing that failed with `e`: `{"error": "<why>"}`, and
-/// `"refused": true` besides where the backend refuses input it can never
-/// take.
+/// The output of a backing that failed with `e`: `{"error": "<why>"}`,
+/// and `"refused": true` where the backend refuses what it never takes.
 fn failed(e: &lakelands_api::Error) -> Value {
     use lakelands_api::{Error, Refusal};
     match e {
@@ -519,20 +517,19 @@ enum Input {
 /// Why a field computed from two sources' erasable values holds none.
 const TWO_SOURCES: &str = "its inputs hold erasable values of two sources, and an output is sealed under one source's key";
 
-/// The digest of `call`, as `computer` makes it from `fields`: by the
-/// sources of the erasable values it reads, through the fields it reads
-/// and those they are derived from. One source's are digested under the
-/// keys `version` names, a recorded output's own, else under the oldest of
-/// those that sealed the values it reads: the last first used at or before
-/// each value's position ([`crate::sealing::USED`]). A value written in
-/// plaintext, before its field was erasable, counts as sealed by the
-/// version in force at its position, which only ever makes an output die
-/// sooner, and as none before any; where no value names one, the first is
-/// taken. That version is composed with every key of a delivery sealed
-/// apart that sealed a value it reads (065). So the digest is a function
-/// of the log, whatever the key store holds now, and the output lives as
-/// long as the oldest key period and every delivery sealed apart it read.
-/// A source that sealed nothing has no key to digest under.
+/// The digest of `call`, as `computer` makes it from `fields`: by the sources
+/// of the erasable values it reads, through the fields it reads and those they
+/// are derived from. One source's are digested under the keys `version` names,
+/// a recorded output's own, else under the oldest of those that sealed the
+/// values it reads: the last first used at or before each value's position
+/// ([`crate::sealing::USED`]). A value written in plaintext, before its field
+/// was erasable, counts as sealed by the version in force at its position,
+/// which only ever makes an output die sooner, and as none before any; where no
+/// value names one, the first is taken. That version is composed with every key
+/// of a delivery sealed apart that sealed a value it reads (065). So the digest
+/// is a function of the log, whatever the key store holds now, and the output
+/// lives as long as the oldest key period and every delivery sealed apart it
+/// read. A source that sealed nothing has no key to digest under.
 fn input_of(
     (decl, computer): (&TypeDecl, &Computer<'_>),
     (fields, metas): (&BTreeMap<FieldName, Value>, &BTreeMap<FieldName, FieldMeta>),
@@ -774,11 +771,10 @@ pub(crate) fn computed_order(
 /// recorded failure does not fill it: the call is made due again, unless
 /// `event` is a value type's rename, which retries nothing.
 ///
-/// A backed field that reads, directly or through derived fields, one
-/// that is waiting waits too: it is cleared and not called, since its call
-/// would carry an input not computed yet and record an output under that
-/// input for good. It is settled by the fill's own pass. Answers the
-/// fields it changed.
+/// A backed field that reads, directly or through derived fields, one that is
+/// waiting waits too: it is cleared and not called, since its call would carry
+/// an input not computed yet and record an output under that input for good. It
+/// is settled by the fill's own pass. Answers the fields it changed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn settle_fields(
     ontology: &Ontology,
@@ -1417,19 +1413,18 @@ fn made_here(lake: &Lake, decl: &TypeDecl) -> Vec<FieldName> {
         .collect()
 }
 
-/// Make what fell due to the embedding backend bound now while none made
-/// it: on a writer, each type with an embedding of its model and
-/// dimensions that a live record holds none of is owed a sweep of those
-/// records, unless one is owed already (one that waits reads from the
-/// first record again, for the backend bound now), and [`apart`] makes
-/// the waiting calls. An embedding whose recorded output for its input is
-/// a failure that is not a refusal is asked again by that sweep; one
-/// refused for good never is, and another backed function that failed is
-/// made again by `recompute` alone. A retry that fails again records
-/// nothing. While the lake is open and bound, a timer owes the sweep
-/// again, first after `limits.embed_retry_first_ms` and then after twice
-/// the wait before, at most `limits.embed_retry_max_ms`, eight times; the
-/// next open or bind starts it over.
+/// Make what fell due to the embedding backend bound now while none made it: on
+/// a writer, each type with an embedding of its model and dimensions that a
+/// live record holds none of is owed a sweep of those records, unless one is
+/// owed already (one that waits reads from the first record again, for the
+/// backend bound now), and [`apart`] makes the waiting calls. An embedding
+/// whose recorded output for its input is a failure that is not a refusal is
+/// asked again by that sweep; one refused for good never is, and another backed
+/// function that failed is made again by `recompute` alone. A retry that fails
+/// again records nothing. While the lake is open and bound, a timer owes the
+/// sweep again, first after `limits.embed_retry_first_ms` and then after twice
+/// the wait before, at most `limits.embed_retry_max_ms`, eight times; the next
+/// open or bind starts it over.
 pub(crate) fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
     if let Ok(own) = owe_waiting(turn) {
         apart(lake, own);
@@ -1491,7 +1486,7 @@ async fn drain(weak: &Weak<Lake>, own: BTreeSet<Position>) {
         let Ok(Some(batch)) = take(&lake, Whose::Mine(own.clone())).await else {
             return;
         };
-        if make(&lake, batch).await.is_err() {
+        if make(&lake, batch, own.clone()).await.is_err() {
             return;
         }
     }
@@ -1605,7 +1600,7 @@ pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result
     loop {
         let _lane = lake.calls.lock().await;
         if let Some(batch) = take(lake, Whose::Mine(own.clone())).await? {
-            let refused = make(lake, batch).await?;
+            let refused = make(lake, batch, BTreeSet::new()).await?;
             if let Some((_, e)) = refused.into_iter().find(|(c, _)| own.contains(c)) {
                 return Err(e);
             }
@@ -1615,7 +1610,7 @@ pub(crate) async fn settle(lake: &Arc<Lake>, own: &BTreeSet<Position>) -> Result
         // The orphans' batch is the drain's: its failure is not the write's.
         let head = lake.head();
         if let Ok(Some(batch)) = take(lake, Whose::Orphans).await {
-            let _ = make(lake, batch).await;
+            let _ = make(lake, batch, BTreeSet::new()).await;
         }
         return Ok(Some(head));
     }
@@ -1667,15 +1662,14 @@ impl Drop for Waits<'_> {
 /// writer is behind, and the next write catches up first or is answered
 /// `unavailable`; what was not recorded stays owed, its answer held.
 ///
-/// A key refusal is the one failure answered: an output sealed under a
-/// source's key asks the key store again before it is recorded, and a key
-/// it no longer gives, or gives as other bytes, records nothing, and no
-/// other answer says why the write's computed fields stop arriving. So
-/// the write whose own entry it stopped is answered `key_missing` or
-/// `key_other`, as an ingest under that key is; [`make`] stops that entry
-/// alone, so a refusal of another write's entry that shares the batch is
-/// not this write's. Its own events stand; the entry stays owed as it
-/// was, its answer held until the key is given back.
+/// A key refusal is the one failure answered: an output sealed under a source's
+/// key asks the key store again before it is recorded, and a key it no longer
+/// gives, or gives as other bytes, records nothing, and no other answer says
+/// why the write's computed fields stop arriving. So the write whose own entry
+/// it stopped is answered `key_missing` or `key_other`, as an ingest under that
+/// key is; [`make`] stops that entry alone, so a refusal of another write's
+/// entry that shares the batch is not this write's. Its own events stand; the
+/// entry stays owed as it was, its answer held until the key is given back.
 pub(crate) async fn settle_after(
     lake: &Arc<Lake>,
     own: &BTreeSet<Position>,
@@ -1831,11 +1825,16 @@ fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSe
 /// is recorded. What takes the writer is a job of its own in the lake's
 /// queue; the backings are asked between them, holding no turn.
 ///
-/// A recording the key store refuses stops its entry alone: its later
-/// calls are not recorded and it stays owed as it was read, its answer
-/// held; the other entries go on. Answers those refusals, by the cause of
-/// the entry each stopped.
-async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> {
+/// A recording the key store refuses stops its entry alone, owed as read;
+/// the others go on. Any other failure to record an entry of `alone` (a
+/// drain's own) or an orphan is recorded as the call's failure (136); one a
+/// caller or another drain waits for ends the batch: the rest owed, held.
+/// Answers the refusals, by the cause of the entry each stopped.
+async fn make(
+    lake: &Arc<Lake>,
+    batch: Batch,
+    alone: BTreeSet<Position>,
+) -> Result<Vec<(Position, Error)>> {
     let job = move |l: &Turn<'_>| Ok(answered(l, batch));
     let Answered {
         took,
@@ -1877,8 +1876,8 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
     let hold = asked.clone();
     answers.extend(asked);
     // One job records the batch and settles its entries: a key the store
-    // refuses stops its entry alone; any other failure leaves what is not
-    // recorded owed, its answers held.
+    // refuses stops its entry alone; any other failure is recorded where no
+    // caller waits, else leaves what is not recorded owed, answers held.
     let stopped = exec::write(lake, move |l| {
         l.writer().held.extend(hold);
         let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
@@ -1900,9 +1899,12 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
                 drop(l.writer().held.remove(&k));
                 continue;
             }
+            let c = took[*t].read.cause;
+            let lone = alone.contains(&c) || !lock(&l.waiting).contains_key(&c);
             match record(l, d.clone(), output.clone(), known.contains(&k)) {
                 Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),
+                Err(e) if lone => drop(record(l, d.clone(), json!({ "error": e.said() }), false)?),
                 Err(e) => return Err(e),
             }
             known.insert(k);
@@ -2130,8 +2132,7 @@ impl Took {
     }
 }
 
-/// A write to propose, and for a record's call the write that made the
-/// record.
+/// A write to propose, and for a record's call the write that made the record.
 type Proposing = (ProposedWrite, Option<Position>);
 
 fn proposed(lake: &Turn<'_>, took: Vec<(Owed, Vec<Proposing>)>) -> Result<()> {
@@ -2168,9 +2169,8 @@ fn proposed(lake: &Turn<'_>, took: Vec<(Owed, Vec<Proposing>)>) -> Result<()> {
             }
             // A record retired since its call was read, or made again, is
             // proposed nothing: its retirement closed what it had (064).
-            // Defensive: no conformance check reaches it; it holds for a
-            // record retired or made again between the drain's page and
-            // its append.
+            // Defensive: no conformance check reaches it; it holds for a record
+            // retired or made again between the drain's page and its append.
             if let (ProposedWrite::Compute { ty, key, .. }, Some(made)) = (&write, made) {
                 let there = view.get(ty, key)?;
                 if there.is_none_or(|r| r.retired || r.made != made) {
@@ -2213,11 +2213,10 @@ fn proposed(lake: &Turn<'_>, took: Vec<(Owed, Vec<Proposing>)>) -> Result<()> {
     Ok(())
 }
 
-/// An output as it is recorded. It is written as the seam gave it, so one
-/// that holds an integer beyond ±(2^53 − 1), a function's value or an
-/// embedding's vector, is recorded as its call's failure
-/// (`docs/log-format.md` §1.2): no event holds a number a reader would
-/// read as another.
+/// An output as it is recorded. It is written as the seam gave it, so one that
+/// holds an integer beyond ±(2^53 − 1), a function's value or an embedding's
+/// vector, is recorded as its call's failure (`docs/log-format.md` §1.2): no
+/// event holds a number a reader would read as another.
 fn written(output: Value) -> Value {
     match lakelands_core::canonical::integer_too_large(&output) {
         Some(n) => json!({ "error": Case::IntegerTooLarge { n: n.clone() }.to_string() }),

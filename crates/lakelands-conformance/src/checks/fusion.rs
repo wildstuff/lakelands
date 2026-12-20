@@ -87,7 +87,7 @@ fn page(k: u32, cursor: Option<lakelands_api::Cursor>) -> Search {
 }
 
 /// The hits as keys and the bits of their scores.
-fn scored(h: &Hits) -> Vec<(String, u64)> {
+pub(super) fn scored(h: &Hits) -> Vec<(String, u64)> {
     (h.hits.iter())
         .map(|h| (h.record.key.0.clone(), h.score.to_bits()))
         .collect()

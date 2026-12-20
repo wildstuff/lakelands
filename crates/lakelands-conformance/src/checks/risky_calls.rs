@@ -35,7 +35,7 @@ check! { EXPR_HAS_NO_RISK = an_expr_function_declares_no_risk_and_a_risk_is_desc
 check! { REJECTED_SWEEP_ENDS = a_rejected_sweep_of_one_function_filling_two_fields_ends, "064: a type with two fields one function fills, declared again so that it resweeps, whose sweep is rejected, records the rejection once for each call and the sweep ends: the sweep's cursor passes every record, so none is asked or recorded again" }
 
 /// The seams a check that opens a second lake gives it.
-fn backed_seams() -> Seams {
+pub(super) fn backed_seams() -> Seams {
     Seams {
         backings: crate::backing::backings(),
         ..Seams::default()

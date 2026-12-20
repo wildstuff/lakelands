@@ -10,6 +10,7 @@
 
 use lakelands_api::query::{Hit, MATCH_SPANS, Matched, Span};
 
+use super::fusion::scored;
 use crate::prelude::*;
 
 check!(
@@ -142,13 +143,6 @@ fn marked(h: &Hits) -> Vec<(String, BTreeMap<FieldName, Matched>)> {
         .collect();
     marked.sort_by(|a, b| a.0.cmp(&b.0));
     marked
-}
-
-/// Each hit's key and its score's bits.
-fn scored(h: &Hits) -> Vec<(String, u64)> {
-    (h.hits.iter())
-        .map(|h| (h.record.key.0.clone(), h.score.to_bits()))
-        .collect()
 }
 
 /// What `marked` should answer.

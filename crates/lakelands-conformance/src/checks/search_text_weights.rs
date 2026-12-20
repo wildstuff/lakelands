@@ -12,6 +12,7 @@
 //! field's weight winning over the setting's (lakelands#1237), judged as
 //! the setting's are, at the search.
 
+use super::fusion::scored;
 use crate::fixture::get_at;
 use crate::prelude::*;
 
@@ -123,13 +124,6 @@ async fn search(l: &Lake, who: &Principal, mut search: Value) -> Result<Hits, Fa
     let what = format!("the search {search}");
     let s: Search = serde_json::from_value(search).expect("the check's search reads");
     Ok(l.cat.search(who, s).await.must(&what)?.data)
-}
-
-/// The keys and the scores' bits a search answers.
-fn scored(h: &Hits) -> Vec<(String, u64)> {
-    (h.hits.iter())
-        .map(|h| (h.record.key.0.clone(), h.score.to_bits()))
-        .collect()
 }
 
 /// `scored` as written: keys and scores.

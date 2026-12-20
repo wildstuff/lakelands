@@ -220,3 +220,60 @@ Rejected:
 - **Not an option or a door parameter.** Nothing is added to any door, and a
   caller that wants to wait for the sweep waits on `vector_coverage`.
 - **Not a change to `reject` or `enact`.**
+
+## Amendment (lakelands#2297): a call no caller waits for reads as failed
+
+Some calls have no caller to answer: those `backed::apart` hands to the
+lake's own task, the sweep a declaration makes and the calls of a write made
+with `defer_computed_fields`, and the orphans, entries no caller waits for
+any more, whether that task or a caller's write takes them up. Until this
+amendment, such a call whose answer the lake failed to record
+stopped where it was and stayed owed: a host reading the field saw it still
+waiting, with nothing to tell a queue from a failure. Now the task that
+drains them tells `backed::make` which entries are its own, and a call of
+one of them, or of an entry no one waits for, whose answer the lake fails
+to record records that failure as the call's output instead, the storage
+error's own words without `refused`, and holds the answer it could not
+record. The decision is taken on who waits, not on the kind of entry. No
+channel, field or variant is added.
+
+- **A function-backed field** reads the failure as its `error` (the field's
+  `meta.<field>.error`). 022's rule holds: it is not called again except by a
+  declaration or `recompute`, and while the process lives that call is
+  answered by the held answer, not by the backing.
+- **An embedding** takes the same path. Its output carries no `refused`, so
+  by the rules above it counts in `vector_coverage`'s `failed` and is asked
+  again by the lake. No conformance check of its own shows this yet; the one
+  below shows the function-backed field.
+
+What this does not change:
+
+- A caller's write that makes its calls in line: `settle_after` answers it
+  with its fields still waiting, unless the store refused a key, and records
+  nothing for its own entries; each stays owed, an orphan, and the next write that takes it
+  up records its failure if it fails again.
+  Only a write that hands out an external verb answers the error. A high-risk
+  decision carried out is made in line by the deciding write, so it is such a
+  write too; before a decision its calls are proposed, read on the proposal
+  list.
+- A failure to record an entry a caller or another drain waits for, met in
+  a batch, ends that batch as before, and a drain that made it stops; what
+  is left owed is taken up by whoever still waits for it, else, as an orphan,
+  by a later write that owes calls, which records its failure if it fails
+  again.
+- A key the store refuses stops its entry alone, owed until the key is back
+  (lakelands#2302): that failure is the key's, not the call's.
+- A failure met before any call is known, in reading what is owed or the
+  view, and a failure to record the failure itself, leave the entry owed, as
+  before; the writes after take it up as orphans. Recording one more output
+  through a lake that cannot append would fail the same way.
+
+The conformance check `UNWAITED_FAILURE_SEEN` fails the append that records
+the answer of a declaration's sweep, of a deferred write, and of an orphan
+a caller's write takes up, and reads each field's `error`, on every engine.
+
+Rejected: a sweep status of its own (a new public member, for what `error`,
+`vector_coverage` and the proposal list already carry), a branch on the kind
+of entry (it misses a deferred write's calls, and changes the in-line
+decision), and a failure written beside the log (a new channel, and one a
+replay cannot read).
