@@ -6,13 +6,16 @@ mod common;
 
 use common::wire::{Mcp, rest, serve};
 use common::{BACKENDS, empty, owner, resolver};
+use lakelands_api::WriteContext;
 
 use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 
 fn acct(unique: bool) -> Value {
     let mut d = json!({"declare": "type", "name": "acct", "fields": [
-        {"name": "code", "type": {"kind": "text"}},
-        {"name": "mail", "type": {"kind": "text"}},
+        {"name": "code", "type": {"kind": "text"}, "authority": "shared"},
+        {"name": "mail", "type": {"kind": "text"}, "authority": "shared"},
     ]});
     if unique {
         d["unique"] = json!([
@@ -72,6 +75,107 @@ async fn a_write_by_a_uniqueness_over_rest() {
         let (s, b) = go("DELETE", "types/acct/records/h1?by=by_code", None).await;
         assert!(b.to_string().contains("by_on_unaddressed"), "{s}: {b}");
         assert_eq!(s, 422, "{backend:?}: {b}");
+    }
+}
+
+/// A type with a relation to itself, a verb on its record and one on the
+/// type: the doors that take no address.
+fn unaddressed() -> [Value; 3] {
+    let mut ty = acct(true);
+    ty["relations"] = json!([{"name": "peer", "target": "acct"}]);
+    let touch = json!({"declare": "verb", "name": "touch", "on": "acct", "risk": "low",
+                       "effect": "retire"});
+    let register = json!({"declare": "verb", "name": "register", "on": "acct", "risk": "low",
+                          "scope": "type", "effect": "external", "executor": "crm"});
+    [ty, touch, register]
+}
+
+#[tokio::test]
+async fn a_door_that_takes_no_address_refuses_by_over_rest() {
+    for backend in BACKENDS {
+        let addr = serve(empty(backend).await, resolver()).await;
+        let go = async |method: &str, route: &str, body: Option<Value>| {
+            rest(addr, "k-owner", method, route, body.as_ref()).await
+        };
+        for d in unaddressed() {
+            let (s, b) = go("POST", "schema/declare", Some(json!({"declaration": d}))).await;
+            assert_eq!(s, 200, "{backend:?}: {b}");
+        }
+        for (method, route) in [
+            ("PUT", "types/acct/records/h1/links/peer/h2"),
+            ("DELETE", "types/acct/records/h1/links/peer/h2"),
+            ("POST", "verbs/touch/h1"),
+            ("POST", "verbs/register"),
+        ] {
+            let (s, b) = go(method, &format!("{route}?by=by_code"), None).await;
+            assert_eq!(s, 422, "{backend:?} {method} {route}: {b}");
+            assert!(b.to_string().contains("by_on_unaddressed"), "{route}: {b}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_tool_that_takes_no_address_refuses_by_over_mcp() {
+    for backend in BACKENDS {
+        let store = empty(backend).await;
+        let catalog = store.catalog(WriteContext::default());
+        for d in unaddressed() {
+            let d = serde_json::from_value(d).expect("a declaration");
+            catalog.declare(&owner(), d).await.unwrap();
+        }
+        let mut mcp = Mcp::open(store, owner()).await;
+        let link = json!({"key": "h1", "to": "h2", "by": "by_code"});
+        for (tool, args) in [
+            ("acct_peer_link", link.clone()),
+            ("acct_peer_unlink", link),
+            ("touch", json!({"key": "h1", "by": "by_code"})),
+            ("register", json!({"by": "by_code"})),
+        ] {
+            let got = error(&mcp.call(tool, args).await);
+            assert!(
+                got.to_string().contains("by_on_unaddressed"),
+                "{tool}: {got}"
+            );
+        }
+    }
+}
+
+/// An ingest line's `by` writes the record that holds the values.
+#[tokio::test]
+async fn an_ingest_line_addresses_by_a_uniqueness_over_rest() {
+    for backend in BACKENDS {
+        let addr = serve(empty(backend).await, resolver()).await;
+        let go = async |method: &str, route: &str, body: Option<Value>| {
+            rest(addr, "k-owner", method, route, body.as_ref()).await
+        };
+        let declare = Some(json!({"declaration": acct(true)}));
+        let (s, b) = go("POST", "schema/declare", declare).await;
+        assert_eq!(s, 200, "{backend:?}: {b}");
+        for (key, by) in [("h1", None), ("h2", Some("by_code"))] {
+            let mail = format!("{key}@x");
+            let mut line = json!({"type": "acct", "key": key,
+                                  "fields": {"code": "A", "mail": mail}});
+            if let Some(by) = by {
+                line["by"] = json!(by);
+            }
+            let body = format!("{line}\n");
+            let request = format!(
+                "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\n\
+                 connection: close\r\nauthorization: Bearer k-owner\r\n\
+                 content-type: application/x-ndjson\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            let mut stream = TcpStream::connect(addr).await.unwrap();
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).await.unwrap();
+            assert!(answer.starts_with("HTTP/1.1 200"), "{backend:?}: {answer}");
+        }
+        let (s, b) = go("GET", "types/acct/records/h1", None).await;
+        assert_eq!(s, 200, "{backend:?}: {b}");
+        assert!(b.to_string().contains("h2@x"), "{backend:?}: {b}");
+        let (s, b) = go("GET", "types/acct/records/h2", None).await;
+        assert_eq!(s, 404, "{backend:?}: {b}");
     }
 }
 

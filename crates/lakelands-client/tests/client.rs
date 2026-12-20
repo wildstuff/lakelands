@@ -1676,7 +1676,7 @@ async fn a_write_by_a_uniqueness_crosses_the_wire() {
     let store = common::memory_lake("addressed", Limits::default()).await;
     let lake = store.lake().clone();
     let decl = json!({"declare": "type", "name": "acct",
-        "fields": [{"name": "code", "type": {"kind": "text"}}],
+        "fields": [{"name": "code", "type": {"kind": "text"}, "authority": "shared"}],
         "unique": [{"name": "by_code", "fields": ["code"]}]});
     let cat = store.catalog(WriteContext::default());
     cat.declare(&owner(&lake), serde_json::from_value(decl).unwrap())
@@ -1710,6 +1710,31 @@ async fn a_write_by_a_uniqueness_crosses_the_wire() {
         };
         assert_eq!(key, Some(held.clone()));
     }
+    // An ingest line's `by` crosses too: it writes the record that holds
+    // the values, and makes none under its own key.
+    let line = SourceRecord {
+        source: None,
+        upstream: None,
+        ty: ty.clone(),
+        key: "h3".into(),
+        fields: code,
+        seen_at: None,
+        delivery: None,
+        resubmits: None,
+        line: None,
+        expected_version: None,
+        by: Some("by_code".into()),
+    };
+    let stream = lakelands_door_checks::stream::of(vec![line]);
+    let mut commits = cat
+        .ingest(&who, &SourceId::from("bank"), stream)
+        .await
+        .expect("the ingest starts");
+    for commit in lakelands_door_checks::stream::collect(&mut commits).await {
+        commit.expect("the line is committed");
+    }
+    let made = cat.get(&who, &ty, get("h3")).await;
+    assert!(made.is_err(), "{made:?}");
 }
 
 /// Each refusal of an address reaches the client as the case the server's
