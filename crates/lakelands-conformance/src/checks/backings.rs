@@ -70,6 +70,12 @@ check!(
     "022 and 054, extended: an output is a failure in the form {\"error\": <string>}, or, from format 30, {\"error\": <string>, \"refused\": true}; the field it fills is cleared and its metadata names the string, while an object of three members, one whose `refused` is not true, and one whose `error` is not a string are values"
 );
 
+check!(
+    SWEEP_FAILURE_SEEN = a_sweep_whose_output_the_lake_fails_to_record_reads_as_failed,
+    "136, extended (lakelands#2297): a call of the sweep a declaration makes on the lake's own task, whose answer the lake fails to record, records that failure instead, so the field reads it as `error`, never as still waiting",
+    given
+);
+
 /// Declares `lookup`, a function of the suite's backing that echoes its
 /// input `input`.
 async fn lookup(store: &dyn LakeStore, input: &str, config: Value) -> Result<Lake, Failure> {
@@ -676,6 +682,40 @@ async fn a_redeclaration_retries_a_failed_call_once_and_the_later_output_holds(
          and fills `p3`; it called {} times and `p3` reads {:?}",
         made(token) - failed,
         value(&p3, "name")
+    );
+    Ok(())
+}
+
+async fn a_sweep_whose_output_the_lake_fails_to_record_reads_as_failed(
+    store: Store,
+    given: Given,
+) -> Held {
+    let fails: super::forgotten::Fails = Arc::default();
+    let seams = super::risky_calls::backed_seams();
+    let store = (given.fault)(store, seams, super::forgotten::failing(&fails)).await;
+    let store = store.doing("the harness opened no lake")?;
+    let token = "sweep_failure_seen";
+    let l = places(
+        store.as_ref(),
+        json!({"token": token, "echo": "code", "fail_on": "AT"}),
+    )
+    .await?;
+    l.upsert("place", "p1", json!({"code": "AT"})).await?;
+    // The declaration lands; the sweep's recording of AT, the next append, fails.
+    fails[12].store(2, std::sync::atomic::Ordering::SeqCst);
+    lookup(
+        store.as_ref(),
+        "code",
+        json!({"token": token, "echo": "code"}),
+    )
+    .await?;
+    let p1 = filled(&l, "place", "p1", "name").await?;
+    let error = p1.meta.get("name").and_then(|m| m.error.as_deref());
+    ensure!(
+        value(&p1, "name").is_none() && error.is_some_and(|e| e.contains("the key store")),
+        "`lookup` declared again sweeps `p1` on the lake's own task and its recording fails: the \
+         field must read that failure, not the one before; it reads {:?}, error {error:?}",
+        value(&p1, "name")
     );
     Ok(())
 }

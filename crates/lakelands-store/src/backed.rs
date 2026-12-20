@@ -138,10 +138,9 @@ pub struct Due {
     pub context: WriteContext,
 }
 
-/// Where the fold looks for recorded outputs, and where it hands out the
-/// calls it makes due. The write path, which sees the record a write will
-/// produce before it appends, looks in the same place and hands out
-/// nothing.
+/// Where the fold looks for recorded outputs, and hands out the calls it
+/// makes due. The write path, which sees the record a write will produce
+/// before it appends, looks in the same place and hands out nothing.
 pub(crate) struct Outputs<'a> {
     /// The projection before the append.
     pub view: &'a dyn ProjectionView,
@@ -363,9 +362,8 @@ fn retries(force: bool, renames: bool, recorded: Option<&Value>) -> bool {
     force && !renames && recorded.is_some_and(|o| is_failure(o) && !is_refused(o))
 }
 
-/// The output of a backing that failed with `e`: `{"error": "<why>"}`, and
-/// `"refused": true` besides where the backend refuses input it can never
-/// take.
+/// The output of a backing that failed with `e`: `{"error": "<why>"}`,
+/// and `"refused": true` where the backend refuses what it never takes.
 fn failed(e: &lakelands_api::Error) -> Value {
     use lakelands_api::{Error, Refusal};
     match e {
@@ -1831,10 +1829,10 @@ fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSe
 /// is recorded. What takes the writer is a job of its own in the lake's
 /// queue; the backings are asked between them, holding no turn.
 ///
-/// A recording the key store refuses stops its entry alone: its later
-/// calls are not recorded and it stays owed as it was read, its answer
-/// held; the other entries go on. Answers those refusals, by the cause of
-/// the entry each stopped.
+/// A recording the key store refuses stops its entry alone, owed as it
+/// was read, its answer held; the others go on. Any other failure of a
+/// sweep's recording is recorded as the call's failure, its answer held
+/// (136). Answers the refusals, by the cause of the entry each stopped.
 async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> {
     let job = move |l: &Turn<'_>| Ok(answered(l, batch));
     let Answered {
@@ -1900,9 +1898,11 @@ async fn make(lake: &Arc<Lake>, batch: Batch) -> Result<Vec<(Position, Error)>> 
                 drop(l.writer().held.remove(&k));
                 continue;
             }
+            let sweep = matches!(took[*t].read.of, Of::Sweep { .. });
             match record(l, d.clone(), output.clone(), known.contains(&k)) {
                 Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),
+                Err(e) if sweep => drop(record(l, d.clone(), failed(&e), false)?),
                 Err(e) => return Err(e),
             }
             known.insert(k);
