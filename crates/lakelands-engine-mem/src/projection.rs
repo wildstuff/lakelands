@@ -122,6 +122,11 @@ impl Held {
         }
     }
 
+    /// The elements this state keeps apart under `field`.
+    fn elements(&self, field: &FieldName) -> Option<&Elements> {
+        self.apart.iter().find(|(f, _)| f == field).map(|(_, e)| e)
+    }
+
     /// Whether this state retires its record.
     pub(crate) fn is_retired(&self) -> bool {
         self.retired
@@ -1576,29 +1581,41 @@ impl Projection {
             .map(|h| h.record(&self.bases))
     }
 
-    /// The keys of at most `n` live records of `ty` at the head after the
-    /// key `after`, in key order, that `held` has no vector for under at
-    /// least one of `fields`: no state is decoded.
-    pub(crate) fn unvectored(
+    /// The keys of at most `n` live records of `ty` at `at` after the
+    /// key `after`, in key order, that hold no vector under at least one
+    /// of `fields`, by the rows the other engines keep (decision 072): a
+    /// vector `indexed` holds that the latest state does not name holds at
+    /// every position; else a state's own holds while it is in force, the
+    /// latest's while the index holds it. No state is decoded.
+    pub(crate) fn unvectored<'v>(
         &self,
         ty: &TypeName,
+        at: Option<Position>,
         fields: &[FieldName],
         after: Option<&RecordKey>,
         n: u32,
-        held: impl Fn(&FieldName, &RecordKey) -> bool,
+        indexed: impl Fn(&FieldName, &RecordKey) -> Option<&'v [f32]>,
     ) -> Vec<RecordKey> {
         use std::ops::Bound;
         let start = match after {
             Some(k) => Bound::Excluded((ty.clone(), k.clone())),
             None => Bound::Included((ty.clone(), RecordKey::from(""))),
         };
+        let held = |key: &RecordKey, now: &Held, last: &Held, f: &FieldName| {
+            let v = indexed(f, key);
+            let own = last.elements(f).map(Elements::ranked);
+            v.is_some_and(|v| own.as_deref() != Some(v))
+                || (now.elements(f).is_some() && (v.is_some() || !std::ptr::eq(now, last)))
+        };
         self.records
             .range((start, Bound::Unbounded))
             .take_while(|((t, _), _)| t == ty)
-            .filter_map(|((_, key), h)| Some((key, h.at(self.folded)?)))
-            .filter(|(key, h)| !h.is_retired() && fields.iter().any(|f| !held(f, key)))
+            .filter_map(|((_, key), h)| Some((key, h.at(at)?, h.latest()?)))
+            .filter(|(key, now, last)| {
+                !now.is_retired() && fields.iter().any(|f| !held(key, now, last, f))
+            })
             .take(n as usize)
-            .map(|(key, _)| key.clone())
+            .map(|(key, _, _)| key.clone())
             .collect()
     }
 

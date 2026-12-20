@@ -273,12 +273,22 @@ async fn a_rebuild_folds_a_page_that_computes_fields_again(store: Store) -> Held
     let lookup = json!({"declare": "function", "name": "lookup", "backing": crate::backing::KIND,
         "inputs": [{"name": "code", "type": {"kind": "text"}}], "config": config(2)});
     l.declare_json(lookup).await?;
+    for k in ["p1", "p2"] {
+        let l = &l;
+        let failed = || async move {
+            let r = l.read("place", k).await?;
+            Ok(r.meta.get("name").and_then(|m| m.error.clone()))
+        };
+        swept(failed).await?;
+    }
     l.upsert("place", "p3", json!({"code": "AT"})).await?;
     plug(token);
     let again = lakelands_api::write::Recompute::Function("lookup".into());
     let recomputed = l.cat.recompute(&l.own, again).await;
-    let head = recomputed.must("the `recompute` door")?.position();
-    let p1 = l.read("place", "p1").await?;
+    recomputed.must("the `recompute` door")?;
+    let p1 = filled(&l, "place", "p1", "name").await?;
+    filled(&l, "place", "p2", "name").await?;
+    let head = store.head().await.must("reading the head")?;
     ensure!(
         from.0 >= 1_024
             && head.0 < 2_048

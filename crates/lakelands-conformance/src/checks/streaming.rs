@@ -3,18 +3,16 @@
 //! in `docs/seams.md`,
 //! `docs/decisions/030-a-lake-directory-verifies-without-its-engine.md`).
 //!
-//! The work that reads or writes a whole lake has to work in pages. That
-//! is ingest from a source, the feed read from the start, an export, its
-//! verification and its import as a new lake (lakelands#215; on the
-//! memory engine the imported lake stays on the heap, so, as for ingest,
-//! what the import held beyond what it leaves), a walk of a type through
-//! `find` page by page, a
-//! rebuild of the projection, and a reopen. Each may hold a window, a
-//! page or a segment's worth of memory, set by the
-//! lake's limits or by constants, but not more as the lake grows. One
-//! check builds a lake of [`Given::large_lake`] records, runs every
-//! operation on it, grows it to four times that size and runs them all
-//! again.
+//! The work that reads or writes a whole lake has to work in pages. That is
+//! ingest from a source, the feed read from the start, an export, its
+//! verification and its import as a new lake (lakelands#215; on the memory
+//! engine the imported lake stays on the heap, so, as for ingest, what the
+//! import held beyond what it leaves), a walk of a type through `find` page by
+//! page, a rebuild of the projection, and a reopen. Each may hold a window, a
+//! page or a segment's worth of memory, set by the lake's limits or by
+//! constants, but not more as the lake grows. One check builds a lake of
+//! [`Given::large_lake`] records, runs every operation on it, grows it to four
+//! times that size and runs them all again.
 //!
 //! **What is measured.** The harness's [`Meter`] counts the process's
 //! heap. For each operation the check resets the peak, runs it, and
@@ -26,70 +24,67 @@
 //!
 //! **What "bounded" means.** The claim is that the heap an operation
 //! holds does not depend on the lake's size, not that it stays under some
-//! number of bytes: a number would describe one machine and one
-//! allocator. So what it holds at four times the size may exceed what it
-//! held at the first size by at most a quarter plus 1 MiB. The quarter
-//! absorbs allocator rounding and the vectors a page or a window grows
-//! into. The 1 MiB absorbs a small first size, where fixed costs
-//! dominate. On memory and SQLite the operations held here measure the
-//! same at both sizes to within 0.3 MiB, so the slack is kept small: at 4 MiB,
-//! an ingest that kept every window's records and a verification that
-//! kept every file it read both passed. An operation that holds the whole range it reads grows about
-//! fourfold and exceeds the tolerance by far, even at the suite's small
-//! sizes.
+//! number of bytes: a number would describe one machine and one allocator. So
+//! what it holds at four times the size may exceed what it held at the first
+//! size by at most a quarter plus 1 MiB. The quarter absorbs allocator rounding
+//! and the vectors a page or a window grows into. The 1 MiB absorbs a small
+//! first size, where fixed costs dominate. On memory and SQLite the operations
+//! held here measure the same at both sizes to within 0.3 MiB, so the slack is
+//! kept small: at 4 MiB, an ingest that kept every window's records and a
+//! verification that kept every file it read both passed. An operation that
+//! holds the whole range it reads grows about fourfold and exceeds the
+//! tolerance by far, even at the suite's small sizes.
 //!
-//! Ingest, the feed, the export and its verification are held to this,
-//! and so are the walk through `find`, which measures each page on its
-//! own, as its largest page: a page holds its rows, not the type
-//! (lakelands#134), and the first pages ordered by a field the lake's
-//! `sort_index.<type>` setting names, which read the order index and not
-//! the type (lakelands#137), and the same pages with writes between them,
-//! to another type and then to records the later pages answer, which the
-//! cursor keeps out of the walk: a page at its earlier position reads the
-//! head's index and the keys changed since (lakelands#382). Each of these
-//! pages is also held to the rows the engine reads for it, counted by
-//! [`lakelands_core::engines::rows_read_in_process`]: its page, the one row more the
-//! store asks for, three more, two per key changed since, and the lake's
-//! settings, which the store reads by key for every read. And the rebuild, which folds the log a page
-//! at a time (lakelands#130), and the reopen, which reads the log a page at a time
-//! and on SQLite keeps a mark per 256 events of its index, not the index
-//! (lakelands#133), and a walk over link records: a pattern query of
-//! three steps walking a relation carried by link records backwards from
-//! one start. Every record from the third on links to two earlier ones by
-//! a fixed rule, so the lake holds about twice as many links as records,
-//! and the walk answers the same rows at every size: what it holds
-//! depends on what it reaches, not on the lake. Its time is reported
-//! only; on the memory engine and on PostgreSQL it still grows with the
-//! links (lakelands#190). And one hybrid search per size, k = 10, for a
-//! fixed text through the suite's embedding backend: every record holds a
-//! vector, so the vector side scans the whole field, and each engine keeps
-//! only the best candidates as it goes, not the field (lakelands#197); then
-//! the same search with the lake asking for an index on the field, which
-//! PostgreSQL answers from pgvector's index and the other engines by the
-//! same scan (`docs/decisions/043-an-index-asked-for-answers-its-set.md`).
-//! And the whole-graph measures over `follows` (lakelands#149): the ten
-//! records of highest degree over the whole type, which read the seeds a
-//! page at a time and keep the best rows, held; the components of the
-//! whole type, which hold every record they reach and so grow with the
-//! graph, reported; and the same components with the lake's
-//! `max_graph_nodes` at half the first size, refused at the cap at every
-//! size, so held by the cap. And every record grouped by its site, by
-//! `find`'s aggregate and by a view that is then counted: a group keeps
-//! what its measures fold, never its records, so each holds a batch and
-//! the groups (lakelands#388). And the owner's first page of a kept view
-//! in key order while one group's whole face differs from its open one,
-//! which holds the page and that group, not the view (lakelands#628), and
-//! a sum over the view and a pattern started on one of its groups, which
-//! hold a page of it (lakelands#731). The view, a group per record, is fed
-//! before the feed and the export, so each size's import and rebuild fold a
-//! view as large: its fold holds what a page of the log touches. On SQLite
-//! import and rebuild hold 12.2 MiB at both sizes at a page of 1 024 events
-//! and 6.1 MiB at 512; import held 5.7 MiB at the first size with no kept
-//! view. On PostgreSQL import holds 17.2 and 18.4 MiB at 1 100 and 4 400
-//! records: the driver keeps buffers sized to the largest batch it sent, so
-//! the import bounds a batch in bytes (lakelands#1241). A harness without a
-//! meter runs everything else the check claims and reports the heap as not
-//! measured.
+//! Ingest, the feed, the export and its verification are held to this, and so
+//! are the walk through `find`, which measures each page on its own, as its
+//! largest page: a page holds its rows, not the type (lakelands#134), and the
+//! first pages ordered by a field the lake's `sort_index.<type>` setting names,
+//! which read the order index and not the type (lakelands#137), and the same
+//! pages with writes between them, to another type and then to records the
+//! later pages answer, which the cursor keeps out of the walk: a page at its
+//! earlier position reads the head's index and the keys changed since
+//! (lakelands#382). Each of these pages is also held to the rows the engine
+//! reads for it, counted by [`lakelands_core::engines::rows_read_in_process`]:
+//! its page, the one row more the store asks for, three more, two per key
+//! changed since, and the lake's settings, which the store reads by key for
+//! every read. And the rebuild, which folds the log a page at a time
+//! (lakelands#130), and the reopen, which reads the log a page at a time and on
+//! SQLite keeps a mark per 256 events of its index, not the index
+//! (lakelands#133), and a walk over link records: a pattern query of three
+//! steps walking a relation carried by link records backwards from one start.
+//! Every record from the third on links to two earlier ones by a fixed rule, so
+//! the lake holds about twice as many links as records, and the walk answers
+//! the same rows at every size: what it holds depends on what it reaches, not
+//! on the lake. Its time is reported only; on the memory engine and on
+//! PostgreSQL it still grows with the links (lakelands#190). And one hybrid
+//! search per size, k = 10, for a fixed text through the suite's embedding
+//! backend: every record holds a vector, so the vector side scans the whole
+//! field, and each engine keeps only the best candidates as it goes, not the
+//! field (lakelands#197); then the same search with the lake asking for an
+//! index on the field, which PostgreSQL answers from pgvector's index and the
+//! other engines by the same scan
+//! (`docs/decisions/043-an-index-asked-for-answers-its-set.md`). And the
+//! whole-graph measures over `follows` (lakelands#149): the ten records of
+//! highest degree over the whole type, which read the seeds a page at a time
+//! and keep the best rows, held; the components of the whole type, which hold
+//! every record they reach and so grow with the graph, reported; and the same
+//! components with the lake's `max_graph_nodes` at half the first size, refused
+//! at the cap at every size, so held by the cap. And every record grouped by
+//! its site, by `find`'s aggregate and by a view that is then counted: a group
+//! keeps what its measures fold, never its records, so each holds a batch and
+//! the groups (lakelands#388). And the owner's first page of a kept view in key
+//! order while one group's whole face differs from its open one, which holds
+//! the page and that group, not the view (lakelands#628), and a sum over the
+//! view and a pattern started on one of its groups, which hold a page of it
+//! (lakelands#731). The view, a group per record, is fed before the feed and
+//! the export, so each size's import and rebuild fold a view as large: its fold
+//! holds what a page of the log touches. On SQLite import and rebuild hold 12.2
+//! MiB at both sizes at a page of 1 024 events and 6.1 MiB at 512; import held
+//! 5.7 MiB at the first size with no kept view. On PostgreSQL import holds 17.2
+//! and 18.4 MiB at 1 100 and 4 400 records: the driver keeps buffers sized to
+//! the largest batch it sent, so the import bounds a batch in bytes
+//! (lakelands#1241). A harness without a meter runs everything else the check
+//! claims and reports the heap as not measured.
 //!
 //! **A reported line.** One more operation is measured against the same
 //! bound and reported, but never fails the check: the same first pages
@@ -192,8 +187,7 @@ const MEASURES: [(&str, AggFunc, &str); 5] = [
     ("low", AggFunc::Min, "min(value)"),
     ("high", AggFunc::Max, "max(value)"),
 ];
-/// The record whose note the search asks for, and the one the walk
-/// starts from.
+/// The record whose note the search asks for, and the one the walk starts from.
 const SOUGHT: u64 = 42;
 const WALK_FROM: u64 = 1;
 /// How many hops the walk takes, one step each.
@@ -257,9 +251,8 @@ fn note(i: u64) -> String {
     format!("{:08x}", i.wrapping_mul(2_654_435_761) as u32).repeat(25)
 }
 
-/// Record `i` of the source, as first delivered.
-/// The seams a reopened or imported lake is given: the suite's backings,
-/// embedder and executors.
+/// Record `i` of the source, as first delivered. The seams a reopened or
+/// imported lake is given: the suite's backings, embedder and executors.
 fn seams() -> Seams {
     Seams {
         backings: backing::backings(),

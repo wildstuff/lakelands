@@ -825,13 +825,18 @@ async fn a_held_failure_is_called_again_by_a_declaration_that_retries() {
         applied(write(&l, "a", 1, None).await);
         let f = Recompute::Function("f".into());
         l.cat.recompute(&l.own, f).await.expect("the recompute");
+        // It answers in force (record 136); its sweep is the lake's.
+        let mut got = state(&l, "a", None).await[0].clone();
+        for _ in 0..5_000 {
+            if got["sum"] == 7 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            got = state(&l, "a", None).await[0].clone();
+        }
         let handed = counting.handed.load(Ordering::SeqCst);
         assert_eq!(handed, 2, "at the {at}: called again once");
-        assert_eq!(
-            state(&l, "a", None).await[0],
-            json!({"n": 1, "sum": 7}),
-            "{at}"
-        );
+        assert_eq!(got, json!({"n": 1, "sum": 7}), "{at}");
     }
 }
 
@@ -877,6 +882,7 @@ async fn records_sharing_texts_are_embedded_by_one_request() {
     let notes = (0..640).map(|i| source_record("note", &format!("n{i:03}"), text(i)));
     l.ingest("feed", notes.collect()).await.unwrap();
     l.declare(note(false)).await.unwrap();
+    settled(store.as_ref()).await;
     let requests = counting.texts.lock().unwrap().clone();
     let covered = store.vector_coverage(&"note".into()).await.unwrap();
     assert_eq!(

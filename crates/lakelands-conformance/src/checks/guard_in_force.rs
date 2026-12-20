@@ -5,6 +5,7 @@
 //! whose `from` is the greatest at or below its `at`, among the bounds every
 //! sight the write is judged by is answered, null where none is.
 
+use super::constraints_extremes::typed;
 use super::only::holder;
 use super::quarantine::{fed, kept};
 use super::removed::erased;
@@ -36,17 +37,6 @@ fn paired(f: &str) -> String {
 /// The guard above the bound.
 fn above() -> String {
     format!("price > {}", paired("hi"))
-}
-
-/// The type `ty`, keyed by `no`, of `fields` (`name:kind`, `text` where no
-/// kind is named), its constraints `c`.
-fn typed(ty: &str, fields: &str, c: Value) -> Value {
-    let field = |f: &str| {
-        let (n, k) = f.split_once(':').unwrap_or((f, "text"));
-        json!({"name": n, "type": {"kind": k}, "authority": "shared"})
-    };
-    let fields: Vec<Value> = fields.split(' ').map(field).collect();
-    json!({"declare": "type", "name": ty, "key": ["no"], "fields": fields, "constraints": c})
 }
 
 /// `box`'s fields.

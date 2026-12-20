@@ -970,11 +970,12 @@ fn row_15_the_due_calls_come_by_step_type_and_key() {
     let write =
         [("zz", q[0]), ("aa", q[0])].map(|(f, at)| (at.0, "doc".into(), "b".into(), f.into()));
     let expected: Vec<(u64, String, String, String)> =
-        (write.into_iter().chain(step(q[1])).chain(step(q[2]))).collect();
+        (write.into_iter().chain(step(q[2]))).collect();
     assert_eq!(
         due, expected,
-        "row 15: the write's calls, then each step's: its types in the ontology's order, the \
-         records of each by key, a record's fields in the order they settle"
+        "row 15: the write's calls, then the step's: its types in the ontology's order, the \
+         records of each by key, a record's fields in the order they settle; the later step's \
+         sweep replaced the earlier one's (record 136)"
     );
 }
 
@@ -1092,7 +1093,15 @@ async fn row_16_the_recompute_door_calls_again_for_a_recorded_failure() {
         "row 16, the door: as of the `declared` the door appends, no value and the recorded \
          reason, stamped by it"
     );
-    let now = l.read("doc", "a").await.unwrap();
+    // The recompute answers in force (record 136); its sweep is the lake's.
+    let mut now = l.read("doc", "a").await.unwrap();
+    for _ in 0..5_000 {
+        if fixture::value(&now, "sum").is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        now = l.read("doc", "a").await.unwrap();
+    }
     assert_eq!(
         (fixture::value(&now, "sum"), flaky.0.load(Ordering::SeqCst)),
         (Some(&json!("again")), 2),
@@ -1150,6 +1159,14 @@ async fn refused_calls(for_good: bool) -> (usize, usize) {
     let first = backing.1.load(Ordering::SeqCst);
     let again = (l.cat).recompute(&l.own, Recompute::Function("f".into()));
     again.await.unwrap();
+    // The recompute answers in force (record 136): a call it makes comes
+    // after, so a refusal for good is waited for until the bound.
+    for _ in 0..500 {
+        if backing.1.load(Ordering::SeqCst) > first {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
     (first, backing.1.load(Ordering::SeqCst))
 }
 

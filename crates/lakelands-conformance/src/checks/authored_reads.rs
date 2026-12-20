@@ -30,7 +30,7 @@ fn text(n: &str) -> Value {
 }
 
 /// `base` with the members of `with` put over it.
-fn over(mut base: Value, with: Value) -> Value {
+pub(super) fn over(mut base: Value, with: Value) -> Value {
     for (k, v) in with.as_object().into_iter().flatten() {
         base[k] = v.clone();
     }

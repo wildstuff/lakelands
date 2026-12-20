@@ -79,6 +79,11 @@ async fn records_sharing_a_few_texts_leave_one_vector_per_text_in_the_log() {
     let near = serde_json::from_value(near).expect("a field");
     let added = cat.add_field(&owner, &ty, near).await;
     added.expect("adding `near`");
+    // The field answers in force (record 136): its sweep is waited for.
+    let l = lakelands_conformance::fixture::Lake::of(store.as_ref());
+    lakelands_conformance::fixture::recovered(&l, "doc")
+        .await
+        .expect("`near` filled");
     let outputs = FeedFilter {
         kinds: vec!["output_recorded".into()],
         ..FeedFilter::default()

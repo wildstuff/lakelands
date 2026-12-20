@@ -370,7 +370,7 @@ async fn a_key_store_that_makes_a_version_under_an_id_the_log_names_is_damaged(
 
 check!(
     KEY_REFUSED_FROM = a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_other,
-    "058: whichever call to the key store first meets the refusal, `crm`'s key not given from the Nth call on, a `recompute` of `shout` over `p1` is answered unavailable as `key_missing` naming `crm` and its version, or, where the call met none, records `p1`'s output; the key store failing as no key refusal does answers that failure and never `key_missing`; and once the key is given back the call is made, once in all, and `p1` reads `loud` Ada",
+    "058: whichever call to the key store first meets the refusal, `crm`'s key not given from the Nth call on, an upsert of `p1`'s `note`, an input of `shout`, is answered unavailable as `key_missing` naming `crm` and its version, or, where the call met none, records `p1`'s output; the key store failing as no key refusal does answers that failure and never `key_missing`; and once the key is given back the call is made, once in all, and `p1` reads `loud` Ada",
     given
 );
 
@@ -397,13 +397,14 @@ async fn a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_ot
     let token = "unreached_refused_from";
     l.declare_json(
         json!({"declare": "function", "name": "shout", "backing": KIND,
-        "inputs": [{"name": "name", "type": {"kind": "text"}}],
+        "inputs": [{"name": "name", "type": {"kind": "text"}},
+            {"name": "note", "type": {"kind": "text"}}],
         "config": {"token": token, "echo": "name"}}),
     )
     .await?;
     let mut t = person();
-    t.fields
-        .push(computed_by("loud", StorageKind::Text, "shout", &["name"]));
+    let loud = computed_by("loud", StorageKind::Text, "shout", &["name", "note"]);
+    t.fields.push(loud);
     l.declare(t).await?;
     let mut stopped = 0;
     for how in [Refusal::Missing, Refusal::Broken] {
@@ -422,10 +423,8 @@ async fn a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_ot
             plug(token);
             ingested.must("ingesting a record, its call refused")?;
             fault.refuse_from(n, how.clone());
-            let said = l
-                .cat
-                .recompute(&l.own, Recompute::Function("shout".into()))
-                .await;
+            let note = json!({"note": format!("{n}")});
+            let said = try_upsert(l.cat.as_ref(), &l.own, "person", &key, note).await;
             fault.mend();
             let key_refusal = matches!(
                 said.as_ref().err().and_then(Error::situation),
@@ -439,25 +438,26 @@ async fn a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_ot
                             said.as_ref().err().and_then(Error::situation),
                             Some(Situation::KeyMissing { .. })
                         ),
-                        "with `crm`'s key not given from call {n} on, `recompute` is refused as `key_missing`; it answered {said:?}"
+                        "with `crm`'s key not given from call {n} on, the upsert is refused as `key_missing`; it answered {said:?}"
                     );
                 }
                 (Refusal::Broken, Err(_)) => ensure!(
                     !key_refusal,
-                    "a key store failing as no key refusal does is never answered as a key's refusal; from call {n} on `recompute` answered {said:?}"
+                    "a key store failing as no key refusal does is never answered as a key's refusal; from call {n} on the upsert answered {said:?}"
                 ),
                 (_, Ok(_)) => {}
             }
             let held = read(&l, &key, "loud").await?;
             ensure!(
                 said.is_ok() == (held == json!("Ada")),
-                "`recompute` answered {said:?} with the key store refusing from call {n} on, and `{key}` reads `loud` {held}: its output is recorded exactly when the call is answered"
+                "the upsert answered {said:?} with the key store refusing from call {n} on, and `{key}` reads `loud` {held}: its output is recorded exactly when the call is answered"
             );
             l.cat
                 .recompute(&l.own, Recompute::Function("shout".into()))
                 .await
                 .must("recomputing with the key store mended")?;
-            let held = read(&l, &key, "loud").await?;
+            let held = value(&filled(&l, "person", &key, "loud").await?, "loud").cloned();
+            let held = held.unwrap_or(Value::Null);
             ensure!(
                 held == json!("Ada"),
                 "once the key store answers again, the call still owed is made and `{key}` reads `loud` Ada; it reads {held}"
@@ -466,7 +466,7 @@ async fn a_key_refused_from_any_call_on_answers_the_write_it_stopped_and_none_ot
     }
     ensure!(
         stopped > 0,
-        "a key store not giving `crm`'s key stopped no `recompute`: the check reaches no refusal"
+        "a key store not giving `crm`'s key stopped no upsert: the check reaches no refusal"
     );
     Ok(())
 }

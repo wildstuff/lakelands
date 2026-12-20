@@ -45,8 +45,19 @@ declaration in force has already cleared the type's vectors, so a read at
 the answer finds the records with their fields waiting, as 022 describes: no
 value and no `error`.
 
-**A host break, named for the release notes:** a host that reads vectors
-right after a declare now waits on `vector_coverage` first.
+**Two host breaks, named for the release notes:**
+- A host that reads what a declaration's sweep makes, right after the
+  declaration answers, now waits for it: for vectors on `vector_coverage`;
+  for a function-backed field by reading the record until the field holds
+  a value or an `error`, as the reader of a `defer_computed_fields` write
+  does (022); for a high-risk sweep's proposal by reading the proposals
+  until it is there. No "sweep done" signal is added.
+- A deferred `recompute` (and a declaration, an `apply`, an `add_field`, a
+  migration's apply) is no longer refused `key_missing` or `key_other` by a
+  call it made due. A write that answers once in force is not answered by
+  such a refusal: its call stays owed until the key is given back, as for a
+  write with `defer_computed_fields` (058, "A backed output's call meets
+  the key at its own time").
 
 ### A newer declaration of a type replaces that type's sweep still owed
 
@@ -136,13 +147,24 @@ Each run adds conformance checks that run on every engine:
 
 ### What it costs
 
-An estimate, to be measured by each run: roughly 250 product and 400
-specification lines across both runs. Conformance checks that read vectors
-right after a declare will need a wait on coverage, which is the bulk of the
-specification lines. The round's caps (129 500 product, 229 500
-specification) may need a raise, which is the operator's, by the rule in
-`docs/budgets.md`. The cfg-feature budget is untouched, the seam stays at
-116, and the log format does not move.
+Measured on the run that put a declaration's answer in force (lakelands#2265):
+31 product lines (129 911 to 129 942) and 245 specification lines (229 517 to
+229 762), counted on the tree merged with develop. The estimate before it, 250 and 400 lines, counted the coverage
+waits alone and missed three kinds of check that assumed the sweep ran
+before the answer: those reading a high-risk sweep's proposal, those reading
+a function-backed field, and those asserting the order of a backlog behind
+a sweep. Each now waits through one shared helper that asks again what the
+check reads, bounded at half a minute, and then asserts what it asserted
+before. The specification base is raised to its measured count by the rule
+in `docs/budgets.md`. The cfg-feature budget is untouched, the seam stays
+at 116, and the log format does not move.
+
+A key refusal (058) answers the write whose own call it stopped, and a
+sweep the lake runs by itself has no write left to answer: the refusal
+answers no one, and the call stays owed until the key is given back (058,
+"A backed output's call meets the key at its own time"). The three checks
+of 058's claim moved from a `recompute` onto an upsert, a plain write
+that still waits for its calls, and keep their claims.
 
 ## Why
 
@@ -198,3 +220,60 @@ Rejected:
 - **Not an option or a door parameter.** Nothing is added to any door, and a
   caller that wants to wait for the sweep waits on `vector_coverage`.
 - **Not a change to `reject` or `enact`.**
+
+## Amendment (lakelands#2297): a call no caller waits for reads as failed
+
+Some calls have no caller to answer: those `backed::apart` hands to the
+lake's own task, the sweep a declaration makes and the calls of a write made
+with `defer_computed_fields`, and the orphans, entries no caller waits for
+any more, whether that task or a caller's write takes them up. Until this
+amendment, such a call whose answer the lake failed to record
+stopped where it was and stayed owed: a host reading the field saw it still
+waiting, with nothing to tell a queue from a failure. Now the task that
+drains them tells `backed::make` which entries are its own, and a call of
+one of them, or of an entry no one waits for, whose answer the lake fails
+to record records that failure as the call's output instead, the storage
+error's own words without `refused`, and holds the answer it could not
+record. The decision is taken on who waits, not on the kind of entry. No
+channel, field or variant is added.
+
+- **A function-backed field** reads the failure as its `error` (the field's
+  `meta.<field>.error`). 022's rule holds: it is not called again except by a
+  declaration or `recompute`, and while the process lives that call is
+  answered by the held answer, not by the backing.
+- **An embedding** takes the same path. Its output carries no `refused`, so
+  by the rules above it counts in `vector_coverage`'s `failed` and is asked
+  again by the lake. No conformance check of its own shows this yet; the one
+  below shows the function-backed field.
+
+What this does not change:
+
+- A caller's write that makes its calls in line: `settle_after` answers it
+  with its fields still waiting, unless the store refused a key, and records
+  nothing for its own entries; each stays owed, an orphan, and the next write that takes it
+  up records its failure if it fails again.
+  Only a write that hands out an external verb answers the error. A high-risk
+  decision carried out is made in line by the deciding write, so it is such a
+  write too; before a decision its calls are proposed, read on the proposal
+  list.
+- A failure to record an entry a caller or another drain waits for, met in
+  a batch, ends that batch as before, and a drain that made it stops; what
+  is left owed is taken up by whoever still waits for it, else, as an orphan,
+  by a later write that owes calls, which records its failure if it fails
+  again.
+- A key the store refuses stops its entry alone, owed until the key is back
+  (lakelands#2302): that failure is the key's, not the call's.
+- A failure met before any call is known, in reading what is owed or the
+  view, and a failure to record the failure itself, leave the entry owed, as
+  before; the writes after take it up as orphans. Recording one more output
+  through a lake that cannot append would fail the same way.
+
+The conformance check `UNWAITED_FAILURE_SEEN` fails the append that records
+the answer of a declaration's sweep, of a deferred write, and of an orphan
+a caller's write takes up, and reads each field's `error`, on every engine.
+
+Rejected: a sweep status of its own (a new public member, for what `error`,
+`vector_coverage` and the proposal list already carry), a branch on the kind
+of entry (it misses a deferred write's calls, and changes the in-line
+decision), and a failure written beside the log (a new channel, and one a
+replay cannot read).

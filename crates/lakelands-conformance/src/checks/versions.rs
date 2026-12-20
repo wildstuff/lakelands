@@ -3,7 +3,8 @@
 //! `docs/decisions/016-two-write-doors-by-origin.md`, `docs/log-format.md`
 //! §2.3 and §3).
 
-use crate::fixture::{doors, get_at, owner};
+use super::positions::counter;
+use crate::fixture::get_at;
 use crate::prelude::*;
 
 check!(
@@ -46,13 +47,6 @@ fn version_of(outcome: &Outcome) -> Option<Version> {
         Outcome::Applied { version, .. } => *version,
         Outcome::Proposed { .. } => None,
     }
-}
-
-async fn counter(store: &dyn LakeStore) -> Result<Lake, Failure> {
-    let cat = doors(store);
-    let ty = type_decl("counter", vec![field("n", StorageKind::Number)]);
-    declare(cat.as_ref(), &owner(store), ty).await?;
-    Ok(Lake::of(store))
 }
 
 async fn versions_start_at_one_and_grow_by_one_with_every_change(store: Store) -> Held {

@@ -28,13 +28,14 @@ check! { REJECT_KEEPS_GOOD_OUTPUTS = a_sweeps_rejection_records_over_failures_al
 check! { HELD_CALL_NOT_THERE = a_held_records_call_is_not_there_to_one_not_answered_it, "064 and 006: the call proposed for a held record is not there to a reviewer who does not hold `restricted`, whose listing is as with no such record, and is there to one who does" }
 check! { CALL_PROPOSED_FOR = a_proposed_call_names_whom_its_write_was_for, "064 and 088 (lakelands#1489): `agent:worker` bound for `human:alice` upserts a ticket whose field a function above low computes; the `write_proposed` of its call is written as `agent:worker` for `human:alice`, the reviewer's `write_accepted` names no one, and every event the accept writes as `agent:worker` names `human:alice`" }
 check! { SWEEP_PROPOSED = a_declaration_or_recompute_proposes_its_sweep_as_one, "064: a declaration or recompute of a function above low proposes the calls its sweep owes as one proposal, with their count and first keys; its reject records the rejection under each call and its accept makes them" }
+check! { ONE_SWEEP_OWED = two_declarations_in_a_row_owe_their_types_sweep_once, "136 (lakelands#2265): two declarations of a function above low in a row, made while the lake's calls wait on another's, owe the sweep of the type it computes once, the later's: one proposal of it is made, of every record's call", embedding }
 check! { SWEEP_LISTED_WHOLE = a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record, "064 and 006: a proposed call is listed whole to a reviewer who reads every input and the field it fills, and of a sweep is answered every record of the type and holds `restricted`, whether or not a record is held; a sweep is there to a reviewer who holds `restricted` and no `only` alone; of those, a call is there in part, showing nothing, to one who may not read what it reads or fills, and it may be rejected but not accepted" }
 check! { CALL_NAMES_ITS_CAUSE = a_backing_is_told_the_write_that_set_its_call_off, "064: a backing is told the event that made its call due, its writer, the record, the source of an ingest, the write's context and an accept; the cause is no part of the call, so the same input is one call whoever writes it" }
 check! { EXPR_HAS_NO_RISK = an_expr_function_declares_no_risk_and_a_risk_is_described, "064: an `expr` function, which reaches nothing outside the lake, is refused a risk above low; a function's declared risk is what describe answers" }
 check! { REJECTED_SWEEP_ENDS = a_rejected_sweep_of_one_function_filling_two_fields_ends, "064: a type with two fields one function fills, declared again so that it resweeps, whose sweep is rejected, records the rejection once for each call and the sweep ends: the sweep's cursor passes every record, so none is asked or recorded again" }
 
 /// The seams a check that opens a second lake gives it.
-fn backed_seams() -> Seams {
+pub(super) fn backed_seams() -> Seams {
     Seams {
         backings: crate::backing::backings(),
         ..Seams::default()
@@ -324,8 +325,8 @@ async fn a_call_above_low_is_proposed_and_made_when_accepted(store: Store) -> He
     // Declared low again, the calls still owed are made, and each closes its
     // record's proposal.
     notify(&l, json!({"token": token, "echo": "subject"}), Risk::Low).await?;
+    let r3 = filled(&l, "ticket", "t3", "notice").await?;
     let left = pending(&l, &rev).await?;
-    let r3 = l.read("ticket", "t3").await?;
     ensure!(
         of_key(&left, "t3").is_none() && notice_of(&r3) == Some(&json!("a")),
         "`notify` declared low again makes t3's call, which closes t3's proposal of it; \
@@ -404,6 +405,58 @@ async fn a_declaration_or_recompute_proposes_its_sweep_as_one(store: Store) -> H
             notice_of(&r)
         );
     }
+    Ok(())
+}
+
+async fn two_declarations_in_a_row_owe_their_types_sweep_once(store: Store) -> Held {
+    use crate::backing::{EMBED_MODEL, embedded, release};
+    let token = "one_sweep_owed";
+    let l = tickets(store.as_ref(), token, Risk::Low).await?;
+    let rev = reviewer(store.as_ref(), false);
+    for (k, s) in [("s1", "x"), ("s2", "y")] {
+        l.upsert("ticket", k, json!({"subject": s})).await?;
+    }
+    // The lake's calls wait on the embedding of a text the backend holds.
+    let held = "held-one-sweep-owed";
+    let body = || field("body", StorageKind::Text);
+    l.declare(type_decl("doc", vec![body()])).await?;
+    l.upsert("doc", "d", json!({"body": held})).await?;
+    let vec = embedding("vec", 2, &["body"], EMBED_MODEL);
+    l.declare(type_decl("doc", vec![body(), vec])).await?;
+    let asked = || async { Ok((embedded(held) == 1).then_some(())) };
+    if swept(asked).await?.is_none() {
+        return Err(Failure::new("the held text never reached the backend"));
+    }
+    let mut later = Position::GENESIS;
+    for v in [2, 3] {
+        later = store.head().await.must("reading the head")?;
+        let config = json!({"token": token, "echo": "subject", "v": v});
+        notify(&l, config, Risk::High).await?;
+    }
+    release(held);
+    sweeps(&l, &rev).await?;
+    // A write owing a call answers after every batch before its own.
+    l.upsert("doc", "e", json!({"body": "after the sweeps"}))
+        .await?;
+    let listed = owed(&l, &rev).await?;
+    ensure!(
+        matches!(listed.as_slice(), [one]
+            if matches!(&one.write, Some(ProposedWrite::ComputeSweep { count: 2, .. }))),
+        "declaring `notify` high twice while the lake's calls wait owes `ticket`'s sweep \
+         once: one proposal of s1's and s2's calls; the sweeps pending are {:?}",
+        listed.iter().map(|p| &p.write).collect::<Vec<_>>()
+    );
+    // The one owed is the later declaration's: its proposal names it.
+    let proposed = events_after(store.as_ref(), later).await?;
+    let cause = proposed.iter().find_map(|e| match &e.body {
+        EventBody::WriteProposed { proposal, .. } if *proposal == listed[0].id => Some(e.cause),
+        _ => None,
+    });
+    ensure!(
+        matches!(cause, Some(Some(at)) if at > later),
+        "the sweep owed once is the later declaration's, after {later:?}; its proposal \
+         names {cause:?}"
+    );
     Ok(())
 }
 
@@ -705,8 +758,18 @@ async fn a_proposed_call_holds_no_value_a_forgotten_source_sealed(
     Ok(())
 }
 
-/// The pending sweeps `who` is listed.
+/// The pending sweeps `who` is listed, once there is one: a declaration
+/// or `recompute` answers before the sweep it makes due is proposed (136).
 async fn sweeps(l: &Lake, who: &Principal) -> Result<Vec<Proposal>, Failure> {
+    let look = || async move { Ok(Some(owed(l, who).await?).filter(|o| !o.is_empty())) };
+    match swept(look).await? {
+        Some(listed) => Ok(listed),
+        None => owed(l, who).await,
+    }
+}
+
+/// The pending sweeps `who` is listed now.
+async fn owed(l: &Lake, who: &Principal) -> Result<Vec<Proposal>, Failure> {
     let listed = pending(l, who).await?;
     let sweep = |p: &Proposal| matches!(p.write, Some(ProposedWrite::ComputeSweep { .. }) | None);
     Ok(listed.into_iter().filter(sweep).collect())
@@ -727,6 +790,7 @@ async fn a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record(store: 
     // `restricted`, its count among it, and in part to one without: what
     // is held is told to no one by the sweep's being whole.
     notify(&l, config(2), Risk::High).await?;
+    sweeps(&l, &held).await?;
     let (to_held, to_plain) = (pending(&l, &held).await?, pending(&l, &plain).await?);
     ensure!(
         matches!(
@@ -755,7 +819,7 @@ async fn a_sweeps_proposal_is_whole_only_to_who_is_answered_every_record(store: 
     // as it is with no record held, which is not at all.
     restrict(store.as_ref(), "ticket", "h2", "a hold").await?;
     notify(&l, config(3), Risk::High).await?;
-    let to_held = pending(&l, &held).await?;
+    let to_held = sweeps(&l, &held).await?;
     let sweep = to_held.first().map(|p| p.id.clone()).unwrap_or_default();
     let to_plain = pending(&l, &plain).await?;
     let to_plain: Vec<_> = to_plain.into_iter().filter(|p| p.id == sweep).collect();
@@ -862,7 +926,12 @@ async fn a_sweeps_being_owed_tells_nothing_of_a_record_held(store: Store, given:
             crate::fixture::reviewer(lake.as_ref(), false),
             reviewer(lake.as_ref(), false),
         );
-        let (to_plain, to_keeper) = (sweeps(&l, &plain).await?, sweeps(&l, &keeper).await?);
+        // Only where a sweep is owed is there one to wait for.
+        let to_keeper = match held {
+            true => sweeps(&l, &keeper).await?,
+            false => owed(&l, &keeper).await?,
+        };
+        let to_plain = owed(&l, &plain).await?;
         listed.push((to_plain.len(), to_keeper.len()));
     }
     ensure!(
@@ -1376,6 +1445,9 @@ async fn a_backing_is_told_the_write_that_set_its_call_off(store: Store) -> Held
     // A declaration's sweep names the `declared`, an accept names itself.
     let config = json!({"token": token, "echo": "subject", "v": 2});
     let declared = notify(&l, config, Risk::Low).await?;
+    let n = causes(token).len();
+    let look = || async move { Ok((causes(token).len() > n).then_some(())) };
+    swept(look).await?;
     let swept = causes(token);
     let last = swept.last().cloned().flatten();
     ensure!(

@@ -17,7 +17,7 @@ check!(
 
 /// A type `ty` keyed by `no`, its fields `name:kind` (text where none),
 /// its constraints `c`.
-fn typed(ty: &str, fields: &str, c: Value) -> Value {
+pub(super) fn typed(ty: &str, fields: &str, c: Value) -> Value {
     let field = |f: &str| {
         let (n, k) = f.split_once(':').unwrap_or((f, "text"));
         json!({"name": n, "type": {"kind": k}, "authority": "shared"})

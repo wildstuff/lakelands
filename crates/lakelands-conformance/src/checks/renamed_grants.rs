@@ -5,6 +5,7 @@
 
 use lakelands_api::write::Outcome;
 
+use super::authored_reads::over;
 use super::computed_inputs::told;
 use super::export::Scratch;
 use crate::ImportedLake;
@@ -22,14 +23,6 @@ fn account(fields: &[&str]) -> Value {
     let searched = |n: &str| !["a", "c", "d"].contains(&n);
     let field = |n: &&str| json!({"name": n, "type": {"kind": "text"}, "searchable": searched(n)});
     json!({"name": "account", "fields": fields.iter().map(field).collect::<Vec<_>>()})
-}
-
-/// `base` with the members of `with` put over it.
-fn over(mut base: Value, with: Value) -> Value {
-    for (k, v) in with.as_object().into_iter().flatten() {
-        base[k] = v.clone();
-    }
-    base
 }
 
 /// A principal with `fields` granted by name on `account`, every other

@@ -96,6 +96,15 @@ fn key_range_len(range: Option<&KeyRange>) -> usize {
     })
 }
 
+/// The condition that `r` is the state of the id `k.id` in force at the
+/// position bound as `?n`: the latest at or before it, if not yet ended.
+fn state_at(n: usize) -> String {
+    format!(
+        "r.rowid = (SELECT rowid FROM records WHERE id = k.id AND since <= ?{n} \
+         ORDER BY since DESC LIMIT 1) AND (r.until IS NULL OR r.until > ?{n})"
+    )
+}
+
 /// The statement that reads a kept name (`lakelands_api::seam::KEPT_PREFIX`):
 /// `select` of its states in force at the position `?2`, from the key
 /// that `after` numbers, inside the interval `range` whose ends the
@@ -125,8 +134,8 @@ fn kept_sql(
     }
     format!(
         "SELECT {select} FROM keys k CROSS JOIN records r \
-         WHERE k.ty = ?1 {from} AND r.rowid = (SELECT rowid FROM records WHERE id = k.id \
-         AND since <= ?2 ORDER BY since DESC LIMIT 1) AND (r.until IS NULL OR r.until > ?2) {tail}"
+         WHERE k.ty = ?1 {from} AND {} {tail}",
+        state_at(2)
     )
 }
 
@@ -168,23 +177,37 @@ fn records_after_sql(
     )
 }
 
-/// The statement of [`ProjectionView::unvectored`] at the head: the keys of
-/// live records of `?1` after `?2`, at most `?3`, with no vector row in
-/// force under at least one of the `fields` named from `?4`.
-fn unvectored_sql(fields: usize) -> String {
+/// The statement of [`ProjectionView::unvectored`] at the head, or at the
+/// position `?4` where `head` is false: the keys of live records of `?1`
+/// after `?2`, at most `?3`, with no vector row in force under at least one
+/// of the `fields` named from `?4` (`?5` at a position).
+fn unvectored_sql(fields: usize, head: bool) -> String {
+    // A vector is held at a position when a row of it began by then and has
+    // not ended by it; at the head, when none has ended.
+    let held = if head {
+        "v.until IS NULL"
+    } else {
+        &holds_at(4)
+    };
+    let first = if head { 4 } else { 5 };
     let none = (0..fields)
         .map(|i| {
             format!(
                 "NOT EXISTS (SELECT 1 FROM vectors v WHERE v.ty = k.ty AND v.key = k.key \
-                 AND v.field = ?{} AND v.until IS NULL)",
-                4 + i
+                 AND v.field = ?{} AND {held})",
+                first + i
             )
         })
         .collect::<Vec<_>>()
         .join(" OR ");
+    let in_force = if head {
+        "r.until IS NULL AND r.flags & 1 = 0".to_owned()
+    } else {
+        format!("{} AND r.flags & 1 = 0", state_at(4))
+    };
     format!(
         "SELECT k.key FROM keys k CROSS JOIN records r ON r.id = k.id \
-         WHERE k.ty = ?1 AND r.until IS NULL AND r.flags & 1 = 0 AND k.key > ?2 AND ({none}) \
+         WHERE k.ty = ?1 AND {in_force} AND k.key > ?2 AND ({none}) \
          ORDER BY k.key LIMIT ?3"
     )
 }
@@ -1567,19 +1590,22 @@ impl ProjectionView for SqliteView<'_> {
         after: Option<&RecordKey>,
         n: u32,
     ) -> Result<Vec<RecordKey>> {
-        let at_head = self.read(false, |r| Ok(r.head))?;
         if fields.is_empty() {
             return Ok(Vec::new());
         }
-        if !at_head || is_kept_name(ty) || engines::vectors_in_place(ty) {
+        if is_kept_name(ty) || engines::vectors_in_place(ty) {
             return lakelands_api::engine::unvectored_by_scan(self, ty, fields, after, n);
         }
         self.read(Vec::new(), |r| {
             let (name, after) = (ty.as_str(), after.map_or("", RecordKey::as_str));
             let fields: Vec<&str> = fields.iter().map(FieldName::as_str).collect();
+            let at = r.at();
             let mut args: Vec<&dyn ToSql> = vec![&name, &after, &n];
+            if !r.head {
+                args.push(&at);
+            }
             args.extend(fields.iter().map(|f| f as &dyn ToSql));
-            let sql = unvectored_sql(fields.len());
+            let sql = unvectored_sql(fields.len(), r.head);
             column(r.conn, &sql, args.as_slice(), |k: String| {
                 Ok(RecordKey::from(k))
             })

@@ -299,6 +299,10 @@ fn order(text: &str) -> Option<Value> {
     keys.collect::<Option<Vec<_>>>().map(Value::Array)
 }
 
+/// The address of a record write (133). The routes of the other writes
+/// take it too, so that the store refuses it as `by_on_unaddressed`.
+const ADDRESS: &[(&str, Kind)] = &[("by", Kind::Text)];
+
 /// The query string as arguments, each parameter one this route takes,
 /// named once.
 fn query_args(
@@ -563,7 +567,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             Door::Upsert { ty: (*ty).into() },
             "PUT …/types/<type>/records/<key>",
             arg("key", key),
-            &[("by", Kind::Text)],
+            ADDRESS,
             BodyAs::One("fields", true),
             Writes::CasOrNew,
         ),
@@ -571,7 +575,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             Door::Retire { ty: (*ty).into() },
             "DELETE …/types/<type>/records/<key>",
             arg("key", key),
-            &[],
+            ADDRESS,
             BodyAs::Nothing,
             Writes::Cas,
         ),
@@ -582,7 +586,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             },
             "PUT …/types/<type>/records/<key>/links/<relation>/<to>",
             Map::from_iter([("key".to_owned(), json!(key)), ("to".to_owned(), json!(to))]),
-            &[],
+            ADDRESS,
             BodyAs::One("fields", false),
             Writes::CasOrNew,
         ),
@@ -593,7 +597,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             },
             "DELETE …/types/<type>/records/<key>/links/<relation>/<to>",
             Map::from_iter([("key".to_owned(), json!(key)), ("to".to_owned(), json!(to))]),
-            &[],
+            ADDRESS,
             BodyAs::Nothing,
             Writes::Cas,
         ),
@@ -603,7 +607,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             },
             "POST …/verbs/<verb>",
             none,
-            &[],
+            ADDRESS,
             BodyAs::One("payload", false),
             Writes::Once,
         ),
@@ -613,7 +617,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             },
             "POST …/verbs/<verb>/<key>",
             arg("key", key),
-            &[],
+            ADDRESS,
             BodyAs::One("payload", false),
             Writes::Cas,
         ),
