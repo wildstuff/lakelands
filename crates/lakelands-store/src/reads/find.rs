@@ -2,6 +2,7 @@
 //! and one record by key.
 
 use super::*;
+use crate::purge::came_from;
 use lakelands_api::seam::kept_name;
 
 impl<'a> Reader<'a> {
@@ -80,15 +81,10 @@ impl<'a> Reader<'a> {
 
     fn find_ordered(&self, ty: &TypeName, find: &Find) -> Result<Found> {
         let decl = self.named_type(ty)?.clone();
-        // `brought_by` counts and does nothing else; a view's records
-        // hold no provenance to count by (lakelands#2198).
+        // `brought_by` only counts; a view holds no provenance (lakelands#2198).
         if find.brought_by.is_some() {
-            let paged = find.total
-                || find.retired
-                || find.cursor.is_some()
-                || find.after.is_some()
-                || find.offset.is_some()
-                || !find.order_by.is_empty();
+            let paged = find.total || find.retired || find.cursor.is_some() || find.after.is_some();
+            let paged = paged || find.offset.is_some() || !find.order_by.is_empty();
             if paged || !find.aggregate.as_ref().is_some_and(counts_only) {
                 return Err(Error::invalid(Case::BroughtByCountsOnly));
             }
@@ -293,10 +289,8 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// How many of a type's records `filter` selects that `source`
-    /// brought, as its reader is shown them: each record as `find` with
-    /// `with_meta` would answer it, held to the purge's own rule. Never
-    /// the engine's count, which knows no reader and no provenance.
+    /// How many records `filter` selects that `source` brought, by the
+    /// purge's rule over each as `find` with `with_meta` shows it.
     fn count_brought_by(
         &self,
         decl: &TypeDecl,
@@ -306,9 +300,7 @@ impl<'a> Reader<'a> {
         let mut n = 0;
         self.each_member(decl, filter, COUNT_PAGE, |r| {
             let shown = self.sight.visible(decl, r, true);
-            if shown.is_some_and(|r| crate::purge::came_from(&r.fields, &r.meta, source)) {
-                n += 1;
-            }
+            n += u64::from(shown.is_some_and(|r| came_from(&r.fields, &r.meta, source)));
             Ok(())
         })?;
         Ok(n)
@@ -678,8 +670,7 @@ impl Reader<'_> {
     }
 }
 
-/// Whether an aggregate only counts records: one or more `count()`
-/// measures with no field and no `by`, and no group.
+/// Whether an aggregate is one or more plain `count()` measures, ungrouped.
 fn counts_only(a: &Aggregate) -> bool {
     a.group_by.is_empty()
         && !a.measures.is_empty()

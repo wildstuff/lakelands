@@ -312,11 +312,9 @@ pub struct Find {
     /// Return each field's provenance with its value.
     #[serde(default)]
     pub with_meta: bool,
-    /// Count only the records this source brought: those of which the
-    /// reader would be shown, with `with_meta`, a field the source wrote
-    /// as it ingested. Given only with an `aggregate` of plain `count()`
-    /// measures; beside a page, `total`, `retired` or another aggregate,
-    /// it is refused.
+    /// Count only the records of which, with `with_meta`, the reader is
+    /// shown a field this source ingested; only with an `aggregate` of
+    /// plain `count()` measures, refused beside anything else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brought_by: Option<SourceId>,
     /// The values bound to the view's parameters.

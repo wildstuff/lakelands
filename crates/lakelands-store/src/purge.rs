@@ -152,8 +152,7 @@ pub(crate) fn brought_by(r: &StoredRecord, source: &SourceId) -> bool {
     came_from(&r.fields, &r.meta, source)
 }
 
-/// [`brought_by`] over a record's fields and their provenance, as a
-/// reader is shown them: `find` counts by it what a source brought.
+/// [`brought_by`] over fields and provenance as a reader is shown them.
 pub(crate) fn came_from(
     fields: &BTreeMap<FieldName, Value>,
     meta: &BTreeMap<FieldName, FieldMeta>,
