@@ -504,7 +504,7 @@ async fn a_key_apart_given_with_other_bytes_is_refused_where_the_fold_opens_its_
 
 check!(
     KEY_BACKED = a_key_deleted_or_swapped_between_two_backed_writes_is_refused,
-    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, a `recompute` is refused unavailable as `key_other` and then as `key_missing`, naming `crm` and the version, as an ingest is, and records nothing but its declaration, the two of them calling again once between them, the answer held, the output never sealed under the bytes held from before; with the key given back the held answer is recorded and `p1` reads `loud` Ada",
+    "058 (lakelands#1886): a backed output sealed under a source's key asks its version of the key store again before it is recorded, as an ingest's window does: after `p1`'s call failed, with other bytes given under `crm`'s key and then with that key deleted, an upsert of `p1`'s `note`, an input of `loud`, is refused unavailable as `key_other` and then as `key_missing`, naming `crm` and the version, as an ingest is; its own events stand, the output never sealed under the bytes held from before, each call made once; with the key given back the owed answer is recorded and `p1` reads `loud` Ada",
     reopens
 );
 
@@ -518,13 +518,15 @@ async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
     let l = Lake::of(store.as_ref());
     let (token, kind) = ("key_backed", KIND);
     let config = json!({"token": token, "echo": "name"});
+    let text = json!({"kind": "text"});
     l.declare_json(
         json!({"declare": "function", "name": "shout", "backing": kind,
-        "inputs": [{"name": "name", "type": {"kind": "text"}}], "config": config}),
+        "inputs": [{"name": "name", "type": text}, {"name": "note", "type": text}],
+        "config": config}),
     )
     .await?;
     let mut t = person();
-    let loud = computed_by("loud", StorageKind::Text, "shout", &["name"]);
+    let loud = computed_by("loud", StorageKind::Text, "shout", &["name", "note"]);
     t.fields.push(loud);
     l.declare(t).await?;
     unplug(token);
@@ -541,16 +543,21 @@ async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
         .ok_or_else(|| Failure::new("the key store gives no bytes for `crm`'s key"))?;
     let mut wrong = right;
     wrong[0] ^= 0xff;
-    let recompute = || l.cat.recompute(&l.own, Recompute::Function("shout".into()));
     let calls = made(token);
     let refusals = [
-        (Some(wrong), "given with other bytes", "key_other"),
-        (None, "deleted", "key_missing"),
+        (Some(wrong), "given with other bytes", "key_other", "one"),
+        (None, "deleted", "key_missing", "two"),
     ];
-    for (given, what, answer) in refusals {
+    for (given, what, answer, note) in refusals {
         keys.give((&lake, &crm), &k, given);
-        let before = store.head().await.must("reading the head")?;
-        let said = recompute().await;
+        let said = try_upsert(
+            l.cat.as_ref(),
+            &l.own,
+            "person",
+            "p1",
+            json!({"note": note}),
+        );
+        let said = said.await;
         let named = match said.as_ref().err().and_then(Error::situation) {
             Some(Situation::KeyOther { source, key, .. }) => {
                 answer == "key_other" && (source, key) == (&crm, &k)
@@ -562,42 +569,43 @@ async fn a_key_deleted_or_swapped_between_two_backed_writes_is_refused(
         };
         ensure!(
             named,
-            "with `crm`'s key `{k}` {what} after its call was made, `recompute` is refused \
-             unavailable as `{answer}` naming `crm` and the version, as an ingest is; it \
-             answered {said:?}"
+            "with `crm`'s key `{k}` {what} after its call was made, an upsert of `p1`'s \
+             `note` is refused unavailable as `{answer}` naming `crm` and the version, as an \
+             ingest is; it answered {said:?}"
         );
-        let recorded = events_after(store.as_ref(), before).await?;
-        let recorded = recorded
-            .iter()
-            .filter(|e| !matches!(e.body, EventBody::Declared { .. }));
-        let v = read(&l, "p1", "loud").await?;
+        let p1 = l.read("person", "p1").await?;
+        let (v, n) = (value(&p1, "loud"), value(&p1, "note"));
         ensure!(
-            recorded.count() == 0 && v != json!("Ada"),
-            "with `crm`'s key `{k}` {what} after its call was made, `recompute`'s output of \
-             `p1` is refused, never sealed under the bytes held from before: it records \
-             nothing but the declaration; `p1` reads `loud` {v}"
+            n == Some(&json!(note)) && v != Some(&json!("Ada")),
+            "with `crm`'s key `{k}` {what} after its call was made, the upsert's events \
+             stand and `p1` reads `note` {note}, its output of `loud` refused, never sealed \
+             under the bytes held from before; `p1` reads `note` {n:?}, `loud` {v:?}"
         );
     }
     let n = made(token) - calls;
     ensure!(
-        n == 1,
-        "the refused output's call is made once, its answer held; it was made {n} times"
+        n == 2,
+        "each refused upsert's call is made once, its answer held; they were made {n} times"
     );
     keys.give((&lake, &crm), &k, Some(right));
-    recompute()
+    l.cat
+        .recompute(&l.own, Recompute::Function("shout".into()))
         .await
         .must("recomputing with the key given back")?;
-    let v = read(&l, "p1", "loud").await?;
+    let p1 = filled(&l, "person", "p1", "loud").await?;
+    let v = value(&p1, "loud");
     ensure!(
-        v == json!("Ada"),
-        "with the key given back, `p1`'s output is recorded and reads `loud` Ada; it reads {v}"
+        v == Some(&json!("Ada")) && made(token) - calls == 2,
+        "with the key given back, `p1`'s held answer is recorded, no call made again, and \
+         `p1` reads `loud` Ada; it reads {v:?}, the call made {} times",
+        made(token) - calls
     );
     Ok(())
 }
 
 check!(
     KEY_SHARED_BATCH = a_key_refused_for_one_writes_output_is_not_another_writes_answer,
-    "058 (lakelands#2095): a key refusal answers the write whose own output it stopped, and no other: after `p1`'s embedding failed, with `crm`'s key deleted and then given with other bytes, a `recompute` of `person` is refused unavailable as `key_missing` and then as `key_other` naming `crm`; each time an ingest from `erp`, whose batch takes `p1`'s owed entry after its own, is answered, and its record reads its vector while `p1` reads none; with the key given back a `recompute` records `p1`'s",
+    "058 (lakelands#2095): a key refusal answers the write whose own output it stopped, and no other: after `p1`'s embedding failed, with `crm`'s key deleted and then given with other bytes, an upsert of `p1`'s `note`, an input of its embedding, is refused unavailable as `key_missing` and then as `key_other` naming `crm`; each time an ingest from `erp`, whose batch takes `p1`'s owed entry after its own, is answered, and its record reads its vector while `p1` reads none; with the key given back a `recompute` records `p1`'s",
     given,
     embedding
 );
@@ -615,7 +623,8 @@ async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
     let (lake, crm) = (store.lake().clone(), SourceId::from("crm"));
     let l = Lake::of(store.as_ref());
     let mut t = person();
-    t.fields.push(embedding("vec", 2, &["name"], EMBED_MODEL));
+    t.fields
+        .push(embedding("vec", 2, &["name", "note"], EMBED_MODEL));
     l.declare(t).await?;
     let ada = "Keyed Ada";
     unplug_text(ada);
@@ -629,7 +638,6 @@ async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
         .0;
     let mut wrong = right;
     wrong[0] ^= 0xff;
-    let recompute = || l.cat.recompute(&l.own, Recompute::Type("person".into()));
     let east = |v: &Value| {
         v.as_array()
             .is_some_and(|a| a.len() == 2 && a[0].as_f64() == Some(1.0))
@@ -646,7 +654,8 @@ async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
     ];
     for (given, what, answer, id, name) in refusals {
         keys.give((&lake, &crm), &k, given);
-        let said = recompute().await;
+        let said = try_upsert(l.cat.as_ref(), &l.own, "person", "p1", json!({"note": id}));
+        let said = said.await;
         let named = match said.as_ref().err().and_then(Error::situation) {
             Some(Situation::KeyMissing { source, key }) => {
                 answer == "key_missing" && (source, key) == (&crm, &k)
@@ -658,8 +667,8 @@ async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
         };
         ensure!(
             named,
-            "with `crm`'s key `{k}` {what}, `recompute` of `person` is refused unavailable \
-             as `{answer}` naming `crm`; it answered {said:?}"
+            "with `crm`'s key `{k}` {what}, an upsert of `p1`'s `note` is refused \
+             unavailable as `{answer}` naming `crm`; it answered {said:?}"
         );
         let other = source_record("person", id, json!({"id": id, "name": name}));
         let said = l.ingest("erp", vec![other]).await;
@@ -673,9 +682,11 @@ async fn a_key_refused_for_one_writes_output_is_not_another_writes_answer(
         );
     }
     keys.give((&lake, &crm), &k, Some(right));
-    recompute()
+    l.cat
+        .recompute(&l.own, Recompute::Type("person".into()))
         .await
         .must("recomputing with the key given back")?;
+    crate::fixture::recovered(&l, "person").await?;
     let v1 = read(&l, "p1", "vec").await?;
     ensure!(
         east(&v1),
