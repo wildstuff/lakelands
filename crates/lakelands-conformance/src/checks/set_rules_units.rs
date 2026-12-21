@@ -11,6 +11,7 @@ use super::only::holder;
 use super::set_rules::{entry, line, needs_migrate, posting};
 use lakelands_api::principal::WriteContext;
 
+use super::erase::rec as record;
 use crate::fixture::{head_unmoved, source_record};
 use crate::prelude::*;
 
@@ -259,14 +260,6 @@ async fn funded(l: &Lake, parent: &str, a: &str, b: &str) -> Held {
         .doing("feeding the second line")?;
     l.upsert("entry", parent, json!({"total": 100})).await?;
     Ok(())
-}
-
-fn record(ty: &str, key: &str, field: Option<&str>) -> Selection {
-    Selection::Record {
-        ty: ty.into(),
-        key: key.into(),
-        field: field.map(Into::into),
-    }
 }
 
 async fn retired_moved_and_taken_back_members_leave_the_set(store: Store) -> Held {

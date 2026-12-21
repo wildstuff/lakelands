@@ -58,7 +58,7 @@ async fn one(store: &dyn LakeStore, l: &Lake) -> Result<Position, Failure> {
     Ok(mid)
 }
 
-fn rec(ty: &str, key: &str, field: Option<&str>) -> Selection {
+pub(super) fn rec(ty: &str, key: &str, field: Option<&str>) -> Selection {
     Selection::Record {
         ty: ty.into(),
         key: key.into(),

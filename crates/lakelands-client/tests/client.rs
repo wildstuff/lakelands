@@ -1676,7 +1676,7 @@ async fn a_write_by_a_uniqueness_crosses_the_wire() {
     let store = common::memory_lake("addressed", Limits::default()).await;
     let lake = store.lake().clone();
     let decl = json!({"declare": "type", "name": "acct",
-        "fields": [{"name": "code", "type": {"kind": "text"}}],
+        "fields": [{"name": "code", "type": {"kind": "text"}, "authority": "shared"}],
         "unique": [{"name": "by_code", "fields": ["code"]}]});
     let cat = store.catalog(WriteContext::default());
     cat.declare(&owner(&lake), serde_json::from_value(decl).unwrap())
@@ -1710,4 +1710,105 @@ async fn a_write_by_a_uniqueness_crosses_the_wire() {
         };
         assert_eq!(key, Some(held.clone()));
     }
+    // An ingest line's `by` crosses too: it writes the record that holds
+    // the values, and makes none under its own key.
+    let line = SourceRecord {
+        source: None,
+        upstream: None,
+        ty: ty.clone(),
+        key: "h3".into(),
+        fields: code,
+        seen_at: None,
+        delivery: None,
+        resubmits: None,
+        line: None,
+        expected_version: None,
+        by: Some("by_code".into()),
+    };
+    let stream = lakelands_door_checks::stream::of(vec![line]);
+    let mut commits = cat
+        .ingest(&who, &SourceId::from("bank"), stream)
+        .await
+        .expect("the ingest starts");
+    for commit in lakelands_door_checks::stream::collect(&mut commits).await {
+        commit.expect("the line is committed");
+    }
+    let made = cat.get(&who, &ty, get("h3")).await;
+    assert!(made.is_err(), "{made:?}");
+}
+
+/// Each refusal of an address reaches the client as the case the server's
+/// store answers (133).
+#[tokio::test(flavor = "multi_thread")]
+async fn each_refusal_of_an_address_crosses_the_wire() {
+    let store = common::memory_lake("unaddressed", Limits::default()).await;
+    let lake = store.lake().clone();
+    let (addr, keys) = common::serve(store.clone()).await;
+    let remote = common::remote(addr, &lake, keys);
+    let cat = remote.catalog(WriteContext::default());
+    let near = store.catalog(WriteContext::default());
+    let (ty, who) = (TypeName::from("acct"), owner(&lake));
+    let declare = |unique: serde_json::Value| {
+        serde_json::from_value::<lakelands_api::write::Declaration>(
+            json!({"declare": "type", "name": "acct",
+            "fields": [{"name": "code", "type": {"kind": "text"}},
+                       {"name": "mail", "type": {"kind": "text"}}],
+            "unique": unique}),
+        )
+        .unwrap()
+    };
+    let unique = json!([{"name": "by_code", "fields": ["code"]},
+                        {"name": "by_mail", "fields": ["mail"]}]);
+    let said = |e: Error| serde_json::to_value(&e).unwrap().to_string();
+    let plain = WriteOpts::default;
+    cat.declare(&who, declare(json!([]))).await.unwrap();
+    for key in ["h1", "h2"] {
+        let code = patch(&[("code", json!("A"))]);
+        cat.upsert(&who, &ty, &key.into(), code, plain())
+            .await
+            .unwrap();
+    }
+    let there = cat
+        .declare(&who, declare(unique.clone()))
+        .await
+        .unwrap_err();
+    let here = near
+        .declare(&who, declare(unique.clone()))
+        .await
+        .unwrap_err();
+    assert!(said(there.clone()).contains("unique_left_broken"));
+    assert_eq!(said(there), said(here));
+    cat.retire(&who, &ty, &"h2".into(), plain()).await.unwrap();
+    cat.declare(&who, declare(unique)).await.unwrap();
+    let mail = patch(&[("mail", json!("b@x"))]);
+    cat.upsert(&who, &ty, &"h4".into(), mail, plain())
+        .await
+        .unwrap();
+
+    let by = || WriteOpts {
+        by: Some("by_code".into()),
+        ..plain()
+    };
+    let refused = [
+        ("h3", patch(&[("mail", json!("c@x"))]), "address_incomplete"),
+        ("h1", patch(&[("code", json!("Z"))]), "candidate_held"),
+        (
+            "h9",
+            patch(&[("code", json!("A")), ("mail", json!("b@x"))]),
+            "unique_held",
+        ),
+    ];
+    for (key, fields, code) in refused {
+        let key = RecordKey::from(key);
+        let there = cat.upsert(&who, &ty, &key, fields.clone(), by()).await;
+        let here = near.upsert(&who, &ty, &key, fields, by()).await;
+        let there = said(there.unwrap_err());
+        assert!(there.contains(code), "{there}");
+        assert_eq!(there, said(here.unwrap_err()));
+    }
+    let there = cat.retire(&who, &ty, &"h1".into(), by()).await;
+    let here = near.retire(&who, &ty, &"h1".into(), by()).await;
+    let there = said(there.unwrap_err());
+    assert!(there.contains("by_on_unaddressed"), "{there}");
+    assert_eq!(there, said(here.unwrap_err()));
 }

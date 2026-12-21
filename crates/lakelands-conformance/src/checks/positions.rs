@@ -49,7 +49,7 @@ check!(
     "009, 027 and the log format (lakelands#537): a record written forty times beside two others, re-keyed with them and retired, answers at every position a write left, from its first on, the state written last at or before it, and none before its first write, at its old key from the re-key on or from its retirement on; `find` there answers the records then in key order, with their total, a page of two at a time"
 );
 
-async fn counter(store: &dyn LakeStore) -> Result<Lake, Failure> {
+pub(super) async fn counter(store: &dyn LakeStore) -> Result<Lake, Failure> {
     let cat = doors(store);
     let ty = type_decl("counter", vec![field("n", StorageKind::Number)]);
     declare(cat.as_ref(), &owner(store), ty).await?;
