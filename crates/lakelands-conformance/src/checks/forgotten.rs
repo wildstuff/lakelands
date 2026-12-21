@@ -24,6 +24,7 @@ use crate::fixture::{get_at, source_record};
 use crate::prelude::*;
 
 check! { FORGOTTEN = a_forgotten_sources_values_read_as_erased_at_every_position, "058: `forget_preflight` names the records holding a source's erasable values, the values per field, the records it retires and those another hand co-owns, what is computed again, no plaintext, and the time it expects to hold the writer's lock; `forget_source` with that report appends `source_forgotten` naming the key's version, retires the records the source alone brought, closes the act with `act_whole`, destroys its keys and reclaims the storage; after it the source's values read as erased, with provenance saying `erased`, at the head and `as_of` before the act, and so do a derived field, a function's recorded output and a kept view's group computed from them, while a field that is not erasable keeps its history and another source's values stay; a rebuild answers the same; an ingest from the source is refused and appends nothing, a write elsewhere since the report leaves its id good, and forgetting it again answers it done and appends nothing", reopens }
+check! { FORGET_KEPT = a_forgettings_output_is_kept_through_a_compact, "130 and 040 (lakelands#2138): a compact never drops the `sys:forgotten` output of a forgotten source; its values read as erased at the head and as of before the act, and its ingest stays refused, appending nothing, after a compact and after a rebuild following it", reopens }
 check! { FORGET_CRASH = a_forgetting_a_crash_stopped_is_finished_by_the_next_writers_open, "058: a forgetting stopped after its event, before its keys are destroyed, and one stopped after its keys are destroyed, before its rebuild, each leave the source's ingest refused; the first is finished by the act's repeat on the same handle, the second by the road beside the writer's next open (099), each destroying the keys, rebuilding and reclaiming, appending no second event, and the values read as erased at every position once it is whole; an open after that changes nothing", reopens }
 check! { FORGET_PLAINTEXT = a_source_with_plaintext_values_in_the_log_is_not_forgotten, "058: a source's value written before its field was erasable is plaintext in the log; the preflight counts it, and `forget_source` is refused naming the count, appending nothing; so is a value written under a field's old name, before a migration renamed it to a field that is erasable now; `forget_sources` over a set holding such a source is refused whole, naming it, appending nothing (lakelands#1183)", reopens }
 check! { FORGET_IMPORT = an_export_imports_with_its_keys_or_with_its_forgetting, "058: an export holds a source's values sealed; imported with no key store it is refused as unbound, and with a key store that lacks the key as missing, each before anything is written; one whose ingest's seal names another source than its own, its hash made right, is refused naming the line, with nothing appended; imported with the key store it reads them plain; once the source is forgotten, its export imports with no key store, and the values arrive erased, provenance saying so; imported with a backup of the key store from before the act, the import finishes the act: the backup's keys are destroyed, and the first read answers the values erased", given }
@@ -2177,5 +2178,30 @@ async fn a_position_before_a_forgetting_restores_the_log_and_not_the_keys(
         !p1.fields.contains_key("name") && p1.meta.get("name").is_some_and(|m| m.erased),
         "restored through the act, crm's name reads as erased: {p1:?}"
     );
+    Ok(())
+}
+
+async fn a_forgettings_output_is_kept_through_a_compact(store: Store, reopen: Reopen) -> Held {
+    let (_keys, store) = reopen_with_keys(&reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    lake(&l).await?;
+    let before = people(store.as_ref(), &l).await?;
+    store
+        .forget_source(&"crm".into(), None)
+        .await
+        .must("forgetting crm")?;
+    for at in [None, Some(before)] {
+        erased(&l, at).await?;
+    }
+    store.compact().await.must("compacting the lake")?;
+    for at in [None, Some(before)] {
+        erased(&l, at).await?;
+    }
+    refused(store.as_ref(), &l).await?;
+    store.rebuild().await.must("rebuilding after the compact")?;
+    for at in [None, Some(before)] {
+        erased(&l, at).await?;
+    }
+    refused(store.as_ref(), &l).await?;
     Ok(())
 }

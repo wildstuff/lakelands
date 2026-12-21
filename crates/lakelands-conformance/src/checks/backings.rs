@@ -31,6 +31,11 @@ check!(
 );
 
 check!(
+    FUNCTION_OUTPUT_KEPT = a_functions_output_is_kept_through_a_compact,
+    "130 and 040 (lakelands#2138): a compact never drops the output of a function; a record written after it with the same input reads it and calls no backing, the first record reads as before, and so does a rebuild"
+);
+
+check!(
     FAILURE_CLEARS = a_failing_backing_clears_the_field_and_records_the_failure,
     "022 and 010, extended: a failure is recorded as {\"error\": …}, clears the field it fills, puts the reason in the field's metadata, and is not retried for the same input"
 );
@@ -731,5 +736,48 @@ async fn a_call_no_caller_waits_for_whose_output_the_lake_fails_to_record_reads_
             value(&r, "name")
         );
     }
+    Ok(())
+}
+
+async fn a_functions_output_is_kept_through_a_compact(store: Store) -> Held {
+    let token = "function_output_kept";
+    let l = places(store.as_ref(), json!({"token": token, "echo": "code"})).await?;
+    let at = l
+        .upsert("place", "p1", json!({"code": "AT"}))
+        .await?
+        .position();
+    let calls = made(token);
+    store.compact().await.must("compacting the lake")?;
+    l.upsert("place", "p2", json!({"code": "AT"})).await?;
+    store.rebuild().await.must("rebuilding the lake")?;
+    l.upsert("place", "p3", json!({"code": "AT"})).await?;
+    for key in ["p1", "p2", "p3"] {
+        let r = l.read("place", key).await?;
+        ensure!(
+            value(&r, "name") == Some(&json!("AT")),
+            "after a compact `{key}` reads the recorded output \"AT\"; it reads {:?}",
+            value(&r, "name")
+        );
+    }
+    ensure!(
+        made(token) == calls,
+        "after a compact, and a rebuild, a write with the recorded input calls no backing; it \
+         was called {} times more",
+        made(token) - calls
+    );
+    let then = l
+        .cat
+        .get(
+            &l.own,
+            &"place".into(),
+            crate::fixture::get_at("p1", Some(at)),
+        )
+        .await;
+    let then = then.must("reading `p1` as of its write")?.data;
+    ensure!(
+        then.fields.get("name") == Some(&json!("AT")),
+        "`p1` as of {at} reads \"AT\" after a compact; it reads {:?}",
+        then.fields.get("name")
+    );
     Ok(())
 }
