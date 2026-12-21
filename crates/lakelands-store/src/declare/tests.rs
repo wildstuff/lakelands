@@ -1,5 +1,5 @@
 use lakelands_api::error::Case;
-use lakelands_api::ontology::{FieldDecl, StorageKind, TypeDecl};
+use lakelands_api::ontology::{Derived, FieldDecl, MatchPair, RelationDecl, StorageKind, TypeDecl};
 use lakelands_api::write::Declaration;
 
 use super::*;
@@ -237,4 +237,68 @@ fn within_agrees_with_canonicals_bound_at_its_edge() {
         let neg = -(n as i64);
         assert_eq!(neg.serialize(Within).is_ok(), held);
     }
+}
+
+#[test]
+fn a_member_is_read_from_a_json_field_only_and_a_member_pair_stands_alone() {
+    let fields = |fields: &[(&str, StorageKind)]| {
+        let fields = fields.iter().map(|(f, k)| FieldDecl::of(*f, *k));
+        fields.collect()
+    };
+    let mut pot = TypeDecl {
+        fields: fields(&[("name", StorageKind::Text), ("n", StorageKind::Number)]),
+        ..TypeDecl::named("pot")
+    };
+    pot.key = vec!["name".into()];
+    let mut o = Ontology::default();
+    o.put(Declaration::Type(pot), 1, None);
+    let judged = |r: RelationDecl| {
+        let d = TypeDecl {
+            fields: fields(&[("pots", StorageKind::Json), ("status", StorageKind::Text)]),
+            relations: vec![r],
+            ..TypeDecl::named("mandate")
+        };
+        let e = check_declaration(&o, &Declaration::Type(d), false).err()?;
+        Some(e.case().expect("a case").case.clone())
+    };
+    let via = |via: Option<&str>, member: &str| RelationDecl {
+        via: via.map(Into::into),
+        member: Some(member.into()),
+        ..RelationDecl::to("r", "pot")
+    };
+    let pairs = |pairs: &[(&str, &str)]| RelationDecl {
+        derived: Some(Derived {
+            pairs: (pairs.iter())
+                .map(|(from, to)| MatchPair {
+                    from: (*from).into(),
+                    member: Some("name".into()),
+                    to: (*to).into(),
+                })
+                .collect(),
+            filter: None,
+        }),
+        ..RelationDecl::to("r", "pot")
+    };
+
+    assert_eq!(judged(via(Some("pots"), "name")), None);
+    assert_eq!(judged(pairs(&[("pots", "name")])), None);
+    for r in [
+        via(None, "name"),
+        via(Some("status"), "name"),
+        via(Some("pots"), ""),
+        pairs(&[("status", "name")]),
+    ] {
+        let case = judged(r);
+        assert!(
+            matches!(case, Some(Case::MemberMisplaced { .. })),
+            "{case:?}"
+        );
+    }
+    let case = judged(pairs(&[("pots", "name"), ("status", "name")]));
+    assert!(
+        matches!(case, Some(Case::MemberPairNotAlone { .. })),
+        "{case:?}"
+    );
+    let case = judged(pairs(&[("pots", "n")]));
+    assert!(matches!(case, Some(Case::PairKinds { .. })), "{case:?}");
 }

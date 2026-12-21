@@ -47,7 +47,7 @@ use lakelands_api::quarantine::{
     ClosedWhy, HostRefused, QuarantineClose, QuarantineFilter, QuarantineFull, QuarantineId,
     QuarantineState, Quarantined, Quarantining,
 };
-use lakelands_api::record::Origin;
+use lakelands_api::record::{Origin, StoredRecord};
 use lakelands_api::seam::DataKey;
 use lakelands_api::write::{Committed, IngestOpts};
 use lakelands_api::{
@@ -490,6 +490,9 @@ fn judge(
         open: BTreeMap::new(),
     };
     let (mut quarantined, mut ids) = (Vec::new(), Vec::new());
+    let last: BTreeMap<_, _> = (records.iter().enumerate())
+        .map(|(i, r)| ((&r.ty, &r.key), i))
+        .collect();
     let mut addressed = Vec::new();
     // Where the call refuses whole on a conflict and does not quarantine,
     // the first refusal not a conflict, kept while versions are compared.
@@ -557,6 +560,15 @@ fn judge(
                 held.push(index);
                 return Ok(());
             };
+            // A uniqueness is judged as the record is planned, so that the
+            // record that brings a duplicate is the one refused (133).
+            // A holder the window writes again later may free the value: the
+            // call's end judges that (a swap lands).
+            let decl = d.at.sight.ty(&r.ty)?;
+            let later = |h: &StoredRecord| last.get(&(&h.ty, &h.key)).is_some_and(|l| *l > i);
+            if let Some(e) = d.unique_broken(decl, &plan.after, plan.before.clone(), &later)? {
+                return Err(e);
+            }
             let planned = d.planned(plan)?.drafts.into_iter();
             drafts.extend(planned.map(|p| Draft {
                 delivery: r.delivery.clone(),

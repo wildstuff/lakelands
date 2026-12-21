@@ -24,7 +24,11 @@ of a field of the owning type and a field of the target type:
   storage kind, one a key may be (text, a reference, a decimal, a
   number, a boolean, a date-time or a date). `declare` refuses a pair
   of two kinds, naming both fields, since values of two kinds are never
-  identical and the pair would match nothing silently.
+  identical and the pair would match nothing silently. A pair may
+  instead name a `member` of the objects a `json` field of the owning
+  type holds, matched against a text or reference field of the target;
+  such a pair stands alone
+  (`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
 - **Read-only, resolved when a walk reads it.** The store walks it (026)
   like any relation: in a pattern step, both ways through `inverse`, in
   a neighbourhood or a path, and in `degree` and `components`. The edges
@@ -41,7 +45,9 @@ of a field of the owning type and a field of the target type:
   through the text index they already keep for every string field. A
   number or a boolean is not in that index, so a match over numbers is
   walked by scanning the type: correct on every engine, and slower at
-  scale. No numeric index is kept.
+  scale. No numeric index is kept. A member pair (134) asks `scan` for
+  the targets out of the owning record, and scans the owning type into a
+  target, since no index holds an array's members.
 - **Rights (024).** A walk over a derived relation probes its matched
   fields on both sides. A principal that sees one of them masked is
   refused `not_granted`, naming the field, because whether an edge

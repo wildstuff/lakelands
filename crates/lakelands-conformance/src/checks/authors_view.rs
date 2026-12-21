@@ -158,6 +158,7 @@ async fn hiding(l: &Lake, store: &dyn LakeStore) -> Result<Principal, Failure> {
     let net = derived("net", StorageKind::Text, "gross", &["gross", "salary"]);
     whole.fields.push(net);
     let pairs = vec![MatchPair {
+        member: None,
         from: "ref".into(),
         to: "code".into(),
     }];

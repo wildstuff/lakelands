@@ -20,8 +20,9 @@
 //! - **Links.** A relation carried by a field (`via`) links a record to
 //!   the record of the relation's target whose key is that field's text
 //!   value, or, where the field holds an array, to that of each distinct
-//!   string element ([`keys_of`]); the links into a record are those of
-//!   every type with such a relation to its type.
+//!   string element ([`keys_of`]), and under the relation's `member` that
+//!   of each object element's member string (134); the links into a
+//!   record are those of every type with such a relation to its type.
 //! - **Full text.** A type's searchable text fields go through the one
 //!   token pipeline (`crate::stem`), stemmed by the type's language, as
 //!   they stand at the head; a record scores the number of distinct query
@@ -2738,13 +2739,20 @@ impl PlaceKey {
 
 /// The keys a field-carried relation reads in `value`: a string is one
 /// key, an array its distinct string elements in key order, and anything
-/// else, an element that is no string included, none.
-pub fn keys_of(value: &Value) -> BTreeSet<&str> {
-    match value {
-        Value::String(key) => BTreeSet::from([key.as_str()]),
-        Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
-        _ => BTreeSet::new(),
-    }
+/// else, an element that is no string included, none. Under a `member`,
+/// the value is an object or an array of them, and a key is the string an
+/// object holds under that name; anything else gives none.
+pub fn keys_of<'a>(value: &'a Value, member: Option<&FieldName>) -> BTreeSet<&'a str> {
+    let items = match value {
+        Value::Array(items) => items.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    (items.iter())
+        .filter_map(|item| match member {
+            Some(member) => item.as_object()?.get(member.as_str())?.as_str(),
+            None => item.as_str(),
+        })
+        .collect()
 }
 
 /// The links `record` declares over the relations of `decl` carried by a
@@ -2759,7 +2767,8 @@ pub fn links_of(
         .filter(|r| relation.is_none_or(|want| *want == r.name))
         .filter_map(|r| Some((r, record.fields.get(r.via.as_ref()?)?)))
         .flat_map(|(r, value)| {
-            keys_of(value).into_iter().map(|to| Edge {
+            let keys = keys_of(value, r.member.as_ref());
+            keys.into_iter().map(|to| Edge {
                 from: (record.ty.clone(), record.key.clone()),
                 relation: r.name.clone(),
                 to: (r.target.clone(), RecordKey::from(to)),

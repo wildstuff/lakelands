@@ -269,6 +269,11 @@ pub(crate) const REFUSED_SINCE: u32 = 30;
 /// (`docs/decisions/133-a-type-may-declare-fields-no-two-records-in-force-share-and-a-write-may-address-a-record-by-them.md`).
 pub(crate) const UNIQUE_SINCE: u32 = 31;
 
+/// The log format that brought a relation declaration's `member` and a
+/// match pair's
+/// (`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
+pub(crate) const RELATION_MEMBER_SINCE: u32 = 31;
+
 /// The log format that writes a recorded `vector` as [`vector_text`]: an
 /// event of an earlier one holds its numbers and reads as it was written.
 #[doc(hidden)]
@@ -407,6 +412,14 @@ fn steps(c: &lakelands_api::ontology::ConstraintDecl) -> bool {
     c.holds
         .parsed()
         .is_ok_and(|e| e.steps().iter().any(|(r, _)| c.over.as_ref() != Some(r)))
+}
+
+/// Whether `body` declares a type, or migrates one to a shape, with a
+/// relation carried by a member, or with a member pair.
+fn carries_member(body: &EventBody) -> bool {
+    (types_in(body).iter().flat_map(|t| &t.relations)).any(|r| {
+        r.member.is_some() || (r.derived.iter().flat_map(|d| &d.pairs)).any(|p| p.member.is_some())
+    })
 }
 
 /// Whether this release reads an event written in log format `v`: from
@@ -576,6 +589,13 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             member: "unique".to_owned(),
             v: event.v,
             since: UNIQUE_SINCE,
+        });
+    }
+    if event.v < RELATION_MEMBER_SINCE && carries_member(&event.body) {
+        return Some(Flaw::MemberSince {
+            member: "member".to_owned(),
+            v: event.v,
+            since: RELATION_MEMBER_SINCE,
         });
     }
     if event.v < VECTOR_SINCE && base64_vector(&event.body) {

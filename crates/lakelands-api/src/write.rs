@@ -1435,7 +1435,7 @@ impl Migration {
                 return Err(wrong(Case::RelationRenameNotOnce));
             }
             let kept = |r: &'a RelationDecl| {
-                let carried = (&r.via, &r.derived, &r.target, r.cardinality);
+                let carried = (&r.via, &r.member, &r.derived, &r.target, r.cardinality);
                 (carried, &r.fields, r.authority)
             };
             if kept(was) != kept(is) {

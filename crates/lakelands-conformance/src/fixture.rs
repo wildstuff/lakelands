@@ -16,7 +16,8 @@ use std::task::{Context, Poll};
 use futures_core::Stream;
 use lakelands_api::error::{Case, Printed, Said};
 use lakelands_api::ontology::{
-    Authority, EmbedDecl, FieldDecl, Measure, StorageKind, TypeDecl, ViewDecl, ViewParam,
+    Authority, Cardinality, Derived, EmbedDecl, FieldDecl, MatchPair, Measure, RelationDecl,
+    StorageKind, TypeDecl, ViewDecl, ViewParam,
 };
 use lakelands_api::principal::TypeGrants;
 use lakelands_api::query::{Depth, Pattern, Projection, Search, SearchMode, Start, Step, Walk};
@@ -1707,4 +1708,74 @@ async fn coverage_until(l: &Lake, ty: &str, done: fn(&VectorCoverage) -> bool) -
     };
     let late = || Failure::new(format!("`{ty}`'s embeddings were not all asked in time"));
     swept(done).await?.ok_or_else(late)
+}
+
+/// `pot` keyed by `name`, and `mandate`, whose `json` field `pots` carries
+/// `relation` (134); then the pots `core`, `growth` and `cash`.
+pub async fn mandates(l: &Lake, relation: RelationDecl) -> Held {
+    let fields = vec![
+        field("name", StorageKind::Text),
+        field("weight", StorageKind::Number),
+    ];
+    let mut pot = type_decl("pot", fields);
+    pot.key = vec!["name".into()];
+    l.declare(pot).await?;
+    l.declare(mandate(relation)).await?;
+    for key in ["core", "growth", "cash"] {
+        l.upsert("pot", key, serde_json::json!({"name": key}))
+            .await?;
+    }
+    Ok(())
+}
+
+/// `mandate` with `relation`, over its `pots` or a text `status`.
+pub fn mandate(relation: RelationDecl) -> TypeDecl {
+    let fields = vec![
+        field("pots", StorageKind::Json),
+        field("status", StorageKind::Text),
+    ];
+    let mut ty = type_decl("mandate", fields);
+    ty.relations = vec![relation];
+    ty
+}
+
+/// The relation `pots` carried by the member `member` of `via`'s objects.
+pub fn member_via(via: Option<&str>, member: &str) -> RelationDecl {
+    RelationDecl {
+        cardinality: Cardinality::ManyToMany,
+        via: via.map(Into::into),
+        member: Some(member.into()),
+        ..RelationDecl::to("pots", "pot")
+    }
+}
+
+/// The derived relation `name`, matching the names `pots` holds to `to`.
+pub fn member_pair(name: &str, to: &str) -> RelationDecl {
+    let pair = MatchPair {
+        from: "pots".into(),
+        member: Some("name".into()),
+        to: to.into(),
+    };
+    RelationDecl {
+        cardinality: Cardinality::ManyToMany,
+        derived: Some(Derived {
+            pairs: vec![pair],
+            filter: None,
+        }),
+        ..RelationDecl::to(name, "pot")
+    }
+}
+
+/// A walk over `pots` from the `ty` record `key`, at `at` or the head, as
+/// [`walked`] tells it.
+pub async fn pots(
+    l: &Lake,
+    ty: &str,
+    key: &str,
+    walk: Walk,
+    at: Option<Position>,
+) -> Result<String, Failure> {
+    let mut p = pattern(ty, Some(key), vec![step("pots", walk)], Projection::Graph);
+    p.at.as_of = at;
+    Ok(walked(l, &l.own, p).await?.0)
 }

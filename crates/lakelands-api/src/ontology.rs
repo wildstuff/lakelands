@@ -1421,6 +1421,13 @@ pub struct RelationDecl {
     /// is carried by a field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<FieldName>,
+    /// The member of the objects in the `json` field `via` names that
+    /// carries the key: each object element, or the object the field
+    /// holds, whose member is a string gives one link to it; one name, one
+    /// level
+    /// (`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<FieldName>,
     /// Fields of the link itself, for a relation carried by link records
     /// (neither `via` nor `derived`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1500,7 +1507,13 @@ impl Derived {
 pub struct MatchPair {
     /// A field of the owning type.
     pub from: FieldName,
-    /// A field of the target type, of the same storage kind.
+    /// The member of the objects in the `json` field `from` whose strings
+    /// are matched against `to`, a text or reference field; such a pair
+    /// is the match's only one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<FieldName>,
+    /// A field of the target type, of the same storage kind; under a
+    /// `member`, a text or reference field.
     pub to: FieldName,
 }
 

@@ -619,6 +619,7 @@ async fn the_door_refuses_what_this_release_does_not_hold() {
         cardinality: Default::default(),
         inverse: None,
         via: Some("b".into()),
+        member: None,
         fields: vec![field("since", StorageKind::DateTime)],
         authority: Default::default(),
         description: None,

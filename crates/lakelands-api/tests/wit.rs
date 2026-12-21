@@ -290,8 +290,10 @@ fn embed_decl() -> EmbedDecl {
 
 fn relation_decl() -> RelationDecl {
     RelationDecl {
+        member: Some("name".into()),
         derived: Some(lakelands_api::ontology::Derived {
             pairs: vec![lakelands_api::ontology::MatchPair {
+                member: Some("name".into()),
                 from: "f".into(),
                 to: "g".into(),
             }],
@@ -1398,6 +1400,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     retired: true,
                     aggregate: Some(aggregate()),
                     with_meta: true,
+                    brought_by: Some("s1".into()),
                     at: read_at(),
                     params: params(),
                 }),
