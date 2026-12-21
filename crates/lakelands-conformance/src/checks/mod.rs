@@ -492,6 +492,7 @@ pub const ALL: &[Check] = &[
     provenance::VALID_TIME_IS_A_DATE_TIME,
     provenance::FIELD_PROVENANCE,
     provenance::BASE_PER_RECORD,
+    provenance::COUNT_BROUGHT_BY_SOURCE,
     masking::MASKED_AND_ABSENT,
     masking::BUILT_FROM_HIDDEN,
     computed_inputs::COMPUTED_AS_ITS_INPUTS,

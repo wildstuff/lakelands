@@ -149,9 +149,17 @@ type Names<'a> = Vec<(&'a FieldName, &'a TypeName, Option<&'a FieldName>)>;
 /// holds a value came from it. A record whose values from the source were
 /// all cleared since holds none of it.
 pub(crate) fn brought_by(r: &StoredRecord, source: &SourceId) -> bool {
-    r.fields.keys().any(|f| {
-        r.meta
-            .get(f)
+    came_from(&r.fields, &r.meta, source)
+}
+
+/// [`brought_by`] over fields and provenance as a reader is shown them.
+pub(crate) fn came_from(
+    fields: &BTreeMap<FieldName, Value>,
+    meta: &BTreeMap<FieldName, FieldMeta>,
+    source: &SourceId,
+) -> bool {
+    fields.keys().any(|f| {
+        meta.get(f)
             .is_some_and(|m| m.origin == Origin::Source && m.source.as_ref() == Some(source))
     })
 }

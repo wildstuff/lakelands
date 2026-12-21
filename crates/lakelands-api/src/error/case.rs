@@ -1380,6 +1380,8 @@ catalog! {
         AggregateHere { name: String } => "{name}() folds a set of records and has no meaning here",
         /// An aggregate other than `count` with no argument.
         AggregateNeedsField { name: String } => "{name}() needs a field",
+        /// A `brought_by` beside anything but a count of the records.
+        BroughtByCountsOnly => "`brought_by` counts the records a source brought, and only that: give it with an `aggregate` of `count()` measures alone, and no page, `total`, `retired` or other aggregate",
         /// A `date_bucket` given neither a unit nor a width and an origin.
         BucketArguments => "date_bucket() takes a calendar unit quoted ('day', 'week', 'month', 'quarter' or 'year'), and no origin but the time zone it is cut in quoted or none, or a width above zero and the origin its windows are counted from, as in date_bucket(t, 'day', 'Europe/Berlin') or date_bucket(t, 30d, origin)",
         /// A `date_bucket` unit it does not know.

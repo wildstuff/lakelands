@@ -1025,6 +1025,8 @@ catalog! {
         } => "there is no lake `{lake}` [in the schema `{schema}`|where its location says]; open it with `create` to make it",
         /// This server serves no lake of the name.
         NotServed { lake: String } => "this server serves no lake `{lake}`",
+        /// The host closed the lake for a while; it is served again when the host reopens it. The store never says it: a host says it of a lake it closed.
+        Closed { lake: String } => "lake `{lake}` is closed for now; nothing was read or written",
         /// The lake that lends a borrowed type could not be opened or did not answer; its own situation goes to the host's log, never into the answer, and `{ty}` is the borrowing lake's name for the type.
         LenderUnreachable { lake: String, #[serde(rename = "type")] ty: TypeName } => "the lake `{lake}` that lends `{ty}` cannot answer now",
         /// A connection or a principal sent more requests in a second than the server's bound on its rate.

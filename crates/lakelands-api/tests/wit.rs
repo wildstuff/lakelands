@@ -1400,6 +1400,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                     retired: true,
                     aggregate: Some(aggregate()),
                     with_meta: true,
+                    brought_by: Some("s1".into()),
                     at: read_at(),
                     params: params(),
                 }),
