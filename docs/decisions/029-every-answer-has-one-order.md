@@ -4,6 +4,8 @@ The rules of this record moved to
 `docs/decisions/025-full-text-match-sets-are-the-same-on-every-engine.md`
 at lakelands#817. The number is not reused.
 
+*Amended 2026-12-21 (lakelands#2062):* a text field's values order as text, never as numbers; see 025.
+
 | what this record held | where it is now |
 |---|---|
 | sorted records: the sort keys, the one order across kinds, the position a cursor carries, `after` (lakelands#201), `latest` (lakelands#196) | `025 § Every answer of more than one thing has one order` |

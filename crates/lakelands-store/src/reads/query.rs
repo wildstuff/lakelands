@@ -975,7 +975,7 @@ impl<'a> Reader<'a> {
         let mut keyed: Vec<_> = (held.into_iter().enumerate())
             .map(|(i, (vals, start, b))| ((vals, RecordKey::from(format!("{i:020}"))), (start, b)))
             .collect();
-        keyed.sort_by(|a, b| Self::compare(&order, &a.0, &b.0));
+        keyed.sort_by(|a, b| Self::compare((&order, None), &a.0, &b.0));
         // Sorted first: an order may read a path `fields` leaves out. The
         // page's rows alone are bound again.
         let next_cursor = (keyed.len() > offset + limit)

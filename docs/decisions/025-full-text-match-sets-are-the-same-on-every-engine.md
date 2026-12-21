@@ -1001,6 +1001,12 @@ the answer and the same on every engine:
   numbers (and text that reads as one), then instants, then text, then
   booleans, then JSON values — and within a kind as the evaluator
   compares them.
+  booleans, then JSON values — and within a kind as the evaluator
+  compares them. *Amended 2026-12-21 (lakelands#2062):* the kind of a
+  value of a text, reference or bytes field is text, however it looks
+  (`'10'` orders before `'9'`); only a number or decimal field's value
+  ranks as a number, and `cmp_values_as` takes the field's kind where
+  it is known.
   A position in this order is a row's sort values and its key: a cursor
   carries one, and `find`'s `after` names one in the open, continuing
   strictly after it at the caller's own read position — the head unless

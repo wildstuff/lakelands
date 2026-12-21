@@ -212,6 +212,7 @@ fn stands(asof: &mut AsOf<'_>, e: &Event, cause: Position) -> Result<bool> {
                 preceding: None,
                 paired: None,
                 now: e.known_at,
+                decl: Some(on),
             };
             let settings = (&shape.settings, t.when_strict);
             Ok(at_head(asof.view(cause)?, max, |h| {

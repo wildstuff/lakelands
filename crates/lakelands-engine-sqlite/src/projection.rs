@@ -1551,7 +1551,12 @@ pub(crate) fn index_record(
              (SELECT id FROM search_rows WHERE ty = ?1 AND key = ?2)",
         )?;
     }
-    for (field, sort_key) in engines::order_rows(sorted, decl, r) {
+    // A kept name's rows order by its view's kinds.
+    let view = match engines::kept_view(&r.ty).filter(|_| !sorted.is_empty()) {
+        Some(v) => type_at(conn, &v, None)?,
+        None => None,
+    };
+    for (field, sort_key) in engines::order_rows(sorted, view.as_ref().or(decl), r) {
         let q = "INSERT INTO sort_index (ty, field, key, sort_key) VALUES (?1, ?2, ?3, ?4)";
         run(conn, q, params![ty, field.as_str(), key, sort_key])?;
     }

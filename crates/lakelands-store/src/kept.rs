@@ -248,7 +248,7 @@ impl Kept {
                 view: o.ty(ty).is_ok_and(|t| t.view.is_some()),
                 filter,
                 group_by: by,
-                keeping: Keeping::of(&measures),
+                keeping: Keeping::of(&measures).over(o.ty(ty).ok()),
                 measures,
             })
         };
@@ -701,11 +701,13 @@ impl At<'_> {
             false => (r.fields.clone(), Some(&r.meta)),
             true => (shown(r.clone(), &src.ty, face == 1)?.fields, None),
         };
+        let decl = self.ontology.ty(&src.ty).ok();
         let filter = src.filter.as_ref();
-        if !filter.is_none_or(|w| crate::reads::holds(w, &fields, meta, self.settings, EPOCH)) {
+        if !filter.is_none_or(|w| crate::reads::holds(w, &fields, meta, self.settings, EPOCH, decl))
+        {
             return None;
         }
-        let value = |k| key_value(k, (&fields, meta), Some(self.settings), EPOCH);
+        let value = |k| key_value(k, (&fields, meta), Some(self.settings), EPOCH, decl);
         let own = &kept.decl.key;
         let by: Row = (own.iter().zip(&src.group_by))
             .map(|(to, from)| (to.clone(), value(from)))
@@ -2147,7 +2149,8 @@ fn computed(
     let own = &kept.decl.key;
     let mut folds = Vec::with_capacity(kept.sources.len());
     for src in &kept.sources {
-        let mut members = Grouping::new(src.group_by.clone(), &src.measures, EPOCH);
+        let mut members = Grouping::new(src.group_by.clone(), &src.measures, EPOCH)
+            .over(at.ontology.ty(&src.ty).ok());
         let ty = match src.view {
             true => kept_name(&src.ty),
             false => src.ty.clone(),

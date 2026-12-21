@@ -36,6 +36,11 @@ check!(
     "012 and 011: `null` in a patch clears the field; it is not a value the value type must allow"
 );
 
+check!(
+    TEXT_COMPARES_AS_TEXT = a_field_orders_by_its_declared_type_never_by_how_its_value_looks,
+    "023 and 029, amended (lakelands#2062): two values of a text field compare as text (`'10' < '9'`, `'007' < '7'`, in a rule, in `highest` and `lowest`, in an `order_by`, live and after a rebuild), while a number field compares as a number (`10 > 9`); a text field is never a number to a number literal (`code = 7` holds for none), and a literal against a number field is still read as a number"
+);
+
 async fn one_field(store: &dyn LakeStore, name: &str, ty: FieldType) -> Result<Lake, Failure> {
     let l = Lake::of(store);
     let v = FieldDecl {
@@ -553,6 +558,119 @@ async fn a_page_ordered_by_a_geo_or_json_field_takes_the_rulebooks_fallback_orde
                 );
             }
         }
+    }
+    Ok(())
+}
+
+async fn a_field_orders_by_its_declared_type_never_by_how_its_value_looks(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let rise = |holds: &str| json!([{"name": "c", "holds": holds}]);
+    l.declare_json(super::constraints_extremes::typed(
+        "item",
+        "no code n:number",
+        json!([]),
+    ))
+    .await?;
+    for (key, code, n) in [
+        ("a", "9", 9),
+        ("b", "10", 10),
+        ("c", "7", 7),
+        ("d", "007", 7),
+    ] {
+        l.upsert("item", key, json!({"code": code, "n": n})).await?;
+    }
+    let keys_of = |filter: &'static str| {
+        let l = &l;
+        async move {
+            let mut got: Vec<String> = l
+                .all_found("item", find_where(filter))
+                .await?
+                .iter()
+                .map(|r| r.key.as_str().to_owned())
+                .collect();
+            got.sort();
+            Ok::<_, Failure>(got)
+        }
+    };
+    let ordered = |by: &'static str| {
+        let l = &l;
+        async move {
+            let find = Find {
+                order_by: vec![order(by, OrderBy::Value, Direction::Asc)],
+                ..Find::default()
+            };
+            let got: Vec<String> = l
+                .all_found("item", find)
+                .await?
+                .iter()
+                .map(|r| r.key.as_str().to_owned())
+                .collect();
+            Ok::<_, Failure>(got)
+        }
+    };
+    for (filter, want) in [
+        ("code < '9'", vec!["b", "c", "d"]),
+        ("code > '7'", vec!["a"]),
+        ("code = '7'", vec!["c"]),
+        ("code = '007'", vec!["d"]),
+        ("code = 7", vec![]),
+        ("n < 9", vec!["c", "d"]),
+        ("n = 7", vec!["c", "d"]),
+        ("n > '9'", vec!["b"]),
+    ] {
+        let got = keys_of(filter).await?;
+        ensure!(
+            got == want,
+            "`{filter}` over a text `code` and a number `n` must hold for {want:?}; it held for {got:?}"
+        );
+    }
+    let by_code = ordered("code").await?;
+    ensure!(
+        by_code == ["d", "b", "c", "a"],
+        "an order by the text `code` must be '007', '10', '7', '9' ({:?}); it was {by_code:?}",
+        ["d", "b", "c", "a"]
+    );
+    let by_n = ordered("n").await?;
+    ensure!(
+        by_n[2..] == ["a", "b"] && by_n[..2].contains(&"c".to_owned()),
+        "an order by the number `n` must be 7, 7, 9, 10; it was {by_n:?}"
+    );
+    // `highest` and `lowest` in a rule.
+    let rises = rise("code is null or highest(code) is null or code > highest(code)");
+    l.declare_json(super::constraints_extremes::typed(
+        "climb", "no code", rises,
+    ))
+    .await?;
+    let put = |no: &'static str, code: &'static str| {
+        try_upsert(l.cat.as_ref(), &l.own, "climb", no, json!({"code": code}))
+    };
+    put("1", "9").await.must("a first text")?;
+    put("2", "10")
+        .await
+        .must_fail("a '10' after a '9': as text it is below it")?;
+    put("2", "a").await.must("a text above '9'")?;
+    let falls = rise("code is null or lowest(code) is null or code < lowest(code)");
+    l.declare_json(super::constraints_extremes::typed("sink", "no code", falls))
+        .await?;
+    let put = |no: &'static str, code: &'static str| {
+        try_upsert(l.cat.as_ref(), &l.own, "sink", no, json!({"code": code}))
+    };
+    put("1", "10").await.must("a first text")?;
+    put("2", "9")
+        .await
+        .must_fail("a '9' after a '10': as text it is above it")?;
+    put("2", "007").await.must("a text below '10'")?;
+    let rises = rise("n is null or highest(n) is null or n > highest(n)");
+    l.declare_json(super::constraints_extremes::typed(
+        "count",
+        "no n:number",
+        rises,
+    ))
+    .await?;
+    for (no, n) in [("1", 9), ("2", 10)] {
+        try_upsert(l.cat.as_ref(), &l.own, "count", no, json!({"n": n}))
+            .await
+            .must("a number above the greatest")?;
     }
     Ok(())
 }

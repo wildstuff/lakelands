@@ -315,6 +315,7 @@ impl Decide<'_> {
             preceding: Some(&preceding),
             paired: Some(&paired),
             now,
+            decl: Some(on),
         };
         let settings = (self.at.settings, strict);
         Ok(self.with_heads(|h| holds((h, self.ontology, on), after, e, scope, settings)))
@@ -405,6 +406,7 @@ impl Decide<'_> {
                             meta: Some(&r.meta),
                             settings: Some(self.at.settings),
                             now,
+                            decl: o.ty(&r.ty).ok(),
                         };
                         let is = !r.retired
                             && self.with_heads(|h| {
@@ -611,7 +613,7 @@ pub(super) fn link_from(
 /// `far` reaches it, and only where the evaluation comes to the path.
 pub(super) struct Across<'a> {
     o: &'a Ontology,
-    on: &'a TypeDecl,
+    pub(super) on: &'a TypeDecl,
     far: Far<'a>,
     link: Link<'a>,
     /// The record at a key, whoever is answered it.
@@ -826,6 +828,10 @@ pub(super) struct VerbScope<'a, S = RecordScope<'a>> {
 }
 
 impl<S: Scope> Scope for VerbScope<'_, S> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        self.record.kind(path)
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         let member = lakelands_core::derive::payload_member(path);
         match self.payload.zip(member) {
@@ -895,6 +901,10 @@ pub(crate) struct Stepped<'s, S> {
 }
 
 impl<S: Scope> Scope for Stepped<'_, S> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        self.inner.kind(path)
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         if let [r, f] = path
             && let Some(v) = self.steps.get(&(r.clone(), f.clone()))

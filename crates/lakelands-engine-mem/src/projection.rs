@@ -1047,7 +1047,7 @@ impl Projection {
             }
         }
         let record = &record;
-        let decl = self.type_at(ty, Some(Position(u64::MAX))).cloned();
+        let decl = self.order_decl(ty, Some(Position(u64::MAX))).cloned();
         let fields = self.sorted_fields(ty);
         let rows: RecordRows = lakelands_core::engines::order_rows(&fields, decl.as_ref(), record)
             .into_iter()
@@ -1527,6 +1527,13 @@ impl Projection {
             Declaration::Type(t) => Some(t),
             _ => None,
         }
+    }
+
+    /// The declaration that orders `ty`'s rows: its own, and for a kept
+    /// name its view's, whose group fields carry the kinds the order reads.
+    pub(crate) fn order_decl(&self, ty: &TypeName, at: Option<Position>) -> Option<&TypeDecl> {
+        let declared = lakelands_core::engines::kept_view(ty);
+        self.type_at(declared.as_ref().unwrap_or(ty), at)
     }
 
     /// Every type declaration in force at `at`.

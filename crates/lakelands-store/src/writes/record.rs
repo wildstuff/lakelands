@@ -581,6 +581,7 @@ impl Decide<'_> {
             preceding: Some(preceding),
             paired: None,
             now: self.at.now,
+            decl: self.ontology.ty(&after.ty).ok(),
         }
     }
 
@@ -662,8 +663,8 @@ impl Decide<'_> {
         let held = pending.len();
         let cmp = |a: &StoredRecord, b: &StoredRecord| {
             cmp_places(
-                &Place::of(a, &order_by),
-                &Place::of(b, &order_by),
+                &Place::of(a, &order_by, Some(decl)),
+                &Place::of(b, &order_by, Some(decl)),
                 &order_by,
             )
         };
@@ -764,10 +765,19 @@ impl Decide<'_> {
         }];
         let below = |r: &StoredRecord| {
             let at_r = r.fields.get(by).filter(|v| !v.is_null());
-            at_r.is_some_and(|v| match lakelands_core::expr::order::cmp_values(v, here) {
-                std::cmp::Ordering::Less => true,
-                std::cmp::Ordering::Equal => at,
-                std::cmp::Ordering::Greater => false,
+            at_r.is_some_and(|v| {
+                match lakelands_core::expr::order::cmp_values_as(
+                    v,
+                    here,
+                    decl.fields
+                        .iter()
+                        .find(|f| &f.name == by)
+                        .map(|f| f.ty.kind),
+                ) {
+                    std::cmp::Ordering::Less => true,
+                    std::cmp::Ordering::Equal => at,
+                    std::cmp::Ordering::Greater => false,
+                }
             })
         };
         let matches = |r: &StoredRecord| equal.iter().all(|(f, v)| r.fields.get(f) == Some(v));
@@ -789,7 +799,10 @@ impl Decide<'_> {
         let pending = self.pending.in_series(&decl.name, &series, &values);
         let held = pending.len();
         let mut best = (pending.into_iter().filter(|r| fits(r)).cloned()).min_by(|a, b| {
-            let (a, b) = (Place::of(a, &order_by), Place::of(b, &order_by));
+            let (a, b) = (
+                Place::of(a, &order_by, Some(decl)),
+                Place::of(b, &order_by, Some(decl)),
+            );
             cmp_places(&a, &b, &order_by)
         });
         // The head's, from `here` down, past what this append holds and
@@ -807,8 +820,8 @@ impl Decide<'_> {
         let found =
             crate::reads::at_or_below(self.at.view(), &decl.name, (by, here), scan, unheld)?;
         if let Some(r) = found {
-            let head = Place::of(&r, &order_by);
-            let kept = best.as_ref().map(|b| Place::of(b, &order_by));
+            let head = Place::of(&r, &order_by, Some(decl));
+            let kept = best.as_ref().map(|b| Place::of(b, &order_by, Some(decl)));
             if kept.is_none_or(|b| cmp_places(&head, &b, &order_by).is_lt()) {
                 best = Some(r);
             }

@@ -1714,6 +1714,12 @@ impl ProjectionView for SqliteView<'_> {
             let kind = |f: &FieldName| decl.as_ref().and_then(|d| engines::field_kind(d, f)).copied();
             let text = |f: &FieldName| engines::text_kind(kind(f));
             let lookup = engines::text_lookup(scan, &kept, &kind).filter(|_| r.head);
+            // A kept name orders its rows by its view's kinds.
+            let order = match engines::kept_view(ty) {
+                Some(view) => r.type_decl(&view)?,
+                None => None,
+            };
+            let order = order.as_ref().or(decl.as_ref());
             // Ordered by the key alone, the page is read from `after` in
             // key order and stops when it is full: at the head, with a text
             // the scan must hold, from the records holding it.
@@ -1812,7 +1818,7 @@ impl ProjectionView for SqliteView<'_> {
                     None => r.records(ty)?,
                 },
             };
-            Ok(engines::scan(decl.as_ref(), &records, scan))
+            Ok(engines::scan(order, &records, scan))
         })
     }
 

@@ -11,6 +11,7 @@ fn run(text: &str, record: Value) -> Result<Val> {
     eval(
         &parse(text).unwrap(),
         &RecordScope {
+            decl: None,
             fields: &f,
             meta: None,
             settings: None,
@@ -173,6 +174,7 @@ fn a_typed_call_with_the_wrong_arguments_is_an_error_not_a_panic() {
     use lakelands_api::expr::{Expr, Func};
     let f = BTreeMap::new();
     let scope = RecordScope {
+        decl: None,
         fields: &f,
         meta: None,
         settings: None,
@@ -224,6 +226,7 @@ fn a_filter_reads_settings_as_of_the_position_read() {
     let f = fields(json!({"amount": "100"}));
     let settings: BTreeMap<String, Value> = [("floor".to_owned(), json!("50"))].into();
     let scope = RecordScope {
+        decl: None,
         fields: &f,
         meta: None,
         settings: Some(&settings),
@@ -242,6 +245,7 @@ fn a_setting_on_a_date_reads_the_period_that_holds_its_day() {
     settings.insert(lakelands_api::settings::periods_key("vat"), periods);
     let now = Timestamp::denoted("2026-07-15").unwrap();
     let scope = RecordScope {
+        decl: None,
         fields: &f,
         meta: None,
         settings: Some(&settings),
@@ -375,6 +379,7 @@ fn changed_and_previous_read_the_write() {
     let before = fields(json!({"status": "open", "amount": "21.00"}));
     let after = fields(json!({"status": "paid", "amount": 21}));
     let scope = WriteScope {
+        decl: None,
         after: &after,
         before: Some(&before),
         retiring: false,
@@ -393,6 +398,7 @@ fn changed_and_previous_read_the_write() {
         "21.00 and 21 are the same amount"
     );
     let created = WriteScope {
+        decl: None,
         before: None,
         ..scope
     };
@@ -404,6 +410,7 @@ fn changed_and_previous_read_the_write() {
 fn retired_reads_whether_the_write_retires() {
     let fields = fields(json!({"status": "closed"}));
     let update = WriteScope {
+        decl: None,
         after: &fields,
         before: Some(&fields),
         retiring: false,
@@ -414,6 +421,7 @@ fn retired_reads_whether_the_write_retires() {
         now: Timestamp(0),
     };
     let retire = WriteScope {
+        decl: None,
         retiring: true,
         ..update
     };
@@ -423,6 +431,7 @@ fn retired_reads_whether_the_write_retires() {
     assert!(holds_in("status = 'closed' and not retired()", &update));
     assert!(!holds_in("status = 'closed' and not retired()", &retire));
     let scope = RecordScope {
+        decl: None,
         fields: &fields,
         meta: None,
         settings: None,
@@ -465,6 +474,7 @@ fn settings_and_provenance_come_from_the_scope() {
     )]
     .into();
     let scope = WriteScope {
+        decl: None,
         after: &after,
         before: None,
         retiring: false,

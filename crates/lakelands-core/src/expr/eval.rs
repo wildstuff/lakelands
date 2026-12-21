@@ -11,9 +11,13 @@
 //!   with a null operand is false, `!=` included, so a filter never selects
 //!   a record for what it does not hold; `is null` asks. Arithmetic and
 //!   functions on null give null; `coalesce` picks the first non-null.
-//! - **Numbers compare as numbers.** `1 = 1.0`, `'10' > 9`: when both sides
-//!   read as numbers they compare as decimals; else instants as instants,
-//!   else text. A boolean equals only a boolean and has no order.
+//! - **The declared type orders.** A path to a text, reference or bytes
+//!   field is [`Val::Str`] (the scope's `kind` says so): it compares as
+//!   text with text, never as a number or an instant, and has no order
+//!   with a number or `now()`. A number-like literal or function result
+//!   stays loose text: `1 = 1.0`, `'10' > 9`, `n > '9'` read as decimals,
+//!   else instants as instants, else text. A boolean equals only a
+//!   boolean and has no order.
 //! - **Arithmetic is exact and checked.** Never through a binary float;
 //!   overflow and division by zero are errors. Instant ± duration is an
 //!   instant; instant − instant a duration; duration ÷ duration a number;
@@ -43,6 +47,7 @@ use std::str::FromStr;
 use lakelands_api::error::{Case, Operand};
 use lakelands_api::expr::{ArithOp, CmpOp, Expr, Func, Literal, zone};
 pub use lakelands_api::expr::{Place, check};
+use lakelands_api::ontology::{StorageKind, TypeDecl};
 use lakelands_api::{FieldMeta, FieldName, Timestamp};
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -59,6 +64,10 @@ pub enum Val {
     Num(Decimal),
     /// Text.
     Text(String),
+    /// Text a field declared `text`, `reference` or `bytes` holds: it
+    /// compares and sorts as its bytes and never reads as a number or an
+    /// instant.
+    Str(String),
     /// A UTC instant.
     Time(Timestamp),
     /// A span of time, in microseconds.
@@ -122,6 +131,12 @@ pub trait Scope {
         false
     }
 
+    /// The declared kind of the top-level field a path starts at. `None`
+    /// where the scope does not know it: its text then stays loose.
+    fn kind(&self, _path: &[FieldName]) -> Option<StorageKind> {
+        None
+    }
+
     /// The provenance of a field, when the scope carries it.
     fn meta(&self, _field: &FieldName) -> Option<FieldMeta> {
         None
@@ -180,11 +195,17 @@ pub struct RecordScope<'a> {
     pub settings: Option<&'a BTreeMap<String, Value>>,
     /// The clock.
     pub now: Timestamp,
+    /// The type's declaration, which says what a field's text is.
+    pub decl: Option<&'a TypeDecl>,
 }
 
 impl Scope for RecordScope<'_> {
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         lookup(self.fields, path)
+    }
+
+    fn kind(&self, path: &[FieldName]) -> Option<StorageKind> {
+        decl_kind(self.decl, path)
     }
 
     fn meta(&self, field: &FieldName) -> Option<FieldMeta> {
@@ -223,6 +244,14 @@ pub struct WriteScope<'a> {
     pub paired: Option<&'a Preceding>,
     /// The `known_at` of the event being folded.
     pub now: Timestamp,
+    /// The type's declaration, which says what a field's text is.
+    pub decl: Option<&'a TypeDecl>,
+}
+
+/// The kind of the field a path starts at, read from a declaration.
+pub fn decl_kind(decl: Option<&TypeDecl>, path: &[FieldName]) -> Option<StorageKind> {
+    let first = path.first()?;
+    Some(decl?.fields.iter().find(|f| &f.name == first)?.ty.kind)
 }
 
 /// The records before a written one, by series: its `by` and then its
@@ -233,6 +262,10 @@ pub type Preceding = BTreeMap<Vec<FieldName>, BTreeMap<FieldName, Value>>;
 impl Scope for WriteScope<'_> {
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         lookup(self.after, path)
+    }
+
+    fn kind(&self, path: &[FieldName]) -> Option<StorageKind> {
+        decl_kind(self.decl, path)
     }
 
     fn previous(&self, field: &FieldName) -> Option<Value> {
@@ -316,7 +349,15 @@ fn decimal_of_number(n: &serde_json::Number) -> Option<Decimal> {
 pub fn eval(e: &Expr, scope: &dyn Scope) -> Result<Val> {
     match e {
         Expr::Lit { value } => Ok(literal(value)?),
-        Expr::Path { path } => Ok(scope.value(path).as_ref().map_or(Val::Null, from_json)),
+        Expr::Path { path } => Ok(scope.value(path).as_ref().map_or(Val::Null, |v| {
+            match (from_json(v), scope.kind(path)) {
+                (
+                    Val::Text(s),
+                    Some(StorageKind::Text | StorageKind::Reference | StorageKind::Bytes),
+                ) => Val::Str(s),
+                (v, _) => v,
+            }
+        })),
         Expr::Cmp { cmp, lhs, rhs } => {
             let (l, r) = (eval(lhs, scope)?, eval(rhs, scope)?);
             Ok(Val::Bool(compare(*cmp, &l, &r)?))
@@ -451,6 +492,10 @@ impl Strict<'_> {
 }
 
 impl Scope for Strict<'_> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        self.inner.kind(path)
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         self.noted(self.inner.value(path))
     }
@@ -525,7 +570,7 @@ fn literal(l: &Literal) -> Result<Val> {
 pub(crate) fn as_number(v: &Val) -> Option<Decimal> {
     match v {
         Val::Num(d) => Some(*d),
-        Val::Text(s) => Decimal::from_str(s).ok(),
+        Val::Text(s) | Val::Str(s) => Decimal::from_str(s).ok(),
         _ => None,
     }
 }
@@ -554,7 +599,7 @@ pub(crate) fn operand(v: &Val) -> Box<Operand> {
         Val::Num(d) => Operand::Number {
             value: d.to_string(),
         },
-        Val::Text(value) => Operand::Text {
+        Val::Text(value) | Val::Str(value) => Operand::Text {
             value: value.clone(),
         },
         Val::Time(value) => Operand::Instant { value: *value },
@@ -563,11 +608,19 @@ pub(crate) fn operand(v: &Val) -> Box<Operand> {
     })
 }
 
-/// The order of two non-null values, when they have one: numbers (and
-/// number-like text) numerically, instants, durations, other text as text.
-/// A number against other text, a boolean against a non-boolean and JSON
-/// have none.
+/// The order of two non-null values, when they have one: a [`Val::Str`]
+/// as text with text and none with anything else; else numbers (and
+/// number-like loose text) numerically, instants, durations, other text as
+/// text. A number against other text, a boolean against a non-boolean and
+/// JSON have none.
 fn order(l: &Val, r: &Val) -> Option<Ordering> {
+    match (l, r) {
+        (Val::Str(a), Val::Str(b) | Val::Text(b)) | (Val::Text(a), Val::Str(b)) => {
+            return Some(a.cmp(b));
+        }
+        (Val::Str(_), _) | (_, Val::Str(_)) => return None,
+        _ => {}
+    }
     if let (Some(a), Some(b)) = (as_number(l), as_number(r)) {
         return Some(a.cmp(&b));
     }
@@ -687,6 +740,15 @@ fn time_arith(op: ArithOp, l: &Val, r: &Val) -> Result<Val> {
     }
 }
 
+/// A field's text as a function reads it: what a function computes stays
+/// loose text, and a name or a zone it is given is a name.
+fn loose(v: Val) -> Val {
+    match v {
+        Val::Str(s) => Val::Text(s),
+        v => v,
+    }
+}
+
 /// A value as text, for text functions: numbers in their exact form,
 /// booleans as `true` / `false`, instants in the canonical form.
 fn text(v: &Val) -> Option<String> {
@@ -694,7 +756,7 @@ fn text(v: &Val) -> Option<String> {
         Val::Null => return None,
         Val::Bool(b) => b.to_string(),
         Val::Num(d) => d.normalize().to_string(),
-        Val::Text(s) => s.clone(),
+        Val::Text(s) | Val::Str(s) => s.clone(),
         Val::Time(t) => t.to_string(),
         Val::Duration(d) => format!("{d}"),
         Val::Json(j) => j.to_string(),
@@ -844,7 +906,7 @@ fn call(func: Func, args: &[Expr], scope: &dyn Scope) -> Result<Val> {
     }
     let vals = args
         .iter()
-        .map(|a| eval(a, scope))
+        .map(|a| eval(a, scope).map(loose))
         .collect::<Result<Vec<_>>>()?;
     if vals.contains(&Val::Null) && func != Func::Concat {
         return Ok(Val::Null);
