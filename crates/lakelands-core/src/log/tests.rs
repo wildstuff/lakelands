@@ -1006,6 +1006,29 @@ fn a_unique_is_refused_before_format_31() {
     assert_eq!(misplaced(&in_format(UNIQUE_SINCE, declared)), None);
 }
 
+/// A relation's `member` and a match pair's are format 31's: in a
+/// declaration of an earlier format either is refused (134).
+#[test]
+fn a_member_is_refused_before_format_31() {
+    for relation in [
+        json!({"name": "pot", "target": "pot", "via": "mandates", "member": "name"}),
+        json!({"name": "pot", "target": "pot", "derived":
+            {"match": [{"from": "mandates", "to": "name", "member": "name"}]}}),
+    ] {
+        let declared = json!({"kind": "declared", "version": 1, "declaration":
+            {"declare": "type", "name": "line",
+             "fields": [{"name": "mandates", "type": {"kind": "json"}}],
+             "relations": [relation]}});
+        match misplaced(&in_format(RELATION_MEMBER_SINCE - 1, declared.clone())) {
+            Some(Flaw::MemberSince { member, since, .. }) => {
+                assert_eq!((member.as_str(), since), ("member", RELATION_MEMBER_SINCE));
+            }
+            other => panic!("`member` before format 31 is refused; it answered {other:?}"),
+        }
+        assert_eq!(misplaced(&in_format(RELATION_MEMBER_SINCE, declared)), None);
+    }
+}
+
 /// A recorded vector is written as canonical base64 of little-endian
 /// `f32`s and read back as its numbers, and nothing else reads as one.
 #[test]

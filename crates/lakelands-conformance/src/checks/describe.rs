@@ -407,6 +407,7 @@ async fn a_description_says_only_what_its_reader_is_shown(store: Store) -> Held 
     };
     let mut invoice = type_decl("invoice", vec![field("amount", StorageKind::Decimal), note]);
     let pairs = vec![MatchPair {
+        member: None,
         from: "note".into(),
         to: "note".into(),
     }];

@@ -7,7 +7,10 @@ use super::*;
 /// type, one list per key, resolved from the view by identity of the
 /// matched values: out to the target's records that hold the owner's
 /// values, in from the owners that hold the target's. A relation side is
-/// one scan, paged by [`MATCHED`] records. Nothing is stored
+/// one scan, paged by [`MATCHED`] records; in over a pair that names a
+/// `member` it reads every owner, for no index holds members
+/// (`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
+/// Nothing is stored
 /// (`docs/decisions/044-a-relation-may-be-derived-from-matching-values.md`).
 fn derived_edges(
     r: &Reader<'_>,
@@ -78,15 +81,39 @@ fn derived_edges(
     for (other, x, out, filter) in &walked {
         let (other, x, out) = (*other, *x, *out);
         let pairs = &x.derived.as_ref().expect("derived").pairs;
-        let tuples: Vec<Option<Vec<(FieldName, Value)>>> = keys
+        // A member pair stands alone: each string its `from` holds under
+        // the member is one value of that side.
+        let member = match pairs.as_slice() {
+            [p] => p.member.as_ref().map(|m| (p, m)),
+            _ => None,
+        };
+        let each = |of: &StoredRecord, p: &MatchPair, m: &FieldName, there: &FieldName| {
+            let value = of.fields.get(&p.from).into_iter();
+            let keys = value.flat_map(|v| lakelands_core::engines::keys_of(v, Some(m)));
+            keys.map(|k| vec![(there.clone(), Value::from(k))])
+                .collect::<Vec<_>>()
+        };
+        // What each start asks: one tuple, or out over a member one a key.
+        let tuples: Vec<Vec<Vec<(FieldName, Value)>>> = keys
             .iter()
-            .map(|k| nears.get(k).and_then(|n| equal(n, pairs, out)))
+            .map(|k| match (nears.get(k), member) {
+                (Some(near), Some((p, m))) if out => each(near, p, m, &p.to),
+                (Some(near), _) => equal(near, pairs, out).into_iter().collect(),
+                (None, _) => Vec::new(),
+            })
             .collect();
         // Tuples are the same exactly where their canonical bytes are.
         let id = |t: &Vec<(FieldName, Value)>| canonical::of(t);
         let asked: BTreeMap<Vec<u8>, &Vec<(FieldName, Value)>> =
             tuples.iter().flatten().map(|t| (id(t), t)).collect();
-        let asked: Vec<Vec<(FieldName, Value)>> = asked.into_values().cloned().collect();
+        if asked.is_empty() {
+            continue;
+        }
+        // In over a member, every owner is read: a scan asks no array.
+        let asked: Vec<Vec<(FieldName, Value)>> = match member {
+            Some(_) if !out => Vec::new(),
+            _ => asked.into_values().cloned().collect(),
+        };
         // A page at a time, in key order: a tuple's matches may span pages,
         // and each start's edges still come in key order.
         let mut after = None;
@@ -95,20 +122,29 @@ fn derived_edges(
             (found, after) = r.matching(other, &asked, after.take())?;
             let mut by: BTreeMap<Vec<u8>, Vec<&StoredRecord>> = BTreeMap::new();
             for m in &found {
-                let held = pairs.iter().map(|p| {
-                    let there = if out { &p.to } else { &p.from };
-                    (
-                        there.clone(),
-                        m.fields.get(there).cloned().unwrap_or(Value::Null),
-                    )
-                });
-                by.entry(id(&held.collect())).or_default().push(m);
+                let held = match member {
+                    Some((p, under)) if !out => each(m, p, under, &p.from),
+                    _ => {
+                        let held = pairs.iter().map(|p| {
+                            let there = if out { &p.to } else { &p.from };
+                            let value = m.fields.get(there).cloned();
+                            (there.clone(), value.unwrap_or(Value::Null))
+                        });
+                        vec![held.collect()]
+                    }
+                };
+                for t in &held {
+                    by.entry(id(t)).or_default().push(m);
+                }
             }
             for ((key, list), tuple) in keys.iter().zip(all.iter_mut()).zip(&tuples) {
-                let (Some(near), Some(tuple)) = (nears.get(key), tuple) else {
+                let Some(near) = nears.get(key) else {
                     continue;
                 };
-                for m in by.get(&id(tuple)).into_iter().flatten() {
+                let hit = tuple.iter().filter_map(|t| by.get(&id(t)));
+                let mut hit: Vec<&StoredRecord> = hit.flatten().copied().collect();
+                hit.sort_by(|a, b| a.key.cmp(&b.key));
+                for m in hit {
                     let ends = match out {
                         true => [&near.fields, &m.fields],
                         false => [&m.fields, &near.fields],

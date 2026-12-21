@@ -152,6 +152,7 @@ async fn a_verb_reads_a_conditional_edge_onto_its_targets_key(store: Store) -> H
     let mut by_rate = by_terms("by_rate", "rated", None);
     if let Some(d) = by_rate.derived.as_mut() {
         d.pairs = vec![MatchPair {
+            member: None,
             from: "discount".into(),
             to: "rate".into(),
         }];
@@ -161,6 +162,7 @@ async fn a_verb_reads_a_conditional_edge_onto_its_targets_key(store: Store) -> H
     let mut twin = by_terms("twin", "twins", None);
     if let Some(d) = twin.derived.as_mut() {
         d.pairs.push(MatchPair {
+            member: None,
             from: "alt_no".into(),
             to: "no".into(),
         });

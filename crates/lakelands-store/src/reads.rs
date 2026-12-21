@@ -865,7 +865,8 @@ impl<'a> Reader<'a> {
         let holds = |r: &StoredRecord, t: &[(FieldName, Value)]| {
             t.iter().all(|(f, v)| r.fields.get(f) == Some(v))
         };
-        let matched = all.iter().filter(|r| any.iter().any(|t| holds(r, t)));
+        // No tuple asks for every record, as a scan reads `equal_any`.
+        let matched = (all.iter()).filter(|r| any.is_empty() || any.iter().any(|t| holds(r, t)));
         Ok((matched.cloned().collect(), None))
     }
 

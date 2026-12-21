@@ -612,6 +612,7 @@ async fn every_carrier_keeps_its_edges_through_renames_and_a_rebuild(store: Stor
         let (mut by_links, pairs) = (
             dated(),
             vec![MatchPair {
+                member: None,
                 from: "region".into(),
                 to: "name".into(),
             }],

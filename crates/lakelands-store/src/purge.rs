@@ -143,15 +143,23 @@ pub(crate) fn purged_value(list: &BTreeMap<Position, PurgedAct>) -> Value {
 }
 
 /// The fields of a type that name a record, each with the type named.
-type Names<'a> = Vec<(&'a FieldName, &'a TypeName)>;
+type Names<'a> = Vec<(&'a FieldName, &'a TypeName, Option<&'a FieldName>)>;
 
 /// Whether `r` came in, at least in part, from `source`: a field that
 /// holds a value came from it. A record whose values from the source were
 /// all cleared since holds none of it.
 pub(crate) fn brought_by(r: &StoredRecord, source: &SourceId) -> bool {
-    r.fields.keys().any(|f| {
-        r.meta
-            .get(f)
+    came_from(&r.fields, &r.meta, source)
+}
+
+/// [`brought_by`] over fields and provenance as a reader is shown them.
+pub(crate) fn came_from(
+    fields: &BTreeMap<FieldName, Value>,
+    meta: &BTreeMap<FieldName, FieldMeta>,
+    source: &SourceId,
+) -> bool {
+    fields.keys().any(|f| {
+        meta.get(f)
             .is_some_and(|m| m.origin == Origin::Source && m.source.as_ref() == Some(source))
     })
 }
@@ -583,11 +591,13 @@ fn referring<'a>(
     holding: bool,
 ) -> Result<(Vec<PurgeReference>, bool)> {
     let taken: BTreeSet<(&TypeName, &RecordKey)> = purged.iter().map(|r| (&r.ty, &r.key)).collect();
-    // A field names a record the purge takes alone or as any element of
-    // its array, and its record is counted once however many it names.
-    let inside = |target: &TypeName, v: Option<&Value>| {
-        let keys = v.map(lakelands_core::engines::keys_of).unwrap_or_default();
-        keys.into_iter()
+    // A field names a record the purge takes alone, as any element of its
+    // array, or under the relation's member of any object element (134),
+    // and its record is counted once however many it names.
+    let inside = |target: &TypeName, v: Option<&Value>, member: Option<&FieldName>| {
+        let keys = v.map(|v| lakelands_core::engines::keys_of(v, member));
+        keys.unwrap_or_default()
+            .into_iter()
             .any(|k| taken.contains(&(target, &RecordKey::from(k))))
     };
     let reached = |target: &TypeName| purged.iter().any(|r| &r.ty == target);
@@ -607,7 +617,7 @@ fn referring<'a>(
         let decl = &entry.decl;
         let mut found: Vec<(PurgeReference, Names<'a>, bool)> = Vec::new();
         let mut names = |ty: TypeName, relation: RelationName, fields: Names<'a>| {
-            if fields.iter().any(|(_, target)| reached(target)) {
+            if fields.iter().any(|(_, target, _)| reached(target)) {
                 let at = PurgeReference {
                     ty,
                     relation,
@@ -623,12 +633,16 @@ fn referring<'a>(
         {
             let ends = (decl.fields.iter())
                 .filter(|f| [links::FROM, links::TO].contains(&f.name.as_str()))
-                .filter_map(|f| Some((&f.name, f.ty.target.as_ref()?)));
+                .filter_map(|f| Some((&f.name, f.ty.target.as_ref()?, None)));
             names(owner, relation, ends.collect());
         }
         for r in decl.relations.iter().filter(|r| !holding || r.holds) {
             if let Some(via) = &r.via {
-                names(name.clone(), r.name.clone(), vec![(via, &r.target)]);
+                names(
+                    name.clone(),
+                    r.name.clone(),
+                    vec![(via, &r.target, r.member.as_ref())],
+                );
             }
         }
         // A type the asker is not shown is read only where what it holds
@@ -643,7 +657,7 @@ fn referring<'a>(
             }
             let mut answered = None;
             for (at, fields, told) in &mut found {
-                if !fields.iter().any(|(f, t)| inside(t, r.fields.get(*f))) {
+                if !(fields.iter()).any(|(f, t, m)| inside(t, r.fields.get(*f), *m)) {
                     continue;
                 }
                 let answered = match (answered, sees) {

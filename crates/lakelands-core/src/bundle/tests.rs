@@ -1746,3 +1746,24 @@ fn a_reference_may_point_at_a_borrowed_type_and_a_borrow_may_not_share_a_type_na
     assert!(load(&[borrowed, invoice]).is_ok());
     assert!(load(&[borrowed, PARTNER]).is_err());
 }
+
+#[test]
+fn a_member_is_read_from_a_json_via_only() {
+    let t = |r: &str| {
+        format!("name: t\nfields:\n  a: text\n  j: json\nrelations:\n  r: {{ target: t, {r} }}\n")
+    };
+    let b = load(&[("types/t.yaml", &t("via: j, member: id"))]).expect("a json via");
+    assert_eq!(ty(&b, "t").relations[0].member, Some(FieldName::new("id")));
+    for r in [
+        "member: id",
+        "via: a, member: id",
+        "via: j, member: \"\"",
+        "via: nope, member: id",
+    ] {
+        let errors = refused(&[("types/t.yaml", &t(r))]);
+        assert!(
+            errors.iter().any(|e| e.problem == Problem::Contradiction),
+            "{r}: {errors:#?}"
+        );
+    }
+}

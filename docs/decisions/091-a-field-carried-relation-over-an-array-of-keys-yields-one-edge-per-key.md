@@ -35,7 +35,10 @@ array (a `text` or `reference` value is a string), and a `via` over a
 - **An element that is not a string** (a number, a boolean, `null`, an
   array or an object) yields no edge. It is not read as a key (`7` is
   not the key `"7"`), a nested array is not flattened, and an object is
-  not searched for a key. It stays in the field and nothing is refused:
+  not searched for a key, unless the relation names the `member` that
+  holds it
+  (`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
+  It stays in the field and nothing is refused:
   the field is `json`, and a single value that is no string yields no
   edge today.
 - **A key the array holds twice** yields one edge. An edge is its two
@@ -73,7 +76,9 @@ a host declares such a relation `one_to_many` or `many_to_many`, and
 
 1. `lakelands_core::engines::links_of`: the field's value is read as one
    key or as an array's distinct string elements, by one function beside
-   it that answers a value's keys. The module doc's "Links" rule says so.
+   it that answers a value's keys, under a relation's `member` each
+   object element's member string (134). The module doc's "Links" rule
+   says so.
 2. `lakelands-store`'s purge report (`purge.rs`, the `inside` test): a
    record counts toward a relation where its `via` field names a purged
    record, alone or as any element, and a record is counted once,

@@ -571,7 +571,7 @@ this object:
 - Excluded, because they do not change how a record is stored or
   validated: descriptions, labels, `sensitive`, `searchable`, field
   `authority` but `writer` (above) and `admits`, `derived`, `computed_at`, `depends_on`, `on_input_change`, a relation's
-  `authority`, `via`, `inverse` and description, `valid_from` /
+  `authority`, `via`, `member`, `inverse` and description, `valid_from` /
   `valid_to`, `language`, and `field_meta`. A relation's own `fields`
   are shape, above; so is its link type's, which has a schema hash of
   its own.
@@ -1368,12 +1368,15 @@ none may carry a failure with `refused`: a reader refuses it on an event
 of an earlier format as damage (`member_since`, naming `refused`). Lakes of
 formats 23 to 29 are read, and carried up to 30 by a writer's open.
 
-**Format 31** adds a declared type's `unique` (§2.3) and the base64
-form of an embedding's `output` (§2.5). Nothing else changes, so an
-event of format 23 to 30 reads as format 31 reads it, and none may carry
-either: a reader refuses them on an event of an earlier format as damage
-(`member_since`, naming `unique` or `output`). Lakes of formats 23 to 30
-are read, and carried up to 31 by a writer's open.
+**Format 31** adds a declared type's `unique` (§2.3), the base64 form of
+an embedding's `output` (§2.5), and the `member` of a relation
+declaration and of a match pair
+(`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
+Nothing else changes, so an event of format 23 to 30 reads as format 31
+reads it, and none may carry any of them: a reader refuses them on an
+event of an earlier format as damage (`member_since`, naming `unique`,
+`output` or `member`). Lakes of formats 23 to 30 are read, and carried up
+to 31 by a writer's open.
 
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its

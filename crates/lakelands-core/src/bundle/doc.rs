@@ -169,6 +169,8 @@ pub(super) struct RelationDoc {
     pub cardinality: Cardinality,
     pub inverse: Option<String>,
     pub via: Option<String>,
+    /// The member of `via`'s objects that holds the key (134).
+    pub member: Option<String>,
     #[serde(default)]
     pub fields: Named<FieldDoc>,
     /// Who writes the relation's links, when link records carry it.

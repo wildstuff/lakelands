@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::Case;
 use crate::expr::Condition;
-use crate::id::{Cursor, FieldName, ParamName, Position, RecordKey, TypeName};
+use crate::id::{Cursor, FieldName, ParamName, Position, RecordKey, SourceId, TypeName};
 use crate::record::{Record, Value};
 use crate::time::Timestamp;
 
@@ -312,6 +312,11 @@ pub struct Find {
     /// Return each field's provenance with its value.
     #[serde(default)]
     pub with_meta: bool,
+    /// Count only the records of which, with `with_meta`, the reader is
+    /// shown a field this source ingested; only with an `aggregate` of
+    /// plain `count()` measures, refused beside anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brought_by: Option<SourceId>,
     /// The values bound to the view's parameters.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: Params,
@@ -348,6 +353,8 @@ impl<'de> Deserialize<'de> for Find {
             #[serde(default)]
             with_meta: bool,
             #[serde(default)]
+            brought_by: Option<SourceId>,
+            #[serde(default)]
             params: Params,
         }
         crate::strict::struct_read(
@@ -364,6 +371,7 @@ impl<'de> Deserialize<'de> for Find {
                 "retired",
                 "aggregate",
                 "with_meta",
+                "brought_by",
                 "params",
                 "as_of",
                 "valid_at",
@@ -379,6 +387,7 @@ impl<'de> Deserialize<'de> for Find {
                 retired: wire.retired,
                 aggregate: wire.aggregate,
                 with_meta: wire.with_meta,
+                brought_by: wire.brought_by,
                 params: wire.params,
                 at,
             },

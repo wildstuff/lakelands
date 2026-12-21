@@ -67,45 +67,63 @@ impl Decide<'_> {
             let Some(e) = self.ontology.types.get(ty.as_str()) else {
                 continue;
             };
-            let decl = &e.decl;
-            if decl.unique.is_empty() {
+            if e.decl.unique.is_empty() {
                 continue;
             }
             let Some(now) = self.pending.record(view, ty, key)? else {
                 continue;
             };
-            if now.retired {
-                continue;
-            }
             let before = match prior {
                 Some(p) => Some(p.clone()),
                 None => self.pending.head(view, ty, key)?,
             };
-            let before = before.filter(|b| !b.retired);
-            for u in &decl.unique {
-                let Some(mine) = claims(decl, &u.fields, &now) else {
-                    continue;
+            if let Some(e) = self.unique_broken(&e.decl, &now, before, &|_| false)? {
+                return Ok(Some((*step, e)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The refusal of `now`, a record the unit leaves at its key over
+    /// `before`, where it holds the values of a uniqueness a record in
+    /// force holds, unless `later` says the holder is written again later
+    /// in the unit (a swap passes). An ingest judges each record so, as it
+    /// is planned, so that the one that brings the duplicate is refused.
+    pub(crate) fn unique_broken(
+        &self,
+        decl: &TypeDecl,
+        now: &StoredRecord,
+        before: Option<StoredRecord>,
+        later: &dyn Fn(&StoredRecord) -> bool,
+    ) -> Result<Option<Error>> {
+        if decl.unique.is_empty() || now.retired {
+            return Ok(None);
+        }
+        let before = before.filter(|b| !b.retired);
+        for u in &decl.unique {
+            let Some(mine) = claims(decl, &u.fields, now) else {
+                continue;
+            };
+            let moved = match &before {
+                None => true,
+                Some(b) => claims(decl, &u.fields, b).as_ref() != Some(&mine),
+            };
+            if !moved {
+                continue;
+            }
+            if let Some(holder) =
+                self.holder_of(decl, &u.fields, (Some(&now.key), &now.fields), &mine)?
+                && !later(&holder)
+            {
+                let shown = self.shown(decl, &u.fields, &holder);
+                let case = Case::UniqueHeld {
+                    unique: u.name.clone(),
+                    ty: Box::new(decl.name.clone()),
+                    key: Box::new(now.key.clone()),
+                    holder: shown.then(|| Box::new(holder.key.clone())),
+                    unshown: !shown,
                 };
-                let moved = match &before {
-                    None => true,
-                    Some(b) => claims(decl, &u.fields, b).as_ref() != Some(&mine),
-                };
-                if !moved {
-                    continue;
-                }
-                if let Some(holder) =
-                    self.holder_of(decl, &u.fields, (Some(&now.key), &now.fields), &mine)?
-                {
-                    let shown = self.shown(decl, &u.fields, &holder);
-                    let case = Case::UniqueHeld {
-                        unique: u.name.clone(),
-                        ty: Box::new(ty.clone()),
-                        key: Box::new(key.clone()),
-                        holder: shown.then(|| Box::new(holder.key.clone())),
-                        unshown: !shown,
-                    };
-                    return Ok(Some((*step, Error::constraint(None, case))));
-                }
+                return Ok(Some(Error::constraint(None, case)));
             }
         }
         Ok(None)
