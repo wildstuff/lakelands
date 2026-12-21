@@ -55,7 +55,7 @@ use lakelands_api::record::{FieldMeta, Origin, Record, StoredRecord, Value};
 use lakelands_api::time::Timestamp;
 use lakelands_api::write::{Declaration, DeclarationKind, Proposal, ProposalFilter, ProposedWrite};
 
-pub use crate::expr::order::{cmp_values, sort_key};
+pub use crate::expr::order::{cmp_values, cmp_values_as, sort_key, sort_key_as};
 use crate::expr::{RecordScope, holds};
 
 pub mod pool;
@@ -250,14 +250,19 @@ pub fn sort_value(record: &StoredRecord, order: &Order) -> Option<Value> {
 
 /// One sort key's order between two optional values: missing last in
 /// either direction.
-pub fn cmp_key(a: Option<&Value>, b: Option<&Value>, dir: Direction) -> Ordering {
+pub fn cmp_key(
+    a: Option<&Value>,
+    b: Option<&Value>,
+    dir: Direction,
+    kind: Option<StorageKind>,
+) -> Ordering {
     match (a, b) {
         (None, None) => Ordering::Equal,
         (None, Some(_)) => Ordering::Greater,
         (Some(_), None) => Ordering::Less,
         (Some(a), Some(b)) => match dir {
-            Direction::Asc => cmp_values(a, b),
-            Direction::Desc => cmp_values(b, a),
+            Direction::Asc => cmp_values_as(a, b, kind),
+            Direction::Desc => cmp_values_as(b, a, kind),
         },
     }
 }
@@ -266,22 +271,27 @@ pub fn cmp_key(a: Option<&Value>, b: Option<&Value>, dir: Direction) -> Ordering
 pub struct Place<'a> {
     /// The sort keys' values, `None` where absent.
     pub values: Vec<Option<Value>>,
+    /// The kinds the sort keys' fields are declared with, `None` where
+    /// the key is no field or the type is not known.
+    pub kinds: Vec<Option<StorageKind>>,
     /// The record key.
     pub key: &'a str,
 }
 
 impl<'a> Place<'a> {
     /// Where a record sorts under `order_by`.
-    pub fn of(record: &'a StoredRecord, order_by: &[Order]) -> Place<'a> {
+    pub fn of(record: &'a StoredRecord, order_by: &[Order], decl: Option<&TypeDecl>) -> Place<'a> {
         Place {
             values: order_by.iter().map(|o| sort_value(record, o)).collect(),
+            kinds: order_kinds(decl, order_by),
             key: record.key.as_str(),
         }
     }
 
     /// Where a keyset continuation sits; a null value there is absent.
-    pub fn after(after: &'a After) -> Place<'a> {
+    pub fn after(after: &'a After, order_by: &[Order], decl: Option<&TypeDecl>) -> Place<'a> {
         Place {
+            kinds: order_kinds(decl, order_by),
             values: after
                 .values
                 .iter()
@@ -290,6 +300,18 @@ impl<'a> Place<'a> {
             key: after.key.as_str(),
         }
     }
+}
+
+/// The kinds `decl` declares the fields `order_by` sorts by with: a
+/// field's text orders as text, whatever it looks like.
+pub fn order_kinds(decl: Option<&TypeDecl>, order_by: &[Order]) -> Vec<Option<StorageKind>> {
+    order_by
+        .iter()
+        .map(|o| match o.by {
+            OrderBy::Value => decl.and_then(|d| field_kind(d, &o.field)).copied(),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Two places under `order_by`; the key, ascending, breaks every tie.
@@ -302,6 +324,7 @@ pub fn cmp_places(a: &Place<'_>, b: &Place<'_>, order_by: &[Order]) -> Ordering 
                 a.values.get(i).and_then(Option::as_ref),
                 b.values.get(i).and_then(Option::as_ref),
                 o.dir,
+                a.kinds.get(i).copied().flatten(),
             )
         })
         .find(|o| o.is_ne())
@@ -315,6 +338,7 @@ pub fn cmp_places(a: &Place<'_>, b: &Place<'_>, order_by: &[Order]) -> Ordering 
 pub fn admits(decl: Option<&TypeDecl>, record: &StoredRecord, scan: &Scan) -> bool {
     let fields = &record.fields;
     let scope = RecordScope {
+        decl,
         fields,
         meta: None,
         settings: None,
@@ -637,13 +661,13 @@ pub fn scan<'a>(
         .into_iter()
         .inspect(|_| handed += 1)
         .filter(|r| admits(decl, r, scan))
-        .map(|r| (PlaceKey::record(r, &scan.order_by), r))
+        .map(|r| (PlaceKey::record(r, &scan.order_by, decl), r))
         .collect();
     count_read(handed);
     rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let from = match &scan.after {
         Some(after) => {
-            let after = PlaceKey::of(&Place::after(after), &scan.order_by);
+            let after = PlaceKey::of(&Place::after(after, &scan.order_by, decl), &scan.order_by);
             rows.partition_point(|(k, _)| *k <= after)
         }
         None => 0,
@@ -663,8 +687,8 @@ pub const ORDER_KEY_BYTES: usize = 32;
 /// A value's key in the order index: its [`sort_key`], cut to
 /// [`ORDER_KEY_BYTES`]. Cutting keeps the order between keys that differ
 /// before the cut; values that share the first bytes share a key.
-pub fn order_key(value: &Value) -> Vec<u8> {
-    let mut key = sort_key(value);
+pub fn order_key(value: &Value, kind: Option<StorageKind>) -> Vec<u8> {
+    let mut key = sort_key_as(value, kind);
     key.truncate(ORDER_KEY_BYTES);
     key
 }
@@ -1395,7 +1419,8 @@ pub fn order_rows<'a>(
                 return series_key(decl, record, order, series).map(|k| (f, k));
             }
             let v = record.fields.get(f).filter(|v| !v.is_null())?;
-            Some((f, order_key(v)))
+            let kind = decl.and_then(|d| field_kind(d, f)).copied();
+            Some((f, order_key(v, kind)))
         })
         .collect()
 }
@@ -1418,7 +1443,10 @@ fn series_key(
     let mut key = Sha256::digest(token.as_bytes())[..8].to_vec();
     let order = FieldName::from(order);
     match record.fields.get(&order).filter(|v| !v.is_null()) {
-        Some(v) => key.extend(order_key(v)),
+        Some(v) => key.extend(order_key(
+            v,
+            decl.and_then(|d| field_kind(d, &order)).copied(),
+        )),
         None => key.push(0xFF),
     }
     Some(key)
@@ -2424,6 +2452,7 @@ pub fn scan_in_field_order_at<E>(
         return Ok(Vec::new());
     };
     count_read(changed.states.len());
+    let kind = decl.and_then(|d| field_kind(d, &first.field)).copied();
     let desc = first.dir == Direction::Desc;
     let cmp = |a: (&[u8], &str), b: (&[u8], &str)| {
         let by_value = if desc { b.0.cmp(a.0) } else { a.0.cmp(b.0) };
@@ -2435,7 +2464,7 @@ pub fn scan_in_field_order_at<E>(
     let (mut indexed, mut unindexed) = (Vec::new(), Vec::new());
     for r in &changed.states {
         match r.fields.get(&first.field).filter(|v| !v.is_null()) {
-            Some(v) => indexed.push((order_key(v), r.clone())),
+            Some(v) => indexed.push((order_key(v, kind), r.clone())),
             None => unindexed.push(r.clone()),
         }
     }
@@ -2574,6 +2603,11 @@ fn in_field_order<E>(
         return Ok(out);
     }
     let limit = scan.limit as usize;
+    let kind = scan
+        .order_by
+        .first()
+        .and_then(|o| decl.and_then(|d| field_kind(d, &o.field)))
+        .copied();
     let multi = scan.order_by.len() > 1;
     let batch = key_batch(scan);
     // After the first batch, what the page still lacks and one more: a
@@ -2588,7 +2622,7 @@ fn in_field_order<E>(
     let after = scan
         .after
         .as_ref()
-        .map(|a| PlaceKey::of(&Place::after(a), &scan.order_by));
+        .map(|a| PlaceKey::of(&Place::after(a, &scan.order_by, decl), &scan.order_by));
     let first_after = scan
         .after
         .as_ref()
@@ -2598,7 +2632,7 @@ fn in_field_order<E>(
         let mut keyed: Vec<(PlaceKey, StoredRecord)> = run
             .drain(..)
             .filter(|r| admits(decl, r, scan))
-            .map(|r| (PlaceKey::record(&r, &scan.order_by), r))
+            .map(|r| (PlaceKey::record(&r, &scan.order_by, decl), r))
             .filter(|(k, _)| after.as_ref().is_none_or(|a| k > a))
             .collect();
         keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -2611,7 +2645,7 @@ fn in_field_order<E>(
         let mut from: Option<(Vec<u8>, String)> = match first_after {
             // Inside a run: from the start of the run `after` is in.
             Some((Some(v), key)) => {
-                let k = order_key(v);
+                let k = order_key(v, kind);
                 let key = if is_run(&k) { "" } else { key };
                 Some((k, key.to_owned()))
             }
@@ -2713,8 +2747,8 @@ enum SortPart {
 }
 
 impl PlaceKey {
-    fn record(r: &StoredRecord, order_by: &[Order]) -> PlaceKey {
-        PlaceKey::of(&Place::of(r, order_by), order_by)
+    fn record(r: &StoredRecord, order_by: &[Order], decl: Option<&TypeDecl>) -> PlaceKey {
+        PlaceKey::of(&Place::of(r, order_by, decl), order_by)
     }
 
     fn of(place: &Place<'_>, order_by: &[Order]) -> PlaceKey {
@@ -2725,10 +2759,12 @@ impl PlaceKey {
                 .map(
                     |(i, o)| match (place.values.get(i).and_then(Option::as_ref), o.dir) {
                         (None, _) => SortPart::Missing,
-                        (Some(v), Direction::Asc) => SortPart::Asc(sort_key(v)),
-                        (Some(v), Direction::Desc) => {
-                            SortPart::Desc(std::cmp::Reverse(sort_key(v)))
+                        (Some(v), Direction::Asc) => {
+                            SortPart::Asc(sort_key_as(v, place.kinds.get(i).copied().flatten()))
                         }
+                        (Some(v), Direction::Desc) => SortPart::Desc(std::cmp::Reverse(
+                            sort_key_as(v, place.kinds.get(i).copied().flatten()),
+                        )),
                     },
                 )
                 .collect(),

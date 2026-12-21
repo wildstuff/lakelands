@@ -969,7 +969,14 @@ fn ordered_proposals(proposals: Vec<Proposal>, order_by: &[Order]) -> Result<Vec
                         .cloned()
                 })
                 .collect();
-            (core_engines::Place { values, key: "" }, p)
+            (
+                core_engines::Place {
+                    values,
+                    kinds: Vec::new(),
+                    key: "",
+                },
+                p,
+            )
         })
         .collect();
     keyed.sort_by(|a, b| core_engines::cmp_places(&a.0, &b.0, order_by));

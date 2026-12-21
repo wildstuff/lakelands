@@ -183,6 +183,7 @@ fn a_judge_names_a_rule_once_per_reason_and_never_reads_it_as_a_pass() {
     for (i, n) in [1, 7].into_iter().enumerate() {
         let fields = BTreeMap::from([("n".into(), Value::from(n))]);
         let scope = RecordScope {
+            decl: None,
             fields: &fields,
             meta: None,
             settings: None,
@@ -219,6 +220,7 @@ fn a_candidate_judges_what_a_write_decides_and_answers_what_stops_it() {
     let ty: TypeName = "slip".into();
     let fields = BTreeMap::from([("n".into(), Value::from(1))]);
     let scope = RecordScope {
+        decl: None,
         fields: &fields,
         meta: None,
         settings: None,

@@ -834,6 +834,7 @@ pub const ALL: &[Check] = &[
     values::GEO_VALUES,
     values::JSON_VALUES,
     values::GEO_JSON_ORDER,
+    values::TEXT_COMPARES_AS_TEXT,
     values::WRITTEN_FORM_AT_EVERY_DOOR,
     filters::COMPARED_AS_ITS_INSTANT,
     values::COMPUTED_IN_ITS_WRITTEN_FORM,

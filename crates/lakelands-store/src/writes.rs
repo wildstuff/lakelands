@@ -295,6 +295,7 @@ impl Walked {
                     preceding: None,
                     paired: None,
                     now,
+                    decl: Some(on),
                 },
                 steps: &steps,
             };
@@ -1253,6 +1254,7 @@ fn member_of(
         meta: Some(&record.meta),
         settings: Some(settings),
         now,
+        decl: o.ty(&set.of).ok(),
     };
     let on = o.ty(&set.of)?;
     Ok(across::holds(
@@ -1455,6 +1457,7 @@ fn satisfies(vt: &ValueTypeDecl, checked: &Value) -> Result<bool> {
         meta: None,
         settings: None,
         now: Timestamp(0),
+        decl: None,
     };
     Ok(expr::holds(&e, &scope).unwrap_or(false))
 }
@@ -2650,6 +2653,7 @@ fn requires(
         meta: Some(&record.meta),
         settings: Some(settings),
         now,
+        decl: Some(across.on),
     };
     let payload = Some(payload);
     let scope = VerbScope {
@@ -2711,6 +2715,7 @@ fn assigned(
         meta: Some(&record.meta),
         settings: Some(settings),
         now,
+        decl: Some(across.on),
     };
     let payload = Some(payload);
     let scope = VerbScope {

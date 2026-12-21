@@ -421,12 +421,14 @@ impl ProjectionView for MemView {
                 && let Some(keys) = engines::key_lookup(decl, scan)
             {
                 let records = p.records_of_texts(ty, &keys, at);
-                return engines::scan(decl, &records, scan);
+                return engines::scan(p.order_decl(ty, at), &records, scan);
             }
             let head = at.is_some() && at == p.folded;
             let looked = p.looked(ty, head && decl.is_some());
             let kept = |f: &FieldName| looked.as_ref().is_none_or(|l| l.contains(f));
             let kind = |f: &FieldName| decl.and_then(|d| engines::field_kind(d, f)).copied();
+            // A kept name orders its rows by its view's kinds.
+            let decl = p.order_decl(ty, at);
             if scan.order_by.is_empty() {
                 // Ordered by the key alone: read from `after`, stop when full;
                 // at the head, from the records holding the tokens it must.

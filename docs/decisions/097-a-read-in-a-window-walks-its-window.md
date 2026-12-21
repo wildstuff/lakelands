@@ -216,6 +216,8 @@ that reads as a number (`'7'`) stays a scan. And `text_lookup` and
 `text_lookups`, which read `as_str()` today: an `equal` on a number field would
 ask nothing, and one on a decimal field would ask its spelling, not its token.
 
+*Amended 2026-12-21 (lakelands#2062):* a text field's values compare as text in the evaluator, so `'7'` on a text field is an equal on its text; the read stays a scan as said here.
+
 Every `Holders` statement stands as it is. 057's rule stands too: a reader
 decides from the set, so a field's fill is never seen half done. The fill cannot
 be `json_extract`, because the token is made in Rust: `relook` reads the type's

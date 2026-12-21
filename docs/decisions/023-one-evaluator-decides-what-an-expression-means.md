@@ -11,6 +11,13 @@ and its rules are part of the contract:
 - **Numbers compare as numbers.** When both sides read as numbers —
   a JSON number or a decimal string — they compare exactly; otherwise
   instants compare as instants and two texts as text.
+  *Amended 2026-12-21 (lakelands#2062):* the order follows the field's
+  declared type, never the look of a value. Two values of a text,
+  reference or bytes field compare as text (`'10' < '9'`); a text field
+  against a number literal or `now()` has no order, so every operator is
+  false, `!=` included. A literal against a number, decimal, date or
+  date-time field is still read as that kind (`n > '9'`); a function's
+  result stays loose.
 - **Kinds that do not compare never match.** A number against text that
   is not a number, a boolean against anything but a boolean, a JSON value
   against anything but another: every operator is false, `!=` included,

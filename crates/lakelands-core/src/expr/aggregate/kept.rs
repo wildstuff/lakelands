@@ -31,6 +31,7 @@
 use std::ops::Not;
 
 use lakelands_api::expr::{Expr, Func};
+use lakelands_api::ontology::TypeDecl;
 use lakelands_api::{FieldName, RecordKey, Timestamp};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,7 @@ use crate::expr::order::val_key;
 enum Held {
     Num(String),
     Text(String),
+    Str(String),
     Time(i64),
     Bool(bool),
     Duration(i64),
@@ -60,6 +62,7 @@ impl Held {
         match v {
             Val::Num(d) => Some(Held::Num(d.to_string())),
             Val::Time(t) => Some(Held::Time(t.0)),
+            Val::Str(s) => Some(Held::Str(s.clone())),
             Val::Text(s) if as_number(v).is_some() || as_time(v).is_some() => {
                 Some(Held::Text(s.clone()))
             }
@@ -74,6 +77,7 @@ impl Held {
             Val::Bool(b) => Held::Bool(*b),
             Val::Num(d) => Held::Num(d.to_string()),
             Val::Text(s) => Held::Text(s.clone()),
+            Val::Str(s) => Held::Str(s.clone()),
             Val::Time(t) => Held::Time(t.0),
             Val::Duration(d) => Held::Duration(*d),
             Val::Json(j) => Held::Json(j.clone()),
@@ -89,6 +93,7 @@ impl Held {
                 Val::Num(d)
             }
             Held::Text(s) => Val::Text(s.clone()),
+            Held::Str(s) => Val::Str(s.clone()),
             Held::Time(t) => Val::Time(Timestamp(*t)),
             Held::Bool(b) => Val::Bool(*b),
             Held::Duration(d) => Val::Duration(*d),
@@ -317,13 +322,20 @@ type Keyed<'a> = (&'a RecordKey, Member<'a>);
 /// another number of folds is not exact, and one with as many folds under
 /// other calls cannot be told, so a view declared again is made again.
 #[derive(Clone, Debug)]
-pub struct Keeping(Vec<(Func, Vec<Expr>)>);
+pub struct Keeping(Vec<(Func, Vec<Expr>)>, Option<TypeDecl>);
 
 impl Keeping {
     /// The calls `measures` make.
     pub fn of(measures: &[(FieldName, Expr)]) -> Keeping {
         let calls = Folds::of(measures).0.into_iter();
-        Keeping(calls.map(|(func, arg, _)| (func, arg)).collect())
+        Keeping(calls.map(|(func, arg, _)| (func, arg)).collect(), None)
+    }
+
+    /// Over members of the type `decl` declares: a text field folds as
+    /// text.
+    pub fn over(mut self, decl: Option<&TypeDecl>) -> Keeping {
+        self.1 = decl.cloned();
+        self
     }
 
     /// The state of a group with no member.
@@ -383,6 +395,7 @@ impl Keeping {
                     meta,
                     settings,
                     now,
+                    decl: self.1.as_ref(),
                 };
                 Arg::of(*func, arg, &scope)
             };
@@ -404,6 +417,7 @@ impl Keeping {
             meta,
             settings,
             now,
+            decl: self.1.as_ref(),
         };
         let mut placed = Vec::new();
         for (i, (func, arg)) in self.0.iter().enumerate().filter(|(_, (f, _))| extreme(*f)) {

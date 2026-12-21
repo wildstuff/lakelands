@@ -561,6 +561,7 @@ pub(crate) fn steps_left(
                         preceding: None,
                         paired: None,
                         now: w.last_known_at,
+                        decl: w.ontology.ty(&rec.ty).ok(),
                     };
                     let scope = across::Stepped {
                         inner,

@@ -57,6 +57,7 @@ impl ExprBacking {
             meta: None,
             settings: None,
             now,
+            decl: None,
         };
         let out = expr::eval(&e, &scope).map_err(wrong)?;
         Ok(expr::aggregate::to_value(&out))

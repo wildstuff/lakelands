@@ -2529,13 +2529,14 @@ async fn a_kept_filter_page_answers_in_the_group_fields_order(store: Store) -> H
     )
     .await?;
     // Text, decimal, number and reference group fields keep their page on
-    // the order index: `9` answers before `10`, as the computation orders
-    // them, where the key's bytes put `10` first.
-    for (view, grouped, field) in [
-        ("numbers", "g", "g"),
-        ("digits", "n", "n"),
-        ("nums", "num", "num"),
-        ("refs", "r", "r"),
+    // the order index, as the computation orders them: a text or reference
+    // spells, so `10` answers before `9`; a decimal or number counts, so
+    // `9` answers before `10` (lakelands#2062).
+    for (view, grouped, field, counts) in [
+        ("numbers", "g", "g", false),
+        ("digits", "n", "n", true),
+        ("nums", "num", "num", true),
+        ("refs", "r", "r", false),
     ] {
         let find = Find {
             order_by: vec![order(field, OrderBy::Value, Direction::Asc)],
@@ -2545,8 +2546,8 @@ async fn a_kept_filter_page_answers_in_the_group_fields_order(store: Store) -> H
         let (keys, _) = keys_walked(&l, view, find.clone()).await?;
         let position = |key: &str| keys.iter().position(|k| k == key);
         ensure!(
-            matches!((position("9"), position("10")), (Some(n9), Some(n10)) if n9 < n10),
-            "`{view}` read by `{grouped}` answers {keys:?}, not the computation's `9` before `10`"
+            matches!((position("9"), position("10")), (Some(n9), Some(n10)) if (n9 < n10) == counts),
+            "`{view}` read by `{grouped}` answers {keys:?}, not the computation's order of `9` and `10`"
         );
         paged_as(
             &l,

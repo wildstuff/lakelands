@@ -646,6 +646,9 @@ pub(crate) struct HeadTypes(HashMap<TypeName, HeadType>);
 #[derive(Clone, Default)]
 pub(crate) struct HeadType {
     pub(crate) decl: Option<TypeDecl>,
+    /// The declaration the order rows are keyed under: `decl`, and for a
+    /// kept name its view's.
+    pub(crate) order: Option<TypeDecl>,
     pub(crate) sorted: Vec<FieldName>,
     /// The derived fields of the type's series pairs, each kept from its
     /// `Start` (097 §The series index): no order index of the lake's own
@@ -709,6 +712,7 @@ pub(crate) fn head_type(db: &mut Db, names: &Names, ty: &TypeName) -> Result<Hea
         true => Ok(declared.clone()),
         false => type_at(db, names, t, None),
     })?;
+    let order = declared.clone();
     let decl = declared.filter(|_| view.is_none());
     let looked = decl.as_ref().map(|_| {
         // A field the setting is having built is no read's until its
@@ -720,6 +724,7 @@ pub(crate) fn head_type(db: &mut Db, names: &Names, ty: &TypeName) -> Result<Hea
     });
     Ok(HeadType {
         decl,
+        order,
         sorted,
         series,
         looked,
@@ -1644,7 +1649,7 @@ pub(crate) fn rebuild_sorted(
         after = last.key.to_string();
         let (mut fields, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
         for r in &page {
-            for (field, sort_key) in engines::order_rows(&head.sorted, head.decl.as_ref(), r) {
+            for (field, sort_key) in engines::order_rows(&head.sorted, head.order.as_ref(), r) {
                 fields.push(field.as_str().to_owned());
                 keys.push(r.key.as_str().to_owned());
                 sort_keys.push(sort_key);
@@ -2047,7 +2052,7 @@ pub(crate) fn index_records(
         }
         let mut order: Vec<FieldName> = head.sorted.clone();
         order.extend(head.series.iter().cloned());
-        for (field, sort_key) in engines::order_rows(&order, head.decl.as_ref(), r) {
+        for (field, sort_key) in engines::order_rows(&order, head.order.as_ref(), r) {
             rows.sorted.0.push(ty);
             rows.sorted.1.push(field.as_str().to_owned());
             rows.sorted.2.push(key);

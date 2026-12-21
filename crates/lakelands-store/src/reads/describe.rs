@@ -314,6 +314,7 @@ impl<'a> Reader<'a> {
             meta: meta.then_some(&r.meta),
             settings: Some(self.told()),
             now: self.now,
+            decl: self.visible_type(&r.ty).ok(),
         };
         let members = self.members.borrow();
         let scope = Members {
@@ -1124,15 +1125,15 @@ impl<'a> Reader<'a> {
         let at = |r: &StoredRecord| (Self::sort_values(order, r), r.key.clone());
         let later = |r: &&StoredRecord| {
             filter.is_none_or(|e| self.holds(e, r, false))
-                && after
-                    .as_ref()
-                    .is_none_or(|a| Self::compare(order, &at(r), a).is_gt())
+                && after.as_ref().is_none_or(|a| {
+                    Self::compare((order, self.visible_type(view).ok()), &at(r), a).is_gt()
+                })
         };
         let mut rows: Vec<StoredRecord> = (rows.into_iter())
             .filter_map(|r| kept::told(r, view, true))
             .chain(differ.iter().filter(later).cloned())
             .collect();
-        rows.sort_by(|a, b| Self::compare(order, &at(a), &at(b)));
+        rows.sort_by(|a, b| Self::compare((order, self.visible_type(view).ok()), &at(a), &at(b)));
         rows.truncate(want);
         Ok(rows)
     }
@@ -1322,7 +1323,7 @@ impl<'a> Reader<'a> {
             false => (None, where_.as_ref()),
         };
         let keys = aggregate::group_keys(group_by).map_err(Error::invalid)?;
-        let mut members = aggregate::Grouping::new(keys, &measures, self.now);
+        let mut members = aggregate::Grouping::new(keys, &measures, self.now).over(Some(&source));
         self.each_member(&source, down, COUNT_PAGE, |r| {
             if here.is_none_or(|w| self.holds(w, r, true)) {
                 members.add((&r.fields, Some(&r.meta)), Some(self.told()));
@@ -1483,12 +1484,17 @@ impl<'a> Reader<'a> {
 
     /// The one ordering, the engines' own: sort values in turn, missing
     /// last either way, then the key ascending.
-    pub(super) fn compare(order: &[Order], a: &SortKey, b: &SortKey) -> Ordering {
+    pub(super) fn compare(
+        (order, decl): (&[Order], Option<&TypeDecl>),
+        a: &SortKey,
+        b: &SortKey,
+    ) -> Ordering {
+        let kinds = core_engines::order_kinds(decl, order);
         fn some(v: &Value) -> Option<&Value> {
             (!v.is_null()).then_some(v)
         }
-        let keys = order.iter().zip(a.0.iter().zip(&b.0));
-        keys.map(|(o, (x, y))| core_engines::cmp_key(some(x), some(y), o.dir))
+        let keys = order.iter().zip(a.0.iter().zip(&b.0)).zip(kinds);
+        keys.map(|((o, (x, y)), k)| core_engines::cmp_key(some(x), some(y), o.dir, k))
             .find(|c| c.is_ne())
             .unwrap_or_else(|| a.1.as_str().cmp(b.1.as_str()))
     }
