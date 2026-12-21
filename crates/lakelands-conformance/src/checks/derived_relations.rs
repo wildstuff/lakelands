@@ -60,6 +60,7 @@ check!(
 
 fn pair(from: &str, to: &str) -> MatchPair {
     MatchPair {
+        member: None,
         from: from.into(),
         to: to.into(),
     }

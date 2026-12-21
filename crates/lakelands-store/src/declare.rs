@@ -1235,6 +1235,16 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
             let (ty, field) = (t.name.clone(), via.clone());
             return Err(wrong(Case::UnknownField { ty, field }));
         }
+        // A `member` is read only from the objects of a `json` field: the
+        // `via` field's here, a pair's in `derived` (134). A `via` over no
+        // field was refused above.
+        if let Some(m) = &r.member {
+            let json = |v| (t.field(v)).is_some_and(|f| f.ty.kind == StorageKind::Json);
+            if m.as_str().is_empty() || !r.via.as_ref().is_some_and(json) {
+                let (relation, field) = (r.name.clone(), r.via.clone());
+                return Err(wrong(Case::MemberMisplaced { relation, field }));
+            }
+        }
         if let Some(d) = &r.derived {
             derived(o, t, r, d, &on)?;
         }
@@ -1659,7 +1669,8 @@ pub(crate) fn carried_by_via(
             t.ty.kind == StorageKind::Reference && t.ty.target.as_ref() == Some(&r.target)
         });
         let same = (now.target == r.target) && (now.cardinality == r.cardinality);
-        if keyed && &p.from == f && !renamed && was && is && same && r.fields.is_empty() {
+        let whole = p.member.is_none();
+        if whole && keyed && &p.from == f && !renamed && was && is && same && r.fields.is_empty() {
             (r.derived, r.via, r.holds) = (None, Some(f.clone()), now.holds);
         }
     }
@@ -1669,7 +1680,8 @@ pub(crate) fn carried_by_via(
 /// A derived relation's match: one or more pairs, each a field of the
 /// owner and a field of the target of the same storage kind, one a key
 /// may be, so that identity of the stored values is what connects them;
-/// and no carrier of its own (`docs/decisions/044-a-relation-may-be-derived-from-matching-values.md`).
+/// or one pair alone from the members of a `json` field's objects to a
+/// text or reference field (134); and no carrier of its own (`docs/decisions/044-a-relation-may-be-derived-from-matching-values.md`).
 fn derived(o: &Ontology, t: &TypeDecl, r: &RelationDecl, d: &Derived, on: &[Place]) -> Result<()> {
     let wrong = |c: Case| Err(Error::invalid(at(on, c)));
     if r.via.is_some() || !r.fields.is_empty() || r.authority != Authority::Authored {
@@ -1700,7 +1712,22 @@ fn derived(o: &Ontology, t: &TypeDecl, r: &RelationDecl, d: &Derived, on: &[Plac
             });
         };
         let kind = left.ty.kind;
-        if kind != right.ty.kind {
+        // A member pair's values are the strings the objects hold there, so
+        // the far field holds a string too, not the near field's kind.
+        let strings = |k| matches!(k, StorageKind::Text | StorageKind::Reference);
+        if let Some(m) = &p.member {
+            let relation = r.name.clone();
+            if d.pairs.len() > 1 {
+                return wrong(Case::MemberPairNotAlone { relation });
+            }
+            if m.as_str().is_empty() || kind != StorageKind::Json {
+                let field = Some(from);
+                return wrong(Case::MemberMisplaced { relation, field });
+            }
+        }
+        if (p.member.is_none() && kind != right.ty.kind)
+            || (p.member.is_some() && !strings(right.ty.kind))
+        {
             let right = right.ty.kind;
             return wrong(Case::PairKinds {
                 from,
@@ -1709,7 +1736,7 @@ fn derived(o: &Ontology, t: &TypeDecl, r: &RelationDecl, d: &Derived, on: &[Plac
                 right,
             });
         }
-        if !lakelands_core::log::keyable(kind) {
+        if p.member.is_none() && !lakelands_core::log::keyable(kind) {
             return wrong(Case::PairUnkeyable { from, to, kind });
         }
         if right.at_read() {
@@ -1992,9 +2019,10 @@ pub fn reads_its_type(o: &Ontology, d: &Declaration) -> Result<()> {
                 if let Some(d) = &r.derived {
                     let target = o.ty(&r.target).ok().filter(|t| t.view.is_none());
                     let to: Vec<&FieldName> = d.pairs.iter().map(|p| &p.to).collect();
-                    let Some(target) = target
-                        .filter(|t| !t.key.is_empty() && t.key.iter().all(|k| to.contains(&k)))
-                    else {
+                    let whole = d.pairs.iter().all(|p| p.member.is_none());
+                    let Some(target) = target.filter(|t| {
+                        whole && !t.key.is_empty() && t.key.iter().all(|k| to.contains(&k))
+                    }) else {
                         let target = r.target.clone();
                         return wrong(Case::MatchNotKey { relation, target });
                     };

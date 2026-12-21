@@ -11,7 +11,9 @@ use lakelands_api::write::{ObjectSetDecl, PurgeReference, PurgeReport};
 use lakelands_api::{DeliveryId, IngestOpts, WriteOrigin, ingest_all_with};
 
 use super::erasable::{again, person, with};
-use crate::fixture::{derived, get_at, ingest, refused_like, source_record, step, type_of};
+use super::stranded::strands;
+use crate::fixture::{derived, get_at, ingest, mandate, member_via};
+use crate::fixture::{refused_like, source_record, step, type_of};
 use crate::prelude::*;
 
 check! { RETIRES_WHAT_IT_BROUGHT = a_purge_retires_every_record_the_source_brought_in_and_no_other, "039: a purge retires, in one append, every live record the source brought in across every type it reached, and leaves other sources' and authored records; the report counts per type" }
@@ -1322,6 +1324,7 @@ async fn a_purge_names_the_records_outside_it_that_refer_into_it(store: Store) -
     );
     let by_name = lakelands_api::ontology::Derived {
         pairs: vec![lakelands_api::ontology::MatchPair {
+            member: None,
             from: "name".into(),
             to: "name".into(),
         }],
@@ -1605,6 +1608,7 @@ async fn a_purge_from_a_type_names_the_link_types_its_relations_carry(store: Sto
     // derived from matching names.
     let by_name = lakelands_api::ontology::Derived {
         pairs: vec![lakelands_api::ontology::MatchPair {
+            member: None,
             from: "name".into(),
             to: "name".into(),
         }],
@@ -1673,6 +1677,47 @@ async fn a_purge_names_a_record_whose_array_names_what_it_takes_once(store: Stor
             report.retired
         );
     }
+    Ok(())
+}
+
+check! { REFERENCES_IN_AN_ARRAY_OF_OBJECTS = a_purge_reads_the_keys_an_arrays_objects_hold, "134 and 131: a purge that takes the records a member of an array's objects names reports the record holding it once under the relation; with the relation declared `holds` the same purge is refused as stranding it, and a purge of a record it does not name is not" }
+
+async fn a_purge_reads_the_keys_an_arrays_objects_hold(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let mut pot = type_decl("pot", vec![sourced("name", StorageKind::Text)]);
+    pot.key = vec!["name".into()];
+    l.declare(pot).await?;
+    let mut relation = member_via(Some("pots"), "name");
+    l.declare(mandate(relation.clone())).await?;
+    for (source, key) in [("crm", "core"), ("crm", "growth"), ("erp", "cash")] {
+        feed_one(&l, source, "pot", key, json!({"name": key})).await?;
+    }
+    let held = json!({"pots": [{"name": "core"}, {"name": "growth"}, {"name": "core"}]});
+    l.upsert("mandate", "m", held).await?;
+    let crm = SourceId::from("crm");
+    let seen = store.purge_preflight(&crm, None);
+    let seen = seen.await.must("the preflight of `crm`")?;
+    let want = vec![("mandate", "pots", 1, vec!["mandate m".to_owned()])];
+    let got = referring(&seen);
+    ensure!(
+        got == want && seen.retired == 2,
+        "the preflight must take core and growth and name m once: {got:?}"
+    );
+    relation.holds = true;
+    l.declare(mandate(relation)).await?;
+    let head = store.head().await.must("reading the head")?;
+    let over = "1 over `pots` of `mandate`";
+    for refused in [
+        store.purge_preflight(&crm, None).await,
+        store.purge_source(&crm, None, None).await,
+    ] {
+        match refused {
+            Err(e) => strands("a purge of `crm`", e, over, false)?,
+            Ok(r) => ensure!(false, "a held pot was taken: {r:?}"),
+        }
+    }
+    head_unmoved(store.as_ref(), head, "the refused purge").await?;
+    purge(store.as_ref(), "erp").await?;
     Ok(())
 }
 

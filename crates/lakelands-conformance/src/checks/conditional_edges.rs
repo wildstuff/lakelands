@@ -45,6 +45,7 @@ pub(super) const DISCOUNTABLE: &str =
 /// A relation from the invoice to its terms by `terms_no`, under `filter`.
 pub(super) fn by_terms(name: &str, inverse: &str, filter: Option<&str>) -> RelationDecl {
     let pairs = vec![MatchPair {
+        member: None,
         from: "terms_no".into(),
         to: "no".into(),
     }];

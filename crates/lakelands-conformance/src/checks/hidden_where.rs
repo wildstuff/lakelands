@@ -825,6 +825,7 @@ async fn papers(l: &Lake) -> Held {
     ];
     let mut paper = type_decl("paper", fields);
     let cites = MatchPair {
+        member: None,
         from: "cites".into(),
         to: "no".into(),
     };

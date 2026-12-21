@@ -44,6 +44,7 @@ mod date_bucket;
 mod dates;
 mod decided_as_listed;
 mod decimals;
+mod declare;
 mod declared_looks;
 mod declared_tip;
 mod derived_fields;
@@ -389,6 +390,7 @@ pub const ALL: &[Check] = &[
     unique::UNIQUE_FREED,
     unique::UNIQUE_AS_OF,
     unique::UNIQUE_REBUILT,
+    unique::UNIQUE_QUARANTINED,
     unique_walk::UNIQUE_WALK_REFUSED,
     unique_walk::UNIQUE_WALK_UNSHOWN,
     unique_walk::UNIQUE_WALK_AT_ACCEPT,
@@ -491,6 +493,7 @@ pub const ALL: &[Check] = &[
     provenance::VALID_TIME_IS_A_DATE_TIME,
     provenance::FIELD_PROVENANCE,
     provenance::BASE_PER_RECORD,
+    provenance::COUNT_BROUGHT_BY_SOURCE,
     masking::MASKED_AND_ABSENT,
     masking::BUILT_FROM_HIDDEN,
     computed_inputs::COMPUTED_AS_ITS_INPUTS,
@@ -891,6 +894,11 @@ pub const ALL: &[Check] = &[
     walks::ARRAY_FIELD_REWRITE_MOVES_EDGES,
     walks::ARRAY_FIELD_EVERY_READER,
     walks::ARRAY_FIELD_HIDDEN_WITH_ITS_FIELD,
+    walks::MEMBER_FIELD_EDGE_PER_KEY,
+    walks::MEMBER_FIELD_REWRITE_MOVES_EDGES,
+    walks::DERIVED_MEMBER_PAIR,
+    declare::MEMBER_REFUSED_WHERE_IT_CANNOT_CARRY,
+    declare::MEMBER_PAIR_IS_NO_PATH_STEP,
     borrowed::DECLARED,
     borrowed::QUERIED_BY_EQUALITY,
     borrowed::NOT_STEPPED_THROUGH,
@@ -1555,6 +1563,7 @@ pub const ALL: &[Check] = &[
     purge::TYPE_REFUSED,
     purge::CARRIED_LINKS_NAMED,
     purge::REFERENCES_IN_AN_ARRAY,
+    purge::REFERENCES_IN_AN_ARRAY_OF_OBJECTS,
     value_types::CONSTRAINT_AND_FORMAT,
     value_types::CONDITION_NEVER_HOLDS,
     streaming::STREAMS,

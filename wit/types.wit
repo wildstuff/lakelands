@@ -292,6 +292,9 @@ interface types {
     /// field of the target, of the same kind.
     record match-pair {
         %from: field-name,
+        /// The member of the objects in the json field `from` matched
+        /// against `to` (134).
+        member: option<field-name>,
         to: field-name,
     }
 
@@ -309,6 +312,9 @@ interface types {
         cardinality: cardinality,
         inverse: option<relation-name>,
         via: option<field-name>,
+        /// The member of the objects in the json field `via` names that
+        /// carries the key (134).
+        member: option<field-name>,
         fields: list<field-decl>,
         /// Who writes the links, for a relation carried by link records.
         authority: authority,
@@ -859,6 +865,9 @@ interface types {
         retired: bool,
         aggregate: option<aggregate>,
         with-meta: bool,
+        /// Count only the records this source brought; only with an
+        /// `aggregate` of plain `count()` measures.
+        brought-by: option<source-id>,
         /// The values bound to a view's parameters, each as JSON.
         params: list<tuple<param-name, json>>,
         at: read-at,

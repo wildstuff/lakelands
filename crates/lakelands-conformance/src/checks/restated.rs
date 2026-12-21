@@ -140,7 +140,7 @@ fn kinds() -> [Kind; 3] {
     [
         ("the type", members!(TypeDecl { name, key, fields, relations, view, valid_from, valid_to, language, field_meta, insert_only, head_only, secret, retired_by, description, label, annotations, constraints, unique }), |t| t == "-"),
         ("a field", members!(FieldDecl { name, ty, required, authority, admits, derived, function, computed_at, depends_on, on_input_change, initial, sensitive, searchable, erasable, state_move, stamp, description, label, embed, annotations }), |t| t != "-" && !RELATIONS.contains(&t)),
-        ("a relation", members!(RelationDecl { name, target, cardinality, inverse, via, fields, authority, description, annotations, derived, holds }), |t| RELATIONS.contains(&t)),
+        ("a relation", members!(RelationDecl { name, target, cardinality, inverse, via, member, fields, authority, description, annotations, derived, holds }), |t| RELATIONS.contains(&t)),
     ]
 }
 
@@ -196,6 +196,7 @@ read_by cardinality "many_to_one" restated
 owned_by inverse null restated
 owned_by via null refused
 owned_by via "keeper" restated
+owned_by member "name" refused
 read_by authority null restated
 owned_by description null restated
 owned_by annotations null restated

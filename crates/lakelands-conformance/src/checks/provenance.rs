@@ -5,7 +5,7 @@
 use lakelands_api::Get;
 use lakelands_api::record::Origin;
 
-use crate::fixture::{get_at, source_record, upsert};
+use crate::fixture::{get_at, order, refused_as, source_record, upsert};
 use crate::prelude::*;
 
 check!(
@@ -27,6 +27,11 @@ check!(
     BASE_PER_RECORD = each_record_reads_the_provenance_of_its_own_writes,
     "010, extended (lakelands#1432): records one append wrote share their provenance and those another wrote hold their own, whether three records of the append share it or one or two do: two sources' ingests, a source's second, of a record it wrote before and of a new one, and an author's write each answer, per field, their write's origin, source, position and writer, through `get`, `find` and a lexical search with meta alike, as of before the later writes and after the projection is rebuilt; once the first source is forgotten, the record another hand co-owns reads its field that is not erasable as that source wrote it and its erasable one as erased, the other source's record reads its own, and a rebuild answers the same",
     reopens
+);
+
+check!(
+    COUNT_BROUGHT_BY_SOURCE = a_count_names_the_records_a_source_brought,
+    "010 and 039, extended (lakelands#2198): a `find` with `brought_by` and an `aggregate` of `count()` measures alone counts the live records of which the reader is shown a field the source wrote as it ingested, the rule a purge takes back by: an author's later field and a holding record leave it, another source bringing the same record does not change it, a retired record leaves the count at the head and not as of before; `brought_by` beside a page or another measure is refused `brought_by_counts_only`, and on a type the reader is not shown as a count is"
 );
 
 fn day(m: u32, d: u32) -> String {
@@ -645,4 +650,122 @@ async fn a_valid_time_names_a_stored_date_time_field(store: Store) -> Held {
         wrong.join("\n")
     );
     Ok(())
+}
+
+async fn a_count_names_the_records_a_source_brought(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    let mut partner = type_decl("partner", vec![sourced("name", StorageKind::Text)]);
+    partner.fields.push(sourced("city", StorageKind::Text));
+    partner.fields.push(field("note", StorageKind::Text));
+    l.declare(partner).await?;
+    l.declare_json(json!({"declare": "type", "name": "deal",
+        "fields": [{"name": "partner_id", "type": {"kind": "text"}, "authority": "shared"}],
+        "relations": [{"name": "of", "target": "partner", "via": "partner_id", "holds": true}]}))
+        .await?;
+    let row = |key: &str, fields: Value| source_record("partner", key, fields);
+    let two = vec![
+        row("p1", json!({"name": "A"})),
+        row("p2", json!({"name": "B"})),
+    ];
+    l.ingest("s1", two).await.must("ingesting from `s1`")?;
+    let clerk = field_writer(store.as_ref(), "author", "partner", &["note"]);
+    let note = json!({"note": "met"});
+    upsert(cat.as_ref(), &clerk, "partner", "p2", note).await?;
+    let p3 = vec![row("p3", json!({"name": "C"}))];
+    l.ingest("s2", p3).await.must("ingesting `p3` from `s2`")?;
+    let before = l
+        .upsert("deal", "d1", json!({"partner_id": "p1"}))
+        .await?
+        .position();
+    let count = |who: Principal, source: &str, filter: Option<&str>, at: Option<Position>| {
+        let mut find = aggregate(vec![agg("n", AggFunc::Count, None)]);
+        (find.brought_by, find.filter, find.at) =
+            (Some(source.into()), filter.map(Into::into), read_at(at));
+        async move { cat.find(&who, &TypeName::from("partner"), find).await }
+    };
+    let n = |found: Found| match found {
+        Found::Groups { rows, .. } => rows.first().and_then(|g| decimal(g.values.get("n"))),
+        Found::Records { .. } => None,
+    };
+    let expect =
+        async |source: &str, filter: Option<&str>, at: Option<Position>, want: &str| -> Held {
+            let what = format!(
+                "counting `partner` brought by `{source}` (filter {filter:?}, as of {at:?})"
+            );
+            let found = count(own.clone(), source, filter, at).await;
+            let got = n(found.must(&what)?.data);
+            ensure!(
+                got == Some(dec(want)),
+                "{what}: must be {want}; it answered {got:?}"
+            );
+            Ok(())
+        };
+    expect("s1", None, None, "2").await?;
+    expect("s2", None, None, "1").await?;
+    expect("nobody", None, None, "0").await?;
+    expect("s1", Some("name = 'A'"), None, "1").await?;
+    l.retire("partner", "p3").await?;
+    expect("s2", None, None, "0").await?;
+    expect("s2", None, Some(before), "1").await?;
+    let p1 = vec![row("p1", json!({"city": "Linz"}))];
+    l.ingest("s3", p1).await.must("ingesting from `s3`")?;
+    expect("s3", None, None, "1").await?;
+    expect("s1", None, None, "2").await?;
+    // A count by `s1` of `ms`, altered by `alter` into what is refused.
+    let with = |ms: Vec<lakelands_api::read::AggMeasure>, alter: &dyn Fn(&mut Find)| {
+        let mut f = aggregate(ms);
+        f.brought_by = Some("s1".into());
+        alter(&mut f);
+        f
+    };
+    let n = || agg("n", AggFunc::Count, None);
+    let (mut by, field) = (n(), agg("m", AggFunc::Count, Some("name")));
+    by.by = Some("name".into());
+    let sum = agg("s", AggFunc::Sum, Some("name"));
+    let by_name = vec![order("name", OrderBy::Value, Direction::Asc)];
+    let mut group = with(vec![n()], &|_| ());
+    group.aggregate.as_mut().expect("an aggregate").group_by = vec![GroupKey::Field("city".into())];
+    for (what, find) in [
+        ("a page", with(vec![], &|f| f.aggregate = None)),
+        ("a field's count", with(vec![n(), field], &|_| ())),
+        ("a sum", with(vec![sum], &|_| ())),
+        ("a count by a field", with(vec![by], &|_| ())),
+        ("no measure", with(vec![], &|_| ())),
+        ("a group", group),
+        ("`total`", with(vec![n()], &|f| f.total = true)),
+        ("`retired`", with(vec![n()], &|f| f.retired = true)),
+        ("an offset", with(vec![n()], &|f| f.offset = Some(1))),
+        (
+            "an order",
+            with(vec![n()], &|f| f.order_by = by_name.clone()),
+        ),
+    ] {
+        let answer = cat.find(own, &TypeName::from("partner"), find).await;
+        let what = format!("`brought_by` beside {what}");
+        refused_as(&what, answer, "`brought_by_counts_only`", |s| {
+            matches!(s.case, Case::BroughtByCountsOnly)
+        })?;
+    }
+    let mut grants = Grants {
+        default: Access::Read,
+        ..Grants::default()
+    };
+    let none = TypeGrants {
+        default: Some(Access::None),
+        ..Default::default()
+    };
+    grants.types.insert("partner".into(), none);
+    let blind = principal(store.as_ref(), PrincipalKind::Agent, "blind", grants);
+    let hidden = count(blind.clone(), "s1", None, None)
+        .await
+        .must_fail("a blind count by source")?;
+    let plain = aggregate(vec![agg("n", AggFunc::Count, None)]);
+    let absent = cat.find(&blind, &TypeName::from("partner"), plain).await;
+    alike_renamed(
+        "a count by source of a type not shown",
+        &hidden,
+        &absent.must_fail("a blind count")?,
+        ("", ""),
+    )
 }

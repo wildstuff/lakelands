@@ -2,6 +2,7 @@
 //! and one record by key.
 
 use super::*;
+use crate::purge::came_from;
 use lakelands_api::seam::kept_name;
 
 impl<'a> Reader<'a> {
@@ -80,6 +81,17 @@ impl<'a> Reader<'a> {
 
     fn find_ordered(&self, ty: &TypeName, find: &Find) -> Result<Found> {
         let decl = self.named_type(ty)?.clone();
+        // `brought_by` only counts; a view holds no provenance (lakelands#2198).
+        if find.brought_by.is_some() {
+            let paged = find.total || find.retired || find.cursor.is_some() || find.after.is_some();
+            let paged = paged || find.offset.is_some() || !find.order_by.is_empty();
+            if paged || !find.aggregate.as_ref().is_some_and(counts_only) {
+                return Err(Error::invalid(Case::BroughtByCountsOnly));
+            }
+            if decl.view.is_some() {
+                return Err(Error::invalid(Case::NoRecordsProvenance));
+            }
+        }
         // An aggregate and a count are over the set, under `whole_sets_only`
         // its whole or nothing (006).
         if find.aggregate.is_some() || find.total || find.retired {
@@ -165,12 +177,12 @@ impl<'a> Reader<'a> {
         let skip = self.offset(find)?;
         if let Some(a) = &find.aggregate {
             // Counting alone holds no record: the count answers it.
-            let counts = a.group_by.is_empty()
-                && a.measures
-                    .iter()
-                    .all(|m| m.func == AggFunc::Count && m.field.is_none() && m.by.is_none());
-            if counts && !a.measures.is_empty() {
-                let n = Value::String(self.count(&decl, filter.as_ref())?.to_string());
+            if counts_only(a) {
+                let n = match &find.brought_by {
+                    Some(source) => self.count_brought_by(&decl, filter.as_ref(), source)?,
+                    None => self.count(&decl, filter.as_ref())?,
+                };
+                let n = Value::String(n.to_string());
                 let values = a.measures.iter().map(|m| (m.name.clone(), n.clone()));
                 return Ok(Found::Groups {
                     rows: vec![Group {
@@ -277,6 +289,23 @@ impl<'a> Reader<'a> {
             thinned: self.thinned(&decl)?,
             stranded: self.stranded(ty),
         })
+    }
+
+    /// How many records `filter` selects that `source` brought, by the
+    /// purge's rule over each as `find` with `with_meta` shows it.
+    fn count_brought_by(
+        &self,
+        decl: &TypeDecl,
+        filter: Option<&Expr>,
+        source: &lakelands_api::SourceId,
+    ) -> Result<u64> {
+        let mut n = 0;
+        self.each_member(decl, filter, COUNT_PAGE, |r| {
+            let shown = self.sight.visible(decl, r, true);
+            n += u64::from(shown.is_some_and(|r| came_from(&r.fields, &r.meta, source)));
+            Ok(())
+        })?;
+        Ok(n)
     }
 
     /// The rows `find` skips before its page: none unless it names an
@@ -643,4 +672,13 @@ impl Reader<'_> {
         let own = omitted.iter().find(|(v, _)| v == ty).map(count);
         own.or_else(|| omitted.iter().map(count).reduce(|a, b| a + b))
     }
+}
+
+/// Whether an aggregate is one or more plain `count()` measures, ungrouped.
+fn counts_only(a: &Aggregate) -> bool {
+    a.group_by.is_empty()
+        && !a.measures.is_empty()
+        && a.measures
+            .iter()
+            .all(|m| m.func == AggFunc::Count && m.field.is_none() && m.by.is_none())
 }

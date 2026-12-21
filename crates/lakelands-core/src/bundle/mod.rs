@@ -781,6 +781,21 @@ fn check_references(
             );
         }
         for r in &t.relations {
+            if let Some(member) = &r.member {
+                let json = |v| (t.field(v)).is_some_and(|f| f.ty.kind == StorageKind::Json);
+                if member.as_str().is_empty() || !r.via.as_ref().is_some_and(json) {
+                    fail(
+                        Problem::Contradiction,
+                        format!(
+                            "relation `{}` names a `member`, which only a `via` over a `json` \
+                             field reads, and which is not empty",
+                            r.name
+                        ),
+                    );
+                }
+            }
+        }
+        for r in &t.relations {
             let (Some(inverse), Some(target)) = (&r.inverse, by_name.get(r.target.as_str())) else {
                 continue;
             };

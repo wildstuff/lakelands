@@ -1222,8 +1222,13 @@ catalog! {
         /// Relations whose link types are each other's ends, in a ring.
         LinkTypeRing { ring: Names } => "its relations close a ring of link types, each the end of the one before: {ring}; no link of a ring can be written",
         /// A verb reading a derived relation whose match is not its
-        /// target's key.
-        MatchNotKey { relation: RelationName, target: TypeName } => "`{relation}` matches fields of `{target}` other than its key, so it may reach several records; a verb reads a derived relation whose match names every key field of its target",
+        /// target's key, or names a `member`.
+        MatchNotKey { relation: RelationName, target: TypeName } => "`{relation}` matches a member, or fields of `{target}` other than its key: the relation may reach several records of its target, and a path steps through one",
+        /// A relation's or a pair's `member` where no `json` field's objects
+        /// are read by it (`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
+        MemberMisplaced { relation: RelationName, field: Option<FieldName> } => "`{relation}` names a `member`, which reads the objects a `json` field holds; [`{field}` is no `json` field, or the member is empty|it is not carried by `via`]",
+        /// A member pair beside another pair.
+        MemberPairNotAlone { relation: RelationName } => "`{relation}` matches a `member` beside another pair; a pair that names a `member` stands alone",
         /// A measure named twice in a view.
         MeasureTwice { name: FieldName } => "its view names the measure `{name}` twice; a view's measures and its merged sources' share one set of names",
         /// A merged measure that calls no aggregate.
@@ -1375,6 +1380,8 @@ catalog! {
         AggregateHere { name: String } => "{name}() folds a set of records and has no meaning here",
         /// An aggregate other than `count` with no argument.
         AggregateNeedsField { name: String } => "{name}() needs a field",
+        /// A `brought_by` beside anything but a count of the records.
+        BroughtByCountsOnly => "`brought_by` counts the records a source brought, and only that: give it with an `aggregate` of `count()` measures alone, and no page, `total`, `retired` or other aggregate",
         /// A `date_bucket` given neither a unit nor a width and an origin.
         BucketArguments => "date_bucket() takes a calendar unit quoted ('day', 'week', 'month', 'quarter' or 'year'), and no origin but the time zone it is cut in quoted or none, or a width above zero and the origin its windows are counted from, as in date_bucket(t, 'day', 'Europe/Berlin') or date_bucket(t, 30d, origin)",
         /// A `date_bucket` unit it does not know.

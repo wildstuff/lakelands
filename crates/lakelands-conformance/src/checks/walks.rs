@@ -6,7 +6,9 @@
 use lakelands_api::Value;
 use lakelands_api::query::Depth;
 
-use crate::fixture::{cites, learnings, reference, walked};
+use crate::fixture::{
+    cites, learnings, mandate, mandates, member_pair, member_via, pots, reference, walked,
+};
 use crate::prelude::*;
 
 check! { UNDECLARED_RELATION = a_step_over_a_relation_the_type_does_not_declare_is_refused, "018: the planner knows the ontology; a step over an undeclared relation is refused, not answered empty" }
@@ -18,6 +20,16 @@ check! { OPEN_STEP = a_last_step_over_several_types_reads_the_lakes_columns_alon
 check! { ALIKE_STEP = a_step_over_several_types_reads_the_fields_they_declare_alike, "018, extended (lakelands#1186): a step over several types reads a field every type it reaches and its reader is shown declares in one storage kind, value type, target and dimensions against each: its `where`, for rows, a graph, a reach and a graph from depth 0 walked both ways that reaches the start's type too, an order, `fields`, a group key and a decimal sum, which adds as decimals across the types, make one answer in one order, paged by one cursor, with `_type` naming each row's type, rows over an inverse from depth 0 included, and over a range a group key is judged by the types the step binds, not the type its first hop reaches; a field one of the types lacks or declares in another kind, value type, target or dimensions than most of them is refused, in a `where`, an order, `fields` and a group key, `step_several_types`, naming the field and the types that differ and how, and only the types its reader is shown, a reader not shown the odd one answered; a reader masked on it in one type, or who may only write it there, is refused as a read of that type is, the field named by its type, in an order, an aggregate and a `where`, while `fields` leaves it out of that type's rows" }
 check! { ROW_NAMES = a_row_binds_each_record_under_its_name, "018, extended (lakelands#680): a row binds each record a pattern reaches under the name `as` gives, or its type's: a chain that reaches one type three times answers each record under its own name, a step that would bind a name again is refused at its step and `as` on a graph, a path, degree and components as naming nothing, an aggregate groups by a named path, a field its reader may not know of answers under a name as on its type, and a name that is no identifier is refused" }
 check! { ROWS_HOLD_MATCHED_STARTS = a_rows_projection_holds_a_start_only_where_a_match_begins, "026: a rows projection holds a start only where its steps reach a match from it, and every row binds its start beside what its steps reach: of the people, one with no boss, whom nobody reports to, is in no row of a step that needs a boss and is a node of the same pattern's graph, and a step from depth 0 binds every start, that one too" }
+
+check! { MEMBER_FIELD_EDGE_PER_KEY = a_member_of_an_arrays_objects_links_once_to_each_distinct_string, "134: a `via` over a `json` field naming a `member` links to the record of each distinct string an object in the array holds there, and nothing for an element that is no object, has no such member or holds no string there; one object is read as an array of one; walks out and in answer it at the head, as of then, after a rebuild and after a reopen", reopens }
+check! { MEMBER_FIELD_REWRITE_MOVES_EDGES = a_rewritten_array_of_objects_moves_its_edges, "134: writing the array again moves the edges, and a read as of before answers what the array named then" }
+check! { DERIVED_MEMBER_PAIR = a_derived_member_pair_answers_as_its_via_does, "134 and 044: a derived relation whose one pair names a `member` answers, out and in, what `via` with that member does; a member pair beside another pair is refused `member_pair_not_alone`, and one to a number field `pair_kinds`, naming both fields" }
+
+/// What `mandate` `m` holds under `pots`: each kind of element and a repeat.
+fn mixed_pots() -> Value {
+    json!([{"name": "core"}, {"name": "growth"}, {"name": "growth"}, {"name": 7},
+           {"other": "cash"}, "cash", {"name": {"name": "cash"}}, null])
+}
 
 /// People who report to people, through `boss`.
 async fn org(store: &dyn LakeStore) -> Result<Lake, Failure> {
@@ -2124,5 +2136,119 @@ async fn no_edge_of_an_array_is_walked_where_its_field_is_hidden(store: Store) -
         wrong.is_empty(),
         "an array's edges are walked only by a reader shown its field there: {wrong:#?}"
     );
+    Ok(())
+}
+
+/// Each walk over `pots` that answers other than `want`, at `at`.
+async fn pot_walks(
+    l: &Lake,
+    at: Option<Position>,
+    want: &[(&str, &str, Walk, &str)],
+) -> Result<Vec<String>, Failure> {
+    let mut wrong = Vec::new();
+    for (ty, key, walk, want) in want {
+        let got = pots(l, ty, key, *walk, at).await?;
+        if got != *want {
+            wrong.push(format!("{walk:?} of {key}: {got:?}, not {want:?}"));
+        }
+    }
+    Ok(wrong)
+}
+
+/// The walks over `pots` once `m` holds the mixed array and `n` one object.
+const POT_WALKS: [(&str, &str, Walk, &str); 3] = [
+    ("mandate", "m", Walk::Out, "m>core m>growth / m core growth"),
+    ("mandate", "n", Walk::Out, "n>cash / n cash"),
+    ("pot", "cash", Walk::In, "n>cash / cash n"),
+];
+
+async fn a_member_of_an_arrays_objects_links_once_to_each_distinct_string(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let l = Lake::of(store.as_ref());
+    mandates(&l, member_via(Some("pots"), "name")).await?;
+    l.upsert("mandate", "m", json!({"pots": mixed_pots()}))
+        .await?;
+    let alone = pots(&l, "pot", "cash", Walk::In, None).await?;
+    ensure!(alone == " / cash", "nothing of `m` names cash: {alone:?}");
+    let one = json!({"pots": {"name": "cash"}});
+    l.upsert("mandate", "n", one).await?;
+    let then = store.head().await.must("reading the head")?;
+    l.upsert("pot", "other", json!({"name": "other"})).await?;
+    let mut wrong = pot_walks(&l, None, &POT_WALKS).await?;
+    wrong.extend(pot_walks(&l, Some(then), &POT_WALKS).await?);
+    store.rebuild().await.must("rebuilding the projection")?;
+    for (when, at) in [("after a rebuild", None), ("as of then", Some(then))] {
+        let w = pot_walks(&l, at, &POT_WALKS).await?;
+        wrong.extend(w.into_iter().map(|w| format!("{when}: {w}")));
+    }
+    drop(l);
+    let store = reopen(store, Seams::default())
+        .await
+        .doing("opening the lake again")?;
+    let l = Lake::of(store.as_ref());
+    let w = pot_walks(&l, None, &POT_WALKS).await?;
+    wrong.extend(w.into_iter().map(|w| format!("after a reopen: {w}")));
+    ensure!(
+        wrong.is_empty(),
+        "a member's strings are the keys: {wrong:#?}"
+    );
+    Ok(())
+}
+
+async fn a_rewritten_array_of_objects_moves_its_edges(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    mandates(&l, member_via(Some("pots"), "name")).await?;
+    let both = json!({"pots": [{"name": "core"}, {"name": "growth"}]});
+    l.upsert("mandate", "m", both).await?;
+    let before = store.head().await.must("reading the head")?;
+    let one = json!({"pots": [{"name": "core"}]});
+    l.upsert("mandate", "m", one).await?;
+    let got = [
+        pots(&l, "mandate", "m", Walk::Out, None).await?,
+        pots(&l, "mandate", "m", Walk::Out, Some(before)).await?,
+    ];
+    ensure!(
+        got == ["m>core / m core", "m>core m>growth / m core growth"],
+        "the edges follow the array, and as of before it is as it was: {got:?}"
+    );
+    Ok(())
+}
+
+async fn a_derived_member_pair_answers_as_its_via_does(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    mandates(&l, member_pair("pots", "name")).await?;
+    l.upsert("mandate", "m", json!({"pots": mixed_pots()}))
+        .await?;
+    let want = [
+        POT_WALKS[0],
+        ("pot", "core", Walk::In, "m>core / core m"),
+        ("pot", "cash", Walk::In, " / cash"),
+    ];
+    let wrong = pot_walks(&l, None, &want).await?;
+    ensure!(wrong.is_empty(), "a member pair's walks: {wrong:#?}");
+    let mut twice = member_pair("pots", "name");
+    if let Some(d) = twice.derived.as_mut() {
+        let (from, to) = ("status".into(), "name".into());
+        let member = None;
+        d.pairs.push(MatchPair { from, member, to });
+    }
+    for (what, relation, want) in [
+        (
+            "a member pair beside another",
+            twice,
+            json!({"code": "member_pair_not_alone", "relation": "pots"}),
+        ),
+        (
+            "a member pair to a number",
+            member_pair("pots", "weight"),
+            json!({"code": "pair_kinds", "from": "pots", "to": "weight"}),
+        ),
+    ] {
+        let head = store.head().await.must("reading the head")?;
+        refused_like(what, l.try_declare(mandate(relation)).await, &want)?;
+        head_unmoved(store.as_ref(), head, what).await?;
+    }
     Ok(())
 }

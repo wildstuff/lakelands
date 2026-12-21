@@ -1011,7 +1011,7 @@ fn a_last_word_of_two_characters_adds_one_term_for_what_it_begins() {
 #[test]
 fn a_value_holds_a_key_or_an_arrays_distinct_strings() {
     let keys = |v: serde_json::Value| {
-        keys_of(&v)
+        keys_of(&v, None)
             .into_iter()
             .map(str::to_owned)
             .collect::<Vec<_>>()
@@ -1023,6 +1023,27 @@ fn a_value_holds_a_key_or_an_arrays_distinct_strings() {
     assert!(keys(json!([])).is_empty());
     for other in [json!(7), json!(null), json!(true), json!({"key": "a"})] {
         assert!(keys(other.clone()).is_empty(), "{other} holds no key");
+    }
+}
+
+#[test]
+fn a_value_holds_under_a_member_the_strings_its_objects_hold_there() {
+    let member = FieldName::new("name");
+    let keys = |v: &serde_json::Value| {
+        keys_of(v, Some(&member))
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let mixed = json!([
+        {"name": "b"}, {"name": "a"}, {"name": "b"}, {"name": ""}, {"name": 7},
+        {"other": "c"}, {"name": {"name": "c"}}, {"name": ["c"]}, [{"name": "c"}],
+        "c", 7, true, null,
+    ]);
+    assert_eq!(keys(&mixed), ["", "a", "b"]);
+    assert_eq!(keys(&json!({"name": "a", "other": "c"})), ["a"]);
+    for other in [json!([]), json!("a"), json!(7), json!(true), json!(null)] {
+        assert!(keys(&other).is_empty(), "{other} holds no key");
     }
 }
 

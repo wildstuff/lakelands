@@ -343,6 +343,7 @@ async fn edges(store: &Store) -> Result<Lake, Failure> {
     l.declare(rate).await?;
     let mut invoice = type_decl("invoice", vec![field("currency", text)]);
     let pairs = vec![MatchPair {
+        member: None,
         from: "currency".into(),
         to: "currency".into(),
     }];
