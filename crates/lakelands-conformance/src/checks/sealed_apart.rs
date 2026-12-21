@@ -1369,21 +1369,21 @@ struct Gated {
 struct Gate(Arc<std::sync::Mutex<Gated>>);
 
 impl futures_core::Stream for Gate {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
     fn poll_next(
         self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<SourceRecord>> {
+    ) -> std::task::Poll<Option<Self::Item>> {
         let held = &mut *lock(&self.0);
         if let Some(r) = held.first.next() {
-            return std::task::Poll::Ready(Some(r));
+            return std::task::Poll::Ready(Some(Ok(r)));
         }
         if !held.released {
             held.waker = Some(cx.waker().clone());
             return std::task::Poll::Pending;
         }
-        std::task::Poll::Ready(held.rest.next())
+        std::task::Poll::Ready(held.rest.next().map(Ok))
     }
 }
 

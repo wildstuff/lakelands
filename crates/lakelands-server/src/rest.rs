@@ -29,7 +29,7 @@
 
 use std::convert::Infallible;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -1125,7 +1125,7 @@ fn line(v: &Value) -> Bytes {
 // ----------------------------------------------------------------- ingest
 
 /// The records of an NDJSON body, as it arrives. A line that is not a
-/// record ends the stream; what it was is left in `fault`.
+/// record is the source's fault: the stream yields it as an `Err` and ends.
 ///
 /// Dropped before the body's end — a refused line, a failed commit — it
 /// reads the rest of the body and drops it, for at most [`DRAIN`], beside
@@ -1141,64 +1141,46 @@ struct Lines {
     line: usize,
     ended: bool,
     stopped: bool,
-    fault: Arc<Mutex<Option<Case>>>,
-    /// Drops the held window the body is sent to: run at a fault, before
-    /// the stream ends.
-    // INTERIM: lakelands#2201 — a stream of bare records cannot end in a
-    // fault, so the store would take a faulted body for a whole one.
-    undo: Option<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
 
+type Next = Poll<Option<lakelands_api::Result<SourceRecord>>>;
+
 impl Lines {
-    fn of(body: Option<Incoming>, fault: Arc<Mutex<Option<Case>>>) -> Lines {
+    fn of(body: Option<Incoming>) -> Lines {
         Lines {
             body,
             buf: Vec::new(),
             line: 0,
             ended: false,
             stopped: false,
-            fault,
-            undo: None,
         }
     }
 
-    fn stop(&mut self, why: Case, cx: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+    /// The stream's fault, `why`; the store drops a held window at it.
+    fn stop(&mut self, why: Case) -> Next {
         self.stopped = true;
-        *self.fault.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
-        self.undone(cx)
-    }
-
-    /// The stream's end at a fault, once the window is dropped.
-    fn undone(&mut self, cx: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
-        if let Some(undo) = self.undo.as_mut() {
-            std::task::ready!(undo.as_mut().poll(cx));
-            self.undo = None;
-        }
-        Poll::Ready(None)
+        Poll::Ready(Some(Err(Error::invalid(Said::from(why)))))
     }
 }
 
 impl Stream for Lines {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Next {
         let this = self.get_mut();
         loop {
             if this.stopped {
-                return this.undone(cx);
+                return Poll::Ready(None);
             }
             if let Some(i) = this.buf.iter().position(|b| *b == b'\n') {
                 // The line is held to the cap however the body was cut: a
                 // read may bring its last bytes and its line feed at once.
                 if i > MAX_LINE {
                     let line = this.line + 1;
-                    return this.stop(
-                        Case::LineTooLong {
-                            line,
-                            max: MAX_LINE,
-                        },
-                        cx,
-                    );
+                    return this.stop(Case::LineTooLong {
+                        line,
+                        max: MAX_LINE,
+                    });
                 }
                 let text: Vec<u8> = this.buf.drain(..=i).collect();
                 this.line += 1;
@@ -1207,7 +1189,7 @@ impl Stream for Lines {
                 }
                 return match serde_json::from_slice::<Value>(&text) {
                     Ok(v) => match lakelands_api::strict::from_value::<SourceRecord>(v) {
-                        Ok(r) => Poll::Ready(Some(r)),
+                        Ok(r) => Poll::Ready(Some(Ok(r))),
                         Err(e) => {
                             // The second read names the member a fault is
                             // at: it reads the line as the text it is,
@@ -1220,34 +1202,25 @@ impl Stream for Lines {
                                 .err()
                                 .map(|second| second.column());
                             match column {
-                                Some(column) => this.stop(
-                                    Case::LineNotRecord {
-                                        line: this.line,
-                                        fault: e.inner().into(),
-                                        column,
-                                    },
-                                    cx,
-                                ),
-                                None => this.stop(
-                                    Case::LineNotRecordForm {
-                                        line: this.line,
-                                        fault: e.inner().into(),
-                                    },
-                                    cx,
-                                ),
+                                Some(column) => this.stop(Case::LineNotRecord {
+                                    line: this.line,
+                                    fault: e.inner().into(),
+                                    column,
+                                }),
+                                None => this.stop(Case::LineNotRecordForm {
+                                    line: this.line,
+                                    fault: e.inner().into(),
+                                }),
                             }
                         }
                     },
                     Err(e) => {
                         let (line, fault, column) = (this.line, (&e).into(), e.column());
-                        this.stop(
-                            Case::LineNotRecord {
-                                line,
-                                fault,
-                                column,
-                            },
-                            cx,
-                        )
+                        this.stop(Case::LineNotRecord {
+                            line,
+                            fault,
+                            column,
+                        })
                     }
                 };
             }
@@ -1256,13 +1229,10 @@ impl Stream for Lines {
             }
             if this.buf.len() > MAX_LINE {
                 let line = this.line + 1;
-                return this.stop(
-                    Case::LineTooLong {
-                        line,
-                        max: MAX_LINE,
-                    },
-                    cx,
-                );
+                return this.stop(Case::LineTooLong {
+                    line,
+                    max: MAX_LINE,
+                });
             }
             let Some(body) = this.body.as_mut() else {
                 return Poll::Ready(None);
@@ -1284,7 +1254,7 @@ impl Stream for Lines {
                 Poll::Ready(Some(Err(_))) => {
                     let line = this.line + 1;
                     this.body = None;
-                    return this.stop(Case::BodyCutOff { line }, cx);
+                    return this.stop(Case::BodyCutOff { line });
                 }
             }
         }
@@ -1384,22 +1354,8 @@ async fn ingest(
         ));
     }
     let head = store.head().await.ok();
-    let fault = Arc::new(Mutex::new(None));
     let catalog: Arc<dyn Catalog> = store.catalog(cx);
-    let mut lines = Lines::of(Some(req.into_body()), fault.clone());
-    if let Some(window) = &opts.window {
-        let (catalog, who, source) = (catalog.clone(), who.clone(), source.clone());
-        let mut opts = opts.clone();
-        opts.window = Some(lakelands_api::IngestWindow {
-            id: window.id.clone(),
-            end: lakelands_api::write::WindowEnd::Abandon,
-        });
-        lines.undo = Some(Box::pin(async move {
-            let nothing = Box::pin(Lines::of(None, Arc::default()));
-            // Refused or not, the window is held no more.
-            let _ = catalog.ingest_with(&who, &source, opts, nothing).await;
-        }));
-    }
+    let lines = Lines::of(Some(req.into_body()));
     let commits = catalog
         .ingest_with(who, &source, opts, Box::pin(lines))
         .await
@@ -1410,15 +1366,10 @@ async fn ingest(
         .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
     tokio::spawn(async move {
         let _held = held;
-        answer(commits, &fault, &tx, room).await;
+        answer(commits, &tx, room).await;
         drop(catalog);
     });
     Ok(with_position(streamed("application/x-ndjson", rx), head))
-}
-
-/// Whether `e` refuses a call because its window is not held.
-fn dropped(e: &Error) -> bool {
-    matches!(e.case(), Some(said) if said.case == Case::IngestWindowUnknown)
 }
 
 /// Answers an ingest's commits, a line each, as they come.
@@ -1431,12 +1382,7 @@ fn dropped(e: &Error) -> bool {
 /// commits wait for the client, and the body is no more read: a client
 /// that reads nothing until it has written everything is ended by the
 /// connection's write timeout (`linger.rs`), its answer cut short.
-async fn answer(
-    mut commits: lakelands_api::CommitStream,
-    fault: &Mutex<Option<Case>>,
-    tx: &mpsc::Sender<Bytes>,
-    room: usize,
-) {
+async fn answer(mut commits: lakelands_api::CommitStream, tx: &mpsc::Sender<Bytes>, room: usize) {
     let mut queue = std::collections::VecDeque::<Bytes>::new();
     let mut queued = 0usize;
     let mut ended = false;
@@ -1459,25 +1405,17 @@ async fn answer(
                 quiet.as_mut().reset(tokio::time::Instant::now() + KEEP_ALIVE);
                 match c {
                     Some(Ok(c)) => line(&to_json(&c)),
-                    Some(Err(e)) if !dropped(&e) => {
+                    Some(Err(e)) => {
                         ended = true;
-                        line(&failure_json(&e, &Failure::from(e.clone())))
-                    }
-                    end => {
-                        ended = true;
-                        let why = fault.lock().unwrap_or_else(|e| e.into_inner()).take();
-                        // A window its body's fault dropped is refused as
-                        // not held: what the host reads is the fault.
-                        let (e, f) = match (why, end) {
-                            (Some(why), _) => {
-                                let said = Said::from(why);
-                                let f = Failure::of(&said);
-                                (Error::invalid(said), f)
-                            }
-                            (None, Some(Err(e))) => (e.clone(), Failure::from(e)),
-                            (None, _) => continue,
+                        let f = match e.unwrapped().case() {
+                            Some(said) => Failure::of(said),
+                            None => Failure::from(e.clone()),
                         };
                         line(&failure_json(&e, &f))
+                    }
+                    None => {
+                        ended = true;
+                        continue;
                     }
                 }
             }

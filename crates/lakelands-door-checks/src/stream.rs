@@ -6,21 +6,30 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use futures_core::Stream;
+use lakelands_api::{Error, Result, SourceRecord, SourceStream};
 
-/// A stream that yields the items of a list, in order, and is always
-/// ready.
-pub fn of<T: Send + 'static>(items: Vec<T>) -> Pin<Box<dyn Stream<Item = T> + Send>> {
-    Box::pin(Items(items.into_iter()))
+/// A source stream that yields the records of a list, in order, and is
+/// always ready.
+pub fn of(records: Vec<SourceRecord>) -> SourceStream {
+    Box::pin(Items(
+        records.into_iter().map(Ok).collect::<Vec<_>>().into_iter(),
+    ))
 }
 
-struct Items<T>(std::vec::IntoIter<T>);
+/// A source stream that yields `records`, then says its source faulted.
+pub fn faulting(records: Vec<SourceRecord>, fault: Error) -> SourceStream {
+    let items = records.into_iter().map(Ok).chain([Err(fault)]);
+    Box::pin(Items(items.collect::<Vec<_>>().into_iter()))
+}
 
-impl<T> Unpin for Items<T> {}
+struct Items(std::vec::IntoIter<Result<SourceRecord>>);
 
-impl<T> Stream for Items<T> {
-    type Item = T;
+impl Unpin for Items {}
 
-    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<T>> {
+impl Stream for Items {
+    type Item = Result<SourceRecord>;
+
+    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(self.0.next())
     }
 }

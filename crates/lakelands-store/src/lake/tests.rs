@@ -962,13 +962,13 @@ async fn windowed(
 struct Sending(tokio::sync::mpsc::UnboundedReceiver<lakelands_api::SourceRecord>);
 
 impl futures_core::Stream for Sending {
-    type Item = lakelands_api::SourceRecord;
+    type Item = lakelands_api::Result<lakelands_api::SourceRecord>;
 
     fn poll_next(
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
-        self.0.poll_recv(cx)
+        self.0.poll_recv(cx).map(|r| r.map(Ok))
     }
 }
 

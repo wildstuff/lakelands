@@ -15,6 +15,7 @@ lakelands-api.workspace = true
 lakelands-cypher.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tokio = { workspace = true, features = ["time"] }
 
 [dev-dependencies]
 lakelands-engine-mem.workspace = true

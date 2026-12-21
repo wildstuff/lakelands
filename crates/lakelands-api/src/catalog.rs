@@ -34,7 +34,11 @@ use crate::write::{
 
 /// A stream of records, as `ingest` takes it: each from the source it
 /// names, else from the call's.
-pub type SourceStream = Pin<Box<dyn Stream<Item = SourceRecord> + Send>>;
+///
+/// An `Err` item is a fault, not an end, and the call's answer: a held
+/// window is abandoned, an `all_or_nothing` call writes nothing, any other
+/// keeps what came before.
+pub type SourceStream = Pin<Box<dyn Stream<Item = Result<SourceRecord>> + Send>>;
 
 /// The answer to `ingest`: one [`Committed`] per group-commit window, in
 /// order, as each becomes durable.
@@ -540,13 +544,13 @@ pub async fn ingest_all_with(
 struct InHand(std::vec::IntoIter<SourceRecord>);
 
 impl Stream for InHand {
-    type Item = SourceRecord;
+    type Item = Result<SourceRecord>;
 
     fn poll_next(
         mut self: Pin<&mut Self>,
         _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<SourceRecord>> {
-        std::task::Poll::Ready(self.0.next())
+    ) -> std::task::Poll<Option<Result<SourceRecord>>> {
+        std::task::Poll::Ready(self.0.next().map(Ok))
     }
 }
 

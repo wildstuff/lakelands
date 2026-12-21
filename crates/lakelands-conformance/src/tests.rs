@@ -395,7 +395,7 @@ fn next_drains_a_stream_in_order_and_then_ends() {
     let keys: Vec<String> = block_on(async {
         let mut keys = Vec::new();
         while let Some(r) = super::next(&mut s).await {
-            keys.push(r.key.0);
+            keys.push(r.expect("a record").key.0);
         }
         keys
     });

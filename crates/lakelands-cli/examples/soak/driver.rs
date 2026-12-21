@@ -781,12 +781,12 @@ impl Timings {
 struct Stream<I>(I);
 
 impl<I: Iterator<Item = SourceRecord> + Unpin> futures_core::Stream for Stream<I> {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
     fn poll_next(
         mut self: std::pin::Pin<&mut Self>,
         _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<SourceRecord>> {
-        std::task::Poll::Ready(self.0.next())
+    ) -> std::task::Poll<Option<Self::Item>> {
+        std::task::Poll::Ready(self.0.next().map(Ok))
     }
 }
 

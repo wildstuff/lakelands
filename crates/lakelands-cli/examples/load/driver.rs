@@ -2783,9 +2783,9 @@ struct Source {
 }
 
 impl Stream for Source {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         if let Some((at, d)) = this.pause
             && this.next == at
@@ -2803,7 +2803,7 @@ impl Stream for Source {
         }
         let r = source_record(&this.prefix, this.next);
         this.next += 1;
-        Poll::Ready(Some(r))
+        Poll::Ready(Some(Ok(r)))
     }
 }
 

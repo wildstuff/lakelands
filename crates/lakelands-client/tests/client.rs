@@ -1488,13 +1488,13 @@ async fn a_held_window_goes_over_the_wire() {
 struct Sent(tokio::sync::mpsc::Receiver<SourceRecord>);
 
 impl futures_core::Stream for Sent {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
     fn poll_next(
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<SourceRecord>> {
-        self.0.poll_recv(cx)
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.0.poll_recv(cx).map(|r| r.map(Ok))
     }
 }
 
