@@ -390,6 +390,7 @@ pub const ALL: &[Check] = &[
     unique::UNIQUE_FREED,
     unique::UNIQUE_AS_OF,
     unique::UNIQUE_REBUILT,
+    unique::UNIQUE_QUARANTINED,
     unique_walk::UNIQUE_WALK_REFUSED,
     unique_walk::UNIQUE_WALK_UNSHOWN,
     unique_walk::UNIQUE_WALK_AT_ACCEPT,

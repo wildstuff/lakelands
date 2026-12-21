@@ -10,7 +10,7 @@ use lakelands_api::write::{ProposedWrite, Selection};
 use lakelands_api::{ConstraintName, DeliveryId, IngestOpts};
 
 use super::constraints::{case_of, try_declare};
-use super::quarantine::fed;
+use super::quarantine::{fed, kept};
 use crate::fixture::{
     committed, field_access, get_at, head_unmoved, patch, principal, reopen_with_keys,
     source_record, try_upsert,
@@ -25,6 +25,7 @@ check! { UNIQUE_ADDRESSED = an_addressed_record_meets_the_holder_as_a_named_writ
 check! { UNIQUE_FREED = a_value_is_free_once_it_is_purged_taken_back_erased_or_forgotten, "133, 115 and 058: a value is free for another record once its holder is purged, or once the value is taken back, erased or its source forgotten, the record staying in force", reopens }
 check! { UNIQUE_AS_OF = a_read_as_of_shows_who_held_a_value_then, "133: a value that moved from one record to another reads on the first `as_of` before and on the second at the head" }
 check! { UNIQUE_REBUILT = a_rebuilt_lake_still_holds_its_uniquenesses, "133: after a rebuild a held value is still refused, over several fields" }
+check! { UNIQUE_QUARANTINED = an_ingest_quarantines_the_record_that_brings_a_duplicate, "133 and 085: with `quarantine_refused`, a delivery in which a record repeats a value held in force, or one an earlier record of it brought, quarantines that record `unique_held` and lands the rest; without it the delivery is refused whole and writes nothing" }
 
 /// `decl`, unique by `fields` under the name `by_code`.
 fn unique(mut decl: TypeDecl, fields: &[&str]) -> TypeDecl {
@@ -343,6 +344,59 @@ async fn a_uniqueness_is_judged_over_what_a_unit_leaves(store: Store) -> Held {
     );
 
     Ok(())
+}
+
+async fn an_ingest_quarantines_the_record_that_brings_a_duplicate(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare(coded("tag", &["code"])).await?;
+    l.ingest("erp", tags(&[("h", "A")])).await.must("seeding")?;
+    // 1 repeats a value held in force, 3 one that 2 brought.
+    let sent = || {
+        tags(&[
+            ("t0", "B"),
+            ("t1", "A"),
+            ("t2", "C"),
+            ("t3", "C"),
+            ("t4", "D"),
+        ])
+    };
+    let done = fed(&l, &l.own, "erp", kept("dup"), sent()).await;
+    let done = done.must("quarantining")?;
+    ensure!(
+        super::quarantine::indexes(&done) == [1, 3],
+        "the duplicates are quarantined: {done:?}"
+    );
+    for key in ["t0", "t2", "t4"] {
+        l.read("tag", key).await?;
+    }
+    let rows = super::quarantine::listed(&l, &l.own, Default::default()).await?;
+    let held = |q: &lakelands_api::quarantine::Quarantined| {
+        matches!(
+            q.refusal.case().map(|s| &s.case),
+            Some(Case::UniqueHeld { .. })
+        )
+    };
+    ensure!(
+        rows.len() == 2 && rows.iter().all(held),
+        "two held: {rows:?}"
+    );
+
+    let before = store.head().await.must("reading the head")?;
+    let whole = fed(&l, &l.own, "erp", delivered("whole"), sent()).await;
+    let said = whole.as_ref().err().and_then(|e| e.unwrapped().case());
+    ensure!(
+        matches!(said.map(|s| &s.case), Some(Case::UniqueHeld { .. })),
+        "refused whole: {whole:?}"
+    );
+    head_unmoved(store.as_ref(), before, "refused whole").await
+}
+
+/// The options of a delivery `delivery` that refuses whole.
+fn delivered(delivery: &str) -> IngestOpts {
+    IngestOpts {
+        delivery: Some(delivery.into()),
+        ..IngestOpts::default()
+    }
 }
 
 /// An addressed record of `ty`.
