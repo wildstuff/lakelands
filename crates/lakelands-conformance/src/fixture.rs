@@ -1307,19 +1307,18 @@ pub fn source_record(ty: &str, key: &str, fields: Value) -> SourceRecord {
 
 /// A source stream over records already in hand.
 pub fn stream(records: Vec<SourceRecord>) -> SourceStream {
-    Box::pin(Records(
-        records.into_iter().map(Ok).collect::<Vec<_>>().into_iter(),
-    ))
+    items(records.into_iter().map(Ok))
 }
 
-/// A source stream over `records` that then faults, as a source does
-/// that fails partway: not an end.
+/// A source stream over `records` that then faults.
 pub fn faulting(records: Vec<SourceRecord>, fault: lakelands_api::Error) -> SourceStream {
-    let items = records.into_iter().map(Ok).chain([Err(fault)]);
-    Box::pin(Records(items.collect::<Vec<_>>().into_iter()))
+    items(records.into_iter().map(Ok).chain([Err(fault)]))
 }
 
-/// Items in hand, each ready.
+fn items(of: impl Iterator<Item = lakelands_api::Result<SourceRecord>>) -> SourceStream {
+    Box::pin(Records(of.collect::<Vec<_>>().into_iter()))
+}
+
 struct Records(std::vec::IntoIter<lakelands_api::Result<SourceRecord>>);
 
 impl Stream for Records {

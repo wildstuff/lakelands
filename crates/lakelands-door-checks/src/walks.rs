@@ -288,6 +288,89 @@ pub async fn an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it(
     );
 }
 
+/// A source that faults after two lines ends its call with an error, at
+/// every door: a held window is abandoned, so a commit of it is refused
+/// and nothing is written; an `all_or_nothing` call writes none of its
+/// lines; any other call lands the two before the fault.
+pub async fn a_source_that_faults_ends_its_call_and_a_whole_one_writes_nothing(
+    store: Arc<dyn LakeStore>,
+) {
+    use lakelands_api::error::Situation;
+    use lakelands_api::write::{IngestWindow, WindowEnd, WindowId};
+    let f = setup(store).await;
+    let (importer, bank) = (&f.cast.importer, SourceId::from("bank"));
+    let line = |k: &str| source_record("invoice", k, &[("amount", json!("1.00"))]);
+    let faulted = |opts: IngestOpts, prefix: &str| {
+        let fault = Error::unavailable(Situation::Busy {
+            lake: "faulty".into(),
+        });
+        let lines = vec![line(&format!("{prefix}-1")), line(&format!("{prefix}-2"))];
+        let lines = crate::stream::faulting(lines, fault);
+        let cat = f.catalog.clone();
+        let (who, bank) = (importer.clone(), bank.clone());
+        async move {
+            let mut commits = cat.ingest_with(&who, &bank, opts, lines).await?;
+            while let Some(window) = crate::stream::next(&mut commits).await {
+                window?;
+            }
+            Ok::<(), Error>(())
+        }
+    };
+    let window = |end: WindowEnd| IngestOpts {
+        window: Some(IngestWindow {
+            id: WindowId("w".into()),
+            end,
+        }),
+        ..Default::default()
+    };
+    let held = |k: &'static str| {
+        let (cat, who) = (f.catalog.clone(), f.cast.owner.clone());
+        async move { cat.get(&who, &ty("invoice"), get(k)).await.is_ok() }
+    };
+    // A door's call may answer before the store has done with the cut.
+    let grace = || tokio::time::sleep(std::time::Duration::from_millis(500));
+    let head = f.store.head().await.unwrap();
+    let commit = || {
+        let (cat, who, bank) = (f.catalog.clone(), importer.clone(), bank.clone());
+        let opts = window(WindowEnd::Commit);
+        async move { lakelands_api::ingest_all_with(cat.as_ref(), &who, &bank, opts, vec![]).await }
+    };
+
+    faulted(window(WindowEnd::Open), "WO")
+        .await
+        .expect_err("the fault ends the open");
+    grace().await;
+    commit().await.expect_err("the window is gone");
+    let opened = vec![line("WH-0")];
+    let cat = f.catalog.as_ref();
+    lakelands_api::ingest_all_with(cat, importer, &bank, window(WindowEnd::Open), opened)
+        .await
+        .unwrap();
+    faulted(window(WindowEnd::Hold), "WH")
+        .await
+        .expect_err("the fault ends the hold");
+    grace().await;
+    commit().await.expect_err("the window is gone");
+    let whole = IngestOpts {
+        all_or_nothing: true,
+        ..Default::default()
+    };
+    faulted(whole, "AON")
+        .await
+        .expect_err("the fault refuses the call");
+    grace().await;
+    assert_eq!(f.store.head().await.unwrap(), head, "nothing was written");
+    for k in ["WO-1", "WH-0", "WH-1", "AON-1", "AON-2"] {
+        assert!(!held(k).await, "{k} is not written");
+    }
+
+    faulted(IngestOpts::default(), "PART")
+        .await
+        .expect_err("the fault ends the call");
+    grace().await;
+    assert!(held("PART-1").await && held("PART-2").await, "the two land");
+}
+
 /// A held window lands whole on its commit: staged by an `open` and a
 /// `hold`, none of its records is readable, and the `commit` writes them
 /// all as one write, one head. A window that is abandoned leaves nothing.

@@ -35,10 +35,9 @@ use crate::write::{
 /// A stream of records, as `ingest` takes it: each from the source it
 /// names, else from the call's.
 ///
-/// An `Err` item says the source faulted, which is not that it ended: the
-/// store takes the records before it as no whole. A held window is
-/// abandoned, an `all_or_nothing` call refuses whole, and the fault is the
-/// call's answer.
+/// An `Err` item is a fault, not an end, and the call's answer: a held
+/// window is abandoned, an `all_or_nothing` call writes nothing, any other
+/// keeps what came before.
 pub type SourceStream = Pin<Box<dyn Stream<Item = Result<SourceRecord>> + Send>>;
 
 /// The answer to `ingest`: one [`Committed`] per group-commit window, in

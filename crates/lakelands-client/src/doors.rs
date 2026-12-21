@@ -169,6 +169,7 @@ impl RemoteCatalog {
             since: 0,
             drained: false,
             faulted: false,
+            flushed: false,
         }
         .boxed_unsync();
         let call = Call::new(Method::POST, path.clone())
@@ -822,6 +823,7 @@ struct Ndjson {
     /// Whether the source faulted: its body is cut off, never ended, for
     /// an end would pass the records before it for the whole.
     faulted: bool,
+    flushed: bool,
 }
 
 impl Body for Ndjson {
@@ -835,6 +837,12 @@ impl Body for Ndjson {
         let this = self.as_mut().get_mut();
         if this.faulted {
             this.upload.end();
+            if !std::mem::replace(&mut this.flushed, true) {
+                // Pending once lets the connection send what is written
+                // before it is cut, so the server hears the fault.
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
             return Poll::Ready(Some(Err(std::io::ErrorKind::Interrupted.into())));
         }
         if this.drained {
@@ -874,8 +882,9 @@ impl Body for Ndjson {
             }
             Poll::Ready(Some(Err(_))) => {
                 this.upload.asked(false);
-                this.upload.end();
-                Poll::Ready(Some(Err(std::io::ErrorKind::Interrupted.into())))
+                this.faulted = true;
+                cx.waker().wake_by_ref();
+                Poll::Pending
             }
             Poll::Ready(Some(Ok(r))) => {
                 this.upload.asked(false);

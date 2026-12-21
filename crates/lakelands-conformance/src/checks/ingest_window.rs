@@ -69,17 +69,15 @@ async fn gone(store: &Store, l: &Lake) -> Held {
     refuses((store, l), commit, vec![], Case::IngestWindowUnknown).await
 }
 
-/// The owner's call that does `end` with a source of `docs` that then
-/// faults: the fault it answers.
-async fn faulted(l: &Lake, end: WindowEnd, docs: Vec<SourceRecord>) -> lakelands_api::Result<()> {
-    let lake = "faulty".into();
-    let fault = lakelands_api::Error::unavailable(lakelands_api::error::Situation::Busy { lake });
-    let source = crate::fixture::faulting(docs, fault);
+/// The owner's call that does `end` with two records, then a fault.
+async fn faulted(l: &Lake, end: WindowEnd) -> lakelands_api::Result<()> {
+    let fault = lakelands_api::Error::unavailable(lakelands_api::error::Situation::Busy {
+        lake: "faulty".into(),
+    });
+    let source = crate::fixture::faulting(vec![doc("a", "1", None), doc("b", "1", None)], fault);
     let opts = at(end, IngestOpts::default());
-    let mut commits = l
-        .cat
-        .ingest_with(&l.own, &"wire".into(), opts, source)
-        .await?;
+    let (cat, own) = (&l.cat, &l.own);
+    let mut commits = cat.ingest_with(own, &"wire".into(), opts, source).await?;
     while let Some(window) = std::future::poll_fn(|cx| commits.as_mut().poll_next(cx)).await {
         window?;
     }
@@ -92,13 +90,16 @@ async fn a_source_that_faults_in_a_held_window_abandons_it_and_writes_nothing(
     let (l, opts) = (Lake::of(store.as_ref()), IngestOpts::default());
     declared(&l).await?;
     let before = store.head().await.must("the head")?;
-    let two = || vec![doc("a", "1", None), doc("b", "1", None)];
-    let said = faulted(&l, Open, two()).await;
-    ensure!(said.is_err(), "the open ends with the fault: {said:?}");
+    ensure!(
+        faulted(&l, Open).await.is_err(),
+        "the open ends with the fault"
+    );
     gone(&store, &l).await?;
     staged(&l, Open, &opts, vec![doc("c", "1", None)]).await?;
-    let said = faulted(&l, Hold, two()).await;
-    ensure!(said.is_err(), "the hold ends with the fault: {said:?}");
+    ensure!(
+        faulted(&l, Hold).await.is_err(),
+        "the hold ends with the fault"
+    );
     gone(&store, &l).await?;
     head_unmoved(store.as_ref(), before, "the faults").await?;
     let found = l.all_found("doc", Find::default()).await?;

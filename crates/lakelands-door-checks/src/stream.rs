@@ -11,7 +11,9 @@ use lakelands_api::{Error, Result, SourceRecord, SourceStream};
 /// A source stream that yields the records of a list, in order, and is
 /// always ready.
 pub fn of(records: Vec<SourceRecord>) -> SourceStream {
-    Box::pin(Items(records.into_iter()))
+    Box::pin(Items(
+        records.into_iter().map(Ok).collect::<Vec<_>>().into_iter(),
+    ))
 }
 
 /// A source stream that yields `records`, then says its source faulted.
@@ -20,19 +22,11 @@ pub fn faulting(records: Vec<SourceRecord>, fault: Error) -> SourceStream {
     Box::pin(Items(items.collect::<Vec<_>>().into_iter()))
 }
 
-struct Items<T>(std::vec::IntoIter<T>);
+struct Items(std::vec::IntoIter<Result<SourceRecord>>);
 
-impl<T> Unpin for Items<T> {}
+impl Unpin for Items {}
 
-impl Stream for Items<SourceRecord> {
-    type Item = Result<SourceRecord>;
-
-    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Poll::Ready(self.0.next().map(Ok))
-    }
-}
-
-impl Stream for Items<Result<SourceRecord>> {
+impl Stream for Items {
     type Item = Result<SourceRecord>;
 
     fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {

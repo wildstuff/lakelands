@@ -1383,12 +1383,10 @@ pub fn run(
             while batch.len() < size {
                 match next_before(&mut records, deadline).await {
                     Some(Some(Err(e))) => {
-                        // A fault of the source is not its end. A call
-                        // that lands whole lands nothing; any other lands
-                        // what its source gave before, then answers it.
+                        // Not an end: a call that lands whole lands none,
+                        // any other what came before, then answers it.
                         if once {
-                            let _ = tx.send(Err(e)).await;
-                            return;
+                            batch.clear();
                         }
                         faulted = Some(e);
                         ended = true;
@@ -1417,9 +1415,6 @@ pub fn run(
                 }
             }
             if batch.is_empty() {
-                if let Some(e) = faulted.take() {
-                    let _ = tx.send(Err(e)).await;
-                }
                 continue;
             }
             let first = next;
@@ -1434,9 +1429,9 @@ pub fn run(
             if tx.send(answer).await.is_err() || failed {
                 return;
             }
-            if let Some(e) = faulted.take() {
-                let _ = tx.send(Err(e)).await;
-            }
+        }
+        if let Some(e) = faulted {
+            let _ = tx.send(Err(e)).await;
         }
     });
     Box::pin(Receiver(rx))
