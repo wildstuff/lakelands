@@ -181,7 +181,8 @@ pub(crate) fn run(
         let call = (who, context, source);
         let answer = match end {
             WindowEnd::Abandon => match next_before(&mut records, None).await {
-                Some(Some(_)) => Err(mismatch("records")),
+                Some(Some(Ok(_))) => Err(mismatch("records")),
+                Some(Some(Err(e))) => Err(e),
                 _ => Ok(None),
             },
             _ => called(&lake, call, &at, opts, end, records).await,
@@ -223,7 +224,9 @@ async fn called(
         exec::run(move || lake.engine.view(None).and_then(|v| lake.shape(v.as_ref()))).await?
     };
     let mut judged = std::collections::BTreeSet::new();
-    while let Some(Some(mut r)) = next_before(&mut records, None).await {
+    while let Some(Some(r)) = next_before(&mut records, None).await {
+        // A source that faulted gives no window: the call's refusal drops it.
+        let mut r = r?;
         taken(&mut r, &opts, opts.delivery.as_ref())?;
         if !judged.contains(&r.ty) {
             writable(lake, &call.0, &head, &r.ty)?;

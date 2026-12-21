@@ -1265,7 +1265,7 @@ fn erasable(
 async fn next_before(
     stream: &mut SourceStream,
     deadline: Option<tokio::time::Instant>,
-) -> Option<Option<SourceRecord>> {
+) -> Option<Option<Result<SourceRecord>>> {
     let next = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx));
     match deadline {
         None => Some(next.await),
@@ -1364,12 +1364,25 @@ pub fn run(
     };
     tokio::spawn(async move {
         let (mut ended, mut next) = (false, 0u64);
+        let mut faulted = None;
         while !ended {
             let mut batch = Vec::new();
             let mut deadline = None;
             while batch.len() < size {
                 match next_before(&mut records, deadline).await {
-                    Some(Some(mut r)) => {
+                    Some(Some(Err(e))) => {
+                        // A fault of the source is not its end. A call
+                        // that lands whole lands nothing; any other lands
+                        // what its source gave before, then answers it.
+                        if once {
+                            let _ = tx.send(Err(e)).await;
+                            return;
+                        }
+                        faulted = Some(e);
+                        ended = true;
+                        break;
+                    }
+                    Some(Some(Ok(mut r))) => {
                         if let Err(e) = taken(&mut r, &opts, named.as_ref()) {
                             let _ = tx.send(Err(e)).await;
                             return;
@@ -1392,6 +1405,9 @@ pub fn run(
                 }
             }
             if batch.is_empty() {
+                if let Some(e) = faulted.take() {
+                    let _ = tx.send(Err(e)).await;
+                }
                 continue;
             }
             let first = next;
@@ -1405,6 +1421,9 @@ pub fn run(
             let failed = answer.is_err();
             if tx.send(answer).await.is_err() || failed {
                 return;
+            }
+            if let Some(e) = faulted.take() {
+                let _ = tx.send(Err(e)).await;
             }
         }
     });

@@ -1193,6 +1193,7 @@ pub const ALL: &[Check] = &[
     ingest_window::WINDOW_REFUSED_WHOLE,
     ingest_window::WINDOW_CONFLICT,
     ingest_window::WINDOW_ABANDONED,
+    ingest_window::WINDOW_SOURCE_FAULTS,
     ingest_window::WINDOW_UNKNOWN,
     ingest_window::WINDOW_OPEN_TWICE,
     ingest_window::WINDOW_MISMATCH,

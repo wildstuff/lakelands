@@ -1306,15 +1306,25 @@ pub fn source_record(ty: &str, key: &str, fields: Value) -> SourceRecord {
 
 /// A source stream over records already in hand.
 pub fn stream(records: Vec<SourceRecord>) -> SourceStream {
-    Box::pin(Records(records.into_iter()))
+    Box::pin(Records(
+        records.into_iter().map(Ok).collect::<Vec<_>>().into_iter(),
+    ))
 }
 
-struct Records(std::vec::IntoIter<SourceRecord>);
+/// A source stream over `records` that then faults, as a source does
+/// that fails partway: not an end.
+pub fn faulting(records: Vec<SourceRecord>, fault: lakelands_api::Error) -> SourceStream {
+    let items = records.into_iter().map(Ok).chain([Err(fault)]);
+    Box::pin(Records(items.collect::<Vec<_>>().into_iter()))
+}
+
+/// Items in hand, each ready.
+struct Records(std::vec::IntoIter<lakelands_api::Result<SourceRecord>>);
 
 impl Stream for Records {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
-    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(self.0.next())
     }
 }
@@ -1361,16 +1371,16 @@ type Holding = (
 struct Cut(Arc<std::sync::Mutex<Holding>>);
 
 impl Stream for Cut {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let (records, cut, waker) = &mut *self.0.lock().expect("the cut");
         if *cut == Some(0) {
             *waker = Some(cx.waker().clone());
             return Poll::Pending;
         }
         *cut = cut.map(|n| n - 1);
-        Poll::Ready(records.next())
+        Poll::Ready(records.next().map(Ok))
     }
 }
 

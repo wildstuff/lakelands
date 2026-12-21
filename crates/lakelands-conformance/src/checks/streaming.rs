@@ -295,16 +295,16 @@ impl Readings {
 }
 
 impl Stream for Readings {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
-    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.at == self.end {
             return Poll::Ready(None);
         }
         let i = self.at;
         self.at += 1;
         self.taken.fetch_add(1, Ordering::Relaxed);
-        Poll::Ready(Some(self.record(i)))
+        Poll::Ready(Some(Ok(self.record(i))))
     }
 }
 
@@ -368,9 +368,9 @@ struct Links {
 }
 
 impl Stream for Links {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
-    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let link = link_type_name(&TY.into(), &FOLLOWS.into());
         while self.ahead.is_empty() && self.at < self.end {
             let i = self.at;
@@ -383,7 +383,7 @@ impl Stream for Links {
                 })
                 .collect();
         }
-        Poll::Ready(self.ahead.pop())
+        Poll::Ready(self.ahead.pop().map(Ok))
     }
 }
 

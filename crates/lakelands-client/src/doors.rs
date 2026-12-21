@@ -168,6 +168,7 @@ impl RemoteCatalog {
             upload: upload.clone(),
             since: 0,
             drained: false,
+            faulted: false,
         }
         .boxed_unsync();
         let call = Call::new(Method::POST, path.clone())
@@ -232,7 +233,7 @@ struct Held {
 }
 
 impl Stream for Held {
-    type Item = lakelands_api::record::SourceRecord;
+    type Item = Result<lakelands_api::record::SourceRecord>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if !self.gate.open.load(Ordering::SeqCst) {
@@ -818,6 +819,9 @@ struct Ndjson {
     since: usize,
     /// Whether the source ended while a frame was filled.
     drained: bool,
+    /// Whether the source faulted: its body is cut off, never ended, for
+    /// an end would pass the records before it for the whole.
+    faulted: bool,
 }
 
 impl Body for Ndjson {
@@ -829,6 +833,10 @@ impl Body for Ndjson {
         cx: &mut Context<'_>,
     ) -> Poll<Option<std::result::Result<Frame<Bytes>, std::io::Error>>> {
         let this = self.as_mut().get_mut();
+        if this.faulted {
+            this.upload.end();
+            return Poll::Ready(Some(Err(std::io::ErrorKind::Interrupted.into())));
+        }
         if this.drained {
             this.upload.end();
             return Poll::Ready(None);
@@ -864,7 +872,12 @@ impl Body for Ndjson {
                 this.upload.end();
                 Poll::Ready(None)
             }
-            Poll::Ready(Some(r)) => {
+            Poll::Ready(Some(Err(_))) => {
+                this.upload.asked(false);
+                this.upload.end();
+                Poll::Ready(Some(Err(std::io::ErrorKind::Interrupted.into())))
+            }
+            Poll::Ready(Some(Ok(r))) => {
                 this.upload.asked(false);
                 // Every record the source has ready leaves in one frame, so
                 // the server reads them together. That is cost, not a
@@ -881,7 +894,8 @@ impl Body for Ndjson {
                         break;
                     }
                     match this.records.as_mut().poll_next(cx) {
-                        Poll::Ready(Some(r)) => next = Some(r),
+                        Poll::Ready(Some(Ok(r))) => next = Some(r),
+                        Poll::Ready(Some(Err(_))) => this.faulted = true,
                         Poll::Ready(None) => this.drained = true,
                         Poll::Pending => {}
                     }
@@ -1186,13 +1200,13 @@ mod tests {
     }
 
     impl Stream for Slow {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
             if self.wait.as_mut().poll(cx).is_pending() {
                 return Poll::Pending;
             }
-            Poll::Ready(self.record.take())
+            Poll::Ready(self.record.take().map(Ok))
         }
     }
 
@@ -1210,10 +1224,10 @@ mod tests {
     struct Endless;
 
     impl Stream for Endless {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
-            Poll::Ready(Some(large(1)))
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            Poll::Ready(Some(Ok(large(1))))
         }
     }
 
@@ -1221,14 +1235,14 @@ mod tests {
     struct Many(usize);
 
     impl Stream for Many {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
             if self.0 == 0 {
                 return Poll::Ready(None);
             }
             self.0 -= 1;
-            Poll::Ready(Some(large(self.0)))
+            Poll::Ready(Some(Ok(large(self.0))))
         }
     }
 
@@ -1247,9 +1261,9 @@ mod tests {
     }
 
     impl Stream for Watched {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
             self.asked.fetch_add(1, Ordering::SeqCst);
             if self.left == 0 {
                 return match self.waits {
@@ -1258,7 +1272,7 @@ mod tests {
                 };
             }
             self.left -= 1;
-            Poll::Ready(Some(large(self.left)))
+            Poll::Ready(Some(Ok(large(self.left))))
         }
     }
 
