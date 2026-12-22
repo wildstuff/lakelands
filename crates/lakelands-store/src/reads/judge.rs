@@ -225,6 +225,7 @@ impl Reader<'_> {
                 meta: Some(&r.meta),
                 settings: Some(self.told()),
                 now: self.now,
+                decl: Some(&decl),
             };
             judging.judge((i as u32, ty, &r.key), &scope, true, |_| true);
         }

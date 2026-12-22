@@ -636,12 +636,14 @@ pub(crate) fn holds(
     meta: Option<&BTreeMap<FieldName, lakelands_api::FieldMeta>>,
     settings: &BTreeMap<String, Value>,
     now: Timestamp,
+    decl: Option<&TypeDecl>,
 ) -> bool {
     let scope = RecordScope {
         fields,
         meta,
         settings: Some(settings),
         now,
+        decl,
     };
     expr::holds(e, &scope).unwrap_or(false)
 }
@@ -656,6 +658,10 @@ struct Members<'a> {
 }
 
 impl expr::Scope for Members<'_> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        self.record.kind(path)
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         self.record.value(path)
     }

@@ -459,6 +459,7 @@ fn scan_filters_exactly_as_the_evaluator_including_mixed_kinds_and_errors(
                 lakelands_core::expr::holds(
                     &expr,
                     &lakelands_core::expr::RecordScope {
+                        decl: None,
                         fields: &r.fields,
                         meta: None,
                         settings: None,

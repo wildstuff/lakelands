@@ -15,6 +15,7 @@ check! { WINDOW_UNSEEN = a_held_window_is_read_by_nobody_before_its_commit, "135
 check! { WINDOW_REFUSED_WHOLE = a_refusal_at_a_windows_commit_writes_none_of_it_and_names_its_index_across_calls, "135: a record is judged at the `commit` alone; the first one refused is named by its index across the window's calls, with `from` 0, nothing is written and the window is gone" }
 check! { WINDOW_CONFLICT = a_conflict_at_commit_refuses_a_quarantining_window_whole, "135: under `quarantine_refused` and `conflicts_refuse_whole` a conflict refuses the window whole, nothing written and nothing quarantined; without one its content refusals are quarantined and the rest lands once" }
 check! { WINDOW_ABANDONED = an_abandoned_window_writes_nothing_and_abandoning_again_answers_empty, "135: an `abandon` answers nothing and writes nothing, whether or not the window is held, and of one not held whatever its options; one that carries a record is refused `ingest_window_mismatch` naming `records`, and its window is dropped" }
+check! { WINDOW_SOURCE_FAULTS = a_source_that_faults_in_a_held_window_abandons_it_and_writes_nothing, "135: a source that yields a fault after two records, in the call that opens a window or in one that holds it, ends the call with that fault; the window is dropped, nothing is written and a later `commit` of it is refused `ingest_window_unknown`" }
 check! { WINDOW_UNKNOWN = a_call_naming_a_window_never_opened_is_refused_unknown, "135: a `hold` or a `commit` of a window never opened is refused `ingest_window_unknown` and writes nothing" }
 check! { WINDOW_OPEN_TWICE = opening_a_held_window_again_is_refused_and_keeps_it, "135: an `open` of a window already held is refused `ingest_window_open`; nothing of the call is staged and the held window still commits" }
 check! { WINDOW_MISMATCH = a_call_whose_options_differ_from_its_windows_opening_is_refused_and_drops_it, "135: a call whose source or options are not those its window was opened with, or that sets `commit_window` or `run`, is refused `ingest_window_mismatch` naming the first that differs, and the window is dropped" }
@@ -66,6 +67,44 @@ async fn refuses(
 async fn gone(store: &Store, l: &Lake) -> Held {
     let commit = at(Commit, IngestOpts::default());
     refuses((store, l), commit, vec![], Case::IngestWindowUnknown).await
+}
+
+/// The owner's call that does `end` with two records, then a fault.
+async fn faulted(l: &Lake, end: WindowEnd) -> lakelands_api::Result<()> {
+    let fault = lakelands_api::Error::unavailable(lakelands_api::error::Situation::Busy {
+        lake: "faulty".into(),
+    });
+    let source = crate::fixture::faulting(vec![doc("a", "1", None), doc("b", "1", None)], fault);
+    let opts = at(end, IngestOpts::default());
+    let (cat, own) = (&l.cat, &l.own);
+    let mut commits = cat.ingest_with(own, &"wire".into(), opts, source).await?;
+    while let Some(window) = std::future::poll_fn(|cx| commits.as_mut().poll_next(cx)).await {
+        window?;
+    }
+    Ok(())
+}
+
+async fn a_source_that_faults_in_a_held_window_abandons_it_and_writes_nothing(
+    store: Store,
+) -> Held {
+    let (l, opts) = (Lake::of(store.as_ref()), IngestOpts::default());
+    declared(&l).await?;
+    let before = store.head().await.must("the head")?;
+    ensure!(
+        faulted(&l, Open).await.is_err(),
+        "the open ends with the fault"
+    );
+    gone(&store, &l).await?;
+    staged(&l, Open, &opts, vec![doc("c", "1", None)]).await?;
+    ensure!(
+        faulted(&l, Hold).await.is_err(),
+        "the hold ends with the fault"
+    );
+    gone(&store, &l).await?;
+    head_unmoved(store.as_ref(), before, "the faults").await?;
+    let found = l.all_found("doc", Find::default()).await?;
+    ensure!(found.is_empty(), "nothing is found: {found:?}");
+    Ok(())
 }
 
 async fn a_held_window_lands_at_one_position_on_its_commit(store: Store) -> Held {

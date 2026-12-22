@@ -2,7 +2,10 @@
 //!
 //! Values compare as the evaluator compares them (`super::eval::compare`):
 //! numbers, and text that reads as a number, numerically; instants, and
-//! text that reads as one, as instants; other text as text. A sort needs a
+//! text that reads as one, as instants; other text as text. A field
+//! declared text, reference or bytes holds text that never reads as
+//! either: the `_as` forms take the field's kind and order it by its
+//! bytes. A sort needs a
 //! total order, and the evaluator's comparison has none across those kinds
 //! (`9 < '10'` and `'10' < 'abc'` as text, yet `9` and `'abc'` do not
 //! compare). So values are ranked by kind first — numbers, then instants,
@@ -15,6 +18,7 @@ use std::cmp::Ordering;
 
 use lakelands_api::Timestamp;
 use lakelands_api::expr::CmpOp;
+use lakelands_api::ontology::StorageKind;
 use serde_json::Value;
 
 use super::eval::{Val, as_number, as_time, compare, from_json};
@@ -38,9 +42,24 @@ fn rank(v: &Val) -> u8 {
     }
 }
 
+/// What a value of a field of this kind is to the evaluator.
+fn val_of(v: &Value, kind: Option<StorageKind>) -> Val {
+    match (from_json(v), kind) {
+        (Val::Text(s), Some(StorageKind::Text | StorageKind::Reference | StorageKind::Bytes)) => {
+            Val::Str(s)
+        }
+        (v, _) => v,
+    }
+}
+
 /// Two present values, in ascending order.
 pub fn cmp_values(a: &Value, b: &Value) -> Ordering {
-    let (x, y) = (from_json(a), from_json(b));
+    cmp_values_as(a, b, None)
+}
+
+/// Two present values of a field of this kind, in ascending order.
+pub fn cmp_values_as(a: &Value, b: &Value, kind: Option<StorageKind>) -> Ordering {
+    let (x, y) = (val_of(a, kind), val_of(b, kind));
     let (rx, ry) = (rank(&x), rank(&y));
     if rx != ry {
         return rx.cmp(&ry);
@@ -76,7 +95,12 @@ pub fn cmp_values(a: &Value, b: &Value) -> Ordering {
 /// - a boolean: `false` before `true`;
 /// - a JSON value: its canonical bytes, as [`cmp_values`] orders them.
 pub fn sort_key(value: &Value) -> Vec<u8> {
-    val_key(&from_json(value))
+    sort_key_as(value, None)
+}
+
+/// [`sort_key`] of a value of a field of this kind.
+pub fn sort_key_as(value: &Value, kind: Option<StorageKind>) -> Vec<u8> {
+    val_key(&val_of(value, kind))
 }
 
 /// [`sort_key`] of a value as the evaluator holds it, so that an instant
@@ -89,6 +113,10 @@ pub fn val_key(v: &Val) -> Vec<u8> {
     match v {
         Val::Num(d) => number_key(*d, &mut key),
         Val::Time(t) => signed_key(1, t.0, &mut key),
+        Val::Str(s) => {
+            key.push(2);
+            key.extend_from_slice(s.as_bytes());
+        }
         Val::Text(s) => match (as_number(v), as_time(v)) {
             (Some(d), _) => number_key(d, &mut key),
             (None, Some(t)) => signed_key(1, t.0, &mut key),

@@ -285,19 +285,18 @@ impl Walked {
                 granted(self.judging.tells() || !c.decl.at_ingest.refuses())?;
                 continue;
             };
-            let scope = across::Stepped {
-                inner: WriteScope {
-                    after: &is.fields,
-                    before: Some(&is.fields),
-                    retiring: false,
-                    meta: Some(&is.meta),
-                    settings: Some(&w.settings),
-                    preceding: None,
-                    paired: None,
-                    now,
-                },
-                steps: &steps,
+            let inner = WriteScope {
+                after: &is.fields,
+                before: Some(&is.fields),
+                retiring: false,
+                meta: Some(&is.meta),
+                settings: Some(&w.settings),
+                preceding: None,
+                paired: None,
+                now,
+                decl: Some(on),
             };
+            let scope = across::Stepped(inner, &steps, (&w.ontology, on));
             if !expr::holds(&walk.holds, &scope).unwrap_or(false) {
                 *all += 1;
                 *records += u64::from(self.held || !was.restricted);
@@ -1253,6 +1252,7 @@ fn member_of(
         meta: Some(&record.meta),
         settings: Some(settings),
         now,
+        decl: o.ty(&set.of).ok(),
     };
     let on = o.ty(&set.of)?;
     Ok(across::holds(
@@ -1450,11 +1450,24 @@ fn satisfies(vt: &ValueTypeDecl, checked: &Value) -> Result<bool> {
     ];
     let e = declare::condition(c, Eval::Record, &at)?;
     let fields: BTreeMap<FieldName, Value> = [("value".into(), checked.clone())].into();
+    // `value` is read in the value type's own kind: a text one compares as text.
+    let shape = TypeDecl {
+        fields: vec![FieldDecl {
+            name: "value".into(),
+            ty: lakelands_api::ontology::FieldType {
+                kind: vt.kind,
+                ..Default::default()
+            },
+            ..FieldDecl::default()
+        }],
+        ..TypeDecl::default()
+    };
     let scope = RecordScope {
         fields: &fields,
         meta: None,
         settings: None,
         now: Timestamp(0),
+        decl: Some(&shape),
     };
     Ok(expr::holds(&e, &scope).unwrap_or(false))
 }
@@ -2650,6 +2663,7 @@ fn requires(
         meta: Some(&record.meta),
         settings: Some(settings),
         now,
+        decl: Some(across.on),
     };
     let payload = Some(payload);
     let scope = VerbScope {
@@ -2711,6 +2725,7 @@ fn assigned(
         meta: Some(&record.meta),
         settings: Some(settings),
         now,
+        decl: Some(across.on),
     };
     let payload = Some(payload);
     let scope = VerbScope {

@@ -168,19 +168,25 @@ impl RemoteCatalog {
             upload: upload.clone(),
             since: 0,
             drained: false,
+            faulted: false,
+            flushed: false,
         }
         .boxed_unsync();
         let call = Call::new(Method::POST, path.clone())
             .query(ingest_query(&opts))
             .stream("application/x-ndjson", body);
         let (key, call) = self.as_who(who, call)?;
-        let r = self.wire.send(key, call).await?;
-        if !r.status().is_success() {
+        let refused = match self.wire.send(key, call).await {
+            Ok(r) if r.status().is_success() => Ok(r),
+            Ok(r) => Err(self.wire.failure(r).await),
+            Err(e) => Err(e),
+        };
+        let r = refused.map_err(|e| {
             // An ingest refused outright has no stream to end: its
             // upload ends here.
             upload.stop();
-            return Err(self.wire.failure(r).await);
-        }
+            upload.blamed(e)
+        })?;
         upload.cut.store(windowed, Ordering::SeqCst);
         if let Some(gate) = gate {
             gate.open();
@@ -232,7 +238,7 @@ struct Held {
 }
 
 impl Stream for Held {
-    type Item = lakelands_api::record::SourceRecord;
+    type Item = Result<lakelands_api::record::SourceRecord>;
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if !self.gate.open.load(Ordering::SeqCst) {
@@ -740,6 +746,8 @@ struct Upload {
     taken: Mutex<Taken>,
     waiting: Mutex<Option<Waker>>,
     sending: Mutex<Option<Waker>>,
+    /// The source's own error, which is the call's answer.
+    fault: Mutex<Option<Error>>,
 }
 
 /// When the connection last took a record from the body, and whether it
@@ -762,6 +770,7 @@ impl Default for Upload {
             }),
             waiting: Mutex::new(None),
             sending: Mutex::new(None),
+            fault: Mutex::new(None),
         }
     }
 }
@@ -786,6 +795,23 @@ impl Upload {
     fn end(&self) {
         self.ended.store(true, Ordering::SeqCst);
         wake(&self.waiting);
+    }
+
+    /// The source failed: its error is kept for the answer.
+    fn faulted(&self, e: Error) {
+        *self.fault.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+    }
+
+    fn fault(&self) -> Option<Error> {
+        self.fault.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    /// What ended the call: the source's error where `e` is only what the
+    /// body it cut off led to, else `e`, such as an earlier record's refusal.
+    fn blamed(&self, e: Error) -> Error {
+        let led_to = matches!(e, Error::Unavailable { .. })
+            || matches!(e.case().map(|s| &s.case), Some(Case::BodyCutOff { .. }));
+        self.fault().filter(|_| led_to).unwrap_or(e)
     }
 
     /// The end of a body whose answer is over before its source is.
@@ -818,6 +844,10 @@ struct Ndjson {
     since: usize,
     /// Whether the source ended while a frame was filled.
     drained: bool,
+    /// Whether the source faulted: its body is cut off, never ended, for
+    /// an end would pass the records before it for the whole.
+    faulted: bool,
+    flushed: bool,
 }
 
 impl Body for Ndjson {
@@ -829,6 +859,16 @@ impl Body for Ndjson {
         cx: &mut Context<'_>,
     ) -> Poll<Option<std::result::Result<Frame<Bytes>, std::io::Error>>> {
         let this = self.as_mut().get_mut();
+        if this.faulted {
+            this.upload.end();
+            if !std::mem::replace(&mut this.flushed, true) {
+                // Pending once lets the connection send what is written
+                // before it is cut, so the server hears the fault.
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            return Poll::Ready(Some(Err(std::io::ErrorKind::Interrupted.into())));
+        }
         if this.drained {
             this.upload.end();
             return Poll::Ready(None);
@@ -864,7 +904,14 @@ impl Body for Ndjson {
                 this.upload.end();
                 Poll::Ready(None)
             }
-            Poll::Ready(Some(r)) => {
+            Poll::Ready(Some(Err(e))) => {
+                this.upload.faulted(e);
+                this.upload.asked(false);
+                this.faulted = true;
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            }
+            Poll::Ready(Some(Ok(r))) => {
                 this.upload.asked(false);
                 // Every record the source has ready leaves in one frame, so
                 // the server reads them together. That is cost, not a
@@ -881,7 +928,11 @@ impl Body for Ndjson {
                         break;
                     }
                     match this.records.as_mut().poll_next(cx) {
-                        Poll::Ready(Some(r)) => next = Some(r),
+                        Poll::Ready(Some(Ok(r))) => next = Some(r),
+                        Poll::Ready(Some(Err(e))) => {
+                            this.upload.faulted(e);
+                            this.faulted = true;
+                        }
                         Poll::Ready(None) => this.drained = true,
                         Poll::Pending => {}
                     }
@@ -968,12 +1019,25 @@ impl Drop for Commits {
 impl Stream for Commits {
     type Item = Result<Committed>;
 
+    /// The answer's next line; a source that failed ends it with the
+    /// source's own error, after the commits before it.
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Committed>>> {
         let this = self.get_mut();
+        if this.upload.over.load(Ordering::SeqCst) {
+            return Poll::Ready(None);
+        }
+        this.poll_line(cx).map(|line| match line {
+            Some(Err(e)) => Some(Err(this.upload.blamed(e))),
+            None => this.upload.fault().map(Err),
+            line => line,
+        })
+    }
+}
+
+impl Commits {
+    fn poll_line(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Committed>>> {
+        let this = self;
         loop {
-            if this.upload.over.load(Ordering::SeqCst) {
-                return Poll::Ready(None);
-            }
             if let Some(i) = this.buf.iter().position(|b| *b == b'\n') {
                 let text: Vec<u8> = this.buf.drain(..=i).collect();
                 if text.iter().all(u8::is_ascii_whitespace) {
@@ -1063,7 +1127,7 @@ mod tests {
 
     use futures_core::Stream;
     use lakelands_api::catalog::{CommitStream, SourceStream};
-    use lakelands_api::error::Error;
+    use lakelands_api::error::{Case, Error, Situation};
     use lakelands_api::location::Limits;
     use lakelands_api::record::SourceRecord;
     use lakelands_api::{LakeStore, Principal, WriteContext};
@@ -1186,13 +1250,13 @@ mod tests {
     }
 
     impl Stream for Slow {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
             if self.wait.as_mut().poll(cx).is_pending() {
                 return Poll::Pending;
             }
-            Poll::Ready(self.record.take())
+            Poll::Ready(self.record.take().map(Ok))
         }
     }
 
@@ -1210,10 +1274,10 @@ mod tests {
     struct Endless;
 
     impl Stream for Endless {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
-            Poll::Ready(Some(large(1)))
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            Poll::Ready(Some(Ok(large(1))))
         }
     }
 
@@ -1221,14 +1285,14 @@ mod tests {
     struct Many(usize);
 
     impl Stream for Many {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
             if self.0 == 0 {
                 return Poll::Ready(None);
             }
             self.0 -= 1;
-            Poll::Ready(Some(large(self.0)))
+            Poll::Ready(Some(Ok(large(self.0))))
         }
     }
 
@@ -1247,9 +1311,9 @@ mod tests {
     }
 
     impl Stream for Watched {
-        type Item = SourceRecord;
+        type Item = Result<SourceRecord, Error>;
 
-        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
             self.asked.fetch_add(1, Ordering::SeqCst);
             if self.left == 0 {
                 return match self.waits {
@@ -1258,7 +1322,7 @@ mod tests {
                 };
             }
             self.left -= 1;
-            Poll::Ready(Some(large(self.left)))
+            Poll::Ready(Some(Ok(large(self.left))))
         }
     }
 
@@ -1331,6 +1395,88 @@ mod tests {
         );
         assert!(!message.contains("door.test"), "{message}");
         message
+    }
+
+    /// A source of one record that fails once it is told to.
+    struct FailsWhenTold {
+        record: Option<SourceRecord>,
+        failing: oneshot::Receiver<()>,
+        fault: Error,
+    }
+
+    impl Stream for FailsWhenTold {
+        type Item = Result<SourceRecord, Error>;
+
+        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            if let Some(r) = self.record.take() {
+                return Poll::Ready(Some(Ok(r)));
+            }
+            let told = Pin::new(&mut self.failing).poll(cx);
+            told.map(|_| Some(Err(self.fault.clone())))
+        }
+    }
+
+    /// A source that fails is what the call answers, after the commits the
+    /// door answered before it, whether the connection ends or is silent.
+    #[tokio::test(start_paused = true)]
+    async fn a_source_that_fails_ends_the_call_with_its_own_error() {
+        let fault = || Error::unavailable(Situation::Busy { lake: "far".into() });
+        for silent in [false, true] {
+            let (lake, mut s) = remote();
+            let (fail, failing) = oneshot::channel::<()>();
+            tokio::spawn(async move {
+                head(&mut s).await;
+                says(&mut s, r#"{"position":5,"records":1,"duplicates":0}"#).await;
+                // The source fails only now, with the answer begun.
+                fail.send(()).unwrap();
+                if silent {
+                    tokio::time::sleep(SILENCE * 60).await;
+                }
+                // The upload is read to where it is cut off.
+                let mut upload = Vec::new();
+                let _ = s.read_to_end(&mut upload).await;
+            });
+            let source = FailsWhenTold {
+                record: Some(record()),
+                failing,
+                fault: fault(),
+            };
+            let (out, _) = ingest(&lake, Box::pin(source)).await;
+            let [Ok(_), Err(e)] = &out[..] else {
+                panic!("expected a commit and one error, got {out:?}");
+            };
+            assert_eq!(*e, fault());
+        }
+    }
+
+    /// The door's refusal of the body the source cut off gives way to the
+    /// source's error; its refusal of an earlier record stays the answer.
+    #[test]
+    fn a_failed_source_is_blamed_only_for_what_it_led_to() {
+        let fault = Error::unavailable(Situation::Busy { lake: "far".into() });
+        let cut = Error::invalid(Case::BodyCutOff { line: 2 });
+        let earlier = Error::invalid(Case::IdempotencyKeyHeader);
+        for (said, want) in [(cut, fault.clone()), (earlier.clone(), earlier)] {
+            let upload = super::Upload::default();
+            upload.faulted(fault.clone());
+            assert_eq!(upload.blamed(said), want);
+        }
+    }
+
+    /// A door that answers the cut body with a refusal outright does not
+    /// hide the source's error either.
+    #[tokio::test(start_paused = true)]
+    async fn a_source_that_fails_before_the_answer_is_what_the_call_answers() {
+        let fault = Error::unavailable(Situation::Busy { lake: "far".into() });
+        let (lake, mut s) = remote();
+        tokio::spawn(async move {
+            let mut upload = Vec::new();
+            let _ = s.read_to_end(&mut upload).await;
+        });
+        let source = lakelands_door_checks::stream::faulting(vec![record()], fault.clone());
+        let catalog = lake.catalog(WriteContext::default());
+        let answer = catalog.ingest(&importer(), &"bank".into(), source).await;
+        assert_eq!(answer.err(), Some(fault));
     }
 
     /// The upload has ended and the answer's head came, then nothing: the

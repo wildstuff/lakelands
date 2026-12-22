@@ -222,8 +222,9 @@ pub fn bare(ty: &TypeDecl, value_types: &[ValueTypeDecl]) -> BTreeMap<FieldName,
 }
 
 /// A scope over `after` alone: a create's record, at the epoch.
-fn alone(after: &BTreeMap<FieldName, Value>) -> WriteScope<'_> {
+fn alone<'a>(after: &'a BTreeMap<FieldName, Value>, decl: &'a TypeDecl) -> WriteScope<'a> {
     WriteScope {
+        decl: Some(decl),
         after,
         before: None,
         retiring: false,
@@ -250,7 +251,7 @@ fn sent(
         let Some(decl) = ty.fields.iter().find(|f| f.name == name && !f.at_read()) else {
             continue;
         };
-        match computed(decl, &expr, value_types, &alone(&fields)) {
+        match computed(decl, &expr, value_types, &alone(&fields, ty)) {
             Value::Null => fields.remove(&name),
             v => fields.insert(name, v),
         };
@@ -297,7 +298,7 @@ pub fn stuck(
         return false;
     };
     let fields = bare(ty, value_types);
-    let scope = alone(&fields);
+    let scope = alone(&fields, ty);
     let broken = |a: &Expr| decided(ty, a) && !crate::expr::holds(a, &scope).unwrap_or(false);
     args.iter().any(|a| !fed(a) && broken(a))
 }
@@ -318,7 +319,7 @@ pub fn breaks<'t>(
     BTreeSet<FieldName>,
 )> {
     let fields = bare(ty, value_types);
-    let scope = alone(&fields);
+    let scope = alone(&fields, ty);
     let key: BTreeSet<FieldName> = ty.key.iter().cloned().collect();
     let keyless = |e: &Expr| leaves(ty, &reads(e)).is_disjoint(&key);
     let breaks = |e: &Expr| decided(ty, e) && !crate::expr::holds(e, &scope).unwrap_or(false);
@@ -398,6 +399,7 @@ pub fn apply(
             .find(|f| &f.name == name)
             .expect("ordered from the type");
         let scope = WriteScope {
+            decl: Some(ty),
             after: fields,
             before: write.before,
             retiring: false,
@@ -445,6 +447,7 @@ pub fn at_read(
             continue;
         };
         let scope = WriteScope {
+            decl: Some(ty),
             after: &record.fields,
             before: None,
             retiring: false,

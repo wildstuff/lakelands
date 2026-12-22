@@ -15,7 +15,7 @@
 use std::collections::btree_map::Entry;
 
 use lakelands_api::read::{Direction, Order};
-use lakelands_core::expr::{Preceding, order::cmp_values};
+use lakelands_core::expr::{Preceding, order::cmp_values_as};
 
 use super::*;
 
@@ -125,6 +125,7 @@ impl Reader<'_> {
                     && matched.iter().all(|(m, _)| told(m))
             };
             let (valid_at, bound) = self.valid_for(t);
+            let kind = lakelands_core::engines::field_kind(t, tby).copied();
             for (i, r) in rows.iter().enumerate() {
                 let value = |f: &FieldName| r.fields.get(f).filter(|v| !v.is_null()).cloned();
                 let equal = matched.iter().map(|(m, f)| Some(((*m).clone(), value(f)?)));
@@ -147,7 +148,7 @@ impl Reader<'_> {
                         v.insert((page.len() <= KEPT).then(|| {
                             let mut all: Vec<_> = page.into_iter().filter(|r| fits(r)).collect();
                             all.sort_by(|a, b| {
-                                cmp_values(at(a, tby), at(b, tby)).then(a.key.cmp(&b.key))
+                                cmp_values_as(at(a, tby), at(b, tby), kind).then(a.key.cmp(&b.key))
                             });
                             all
                         }))
@@ -155,16 +156,18 @@ impl Reader<'_> {
                 };
                 let found = match part {
                     Some(all) => {
-                        let n = all.partition_point(|r| cmp_values(at(r, tby), &here).is_le());
+                        let n =
+                            all.partition_point(|r| cmp_values_as(at(r, tby), &here, kind).is_le());
                         let first = |v: &Value| {
-                            all[..n].partition_point(|r| cmp_values(at(r, tby), v).is_lt())
+                            all[..n].partition_point(|r| cmp_values_as(at(r, tby), v, kind).is_lt())
                         };
                         n.checked_sub(1)
                             .map(|last| all[first(at(&all[last], tby))].clone())
                     }
                     None => {
-                        let le =
-                            |r: &StoredRecord| fits(r) && cmp_values(at(r, tby), &here).is_le();
+                        let le = |r: &StoredRecord| {
+                            fits(r) && cmp_values_as(at(r, tby), &here, kind).is_le()
+                        };
                         at_or_below(self.view.as_ref(), &ty, (tby, &here), scan(1), le)?
                     }
                 };

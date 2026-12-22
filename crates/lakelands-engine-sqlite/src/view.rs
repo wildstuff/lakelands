@@ -1714,6 +1714,12 @@ impl ProjectionView for SqliteView<'_> {
             let kind = |f: &FieldName| decl.as_ref().and_then(|d| engines::field_kind(d, f)).copied();
             let text = |f: &FieldName| engines::text_kind(kind(f));
             let lookup = engines::text_lookup(scan, &kept, &kind).filter(|_| r.head);
+            // A kept name orders its rows by its view's kinds.
+            let order = match engines::kept_view(ty) {
+                Some(view) => r.type_decl(&view)?,
+                None => None,
+            };
+            let order = order.as_ref().or(decl.as_ref());
             // Ordered by the key alone, the page is read from `after` in
             // key order and stops when it is full: at the head, with a text
             // the scan must hold, from the records holding it.
@@ -1755,8 +1761,7 @@ impl ProjectionView for SqliteView<'_> {
                     // narrows the index to its window; the rulebook still
                     // admits each row, and no record without a value can
                     // be admitted, so the walk past the index has no tail.
-                    let window = decl
-                        .as_ref()
+                    let window = order
                         .and_then(|d| engines::field_kind(d, &first.field))
                         .zip(scan.filter.as_ref())
                         .and_then(|(kind, filter)| engines::window(filter, &first.field, kind));
@@ -1776,11 +1781,11 @@ impl ProjectionView for SqliteView<'_> {
                     // field: the comparison is false with no value.
                     return match window {
                         Some(_) => {
-                            engines::scan_in_field_order(decl.as_ref(), scan, sorted, |_, _| {
+                            engines::scan_in_field_order(order, scan, sorted, |_, _| {
                                 Ok(Vec::new())
                             })
                         }
-                        None => engines::scan_in_field_order(decl.as_ref(), scan, sorted, missing),
+                        None => engines::scan_in_field_order(order, scan, sorted, missing),
                     };
                 }
                 // At an earlier position, the head's index with the keys
@@ -1788,7 +1793,7 @@ impl ProjectionView for SqliteView<'_> {
                 Some(first) => match r.changed(ty, engines::changed_ceiling(scan.limit))? {
                     Some(changed) => {
                         return engines::scan_in_field_order_at(
-                            decl.as_ref(),
+                            order,
                             scan,
                             &changed,
                             |from, n| {
@@ -1812,7 +1817,7 @@ impl ProjectionView for SqliteView<'_> {
                     None => r.records(ty)?,
                 },
             };
-            Ok(engines::scan(decl.as_ref(), &records, scan))
+            Ok(engines::scan(order, &records, scan))
         })
     }
 

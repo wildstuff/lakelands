@@ -240,9 +240,11 @@ impl<'a> Reader<'a> {
             // lowers, are ordered as told.
             let all = self.records(&decl, filter.as_ref())?;
             let mut keyed: Vec<_> = all.into_iter().map(row).collect();
-            keyed.sort_by(|a, b| Self::compare(&find.order_by, &a.0, &b.0));
+            keyed.sort_by(|a, b| Self::compare((&find.order_by, Some(&decl)), &a.0, &b.0));
             if let Some(after) = &after {
-                keyed.retain(|(k, _)| Self::compare(&find.order_by, k, after) == Ordering::Greater);
+                keyed.retain(|(k, _)| {
+                    Self::compare((&find.order_by, Some(&decl)), k, after) == Ordering::Greater
+                });
             }
             keyed.drain(..skip.min(keyed.len()));
             keyed
@@ -425,7 +427,9 @@ impl<'a> Reader<'a> {
                 name: decl.name.clone(),
             }))
         };
-        let mut grouping = aggregate::grouping(a, self.now).map_err(named)?;
+        let mut grouping = aggregate::grouping(a, self.now)
+            .map_err(named)?
+            .over(Some(decl));
         let mut done = false;
         // A link's ends are judged a page at a time, as a count reads them:
         // the window's keys are answered by the engine, which holds no

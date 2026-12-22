@@ -46,7 +46,7 @@ fn planned_without_a_sort(url: &str, schema: &str) {
             .unwrap();
         let few = engines::FEW_HOLDERS as i64 + 1;
         // A cursor continues after a row in the middle of `w`'s order.
-        let (after, key) = (engines::order_key(&json!(20_000)), "k");
+        let (after, key) = (engines::order_key(&json!(20_000), None), "k");
         let many: Vec<&(dyn ToSql + Sync)> = vec![&"t", &"w", &10_i64, &"v", &"past"];
         let held =
             |text| -> Vec<&(dyn ToSql + Sync)> { vec![&"t", &"w", &few, &"v", text, &after, &key] };

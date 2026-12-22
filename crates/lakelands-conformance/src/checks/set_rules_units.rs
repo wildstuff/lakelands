@@ -38,6 +38,7 @@ check! { EACH_DRY_RUNS = the_dry_runs_judge_each_group, "127: `upsert_preflight`
 check! { EACH_TAKE_BACK = a_take_back_reports_the_groups_it_leaves_broken, "127: taking a delivery back is not refused for a group it leaves broken; its report names the rule, the parent and the group under `breaches`" }
 check! { EACH_ERASED_NULL = an_erased_each_moves_its_member_to_the_null_group, "127: a member whose `each` is erased is counted in the null group, which its erase report names and a later write is refused for" }
 check! { EACH_NOT_GRANTED = an_unreadable_each_is_not_granted, "127: a writer kept from the field `each` names is refused `not_granted` before the set is judged" }
+check! { SET_TEXT_AS_TEXT = a_set_rule_orders_a_text_field_as_text, "2062: a set rule compares a text member field as text: `max(memo) = '9'` holds over the memos `10` and `9`" }
 check! { EACH_ABSENT_WITHOUT = a_rule_without_each_names_no_group, "127: the refusal of a set rule without `each` carries no `each` and no `group`" }
 
 /// Whether `e` is `set_rule_broken` for `rule` of `ty` at `parent` (an
@@ -873,5 +874,23 @@ async fn an_erased_each_moves_its_member_to_the_null_group(store: Store) -> Held
         broken_group(a.as_ref().err(), "E-1", Some(Value::Null)),
         "a later write into E-1 is refused for the null group; it answered {a:?}"
     );
+    Ok(())
+}
+
+async fn a_set_rule_orders_a_text_field_as_text(store: Store) -> Held {
+    let l = ledger(&store, "max(memo) = '9'").await?;
+    for (k, m) in [("L-1", "9"), ("L-2", "10")] {
+        let a = set(
+            &l,
+            "line",
+            k,
+            json!({"entry": "E-1", "amount": 1, "memo": m}),
+        )
+        .await;
+        ensure!(
+            a.is_ok(),
+            "the greatest of the texts `10`, `9` is `9`: {a:?}"
+        );
+    }
     Ok(())
 }

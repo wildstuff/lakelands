@@ -801,6 +801,7 @@ impl Call<'_> {
                 preceding: None,
                 paired: None,
                 now: judged_at,
+                decl: Some(&m.to),
             };
             for (c, e, records, samples, any, unread) in breaking.iter_mut() {
                 // What it reads through a reference, at the head, as a
@@ -813,10 +814,7 @@ impl Call<'_> {
                     *unread |= c.at_ingest.refuses();
                     continue;
                 };
-                let scope = across::Stepped {
-                    inner: scope(),
-                    steps: &steps,
-                };
+                let scope = across::Stepped(scope(), &steps, (&w.ontology, &m.to));
                 if !expr::holds(e, &scope).unwrap_or(false) {
                     *any = true;
                     *records += u64::from(!sees.withheld(r));
@@ -1005,7 +1003,15 @@ impl Call<'_> {
                     .map(|r| migrated(&BTreeMap::new(), &m.to, &r, convert(&before, m, &r)?))
                     .collect::<Result<Vec<_>>>()?;
                 let at = (&w.settings, judged_at);
-                let Some(group) = super::sets::set_broken(rule, &set, &parent, at) else {
+                let decls = (
+                    Some(&m.to),
+                    if pty == m.to.name {
+                        Some(&m.to)
+                    } else {
+                        w.ontology.ty(&pty).ok()
+                    },
+                );
+                let Some(group) = super::sets::set_broken(rule, &set, &parent, at, decls) else {
                     continue;
                 };
                 any = true;

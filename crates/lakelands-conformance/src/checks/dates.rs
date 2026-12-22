@@ -142,7 +142,7 @@ async fn a_date_is_read_as_its_day_and_compares_as_its_midnight(store: Store) ->
         }
     }
     // A date and a date-time at its midnight tie, and are ordered by key;
-    // a text holding a date orders as one.
+    // a text holding a date orders as text.
     l.declare(type_decl("seen", vec![field("t", Text)])).await?;
     for (key, t) in [
         ("z1", "2026-07-05"),
@@ -159,8 +159,10 @@ async fn a_date_is_read_as_its_day_and_compares_as_its_midnight(store: Store) ->
         .iter()
         .map(|r| r.key.to_string())
         .collect();
-    if got != ["y", "z0", "z1"] {
-        wrong.push(format!("`seen` ordered by `t`: {got:?}, not y z0 z1"));
+    if got != ["y", "z1", "z0"] {
+        wrong.push(format!(
+            "`seen` ordered by `t`: {got:?}, not y z1 z0 (as text)"
+        ));
     }
     // The least and the greatest of dates are dates.
     let least = Find {

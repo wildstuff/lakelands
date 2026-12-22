@@ -267,6 +267,7 @@ that count count `rows_walked`.
   `not`, `!=`, `in`, a term under a function, a text range, a text
   literal that reads as a number or an instant, a number group field, a
   boolean bound, and a term on the second group field alone.
+  *Amended 2026-12-21 (lakelands#2062):* a text group field compares as text, so such a literal against it is a text comparison; the read still answers as the computation.
 - **`KEPT_FILTER_POSITIONS`** (the same file): the same reads at an
   earlier position answer as the computed view and narrow none of the
   kept records; a stranded group of a thinned series (record 102) inside

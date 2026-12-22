@@ -118,8 +118,8 @@ fn a_scan_sorted_by_keys_answers_what_cmp_places_orders() {
         let mut expected: Vec<&StoredRecord> = records.iter().collect();
         expected.sort_by(|a, b| {
             cmp_places(
-                &Place::of(a, &order_by),
-                &Place::of(b, &order_by),
+                &Place::of(a, &order_by, None),
+                &Place::of(b, &order_by, None),
                 &order_by,
             )
         });
@@ -1133,7 +1133,7 @@ fn a_series_row_is_its_series_hash_then_its_order_key_or_ff() {
     let at = rows(&red);
     assert_eq!(at.len(), 1);
     let mut expected = at[0].1[..8].to_vec();
-    expected.extend(order_key(&json!(2)));
+    expected.extend(order_key(&json!(2), None));
     assert_eq!(at[0].1, expected);
     // A series keeps one hash over all its records, and another series
     // hashes elsewhere.

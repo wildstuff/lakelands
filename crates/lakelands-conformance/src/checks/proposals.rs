@@ -1115,6 +1115,7 @@ async fn a_verbs_write_carries_the_verbs_procedure_version(store: Store) -> Held
 }
 
 check! { EXECUTOR_RECORDED = an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position, "seams, VerbExecutor, and 013: `describe` says the bound executor is bound; the executor's answer is recorded as output_recorded caused by the event that made the verb due and returned in the outcome's output; a failure is recorded in the error's wire form at a real position; a retry of the same call answers the first outcome, its position and output, `null` included, and like a rebuild runs nothing again" }
+check! { EXECUTOR_KEPT = an_external_verbs_output_is_kept_through_a_compact, "130 and 040 (lakelands#2138): a compact never drops the output of an external verb or its failure; a retry of the call under its key answers the first outcome, position and output alike, after the compact and after a rebuild, and runs nothing again" }
 
 async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position(
     store: Store,
@@ -2103,6 +2104,63 @@ async fn an_accepted_write_names_whom_its_proposer_wrote_for(store: Store) -> He
             "an accepted {kind} makes `agent:a`'s events under `again` through \
              `connection:ledger`: {theirs:?}"
         );
+    }
+    Ok(())
+}
+
+async fn an_external_verbs_output_is_kept_through_a_compact(store: Store) -> Held {
+    use crate::backing::executed;
+    use lakelands_api::IdempotencyKey;
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    l.declare(type_decl("job", vec![field("status", StorageKind::Text)]))
+        .await?;
+    l.declare_json(json!({
+        "declare": "verb", "name": "dispatch", "on": "job", "risk": "low",
+        "payload": [{"name": "fail", "type": {"kind": "boolean"}}],
+        "effect": "external", "executor": EXECUTOR}))
+        .await?;
+    let key = "executor-kept-job";
+    l.upsert("job", key, json!({"status": "open"})).await?;
+    let dispatch = |payload: serde_json::Value, name: &str| {
+        let (cat, own) = (cat.clone(), own.clone());
+        let opts = WriteOpts {
+            idempotency_key: Some(IdempotencyKey::from(name)),
+            ..WriteOpts::default()
+        };
+        async move {
+            cat.call(
+                &own,
+                &"dispatch".into(),
+                Some(&key.into()),
+                patch(payload),
+                opts,
+            )
+            .await
+        }
+    };
+    let done = dispatch(json!({}), "kept-done").await;
+    let failed = dispatch(json!({"fail": true}), "kept-failed").await;
+    let runs = executed(key);
+    ensure!(
+        done.is_ok() && failed.is_ok() && runs == 2,
+        "two calls of `dispatch`, one of them failing, run the executor twice and answer; \
+         they answered {done:?} and {failed:?} after {runs} runs"
+    );
+    store.compact().await.must("compacting the lake")?;
+    for after in ["a compact", "a rebuild"] {
+        let (done_again, failed_again) = (
+            dispatch(json!({}), "kept-done").await,
+            dispatch(json!({"fail": true}), "kept-failed").await,
+        );
+        ensure!(
+            done_again == done && failed_again == failed && executed(key) == runs,
+            "after {after} a retry of each call answers its first outcome and runs nothing \
+             again; they answered {done_again:?} and {failed_again:?}, the executor ran {} \
+             times more",
+            executed(key) - runs
+        );
+        store.rebuild().await.must("rebuilding the lake")?;
     }
     Ok(())
 }

@@ -467,7 +467,7 @@ async fn a_filter_and_an_order_can_read_when_a_source_saw_a_value(store: Store) 
 
 check!(
     COMPARED_AS_ITS_INSTANT = a_text_compared_with_an_instant_is_read_as_the_instant_it_denotes,
-    "023 and the log format §1.3: a text that is only compared or computed with is read as the instant it denotes, out of the years 0000 to 9999 too, so `'9999-12-31T23:30:00-01:00'` is after every instant a field holds and `'0000-01-01T00:30:00+01:00'` before every one, where no field takes either written: at a find, a pattern's `where`, a view's `where` and a measure, a value type's `constraint`, an `expr` function, `in` on either side, a literal wrapped in `if` or `coalesce` or subtracted from, and two literals; a text field's value that denotes an instant compares as one too, and one that denotes none is a text"
+    "023 and the log format §1.3: a text that is only compared or computed with is read as the instant it denotes, out of the years 0000 to 9999 too, so `'9999-12-31T23:30:00-01:00'` is after every instant a field holds and `'0000-01-01T00:30:00+01:00'` before every one, where no field takes either written: at a find, a pattern's `where`, a view's `where` and a measure, a value type's `constraint`, an `expr` function, `in` on either side, a literal wrapped in `if` or `coalesce` or subtracted from, and two literals; a text field compares as text, whatever its value denotes (lakelands#2062)"
 );
 
 check!(
@@ -565,9 +565,10 @@ async fn a_text_compared_with_an_instant_is_read_as_the_instant_it_denotes(store
         (format!("'{high}' > '9999-12-31T23:45:00+00:00'"), 3),
         (format!("'{low}' < '0000-01-01T00:00:00Z'"), 3),
         (format!("at in ('{high}', '{low}')"), 0),
-        // A text field's value that denotes an instant compares as one
-        // too, as two literals do; one that denotes none is a text.
-        (format!("name = '{same}'"), 2),
+        // A text field compares as text, whatever its value denotes:
+        // `high` and `same` are the same instant and two texts.
+        (format!("name = '{same}'"), 0),
+        (format!("name = '{high}'"), 2),
         ("name = 'plain'".to_owned(), 1),
         ("name > 'pl' and name < 'pm'".to_owned(), 1),
     ] {

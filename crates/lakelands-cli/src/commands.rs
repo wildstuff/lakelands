@@ -827,10 +827,10 @@ async fn csv(
 struct Items(std::vec::IntoIter<SourceRecord>);
 
 impl Stream for Items {
-    type Item = SourceRecord;
+    type Item = lakelands_api::Result<SourceRecord>;
 
-    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<SourceRecord>> {
-        Poll::Ready(self.0.next())
+    fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Poll::Ready(self.0.next().map(Ok))
     }
 }
 

@@ -263,6 +263,7 @@ pub fn run(lake: &Turn<'_>, today: Timestamp) -> Result<AgeReport> {
                 meta: Some(&record.meta),
                 settings: Some(&w.settings),
                 now: today,
+                decl: w.ontology.ty(&rule.on).ok(),
             });
             match expr::holds(&rule.when, &scope) {
                 Ok(true) => {}
@@ -335,6 +336,10 @@ pub fn run(lake: &Turn<'_>, today: Timestamp) -> Result<AgeReport> {
 struct Dated<'a>(RecordScope<'a>);
 
 impl expr::Scope for Dated<'_> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        self.0.kind(path)
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         self.0.value(path)
     }

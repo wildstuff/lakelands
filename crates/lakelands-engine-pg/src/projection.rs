@@ -646,6 +646,9 @@ pub(crate) struct HeadTypes(HashMap<TypeName, HeadType>);
 #[derive(Clone, Default)]
 pub(crate) struct HeadType {
     pub(crate) decl: Option<TypeDecl>,
+    /// The declaration the order rows are keyed under: `decl`, and for a
+    /// kept name its view's.
+    pub(crate) order: Option<TypeDecl>,
     pub(crate) sorted: Vec<FieldName>,
     /// The derived fields of the type's series pairs, each kept from its
     /// `Start` (097 §The series index): no order index of the lake's own
@@ -709,6 +712,7 @@ pub(crate) fn head_type(db: &mut Db, names: &Names, ty: &TypeName) -> Result<Hea
         true => Ok(declared.clone()),
         false => type_at(db, names, t, None),
     })?;
+    let order = declared.clone();
     let decl = declared.filter(|_| view.is_none());
     let looked = decl.as_ref().map(|_| {
         // A field the setting is having built is no read's until its
@@ -720,6 +724,7 @@ pub(crate) fn head_type(db: &mut Db, names: &Names, ty: &TypeName) -> Result<Hea
     });
     Ok(HeadType {
         decl,
+        order,
         sorted,
         series,
         looked,
@@ -935,9 +940,8 @@ pub(crate) fn choose_order(
     )?;
     // A kept name is built as the view it keeps, as a host's setting for
     // it names the view's fields.
-    let kept = engines::kept_view(ty);
-    let own = kept.clone().unwrap_or_else(|| ty.clone());
-    let Some(decl) = type_at(db, names, &own, None)?.filter(|d| kept.is_some() || d.view.is_none())
+    let own = engines::ordered_as(ty);
+    let Some(decl) = type_at(db, names, &own, None)?.filter(|d| own != *ty || d.view.is_none())
     else {
         return Ok(None);
     };
@@ -1020,8 +1024,7 @@ pub(crate) fn choose_order(
 /// lake share the rows field by field: a chosen field the setting names is
 /// the setting's now.
 pub(crate) fn mark_sorted(db: &mut Db, names: &Names, ty: &TypeName) -> Result<()> {
-    let own = engines::kept_view(ty).unwrap_or_else(|| ty.clone());
-    let Some(decl) = type_at(db, names, &own, None)? else {
+    let Some(decl) = type_at(db, names, &engines::ordered_as(ty), None)? else {
         return Ok(());
     };
     let setting = head_record(
@@ -1229,7 +1232,7 @@ fn fill_chosen(
     let after = after.map_or("", RecordKey::as_str);
     let page = head_records_after(db, names, ty, after, i64::from(limit))?;
     let (mut fields, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
-    let decl = type_at(db, names, ty, None)?;
+    let decl = type_at(db, names, &engines::ordered_as(ty), None)?;
     for r in &page {
         for (field, sort_key) in engines::order_rows(std::slice::from_ref(field), decl.as_ref(), r)
         {
@@ -1644,7 +1647,7 @@ pub(crate) fn rebuild_sorted(
         after = last.key.to_string();
         let (mut fields, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
         for r in &page {
-            for (field, sort_key) in engines::order_rows(&head.sorted, head.decl.as_ref(), r) {
+            for (field, sort_key) in engines::order_rows(&head.sorted, head.order.as_ref(), r) {
                 fields.push(field.as_str().to_owned());
                 keys.push(r.key.as_str().to_owned());
                 sort_keys.push(sort_key);
@@ -2047,7 +2050,7 @@ pub(crate) fn index_records(
         }
         let mut order: Vec<FieldName> = head.sorted.clone();
         order.extend(head.series.iter().cloned());
-        for (field, sort_key) in engines::order_rows(&order, head.decl.as_ref(), r) {
+        for (field, sort_key) in engines::order_rows(&order, head.order.as_ref(), r) {
             rows.sorted.0.push(ty);
             rows.sorted.1.push(field.as_str().to_owned());
             rows.sorted.2.push(key);

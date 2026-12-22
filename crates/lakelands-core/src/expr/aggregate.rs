@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 
 use lakelands_api::error::{Case, Naming, Place, Said};
 use lakelands_api::expr::{CmpOp, Condition, Expr, Func};
+use lakelands_api::ontology::TypeDecl;
 use lakelands_api::read::{AggFunc, AggMeasure, Aggregate, Group, GroupKey};
 use lakelands_api::{FieldName, Timestamp, Value};
 use rust_decimal::Decimal;
@@ -187,7 +188,7 @@ impl Fold {
         let not = || Case::SumNotNumber { value: operand(v) };
         let n = match v {
             Val::Num(d) => *d,
-            Val::Text(s) => s.parse::<Decimal>().map_err(|_| not())?,
+            Val::Text(s) | Val::Str(s) => s.parse::<Decimal>().map_err(|_| not())?,
             _ => return Err(not()),
         };
         self.scales.fold(n, true);
@@ -270,7 +271,7 @@ impl Scales {
 
 /// An outer row an argument may read under a field name: the parent of
 /// a set, under the `over` that references it.
-pub type Outer<'a> = (&'a FieldName, &'a Row);
+pub type Outer<'a> = (&'a FieldName, &'a Row, Option<&'a TypeDecl>);
 
 /// A member's scope inside a fold: its own fields and provenance, and,
 /// where an outer row is given, a path of two steps that begins at the
@@ -281,9 +282,18 @@ struct Under<'a> {
 }
 
 impl Scope for Under<'_> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        match (path, self.outer) {
+            ([name, field], Some((over, _, decl))) if name == over => {
+                super::eval::decl_kind(decl, std::slice::from_ref(field))
+            }
+            _ => self.record.kind(path),
+        }
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         match (path, self.outer) {
-            ([name, field], Some((over, row))) if name == over => {
+            ([name, field], Some((over, row, _))) if name == over => {
                 row.get(field).filter(|v| !v.is_null()).cloned()
             }
             _ => self.record.value(path),
@@ -331,6 +341,7 @@ impl Folds {
         (row, meta): Member<'_>,
         settings: Settings<'_>,
         now: Timestamp,
+        decl: Option<&TypeDecl>,
         outer: Option<Outer<'_>>,
     ) {
         let record = RecordScope {
@@ -338,6 +349,7 @@ impl Folds {
             meta,
             settings,
             now,
+            decl,
         };
         let scope = Under { record, outer };
         for (func, args, fold) in &mut self.0 {
@@ -359,6 +371,9 @@ pub struct Grouping {
     keys: Vec<(FieldName, Option<Expr>)>,
     folds: Folds,
     now: Timestamp,
+    /// The declaration of the records' type, where known: a text field
+    /// folds as text.
+    decl: Option<TypeDecl>,
     groups: BTreeMap<Vec<u8>, (Row, Folds)>,
 }
 
@@ -373,8 +388,15 @@ impl Grouping {
             keys,
             folds: Folds::of(measures),
             now,
+            decl: None,
             groups: BTreeMap::new(),
         }
+    }
+
+    /// Over records of the type `decl` declares.
+    pub fn over(mut self, decl: Option<&TypeDecl>) -> Grouping {
+        self.decl = decl.cloned();
+        self
     }
 
     /// Fold in one record, into its group: a key is a field's value, or
@@ -393,12 +415,17 @@ impl Grouping {
         outer: Option<Outer<'_>>,
     ) {
         let value = |k: &(FieldName, Option<Expr>)| {
-            (k.0.clone(), key_value(k, (row, meta), settings, self.now))
+            (
+                k.0.clone(),
+                key_value(k, (row, meta), settings, self.now, self.decl.as_ref()),
+            )
         };
         let key: Row = self.keys.iter().map(value).collect();
         let group = (self.groups.entry(crate::canonical::of(&key)))
             .or_insert_with(|| (key, self.folds.clone()));
-        group.1.add((row, meta), settings, self.now, outer);
+        group
+            .1
+            .add((row, meta), settings, self.now, self.decl.as_ref(), outer);
     }
 
     /// The groups, in canonical key order.
@@ -414,6 +441,7 @@ pub fn key_value(
     (fields, meta): Member<'_>,
     settings: Settings<'_>,
     now: Timestamp,
+    decl: Option<&TypeDecl>,
 ) -> Value {
     match expr {
         None => fields.get(name).cloned().unwrap_or(Value::Null),
@@ -423,6 +451,7 @@ pub fn key_value(
                 meta,
                 settings,
                 now,
+                decl,
             };
             eval(e, &scope).map_or(Value::Null, |v| to_value(&v))
         }
@@ -438,7 +467,7 @@ pub fn to_value(v: &Val) -> Value {
         // Exact, and at the scale the inputs carried: a sum of amounts in
         // cents reads in cents.
         Val::Num(d) => Value::String(d.to_string()),
-        Val::Text(s) => Value::String(s.clone()),
+        Val::Text(s) | Val::Str(s) => Value::String(s.clone()),
         Val::Time(t) => Value::String(t.to_string()),
         Val::Duration(d) => Value::from(*d),
         Val::Json(j) => j.clone(),

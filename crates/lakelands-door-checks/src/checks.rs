@@ -55,6 +55,7 @@ use crate::stream;
 // The slice walks (`crate::walks`) run with the door checks.
 pub use crate::walks::{
     a_conflict_refuses_a_quarantining_ingest_whole, a_held_window_lands_whole_on_its_commit,
+    a_source_that_faults_ends_its_call_and_a_whole_one_writes_nothing,
     an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it,
     an_ingest_answers_a_stale_version_and_what_it_held,
     legs_that_do_not_sum_to_zero_are_refused_naming_the_parent,
@@ -286,6 +287,7 @@ macro_rules! door_checks {
             an_ingest_answers_a_stale_version_and_what_it_held,
             an_all_or_nothing_ingest_with_a_refused_line_writes_none_of_it,
             a_held_window_lands_whole_on_its_commit,
+            a_source_that_faults_ends_its_call_and_a_whole_one_writes_nothing,
             a_conflict_refuses_a_quarantining_ingest_whole);
     };
     (@each $at:ident, $new:expr, $block_on:path;

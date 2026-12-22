@@ -315,6 +315,7 @@ impl Decide<'_> {
             preceding: Some(&preceding),
             paired: Some(&paired),
             now,
+            decl: Some(on),
         };
         let settings = (self.at.settings, strict);
         Ok(self.with_heads(|h| holds((h, self.ontology, on), after, e, scope, settings)))
@@ -405,6 +406,7 @@ impl Decide<'_> {
                             meta: Some(&r.meta),
                             settings: Some(self.at.settings),
                             now,
+                            decl: o.ty(&r.ty).ok(),
                         };
                         let is = !r.retired
                             && self.with_heads(|h| {
@@ -611,7 +613,7 @@ pub(super) fn link_from(
 /// `far` reaches it, and only where the evaluation comes to the path.
 pub(super) struct Across<'a> {
     o: &'a Ontology,
-    on: &'a TypeDecl,
+    pub(super) on: &'a TypeDecl,
     far: Far<'a>,
     link: Link<'a>,
     /// The record at a key, whoever is answered it.
@@ -750,15 +752,8 @@ impl<'a> Across<'a> {
     /// ([`Self::reached`]). A path that begins at a relation reads the one
     /// link the record holds under it, none reading null.
     fn value(&self, fields: &BTreeMap<FieldName, Value>, path: &[FieldName]) -> Option<Value> {
-        let ty = |n: &TypeName| self.o.ty(n).ok();
-        // A path that begins at a derived relation goes on from the record
-        // it matches; the match is a step.
-        let derived = self.on.derived_step(&path[0]).filter(|_| path.len() > 1);
-        let (from, path) = match derived {
-            Some(r) => (ty(&r.target)?, &path[1..]),
-            None => (self.on, path),
-        };
-        let steps = from.stepped(path, &ty);
+        let (derived, steps) = walked(self.o, self.on, path)?;
+        let path = &path[usize::from(derived.is_some())..];
         let asked = steps.len().saturating_sub(1) as u32 + u32::from(derived.is_some());
         let refuse = |e: Error| self.refuse(e);
         if asked > self.max {
@@ -813,6 +808,31 @@ impl<'a> Across<'a> {
     }
 }
 
+/// The derived relation `path` begins at from `on`, a match that is a
+/// step, and the fields it goes on to read from there.
+#[allow(clippy::type_complexity)]
+fn walked<'d>(
+    o: &'d Ontology,
+    on: &'d TypeDecl,
+    path: &[FieldName],
+) -> Option<(Option<&'d RelationDecl>, Vec<(&'d TypeDecl, &'d FieldDecl)>)> {
+    let ty = |n: &TypeName| o.ty(n).ok();
+    let derived = on.derived_step(&path[0]).filter(|_| path.len() > 1);
+    let from = derived.map_or(Some(on), |r| ty(&r.target))?;
+    let steps = from.stepped(&path[usize::from(derived.is_some())..], &ty);
+    Some((derived, steps))
+}
+
+/// The kind of the field `path` ends at, as the type it is read from
+/// declares it.
+fn far_kind(
+    o: &Ontology,
+    on: &TypeDecl,
+    path: &[FieldName],
+) -> Option<lakelands_api::ontology::StorageKind> {
+    Some(walked(o, on, path)?.1.last()?.1.ty.kind)
+}
+
 /// The scope a verb's conditions and assignments see: the record's fields
 /// and their provenance, what a path reads across a reference, and
 /// `payload.<name>` for the call's payload. A set's `where` and a
@@ -826,6 +846,13 @@ pub(super) struct VerbScope<'a, S = RecordScope<'a>> {
 }
 
 impl<S: Scope> Scope for VerbScope<'_, S> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        match path {
+            [_] => self.record.kind(path),
+            _ => far_kind(self.across.o, self.across.on, path),
+        }
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         let member = lakelands_core::derive::payload_member(path);
         match self.payload.zip(member) {
@@ -889,63 +916,67 @@ pub(crate) type Steps = BTreeMap<(FieldName, FieldName), Option<Value>>;
 
 /// `inner`, with what a constraint reads one step through a reference read
 /// from `steps`.
-pub(crate) struct Stepped<'s, S> {
-    pub inner: S,
-    pub steps: &'s Steps,
-}
+pub(crate) struct Stepped<'s, S>(pub S, pub &'s Steps, pub (&'s Ontology, &'s TypeDecl));
 
 impl<S: Scope> Scope for Stepped<'_, S> {
+    fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
+        match path {
+            [_] => self.0.kind(path),
+            _ => far_kind(self.2.0, self.2.1, path),
+        }
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         if let [r, f] = path
-            && let Some(v) = self.steps.get(&(r.clone(), f.clone()))
+            && let Some(v) = self.1.get(&(r.clone(), f.clone()))
         {
             return v.clone();
         }
-        self.inner.value(path)
+        self.0.value(path)
     }
 
     fn previous(&self, field: &FieldName) -> Option<Value> {
-        self.inner.previous(field)
+        self.0.previous(field)
     }
 
     fn preceding(&self, series: &[FieldName], field: &FieldName) -> Option<Value> {
-        self.inner.preceding(series, field)
+        self.0.preceding(series, field)
     }
 
     fn paired(&self, series: &[FieldName], field: &FieldName) -> Option<Value> {
-        self.inner.paired(series, field)
+        self.0.paired(series, field)
     }
 
     fn in_write(&self) -> bool {
-        self.inner.in_write()
+        self.0.in_write()
     }
 
     fn retiring(&self) -> bool {
-        self.inner.retiring()
+        self.0.retiring()
     }
 
     fn eager(&self) -> bool {
-        self.inner.eager()
+        self.0.eager()
     }
 
     fn creating(&self) -> bool {
-        self.inner.creating()
+        self.0.creating()
     }
 
     fn meta(&self, field: &FieldName) -> Option<lakelands_api::FieldMeta> {
-        self.inner.meta(field)
+        self.0.meta(field)
     }
 
     fn setting(&self, key: &str) -> Option<Value> {
-        self.inner.setting(key)
+        self.0.setting(key)
     }
 
     fn now(&self) -> Timestamp {
-        self.inner.now()
+        self.0.now()
     }
 
     fn today(&self) -> Timestamp {
-        self.inner.today()
+        self.0.today()
     }
 }
 
@@ -1160,10 +1191,7 @@ impl Decide<'_> {
         )?
         .unwrap_or_default();
         let inner = self.scope(None, rec, &preceding);
-        let scope = Stepped {
-            inner,
-            steps: &steps,
-        };
+        let scope = Stepped(inner, &steps, (self.ontology, on));
         Ok(expr::holds(&c.holds, &scope).unwrap_or(false))
     }
 }

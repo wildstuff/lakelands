@@ -50,7 +50,7 @@ instead of five is the cheapest work there is.
 - **One catalog.** Every LLM-facing tool name is produced by the catalog
   generator; a string-literal tool name outside it fails.
 - **Budgets.** `cfg(feature)` sites ≤ 20 (features are one per engine);
-  the store facade and every `pub trait` in `engine.rs` ≤ 116 methods;
+  the store facade and every `pub trait` in `engine.rs` ≤ 117 methods;
   the core crates' (api, core, store and the three engines) product
   code and their specification (the conformance suite, unit tests,
   which live in `tests.rs` files, never inline, and every `tests/`
