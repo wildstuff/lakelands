@@ -1452,12 +1452,24 @@ fn satisfies(vt: &ValueTypeDecl, checked: &Value) -> Result<bool> {
     ];
     let e = declare::condition(c, Eval::Record, &at)?;
     let fields: BTreeMap<FieldName, Value> = [("value".into(), checked.clone())].into();
+    // `value` is read in the value type's own kind: a text one compares as text.
+    let shape = TypeDecl {
+        fields: vec![FieldDecl {
+            name: "value".into(),
+            ty: lakelands_api::ontology::FieldType {
+                kind: vt.kind,
+                ..Default::default()
+            },
+            ..FieldDecl::default()
+        }],
+        ..TypeDecl::default()
+    };
     let scope = RecordScope {
         fields: &fields,
         meta: None,
         settings: None,
         now: Timestamp(0),
-        decl: None,
+        decl: Some(&shape),
     };
     Ok(expr::holds(&e, &scope).unwrap_or(false))
 }

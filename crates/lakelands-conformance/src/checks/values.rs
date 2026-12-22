@@ -672,6 +672,15 @@ async fn a_field_orders_by_its_declared_type_never_by_how_its_value_looks(store:
             .await
             .must("a number above the greatest")?;
     }
+    // A function's result stays loose (record 023): `highest(code) < '9'` reads decimals.
+    let c = json!([{"name": "c", "holds": "highest(code) < '9'"}]);
+    l.declare_json(super::constraints_extremes::typed("edge", "no code", c))
+        .await?;
+    let a = try_upsert(l.cat.as_ref(), &l.own, "edge", "1", json!({"code": "10"})).await;
+    ensure!(
+        a.is_err(),
+        "a function's result stays loose, so `highest('10') < '9'` is false: {a:?}"
+    );
     Ok(())
 }
 

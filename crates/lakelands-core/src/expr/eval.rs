@@ -16,7 +16,8 @@
 //!   text with text, never as a number or an instant, and has no order
 //!   with a number or `now()`. A number-like literal or function result
 //!   stays loose text: `1 = 1.0`, `'10' > 9`, `n > '9'` read as decimals,
-//!   else instants as instants, else text. A boolean equals only a
+//!   else instants as instants, else text; so does `previous`, `preceding`,
+//!   a series' `highest`/`lowest` and a paired value (record 023). A boolean equals only a
 //!   boolean and has no order.
 //! - **Arithmetic is exact and checked.** Never through a binary float;
 //!   overflow and division by zero are errors. Instant ± duration is an

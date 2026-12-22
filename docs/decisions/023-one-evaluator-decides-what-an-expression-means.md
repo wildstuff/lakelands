@@ -17,7 +17,10 @@ and its rules are part of the contract:
   against a number literal or `now()` has no order, so every operator is
   false, `!=` included. A literal against a number, decimal, date or
   date-time field is still read as that kind (`n > '9'`); a function's
-  result stays loose.
+  result stays loose, and so do `previous`, `preceding`, `highest` and
+  `lowest` over a series and a paired value, whose field's declaration is
+  not at hand there: `previous(code) < '9'` still compares as numbers
+  (documented edge, pinned by a conformance row).
 - **Kinds that do not compare never match.** A number against text that
   is not a number, a boolean against anything but a boolean, a JSON value
   against anything but another: every operator is false, `!=` included,

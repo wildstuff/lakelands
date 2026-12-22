@@ -459,6 +459,7 @@ pub const ALL: &[Check] = &[
     set_rules_units::EACH_ERASED_NULL,
     set_rules_units::EACH_NOT_GRANTED,
     set_rules_units::EACH_ABSENT_WITHOUT,
+    set_rules_units::SET_TEXT_AS_TEXT,
     write_judged::CLOCK_JUDGED_AT_THE_WRITE,
     write_judged::PRECEDING_JUDGED_AT_THE_WRITE,
     write_judged::WALK_JUDGES_NO_WRITE_PART,

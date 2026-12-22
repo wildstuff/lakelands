@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lakelands_api::engine::{ProjectionView, Scan};
+use lakelands_api::ontology::{StorageKind, TypeDecl};
 use lakelands_api::write::RecordRef;
 use lakelands_core::expr::aggregate::{Folds, GroupScope, Grouping, Row};
 use lakelands_core::expr::eval::Result as Evaluated;
@@ -32,9 +33,19 @@ struct SetScope<'a> {
     group: GroupScope<'a>,
     over: &'a FieldName,
     parent: &'a Row,
+    parent_decl: Option<&'a TypeDecl>,
 }
 
 impl Scope for SetScope<'_> {
+    fn kind(&self, path: &[FieldName]) -> Option<StorageKind> {
+        match path {
+            [over, field] if over == self.over => {
+                lakelands_core::expr::eval::decl_kind(self.parent_decl, std::slice::from_ref(field))
+            }
+            _ => self.group.kind(path),
+        }
+    }
+
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         match path {
             [over, field] if over == self.over => {
@@ -70,15 +81,16 @@ pub(crate) fn set_broken<'r>(
     members: impl IntoIterator<Item = &'r StoredRecord>,
     parent: &StoredRecord,
     (settings, now): (&BTreeMap<String, Value>, Timestamp),
+    (member, parent_decl): (Option<&TypeDecl>, Option<&TypeDecl>),
 ) -> Option<Option<Value>> {
     let measures = [(FieldName::from("holds"), rule.holds.clone())];
     let keys = rule.each.iter().map(|e| (e.clone(), None)).collect();
-    let mut grouping = Grouping::new(keys, &measures, now);
+    let mut grouping = Grouping::new(keys, &measures, now).over(member);
     for m in members {
         grouping.add_under(
             (&m.fields, Some(&m.meta)),
             Some(settings),
-            Some((&rule.over, &parent.fields)),
+            Some((&rule.over, &parent.fields, parent_decl)),
         );
     }
     let mut groups = grouping.groups();
@@ -100,6 +112,7 @@ pub(crate) fn set_broken<'r>(
             },
             over: &rule.over,
             parent: &parent.fields,
+            parent_decl,
         };
         if !expr::holds(&rule.holds, &scope).unwrap_or(false) {
             return Some(
@@ -226,7 +239,11 @@ impl Decide<'_> {
             let members = self.set_of(&e.decl, rule, &pkey)?;
             self.set_granted(&e.decl, rule, &parent, &members)?;
             let at = (self.at.settings, self.at.now);
-            if let Some(group) = set_broken(rule, &members, &parent, at) {
+            let decls = (
+                Some(&e.decl),
+                self.ontology.types.get(pty.as_str()).map(|p| &p.decl),
+            );
+            if let Some(group) = set_broken(rule, &members, &parent, at, decls) {
                 let case = Case::SetRuleBroken {
                     constraint: rule.decl.name.clone(),
                     ty: mty,
@@ -441,7 +458,11 @@ pub(crate) fn left_breaking(
             );
             set.retain(|r| !r.retired);
             let at = (&w.settings, w.last_known_at);
-            let Some(group) = set_broken(rule, &set, &parent, at) else {
+            let decls = (
+                o.types.get(ty.as_str()).map(|e| &e.decl),
+                o.types.get(pty.as_str()).map(|e| &e.decl),
+            );
+            let Some(group) = set_broken(rule, &set, &parent, at, decls) else {
                 continue;
             };
             records += 1;

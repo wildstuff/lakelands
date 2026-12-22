@@ -503,6 +503,7 @@ belongs in the suite, not beside one engine:
 - `an_erased_each_moves_its_member_to_the_null_group` — 127: a member whose `each` is erased is counted in the null group, which its erase report names and a later write is refused for
 - `an_unreadable_each_is_not_granted` — 127: a writer kept from the field `each` names is refused `not_granted` before the set is judged
 - `a_rule_without_each_names_no_group` — 127: the refusal of a set rule without `each` carries no `each` and no `group`
+- `a_set_rule_orders_a_text_field_as_text` — 2062: a set rule compares a text member field as text: `max(memo) = '9'` holds over the memos `10` and `9`
 
 **write judged**
 

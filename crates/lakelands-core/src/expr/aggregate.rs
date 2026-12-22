@@ -271,7 +271,7 @@ impl Scales {
 
 /// An outer row an argument may read under a field name: the parent of
 /// a set, under the `over` that references it.
-pub type Outer<'a> = (&'a FieldName, &'a Row);
+pub type Outer<'a> = (&'a FieldName, &'a Row, Option<&'a TypeDecl>);
 
 /// A member's scope inside a fold: its own fields and provenance, and,
 /// where an outer row is given, a path of two steps that begins at the
@@ -284,14 +284,16 @@ struct Under<'a> {
 impl Scope for Under<'_> {
     fn kind(&self, path: &[FieldName]) -> Option<lakelands_api::ontology::StorageKind> {
         match (path, self.outer) {
-            ([name, _], Some((over, _))) if name == over => None,
+            ([name, field], Some((over, _, decl))) if name == over => {
+                super::eval::decl_kind(decl, std::slice::from_ref(field))
+            }
             _ => self.record.kind(path),
         }
     }
 
     fn value(&self, path: &[FieldName]) -> Option<Value> {
         match (path, self.outer) {
-            ([name, field], Some((over, row))) if name == over => {
+            ([name, field], Some((over, row, _))) if name == over => {
                 row.get(field).filter(|v| !v.is_null()).cloned()
             }
             _ => self.record.value(path),
