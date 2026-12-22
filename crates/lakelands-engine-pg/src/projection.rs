@@ -940,9 +940,8 @@ pub(crate) fn choose_order(
     )?;
     // A kept name is built as the view it keeps, as a host's setting for
     // it names the view's fields.
-    let kept = engines::kept_view(ty);
-    let own = kept.clone().unwrap_or_else(|| ty.clone());
-    let Some(decl) = type_at(db, names, &own, None)?.filter(|d| kept.is_some() || d.view.is_none())
+    let own = engines::ordered_as(ty);
+    let Some(decl) = type_at(db, names, &own, None)?.filter(|d| own != *ty || d.view.is_none())
     else {
         return Ok(None);
     };
@@ -1025,8 +1024,7 @@ pub(crate) fn choose_order(
 /// lake share the rows field by field: a chosen field the setting names is
 /// the setting's now.
 pub(crate) fn mark_sorted(db: &mut Db, names: &Names, ty: &TypeName) -> Result<()> {
-    let own = engines::kept_view(ty).unwrap_or_else(|| ty.clone());
-    let Some(decl) = type_at(db, names, &own, None)? else {
+    let Some(decl) = type_at(db, names, &engines::ordered_as(ty), None)? else {
         return Ok(());
     };
     let setting = head_record(
@@ -1234,7 +1232,7 @@ fn fill_chosen(
     let after = after.map_or("", RecordKey::as_str);
     let page = head_records_after(db, names, ty, after, i64::from(limit))?;
     let (mut fields, mut keys, mut sort_keys) = (Vec::new(), Vec::new(), Vec::new());
-    let decl = type_at(db, names, ty, None)?;
+    let decl = type_at(db, names, &engines::ordered_as(ty), None)?;
     for r in &page {
         for (field, sort_key) in engines::order_rows(std::slice::from_ref(field), decl.as_ref(), r)
         {

@@ -7,6 +7,7 @@ use std::cmp::Ordering;
 use lakelands_api::ontology::ComputedAt;
 use lakelands_api::write::WriteOpts;
 
+use super::constraints_extremes::typed as shaped;
 use crate::fixture::{derived, doors, order, owner, source_record};
 use crate::prelude::*;
 use lakelands_core::expr::order::cmp_values;
@@ -39,6 +40,11 @@ check!(
 check!(
     TEXT_COMPARES_AS_TEXT = a_field_orders_by_its_declared_type_never_by_how_its_value_looks,
     "023 and 029, amended (lakelands#2062): two values of a text field compare as text (`'10' < '9'`, `'007' < '7'`, in a rule, in `highest` and `lowest`, in an `order_by`, live), while a number field compares as a number (`10 > 9`); a text field is never a number to a number literal (`code = 7` holds for none), and a literal against a number field is still read as a number"
+);
+
+check!(
+    FAR_KIND = a_field_read_through_a_reference_compares_by_its_own_types_kind,
+    "023 and 055 (lakelands#2062): a decimal and a date-time read through a reference compare as the type they are declared on declares them, in a verb's `requires` and in a constraint: `at.cap >= 9` holds for '10', and `at.due + 1d` is an instant"
 );
 
 async fn one_field(store: &dyn LakeStore, name: &str, ty: FieldType) -> Result<Lake, Failure> {
@@ -564,13 +570,8 @@ async fn a_page_ordered_by_a_geo_or_json_field_takes_the_rulebooks_fallback_orde
 
 async fn a_field_orders_by_its_declared_type_never_by_how_its_value_looks(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
-    let rise = |holds: &str| json!([{"name": "c", "holds": holds}]);
-    l.declare_json(super::constraints_extremes::typed(
-        "item",
-        "no code n:number",
-        json!([]),
-    ))
-    .await?;
+    l.declare_json(shaped("item", "no code n:number", json!([])))
+        .await?;
     for (key, code, n) in [
         ("a", "9", 9),
         ("b", "10", 10),
@@ -579,34 +580,17 @@ async fn a_field_orders_by_its_declared_type_never_by_how_its_value_looks(store:
     ] {
         l.upsert("item", key, json!({"code": code, "n": n})).await?;
     }
-    let keys_of = |filter: &'static str| {
+    let keys = |find: Find| {
         let l = &l;
         async move {
-            let mut got: Vec<String> = l
-                .all_found("item", find_where(filter))
-                .await?
-                .iter()
-                .map(|r| r.key.as_str().to_owned())
-                .collect();
-            got.sort();
-            Ok::<_, Failure>(got)
+            let got = l.all_found("item", find).await?;
+            let keys = got.iter().map(|r| r.key.as_str().to_owned());
+            Ok::<Vec<String>, Failure>(keys.collect())
         }
     };
-    let ordered = |by: &'static str| {
-        let l = &l;
-        async move {
-            let find = Find {
-                order_by: vec![order(by, OrderBy::Value, Direction::Asc)],
-                ..Find::default()
-            };
-            let got: Vec<String> = l
-                .all_found("item", find)
-                .await?
-                .iter()
-                .map(|r| r.key.as_str().to_owned())
-                .collect();
-            Ok::<_, Failure>(got)
-        }
+    let ordered = |by| Find {
+        order_by: vec![order(by, OrderBy::Value, Direction::Asc)],
+        ..Find::default()
     };
     for (filter, want) in [
         ("code < '9'", vec!["b", "c", "d"]),
@@ -618,76 +602,98 @@ async fn a_field_orders_by_its_declared_type_never_by_how_its_value_looks(store:
         ("n = 7", vec!["c", "d"]),
         ("n > '9'", vec!["b"]),
     ] {
-        let got = keys_of(filter).await?;
+        let mut got = keys(find_where(filter)).await?;
+        got.sort();
         ensure!(
             got == want,
             "`{filter}` over a text `code` and a number `n` must hold for {want:?}; it held for {got:?}"
         );
     }
-    let by_code = ordered("code").await?;
+    let by_code = keys(ordered("code")).await?;
+    let by_n = keys(ordered("n")).await?;
     ensure!(
-        by_code == ["d", "b", "c", "a"],
-        "an order by the text `code` must be '007', '10', '7', '9' ({:?}); it was {by_code:?}",
-        ["d", "b", "c", "a"]
+        by_code == ["d", "b", "c", "a"] && by_n[2..] == ["a", "b"],
+        "by `code` '007', '10', '7', '9' and by `n` 7, 7, 9, 10; it was {by_code:?}, {by_n:?}"
     );
-    let by_n = ordered("n").await?;
-    ensure!(
-        by_n[2..] == ["a", "b"] && by_n[..2].contains(&"c".to_owned()),
-        "an order by the number `n` must be 7, 7, 9, 10; it was {by_n:?}"
-    );
-    // `highest` and `lowest` in a rule.
-    let rises = rise("code is null or highest(code) is null or code > highest(code)");
-    l.declare_json(super::constraints_extremes::typed(
-        "climb", "no code", rises,
-    ))
-    .await?;
-    let put = |no: &'static str, code: &'static str| {
-        try_upsert(l.cat.as_ref(), &l.own, "climb", no, json!({"code": code}))
-    };
-    put("1", "9").await.must("a first text")?;
-    put("2", "10")
-        .await
-        .must_fail("a '10' after a '9': as text it is below it")?;
-    put("2", "a").await.must("a text above '9'")?;
-    let falls = rise("code is null or lowest(code) is null or code < lowest(code)");
-    l.declare_json(super::constraints_extremes::typed("sink", "no code", falls))
-        .await?;
-    let put = |no: &'static str, code: &'static str| {
-        try_upsert(l.cat.as_ref(), &l.own, "sink", no, json!({"code": code}))
-    };
-    put("1", "10").await.must("a first text")?;
-    put("2", "9")
-        .await
-        .must_fail("a '9' after a '10': as text it is above it")?;
-    put("2", "007").await.must("a text below '10'")?;
-    let rises = rise("n is null or highest(n) is null or n > highest(n)");
-    l.declare_json(super::constraints_extremes::typed(
-        "count",
-        "no n:number",
-        rises,
-    ))
-    .await?;
-    for (no, n) in [("1", 9), ("2", 10)] {
-        try_upsert(l.cat.as_ref(), &l.own, "count", no, json!({"n": n}))
-            .await
-            .must("a number above the greatest")?;
+    // Each write in turn and whether it is admitted; the last two rules are
+    // documented edges (record 023): a loose result, and text instants.
+    let days = json!({"a": "2026-01-01T00:00:00Z", "b": "2026-01-02T00:00:00Z"});
+    let code = |c: &str| json!({"code": c});
+    for (ty, fields, holds, writes) in [
+        (
+            "climb",
+            "no code",
+            "code is null or highest(code) is null or code > highest(code)",
+            vec![(code("9"), true), (code("10"), false), (code("a"), true)],
+        ),
+        (
+            "sink",
+            "no code",
+            "code is null or lowest(code) is null or code < lowest(code)",
+            vec![(code("10"), true), (code("9"), false), (code("007"), true)],
+        ),
+        (
+            "count",
+            "no n:number",
+            "n is null or highest(n) is null or n > highest(n)",
+            vec![(json!({"n": 9}), true), (json!({"n": 10}), true)],
+        ),
+        (
+            "edge",
+            "no code",
+            "highest(code) < '9'",
+            vec![(code("10"), false)],
+        ),
+        ("span", "no a b", "b - a < 2d", vec![(days, false)]),
+    ] {
+        l.declare_json(shaped(ty, fields, json!([{"name": "c", "holds": holds}])))
+            .await?;
+        for (no, (w, admitted)) in writes.into_iter().enumerate() {
+            let a = try_upsert(l.cat.as_ref(), &l.own, ty, &no.to_string(), w.clone()).await;
+            ensure!(
+                a.is_ok() == admitted,
+                "{ty} under `{holds}`: write {no}, {w}, admitted must be {admitted}: {a:?}"
+            );
+        }
     }
-    // A function's result stays loose (record 023): `highest(code) < '9'` reads decimals.
-    let c = json!([{"name": "c", "holds": "highest(code) < '9'"}]);
-    l.declare_json(super::constraints_extremes::typed("edge", "no code", c))
-        .await?;
-    let a = try_upsert(l.cat.as_ref(), &l.own, "edge", "1", json!({"code": "10"})).await;
-    ensure!(
-        a.is_err(),
-        "a function's result stays loose, so `highest('10') < '9'` is false: {a:?}"
-    );
-    // Documented edge (record 023): instants held as a text field do not subtract.
-    let c = json!([{"name": "c", "holds": "b - a < 2d"}]);
-    l.declare_json(super::constraints_extremes::typed("span", "no a b", c))
-        .await?;
-    let w = json!({"a": "2026-01-01T00:00:00Z", "b": "2026-01-02T00:00:00Z"});
-    let a = try_upsert(l.cat.as_ref(), &l.own, "span", "1", w).await;
-    ensure!(a.is_err(), "a text field is no instant to subtract: {a:?}");
+    Ok(())
+}
+
+async fn a_field_read_through_a_reference_compares_by_its_own_types_kind(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let mut far = shaped("far", "no cap:decimal due:date_time", json!([]));
+    far["insert_only"] = json!(true);
+    l.declare_json(far).await?;
+    let near = |ty: &str, rules: serde_json::Value| {
+        let mut near = shaped(ty, "no at s", rules);
+        near["fields"][1]["type"] = json!({"kind": "reference", "target": "far"});
+        l.declare_json(near)
+    };
+    near("asked", json!([])).await?;
+    for (key, cap, year) in [("hi", "10", 2100), ("lo", "8", 2001)] {
+        let due = format!("{year}-01-01T00:00:00Z");
+        l.upsert("far", key, json!({"cap": cap, "due": due}))
+            .await?;
+        l.upsert("asked", key, json!({"at": key})).await?;
+    }
+    for (name, holds) in [
+        ("cap", "at.cap >= 9"),
+        ("due", "at.due + 1d > '2050-01-01T00:00:00Z'"),
+    ] {
+        near(name, json!([{"name": "c", "holds": holds}])).await?;
+        let verb = json!({"declare": "verb", "name": format!("ask_{name}"), "on": "asked",
+            "risk": "low", "effect": "write", "requires": holds,
+            "set": [{"field": "s", "value": "'x'"}]});
+        l.declare_json(verb).await?;
+        for (key, admitted) in [("hi", true), ("lo", false)] {
+            let a = try_upsert(l.cat.as_ref(), &l.own, name, key, json!({"at": key})).await;
+            let b = super::purge::call(&l, &format!("ask_{name}"), key).await;
+            ensure!(
+                a.is_ok() == admitted && b.is_ok() == admitted,
+                "`{holds}` at {key} must be {admitted}: the constraint {a:?}, the verb {b:?}"
+            );
+        }
+    }
     Ok(())
 }
 

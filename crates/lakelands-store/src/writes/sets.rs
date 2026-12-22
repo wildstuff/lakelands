@@ -584,10 +584,7 @@ pub(crate) fn steps_left(
                         now: w.last_known_at,
                         decl: w.ontology.ty(&rec.ty).ok(),
                     };
-                    let scope = across::Stepped {
-                        inner,
-                        steps: &read,
-                    };
+                    let scope = across::Stepped(inner, &read, (&w.ontology, on));
                     if !expr::holds(&c.holds, &scope).unwrap_or(false) {
                         broken
                             .entry((on.name.clone(), i))

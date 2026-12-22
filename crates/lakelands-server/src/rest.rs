@@ -1407,10 +1407,13 @@ async fn answer(mut commits: lakelands_api::CommitStream, tx: &mpsc::Sender<Byte
                     Some(Ok(c)) => line(&to_json(&c)),
                     Some(Err(e)) => {
                         ended = true;
-                        let f = match e.unwrapped().case() {
-                            Some(said) => Failure::of(said),
-                            None => Failure::from(e.clone()),
+                        // The body's own fault is said as it is; a refused
+                        // record keeps which it was and where to resume.
+                        let said = match &e {
+                            Error::Refused { reason, .. } => reason.said(),
+                            _ => None,
                         };
+                        let f = said.map_or_else(|| Failure::from(e.clone()), Failure::of);
                         line(&failure_json(&e, &f))
                     }
                     None => {

@@ -902,6 +902,38 @@ async fn an_ingest_body_that_breaks_off_names_its_line() {
     assert!(raw.contains("line 2"), "{raw}");
 }
 
+/// A record an ingest refuses with a case is named, and its remedy says
+/// where to resume the stream.
+#[tokio::test]
+async fn an_ingest_refused_at_a_record_says_where_to_resume() {
+    let store = rest_lake(Backend::Memory).await;
+    let (addr, task) = serve(store.clone()).await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let line = "{\"type\":\"invoice\",\"key\":\"INV-C\",\"fields\":{\"no_such\":\"1.00\"}}\n";
+    let request = format!(
+        "POST /lakes/finance/ingest/bank HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
+         authorization: Bearer k-owner\r\ncontent-type: application/x-ndjson\r\n\
+         content-length: {}\r\n\r\n{line}",
+        line.len()
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        stream.read_to_end(&mut raw),
+    )
+    .await
+    .expect("an answer within thirty seconds")
+    .unwrap();
+    task.abort();
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(raw.contains("INV-C"), "{raw}");
+    assert!(
+        raw.contains("then send the stream again from record 0"),
+        "{raw}"
+    );
+}
+
 /// An ingest line is at most 4 MiB, to the byte, however the body is cut:
 /// a line one byte over, whose line feed arrives in the same read as its
 /// last byte, is refused as a line twice the cap is, and nothing of it

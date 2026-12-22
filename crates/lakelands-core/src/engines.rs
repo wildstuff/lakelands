@@ -714,6 +714,11 @@ pub fn kept_view(ty: &TypeName) -> Option<TypeName> {
     Some(TypeName::from(view))
 }
 
+/// The name whose declaration orders `ty`'s rows: a kept name's view, or itself.
+pub fn ordered_as(ty: &TypeName) -> TypeName {
+    kept_view(ty).unwrap_or_else(|| ty.clone())
+}
+
 /// The names whose order index the setting `sort_index.<ty>` asks for:
 /// `ty`'s own, and its kept name's where it is a view.
 pub fn ordered_names(ty: &TypeName) -> [TypeName; 2] {

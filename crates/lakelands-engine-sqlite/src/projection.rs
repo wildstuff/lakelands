@@ -788,12 +788,9 @@ pub(crate) fn choose_order(
     }
     // A kept name is built as the view it keeps, as a host's setting for
     // it names the view's fields.
-    let kept = engines::kept_view(ty);
-    let declared = match &kept {
-        Some(view) => type_at(conn, view, None)?,
-        None => type_at(conn, ty, None)?,
-    };
-    let Some(decl) = declared.filter(|d| kept.is_some() || d.view.is_none()) else {
+    let own = engines::ordered_as(ty);
+    let declared = type_at(conn, &own, None)?;
+    let Some(decl) = declared.filter(|d| own != *ty || d.view.is_none()) else {
         return Ok(None);
     };
     let setting = head_record(
@@ -1053,7 +1050,7 @@ fn fill_chosen(
     after: Option<&RecordKey>,
     limit: u32,
 ) -> Result<Option<RecordKey>> {
-    let decl = type_at(conn, ty, None)?;
+    let decl = type_at(conn, &engines::ordered_as(ty), None)?;
     let after = after.map_or("", RecordKey::as_str);
     let page = records(
         conn,
@@ -1146,6 +1143,8 @@ pub(crate) fn rebuild_sorted(conn: &Connection, ty: &TypeName, through: Position
     if fields.is_empty() {
         return set_sorted(conn, ty, None);
     }
+    // A kept name's rows order by its view's kinds.
+    let decl = type_at(conn, &engines::ordered_as(ty), None)?;
     // A page of the type at a time, so the pass holds a page, not the type.
     let mut after = String::new();
     loop {
@@ -1801,8 +1800,7 @@ pub(crate) fn put_record(
 /// the rows field by field: a chosen field the setting names is the
 /// setting's now.
 fn start_sorted(conn: &Connection, ty: &TypeName) -> Result<()> {
-    let own = engines::kept_view(ty).unwrap_or_else(|| ty.clone());
-    let decl = type_at(conn, &own, None)?;
+    let decl = type_at(conn, &engines::ordered_as(ty), None)?;
     let setting = head_record(
         conn,
         &TypeName::from(SETTING_TYPE),

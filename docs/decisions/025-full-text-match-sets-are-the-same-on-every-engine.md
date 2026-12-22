@@ -1000,8 +1000,6 @@ the answer and the same on every engine:
   (`lakelands_core::expr::order::cmp_values`): ranked by kind first —
   numbers (and text that reads as one), then instants, then text, then
   booleans, then JSON values — and within a kind as the evaluator
-  compares them.
-  booleans, then JSON values — and within a kind as the evaluator
   compares them. *Amended 2026-12-21 (lakelands#2062):* the kind of a
   value of a text, reference or bytes field is text, however it looks
   (`'10'` orders before `'9'`); only a number or decimal field's value

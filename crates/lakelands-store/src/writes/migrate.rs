@@ -814,10 +814,7 @@ impl Call<'_> {
                     *unread |= c.at_ingest.refuses();
                     continue;
                 };
-                let scope = across::Stepped {
-                    inner: scope(),
-                    steps: &steps,
-                };
+                let scope = across::Stepped(scope(), &steps, (&w.ontology, &m.to));
                 if !expr::holds(e, &scope).unwrap_or(false) {
                     *any = true;
                     *records += u64::from(!sees.withheld(r));

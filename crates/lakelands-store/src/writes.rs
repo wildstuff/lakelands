@@ -285,20 +285,18 @@ impl Walked {
                 granted(self.judging.tells() || !c.decl.at_ingest.refuses())?;
                 continue;
             };
-            let scope = across::Stepped {
-                inner: WriteScope {
-                    after: &is.fields,
-                    before: Some(&is.fields),
-                    retiring: false,
-                    meta: Some(&is.meta),
-                    settings: Some(&w.settings),
-                    preceding: None,
-                    paired: None,
-                    now,
-                    decl: Some(on),
-                },
-                steps: &steps,
+            let inner = WriteScope {
+                after: &is.fields,
+                before: Some(&is.fields),
+                retiring: false,
+                meta: Some(&is.meta),
+                settings: Some(&w.settings),
+                preceding: None,
+                paired: None,
+                now,
+                decl: Some(on),
             };
+            let scope = across::Stepped(inner, &steps, (&w.ontology, on));
             if !expr::holds(&walk.holds, &scope).unwrap_or(false) {
                 *all += 1;
                 *records += u64::from(self.held || !was.restricted);

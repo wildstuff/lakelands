@@ -476,10 +476,8 @@ impl Decide<'_> {
         let all = plan.constraints.iter().filter(|c| !admits(c));
         let (judged, preceding) = self.judged(decl, all, (live, after, sent))?;
         let steps = self.stepped(decl, &judged, after)?;
-        let scope = across::Stepped {
-            inner: self.scope(live, after, &preceding),
-            steps: &steps,
-        };
+        let inner = self.scope(live, after, &preceding);
+        let scope = across::Stepped(inner, &steps, (self.ontology, decl));
         match judged
             .iter()
             .find(|c| !expr::holds(&c.holds, &scope).unwrap_or(false))
@@ -766,14 +764,8 @@ impl Decide<'_> {
         let below = |r: &StoredRecord| {
             let at_r = r.fields.get(by).filter(|v| !v.is_null());
             at_r.is_some_and(|v| {
-                match lakelands_core::expr::order::cmp_values_as(
-                    v,
-                    here,
-                    decl.fields
-                        .iter()
-                        .find(|f| &f.name == by)
-                        .map(|f| f.ty.kind),
-                ) {
+                let kind = lakelands_core::engines::field_kind(decl, by).copied();
+                match lakelands_core::expr::order::cmp_values_as(v, here, kind) {
                     std::cmp::Ordering::Less => true,
                     std::cmp::Ordering::Equal => at,
                     std::cmp::Ordering::Greater => false,

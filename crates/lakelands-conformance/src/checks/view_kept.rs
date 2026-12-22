@@ -430,6 +430,8 @@ const ORDERS: &str = r#"
     put line b {"g": "x", "n": "2.5"}
     put line c {"g": "y", "n": "-3"}
     put line d {"g": "z", "n": "7"}
+    put line n9 {"g": "9", "n": "10"}
+    put line n10 {"g": "10", "n": "9"}
     put credit r {"g": "x", "n": "1"}
     set view_kept.sums true
     says sums kept

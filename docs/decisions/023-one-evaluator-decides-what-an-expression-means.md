@@ -17,14 +17,16 @@ and its rules are part of the contract:
   against a number literal or `now()` has no order, so every operator is
   false, `!=` included. A literal against a number, decimal, date or
   date-time field is still read as that kind (`n > '9'`); a function's
-  result stays loose, and so do `previous`, `preceding`, `highest` and
-  `lowest` over a series and a paired value, whose field's declaration is
-  not at hand there: `previous(code) < '9'` still compares as numbers
-  (documented edge, pinned by a conformance row). Likewise a derived
-  relation's `where` (`from.code > to.code`), a query's aggregate
-  (`min`, `max`) and arithmetic on a text field (`b - a < 2d` over text
-  instants: declare them `date_time`) read a text as it looks: no
-  declaration is at hand there (lakelands#2062 follow-up).
+  result stays loose: `highest(code) < '9'` still compares as numbers
+  (documented edge, pinned by a conformance row). So do `previous`,
+  `preceding`, `lowest` over a series and a paired value, whose field's
+  declaration is not at hand there, a derived relation's `where`
+  (`from.code > to.code`) and a query's aggregate (`min`, `max`): they
+  read a text as it looks, and no row pins them (lakelands#2323).
+  Arithmetic on a text field is refused (`b - a < 2d` over text instants
+  holds for none, pinned by a row): declare such a field `date_time`. A
+  field read through a reference compares as the type it is read from
+  declares it, in a verb's `requires` and in a constraint alike.
 - **Kinds that do not compare never match.** A number against text that
   is not a number, a boolean against anything but a boolean, a JSON value
   against anything but another: every operator is false, `!=` included,
