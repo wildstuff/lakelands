@@ -56,7 +56,7 @@ mod vector_index;
 mod view;
 
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
-use lakelands_api::error::{Case, Detail, Doing, Error, Part, Result, Situation};
+use lakelands_api::error::{Case, Detail, Doing, Error, Flaw, Part, Result, Situation};
 use lakelands_api::location::{EngineConfig, Location};
 
 pub use connect::MIN_SERVER_VERSION;
@@ -77,7 +77,7 @@ pub(crate) const NAME: &str = "pg";
 /// build on the development machine (lakelands#1042).
 pub(crate) const REBUILD_RATE: u64 = 2_500;
 
-pub(crate) use lakelands_api::error::lock;
+pub(crate) use lakelands_api::error::{damaged, lock};
 
 /// A failed statement, for the host. Of an error the server sends, only
 /// its severity, SQLSTATE and primary message: its `DETAIL`, `HINT`,
@@ -104,6 +104,10 @@ pub(crate) fn sql(e: postgres::Error) -> Error {
     };
     if full {
         return Error::unavailable(Situation::NoRoom { part: None, detail });
+    }
+    if e.code() == Some(&postgres::error::SqlState::UNDEFINED_COLUMN) {
+        let what = "tables of another layout".to_owned();
+        return damaged(Part::Projection, None, Flaw::Unreadable { what, detail });
     }
     let (doing, part) = (Doing::Query, Part::Projection);
     Error::unavailable(Situation::Storage {

@@ -49,7 +49,7 @@ mod view;
 use std::path::{Path, PathBuf};
 
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
-use lakelands_api::error::{Case, Detail, Doing, Error, Part, Result, Situation};
+use lakelands_api::error::{Case, Detail, Doing, Error, Flaw, Part, Result, Situation};
 use lakelands_api::location::{EngineConfig, Location, SqliteTuning};
 
 use handle::SqliteLake;
@@ -86,6 +86,10 @@ pub(crate) fn sql(e: rusqlite::Error) -> Error {
     if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
         let part = Some(Part::Projection);
         return Error::unavailable(Situation::NoRoom { part, detail });
+    }
+    if matches!(&e, rusqlite::Error::SqlInputError { msg, .. } if msg.starts_with("no such ")) {
+        let what = "tables of another layout".to_owned();
+        return damaged(Part::Projection, None, Flaw::Unreadable { what, detail });
     }
     let (doing, part) = (Doing::Query, Part::Projection);
     Error::unavailable(Situation::Storage {

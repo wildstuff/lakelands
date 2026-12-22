@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lakelands_api::engine::{EngineOpener, LakeEngine, Lease, OpenMode, Rankings};
+use lakelands_api::error::{Part, Situation};
 use lakelands_api::id::{LakeId, Position, RecordKey, TypeName};
 use lakelands_api::location::{Location, SqliteTuning};
 use lakelands_api::record::StoredRecord;
@@ -37,6 +38,23 @@ fn a_sqlite_error_says_no_statement_and_no_value() {
         let quotes = told.contains("9007199254740993") || told.contains("secret");
         assert!(told.contains(says) && !quotes, "answered {told}");
     }
+}
+
+/// A statement over tables of another layout is damage a rebuild mends,
+/// not an outage to wait out (lakelands#2324).
+#[test]
+fn a_column_the_projection_lacks_is_read_as_damage() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    let lacks = conn.prepare("SELECT gone FROM sqlite_master").unwrap_err();
+    let told = super::sql(lacks);
+    let damaged = matches!(
+        told.situation(),
+        Some(Situation::Damaged {
+            part: Part::Projection,
+            ..
+        })
+    );
+    assert!(damaged, "answered {told:?}");
 }
 
 /// A projection's write SQLite finds no room for is named as that: the

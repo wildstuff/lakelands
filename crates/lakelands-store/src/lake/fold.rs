@@ -1726,7 +1726,10 @@ impl Lake {
         let Some(mut builder) = Lake::scratch(&self.location, &self.seams)? else {
             return Ok(Swapped::Kept);
         };
-        builder.keys = self.keys.clone();
+        // Proven by the scratch's lists: the projection may be of an older layout.
+        let mut keys = (*self.keys).clone();
+        keys.log = Some(builder.engine.clone());
+        builder.keys = Arc::new(keys);
         let before = (
             w.removals.clone(),
             w.forgotten.clone(),

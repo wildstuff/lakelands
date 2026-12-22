@@ -1,23 +1,22 @@
-//! A projection an older build laid out (lakelands#1151): its `routes`
-//! naming kinds, types and sources in text, its states without the `procedure` a
-//! computed field's metadata names (lakelands#1191), its states holding
-//! their rows' type, key and position and their false flags
-//! (lakelands#1318), no table `bases` (lakelands#1432), and its mark one
-//! layout back. A reader's open is refused naming the layouts; the
-//! writer's open rebuilds it from the log under its lease, saying why,
-//! and the next writer's open rebuilds nothing. A projection layout 6
-//! kept under a vector index (unit vectors in `vectors`, a partial HNSW
-//! index per field there, the field's mark in `meta`, no graph) is
-//! rebuilt with its graphs, and its pages are what they were. A
-//! projection whose edges table holds no edge of an array of keys answers
-//! them after the first writer's open, which rebuilds (lakelands#1551). A
-//! log an older release left, its `id`, `prev` and `hash` as text, is
-//! refused by its format, not by a statement that cannot read it, and
-//! so is one 0.22.0 left, without the column `last` this release's has.
+//! A projection an older build laid out (lakelands#1151): its `routes` naming
+//! kinds, types and sources in text, its states without the `procedure` a
+//! computed field's metadata names (lakelands#1191), its states holding their
+//! rows' type, key and position and their false flags (lakelands#1318), no
+//! table `bases` (lakelands#1432), and its mark one layout back. A reader's
+//! open is refused naming the layouts; the writer's open rebuilds it from the
+//! log under its lease, saying why, and the next writer's open rebuilds
+//! nothing. A projection layout 6 kept under a vector index (unit vectors in
+//! `vectors`, a partial HNSW index per field there, the field's mark in `meta`,
+//! no graph) is rebuilt with its graphs, and its pages are what they were. A
+//! projection whose edges table holds no edge of an array of keys answers them
+//! after the first writer's open, which rebuilds (lakelands#1551). A log an
+//! older release left, its `id`, `prev` and `hash` as text, is refused by its
+//! format, not by a statement that cannot read it, and so is one 0.22.0 left,
+//! without the column `last` this release's has.
 
 mod common;
 
-use common::seams;
+use common::{Keys, seams};
 
 use std::sync::Arc;
 
@@ -145,6 +144,46 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out() {
     common::drop_schema(&url, &schema);
 }
 
+/// A projection without `outputs.data`, under a lake holding an erasable
+/// value: the writer's open and a rebuild prove its key over the tables
+/// they build, not over the older ones (lakelands#2324).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_layout_with_an_erasable_value_is_rebuilt() {
+    let Some(url) = common::url_or_skip("older layout, sealed") else {
+        return;
+    };
+    let schema = common::fresh_schema();
+    let location = common::location(&url, "older", &schema);
+    let mut seams = seams();
+    seams.keys = Some(Arc::new(Keys::default()));
+    let opened = |mode| lakelands_store::open(location.clone(), seams.clone(), mode);
+    let store = opened(OpenMode::Create).await.unwrap();
+    let l = Lake::of(store.as_ref());
+    let title = FieldDecl {
+        erasable: true,
+        ..sourced("title", Text)
+    };
+    l.declare(type_decl("note", vec![title])).await.unwrap();
+    let a = source_record("note", "a", json!({"title": "kept"}));
+    l.ingest("crm", vec![a]).await.unwrap();
+    store.close().await.unwrap();
+    drop((l, store));
+    let back = format!(
+        "ALTER TABLE \"{schema}\".outputs DROP COLUMN data; \
+         UPDATE \"{schema}\".meta SET n = n - 1 WHERE k = 'layout'"
+    );
+    tokio::task::block_in_place(|| {
+        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+        client.batch_execute(&back).unwrap();
+    });
+    let store = opened(OpenMode::Write).await.unwrap();
+    store.rebuild().await.unwrap();
+    let note = Lake::of(store.as_ref()).read("note", "a").await.unwrap();
+    assert_eq!(note.fields["title"], "kept");
+    store.close().await.unwrap();
+    common::drop_schema(&url, &schema);
+}
+
 /// The tables of a lake 0.19.0 made, which opens no schema holding others.
 /// The log taken back to 0.20.0's: its formats in `v`, text columns,
 /// `applied`, no `ids`.
@@ -160,11 +199,10 @@ fn as_text(s: &str) -> String {
     )
 }
 
-/// A lake made holds the `ids` table whose key answers an applied id. A
-/// lake as 0.20.0 left it, on text columns and without that table, is
-/// refused in every mode by its format, where its ends are read: no
-/// statement fails on the columns' type, and nothing of the schema
-/// changes.
+/// A lake made holds the `ids` table whose key answers an applied id. A lake as
+/// 0.20.0 left it, on text columns and without that table, is refused in every
+/// mode by its format, where its ends are read: no statement fails on the
+/// columns' type, and nothing of the schema changes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_log_on_text_columns_is_refused_by_its_format() {
     let Some(url) = common::url_or_skip("log of 0.20.0") else {

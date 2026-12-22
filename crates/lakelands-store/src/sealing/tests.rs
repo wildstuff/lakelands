@@ -70,8 +70,7 @@ fn the_vectors_box_opens_and_seals_to_the_same_bytes() {
     assert_eq!((plain.body, Some(sealed)), (stored.body, stored.sealed));
 }
 
-/// An ingest of `name` and `city`, both sealed, and `id` plain, at
-/// `version`.
+/// An ingest of `name` and `city`, both sealed, and `id` plain, at `version`.
 fn two_sealed(version: u64) -> (Event, Sealed) {
     let mut e = boxed();
     if let EventBody::RecordIngested {
@@ -152,8 +151,7 @@ fn the_vectors_sealed_output_opens_and_its_input_is_the_hmac_of_the_call() {
     assert_eq!(output.as_ref(), Some(&json!("ADA@EXAMPLE.ORG")));
 }
 
-/// The vectors' key of `hr`'s delivery sealed apart, as their README
-/// names it.
+/// The vectors' key of `hr`'s delivery sealed apart, as their README names it.
 fn apart() -> DataKey {
     DataKey(Sha256::digest(b"lakelands:vectors:apart").into())
 }
@@ -263,11 +261,10 @@ fn hashed(id: &KeyId) -> DataKey {
     DataKey(Sha256::digest(id.as_str()).into())
 }
 
-/// A key's cipher, built once in a pass and kept for its every value,
-/// seals each value to the bytes a cipher built for that value alone
-/// does, under each version and each composition with keys apart the
-/// pass meets in turn; a key the store does not give fails closed,
-/// naming it.
+/// A key's cipher, built once in a pass and kept for its every value, seals
+/// each value to the bytes a cipher built for that value alone does, under each
+/// version and each composition with keys apart the pass meets in turn; a key
+/// the store does not give fails closed, naming it.
 #[test]
 fn a_kept_cipher_seals_to_the_bytes_of_one_built_a_value() {
     let keys = Keys::new(LakeId::from("l"), Some(std::sync::Arc::new(Hashed)), None);
@@ -620,9 +617,8 @@ impl KeyStore for Bare {
     }
 }
 
-/// A source whose versions an act of removal took all is still destroyed
-/// when it is forgotten: the key store marks it so, and gives it none
-/// again (065).
+/// A source whose versions an act of removal took all is still destroyed when
+/// it is forgotten: the key store marks it so, and gives it none again (065).
 #[test]
 fn a_source_with_no_version_left_is_destroyed_all_the_same() {
     let store = std::sync::Arc::new(Bare::default());
@@ -692,15 +688,14 @@ impl KeyStore for Apiece {
 }
 
 /// An ingest sealed apart keeps its key in a `sys:apart` row keyed by its
-/// source and delivery id (126), never by its position, so a row a
-/// projection built by 0.19 left under that name, keyed by source and
-/// position and naming another key, is not the one it reads: an output a
-/// later event computes over its value reads its key apart from its event
-/// in the log, and the output of `p1`'s city written after its name is
-/// sealed under the version and the delivery's key, reads the name, a
-/// later call of the delivery seals under that key and makes none, and
-/// the output dies when the delivery is taken back, which destroys its
-/// key alone (065).
+/// source and delivery id (126), never by its position, so a row a projection
+/// built by 0.19 left under that name, keyed by source and position and naming
+/// another key, is not the one it reads: an output a later event computes over
+/// its value reads its key apart from its event in the log, and the output of
+/// `p1`'s city written after its name is sealed under the version and the
+/// delivery's key, reads the name, a later call of the delivery seals under
+/// that key and makes none, and the output dies when the delivery is taken
+/// back, which destroys its key alone (065).
 #[tokio::test]
 async fn an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row() {
     use lakelands_api::write::{IngestOpts, Selection};
@@ -814,11 +809,10 @@ async fn an_output_over_an_ingest_sealed_apart_does_not_read_a_leftover_row() {
     assert_eq!(loud(), None, "the output dies with the key apart");
 }
 
-/// The vectors' sealed quarantined record opens under their key to its
-/// cell, read where a `record_ingested` carries its box, and sealing the
-/// cell again gives the box the log holds; the same cell of an ingest of
-/// that key and version seals to another box, the nonce being of its own
-/// domain (085).
+/// The vectors' sealed quarantined record opens under their key to its cell,
+/// read where a `record_ingested` carries its box, and sealing the cell again
+/// gives the box the log holds; the same cell of an ingest of that key and
+/// version seals to another box, the nonce being of its own domain (085).
 #[test]
 fn the_vectors_quarantined_box_opens_and_seals_to_the_same_bytes() {
     let stored = line("quarantined_sealed");

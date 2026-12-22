@@ -1,15 +1,14 @@
 //! What a thinning gives back on the SQLite engine, `THIN_BYTES_RETURNED`
 //! (`docs/decisions/102-a-thinned-series-keeps-its-roll-ups.md`).
 //!
-//! The conformance suite holds what a thinning answers; the bytes it
-//! returns to the file are this engine's own measure, held only here.
-//! `tick`, 4 000 records with a note of 200 bytes, three in four before
-//! the horizon, is thinned: the act's report names the projection's bytes
-//! before and after its reclaim, the file, compacted before the act, is
-//! smaller than it was, and it keeps a tombstone a key. The test prints what it
-//! measured, the sizes and the times `docs/hosting.md` states, for a run
-//! by hand:
-//! `cargo test -p lakelands-engine-sqlite --test thin_bytes -- --nocapture`.
+//! The conformance suite holds what a thinning answers; the bytes it returns to
+//! the file are this engine's own measure, held only here. `tick`, 4 000
+//! records with a note of 200 bytes, three in four before the horizon, is
+//! thinned: the act's report names the projection's bytes before and after its
+//! reclaim, the file, compacted before the act, is smaller than it was, and it
+//! keeps a tombstone a key. The test prints what it measured, the sizes and the
+//! times `docs/hosting.md` states, for a run by hand: `cargo test -p
+//! lakelands-engine-sqlite --test thin_bytes -- --nocapture`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
