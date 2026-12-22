@@ -4,7 +4,7 @@
 
 **Accepted** on lakelands#2200 (proposed 2026-12-16, in the epic
 lakelands#2203; accepted as written by the operator on 2026-12-16).
-The build lands in 0.42.0 (the operator, 2026-12-16).
+Built in 0.42.0.
 It extends `docs/decisions/091-a-field-carried-relation-over-an-array-of-keys-yields-one-edge-per-key.md`,
 `docs/decisions/044-a-relation-may-be-derived-from-matching-values.md`
 (a member pair matches a `json` field's members against a text or
@@ -13,8 +13,7 @@ reference field, where 044 asks both sides to be of one storage kind),
 is no path's first step) and
 `docs/decisions/131-a-relation-may-hold-its-target-and-a-purge-that-would-strand-it-is-refused-whoever-asks.md`
 (a member names a held record).
-0.42.0 carries this record only; its build lands in a later round, and
-the build rewrites the sections of 091 and 044 it changes where they
+The build rewrites the sections of 091 and 044 it changes where they
 stand.
 
 A host often keeps an aggregate in one record: a mandate lists its pots,
