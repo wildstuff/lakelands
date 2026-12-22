@@ -23,10 +23,14 @@ and its rules are part of the contract:
   declaration is not at hand there, a derived relation's `where`
   (`from.code > to.code`) and a query's aggregate (`min`, `max`): they
   read a text as it looks, and no row pins them (lakelands#2323).
-  Arithmetic on a text field is refused (`b - a < 2d` over text instants
-  holds for none, pinned by a row): declare such a field `date_time`. A
-  field read through a reference compares as the type it is read from
-  declares it, in a verb's `requires` and in a constraint alike.
+  Only date arithmetic over a text field is refused (`b - a < 2d` over
+  text instants holds for none, pinned by a row): declare such a field
+  `date_time`. Number arithmetic, negation and `sum` still parse a text
+  value as a number: over a text `code` of `'5'`, `code + 1` is 6 and
+  `-code` is -5, while `code = 5` is false. No row pins that looseness
+  (lakelands#2323). A field read through a reference compares as the type
+  it is read from declares it, in a verb's `requires` and in a constraint
+  alike.
 - **Kinds that do not compare never match.** A number against text that
   is not a number, a boolean against anything but a boolean, a JSON value
   against anything but another: every operator is false, `!=` included,
