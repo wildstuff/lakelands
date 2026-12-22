@@ -7,9 +7,9 @@
 # scripts/release/notes.sh reads it, and refuses a minor release whose
 # milestones are missing, misshapen or another release's
 # (docs/development.md, Releasing). A patch release has none.
-release 0.41.0
-- 🚫 **A refusal for good is recorded as such.** Log format 30 keeps a permanent refusal apart from a call that is due again, and vector coverage counts it apart.
-- 💾 **The commit line carries its group's index.** Record 132 is built: an append flushes the disk once, and a writer derives the index at its open.
-- ⚡ **A SQLite lake opens and folds with less work.** The last log group is proven once per open, decoded type declarations are cached, and the first fold asks fewer calls.
-- 🔁 **A rejected compute sweep ends.** A sweep over two fields of one function moves past the record, and a rejected answer is recorded once.
-- 📐 **Unique fields and relations by array member are decided.** Records 133 and 134 fix the shape a later release builds.
+release 0.42.0
+- 🔑 **Fields may be unique.** A type declares fields no two records in force share, a write may address a record by them, and every engine and door enforces it (record 133).
+- 🪟 **An ingest can be held open.** A window opens, stages across calls, then commits or is abandoned, bounded by count; a source that faults is told apart from one that ended.
+- 🔗 **A relation may run through an array member.** A relation is carried by a member of the objects in a json array, and a changed member moves its edges (record 134).
+- 🧭 **Embeddings come back after an outage.** An embedding that failed for an outage is asked again and counted in coverage, and a declaration answers once it is in force (record 136).
+- 🔤 **Text filters and orders as text.** Filters and ordering on a text field compare it as text, never as the number or date it looks like; the places still loose are lakelands#2323.
