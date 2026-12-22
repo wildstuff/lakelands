@@ -192,8 +192,9 @@ terrain Lakelands is built for, and where it is not the right tool.
 > A relation is carried by a member of the objects in a json array (record
 > 134). An embedding that failed for an outage is asked again and counted in
 > coverage, and a declaration answers once it is in force (record 136). A
-> type may keep its current state alone (record 137). A text field orders
-> and compares as text (lakelands#2062).
+> type may keep its current state alone (record 137). Filters and ordering
+> on a text field compare it as text (lakelands#2062); the places still loose
+> are lakelands#2323.
 > The log format is 31: a lake of `0.41.0`, at format 30, is read, and a
 > writer's open carries it up to 31, after which `0.41.0` does not open it.
 > The lakes `0.23.0` and `0.24.0` made

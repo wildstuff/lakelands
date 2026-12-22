@@ -12,4 +12,4 @@ release 0.42.0
 - 🪟 **An ingest can be held open.** A window opens, stages across calls, then commits or is abandoned, bounded by count; a source that faults is told apart from one that ended.
 - 🔗 **A relation may run through an array member.** A relation is carried by a member of the objects in a json array, and a changed member moves its edges (record 134).
 - 🧭 **Embeddings come back after an outage.** An embedding that failed for an outage is asked again and counted in coverage, and a declaration answers once it is in force (record 136).
-- 🔤 **Text compares as text.** A text field orders by its declared type, never by the number or date its value looks like.
+- 🔤 **Text filters and orders as text.** Filters and ordering on a text field compare it as text, never as the number or date it looks like; the places still loose are lakelands#2323.
