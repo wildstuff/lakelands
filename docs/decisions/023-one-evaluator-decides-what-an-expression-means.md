@@ -20,7 +20,11 @@ and its rules are part of the contract:
   result stays loose, and so do `previous`, `preceding`, `highest` and
   `lowest` over a series and a paired value, whose field's declaration is
   not at hand there: `previous(code) < '9'` still compares as numbers
-  (documented edge, pinned by a conformance row).
+  (documented edge, pinned by a conformance row). Likewise a derived
+  relation's `where` (`from.code > to.code`), a query's aggregate
+  (`min`, `max`) and arithmetic on a text field (`b - a < 2d` over text
+  instants: declare them `date_time`) read a text as it looks: no
+  declaration is at hand there (lakelands#2062 follow-up).
 - **Kinds that do not compare never match.** A number against text that
   is not a number, a boolean against anything but a boolean, a JSON value
   against anything but another: every operator is false, `!=` included,

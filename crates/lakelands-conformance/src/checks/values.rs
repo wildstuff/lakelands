@@ -38,7 +38,7 @@ check!(
 
 check!(
     TEXT_COMPARES_AS_TEXT = a_field_orders_by_its_declared_type_never_by_how_its_value_looks,
-    "023 and 029, amended (lakelands#2062): two values of a text field compare as text (`'10' < '9'`, `'007' < '7'`, in a rule, in `highest` and `lowest`, in an `order_by`, live and after a rebuild), while a number field compares as a number (`10 > 9`); a text field is never a number to a number literal (`code = 7` holds for none), and a literal against a number field is still read as a number"
+    "023 and 029, amended (lakelands#2062): two values of a text field compare as text (`'10' < '9'`, `'007' < '7'`, in a rule, in `highest` and `lowest`, in an `order_by`, live), while a number field compares as a number (`10 > 9`); a text field is never a number to a number literal (`code = 7` holds for none), and a literal against a number field is still read as a number"
 );
 
 async fn one_field(store: &dyn LakeStore, name: &str, ty: FieldType) -> Result<Lake, Failure> {
@@ -681,6 +681,13 @@ async fn a_field_orders_by_its_declared_type_never_by_how_its_value_looks(store:
         a.is_err(),
         "a function's result stays loose, so `highest('10') < '9'` is false: {a:?}"
     );
+    // Documented edge (record 023): instants held as a text field do not subtract.
+    let c = json!([{"name": "c", "holds": "b - a < 2d"}]);
+    l.declare_json(super::constraints_extremes::typed("span", "no a b", c))
+        .await?;
+    let w = json!({"a": "2026-01-01T00:00:00Z", "b": "2026-01-02T00:00:00Z"});
+    let a = try_upsert(l.cat.as_ref(), &l.own, "span", "1", w).await;
+    ensure!(a.is_err(), "a text field is no instant to subtract: {a:?}");
     Ok(())
 }
 
