@@ -8,5 +8,4 @@
 # older line are spent and ignored. A pull request that needs an entry sets
 # the line to the newest tag and drops the spent entries
 # (docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md).
-baseline v0.40.0
-lakelands-api	struct_marked_non_exhaustive	struct VectorCoverage
+baseline v0.42.0
