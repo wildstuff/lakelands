@@ -289,6 +289,12 @@ impl From<Error> for Failure {
                  `lakelands rebuild` makes it anew from the log"
                     .to_owned()
             }
+            // Nor does it change a layout.
+            Error::Unavailable { situation }
+                if matches!(**situation, Situation::ProjectionLayout { .. }) =>
+            {
+                "`lakelands rebuild` makes the projection anew from the log".to_owned()
+            }
             // Waiting does not change a format: it takes a release that reads it.
             Error::Unavailable { situation } if matches!(**situation, Situation::LogFormat { .. }) => {
                 let Situation::LogFormat { found, .. } = &**situation else {
@@ -506,7 +512,8 @@ mod tests {
         assert!(other.todo.starts_with("wait and retry"), "{}", other.todo);
     }
 
-    /// A lake in another log format is not mended by waiting either.
+    /// Another log format, another layout and an old server are not mended by
+    /// waiting either.
     #[test]
     fn a_lake_in_another_log_format_is_advised_a_release() {
         let format = Situation::LogFormat {
@@ -518,6 +525,16 @@ mod tests {
         let todo = Failure::from(Error::unavailable(format)).todo;
         assert!(
             todo.contains("reads log format 21") && !todo.contains("retry"),
+            "{todo}"
+        );
+        let layout = Situation::ProjectionLayout {
+            lake: "x".into(),
+            found: Some(12),
+            wanted: 13,
+        };
+        let todo = Failure::from(Error::unavailable(layout)).todo;
+        assert!(
+            todo.contains("`lakelands rebuild`") && !todo.contains("retry"),
             "{todo}"
         );
         let old = Situation::ServerTooOld {

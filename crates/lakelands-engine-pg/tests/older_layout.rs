@@ -43,6 +43,14 @@ async fn open(location: &Location, mode: OpenMode) -> lakelands_api::Result<Arc<
     lakelands_store::open(location.clone(), seams(), mode).await
 }
 
+/// Runs `statements` from outside the store, off the runtime's workers.
+fn alter(url: &str, statements: &str) {
+    tokio::task::block_in_place(|| {
+        let mut client = postgres::Client::connect(url, postgres::NoTls).unwrap();
+        client.batch_execute(statements).unwrap();
+    });
+}
+
 /// The first column of the first row `statement` answers.
 fn one(url: &str, statement: &str) -> i64 {
     let mut client = postgres::Client::connect(url, postgres::NoTls).unwrap();
@@ -145,8 +153,8 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out() {
 }
 
 /// A projection without `outputs.data`, under a lake holding an erasable
-/// value: the writer's open and a rebuild prove its key over the tables
-/// they build, not over the older ones (lakelands#2324).
+/// value: the writer's open and a rebuild prove its key over the tables they
+/// build, not the older (lakelands#2324). A column lost later reads as damage.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_older_layout_with_an_erasable_value_is_rebuilt() {
     let Some(url) = common::url_or_skip("older layout, sealed") else {
@@ -172,14 +180,16 @@ async fn an_older_layout_with_an_erasable_value_is_rebuilt() {
         "ALTER TABLE \"{schema}\".outputs DROP COLUMN data; \
          UPDATE \"{schema}\".meta SET n = n - 1 WHERE k = 'layout'"
     );
-    tokio::task::block_in_place(|| {
-        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-        client.batch_execute(&back).unwrap();
-    });
+    alter(&url, &back);
     let store = opened(OpenMode::Write).await.unwrap();
     store.rebuild().await.unwrap();
     let note = Lake::of(store.as_ref()).read("note", "a").await.unwrap();
     assert_eq!(note.fields["title"], "kept");
+    let lose = format!("ALTER TABLE \"{schema}\".records DROP COLUMN state");
+    alter(&url, &lose);
+    let lost = Lake::of(store.as_ref()).read("note", "a").await;
+    let lost = lost.unwrap_err().to_string();
+    assert!(lost.contains("tables of another layout"), "{lost}");
     store.close().await.unwrap();
     common::drop_schema(&url, &schema);
 }
@@ -222,10 +232,7 @@ async fn a_log_on_text_columns_is_refused_by_its_format() {
         indexed, 1,
         "a lake made answers an applied id from the key of `ids`"
     );
-    tokio::task::block_in_place(|| {
-        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-        client.batch_execute(&as_text(&s)).unwrap();
-    });
+    alter(&url, &as_text(&s));
     for mode in [OpenMode::Read, OpenMode::Write, OpenMode::Rebuild] {
         let refused = open(&location, mode).await.err().unwrap();
         assert!(
@@ -272,13 +279,8 @@ async fn a_log_of_the_layout_before_is_refused_by_its_format() {
     store.close().await.unwrap();
     drop(store);
     let rows = format!("SELECT count(*) FROM \"{schema}\".log");
-    let before = tokio::task::block_in_place(|| {
-        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-        client
-            .batch_execute(&as_22(&format!("\"{schema}\"")))
-            .unwrap();
-        one(&url, &rows)
-    });
+    alter(&url, &as_22(&format!("\"{schema}\"")));
+    let before = tokio::task::block_in_place(|| one(&url, &rows));
     let then = u64::from(OLDEST_LOG_FORMAT - 1);
     for mode in [OpenMode::Read, OpenMode::Write, OpenMode::Rebuild] {
         let refused = open(&location, mode).await.err().unwrap();
@@ -321,11 +323,9 @@ async fn a_projection_without_an_array_s_edges_answers_them_after_the_first_writ
         "DELETE FROM {s}.edges WHERE src_key = 'x'; UPDATE {s}.meta SET n = {} WHERE k = 'layout'",
         wanted - 1
     );
-    let edges = tokio::task::block_in_place(|| {
-        let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-        client.batch_execute(&back).unwrap();
-        one(&url, &format!("SELECT count(*) FROM {s}.edges"))
-    });
+    alter(&url, &back);
+    let count = format!("SELECT count(*) FROM {s}.edges");
+    let edges = tokio::task::block_in_place(|| one(&url, &count));
     assert_eq!(edges, 1, "y's edge kept");
     let refused = open(&location, OpenMode::Read).await.err().unwrap();
     assert!(

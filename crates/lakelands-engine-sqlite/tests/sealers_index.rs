@@ -76,10 +76,11 @@ async fn a_projection_without_the_sealers_is_rebuilt_and_other_bytes_are_then_re
     drop((l, store));
     // The projection as layout 11 left it: no list of the sources that sealed.
     let db = rusqlite::Connection::open(dir.join("projection.db")).unwrap();
+    let listed = r#"DELETE FROM outputs WHERE seam = 'sys:sealed' AND json(state) = '["crm"]'"#;
+    assert_eq!(db.execute(listed, []).unwrap(), 1);
     let back = format!(
-        r#"DELETE FROM outputs WHERE seam = 'sys:sealed' AND json(state) = '["crm"]';
-        UPDATE meta SET v = {BEFORE_SEALERS} WHERE k = 'layout';
-        ALTER TABLE outputs DROP COLUMN data"#
+        "UPDATE meta SET v = {BEFORE_SEALERS} WHERE k = 'layout';
+        ALTER TABLE outputs DROP COLUMN data"
     );
     db.execute_batch(&back).unwrap();
     drop(db);
