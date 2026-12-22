@@ -13,6 +13,7 @@ refuses a quarantining ingest whole), lakelands#2201 (several calls land
 as one window) and lakelands#1845 (an ingest answers before its computed
 fields). It extends 125, 016, 085 and 022, and names what 008's one
 writer per lake does under a window held open.
+Built in 0.42.0 (lakelands#2241, lakelands#2258, lakelands#2276).
 
 None of the three adds a method to `LakeStore` or to an engine trait;
 the seam stays at 116. None moves the log format: what a held window
