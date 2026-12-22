@@ -251,8 +251,7 @@ pub struct WriteScope<'a> {
 
 /// The kind of the field a path starts at, read from a declaration.
 pub fn decl_kind(decl: Option<&TypeDecl>, path: &[FieldName]) -> Option<StorageKind> {
-    let first = path.first()?;
-    Some(decl?.fields.iter().find(|f| &f.name == first)?.ty.kind)
+    Some(*crate::engines::field_kind(decl?, path.first()?)?)
 }
 
 /// The records before a written one, by series: its `by` and then its

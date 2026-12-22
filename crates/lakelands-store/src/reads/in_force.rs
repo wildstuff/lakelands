@@ -125,7 +125,7 @@ impl Reader<'_> {
                     && matched.iter().all(|(m, _)| told(m))
             };
             let (valid_at, bound) = self.valid_for(t);
-            let kind = t.fields.iter().find(|f| &f.name == *tby).map(|f| f.ty.kind);
+            let kind = lakelands_core::engines::field_kind(t, tby).copied();
             for (i, r) in rows.iter().enumerate() {
                 let value = |f: &FieldName| r.fields.get(f).filter(|v| !v.is_null()).cloned();
                 let equal = matched.iter().map(|(m, f)| Some(((*m).clone(), value(f)?)));
