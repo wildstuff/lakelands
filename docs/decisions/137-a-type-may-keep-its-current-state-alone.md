@@ -10,6 +10,7 @@ read that would need a superseded state is refused with a case of its own;
 a rebuild and a refold keep the same rule; and a lake that held the type
 before its declaration said so loses the superseded states it already
 stored, once, without a rebuild.
+Built in 0.42.0 (lakelands#2294).
 
 The log does not change. It keeps every event a source delivered, and a
 rebuild from it is what it was. The log side of lakelands#2292 is a later

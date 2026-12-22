@@ -8,6 +8,7 @@ meet in the same place, the lake's own task that makes the calls a write
 left owed (`backed::apart`): a declaration stops waiting for its sweep, and
 an embedding that failed for an outage is asked again by that task. It
 extends 022 and supersedes two of its sentences, named below.
+Built in 0.42.0 (lakelands#2302, lakelands#2289, lakelands#2311).
 
 Neither adds a method to `LakeStore` or to an engine trait; the seam stays
 at 116. Neither moves the log format: what is asked again is recorded as
