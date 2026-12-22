@@ -49,7 +49,7 @@ mod view;
 use std::path::{Path, PathBuf};
 
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, LakeEngine, OpenMode};
-use lakelands_api::error::{Case, Detail, Doing, Error, Part, Result, Situation};
+use lakelands_api::error::{Case, Detail, Doing, Error, Flaw, Part, Result, Situation};
 use lakelands_api::location::{EngineConfig, Location, SqliteTuning};
 
 use handle::SqliteLake;
@@ -80,12 +80,18 @@ pub(crate) fn io_error(doing: Doing, part: Part, e: std::io::Error) -> Error {
 }
 
 /// A failed projection operation, for the host, as [`told`] says it: one
-/// with no room left on the disk is named as that.
+/// with no room left on the disk is named as that, and a statement naming
+/// a table or column that is not there as a damaged projection.
 pub(crate) fn sql(e: rusqlite::Error) -> Error {
     let detail = Detail::scrubbed(told(&e));
     if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
         let part = Some(Part::Projection);
         return Error::unavailable(Situation::NoRoom { part, detail });
+    }
+    let gone = |m: &str| m.starts_with("no such table") || m.starts_with("no such column");
+    if matches!(&e, rusqlite::Error::SqlInputError { msg, .. } if gone(msg)) {
+        let what = "tables of another layout".to_owned();
+        return damaged(Part::Projection, None, Flaw::Unreadable { what, detail });
     }
     let (doing, part) = (Doing::Query, Part::Projection);
     Error::unavailable(Situation::Storage {

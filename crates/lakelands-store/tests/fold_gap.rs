@@ -1,13 +1,11 @@
-//! Nothing is appended while the projection is behind the log
-//! (lakelands#105).
+//! Nothing is appended while the projection is behind the log (lakelands#105).
 //!
-//! An append is durable before it is folded. When the fold fails, the
-//! events are in the log and the projection is not: the append answers
-//! the fold's error, `head()` keeps naming the last folded position, and
-//! the next append first folds what the log holds past the projection. A
-//! fold that keeps failing keeps the lake where it is: the next append
-//! answers the same error and appends nothing, rather than folding past
-//! the events it could not fold.
+//! An append is durable before it is folded. When the fold fails, the events
+//! are in the log and the projection is not: the append answers the fold's
+//! error, `head()` keeps naming the last folded position, and the next append
+//! first folds what the log holds past the projection. A fold that keeps
+//! failing keeps the lake where it is: the next append answers the same error
+//! and appends nothing, rather than folding past the events it could not fold.
 //!
 //! The engine here is the memory engine behind a wrapper whose projection
 //! refuses to store records while it is armed.
@@ -48,8 +46,7 @@ struct Failing {
     sealed: Arc<AtomicU32>,
     /// Refuse every record state from this position on (`u64::MAX`: none).
     fail_from: Arc<AtomicU64>,
-    /// Refuse every read of the log from this position on (`u64::MAX`:
-    /// none).
+    /// Refuse every read of the log from this position on (`u64::MAX`: none).
     read_fail_from: Arc<AtomicU64>,
     /// Leave the event at this position out of every read of the log
     /// (`u64::MAX`: none): a log that lost it.
@@ -606,9 +603,8 @@ async fn close_keeps_the_head_at_the_last_folded_position() {
 }
 
 /// A read as of a position takes its clock from the event there
-/// (lakelands#571); a log that holds no event at a folded position is
-/// damaged, and the read is refused, naming it, never answered under the
-/// wall clock.
+/// (lakelands#571); a log that holds no event at a folded position is damaged,
+/// and the read is refused, naming it, never answered under the wall clock.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_as_of_a_position_the_log_lost_is_refused_as_damaged() {
     let (_store, cat, who, l) = lake_with_switches().await;
@@ -628,9 +624,8 @@ async fn a_read_as_of_a_position_the_log_lost_is_refused_as_damaged() {
 /// A page of the log, as the store folds it (lakelands#130).
 const PAGE: u64 = 1024;
 
-/// The first `limit` notes as of `as_of` (the head when `None`), as the
-/// reply serialises with its cursor's clock left out, or the refusal it
-/// is.
+/// The first `limit` notes as of `as_of` (the head when `None`), as the reply
+/// serialises with its cursor's clock left out, or the refusal it is.
 async fn notes_at(cat: &dyn Catalog, who: &Principal, as_of: Option<Position>) -> Result<String> {
     let find = Find {
         limit: Some(50),
@@ -658,12 +653,11 @@ async fn notes_at(cat: &dyn Catalog, who: &Principal, as_of: Option<Position>) -
 }
 
 /// A rebuild folds the log a page at a time, each page committed. One that
-/// stops in its third page leaves the projection folded through the end
-/// of its second, and `head()` names that position: a read there, or at
-/// the head, answers as it did before the rebuild; a read past it (the
-/// head before the rebuild, or the third page's first position) is
-/// refused as out of range; and the next open folds the rest, after which
-/// every read answers as before.
+/// stops in its third page leaves the projection folded through the end of its
+/// second, and `head()` names that position: a read there, or at the head,
+/// answers as it did before the rebuild; a read past it (the head before the
+/// rebuild, or the third page's first position) is refused as out of range; and
+/// the next open folds the rest, after which every read answers as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rebuild_stopped_in_a_page_answers_through_the_last_page_and_the_next_open_finishes_it() {
     let (store, cat, who, l) = lake_with_switches().await;
@@ -740,13 +734,12 @@ async fn a_rebuild_stopped_in_a_page_answers_through_the_last_page_and_the_next_
     );
 }
 
-/// A rebuild whose read of the log fails in its third page stops as one
-/// whose fold fails does: the projection is folded through the second
-/// page, `head()` names that position, and the lake is behind. An append
-/// then first folds the rest; while the log still cannot be read it
-/// answers that error and appends nothing, and once it can, the append
-/// folds the rest, lands after the log's last event, and every read at
-/// the old head answers as before.
+/// A rebuild whose read of the log fails in its third page stops as one whose
+/// fold fails does: the projection is folded through the second page, `head()`
+/// names that position, and the lake is behind. An append then first folds the
+/// rest; while the log still cannot be read it answers that error and appends
+/// nothing, and once it can, the append folds the rest, lands after the log's
+/// last event, and every read at the old head answers as before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rebuild_whose_log_read_fails_leaves_the_lake_behind_until_a_fold_catches_up() {
     let (store, cat, who, l) = lake_with_switches().await;

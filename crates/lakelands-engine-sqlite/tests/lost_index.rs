@@ -98,10 +98,9 @@ fn index(dir: &Path, first: u64) -> PathBuf {
     dir.join("index").join(format!("{first:020}.idx"))
 }
 
-/// A lake a store of this release made and closed, sealed `seals`
-/// times, with an export of it beside its directory: where each segment
-/// after the first begins, and the position the projection is folded
-/// through.
+/// A lake a store of this release made and closed, sealed `seals` times, with
+/// an export of it beside its directory: where each segment after the first
+/// begins, and the position the projection is folded through.
 async fn made(dir: &Path, seals: usize) -> (Location, PathBuf, Vec<u64>, Position) {
     let location = Location::sqlite("kept", dir);
     let store = lakelands_store::open(location.clone(), seams(), OpenMode::Create);
@@ -138,9 +137,8 @@ async fn made(dir: &Path, seals: usize) -> (Location, PathBuf, Vec<u64>, Positio
     (location, export, firsts, folded)
 }
 
-/// The doors into the directory: the question for the log's ends, the
-/// engine's own open in each mode, the store's open in each mode, and
-/// an import.
+/// The doors into the directory: the question for the log's ends, the engine's
+/// own open in each mode, the store's open in each mode, and an import.
 const DOORS: std::ops::Range<usize> = 0..10;
 
 /// What one door answers, with its name.
@@ -330,8 +328,7 @@ async fn a_writer_refused_for_a_projection_ahead_of_its_log_cuts_nothing() {
     refused_and_left(&dir, &location, &export, [9], log_held, held_already).await;
     clear(&dir, &export);
 
-    // It lost its last group: the lines after the commit line before
-    // the last.
+    // It lost its last group: the lines after the commit line before the last.
     let dir = fresh("shortened");
     let (location, export, firsts, folded) = made(&dir, 1).await;
     let lines = std::fs::read(index(&dir, firsts[0])).unwrap();
@@ -416,10 +413,9 @@ async fn a_log_whose_segments_do_not_follow_each_other_is_damage() {
     clear(&other, &other_export);
 }
 
-/// A directory whose making stopped before its first segment holds no
-/// lake: its name is written and the log's directories are made, one
-/// or both. No open but one to create makes anything in it, and that
-/// one finishes the lake.
+/// A directory whose making stopped before its first segment holds no lake: its
+/// name is written and the log's directories are made, one or both. No open but
+/// one to create makes anything in it, and that one finishes the lake.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_making_that_stopped_before_its_first_segment_is_no_lake() {
     let no_lake = says(|s| matches!(s, Situation::NoLake { .. }));
@@ -444,9 +440,8 @@ async fn a_making_that_stopped_before_its_first_segment_is_no_lake() {
     }
 }
 
-/// What a crash leaves is read as before: a first segment of no bytes
-/// with no index yet is a lake being made, and the writer makes the
-/// index.
+/// What a crash leaves is read as before: a first segment of no bytes with no
+/// index yet is a lake being made, and the writer makes the index.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_first_segment_with_no_index_yet_is_a_lake_being_made() {
     let dir = fresh("being-made");
@@ -464,11 +459,10 @@ async fn an_empty_first_segment_with_no_index_yet_is_a_lake_being_made() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A `projection.db` that holds no table is a projection being made: its
-/// maker has connected and not made the tables yet. A reader is told
-/// that there is no projection yet, as the moment before, not that
-/// another build laid it out and a rebuild is wanted; and a writer makes
-/// it.
+/// A `projection.db` that holds no table is a projection being made: its maker
+/// has connected and not made the tables yet. A reader is told that there is no
+/// projection yet, as the moment before, not that another build laid it out and
+/// a rebuild is wanted; and a writer makes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_projection_with_no_table_yet_is_a_projection_being_made() {
     let dir = fresh("no-table");

@@ -1,20 +1,18 @@
-//! A lake written in another release's format is not opened
-//! (lakelands#801,
+//! A lake written in another release's format is not opened (lakelands#801,
 //! `docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
 //!
-//! The store asks the opener for the ends of the log before it opens the
-//! lake. Here that question reads the log's table and leaves the schema
-//! as it was, and makes no schema where there is no lake; and a lake as
-//! a later release would leave it, its tip in that release's format and its
-//! projection without a layout mark, is refused for its format in every
-//! mode and not for its layout, with no table made and no row changed.
-//! A lake an earlier release left, its log in a format this release no
-//! longer reads and a table it wrote that this build does not know, is
-//! refused by its format too, not as a schema that is not a lake's
-//! (lakelands#1764). An import onto either lake is answered from the same
-//! question, and changes no row of it. A schema 0.23.0 left, its log in
-//! format 23, is opened in place: a writer's open carries it up to this
-//! release's format, under 0.23.0's layout mark or an older one
+//! The store asks the opener for the ends of the log before it opens the lake.
+//! Here that question reads the log's table and leaves the schema as it was,
+//! and makes no schema where there is no lake; and a lake as a later release
+//! would leave it, its tip in that release's format and its projection without
+//! a layout mark, is refused for its format in every mode and not for its
+//! layout, with no table made and no row changed. A lake an earlier release
+//! left, its log in a format this release no longer reads and a table it wrote
+//! that this build does not know, is refused by its format too, not as a schema
+//! that is not a lake's (lakelands#1764). An import onto either lake is
+//! answered from the same question, and changes no row of it. A schema 0.23.0
+//! left, its log in format 23, is opened in place: a writer's open carries it
+//! up to this release's format, under 0.23.0's layout mark or an older one
 //! (lakelands#1824).
 
 mod common;
@@ -117,15 +115,14 @@ fn the_ends_of_a_log_are_read_and_its_schema_is_left_as_it_was() {
     let _ = std::fs::remove_dir_all(&export);
 }
 
-/// The same from both sides. A lake a later release left — its tip in
-/// that release's format, its projection without a layout mark (that
-/// release made none), and a table it made that this build does not know
-/// — is refused for its format in every mode, and not for its layout. A
-/// lake a release before this one left, its log in the format before
-/// this release's and a table it wrote that this build does not know
-/// (lakelands#1764), is refused by its format too, not as a schema that
-/// is not a lake's. An import onto either is answered from the same
-/// question, and changes no row of it.
+/// The same from both sides. A lake a later release left — its tip in that
+/// release's format, its projection without a layout mark (that release made
+/// none), and a table it made that this build does not know — is refused for
+/// its format in every mode, and not for its layout. A lake a release before
+/// this one left, its log in the format before this release's and a table it
+/// wrote that this build does not know (lakelands#1764), is refused by its
+/// format too, not as a schema that is not a lake's. An import onto either is
+/// answered from the same question, and changes no row of it.
 #[test]
 fn a_lake_of_another_release_is_refused_for_its_format_and_not_touched() {
     let Some(url) = common::url_or_skip("a lake of another release") else {

@@ -1,11 +1,10 @@
 //! The PostgreSQL the engine's tests run against.
 //!
-//! `LAKELANDS_TEST_PG_URL` names it. It is read here, in test code, and
-//! nowhere in the engine: the engine takes its URL from the location. When
-//! the variable is unset or empty the tests say so and pass, so a workspace
-//! run on a machine without PostgreSQL stays green; the conformance job for
-//! `pg` refuses to run without it (`scripts/conformance.sh`), so the suite
-//! is never skipped there.
+//! `LAKELANDS_TEST_PG_URL` names it. It is read here, in test code, and nowhere
+//! in the engine: the engine takes its URL from the location. When the variable
+//! is unset or empty the tests say so and pass, so a workspace run on a machine
+//! without PostgreSQL stays green; the conformance job for `pg` refuses to run
+//! without it (`scripts/conformance.sh`), so the suite is never skipped there.
 //!
 //! Every test lake gets a schema of its own, `lakelands_test_<pid>_<n>`,
 //! and the schemas a test binary made are dropped when it ends. A drop that
@@ -15,20 +14,51 @@
 
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use lakelands_api::id::KeyId;
 use lakelands_api::location::{EngineConfig, Location, PgTls, PgTlsMode, PgTuning};
-use lakelands_api::seam::Seams;
+use lakelands_api::seam::{DataKey, KeyStore, Seams};
+use lakelands_api::{LakeId, Result, SourceId};
 
 /// The pg engine, as the tests open a lake with it.
 pub fn seams() -> Seams {
     Seams {
         engines: vec![Arc::new(lakelands_engine_pg::PgOpener)],
         ..Seams::default()
+    }
+}
+
+/// Keys kept in memory, one version a source.
+#[derive(Default)]
+pub struct Keys(Mutex<BTreeMap<String, Option<[u8; 32]>>>);
+
+impl KeyStore for Keys {
+    fn create(&self, _: &LakeId, source: &SourceId) -> Result<KeyId> {
+        let key = [source.as_str().len() as u8; 32];
+        self.0.lock().unwrap().insert(source.to_string(), Some(key));
+        Ok(KeyId::from("k1".to_owned()))
+    }
+    fn key(&self, _: &LakeId, source: &SourceId, _: &KeyId) -> Result<Option<DataKey>> {
+        let keys = self.0.lock().unwrap();
+        Ok(keys.get(source.as_str()).copied().flatten().map(DataKey))
+    }
+    fn destroy(&self, _: &LakeId, source: &SourceId) -> Result<()> {
+        self.0.lock().unwrap().insert(source.to_string(), None);
+        Ok(())
+    }
+    fn ids(&self, _: &LakeId, source: &SourceId) -> Result<Vec<KeyId>> {
+        let keys = self.0.lock().unwrap();
+        let held = keys.get(source.as_str()).is_some_and(Option::is_some);
+        Ok(held
+            .then(|| KeyId::from("k1".to_owned()))
+            .into_iter()
+            .collect())
     }
 }
 

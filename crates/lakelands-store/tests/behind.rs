@@ -34,9 +34,8 @@ use lakelands_store::log::Draft;
 use probed::{Probe, ProbedOpener, until};
 use serde_json::{Value, json};
 
-/// A backing, an embedding backend and an executor that count what they
-/// are handed; when it is gated, the first is held until the gate is
-/// opened.
+/// A backing, an embedding backend and an executor that count what they are
+/// handed; when it is gated, the first is held until the gate is opened.
 #[derive(Default)]
 struct Counting {
     handed: AtomicUsize,
@@ -290,10 +289,9 @@ async fn a_fold_that_cannot_begin_is_folded_before_the_next_write() {
     assert_eq!(read(Lake::of(store.as_ref())).await, folded, "rebuilt");
 }
 
-/// Row 2. The fold of a write under a key cannot begin, and neither can
-/// the catch-up before its retry: the retry appends nothing. Sent a third
-/// time it is answered the first write's outcome, and the log holds it
-/// once.
+/// Row 2. The fold of a write under a key cannot begin, and neither can the
+/// catch-up before its retry: the retry appends nothing. Sent a third time it
+/// is answered the first write's outcome, and the log holds it once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_retry_of_a_write_whose_fold_could_not_begin_appends_nothing() {
     let (store, probe, _) = lake("behind-begin-twice").await;
@@ -384,11 +382,10 @@ async fn a_writer_that_could_not_read_its_state_back_reads_it_before_it_folds() 
     );
 }
 
-/// Row 6. A handle that gave its lease up while it was behind folds
-/// nothing: every door on it, `checkpoint` and `rebuild` are refused as on
-/// any handle without the lease, and the engine is asked for no
-/// transaction. The
-/// handle that holds the lease folds what was left when it opens.
+/// Row 6. A handle that gave its lease up while it was behind folds nothing:
+/// every door on it, `checkpoint` and `rebuild` are refused as on any handle
+/// without the lease, and the engine is asked for no transaction. The handle
+/// that holds the lease folds what was left when it opens.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_handle_that_closed_behind_folds_nothing() {
     let (store, probe, opener) = lake("behind-closed").await;
@@ -430,9 +427,8 @@ async fn a_handle_that_closed_behind_folds_nothing() {
     );
 }
 
-/// Row 7. A write on a writer that cannot catch up is answered
-/// `unavailable` in the store's sentence, whatever kind the fold answered,
-/// and appends nothing.
+/// Row 7. A write on a writer that cannot catch up is answered `unavailable` in
+/// the store's sentence, whatever kind the fold answered, and appends nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_write_that_cannot_catch_up_is_unavailable_whatever_the_fold_answered() {
     let (store, probe, _) = lake("behind-kind").await;
@@ -550,8 +546,7 @@ async fn a_drain_reads_behind_the_catch_up_and_its_failure_is_not_the_writes() {
     );
 }
 
-/// `doc` with the verb `pay`, which the executor `bank` carries out, at
-/// `risk`.
+/// `doc` with the verb `pay`, which the executor `bank` carries out, at `risk`.
 async fn payable(l: &Lake, risk: Risk) {
     l.declare(doc("n + 1")).await.unwrap();
     applied(write(l, "a", 1, None).await);
@@ -615,9 +610,8 @@ fn unanswered<T: std::fmt::Debug>(outcome: lakelands_api::Result<T>) -> Case {
     }
 }
 
-/// How the store's sentence of an external verb whose executor it did not
-/// hand the call ends, after its cause: by a call under a key, and by an
-/// acceptance.
+/// How the store's sentence of an external verb whose executor it did not hand
+/// the call ends, after its cause: by a call under a key, and by an acceptance.
 const NOT_HANDED: &str = "); sending it again under its key will not run it: call the verb \
                           again under another key or with none";
 const NOT_HANDED_ACCEPTED: &str = "); the proposal is decided, so accepting it again will not \
@@ -896,12 +890,11 @@ async fn records_sharing_texts_are_embedded_by_one_request() {
     );
 }
 
-/// Row 13. An external verb's executor is handed nothing after a drain
-/// that failed: the call and the acceptance are answered the drain's
-/// failure with the sentence of a verb that was not run, each in its own
-/// words. Each sent again is refused as `unanswered`, and the one call
-/// handed is the backing's, made due by catching up over a write whose
-/// fold failed.
+/// Row 13. An external verb's executor is handed nothing after a drain that
+/// failed: the call and the acceptance are answered the drain's failure with
+/// the sentence of a verb that was not run, each in its own words. Each sent
+/// again is refused as `unanswered`, and the one call handed is the backing's,
+/// made due by catching up over a write whose fold failed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_external_verb_is_handed_nothing_after_a_drain_that_failed() {
     for risk in [Risk::Low, Risk::High] {
@@ -1059,8 +1052,7 @@ async fn settled(store: &dyn LakeStore) {
     panic!("`note` still owes an embedding");
 }
 
-/// The lake `name` on `opener` with `counting` bound as its embedding
-/// backend.
+/// The lake `name` on `opener` with `counting` bound as its embedding backend.
 async fn embedded(
     name: &str,
     opener: MemoryOpener,
@@ -1075,11 +1067,10 @@ async fn embedded(
     opened.expect("the lake, for writing")
 }
 
-/// A log of `note`, three notes and `note` declared again, which makes
-/// every embedding due again, appended by a writer that drains nothing:
-/// no output is recorded. A rebuild then stops at its first commit, so the
-/// projection holds nothing, the writer is closed, and the log is exported
-/// to `dir`.
+/// A log of `note`, three notes and `note` declared again, which makes every
+/// embedding due again, appended by a writer that drains nothing: no output is
+/// recorded. A rebuild then stops at its first commit, so the projection holds
+/// nothing, the writer is closed, and the log is exported to `dir`.
 async fn waiting(name: &str, dir: &std::path::Path) -> (Arc<Probe>, MemoryOpener) {
     let (probe, opener) = (Arc::new(Probe::default()), MemoryOpener::new());
     let seams = || Seams {
@@ -1532,10 +1523,9 @@ async fn an_answer_refused_otherwise_is_not_held() {
     );
 }
 
-/// Row 27. The writer falls behind while the executor runs, and cannot
-/// catch up when the answer comes: the answer is held all the same, the
-/// call says so, and the retry under its key, which catches up, records it
-/// and answers it.
+/// Row 27. The writer falls behind while the executor runs, and cannot catch up
+/// when the answer comes: the answer is held all the same, the call says so,
+/// and the retry under its key, which catches up, records it and answers it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_answer_is_held_when_the_writer_cannot_catch_up() {
     let counting = Counting::gated();

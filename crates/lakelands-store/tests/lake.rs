@@ -1,8 +1,7 @@
-//! The store over the in-memory engine: what the conformance suite does
-//! not reach through the doors — the lease across opens, verification,
-//! checkpoints, the change feed, verbs by risk, ingest's windows,
-//! migrations over history, search paging and embedding, and the
-//! declarations the door refuses.
+//! The store over the in-memory engine: what the conformance suite does not
+//! reach through the doors — the lease across opens, verification, checkpoints,
+//! the change feed, verbs by risk, ingest's windows, migrations over history,
+//! search paging and embedding, and the declarations the door refuses.
 
 mod probed;
 
@@ -1077,16 +1076,15 @@ fn lake_written_as(first: u32, created: u32, tip: u32) -> String {
     lake
 }
 
-/// The store judges a lake's format before it opens the lake's engine,
-/// in every mode: where the first event's `v`, the format its
-/// `lake_created` says or the last event's `v` is another release's, the
-/// open is refused by that number and the engine was never opened, so it
-/// judged no projection, made nothing and changed nothing; where two
-/// ends contradict each other in a way no release writes, the open is
-/// refused as damage at the end that carries it, and the engine was not
-/// opened either
-/// (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
-/// A lake of the release's format opens its engine once.
+/// The store judges a lake's format before it opens the lake's engine, in every
+/// mode: where the first event's `v`, the format its `lake_created` says or the
+/// last event's `v` is another release's, the open is refused by that number
+/// and the engine was never opened, so it judged no projection, made nothing
+/// and changed nothing; where two ends contradict each other in a way no
+/// release writes, the open is refused as damage at the end that carries it,
+/// and the engine was not opened either
+/// (`docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`). A lake
+/// of the release's format opens its engine once.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lake_of_another_format_is_judged_before_its_engine_is_opened() {
     use lakelands_api::error::{Flaw, Part, Situation};
@@ -1166,13 +1164,12 @@ async fn a_lake_of_another_format_is_judged_before_its_engine_is_opened() {
     assert_eq!(opened.load(Ordering::Relaxed), 1);
 }
 
-/// An import asks the same question before it opens the target's
-/// engine: onto a lake of another format it is refused by that format,
-/// onto a lake whose ends contradict each other it is refused as damage
-/// at the end that carries it, and onto a lake of the release's it is
-/// told the lake holds events, through its tip. The engine is opened for
-/// none of them, so an import takes no lease on a lake that is there and
-/// changes nothing of it.
+/// An import asks the same question before it opens the target's engine: onto a
+/// lake of another format it is refused by that format, onto a lake whose ends
+/// contradict each other it is refused as damage at the end that carries it,
+/// and onto a lake of the release's it is told the lake holds events, through
+/// its tip. The engine is opened for none of them, so an import takes no lease
+/// on a lake that is there and changes nothing of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_import_judges_the_lake_it_finds_before_its_engine_is_opened() {
     use lakelands_api::error::{Flaw, Part, Situation};
@@ -1261,10 +1258,9 @@ async fn an_import_judges_the_lake_it_finds_before_its_engine_is_opened() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A location whose `limits.max_rerank_top` is 0 lets no search take a
-/// second stage: an import there is refused as an open is, before the
-/// target's engine is opened, so no lake is left that no open would take
-/// (067).
+/// A location whose `limits.max_rerank_top` is 0 lets no search take a second
+/// stage: an import there is refused as an open is, before the target's engine
+/// is opened, so no lake is left that no open would take (067).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_import_at_a_location_of_no_rerank_window_is_refused_before_its_engine_is_opened() {
     let lake = name();
@@ -1333,10 +1329,9 @@ async fn an_event_of_another_format_below_the_tip_is_refused_where_it_is_read() 
     }
 }
 
-/// An event of a format this release reads, below an event of a newer
-/// one before it, is damage `verify` finds at its position: a lake's
-/// formats never fall, though both ends say the release's format
-/// (lakelands#1824).
+/// An event of a format this release reads, below an event of a newer one
+/// before it, is damage `verify` finds at its position: a lake's formats never
+/// fall, though both ends say the release's format (lakelands#1824).
 #[tokio::test(flavor = "multi_thread")]
 async fn an_event_below_the_format_before_it_is_refused_by_verify() {
     use lakelands_api::error::{Flaw, Situation};
@@ -2931,10 +2926,9 @@ impl lakelands_api::seam::VerbExecutor for Gate {
 }
 
 /// A retry while the executor runs is refused as `unanswered` and hands
-/// nothing; once the answer is recorded, a retry answers it however far
-/// the log has grown since the call: the old reach of 4,096 events is
-/// passed. A store that blocks fails the test at the time limit instead of
-/// hanging it.
+/// nothing; once the answer is recorded, a retry answers it however far the log
+/// has grown since the call: the old reach of 4,096 events is passed. A store
+/// that blocks fails the test at the time limit instead of hanging it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_retry_answers_the_recorded_output_however_far_behind() {
     tokio::time::timeout(std::time::Duration::from_secs(120), retry_far_behind())

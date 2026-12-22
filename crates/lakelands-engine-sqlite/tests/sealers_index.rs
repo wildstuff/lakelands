@@ -76,17 +76,13 @@ async fn a_projection_without_the_sealers_is_rebuilt_and_other_bytes_are_then_re
     drop((l, store));
     // The projection as layout 11 left it: no list of the sources that sealed.
     let db = rusqlite::Connection::open(dir.join("projection.db")).unwrap();
-    let gone = db.execute(
-        r#"DELETE FROM outputs WHERE seam = 'sys:sealed' AND json(state) = '["crm"]'"#,
-        [],
+    let listed = r#"DELETE FROM outputs WHERE seam = 'sys:sealed' AND json(state) = '["crm"]'"#;
+    assert_eq!(db.execute(listed, []).unwrap(), 1);
+    let back = format!(
+        "UPDATE meta SET v = {BEFORE_SEALERS} WHERE k = 'layout';
+        ALTER TABLE outputs DROP COLUMN data"
     );
-    assert_eq!(
-        gone.unwrap(),
-        1,
-        "the projection lists the sources that sealed"
-    );
-    let back = format!("UPDATE meta SET v = {BEFORE_SEALERS} WHERE k = 'layout'");
-    db.execute(&back, []).unwrap();
+    db.execute_batch(&back).unwrap();
     drop(db);
     let store = open(&location, &keys, OpenMode::Write).await.unwrap();
     let why = store.rebuilt_at_open();
@@ -95,6 +91,9 @@ async fn a_projection_without_the_sealers_is_rebuilt_and_other_bytes_are_then_re
             .is_some_and(|w| w.contains(&format!("layout {BEFORE_SEALERS}"))),
         "the writer's open of layout {BEFORE_SEALERS} rebuilds it: {why:?}"
     );
+    store.rebuild().await.unwrap();
+    let note = Lake::of(store.as_ref()).read("note", "a").await.unwrap();
+    assert_eq!(note.fields["title"], "kept");
     store.close().await.unwrap();
     drop(store);
     keys.0.lock().unwrap().get_mut("crm").unwrap()[0] ^= 0xff;

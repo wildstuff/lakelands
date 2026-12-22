@@ -1,20 +1,18 @@
 //! A view's kept records bear a name of the kept form
 //! (`lakelands_api::seam::KEPT_PREFIX`), and a kept record is put again at
-//! every write to its group: a put under such a name deletes the states
-//! its key held, so a key of such a name keeps one state. The engine
-//! reads such a name by statements of its own (lakelands#575): at the
-//! head the states with no end; at an earlier position a step from key to
-//! key and a seek of each key's state there, a key put after the position
-//! answering none. The engine check holds the answers. Here each
-//! statement's plan is read, as the engine itself writes it, and what a
-//! read costs is counted in the steps SQLite's virtual machine takes: for
-//! a name whose key was written five thousand times no more than for a
-//! name whose keys were written once. A recorded output is read the same
-//! way, by a seek. A
-//! view's order (`lakelands_api::seam::ORDER_PREFIX`, lakelands#1690) is
-//! kept in the `view_order` table, one entry for each key and no row of
-//! the record tables: an entry is read by its key, and a page after a key
-//! in key order.
+//! every write to its group: a put under such a name deletes the states its key
+//! held, so a key of such a name keeps one state. The engine reads such a name
+//! by statements of its own (lakelands#575): at the head the states with no
+//! end; at an earlier position a step from key to key and a seek of each key's
+//! state there, a key put after the position answering none. The engine check
+//! holds the answers. Here each statement's plan is read, as the engine itself
+//! writes it, and what a read costs is counted in the steps SQLite's virtual
+//! machine takes: for a name whose key was written five thousand times no more
+//! than for a name whose keys were written once. A recorded output is read the
+//! same way, by a seek. A view's order (`lakelands_api::seam::ORDER_PREFIX`,
+//! lakelands#1690) is kept in the `view_order` table, one entry for each key
+//! and no row of the record tables: an entry is read by its key, and a page
+//! after a key in key order.
 
 use std::path::PathBuf;
 
@@ -76,9 +74,8 @@ fn every_statement_of_a_kept_name_is_planned_as_a_seek() {
     let db = Connection::open(dir.join("projection.db")).unwrap();
     let kept = kept_name(&TypeName::from("v"));
     let has = |plan: &[String], step: &str| plan.iter().any(|s| s.contains(step));
-    // At the head: the keys in their order, through `keys`, and each
-    // one's state with no end by its number, through `records_at`, and
-    // nothing else.
+    // At the head: the keys in their order, through `keys`, and each one's
+    // state with no end by its number, through `records_at`, and nothing else.
     let [first, later, count, output] = read_statements(&kept, true);
     for statement in [&first, &later, &count] {
         let plan = plan(&db, statement);
@@ -104,11 +101,10 @@ fn every_statement_of_a_kept_name_is_planned_as_a_seek() {
             && output.contains("ORDER BY since DESC LIMIT 1"),
         "the read of a recorded output is not a seek of its latest state:\n  {output}\n  {seek:#?}"
     );
-    // At an earlier position: the keys in their order, through `keys`;
-    // each key's state by a seek into the primary key from the position
-    // down, which covers it; its row by its id. The keys are the outer
-    // loop of the join and nothing sorts, so the rows come in the keys'
-    // order.
+    // At an earlier position: the keys in their order, through `keys`; each
+    // key's state by a seek into the primary key from the position down, which
+    // covers it; its row by its id. The keys are the outer loop of the join and
+    // nothing sorts, so the rows come in the keys' order.
     let [first, later, count, _] = read_statements(&kept, false);
     for statement in [&first, &later, &count] {
         let plan = plan(&db, statement);

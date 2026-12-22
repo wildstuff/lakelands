@@ -3,18 +3,17 @@
 //! (`docs/decisions/058-a-source-may-be-forgotten.md`).
 //!
 //! What is sealed is AES-256-GCM-SIV over canonical bytes, written as the
-//! base64 of the cipher's output. A record event's members are sealed
-//! together, the object of them in one box the patch leaves out
+//! base64 of the cipher's output. A record event's members are sealed together,
+//! the object of them in one box the patch leaves out
 //! (`docs/decisions/083-a-log-stores-what-an-append-shares-once-and-seals-a-records-values-in-one-box.md`):
-//! one tag a record, not one a field, and erasing loses nothing by it, as
-//! the members are under one key already. The nonce is made from where the
-//! values stand: the source, the type, the record key and the version
-//! before the event; or, for a recorded output, the seam and the input.
-//! So the same values against
-//! the same state seal to the same bytes, and a redelivery keeps its
-//! ingest id, while two records or two versions never share one. The fold
-//! makes the nonce again from the event, so a sealed value moved to
-//! another place does not open.
+//! one tag a record, not one a field, and erasing loses nothing by it, as the
+//! members are under one key already. The nonce is made from where the values
+//! stand: the source, the type, the record key and the version before the
+//! event; or, for a recorded output, the seam and the input. So the same values
+//! against the same state seal to the same bytes, and a redelivery keeps its
+//! ingest id, while two records or two versions never share one. The fold makes
+//! the nonce again from the event, so a sealed value moved to another place
+//! does not open.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,13 +42,15 @@ use zeroize::{Zeroize, Zeroizing};
 /// writer, which seals and folds, and by a read that computes through a kept
 /// step. A version is asked of the host's key store once and held; a key
 /// apart is held no longer than the ingest window that made it.
+/// A clone shares what is held.
+#[derive(Clone)]
 pub struct Keys {
     lake: LakeId,
     store: Option<Arc<dyn KeyStore>>,
     /// The lake's log, which names the keys a delivery sealed apart sealed
     /// each value under ([`Self::apart_named`]).
-    log: Option<Arc<dyn LakeEngine>>,
-    held: Mutex<Held>,
+    pub(crate) log: Option<Arc<dyn LakeEngine>>,
+    held: Arc<Mutex<Held>>,
 }
 
 #[derive(Default)]
@@ -66,9 +67,8 @@ struct Held {
     /// kept after, as a reader outside the writer's lock may have read it
     /// from a view a rebuild was clearing.
     generation: u64,
-    /// The versions an act of removal destroys (065), from the moment it
-    /// names them: none seals again, though the key store has not yet
-    /// destroyed it.
+    /// The versions an act of removal destroys (065), from the moment it names
+    /// them: none seals again, though the key store has not yet destroyed it.
     doomed: BTreeSet<(SourceId, KeyId)>,
     /// The versions and keys apart the host said were left behind (129):
     /// none seals again, and a value one sealed that the key store does
@@ -146,7 +146,7 @@ impl Keys {
         store: Option<Arc<dyn KeyStore>>,
         log: Option<Arc<dyn LakeEngine>>,
     ) -> Keys {
-        let held = Mutex::new(Held::default());
+        let held = Arc::default();
         Keys {
             lake,
             store,
@@ -191,18 +191,17 @@ impl Keys {
             .ok_or_else(|| Error::unbound(Seam::KeyStore))
     }
 
-    /// The version of `source`'s key its new values are sealed with, and
-    /// the key: the newest the key store holds, or a new one where it
-    /// holds none and the log holds nothing `source` sealed (`newest`, the
-    /// newest version the log used, [`USED`]), or where `rotate` says it
-    /// belongs to a period past ([`rotates`]). A key store that lost the
-    /// last of them answers `key_missing` here, at the write, and is never
-    /// given a new key the old values would read as erased. A version an
-    /// act of removal took is not lost, though: from its first turn it
-    /// seals nothing, and the source seals under a new one (099). One the
-    /// key store still holds, its destroy failed inside that turn, leaves
-    /// 065's case.
-    /// Without a key store, refused as `Unbound`.
+    /// The version of `source`'s key its new values are sealed with, and the
+    /// key: the newest the key store holds, or a new one where it holds none
+    /// and the log holds nothing `source` sealed (`newest`, the newest version
+    /// the log used, [`USED`]), or where `rotate` says it belongs to a period
+    /// past ([`rotates`]). A key store that lost the last of them answers
+    /// `key_missing` here, at the write, and is never given a new key the old
+    /// values would read as erased. A version an act of removal took is not
+    /// lost, though: from its first turn it seals nothing, and the source seals
+    /// under a new one (099). One the key store still holds, its destroy failed
+    /// inside that turn, leaves 065's case. Without a key store, refused as
+    /// `Unbound`.
     pub fn sealing(
         &self,
         source: &SourceId,
@@ -252,11 +251,10 @@ impl Keys {
                         return Err(Error::unavailable(Situation::KeyMissing { source, key }));
                     }
                 }
-                // A version made and not yet used is a new period's
-                // already.
-                // After versions left behind, a new one is made, whatever
-                // older one the key store still gives, so versions only
-                // rise; one the log named already would name two keys.
+                // A version made and not yet used is a new period's already.
+                // After versions left behind, a new one is made, whatever older
+                // one the key store still gives, so versions only rise; one the
+                // log named already would name two keys.
                 let id = match ids.last() {
                     Some(id) if !left && !(rotate && newest == Some(id)) => id.clone(),
                     _ => {
@@ -355,9 +353,8 @@ impl Keys {
         present(source, self.opened_sealed(source, sealed)?)
     }
 
-    /// [`Self::sealed`], or those of its keys the key store does not
-    /// give, in its order: destroyed, which only an act in the log makes
-    /// an erasure.
+    /// [`Self::sealed`], or those of its keys the key store does not give, in
+    /// its order: destroyed, which only an act in the log makes an erasure.
     pub fn opened_sealed(
         &self,
         source: &SourceId,
@@ -431,16 +428,15 @@ impl Keys {
         self.prove_from(source, (id, key_of), (at, until, apart))
     }
 
-    /// Prove the keys of `e`, whose value the fold failed to open, before
-    /// the list [`USED`] or the row [`APART`] names them: its version by
-    /// the same proof as [`Self::prove`], from the first use the list
-    /// gives (the fold's own `staged` one before the view's), else from
-    /// that value; and each of its keys apart from the first value the
-    /// row of `e`'s source and delivery names it at, else from that
-    /// value. A key apart is in no list of versions, so the fold's
-    /// failure is where it is first proven. A key is proven once per
-    /// open. `key_other` where the key store gives other bytes; `Ok`
-    /// where it does not, and the failure stands.
+    /// Prove the keys of `e`, whose value the fold failed to open, before the
+    /// list [`USED`] or the row [`APART`] names them: its version by the same
+    /// proof as [`Self::prove`], from the first use the list gives (the fold's
+    /// own `staged` one before the view's), else from that value; and each of
+    /// its keys apart from the first value the row of `e`'s source and delivery
+    /// names it at, else from that value. A key apart is in no list of
+    /// versions, so the fold's failure is where it is first proven. A key is
+    /// proven once per open. `key_other` where the key store gives other bytes;
+    /// `Ok` where it does not, and the failure stands.
     pub fn prove_failed(
         &self,
         source: &SourceId,
@@ -509,12 +505,11 @@ impl Keys {
     /// be sealed apart (`apart`), else one event.
     ///
     /// The bound: a value under a key apart the store no longer gives
-    /// (crypto-shredded) is skipped, so where no value of the version
-    /// opens the walk reads every event from its first use to `until`,
-    /// or to the log's end for the newest version, at every open and
-    /// every window that finds other bytes: one read a page, each event
-    /// opened once from its block, the key store asked once a key apart
-    /// (`tests/proof_growth.rs` counts both).
+    /// (crypto-shredded) is skipped, so where no value of the version opens the
+    /// walk reads every event from its first use to `until`, or to the log's
+    /// end for the newest version, at every open and every window that finds
+    /// other bytes: one read a page, each event opened once from its block, the
+    /// key store asked once a key apart (`tests/proof_growth.rs` counts both).
     fn prove_from(
         &self,
         source: &SourceId,
@@ -607,19 +602,18 @@ impl Keys {
         Ok(())
     }
 
-    /// The list [`USED`] keeps for `source` as `view` holds it, read from
-    /// the engine once at each position of the view: it grows by an entry
-    /// a key period, and is read at every sealed value, so reading it
-    /// whole each time would cost a write in proportion to the source's
-    /// periods. It changes only with an event that seals, which moves the
-    /// position, and a rebuild, which forgets every list kept
-    /// ([`Self::unlist`]), as [`Self::destroy`] forgets a source's; a view
-    /// of no position is read each time. A list read across a forgetting
-    /// of the lists is not kept, as the shapes are not: a reader outside
-    /// the writer's lock may have read it before the rebuild's clear. A
-    /// rebuild by the writer of
-    /// another process is not seen here: a list read while it refolds is
-    /// kept until the head moves past the position it was read at.
+    /// The list [`USED`] keeps for `source` as `view` holds it, read from the
+    /// engine once at each position of the view: it grows by an entry a key
+    /// period, and is read at every sealed value, so reading it whole each time
+    /// would cost a write in proportion to the source's periods. It changes
+    /// only with an event that seals, which moves the position, and a rebuild,
+    /// which forgets every list kept ([`Self::unlist`]), as [`Self::destroy`]
+    /// forgets a source's; a view of no position is read each time. A list read
+    /// across a forgetting of the lists is not kept, as the shapes are not: a
+    /// reader outside the writer's lock may have read it before the rebuild's
+    /// clear. A rebuild by the writer of another process is not seen here: a
+    /// list read while it refolds is kept until the head moves past the
+    /// position it was read at.
     pub fn listed(
         &self,
         view: &dyn ProjectionView,
@@ -700,10 +694,9 @@ impl Keys {
     }
 
     /// Drop the versions `keys` of `source`'s key, a prefix of them oldest
-    /// first, from memory, so the open lake seals and opens with none of
-    /// them again, then have the key store destroy the newest it still
-    /// holds, and with it every older one (065). A prefix destroyed
-    /// already is no change.
+    /// first, from memory, so the open lake seals and opens with none of them
+    /// again, then have the key store destroy the newest it still holds, and
+    /// with it every older one (065). A prefix destroyed already is no change.
     pub fn destroy_versions(&self, source: &SourceId, keys: &[KeyId]) -> Result<()> {
         if keys.is_empty() {
             return Ok(());
@@ -736,11 +729,10 @@ impl Keys {
         }
     }
 
-    /// Drop the keys `keys` of `source`'s deliveries sealed apart from
-    /// memory, so none seals again, though the key store has not yet
-    /// destroyed it, then have the key store destroy each it still holds
-    /// (065). A key gone already is no change, so a key store that makes
-    /// no such key is never asked.
+    /// Drop the keys `keys` of `source`'s deliveries sealed apart from memory,
+    /// so none seals again, though the key store has not yet destroyed it, then
+    /// have the key store destroy each it still holds (065). A key gone already
+    /// is no change, so a key store that makes no such key is never asked.
     pub fn destroy_apart(&self, source: &SourceId, keys: &[KeyId]) -> Result<()> {
         if keys.is_empty() {
             return Ok(());
@@ -799,12 +791,11 @@ impl Keys {
     }
 }
 
-/// The ciphers one pass that seals or opens many values builds (an
-/// append, an ingest's window, a fold of a page or of an append): each
-/// key a seal names built into its [`cipher`] at its first value, not at
-/// each, by source and the versions and keys apart it is composed of.
-/// They live only as long as the pass, so none outlives a key an act
-/// drops after it, and the lake keeps none.
+/// The ciphers one pass that seals or opens many values builds (an append, an
+/// ingest's window, a fold of a page or of an append): each key a seal names
+/// built into its [`cipher`] at its first value, not at each, by source and the
+/// versions and keys apart it is composed of. They live only as long as the
+/// pass, so none outlives a key an act drops after it, and the lake keeps none.
 #[derive(Default)]
 pub struct Ciphers(BTreeMap<(SourceId, Vec<KeyId>), Aes256GcmSiv>);
 
@@ -885,8 +876,7 @@ pub fn forgotten_at() -> Digest {
     crate::backed::digest(&Value::from("forgotten"))
 }
 
-/// What of a forgetting is owed, by source, from the list [`FORGOTTEN`]
-/// keeps.
+/// What of a forgetting is owed, by source, from the list [`FORGOTTEN`] keeps.
 pub fn forgotten(list: Option<&Value>) -> BTreeMap<SourceId, String> {
     let all = list.and_then(Value::as_object).into_iter().flatten();
     all.filter_map(|(s, v)| Some((SourceId::from(s.as_str()), v.as_str()?.to_owned())))
@@ -938,14 +928,13 @@ pub fn lifted(e: &Event) -> Option<Event> {
 }
 
 /// The store's own seam under which the fold keeps, for each source, the
-/// versions of its key the log sealed with, each with the position of its
-/// first use, in that order. A source seals with the newest version its
-/// key store holds when it is first needed and keeps it, and a key store
-/// without the newest the log used is refused ([`Keys::sealing`]), so the
-/// version of a value is the last one first used at or before its
-/// position: a recorded output is digested under the oldest of its
-/// inputs', whatever the key store holds now, so a rebuild finds it again
-/// (058).
+/// versions of its key the log sealed with, each with the position of its first
+/// use, in that order. A source seals with the newest version its key store
+/// holds when it is first needed and keeps it, and a key store without the
+/// newest the log used is refused ([`Keys::sealing`]), so the version of a
+/// value is the last one first used at or before its position: a recorded
+/// output is digested under the oldest of its inputs', whatever the key store
+/// holds now, so a rebuild finds it again (058).
 pub const USED: &str = "sys:sealed";
 
 /// The input [`USED`] keeps `source`'s versions under.
@@ -954,12 +943,11 @@ pub fn used_by(source: &SourceId) -> Digest {
 }
 
 /// The store's own seam under which the fold keeps, for each source and
-/// delivery a write sealed apart, the key apart its writes seal under and
-/// the position of the first write under that key (the fold rewrites the
-/// row only when the key changes), keyed by the digest of the two
-/// ([`apart_of`]), so no delivery id is held in the clear: a later call of
-/// the delivery seals under that key while it stands, and makes none
-/// (126).
+/// delivery a write sealed apart, the key apart its writes seal under and the
+/// position of the first write under that key (the fold rewrites the row only
+/// when the key changes), keyed by the digest of the two ([`apart_of`]), so no
+/// delivery id is held in the clear: a later call of the delivery seals under
+/// that key while it stands, and makes none (126).
 pub const APART: &str = "sys:apart";
 
 /// The input [`APART`] keeps `source`'s `delivery` under.
@@ -1026,11 +1014,10 @@ impl Clone for Apart {
     }
 }
 
-/// Whether a source whose newest version was first used at `first`
-/// (none where the list does not say) seals a value written at `now`
-/// under a new one: where the source has a key period and `now` is past
-/// the start of a later period than `first`'s
-/// (`lakelands_api::seam::KEY_PERIOD_SETTING`).
+/// Whether a source whose newest version was first used at `first` (none where
+/// the list does not say) seals a value written at `now` under a new one: where
+/// the source has a key period and `now` is past the start of a later period
+/// than `first`'s (`lakelands_api::seam::KEY_PERIOD_SETTING`).
 pub fn rotates(
     first: Option<lakelands_api::Timestamp>,
     now: lakelands_api::Timestamp,
@@ -1075,12 +1062,11 @@ pub fn firsts(list: Option<&Value>) -> Vec<(KeyId, Position)> {
     ids.filter_map(first).collect()
 }
 
-/// What the fold keeps once `sealed` seals a value of `source` at `at`,
-/// written at `known`, with the place it is kept under: the list [`USED`]
-/// where its version is first used there, or first seals a delivery
-/// sealed apart ([`first_use`]). Its apart keys stay in the log alone
-/// ([`Apart`]). The fold and a write's plan both keep it so, and read the
-/// same keys.
+/// What the fold keeps once `sealed` seals a value of `source` at `at`, written
+/// at `known`, with the place it is kept under: the list [`USED`] where its
+/// version is first used there, or first seals a delivery sealed apart
+/// ([`first_use`]). Its apart keys stay in the log alone ([`Apart`]). The fold
+/// and a write's plan both keep it so, and read the same keys.
 pub fn kept(
     read: (&crate::backed::Recorded, &dyn ProjectionView, &Keys),
     (source, sealed, at, known): (&SourceId, &Sealed, Position, lakelands_api::Timestamp),

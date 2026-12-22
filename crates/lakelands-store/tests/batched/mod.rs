@@ -1,7 +1,6 @@
-//! Record writes queued in batches, held to the same writes made one by
-//! one in queue order (lakelands#1332, lakelands#1313), on any engine:
-//! each engine's tests include this file and say where its lakes are kept
-//! ([`Place`]).
+//! Record writes queued in batches, held to the same writes made one by one in
+//! queue order (lakelands#1332, lakelands#1313), on any engine: each engine's
+//! tests include this file and say where its lakes are kept ([`Place`]).
 //!
 //! Serial equivalence is the criterion: the log, and each write's answer
 //! as the wire writes it, equal those of the same writes made alone, in
@@ -46,8 +45,7 @@ pub type Place = Arc<dyn Fn(&str, usize) -> (Location, Seams) + Send + Sync>;
 /// The time both lakes of a comparison read.
 const AT: Timestamp = Timestamp(1_790_000_000_000_000);
 
-/// Held while a test fixes the clock, which every lake of the process
-/// reads.
+/// Held while a test fixes the clock, which every lake of the process reads.
 static CLOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub fn owner(lake: &str, id: &str) -> Principal {
@@ -98,10 +96,9 @@ fn kin(lake: &str, id: &str) -> Principal {
     }
 }
 
-/// What an engine is to do: fail or panic at the next so many appends,
-/// panic after the next so many made their events durable, fail the next
-/// so many reads of its tip, and of proposals; and how many appends it
-/// made.
+/// What an engine is to do: fail or panic at the next so many appends, panic
+/// after the next so many made their events durable, fail the next so many
+/// reads of its tip, and of proposals; and how many appends it made.
 #[derive(Default)]
 pub struct Faults {
     pub fail: AtomicUsize,
@@ -175,13 +172,12 @@ fn declaration(d: Value) -> Declaration {
     serde_json::from_value(d).expect("a declaration reads")
 }
 
-/// `item`, a number, a tag and a reference to an item, linked one to one
-/// over `next` and many to many over `near`; the items whose number
-/// passes 5, and those whose referred item's does; a trigger on those
-/// whose referred item's number passes 7, across the edge; `kid`, a tag
-/// and a reference to an item, and the kids whose item's number passes 5;
-/// the items by tag, a view kept, and a trigger on it; and `obs`, which a
-/// source feeds.
+/// `item`, a number, a tag and a reference to an item, linked one to one over
+/// `next` and many to many over `near`; the items whose number passes 5, and
+/// those whose referred item's does; a trigger on those whose referred item's
+/// number passes 7, across the edge; `kid`, a tag and a reference to an item,
+/// and the kids whose item's number passes 5; the items by tag, a view kept,
+/// and a trigger on it; and `obs`, which a source feeds.
 pub async fn declared(store: &dyn LakeStore, lake: &str) {
     let cat = store.catalog(WriteContext::default());
     let who = owner(lake, "owner");
@@ -238,21 +234,20 @@ fn upsert_as(who: Principal, key: &str, v: Value) -> Asked {
     plain(who, Write::Upsert("item".into(), key.into(), patch(v)))
 }
 
-/// A generator of record writes, the same for the same seed, over 3 to 5
-/// keys and two principals, an owner and one shown only the items tagged
-/// `a`: upserts, some at a version from none to 3, some with values the
-/// lake refuses, some referring to another item, retirements, links and
-/// unlinks, some under one of 3 idempotency keys; and, each once at a
-/// place the seed picks, the cases a batch could get wrong: a one-to-one
-/// link moved within a batch, a far write that sets a kid in a set across
-/// an edge a job before it laid, its writer shown the kid until a later
-/// job moves it out of sight, a writer told of a group of a kept view that
-/// later jobs empty, the retry of a write after an earlier job retired, or
-/// moved out of its retrier's sight, the record it set something off at, a
-/// retirement refused past the lake's `max_set_changes` after it retired a
-/// link, then that link, that group and the record written again, a job
-/// deeper than the ceiling beside one that is not, and a job that names a
-/// cause between two that do not.
+/// A generator of record writes, the same for the same seed, over 3 to 5 keys
+/// and two principals, an owner and one shown only the items tagged `a`:
+/// upserts, some at a version from none to 3, some with values the lake
+/// refuses, some referring to another item, retirements, links and unlinks,
+/// some under one of 3 idempotency keys; and, each once at a place the seed
+/// picks, the cases a batch could get wrong: a one-to-one link moved within a
+/// batch, a far write that sets a kid in a set across an edge a job before it
+/// laid, its writer shown the kid until a later job moves it out of sight, a
+/// writer told of a group of a kept view that later jobs empty, the retry of a
+/// write after an earlier job retired, or moved out of its retrier's sight, the
+/// record it set something off at, a retirement refused past the lake's
+/// `max_set_changes` after it retired a link, then that link, that group and
+/// the record written again, a job deeper than the ceiling beside one that is
+/// not, and a job that names a cause between two that do not.
 pub struct Writes {
     state: u64,
     keys: u64,
@@ -413,8 +408,7 @@ impl Writes {
         }
     }
 
-    /// `n` writes at random to `lake`, with each case placed once among
-    /// them.
+    /// `n` writes at random to `lake`, with each case placed once among them.
     pub fn take(&mut self, lake: &str, n: usize) -> Vec<Asked> {
         let mut writes: Vec<Asked> = (0..n).map(|_| self.one(lake)).collect();
         for which in 0..6 {
@@ -460,8 +454,7 @@ fn wire(answer: &Result<Outcome>) -> String {
 enum How {
     /// Each decided and appended alone, after the one before is answered.
     Alone,
-    /// Each queued as an entry of its own, after the one before is
-    /// answered.
+    /// Each queued as an entry of its own, after the one before is answered.
     OfOne,
     /// All queued as one entry.
     OfAll,
@@ -772,10 +765,9 @@ fn mixed(lake: &str) -> Vec<Asked> {
     vec![a.clone(), refused(lake, "r"), upsert(lake, "b", 2), a]
 }
 
-/// A batch whose append fails answers every job that failure, the
-/// refused job and the retry too, and leaves the log as it was; the lake
-/// writes again, and the batch made again answers and logs what its
-/// writes alone do.
+/// A batch whose append fails answers every job that failure, the refused job
+/// and the retry too, and leaves the log as it was; the lake writes again, and
+/// the batch made again answers and logs what its writes alone do.
 pub async fn a_failed_append_answers_every_job_and_a_rerun_is_serial(place: &Place, name: &str) {
     let _clock = CLOCK.lock().await;
     batch::fix_clock(Some(AT));
@@ -801,8 +793,7 @@ pub async fn a_failed_append_answers_every_job_and_a_rerun_is_serial(place: &Pla
     batch::fix_clock(None);
 }
 
-/// A view of a faulty engine: it fails the reads of proposals it is told
-/// to.
+/// A view of a faulty engine: it fails the reads of proposals it is told to.
 struct FaultyView<'v>(Box<dyn ProjectionView + 'v>, &'v Faults);
 
 impl ProjectionView for FaultyView<'_> {
@@ -935,10 +926,9 @@ async fn refused_after_staging(place: &Place, lake: &str, twin: usize, how: How)
     written
 }
 
-/// A job refused after it staged what it changes leaves its batch as it
-/// found it: a retirement refused after its reactions are staged, then an
-/// upsert of its record in the same batch, answer and log what they do
-/// alone.
+/// A job refused after it staged what it changes leaves its batch as it found
+/// it: a retirement refused after its reactions are staged, then an upsert of
+/// its record in the same batch, answer and log what they do alone.
 pub async fn a_job_refused_after_staging_leaves_its_batch_as_it_found_it(
     place: &Place,
     name: &str,
@@ -1030,11 +1020,10 @@ pub async fn a_batch_that_panicked_once_durable_is_caught_up(place: &Place, name
     }
 }
 
-/// A batch whose fold fails, as `refuse` makes the next fold of the lake
-/// at `place` fail, answers each job that appended so at its own first
-/// position, a refused job its refusal, and a retry of a job before it in
-/// the batch at the batch's first; what landed is durable, and the next
-/// write folds it.
+/// A batch whose fold fails, as `refuse` makes the next fold of the lake at
+/// `place` fail, answers each job that appended so at its own first position, a
+/// refused job its refusal, and a retry of a job before it in the batch at the
+/// batch's first; what landed is durable, and the next write folds it.
 pub async fn a_batch_whose_fold_fails_answers_each_job_at_its_own_position(
     place: &Place,
     name: &str,
