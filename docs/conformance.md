@@ -2187,6 +2187,15 @@ belongs in the suite, not beside one engine:
 
 - `a_handle_whose_lease_another_writer_took_is_no_writer` — 008: a write through a handle whose lease another writer took is refused and appends nothing, and the handle is no writer after it; its next write takes the lease again first and, while the other holds it, is refused as held, appends nothing, and leaves the handle no writer; once the other gave the lease up, the next write takes it, appends `lease_taken` and then its own record, and the handle is the writer again (lakelands#1385)
 
+**text compared**
+
+- `an_aging_rule_comparing_a_text_field_with_a_date_is_refused` — 023 (lakelands#2335): an aging rule whose `when` compares a `text` field with a date, a number or a boolean is refused at registration, naming the field, its kind and the other side's; over a `date` field the same rule registers and moves records
+- `every_declaration_comparing_a_text_field_with_another_kind_is_refused` — 023 (lakelands#2335): a type constraint, a set constraint, a value type's constraint, a verb's `requires`, precondition and set value, a derived field, a trigger's `when` and an object set's `where` that compare a `text` field, one behind a reference too, with what is no text are refused
+- `a_comparison_that_may_hold_is_still_declared` — 023 (lakelands#2335): a text field against a text literal, a `date` field against a text literal, a `json` member against a date and `is null` are declared as before
+- `a_view_a_derived_relation_and_a_function_comparing_a_text_field_are_refused` — 023 (lakelands#2335): a view's `where` and measure, a merged source's `where`, a derived relation's `filter` and an expression-backed function that compare a `text` field with what is no text are refused
+- `a_migration_adding_a_comparison_of_a_text_with_another_kind_is_refused` — 023 and 027 (lakelands#2335): a migration that adds a constraint comparing a `text` field with a number, or declares a view doing so again, and a value type's migration to such a constraint are refused
+- `a_stored_comparison_of_a_text_with_a_date_still_opens_and_imports` — 023 (lakelands#2335): a lake holding an aging rule, a type constraint and a trigger that compare a text field with a date, written before they were refused, imports, reads, ages, takes writes and migrates; each declared again as it is held is accepted, and changed but still comparing so is refused
+
 **standby**
 
 - `a_standby_takes_the_lease_once_the_writer_is_gone` — 076 (lakelands#1395): a standby opened beside the lake's writer reads what the writer wrote, answers a write as read-only with the lake leased elsewhere, appending nothing, and is no writer while the writer holds the lease, however long; once the writer's lock is gone it is the writer within a bound, its tries come to their end without an error, its `lease_taken` carries a fence greater than every earlier one, and it serves a write; the old writer's next write is refused by the engine as its lease not held or stale, appends nothing, and leaves it no writer

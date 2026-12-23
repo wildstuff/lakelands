@@ -940,7 +940,7 @@ async fn a_damaged_export_is_refused_naming_the_position(store: Store, scratch: 
 
 /// The seams an imported lake is opened with: the suite's backings, as
 /// the fresh lake of every check has them.
-fn import_seams() -> lakelands_api::seam::Seams {
+pub(super) fn import_seams() -> lakelands_api::seam::Seams {
     lakelands_api::seam::Seams {
         backings: crate::backing::backings(),
         executors: crate::backing::executors(),

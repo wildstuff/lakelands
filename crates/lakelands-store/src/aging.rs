@@ -67,6 +67,27 @@ pub struct Rule {
 /// The rule field at fault, and why.
 type Fault = (FieldName, Box<Said>);
 
+/// Refuse a new or changed `when` that compares a text field with a number,
+/// an instant, a duration or a yes/no; the one the rule as `held` compares
+/// stands, and is not asked of a stored rule where it runs.
+pub(crate) fn text_compared(
+    ontology: &Ontology,
+    held: Option<&BTreeMap<FieldName, Value>>,
+    rule: &Rule,
+) -> Result<()> {
+    let found = |rule: &Rule| {
+        let when = Condition::Expr(rule.when.clone());
+        let ty = ontology.ty(&rule.on).ok();
+        ty.map_or_else(Vec::new, |t| declare::over_records(ontology, t, &when))
+    };
+    let old = held.and_then(|h| check(ontology, h).ok());
+    let old = old.as_ref().map_or_else(Vec::new, found);
+    match found(rule).into_iter().find(|c| !old.contains(c)) {
+        Some(why) => Err(Error::invalid_at(&"when".into(), why)),
+        None => Ok(()),
+    }
+}
+
 /// Check a rule's fields against the ontology: the rule, or its fault.
 pub fn check(
     ontology: &Ontology,

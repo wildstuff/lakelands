@@ -56,6 +56,9 @@ use lakelands_core::{derive, is_system, links, names, value};
 
 use crate::ontology::Ontology;
 
+mod compared;
+pub(crate) use compared::{over_records, text_compared};
+
 /// `said`, inside the places `at`, outermost first.
 pub(crate) fn at(at: &[Place], said: impl Into<Said>) -> Said {
     let mut said = said.into();
@@ -2602,6 +2605,17 @@ impl serde::Serializer for Within {
 /// Check one declaration against the ontology it would join. `who_is_system`
 /// is true only for the store's own declarations.
 pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> Result<()> {
+    check_over(o, o, d, who_is_system)
+}
+
+/// [`check_declaration`], where `o` is a probe that no longer holds the
+/// declaration of `d`'s name which the lake holds in `stored`.
+pub(crate) fn check_over(
+    stored: &Ontology,
+    o: &Ontology,
+    d: &Declaration,
+    who_is_system: bool,
+) -> Result<()> {
     if let Some(fault) = d.annotation_fault() {
         return Err(fault.into());
     }
@@ -2983,6 +2997,7 @@ pub fn check_declaration(o: &Ontology, d: &Declaration, who_is_system: bool) -> 
         _ => {}
     }
     reads_its_type(o, d)?;
+    text_compared(stored, o, d)?;
     tool_names(o, d)
 }
 

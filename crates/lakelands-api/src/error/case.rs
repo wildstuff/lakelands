@@ -1459,6 +1459,8 @@ catalog! {
         KindNegates { expr: String, kind: Kind } => "`{expr}` has no meaning: it negates {kind}",
         /// Arithmetic over kinds that do not combine.
         KindSides { expr: String, left: Kind, right: Kind } => "`{expr}` has no meaning: its sides are {left} and {right}",
+        /// A comparison of a text field with what is no text: it never holds.
+        TextCompared { expr: String, field: FieldName, declared: StorageKind, kind: Kind } => "`{expr}` can never hold: `{field}` is declared {declared}, and a text is not compared with {kind}",
         /// A number's function over what is no number.
         KindTakesNumber { expr: String, kind: Kind } => "`{expr}` has no meaning: it takes a number, not {kind}",
         /// A `setting` read on what is no date or instant.

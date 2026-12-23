@@ -59,7 +59,8 @@ async fn a_migration_decides_the_membership_of_the_records_it_migrates(
     given: Given,
 ) -> Held {
     let l = Lake::of(store.as_ref());
-    l.declare(item(Text, &[])).await?;
+    // Declared while `flag` is a boolean: `flag = true` over a text is refused.
+    l.declare(item(Boolean, &[])).await?;
     // A boolean equals only a boolean, so `flag`'s kind decides which holds.
     for (name, filter) in [
         ("word", "flag = 'true'"),
@@ -69,6 +70,7 @@ async fn a_migration_decides_the_membership_of_the_records_it_migrates(
         l.declare_as(object_set_on(name, "item", filter), name)
             .await?;
     }
+    l.migrate(item(Text, &[])).await?;
     l.upsert(
         "item",
         "a",
