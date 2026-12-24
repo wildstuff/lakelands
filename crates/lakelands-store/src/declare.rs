@@ -1693,11 +1693,7 @@ fn derived(o: &Ontology, t: &TypeDecl, r: &RelationDecl, d: &Derived, on: &[Plac
     if d.pairs.is_empty() {
         return wrong(Case::DerivedNoPair);
     }
-    let target = if r.target == t.name {
-        Some(t)
-    } else {
-        o.ty(&r.target).ok()
-    };
+    let target = compared::reached(o, t, &r.target);
     for p in &d.pairs {
         let (from, to) = (p.from.clone(), p.to.clone());
         if d.pairs.iter().filter(|q| *q == p).count() > 1 {

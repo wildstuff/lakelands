@@ -48,10 +48,7 @@ fn stepped(
     ty: &TypeDecl,
     path: &[FieldName],
 ) -> Option<(lakelands_api::ontology::StorageKind, usize)> {
-    let lookup = |n: &TypeName| match n == &ty.name {
-        true => Some(ty),
-        false => o.ty(n).ok(),
-    };
+    let lookup = |n: &TypeName| reached(o, ty, n);
     let derived = ty.derived_step(&path[0]).and_then(|r| lookup(&r.target));
     let read = match derived {
         Some(t) => t.stepped(&path[1..], &lookup),
@@ -59,6 +56,11 @@ fn stepped(
     };
     let steps = read.len() + usize::from(derived.is_some());
     read.last().map(|(_, f)| (f.ty.kind, steps))
+}
+
+/// The type `n` names, read from `ty`: itself first, the newer declaration.
+pub(super) fn reached<'a>(o: &'a Ontology, ty: &'a TypeDecl, n: &TypeName) -> Option<&'a TypeDecl> {
+    (n == &ty.name).then_some(ty).or_else(|| o.ty(n).ok())
 }
 
 /// What `name`, the last of `steps` segments, reads among `fields`.
@@ -173,9 +175,9 @@ fn of_record_type(o: &Ontology, t: &TypeDecl, put: &mut dyn FnMut(&[Place], Vec<
             continue;
         };
         // `from.<field>` is the owner's record, `to.<field>` the target's.
-        let side = |p: &[FieldName]| match (p, o.ty(&r.target)) {
+        let side = |p: &[FieldName]| match (p, reached(o, t, &r.target)) {
             ([side, f], _) if side.as_str() == links::FROM => among(t.fields.iter(), f, 2),
-            ([side, f], Ok(to)) if side.as_str() == links::TO => among(to.fields.iter(), f, 2),
+            ([side, f], Some(to)) if side.as_str() == links::TO => among(to.fields.iter(), f, 2),
             _ => None,
         };
         let name = r.name.clone();
