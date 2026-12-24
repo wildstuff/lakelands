@@ -322,6 +322,9 @@ impl Call<'_> {
             declare::unless_a_migration(e)?;
             declare::tool_names(&probe, &to)?;
         }
+        // `probe` already holds the shape asked for, so what the migration
+        // adds or changes is judged against the lake as it stands.
+        declare::text_compared(&w.ontology, &probe, &to)?;
         // A view over the type, as its source or a merged one, reads the
         // shape the migration leaves: `declare` must still take each such
         // view against it, or the view would refuse every read after.
@@ -334,6 +337,9 @@ impl Call<'_> {
         views_over(&sees, &w.ontology, m)?;
         for v in &m.views {
             after.put(Declaration::Type(v.clone()), 0, None);
+        }
+        for v in &m.views {
+            declare::text_compared(&w.ontology, &after, &Declaration::Type(v.clone()))?;
         }
         // The refusal of a migration that takes away a field `reader` reads:
         // one the type, or a link type of it, has before it and not after.
@@ -1601,7 +1607,8 @@ impl Call<'_> {
         // one in force would refuse it as a tightening.
         let mut probe = w.ontology.clone();
         probe.value_types.remove(to.name.as_str());
-        declare::check_declaration(&probe, &Declaration::ValueType(to.clone()), false)?;
+        let declared = Declaration::ValueType(to.clone());
+        declare::check_over(&w.ontology, &probe, &declared, false)?;
         probe.put(
             Declaration::ValueType(to.clone()),
             current.version + 1,

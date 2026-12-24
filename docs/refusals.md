@@ -555,6 +555,7 @@ What a refusal is about.
 | `in_set_here` | — | in_set() has meaning in an object set's `where`, a trigger's `when` and a read's `where` | An `in_set` left where no set's filter stands. |
 | `kind_negates` | `expr` (String), `kind` (Kind) | `{expr}` has no meaning: it negates {kind} | A negation of what has no negative. |
 | `kind_sides` | `expr` (String), `left` (Kind), `right` (Kind) | `{expr}` has no meaning: its sides are {left} and {right} | Arithmetic over kinds that do not combine. |
+| `text_compared` | `expr` (String), `field` (FieldName), `declared` (StorageKind), `kind` (Kind) | `{expr}` can never hold: `{field}` is declared {declared}, and a text is not compared with {kind} | A comparison of a text field with what is no text: it never holds. |
 | `kind_takes_number` | `expr` (String), `kind` (Kind) | `{expr}` has no meaning: it takes a number, not {kind} | A number's function over what is no number. |
 | `kind_takes_date` | `expr` (String), `kind` (Kind) | `{expr}` has no meaning: it takes a date or an instant, not {kind} | A `setting` read on what is no date or instant. |
 | `minus_no_meaning` | `left` (Operand), `right` (Operand) | {left} minus {right} has no meaning | A difference of what are not two instants. |
