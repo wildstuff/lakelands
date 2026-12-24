@@ -195,9 +195,21 @@ pub(super) async fn until_building_within(
     field: &str,
     tries: u32,
 ) -> Result<bool, Failure> {
-    for _ in 0..tries {
+    polled(tries, || async {
         let d = l.describe_type(ty).await?;
-        if d.lifecycle.building.iter().any(|f| f.as_str() == field) {
+        Ok(d.lifecycle.building.iter().any(|f| f.as_str() == field))
+    })
+    .await
+}
+
+/// Asks `held` up to `tries` times, a millisecond apart, until it says
+/// yes; answers whether it did.
+pub(super) async fn polled<F: Future<Output = Result<bool, Failure>>>(
+    tries: u32,
+    mut held: impl FnMut() -> F,
+) -> Result<bool, Failure> {
+    for _ in 0..tries {
+        if held().await? {
             return Ok(true);
         }
         pause(Duration::from_millis(1)).await;
@@ -205,40 +217,41 @@ pub(super) async fn until_building_within(
     Ok(false)
 }
 
+/// Ingests the record `late`: beside a build, or into a copy.
+pub(super) async fn late(l: &Lake, size: u64) -> Held {
+    let row = json!({"n": size + 5, "s": "late"});
+    let late = l.ingest("late", vec![source_record("row", "late", row)]);
+    late.await.must("ingesting the record `late`")?;
+    Ok(())
+}
+
 /// Wait, up to a while, for a read to see a setting's record: the fold
 /// has applied it and the build is owed.
-pub(super) async fn until_appended(l: &Lake, key: &str) -> Result<bool, Failure> {
-    for _ in 0..2_000 {
-        if l.read(SETTING_TYPE, key).await.is_ok() {
-            return Ok(true);
-        }
-        pause(Duration::from_millis(1)).await;
-    }
-    Ok(false)
+pub(super) async fn until_appended(l: &Lake, key: &str) -> Held {
+    let read = polled(2_000, || async {
+        Ok(l.read(SETTING_TYPE, key).await.is_ok())
+    });
+    ensure!(read.await?, "`{key}` was never appended, so no build began");
+    Ok(())
 }
 
 /// Wait, up to a while, for a setting's record to be in the log and the
 /// head to name it: a read may be answered from a fold the head does not
 /// name yet, and a copy taken at the head must hold the setting a read
 /// already sees.
-pub(super) async fn until_logged(
-    l: &Lake,
-    store: &dyn LakeStore,
-    key: &str,
-) -> Result<bool, Failure> {
-    for _ in 0..2_000 {
-        let reply = l
-            .cat
-            .get(&l.own, &TypeName::from(SETTING_TYPE), get_at(key, None))
-            .await;
-        if let Ok(reply) = reply
-            && store.head().await.must("reading the head")? >= reply.position
-        {
-            return Ok(true);
-        }
-        pause(Duration::from_millis(1)).await;
-    }
-    Ok(false)
+pub(super) async fn until_logged(l: &Lake, store: &dyn LakeStore, key: &str) -> Held {
+    let ty = TypeName::from(SETTING_TYPE);
+    let logged = polled(2_000, || async {
+        let Ok(reply) = l.cat.get(&l.own, &ty, get_at(key, None)).await else {
+            return Ok(false);
+        };
+        Ok(store.head().await.must("reading the head")? >= reply.position)
+    });
+    ensure!(
+        logged.await?,
+        "`{key}` was never appended, so no build began"
+    );
+    Ok(())
 }
 
 /// Which of two futures answered first.
@@ -288,10 +301,7 @@ async fn a_setting_that_builds_in_parts_changes_no_answer_either_kind(
             let seen = seen.clone();
             let l = &l;
             async move {
-                ensure!(
-                    until_appended(l, key).await?,
-                    "`{key}` was never appended, so no build began"
-                );
+                until_appended(l, key).await?;
                 for _ in 0..20 {
                     let got = answers(l, size).await?;
                     seen.lock().expect("the answers").push(got);
@@ -342,10 +352,7 @@ async fn a_page_beside_the_build_is_whole_and_never_a_part_built_index(
         let seen = seen.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
+            until_appended(l, "sort_index.row").await?;
             for _ in 0..20 {
                 let got = page(l, "n", whole, 0).await?;
                 seen.lock().expect("the pages").push(got);
@@ -389,20 +396,8 @@ async fn a_write_beside_the_build_is_answered_before_the_setting_is(
         let done = done.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
-            l.ingest(
-                "late",
-                vec![source_record(
-                    "row",
-                    "late",
-                    json!({"n": size + 5, "s": "late"}),
-                )],
-            )
-            .await
-            .must("ingesting a record beside the build")?;
+            until_appended(l, "sort_index.row").await?;
+            late(l, size).await?;
             done.lock().expect("the order").push("write");
             Ok::<_, Failure>(())
         }
@@ -439,20 +434,8 @@ async fn a_record_written_beside_the_build_is_in_the_index_once_it_is_whole(
     let writer = {
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
-            l.ingest(
-                "late",
-                vec![source_record(
-                    "row",
-                    "late",
-                    json!({"n": size + 5, "s": "late"}),
-                )],
-            )
-            .await
-            .must("ingesting a record beside the build")?;
+            until_appended(l, "sort_index.row").await?;
+            late(l, size).await?;
             Ok::<_, Failure>(())
         }
     };
@@ -489,10 +472,7 @@ async fn a_record_retired_beside_the_build_is_not_in_the_index(store: Store, giv
     let writer = {
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
+            until_appended(l, "sort_index.row").await?;
             l.retire("row", retired).await?;
             Ok::<_, Failure>(())
         }
@@ -620,12 +600,7 @@ async fn a_setting_taken_back_between_two_parts_of_its_build_ends_clean(
                 until_building(l, "row", "n").await?,
                 "the build of `n` in parts ended before the setting was taken back"
             );
-            for _ in 0..2_000 {
-                if beside.load(Ordering::SeqCst) {
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+            polled(2_000, || async { Ok(beside.load(Ordering::SeqCst)) }).await?;
             l.retire(SETTING_TYPE, "sort_index.row").await?;
             Ok::<_, Failure>(())
         }
@@ -717,23 +692,14 @@ async fn a_setting_set_again_between_two_chunks_of_its_take_back_is_whole(
         let retiring = retiring.clone();
         let l = &l;
         async move {
-            for _ in 0..4_000 {
-                if retiring.load(Ordering::SeqCst) {
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+            polled(4_000, || async { Ok(retiring.load(Ordering::SeqCst)) }).await?;
             // The take-back's fold has landed once its record is retired,
             // and the drop runs its chunks behind it: a set now is a write
             // that lands between two of them.
-            let mut gone = false;
-            for _ in 0..4_000 {
-                if l.read(SETTING_TYPE, "sort_index.row").await.is_err() {
-                    gone = true;
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+            let gone = polled(4_000, || async {
+                Ok(l.read(SETTING_TYPE, "sort_index.row").await.is_err())
+            })
+            .await?;
             ensure!(
                 gone,
                 "the take-back's record was never retired, so the setting was not set again \
@@ -798,10 +764,7 @@ async fn a_type_declared_again_beside_the_build_is_whole_once_it_is(
         let seen = seen.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
+            until_appended(l, "sort_index.row").await?;
             for _ in 0..20 {
                 let got = answers(l, size).await?;
                 seen.lock().expect("the answers").push(got);
@@ -813,10 +776,7 @@ async fn a_type_declared_again_beside_the_build_is_whole_once_it_is(
     let declarer = {
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
+            until_appended(l, "sort_index.row").await?;
             // The same fields and one more: the type's shape moves while
             // its index builds, as a declaration that changes it does.
             let fields = vec![
@@ -882,10 +842,7 @@ async fn a_build_stopped_between_turns_is_finished_by_the_next_open(
         let l = &l;
         let made = l.set("sort_index.row", json!(["n"]));
         let done = async {
-            ensure!(
-                until_appended(l, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
+            until_appended(l, "sort_index.row").await?;
             Ok::<_, Failure>(())
         };
         match until_first(made, done).await {
@@ -987,10 +944,7 @@ async fn a_copy_taken_beside_the_build_imports_whole(store: Store, given: Given)
         let l = &l;
         let dir = dir.clone();
         async move {
-            ensure!(
-                until_logged(l, s, "sort_index.row").await?,
-                "`sort_index.row` was never appended, so no build began"
-            );
+            until_logged(l, s, "sort_index.row").await?;
             lakelands_core::export::write(s, &dir)
                 .await
                 .must("exporting the lake beside the build")?;

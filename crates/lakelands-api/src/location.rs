@@ -295,11 +295,13 @@ pub struct Limits {
     /// How long a held window may stay idle, in seconds, before it is
     /// dropped.
     pub held_window_secs: u32,
-    /// How long, in milliseconds, an open lake bound to an embedder waits
-    /// before it first asks again for the texts that failed for an outage.
+    /// How long, in milliseconds, an open lake bound to an embedder waits,
+    /// from the failure, an open or a bind, before it first asks again for
+    /// the texts that failed for an outage.
     pub embed_retry_first_ms: u32,
     /// The longest wait, in milliseconds, between two such asks; the wait
-    /// doubles from the first up to it.
+    /// doubles from the first up to it, eight times from the last failure
+    /// of a text that had not failed before, open or bind.
     pub embed_retry_max_ms: u32,
     /// The most records a whole-graph measure may reach; past it the
     /// measure is refused `too_large`, never cut. Also the largest

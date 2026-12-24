@@ -147,14 +147,14 @@ How long a held ingest window may stay idle before it is dropped. Windows past i
 
 ### `limits.embed_retry_first_ms`
 
-How long a lake open and bound to an embedder waits before it first asks again for the texts that failed for an outage; the wait doubles after each ask, eight times, up to `limits.embed_retry_max_ms`. An open or a bind asks at once and starts the count again.
+How long a lake open and bound to an embedder waits, from the failure, before it first asks again for the texts that failed for an outage; the wait doubles after each ask, up to `limits.embed_retry_max_ms`, for eight asks from the last failure of a text that had not failed before. An open or a bind asks at once and starts the count again.
 
 - **Takes:** milliseconds.
 - **Default:** `60000`.
 
 ### `limits.embed_retry_max_ms`
 
-The longest wait between two asks for the texts that failed for an outage.
+The longest wait between two asks for the texts that failed for an outage; the wait doubles up to it from `limits.embed_retry_first_ms`, counted from the failure, an open or a bind.
 
 - **Takes:** milliseconds.
 - **Default:** `3600000`.

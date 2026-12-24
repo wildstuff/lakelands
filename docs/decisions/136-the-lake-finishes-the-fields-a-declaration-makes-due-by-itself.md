@@ -278,3 +278,8 @@ Rejected: a sweep status of its own (a new public member, for what `error`,
 of entry (it misses a deferred write's calls, and changes the in-line
 decision), and a failure written beside the log (a new channel, and one a
 replay cannot read).
+
+- Amended 2026-12-25 (lakelands#2343): the timer's count starts at the
+  failure, and at the last failure of a call that had not failed before, so
+  an outage in a lake open for hours is asked again like one at its open.
+  Held by `EMBED_RETRIED_FROM_FAILURE` and `EMBED_RETRY_BOUNDED`.

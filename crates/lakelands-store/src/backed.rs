@@ -53,14 +53,13 @@
 //! fold names the fields the event leaves behind in [`Outputs::left`].
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
 use lakelands_api::engine::{After, ProjectionView, Scan};
 use lakelands_api::error::{Case, Exchange, Flaw, Part, Remote, Situation, damaged, lock};
 use lakelands_api::event::{Digest, Event, EventBody, Procedure};
 use lakelands_api::ontology::{EmbedDecl, FieldDecl, StorageKind, TypeDecl};
-use lakelands_api::record::{FieldMeta, Origin, Patch};
+use lakelands_api::record::{FieldMeta, Origin, Patch, StoredRecord};
 use lakelands_api::seam::{Accepted, CallCause, EmbedBackend, FunctionCall};
 use lakelands_api::write::{FunctionDecl, ProposalFilter, ProposalState, ProposedWrite};
 use lakelands_api::{
@@ -82,6 +81,9 @@ use crate::ontology::{Entry, Ontology};
 /// records a backfill makes due, so its memory stays bounded; the backend
 /// may split a batch further.
 pub(crate) const EMBED_BATCH: usize = 64;
+
+/// The rounds a timer asks again in after the last new failure ([`arm`]).
+const ROUNDS: u32 = 8;
 
 /// What a due call asks of which seam.
 #[derive(Clone, Debug, PartialEq)]
@@ -179,13 +181,12 @@ impl Outputs<'_> {
         plans: &'a crate::record::Plans,
         keys: &'a crate::sealing::Keys,
     ) -> Outputs<'a> {
-        let (staged, before, due, waiting) = (None, None, None, false);
         Outputs {
             view,
-            staged,
-            before,
-            due,
-            waiting,
+            staged: None,
+            before: None,
+            due: None,
+            waiting: false,
             plans,
             keys: Some(keys),
             apart: None,
@@ -201,9 +202,7 @@ impl Outputs<'_> {
     fn used(&self, source: &lakelands_api::SourceId) -> Result<Option<Arc<crate::sealing::List>>> {
         use crate::sealing::{List, USED, used_by};
         let input = used_by(source);
-        let staged = (self.staged).and_then(|s| s.get(&(USED.to_owned(), input.clone())));
-        let read = |(at, _): &&(Position, Value)| self.before.is_none_or(|before| *at < before);
-        if let Some((_, v)) = staged.and_then(|all| all.iter().rev().find(read)) {
+        if let Some(v) = self.staged(USED, &input) {
             return Ok(Some(Arc::new(List::of(v.clone()))));
         }
         match self.keys {
@@ -215,14 +214,17 @@ impl Outputs<'_> {
     /// What the lake recorded for a call, if anything: the transaction's
     /// last recording the reader may read, else the view's.
     fn recorded(&self, seam: &str, input: &Digest) -> Result<Option<Value>> {
-        let staged = self
-            .staged
-            .and_then(|s| s.get(&(seam.to_owned(), input.clone())));
-        let read = |(at, _): &&(Position, Value)| self.before.is_none_or(|before| *at < before);
-        match staged.and_then(|all| all.iter().rev().find(read)) {
-            Some((_, v)) => Ok(Some(v.clone())),
+        match self.staged(seam, input) {
+            Some(v) => Ok(Some(v.clone())),
             None => Ok(self.view.output(seam, input)?.map(|(_, v)| v)),
         }
+    }
+
+    /// The transaction's last recording the reader may read.
+    fn staged(&self, seam: &str, input: &Digest) -> Option<&Value> {
+        let all = self.staged?.get(&(seam.to_owned(), input.clone()))?;
+        let read = |(at, _): &&(Position, Value)| self.before.is_none_or(|before| *at < before);
+        all.iter().rev().find(read).map(|(_, v)| v)
     }
 }
 
@@ -259,16 +261,9 @@ pub fn seam(f: &FunctionDecl) -> String {
 /// The call a record's fields make of a function: `{ "function",
 /// "inputs", "config" }`.
 pub fn call_of(f: &FunctionDecl, fields: &BTreeMap<FieldName, Value>) -> Value {
-    let inputs: serde_json::Map<String, Value> = f
-        .inputs
-        .iter()
-        .map(|i| {
-            (
-                i.name().to_string(),
-                fields.get(i.name()).cloned().unwrap_or(Value::Null),
-            )
-        })
-        .collect();
+    let value = |n| fields.get(n).cloned().unwrap_or(Value::Null);
+    let inputs = (f.inputs.iter()).map(|i| (i.name().to_string(), value(i.name())));
+    let inputs: serde_json::Map<String, Value> = inputs.collect();
     json!({ "function": f.name, "inputs": inputs, "config": f.config })
 }
 
@@ -540,12 +535,7 @@ fn input_of(
     let mut todo = computer.inputs();
     let (mut seen, mut sources, mut read) = (BTreeSet::new(), BTreeSet::new(), Vec::new());
     while let Some(n) = todo.pop() {
-        let Some(f) = decl
-            .fields
-            .iter()
-            .find(|f| &f.name == n)
-            .filter(|_| seen.insert(n))
-        else {
+        let Some(f) = (decl.fields.iter()).find(|f| &f.name == n && seen.insert(n)) else {
             continue;
         };
         if f.erasable && fields.contains_key(n) {
@@ -575,12 +565,8 @@ fn input_of(
         .filter_map(|p| crate::sealing::sealed_at(firsts, *p))
         .min_by_key(rank);
     let first = firsts.first().map(|(k, _)| k);
-    let Some(key) = (version.map(|s| &s.key))
-        .or(oldest)
-        .or(first)
-        .or(sealing)
-        .cloned()
-    else {
+    let named = version.map(|s| &s.key);
+    let Some(key) = named.or(oldest).or(first).or(sealing).cloned() else {
         return Ok(Input::Plain(digest(call)));
     };
     let Some(keys) = outputs.keys else {
@@ -736,11 +722,8 @@ pub(crate) fn computed_order(
     o: &Ontology,
     t: &TypeDecl,
 ) -> std::result::Result<Vec<(FieldName, BTreeSet<FieldName>)>, Case> {
-    let mut waiting: Vec<(FieldName, BTreeSet<FieldName>)> = t
-        .fields
-        .iter()
-        .filter_map(|f| Some((f.name.clone(), computed_reads(o, f)?)))
-        .collect();
+    let computed = |f: &FieldDecl| Some((f.name.clone(), computed_reads(o, f)?));
+    let mut waiting: Vec<_> = t.fields.iter().filter_map(computed).collect();
     if let Some((n, _)) = waiting.iter().find(|(n, reads)| reads.contains(n)) {
         return Err(Case::ComputedReadsItself { field: n.clone() });
     }
@@ -811,16 +794,15 @@ pub(crate) fn settle_fields(
             continue;
         };
         if reads_waiting {
-            let had = fields.remove(&name).is_some();
-            let had_meta = metas.remove(&name).is_some();
-            if had || had_meta {
+            if fields.remove(&name).is_some() | metas.remove(&name).is_some() {
                 changed.push(name.clone());
             }
             waiting.insert(name);
             continue;
         }
+        let by = (decl, &computer);
         // One that reads a value erased or left behind takes its mark, uncalled.
-        if let Some(erased) = reads_gone((decl, &computer), (fields, metas), outputs.gone) {
+        if let Some(erased) = reads_gone(by, (fields, metas), outputs.gone) {
             let mark = (erased, !erased);
             let marked = |m: &FieldMeta| (m.erased, m.left_behind) == mark;
             if fields.contains_key(&name) || !metas.get(&name).is_some_and(marked) {
@@ -842,11 +824,8 @@ pub(crate) fn settle_fields(
         let Some(call) = call else {
             // An embedding with no text: no value, and metadata without an
             // error, which says there is nothing to embed.
-            let already = !fields.contains_key(&name)
-                && metas
-                    .get(&name)
-                    .is_some_and(|m| m.error.is_none() && computer.same_version(m));
-            if !already {
+            let empty = |m: &FieldMeta| m.error.is_none() && computer.same_version(m);
+            if fields.contains_key(&name) || !metas.get(&name).is_some_and(empty) {
                 fields.remove(&name);
                 metas.insert(name.clone(), meta(event, &computer, None, false));
                 changed.push(name.clone());
@@ -854,13 +833,7 @@ pub(crate) fn settle_fields(
             continue;
         };
         let seam = computer.seam();
-        let input = input_of(
-            (decl, &computer),
-            (fields, metas),
-            (outputs, event),
-            None,
-            &call,
-        )?;
+        let input = input_of(by, (fields, metas), (outputs, event), None, &call)?;
         let (input, sealed) = match input {
             Input::Plain(input) => (input, None),
             Input::Sealed(input, sealed) => (input, Some(sealed)),
@@ -903,9 +876,7 @@ pub(crate) fn settle_fields(
         } else {
             // No output yet (or a failure a declaration retries): the field
             // is cleared, without an error, until one is recorded.
-            let had = fields.remove(&name).is_some();
-            let had_meta = metas.remove(&name).is_some();
-            if had || had_meta {
+            if fields.remove(&name).is_some() | metas.remove(&name).is_some() {
                 changed.push(name.clone());
             }
             waiting.insert(name.clone());
@@ -1166,7 +1137,7 @@ pub(crate) fn call_now(
     w: &crate::lake::Writer,
     view: &dyn ProjectionView,
     ty: &TypeName,
-    record: Option<&lakelands_api::record::StoredRecord>,
+    record: Option<&StoredRecord>,
 ) -> Result<Vec<(FieldName, Digest)>> {
     let (Some(r), Ok(decl)) = (record, w.ontology.ty(ty)) else {
         return Ok(Vec::new());
@@ -1176,39 +1147,50 @@ pub(crate) fn call_now(
     }
     let draft = Draft::system(Timestamp(0), EventBody::LakeCreated { format: 0 });
     let event = crate::writes::provisional(lake, r.position, &draft);
-    let (mut fields, mut metas, mut due) = (r.fields.clone(), r.meta.clone(), Vec::new());
+    let (mut fields, mut metas) = (r.fields.clone(), r.meta.clone());
     // Its computed fields settled from nothing, so a call whose output the
     // record holds already is listed as one that waits.
     for (f, _) in backed_fields(&w.ontology, decl) {
         fields.remove(&f.name);
         metas.remove(&f.name);
     }
-    let mut outputs = Outputs {
-        view,
-        staged: None,
-        before: None,
-        due: Some(&mut due),
-        waiting: true,
-        plans: &w.plans,
-        keys: Some(&lake.keys),
-        apart: None,
-        gone: (&[], &[]),
-    };
-    let (o, lake_id) = (&w.ontology, &lake.id);
-    let (key, before) = ((&r.key, r.made), Some(&r.fields));
+    let due = due_now(lake, w, view, decl, (r, fields, metas), &event, true)?;
+    Ok(due.into_iter().map(|d| (d.field, d.input)).collect())
+}
+
+/// The calls [`settle_fields`] makes due over `r`, its fields and their
+/// metadata taken as given, at `event`.
+fn due_now(
+    lake: &Lake,
+    w: &crate::lake::Writer,
+    view: &dyn ProjectionView,
+    decl: &TypeDecl,
+    (r, mut fields, mut metas): (
+        &StoredRecord,
+        BTreeMap<FieldName, Value>,
+        BTreeMap<FieldName, FieldMeta>,
+    ),
+    event: &Event,
+    force: bool,
+) -> Result<Vec<Due>> {
+    let mut due = Vec::new();
     settle_fields(
-        o,
-        lake_id,
+        &w.ontology,
+        &lake.id,
         decl,
-        key,
-        before,
+        (&r.key, r.made),
+        Some(&r.fields),
         &mut fields,
         &mut metas,
-        &event,
-        true,
-        &mut outputs,
+        event,
+        force,
+        &mut Outputs {
+            due: Some(&mut due),
+            waiting: true,
+            ..Outputs::planning(view, &w.plans, &lake.keys)
+        },
     )?;
-    Ok(due.into_iter().map(|d| (d.field, d.input)).collect())
+    Ok(due)
 }
 
 /// The seam and digest an output is recorded under.
@@ -1282,41 +1264,13 @@ pub fn page(
         ..Draft::system(Timestamp(0), EventBody::LakeCreated { format: 0 })
     };
     let event = crate::writes::provisional(lake, o.cause, &draft);
+    let sweep = matches!(&o.of, Of::Sweep { retried, .. } if retried.is_some());
     let mut out = Vec::new();
     for r in rows {
         let mut due = Vec::new();
         if !r.retired && !r.is_ended() {
-            let (mut fields, mut metas) = (r.fields.clone(), r.meta.clone());
-            let mut outputs = Outputs {
-                view: view.as_ref(),
-                staged: None,
-                before: None,
-                due: Some(&mut due),
-                waiting: true,
-                plans: &w.plans,
-                keys: Some(&lake.keys),
-                apart: None,
-                gone: (&[], &[]),
-            };
-            let sweep = matches!(
-                o.of,
-                Of::Sweep {
-                    retried: Some(_),
-                    ..
-                }
-            );
-            settle_fields(
-                &w.ontology,
-                &lake.id,
-                decl,
-                (&r.key, r.made),
-                Some(&r.fields),
-                &mut fields,
-                &mut metas,
-                &event,
-                sweep,
-                &mut outputs,
-            )?;
+            let own = (&r, r.fields.clone(), r.meta.clone());
+            due = due_now(lake, &w, view.as_ref(), decl, own, &event, sweep)?;
             if !made.is_empty() {
                 due.retain(|d| made.contains(&d.field));
             }
@@ -1406,11 +1360,8 @@ fn made_here(lake: &Lake, decl: &TypeDecl) -> Vec<FieldName> {
         f.embed.as_ref().is_some_and(|m| m.model == e.model())
             && f.ty.dimensions == Some(e.dimensions())
     };
-    decl.fields
-        .iter()
-        .filter(makes)
-        .map(|f| f.name.clone())
-        .collect()
+    let made = decl.fields.iter().filter(makes);
+    made.map(|f| f.name.clone()).collect()
 }
 
 /// Make what fell due to the embedding backend bound now while none made it: on
@@ -1421,41 +1372,113 @@ fn made_here(lake: &Lake, decl: &TypeDecl) -> Vec<FieldName> {
 /// whose recorded output for its input is a failure that is not a refusal is
 /// asked again by that sweep; one refused for good never is, and another backed
 /// function that failed is made again by `recompute` alone. A retry that fails
-/// again records nothing. While the lake is open and bound, a timer owes the
-/// sweep again, first after `limits.embed_retry_first_ms` and then after twice
-/// the wait before, at most `limits.embed_retry_max_ms`, eight times; the next
-/// open or bind starts it over.
+/// again records nothing. The timer counts from the recorded failure ([`arm`]).
 pub(crate) fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
     if let Ok(own) = owe_waiting(turn) {
         apart(lake, own);
     }
+    if any_failed(turn).unwrap_or(true) {
+        arm(turn, Arc::downgrade(lake));
+    }
+}
+
+/// Start the timer that asks again for the embeddings that failed for an
+/// outage, in place of one that runs: first `limits.embed_retry_first_ms` after
+/// the failure, open or bind that starts it, then after twice the wait before,
+/// at most `limits.embed_retry_max_ms`. It ends once nothing failed is left, or
+/// eight rounds after the last failure of a call that had not failed before.
+fn arm(lake: &Lake, weak: Weak<Lake>) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
     };
-    let round = lake.retrying.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut retrying = lock(&lake.retrying);
+    *retrying = (retrying.0 + 1, ROUNDS);
+    let timer = retrying.0;
     let ms = |n: u32| std::time::Duration::from_millis(n.into());
-    let (first, longest) = (
-        ms(lake.limits.embed_retry_first_ms),
-        ms(lake.limits.embed_retry_max_ms),
-    );
-    let weak = Arc::downgrade(lake);
+    let mut wait = ms(lake.limits.embed_retry_first_ms);
+    let longest = ms(lake.limits.embed_retry_max_ms);
     runtime.spawn(async move {
-        for i in 0..8u32 {
-            tokio::time::sleep(first.saturating_mul(1 << i).min(longest)).await;
+        loop {
+            tokio::time::sleep(wait.min(longest)).await;
             let Some(lake) = weak.upgrade() else {
                 return;
             };
-            if lake.retrying.load(Ordering::SeqCst) != round {
+            let owe = exec::write(&lake, move |t: &Turn<'_>| match goes_on(t, timer, 1) {
+                true => Ok(Some(owe_waiting(t).unwrap_or_default())),
+                false => Ok(None),
+            });
+            let Ok(Some(own)) = owe.await else {
+                return;
+            };
+            drop(lake);
+            drain(&weak, own).await;
+            let Some(lake) = weak.upgrade() else {
+                return;
+            };
+            let on = exec::write(&lake, move |t: &Turn<'_>| Ok(goes_on(t, timer, 0)));
+            if !on.await.unwrap_or(false) {
                 return;
             }
-            if lake.embed().is_none() {
-                continue;
-            }
-            let owe = exec::write(&lake, owe_waiting).await;
-            drop(lake);
-            drain(&weak, owe.unwrap_or_default()).await;
+            wait = wait.saturating_mul(2).min(longest);
         }
     });
+}
+
+/// Whether `timer` has a round left and something to ask for, `spent` rounds
+/// taken from it; one that has not is over, and the next failure starts another.
+fn goes_on(lake: &Turn<'_>, timer: u64, spent: u32) -> bool {
+    let failed = any_failed(lake).unwrap_or(true);
+    let mut retrying = lock(&lake.retrying);
+    if retrying.0 != timer {
+        return false;
+    }
+    let on = failed && retrying.1 > 0;
+    retrying.1 = if on { retrying.1 - spent } else { 0 };
+    on
+}
+
+/// Whether an embedding the backend bound now makes failed for an outage.
+fn any_failed(lake: &Turn<'_>) -> Result<bool> {
+    if !lake.is_writer() || lake.embed().is_none() {
+        return Ok(false);
+    }
+    let view = lake.engine.view(None)?;
+    for entry in lake.writer().ontology.types.values() {
+        let made = made_here(lake, &entry.decl);
+        let failed = |m: Option<&FieldMeta>| m.is_some_and(|m| m.error.is_some() && !m.refused);
+        if !made.is_empty() && any_unmade(&*view, &entry.decl, &made, failed)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a live record of `decl` has a text for a field of `made` it holds no
+/// vector in, and `also` holds of that field's meta.
+fn any_unmade(
+    view: &dyn ProjectionView,
+    decl: &TypeDecl,
+    made: &[FieldName],
+    also: impl Fn(Option<&FieldMeta>) -> bool,
+) -> Result<bool> {
+    let unmade = |r: &StoredRecord| {
+        (decl.fields.iter().filter(|f| made.contains(&f.name))).any(|f| {
+            r.fields.get(&f.name).is_none_or(Value::is_null)
+                && also(r.meta.get(&f.name))
+                && (f.embed.as_ref()).is_some_and(|e| embed_text(e, &r.fields).is_some())
+        })
+    };
+    let mut after: Option<RecordKey> = None;
+    loop {
+        let keys = view.unvectored(&decl.name, made, after.as_ref(), EMBED_BATCH as u32)?;
+        if view.get_many(&decl.name, &keys)?.iter().any(unmade) {
+            return Ok(true);
+        }
+        match keys.last() {
+            Some(last) if keys.len() == EMBED_BATCH => after = Some(last.clone()),
+            _ => return Ok(false),
+        }
+    }
 }
 
 /// Make what `own` owes as [`settle`] does, but in a task of its own that
@@ -1520,34 +1543,7 @@ fn owe_waiting(lake: &Turn<'_>) -> Result<BTreeSet<Position>> {
                 }
             }
         }
-        if made.is_empty() || swept {
-            continue;
-        }
-        let mut after: Option<RecordKey> = None;
-        let waits = loop {
-            let keys = view.unvectored(ty, &made, after.as_ref(), EMBED_BATCH as u32)?;
-            let rows = view.get_many(ty, &keys)?;
-            let text = |r: &lakelands_api::record::StoredRecord| {
-                (entry.decl.fields.iter())
-                    .filter(|f| {
-                        made.contains(&f.name) && r.fields.get(&f.name).is_none_or(Value::is_null)
-                    })
-                    .any(|f| {
-                        f.embed
-                            .as_ref()
-                            .and_then(|e| embed_text(e, &r.fields))
-                            .is_some()
-                    })
-            };
-            if rows.iter().any(text) {
-                break true;
-            }
-            match keys.last() {
-                Some(last) if keys.len() == EMBED_BATCH => after = Some(last.clone()),
-                _ => break false,
-            }
-        };
-        if !waits {
+        if made.is_empty() || swept || !any_unmade(&*view, &entry.decl, &made, |_| true)? {
             continue;
         }
         let by = By {
@@ -1761,7 +1757,7 @@ async fn take(lake: &Arc<Lake>, whose: Whose) -> Result<Option<Batch>> {
                     }
                     continue;
                 }
-                if !bound(lake, &d.call) && (recorded.is_none() || d.retry) {
+                if asks && !bound(lake, &d.call) {
                     continue;
                 }
                 match batch.fits(&d) {
@@ -1878,7 +1874,8 @@ async fn make(
     // One job records the batch and settles its entries: a key the store
     // refuses stops its entry alone; any other failure is recorded where no
     // caller waits, else leaves what is not recorded owed, answers held.
-    let stopped = exec::write(lake, move |l| {
+    let weak = Arc::downgrade(lake);
+    exec::write(lake, move |l| {
         l.writer().held.extend(hold);
         let mut refused: BTreeMap<usize, Error> = BTreeMap::new();
         for (t, d, recorded) in &calls {
@@ -1901,11 +1898,24 @@ async fn make(
             }
             let c = took[*t].read.cause;
             let lone = alone.contains(&c) || !lock(&l.waiting).contains_key(&c);
+            let mut outage = retries(true, false, Some(output));
             match record(l, d.clone(), output.clone(), known.contains(&k)) {
                 Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),
-                Err(e) if lone => drop(record(l, d.clone(), json!({ "error": e.said() }), false)?),
+                Err(e) if lone => {
+                    record(l, d.clone(), json!({ "error": e.said() }), false)?;
+                    outage = true;
+                }
                 Err(e) => return Err(e),
+            }
+            // The one place a failure for an outage starts the timer.
+            if outage && !refused.contains_key(t) && matches!(d.call, Call::Embed { .. }) {
+                let left = lock(&l.retrying).1;
+                if left == 0 {
+                    arm(l, weak.clone());
+                } else if !retries(true, false, recorded.as_ref()) {
+                    lock(&l.retrying).1 = ROUNDS;
+                }
             }
             known.insert(k);
         }
@@ -1929,8 +1939,7 @@ async fn make(
         }
         Ok(stopped)
     })
-    .await?;
-    Ok(stopped)
+    .await
 }
 
 /// A batch as [`make`] asks it: the answers the lake holds or keeps for
@@ -2140,11 +2149,6 @@ fn proposed(lake: &Turn<'_>, took: Vec<(Owed, Vec<Proposing>)>) -> Result<()> {
     let view = lake.engine.view(None)?;
     // A record's call a pending proposal holds is not proposed again; the
     // same call on another record is (064).
-    let pending = ProposalFilter {
-        state: Some(ProposalState::Pending),
-        kind: Some(lakelands_api::write::ProposalKind::Compute),
-        ..Default::default()
-    };
     let call = |w: &ProposedWrite| match w {
         ProposedWrite::Compute {
             ty,
@@ -2156,7 +2160,7 @@ fn proposed(lake: &Turn<'_>, took: Vec<(Owed, Vec<Proposing>)>) -> Result<()> {
         _ => None,
     };
     let mut held = BTreeSet::new();
-    for p in view.proposals(&pending)? {
+    for p in view.proposals(&pending_computes())? {
         held.extend(p.write.as_ref().and_then(call));
     }
     let now = lake.clock(&mut w);
@@ -2306,6 +2310,7 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
     let output_at = latest
         .filter(|(_, v)| *v == output && !is_failure(v))
         .map(|(p, _)| p);
+    let carried = (output_at.is_none()).then(|| written.unwrap_or_else(|| output.clone()));
     let context = d.context;
     // An output computed from a source's erasable values is sealed under
     // that source's key, as they are (058).
@@ -2320,9 +2325,7 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
             EventBody::OutputRecorded {
                 seam: d.seam.clone(),
                 input: d.input.clone(),
-                output: output_at
-                    .is_none()
-                    .then(|| written.unwrap_or_else(|| output.clone())),
+                output: carried,
                 output_at,
                 field: Some((d.ty.clone(), d.key.clone(), d.field.clone())),
             },
@@ -2347,15 +2350,8 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
             &event,
             &w.settings,
             &mut Outputs {
-                view: view.as_ref(),
                 staged: Some(&staged),
-                before: None,
-                due: None,
-                waiting: false,
-                plans: &w.plans,
-                keys: Some(&lake.keys),
-                apart: None,
-                gone: (&[], &[]),
+                ..Outputs::planning(view.as_ref(), &w.plans, &lake.keys)
             },
         )?;
         if let Some(after) = after {
