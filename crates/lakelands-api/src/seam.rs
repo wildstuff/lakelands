@@ -585,10 +585,6 @@ numbers! {
         Queued = "lakelands_queue_depth",
         /// The log's last position, as the handle knows it.
         Tip = "lakelands_tip",
-    /// The position the projection stood at when this open's fold began:
-    /// told once, beside `Tip`, before the fold's first commit. 0 for a
-    /// fold of the whole log.
-    FoldFrom = "lakelands_fold_from",
         /// The position the projection is committed through.
         FoldedThrough = "lakelands_folded_through",
         /// 1 while a rebuild folds, else 0.
@@ -604,6 +600,10 @@ numbers! {
         /// seal and after a compact. The host refuses writes against its
         /// own disk budget from it; the store sets no limit.
         ProjectionBytes = "lakelands_projection_bytes",
+        /// The position the projection stood at when this open's fold began:
+        /// told once, beside `Tip`, before the fold's first commit. 0 for a
+        /// fold of the whole log.
+        FoldFrom = "lakelands_fold_from",
     }
 }
 
