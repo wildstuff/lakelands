@@ -1670,6 +1670,7 @@ pub const ALL: &[Check] = &[
     standby::STANDBY_FAILED,
     grid::GRID,
     metered::METERED,
+    metered::METERED_FOLD_FROM,
     metered::METERED_LEASE,
     metered::METERED_PROJECTION,
     window::WINDOW_AGGREGATE_JUDGES_A_LINKS_ENDS,

@@ -1629,6 +1629,7 @@ impl Lake {
         self.keys.unlist();
         let began = std::time::Instant::now();
         self.level(Level::Rebuilding, 1);
+        self.level(Level::FoldFrom, 0);
         // Told ended however the rebuild ends, a panic out of it included.
         let ended = Told(self, Level::Rebuilding, 0);
         let folded = (|| {
@@ -1737,6 +1738,7 @@ impl Lake {
             w.ahead.clone(),
             w.owed.clone(),
             w.failed,
+            w.from_owed,
         );
         let built = {
             let builder = builder.turn();
@@ -1773,7 +1775,14 @@ impl Lake {
                 Err(e)
             }
             Err(_) => {
-                (w.removals, w.forgotten, w.ahead, w.owed, w.failed) = before;
+                (
+                    w.removals,
+                    w.forgotten,
+                    w.ahead,
+                    w.owed,
+                    w.failed,
+                    w.from_owed,
+                ) = before;
                 Lake::discard_ahead(&self.location, self.seams.clone())?;
                 Ok(Swapped::Busy(built.ahead.is_some()))
             }

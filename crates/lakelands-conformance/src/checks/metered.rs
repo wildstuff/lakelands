@@ -9,13 +9,16 @@
 
 use std::sync::Mutex;
 
+use lakelands_api::engine::OpenMode;
 use lakelands_api::error::lock;
+use lakelands_api::event::{Event, EventId};
 use lakelands_api::seam::{Count, Level, Metered, Spread};
 
 use super::concurrency::items;
 use super::erasable::again;
 use super::forgotten::{Fails, failing};
-use crate::fixture::{doors, owner, type_of};
+use crate::Lines;
+use crate::fixture::{canonical_line, doors, owner, type_of};
 use crate::prelude::*;
 
 check!(
@@ -33,6 +36,12 @@ check!(
 check!(
     METERED_LEASE = a_bound_meter_is_told_a_lease_another_writer_took,
     "079: a handle opened with a meter whose lease another writer took tells it, at the append the engine refuses, the append failed and the lease held no more, its fence 0 (lakelands#1385)",
+    given
+);
+
+check!(
+    METERED_FOLD_FROM = a_bound_meter_is_told_where_each_fold_of_a_lake_with_events_begins,
+    "079: an open and a rebuild of a lake with events tell where the fold begins before they tell what is folded: 0 for an open for a rebuild and for a running handle's rebuild, the position folded through for an open behind the tip, and 0 again where a build ahead cannot be swapped in and the open folds in place",
     given
 );
 
@@ -267,4 +276,96 @@ async fn a_bound_meter_is_told_the_projections_bytes(store: Store, given: Given)
     );
     agrees("a compact").await?;
     Ok(())
+}
+
+/// A meter and the seams that bind it.
+fn metered() -> (Arc<Kept>, Seams) {
+    let kept = Arc::new(Kept::default());
+    let seams = Seams {
+        meter: Some(kept.clone()),
+        ..Seams::default()
+    };
+    (kept, seams)
+}
+
+/// What `kept` was told of its folds is `from`, the first of it before any
+/// position folded through.
+fn began(kept: &Kept, from: &[u64], what: &str) -> Held {
+    let told = lock(&kept.0).clone();
+    let first = |l: Level| told.iter().position(|t| t.2 == l.name());
+    let order = (first(Level::FoldFrom), first(Level::FoldedThrough));
+    ensure!(
+        kept.of(Level::FoldFrom.name()) == from && !matches!(order, (Some(a), Some(b)) if a > b),
+        "{what} told its folds begin at {:?}, not {from:?} before the fold: {told:?}",
+        kept.of(Level::FoldFrom.name())
+    );
+    Ok(())
+}
+
+async fn a_bound_meter_is_told_where_each_fold_of_a_lake_with_events_begins(
+    store: Store,
+    given: Given,
+) -> Held {
+    let l = items(store.as_ref()).await?;
+    l.upsert("item", "a", json!({"n": 1})).await?;
+    // Its catalog is a second reader of the projection, which refuses a swap.
+    drop(l);
+    let lake = store.lake().clone();
+    let events = log_events(store.as_ref()).await?;
+    let taken = |e: &&Event| matches!(e.body, EventBody::LeaseTaken { .. });
+    let (Some(taken), Some(last)) = (events.iter().find(taken), events.last()) else {
+        return Err(Failure::new(
+            "the lake's log holds its writer's `lease_taken`",
+        ));
+    };
+    let (kept, seams) = metered();
+    let nothing: Lines = Box::new(|_, _| (Vec::new(), 0));
+    let c = (given.continued)(Some(store), lake.clone(), nothing, OpenMode::Rebuild, seams);
+    let c = c.await.doing("opening the lake for a rebuild")?;
+    let store = c.opened.doing("opening the lake for a rebuild")?;
+    began(&kept, &[0], "an open for a rebuild")?;
+    lock(&kept.0).clear();
+    store.rebuild().await.must("rebuilding")?;
+    began(&kept, &[0], "a running handle's rebuild")?;
+
+    // Another writer's `lease_taken` past what the projection holds.
+    let (template, known_at) = (taken.clone(), last.known_at);
+    let line: Lines = Box::new(move |(tip, prev), fence| {
+        let (position, holder) = (tip.next(), "another writer".into());
+        let event = Event {
+            position,
+            id: EventId(format!("{:032x}", position.0)),
+            prev,
+            known_at,
+            fence,
+            body: EventBody::LeaseTaken { fence, holder },
+            ..template
+        };
+        (vec![canonical_line(event)], 0)
+    });
+    let (kept, seams) = metered();
+    let c = (given.continued)(Some(store), lake, line, OpenMode::Write, seams);
+    let c = c.await.doing("continuing the lake below the store")?;
+    let store = c.opened.doing("opening the lake behind its tip")?;
+    let folded = c.before.folded_through.map_or(0, |p| p.0);
+    began(&kept, &[folded], "an open behind the tip")?;
+
+    let Some(location) = given.location.clone() else {
+        return Ok(());
+    };
+    let built = (given.ahead)(location, Seams::default()).await;
+    if let Err(Error::Unbound { .. }) = &built {
+        return Ok(());
+    }
+    let through = built.must("building the projection ahead")?.through;
+    let ahead = through.map_or(0, |p| p.0);
+    let (kept, seams) = metered();
+    let fails: Fails = Default::default();
+    // The next open meets an older layout, and its swap another reader.
+    fails[3].store(1, Ordering::SeqCst);
+    fails[20].store(1, Ordering::SeqCst);
+    (given.fault)(store, seams, failing(&fails))
+        .await
+        .doing("opening the lake again over a build ahead")?;
+    began(&kept, &[ahead, 0], "an open whose swap was busy")
 }

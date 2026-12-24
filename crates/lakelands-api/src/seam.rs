@@ -600,9 +600,10 @@ numbers! {
         /// seal and after a compact. The host refuses writes against its
         /// own disk budget from it; the store sets no limit.
         ProjectionBytes = "lakelands_projection_bytes",
-        /// The position the projection stood at when this open's fold began:
-        /// told once, beside `Tip`, before the fold's first commit. 0 for a
-        /// fold of the whole log.
+        /// The position a fold begins after, told by every open that folds and
+        /// by every rebuild of a running handle, before its first commit. 0
+        /// for a fold of the whole log. A standby open and `take_over` tell
+        /// neither this nor `Tip`.
         FoldFrom = "lakelands_fold_from",
     }
 }

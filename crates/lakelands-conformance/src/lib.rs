@@ -13,24 +13,26 @@
 //!
 //! # Running it
 //!
-//! An engine's test implements [`Harness`], which opens a brand-new, empty lake
-//! for every check with the seams the runner hands it, and calls [`run_all`];
-//! the [`Report`] lists every pass and every failure, and the test fails unless
-//! [`Report::is_green`]. The suite never stops at the first failure, and a
-//! check that panics is reported as failed rather than taking the others down
-//! with it. It uses only std futures: the test that calls it brings the async
-//! runtime.
+//! An engine's test implements [`Harness`], which opens a brand-new,
+//! empty lake for every check with the seams the runner hands it, and
+//! calls [`run_all`]; the [`Report`]
+//! lists every pass and every failure, and the test fails unless
+//! [`Report::is_green`]. The suite never stops at the first failure, and
+//! a check that panics is reported as failed rather than taking the
+//! others down with it. It uses only std futures: the test that calls it
+//! brings the async runtime.
 //!
 //! # Adding a check
 //!
 //! A check is one `async fn(Store) -> Held` whose name is a sentence in
-//! snake_case, stating what must hold, and one `check!` line turning it into a
-//! [`Check`] constant, whose doc is its `about`. Adding a check is one new file
-//! in `checks/` (or one function in an existing file of the same subject) plus
-//! one line in the registry, [`checks::ALL`](crate::checks::ALL), in
-//! `checks/mod.rs`. Nothing else registers a check, and nothing else may run
-//! one. The helpers every check needs (principals, a small ontology, reading
-//! back) are in [`fixture`].
+//! snake_case, stating what must hold, and one `check!` line turning it
+//! into a [`Check`] constant, whose doc is its `about`. Adding a check
+//! is one new file in `checks/` (or one function in an existing file of
+//! the same subject) plus one line in the registry,
+//! [`checks::ALL`](crate::checks::ALL), in `checks/mod.rs`.
+//! Nothing else registers a check, and nothing else may run one. The
+//! helpers every check needs (principals, a small ontology, reading back)
+//! are in [`fixture`].
 //!
 //! A failure message is written for the person who reads the report: it
 //! says what was done, what came back and what the rule is, so the
@@ -306,8 +308,9 @@ pub trait Harness: Send + Sync {
         })
     }
 
-    /// How this harness reads the declarations at a lake's tip: the [`Tipper`]
-    /// a check of that door is given. A harness without one answers `unbound`.
+    /// How this harness reads the declarations at a lake's tip: the
+    /// [`Tipper`] a check of that door is given. A harness without one
+    /// answers `unbound`.
     fn tipper(&self) -> Tipper {
         Arc::new(|_, _| {
             Box::pin(async {
@@ -414,7 +417,8 @@ pub struct Given {
     pub continued: Continue,
     /// How the harness opens a twin of the check's lake.
     pub twin: Twin,
-    /// How the harness opens the check's lake again through a wrapped engine.
+    /// How the harness opens the check's lake again through a wrapped
+    /// engine.
     pub fault: Fault,
     /// Where the harness keeps the check's lake, if it can name it.
     pub location: Option<lakelands_api::Location>,
@@ -457,9 +461,10 @@ pub type Formatted = Arc<
         + Sync,
 >;
 
-/// Opens a standby beside the lake named, with `seams` and the engine [`Wrap`]
-/// makes of the harness's own, as `lakelands_store::standby` does: it follows
-/// the lake's writer and tries the lease at every interval given (076).
+/// Opens a standby beside the lake named, with `seams` and the engine
+/// [`Wrap`] makes of the harness's own, as `lakelands_store::standby`
+/// does: it follows the lake's writer and tries the lease at every
+/// interval given (076).
 pub type Standby = Arc<
     dyn Fn(lakelands_api::LakeId, Seams, std::time::Duration, Wrap) -> StandbyFuture + Send + Sync,
 >;
@@ -523,8 +528,9 @@ pub struct Leaving {
 /// that keeps no scratch answers it `unbound`.
 pub type Ahead = Arc<dyn Fn(lakelands_api::Location, Seams) -> AheadFuture + Send + Sync>;
 
-/// Measures the bytes the projection of the lake at a location of the harness's
-/// engine takes, without opening it (`lakelands_store::room_ahead`).
+/// Measures the bytes the projection of the lake at a location of the
+/// harness's engine takes, without opening it
+/// (`lakelands_store::room_ahead`).
 pub type Roomer = Arc<dyn Fn(lakelands_api::Location, Seams) -> RoomFuture + Send + Sync>;
 
 /// The future a [`Roomer`] answers.
@@ -534,8 +540,9 @@ pub type RoomFuture = Pin<Box<dyn Future<Output = lakelands_api::Result<u64>> + 
 pub type AheadFuture =
     Pin<Box<dyn Future<Output = lakelands_api::Result<BuiltAhead>> + Send + 'static>>;
 
-/// Reads the declarations in force at the tip of the lake at a location of the
-/// harness's engine, beside any writer (`lakelands_store::declared_at_tip`).
+/// Reads the declarations in force at the tip of the lake at a location of
+/// the harness's engine, beside any writer
+/// (`lakelands_store::declared_at_tip`).
 pub type Tipper = Arc<dyn Fn(lakelands_api::Location, Seams) -> TipFuture + Send + Sync>;
 
 /// The future a [`Tipper`] answers.
@@ -607,17 +614,19 @@ pub type Relimit = Arc<
 /// (lakelands#962). It is a seam of the suite, not of the store.
 pub type Twin = Arc<dyn Fn(lakelands_api::LakeId, Seams) -> FreshLake<'static> + Send + Sync>;
 
-/// Import the export in a directory as the lake named, of the harness's engine:
-/// into a brand-new lake, or, given a store, into the lake that store holds,
-/// which is closed first (an import must refuse it when it holds events).
+/// Import the export in a directory as the lake named, of the harness's
+/// engine: into a brand-new lake, or, given a store, into the lake that
+/// store holds, which is closed first (an import must refuse it when it
+/// holds events).
 pub type Import = Arc<
     dyn Fn(PathBuf, lakelands_api::LakeId, Option<Arc<dyn LakeStore>>, Seams) -> ImportFuture
         + Send
         + Sync,
 >;
 
-/// [`Import`] with the import's options: the log through a position only where
-/// one is given, and the keys listed as left behind only where someone says so.
+/// [`Import`] with the import's options: the log through a position
+/// only where one is given, and the keys listed as left behind only
+/// where someone says so.
 pub type ImportThrough = Arc<
     dyn Fn(
             PathBuf,
@@ -630,10 +639,11 @@ pub type ImportThrough = Arc<
         + Sync,
 >;
 
-/// Closes the lake a store holds, if one is given, appends lines to the log of
-/// the lake named, through its engine's seam and below the store, as another
-/// release's writer would, and opens the lake through the store in the mode
-/// named. A harness makes it of [`continue_below`] and [`below`].
+/// Closes the lake a store holds, if one is given, appends lines to the
+/// log of the lake named, through its engine's seam and below the store,
+/// as another release's writer would, and opens the lake through the
+/// store in the mode named. A harness makes it of [`continue_below`] and
+/// [`below`].
 pub type Continue = Arc<
     dyn Fn(
             Option<Arc<dyn LakeStore>>,
@@ -646,11 +656,12 @@ pub type Continue = Arc<
         + Sync,
 >;
 
-/// The lines a [`Continue`] appends, made from the log's tip and the fence of
-/// the lease they are appended under; none, to append nothing. Where the lake
-/// is not made yet they are its log from the start, and the tip they are told
-/// means nothing. With them, how many positions past the tip they leave the
-/// projection is then committed through, as no fold leaves it: 0 leaves the
+/// The lines a [`Continue`] appends, made from the log's tip and the
+/// fence of the lease they are appended under; none, to append nothing.
+/// Where the lake is not made yet they are its log from the start, and
+/// the tip they are told means nothing.
+/// With them, how many positions past the tip they leave the projection
+/// is then committed through, as no fold leaves it: 0 leaves the
 /// projection where it is.
 pub type Lines = Box<
     dyn FnOnce(
@@ -705,9 +716,10 @@ pub fn below(
     })
 }
 
-/// Appends `lines` to a lake's log through its engine's seam, under a lease
-/// taken for it and given back, commits the projection ahead of the log where
-/// they ask it, and reads the lake [`below`]: for a harness's [`Continue`].
+/// Appends `lines` to a lake's log through its engine's seam, under a
+/// lease taken for it and given back, commits the projection ahead of
+/// the log where they ask it, and reads the lake [`below`]: for a
+/// harness's [`Continue`].
 pub fn continue_below(
     opener: &dyn lakelands_api::engine::EngineOpener,
     location: &lakelands_api::Location,
@@ -1018,8 +1030,9 @@ fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     }
 }
 
-/// The next item of a stream, or `None` when it has ended: how a check drains
-/// the [`CommitStream`](lakelands_api::CommitStream) `ingest` answers.
+/// The next item of a stream, or `None` when it has ended: how a check
+/// drains the [`CommitStream`](lakelands_api::CommitStream) `ingest`
+/// answers.
 pub async fn next<S: Stream + Unpin + ?Sized>(stream: &mut S) -> Option<S::Item> {
     std::future::poll_fn(|cx| Pin::new(&mut *stream).poll_next(cx)).await
 }

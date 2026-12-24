@@ -714,10 +714,11 @@ async fn a_resumed_acts_events_stay_its_own(store: Store, reopen: Reopen) -> Hel
         Ok(())
     })
     .await?;
-    // A removal's act is stopped the same way: its `values_removed` and the
-    // first of its parts in the log, its version destroy failing before its
-    // `act_whole` (099). The handle the checks read through holds the lake's
-    // writer, so it is let go before the writer's next open.
+    // A removal's act is stopped the same way: its `values_removed` and
+    // the first of its parts in the log, its version destroy failing
+    // before its `act_whole` (099). The handle the checks read through
+    // holds the lake's writer, so it is let go before the writer's next
+    // open.
     drop(l);
     let l = Lake::of(store.as_ref());
     let web: SourceId = "web".into();
@@ -1031,29 +1032,32 @@ check! { FORGET_EXPECTED_TIME = the_expected_time_follows_the_lakes_last_rebuild
 check! { FORGET_SET = several_sources_are_forgotten_in_one_act, "058, extended (lakelands#1183): `forget_sources_preflight` over a set answers each source's report in id order, a record the set's sources alone brought retired under the first of them and one another hand wrote co-owned, with one id and one expected time; a set of one answers as `forget_preflight` does, its id included; a set that is empty, names a source twice or names one the log holds no event of is refused, by the preflight and the act, appending nothing, as is a stale report over the set; `forget_sources` with the report appends one `source_forgotten` for each source and rebuilds the projection once, after which every value of the set reads as erased, at the head and as of before, an ingest from each is refused, and another source's values stay; forgetting the set again appends nothing", given }
 check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes, "058, extended (lakelands#1183): a set holding a source forgotten already and one not appends a `source_forgotten` for the new one only, its preflight's id accepted, and judges retirement over the whole set: a record only the two wrote is retired, where the new one's own preflight keeps it co-owned by the source forgotten before; a set act whose rebuild fails after its append answers `act_unfinished` at the head it appended to and owes the rebuild (lakelands#1485), and the set's repeat runs it, appending nothing, after which crm's values, and what is computed from them, read as erased at the head and as of before; once it ran, a repeat rebuilds nothing", given }
 
-/// How many of the next reclaims, and of the next clears a rebuild begins with,
-/// fail; the rebuild rate the engine states, where not 0; how many of the next
-/// writer's opens meet a projection an older build laid out, so the store opens
-/// it for a rebuild (lakelands#1152); and how many clears ran, one for each
-/// rebuild (lakelands#1183); which of the next commits of a transaction that
-/// dropped a key's states fails, counting from 1; how many keys' states were
-/// dropped (lakelands#1120); how many times the engine reported its active
-/// segment's bytes (lakelands#1309); how many of the next appends find the
-/// lease another writer took, and whether that writer gives it up at the next
-/// take of the lease (lakelands#1385); how many milliseconds each reclaim waits
-/// before it runs (lakelands#1486); how many of the next steps of a build fail,
-/// so a build stops between its turns; and which of the next appends the writer
-/// means to make fails as a storage fault that keeps its lease, so the act it
-/// was appending stops between its turns and is left owed (099); how many whole
-/// compactions, a full `VACUUM` where the engine has one, the projection was
-/// asked for; and how many of the next views of the projection cannot be had
-/// now, and how many are refused as naming a field `planted` the type does not
-/// have, after how many of the next views are had as asked (123); and how many
-/// of the next appends land and then answer that the lease was lost, the commit
-/// in doubt, and how many are refused so, appending nothing; either gives the
-/// lease up first (126); and how many output rows of a seam outside `sys:` the
-/// projection was asked to put (lakelands#2105).
-pub type Fails = Arc<[AtomicU32; 20]>;
+/// How many of the next reclaims, and of the next clears a rebuild
+/// begins with, fail; the rebuild rate the engine states, where not 0;
+/// how many of the next writer's opens meet a projection an older build
+/// laid out, so the store opens it for a rebuild (lakelands#1152); and
+/// how many clears ran, one for each rebuild (lakelands#1183); which of
+/// the next commits of a transaction that dropped a key's states fails,
+/// counting from 1; how many keys' states were dropped (lakelands#1120);
+/// how many times the engine reported its active segment's bytes
+/// (lakelands#1309); how many of the next appends find the lease another
+/// writer took, and whether that writer gives it up at the next take of
+/// the lease (lakelands#1385); how many milliseconds each reclaim waits
+/// before it runs (lakelands#1486); how many of the next steps of a
+/// build fail, so a build stops between its turns; and which of the next
+/// appends the writer means to make fails as a storage fault that keeps
+/// its lease, so the act it was appending stops between its turns and is
+/// left owed (099); how many whole compactions, a full `VACUUM`
+/// where the engine has one, the projection was asked for; and how many
+/// of the next views of the projection cannot be had now, and how many
+/// are refused as naming a field `planted` the type does not have, after
+/// how many of the next views are had as asked (123); and how many of
+/// the next appends land and then answer that the lease was lost, the
+/// commit in doubt, and how many are refused so, appending nothing; either
+/// gives the lease up first (126); and how many output rows of a seam
+/// outside `sys:` the projection was asked to put (lakelands#2105); and
+/// how many of the next swaps find another reader.
+pub type Fails = Arc<[AtomicU32; 21]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1168,6 +1172,10 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         self.inner.mark_built()
     }
     fn swap(&self, lease: &Lease) -> lakelands_api::Result<Option<Position>> {
+        if fails(&self.fails, 20) {
+            let lake = self.lake().to_string();
+            return Err(Error::unavailable(Situation::SwapBusy { lake }));
+        }
         self.inner.swap(lease)
     }
     fn may_swap(&self) -> lakelands_api::Result<bool> {
@@ -1200,9 +1208,10 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         self.inner.tip()
     }
     fn append(&self, lease: &Lease, events: &[CanonicalEvent]) -> lakelands_api::Result<()> {
-        // Index 12: the nth append from here fails, the ones before it landing,
-        // and the writer keeps its lease: the act stops at the border the check
-        // armed for, owed, and the writer writes on. 0: no stop.
+        // Index 12: the nth append from here fails, the ones before it
+        // landing, and the writer keeps its lease: the act stops at the
+        // border the check armed for, owed, and the writer writes on. 0:
+        // no stop.
         let left = &self.fails[12];
         if left.load(Ordering::SeqCst) > 0 && left.fetch_sub(1, Ordering::SeqCst) == 1 {
             return Err(crashed());
