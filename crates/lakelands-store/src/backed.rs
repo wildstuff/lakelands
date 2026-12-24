@@ -1392,7 +1392,7 @@ fn arm(lake: &Lake, weak: Weak<Lake>) {
         return;
     };
     let mut retrying = lock(&lake.retrying);
-    *retrying = (retrying.0 + 1, ROUNDS);
+    *retrying = (retrying.0 + 1, Some(ROUNDS));
     let timer = retrying.0;
     let ms = |n: u32| std::time::Duration::from_millis(n.into());
     let mut wait = ms(lake.limits.embed_retry_first_ms);
@@ -1432,9 +1432,9 @@ fn goes_on(lake: &Turn<'_>, timer: u64, spent: u32) -> bool {
     if retrying.0 != timer {
         return false;
     }
-    let on = failed && retrying.1 > 0;
-    retrying.1 = if on { retrying.1 - spent } else { 0 };
-    on
+    let left = retrying.1.filter(|left| failed && *left > 0);
+    retrying.1 = left.map(|left| left - spent);
+    left.is_some()
 }
 
 /// Whether an embedding the backend bound now makes failed for an outage.
@@ -1910,11 +1910,10 @@ async fn make(
             }
             // The one place a failure for an outage starts the timer.
             if outage && !refused.contains_key(t) && matches!(d.call, Call::Embed { .. }) {
-                let left = lock(&l.retrying).1;
-                if left == 0 {
+                if lock(&l.retrying).1.is_none() {
                     arm(l, weak.clone());
                 } else if !retries(true, false, recorded.as_ref()) {
-                    lock(&l.retrying).1 = ROUNDS;
+                    lock(&l.retrying).1 = Some(ROUNDS);
                 }
             }
             known.insert(k);
