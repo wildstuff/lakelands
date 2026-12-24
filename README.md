@@ -178,25 +178,20 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.42.0`.** Lakelands `0.42.0` is the `lakelands` CLI, its
+> **Status: `0.43.0`.** Lakelands `0.43.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1450 checks through the doors and 112 through the
+> conformance suite (1457 checks through the doors and 112 through the
 > engine seam), with 135 decision records and the event log at format
 > version 31, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.41.0` held (the numbers are issues), a type declares fields
-> no two records in force share, and a write may address a record by them
-> (record 133). An ingest window opens, stages across calls, then commits or
-> is abandoned, and a source that faults is told apart from one that ended.
-> A relation is carried by a member of the objects in a json array (record
-> 134). An embedding that failed for an outage is asked again and counted in
-> coverage, and a declaration answers once it is in force (record 136). A
-> type may keep its current state alone (record 137). Filters and ordering
-> on a text field compare it as text (lakelands#2062); the places still loose
-> are lakelands#2323.
-> The log format is 31: a lake of `0.41.0`, at format 30, is read, and a
-> writer's open carries it up to 31, after which `0.41.0` does not open it.
+> Beside what `0.42.0` held (the numbers are issues), a host can show how
+> far a rebuild has come: every open that folds and every rebuild of a
+> running handle tells where its fold begins (`FoldFrom`), beside the log's
+> tip and the position folded through (lakelands#2337). A rule that compares
+> a text field with a number, date, duration or yes/no is refused when it is
+> registered; rules a lake already holds keep running (lakelands#2335).
+> The log format stays 31: a lake of `0.42.0` opens as it is.
 > The lakes `0.23.0` and `0.24.0` made
 > through their doors stay kept, never edited, under
 > `docs/log-format/lakes/`.
@@ -323,7 +318,10 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.42.0` built what the status block above lists. `0.41.0` built
+milestones. `0.43.0` built what the status block above lists. `0.42.0` built
+fields that may be unique, an ingest window held across calls, relations by
+array member and a type that keeps its current state alone (records 133 to
+137). `0.41.0` built
 a refusal for good recorded apart, one flush for an append (record 132) and a
 SQLite lake that opens with less work, and decided unique fields and relations
 by array member (records 133 and 134). `0.40.0` built

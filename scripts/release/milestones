@@ -7,9 +7,7 @@
 # scripts/release/notes.sh reads it, and refuses a minor release whose
 # milestones are missing, misshapen or another release's
 # (docs/development.md, Releasing). A patch release has none.
-release 0.42.0
-- 🔑 **Fields may be unique.** A type declares fields no two records in force share, a write may address a record by them, and every engine and door enforces it (record 133).
-- 🪟 **An ingest can be held open.** A window opens, stages across calls, then commits or is abandoned, bounded by count; a source that faults is told apart from one that ended.
-- 🔗 **A relation may run through an array member.** A relation is carried by a member of the objects in a json array, and a changed member moves its edges (record 134).
-- 🧭 **Embeddings come back after an outage.** An embedding that failed for an outage is asked again and counted in coverage, and a declaration answers once it is in force (record 136).
-- 🔤 **Text filters and orders as text.** Filters and ordering on a text field compare it as text, never as the number or date it looks like; the places still loose are lakelands#2323.
+release 0.43.0
+- 📊 **A rebuild shows how far it has come.** A host is told where a fold begins (`FoldFrom`) beside the log's tip (`Tip`) and the position folded through (`FoldedThrough`), so it can compute done and total.
+- 🚫 **A text field compared as something else is refused.** A rule that compares a text field with a number, date, duration or yes/no is now refused when it is registered.
+- 🧱 **Stored rules keep running.** Rules a lake already holds run as before, and opening and importing a lake do not run the new check.
