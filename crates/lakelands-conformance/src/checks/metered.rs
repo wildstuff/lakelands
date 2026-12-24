@@ -20,7 +20,7 @@ use crate::prelude::*;
 
 check!(
     METERED = a_bound_meter_is_told_the_lakes_writes_its_tip_and_its_fold,
-    "079: a lake opened with a meter tells it, labelled with the lake and one engine name, the writes it made, alone and batched, as many as the batches' sizes add to; its tip and the position folded through, both last told at the head; its lease held, then held no more and its fence 0 once it is given up; a rebuild begun and ended; a checkpoint's seal; the time a read took; and every append both timed and counted",
+    "079: a lake opened with a meter tells it, labelled with the lake and one engine name, the writes it made, alone and batched, as many as the batches' sizes add to; its tip and the position folded through, both last told at the head, and before the fold where it began; its lease held, then held no more and its fence 0 once it is given up; a rebuild begun and ended; a checkpoint's seal; the time a read took; and every append both timed and counted",
     reopens
 );
 
@@ -118,6 +118,15 @@ async fn a_bound_meter_is_told_the_lakes_writes_its_tip_and_its_fold(
         "the tip was last told {:?} and the fold {:?}, the head is {head}",
         last(Level::Tip.name()),
         last(Level::FoldedThrough.name())
+    );
+    // The handle's open is the first to tell the fold.
+    let told = lock(&kept.0).clone();
+    let first = |l: Level| told.iter().position(|t| t.2 == l.name());
+    let (from, through) = (first(Level::FoldFrom), first(Level::FoldedThrough));
+    ensure!(
+        matches!((from, through), (Some(a), Some(b)) if a < b
+            && told[a].3 <= told[b].3 && told[b].3 <= head.0),
+        "the open told where its fold began at {from:?}, its fold at {through:?}: {told:?}"
     );
     let rebuilding = kept.of(Level::Rebuilding.name());
     ensure!(

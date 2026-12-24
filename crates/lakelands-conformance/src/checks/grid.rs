@@ -4,35 +4,33 @@
 //! `docs/decisions/024-probing-a-field-needs-the-right-to-read-it.md`,
 //! `docs/decisions/051-a-grant-may-admit-only-some-records.md`).
 //!
-//! A cell is a feature, a reader and a door. Each twin pair is one script
-//! run twice, so the two logs hold the same events in the same order. In
-//! a pair of values the part it hides is written otherwise in the second
-//! lake, each record its own value, ordered one way in the first and the
-//! other way in the second. In a pair of existence the second lake holds
-//! the hidden records and the links that reach them under the vault, each
-//! one record of a type no reader is shown, so that they are not there at
-//! all. The owner, who is shown everything, is the
-//! control: at a door that shows the hidden part its two answers must
-//! differ, or the twin hides nothing there. A red cell names its feature,
-//! reader, door and record, and the first place the two answers part. A
-//! cell red for an open issue is listed in [`KNOWN`] with that issue, and
+//! A cell is a feature, a reader and a door. Each twin pair is one script run
+//! twice, so the two logs hold the same events in the same order. In a pair of
+//! values the part it hides is written otherwise in the second lake, each
+//! record its own value, ordered one way in the first and the other way in the
+//! second. In a pair of existence the second lake holds the hidden records and
+//! the links that reach them under the vault, each one record of a type no
+//! reader is shown, so that they are not there at all. The owner, who is shown
+//! everything, is the control: at a door that shows the hidden part its two
+//! answers must differ, or the twin hides nothing there. A red cell names its
+//! feature, reader, door and record, and the first place the two answers part.
+//! A cell red for an open issue is listed in [`KNOWN`] with that issue, and
 //! must stay red until its fix removes it.
 //!
-//! The features stand on one lake beside the plain claims, trips and
-//! links, and a retired claim of each hidden owner's, held where `c9`
-//! is, which a count of the retired must not tell: a set of a set over
-//! each hidden field, a relation matched on
-//! values, and one under a condition over the hidden field, a relation
-//! whose target is a link type, and a view over a
-//! valid-timed type, the same view kept with a valid time of its own and
-//! a view of it that merges the type in, each read at a valid time. Each asks the doors that read
-//! it, of the records the hidden part reaches through it. The write doors
-//! come after every read, each of every reader in turn: a reference to the
-//! hidden record, written or computed, and a verb that reads across a
-//! reference into it are among them, a call on a link, and the accept and
-//! reject of the owner's proposals, of a record and of a call on a link.
-//! A call on a link comes before the unlinking, which retires the link. A
-//! report is compared without the counts it keeps whole.
+//! The features stand on one lake beside the plain claims, trips and links, and
+//! a retired claim of each hidden owner's, held where `c9` is, which a count of
+//! the retired must not tell: a set of a set over each hidden field, a relation
+//! matched on values, and one under a condition over the hidden field, a
+//! relation whose target is a link type, and a view over a valid-timed type,
+//! the same view kept with a valid time of its own and a view of it that merges
+//! the type in, each read at a valid time. Each asks the doors that read it, of
+//! the records the hidden part reaches through it. The write doors come after
+//! every read, each of every reader in turn: a reference to the hidden record,
+//! written or computed, and a verb that reads across a reference into it are
+//! among them, a call on a link, and the accept and reject of the owner's
+//! proposals, of a record and of a call on a link. A call on a link comes
+//! before the unlinking, which retires the link. A report is compared without
+//! the counts it keeps whole.
 //!
 //! Three pairs are of the ontology, of values only (lakelands#1074): the
 //! twins declare the same names, otherwise only in what a reader is not
@@ -356,9 +354,8 @@ impl Hidden {
         }
     }
 
-    /// The declarations of [`declarations`] as twin `b` of the pair holds
-    /// them: the part a pair of the ontology hides declared otherwise in
-    /// the second.
+    /// The declarations of [`declarations`] as twin `b` of the pair holds them:
+    /// the part a pair of the ontology hides declared otherwise in the second.
     fn declared(self, b: bool) -> Vec<Value> {
         let mut all = declarations();
         let named = |all: &mut Vec<Value>, name: &str| all.iter().position(|d| d["name"] == name);
@@ -811,11 +808,10 @@ impl Door {
             Components => said(cat.query(who, de(measure("components"))).await),
             Describe => said(cat.describe(who, Default::default()).await),
             DescribeType => said(cat.describe_type(who, &t, Default::default()).await),
-            // The listing unfiltered: an entry whose write is withheld has
-            // no type a filter could keep (lakelands#1008).
-            // Asked of a record, or of the link where a pair hides no
-            // record, in a pair of values, where the owner proposed a call on
-            // each link.
+            // The listing unfiltered: an entry whose write is withheld has no
+            // type a filter could keep (lakelands#1008). Asked of a record, or
+            // of the link where a pair hides no record, in a pair of values,
+            // where the owner proposed a call on each link.
             Proposals if !link || (ty == LINK && hidden == BobsLink && !gone) => {
                 said(cat.proposals(who, Default::default()).await)
             }
@@ -1095,11 +1091,10 @@ fn declarations() -> Vec<Value> {
 
 /// Declares the lake and writes it as twin `b` of a pair: each field
 /// `hidden` hides as [`hidden_value`] gives it, the first twin's values in
-/// both where the pair is of existence (`gone`), whose second twin writes
-/// each hidden record and link under the vault instead, one record of it.
-/// Beside the claims, trips and links stand the features. `c9` is held
-/// last. Answers the position a read as of one reads at, before a later
-/// write.
+/// both where the pair is of existence (`gone`), whose second twin writes each
+/// hidden record and link under the vault instead, one record of it. Beside the
+/// claims, trips and links stand the features. `c9` is held last. Answers the
+/// position a read as of one reads at, before a later write.
 async fn plain(
     l: &Lake,
     store: &dyn lakelands_api::LakeStore,
@@ -1411,10 +1406,9 @@ async fn owners(cats: [&dyn Catalog; 2], owner: &Principal, types: &BTreeSet<&st
 /// The instants the store stamps from its clock, by their member's name.
 const STAMPED: [&str; 3] = ["known_at", "seen_at", "proposed_at"];
 
-/// The answer with each stamped instant replaced by its rank among the
-/// answer's own: their order is kept, the clock dropped. Each twin's
-/// clock is its own, so instants are ranked within one answer, never
-/// across the two.
+/// The answer with each stamped instant replaced by its rank among the answer's
+/// own: their order is kept, the clock dropped. Each twin's clock is its own,
+/// so instants are ranked within one answer, never across the two.
 fn ranked(v: &mut Value) {
     fn each(v: &mut Value, f: &mut dyn FnMut(&mut Value)) {
         match v {
@@ -1432,11 +1426,10 @@ fn ranked(v: &mut Value) {
         }
     }
     // The head an answer was read at moves with every event, a set's
-    // memberships among them, which the hidden part moves: it is left out,
-    // and so are a proposal's id, which is a position, an ingest window's
-    // position and the delivery the store names it by, which is one, and
-    // how far a write's consequences reach, which tells that something
-    // reacted (006).
+    // memberships among them, which the hidden part moves: it is left out, and
+    // so are a proposal's id, which is a position, an ingest window's position
+    // and the delivery the store names it by, which is one, and how far a
+    // write's consequences reach, which tells that something reacted (006).
     let head = |ok: &mut Value| {
         if let Some(ok) = ok.as_object_mut() {
             ok.remove("through");

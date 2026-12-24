@@ -537,6 +537,7 @@ impl Lake {
         // lake with an act (lakelands#1232).
         let midway = from != Position::GENESIS && self.acts_known(w)?;
         w.zone = Some(crate::writes::Zone::new(&w.ontology, midway));
+        self.fold_begins(w, from.0.saturating_sub(1));
         let folded = (|| {
             for page in self.pages(from) {
                 self.fold_all(w, &page?, Reads::default(), true)?;
@@ -1748,6 +1749,7 @@ impl Lake {
                 std::mem::swap(&mut w.ahead, &mut b.ahead);
                 std::mem::swap(&mut w.owed, &mut b.owed);
                 std::mem::swap(&mut w.failed, &mut b.failed);
+                std::mem::swap(&mut w.from_owed, &mut b.from_owed);
             };
             lend(w, &mut b);
             b.rebuilding = how == Beside::Rebuild;

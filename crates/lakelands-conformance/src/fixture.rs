@@ -1,5 +1,4 @@
-//! What every check needs: principals, a small ontology, and reading
-//! back.
+//! What every check needs: principals, a small ontology, and reading back.
 //!
 //! Stated in contract types only, so that a check reads as the rule it
 //! checks and an engine is never measured by anything but its doors.
@@ -922,10 +921,9 @@ pub async fn declared_below(
     appended_below(store, given, bodies.collect(), OpenMode::Write).await
 }
 
-/// Appends `bodies` below the store, each an event after the last as
-/// another writer's log holds it, and opens the lake again through the
-/// store in `mode`: in `Read` the projection stays where it was, behind
-/// the log.
+/// Appends `bodies` below the store, each an event after the last as another
+/// writer's log holds it, and opens the lake again through the store in `mode`:
+/// in `Read` the projection stays where it was, behind the log.
 pub async fn appended_below(
     store: super::Store,
     given: &super::Given,
@@ -1053,8 +1051,7 @@ pub fn migration(to: TypeDecl) -> lakelands_api::write::Migration {
     lakelands_api::write::Migration::to(to)
 }
 
-/// A value type `name` of `kind`, with no constraint, choices, format or
-/// scale.
+/// A value type `name` of `kind`, with no constraint, choices, format or scale.
 pub fn value_type(name: &str, kind: StorageKind) -> lakelands_api::ontology::ValueTypeDecl {
     lakelands_api::ontology::ValueTypeDecl {
         name: name.into(),
@@ -1096,8 +1093,7 @@ pub async fn recorded_outputs(
     outputs_from(store, Position::GENESIS).await
 }
 
-/// The `output_recorded` events of the lake's log from `from` on, oldest
-/// first.
+/// The `output_recorded` events of the lake's log from `from` on, oldest first.
 pub async fn outputs_from(
     store: &dyn LakeStore,
     from: Position,
@@ -1109,9 +1105,8 @@ pub async fn outputs_from(
     followed(store, from, &outputs).await
 }
 
-/// A view `name` over `invoice`, keyed by `partner`: `total` the sum of
-/// the partner's `amount`s, as a field of kind `total`, and `invoices`
-/// their count.
+/// A view `name` over `invoice`, keyed by `partner`: `total` the sum of the
+/// partner's `amount`s, as a field of kind `total`, and `invoices` their count.
 pub fn partner_totals(name: &str, total: StorageKind) -> TypeDecl {
     let fields = vec![
         field("partner", StorageKind::Text),
@@ -1479,13 +1474,12 @@ pub fn before(outcome: &Outcome) -> Position {
 /// One future of a check's concurrent callers.
 pub type Caller<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Drive every caller to its end together, in the check's one task, and
-/// answer their outputs in the callers' order. Each caller is polled
-/// whenever the task wakes, so while one waits on the lake (a write
-/// waits its turn at the writer, then runs on the blocking pool) the
-/// others go on: the calls overlap at the store as the calls of many
-/// clients do. No runtime is needed beyond the one the engine's test
-/// brings.
+/// Drive every caller to its end together, in the check's one task, and answer
+/// their outputs in the callers' order. Each caller is polled whenever the task
+/// wakes, so while one waits on the lake (a write waits its turn at the writer,
+/// then runs on the blocking pool) the others go on: the calls overlap at the
+/// store as the calls of many clients do. No runtime is needed beyond the one
+/// the engine's test brings.
 pub async fn join_all<T>(callers: Vec<Caller<'_, T>>) -> Vec<T> {
     let mut pending: Vec<Option<Caller<'_, T>>> = callers.into_iter().map(Some).collect();
     let mut done: Vec<Option<T>> = pending.iter().map(|_| None).collect();
@@ -1510,9 +1504,8 @@ pub async fn join_all<T>(callers: Vec<Caller<'_, T>>) -> Vec<T> {
         .collect()
 }
 
-/// Wait `d` without a runtime: a thread sleeps and wakes the task. For a
-/// check that must let the lake run on its own for a while, as a slow
-/// consumer does.
+/// Wait `d` without a runtime: a thread sleeps and wakes the task. For a check
+/// that must let the lake run on its own for a while, as a slow consumer does.
 pub async fn pause(d: std::time::Duration) {
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut started = false;
@@ -1557,9 +1550,8 @@ where
 }
 
 /// `learning`, a text `kind` and `cites`, a `json` field carrying the
-/// relation `cites` to `learning`, many to many (091), and a `note` to
-/// move the head by; then each learning, `kind` open, citing what it is
-/// given.
+/// relation `cites` to `learning`, many to many (091), and a `note` to move the
+/// head by; then each learning, `kind` open, citing what it is given.
 pub async fn learnings(l: &Lake, cited: &[(&str, Value)]) -> Held {
     let fields = vec![
         field("kind", StorageKind::Text),
@@ -1647,13 +1639,12 @@ pub async fn redescribed(l: &Lake, n: u64) -> Result<std::time::Duration, Failur
     Ok(times[2])
 }
 
-/// Asks `look` until it answers `Some`, every 50 ms for half a minute at
-/// most, and answers that, or `None` once the time is up. A declaration
-/// answers once it is in force, and its sweep is the lake's own task
-/// (136): a check that reads what the sweep makes waits here, asking what
-/// it reads — [`covered`] for an embedding, the field for a function's
-/// output until it holds a value or an error, the proposals for a sweep
-/// proposed.
+/// Asks `look` until it answers `Some`, every 50 ms for half a minute at most,
+/// and answers that, or `None` once the time is up. A declaration answers once
+/// it is in force, and its sweep is the lake's own task (136): a check that
+/// reads what the sweep makes waits here, asking what it reads — [`covered`]
+/// for an embedding, the field for a function's output until it holds a value
+/// or an error, the proposals for a sweep proposed.
 pub async fn swept<T, F: Future<Output = Result<Option<T>, Failure>>>(
     mut look: impl FnMut() -> F,
 ) -> Result<Option<T>, Failure> {

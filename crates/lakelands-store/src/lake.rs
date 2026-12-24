@@ -95,10 +95,9 @@ pub struct Writer {
     pub ontology: Ontology,
     /// The settings at the head.
     pub settings: BTreeMap<String, Value>,
-    /// What the appends left owed to the backings and
-    /// [`crate::backed::settle`] has not recorded yet, in the order handed
-    /// out. It is owed to the append that wrote its event, never to a fold
-    /// of the log (022, extended).
+    /// What the appends left owed to the backings and [`crate::backed::settle`]
+    /// has not recorded yet, in the order handed out. It is owed to the append
+    /// that wrote its event, never to a fold of the log (022, extended).
     pub owed: Vec<Owed>,
     /// The answers the backings gave, by seam and digest, until they are
     /// recorded: a batch whose recording failed is recorded from them by
@@ -114,15 +113,13 @@ pub struct Writer {
     /// The executors' answers whose append failed `unavailable`, oldest
     /// first: the next write appends them before it is decided (013).
     pub answers: Vec<Draft>,
-    /// The plans the fold, a step's walk and the write path compute
-    /// records by.
+    /// The plans the fold, a step's walk and the write path compute records by.
     pub plans: record::Plans,
-    /// The engine said this handle holds the lease no more: the session
-    /// it lived in closed under it (lakelands#979), or the lease is stale,
-    /// another writer's now or no one's (lakelands#1385). The next write,
-    /// rebuild or compaction takes the lease again before it decides
-    /// anything ([`Lake::regain`]); until its `lease_taken` is appended
-    /// this stays.
+    /// The engine said this handle holds the lease no more: the session it
+    /// lived in closed under it (lakelands#979), or the lease is stale, another
+    /// writer's now or no one's (lakelands#1385). The next write, rebuild or
+    /// compaction takes the lease again before it decides anything
+    /// ([`Lake::regain`]); until its `lease_taken` is appended this stays.
     pub lost: bool,
     /// The sources the log forgot that a fold has met (058): a fact of
     /// the log, so kept over a rebuild.
@@ -137,6 +134,8 @@ pub struct Writer {
     /// A rebuild is folding: an act it meets after its source's keys were
     /// destroyed has erased what they sealed.
     pub rebuilding: bool,
+    /// An open has yet to tell where its fold begins ([`Level::FoldFrom`]).
+    pub(crate) from_owed: bool,
     /// While a fold of the log runs: the sets it decides itself, from the
     /// first value it erased that each reads (lakelands#1232).
     pub(crate) zone: Option<crate::writes::Zone>,
@@ -223,11 +222,10 @@ pub(crate) fn ends_a_range(body: &EventBody) -> bool {
 /// store's own, which no seam records under (`docs/seams.md`).
 pub(crate) const RENAMES: &str = "sys:renames";
 
-/// The prefix of every seam name of the store's own, [`RENAMES`] and the
-/// kept views' among them. A host's seams are named behind their kind's
-/// prefix (`function:`, `embed:`, `verb:`), so no door records under one.
-/// Every type name it begins is the store's own too, as no declared type
-/// name holds a `:`.
+/// The prefix of every seam name of the store's own, [`RENAMES`] and the kept
+/// views' among them. A host's seams are named behind their kind's prefix
+/// (`function:`, `embed:`, `verb:`), so no door records under one. Every type
+/// name it begins is the store's own too, as no declared type name holds a `:`.
 pub(crate) const OWN_SEAM: &str = "sys:";
 
 /// The store's own seam under which the projection keeps the rate of the
@@ -258,9 +256,8 @@ pub struct Lake {
     /// What the host plugged in. Its `embed` is taken into `embed` at
     /// open, where a bind replaces it.
     pub seams: Seams,
-    /// The embedding backend bound now: the one the open brought, or the
-    /// last `bind_embed`. A reader clones it and holds no lock across a
-    /// call.
+    /// The embedding backend bound now: the one the open brought, or the last
+    /// `bind_embed`. A reader clones it and holds no lock across a call.
     embed: Mutex<Option<Arc<dyn EmbedBackend>>>,
     /// The reranker bound now, as `embed` holds the embedding backend.
     rerank: Mutex<Option<Arc<dyn Reranker>>>,
@@ -285,8 +282,7 @@ pub struct Lake {
     /// What the lake weighs of those pages to choose an order index
     /// itself, and what it chose (`crate::choose`).
     pub(crate) choosing: Mutex<crate::choose::Choosing>,
-    /// The jobs that run beside the writer, one turn at a time
-    /// (`crate::road`).
+    /// The jobs that run beside the writer, one turn at a time (`crate::road`).
     pub(crate) road: Mutex<crate::road::Road>,
     /// The queue writes wait in for their turn at the writer, in the order
     /// they came ([`crate::exec::write`]).
@@ -340,8 +336,7 @@ pub struct Lake {
     /// The projection the fold writes to, scoped while a forgetting
     /// refolds the records its sources wrote ([`scrub`]).
     scoped: scrub::Scoped,
-    /// How the last forgetting this handle finished restated the
-    /// projection.
+    /// How the last forgetting this handle finished restated the projection.
     way: Mutex<Option<lakelands_api::write::ForgetWay>>,
     /// The end of the last act (058, 065, 099) this handle folded itself,
     /// or read at its open for the forgetting and removal acts the open
@@ -445,11 +440,10 @@ pub(crate) fn every(retired: bool) -> lakelands_api::engine::Scan {
     }
 }
 
-/// The settings a view holds, `ontology` being its own: the `value` of
-/// every live `sys.setting` record, by key, a restricted one too. A
-/// restriction hides the record from a reader; the value stays what the
-/// lake computes with, as the fold keeps it, so a read, a writer opened
-/// again and a rebuild agree.
+/// The settings a view holds, `ontology` being its own: the `value` of every
+/// live `sys.setting` record, by key, a restricted one too. A restriction hides
+/// the record from a reader; the value stays what the lake computes with, as
+/// the fold keeps it, so a read, a writer opened again and a rebuild agree.
 pub(crate) fn settings_in(
     view: &dyn ProjectionView,
     ontology: &Ontology,
@@ -707,6 +701,13 @@ impl Lake {
         }
     }
 
+    /// Tell, once an open, the position its fold begins after.
+    fn fold_begins(&self, w: &mut Writer, at: u64) {
+        if std::mem::take(&mut w.from_owed) {
+            self.level(Level::FoldFrom, at);
+        }
+    }
+
     /// The microseconds since `began`, observed as `n`.
     pub(crate) fn since(&self, n: Spread, began: Option<std::time::Instant>) {
         if let Some(t) = began {
@@ -831,14 +832,13 @@ impl Lake {
         self.level(Level::LeaseFence, 0);
     }
 
-    /// A lost writer takes the lease again before its next write, as an
-    /// open does: a greater fence, what another writer appended meanwhile
-    /// folded from the projection's mark, and a `lease_taken` in the log,
-    /// the first event under the new fence (lakelands#979). It is no
-    /// longer lost only once that is appended: a regain that took the
-    /// lease and failed after it goes on with that lease. Where another
-    /// holds the lease it is refused with the lease's situation, appends
-    /// nothing, and stays lost.
+    /// A lost writer takes the lease again before its next write, as an open
+    /// does: a greater fence, what another writer appended meanwhile folded
+    /// from the projection's mark, and a `lease_taken` in the log, the first
+    /// event under the new fence (lakelands#979). It is no longer lost only
+    /// once that is appended: a regain that took the lease and failed after it
+    /// goes on with that lease. Where another holds the lease it is refused
+    /// with the lease's situation, appends nothing, and stays lost.
     pub(crate) fn regain(&self, w: &mut Writer) -> Result<()> {
         if !w.lost {
             return Ok(());
@@ -950,7 +950,9 @@ impl Lake {
         } else {
             // A read-only handle reads what the writer folded: its head is
             // the projection's position, which it can be read at.
-            self.set_head(folded.map_or(0, |p| p.0));
+            let at = folded.map_or(0, |p| p.0);
+            self.fold_begins(w, at);
+            self.set_head(at);
             self.unleased();
         }
         // The head's shape, and where the last event that ends a range
@@ -963,15 +965,14 @@ impl Lake {
         Ok(())
     }
 
-    /// The shape at `view`'s position: the one known for a range that
-    /// holds it, or the head's where no event since the position ends a
-    /// range, built there first if a declaring append left it, or one
-    /// built from the view, kept in place of the known one that ends
-    /// first. A shape built from the view is kept only if no rebuild began
-    /// or ended while it was read and the projection is folded through its
-    /// position: one read from a projection cleared or half folded again
-    /// answers its read and nothing after it. A left one reads no
-    /// projection, and is kept only in its own place.
+    /// The shape at `view`'s position: the one known for a range that holds it,
+    /// or the head's where no event since the position ends a range, built
+    /// there first if a declaring append left it, or one built from the view,
+    /// kept in place of the known one that ends first. A shape built from the
+    /// view is kept only if no rebuild began or ended while it was read and the
+    /// projection is folded through its position: one read from a projection
+    /// cleared or half folded again answers its read and nothing after it. A
+    /// left one reads no projection, and is kept only in its own place.
     pub(crate) fn shape(&self, view: &dyn ProjectionView) -> Result<Arc<Shape>> {
         let at = view.position().map_or(0, |p| p.0);
         let held = lock(&self.shapes);
@@ -1142,14 +1143,13 @@ impl Lake {
         Ok(out)
     }
 
-    /// The head a preflight's id names and its act compares: `head` with
-    /// the `lease_taken`s and `checkpoint`s that end the log there passed
-    /// over. Each process that opens the lake for writing appends a lease,
-    /// the preflight's and the act's own among them, and may seal the
-    /// segment it ends; neither moves a record, key or declaration a
-    /// report is made from. Any other append moves this head
-    /// (lakelands#1469). Read back a page at a time: an idle lake gathers
-    /// a lease for every command run on it.
+    /// The head a preflight's id names and its act compares: `head` with the
+    /// `lease_taken`s and `checkpoint`s that end the log there passed over.
+    /// Each process that opens the lake for writing appends a lease, the
+    /// preflight's and the act's own among them, and may seal the segment it
+    /// ends; neither moves a record, key or declaration a report is made from.
+    /// Any other append moves this head (lakelands#1469). Read back a page at a
+    /// time: an idle lake gathers a lease for every command run on it.
     pub(crate) fn report_head(&self, head: Option<Position>) -> Result<Option<Position>> {
         const BACK: u64 = 16;
         let (mut end, mut restorer) = (head, Restorer::default());
@@ -1252,12 +1252,11 @@ impl Lake {
         self.timed().1 == 0
     }
 
-    /// How long an act that rebuilds a log of `events` and reclaims is
-    /// expected to hold the writer's lock, in milliseconds: the events at
-    /// the rate of the last rebuild this handle ran, measured over its
-    /// clear and fold, or before any at the engine's constant, and the
-    /// time of the last reclaim it ran, where it ran one. An estimate
-    /// either way.
+    /// How long an act that rebuilds a log of `events` and reclaims is expected
+    /// to hold the writer's lock, in milliseconds: the events at the rate of
+    /// the last rebuild this handle ran, measured over its clear and fold, or
+    /// before any at the engine's constant, and the time of the last reclaim it
+    /// ran, where it ran one. An estimate either way.
     pub(crate) fn expected_ms(&self, events: u64) -> u64 {
         let (rate, reclaim) = self.timed();
         let rate = match rate {
@@ -1307,12 +1306,11 @@ impl Lake {
         lock(&self.way).take()
     }
 
-    /// Finish what a forgetting (058) or a removal (065) left owed, as the
-    /// act itself does and the road beside the writer takes a crash between
-    /// its steps up (099): each source whose act the projection may still
-    /// hold the values of has its keys destroyed, the projection is
-    /// rebuilt, and the storage reclaimed ([`Self::reclaim`]). Each step is
-    /// idempotent.
+    /// Finish what a forgetting (058) or a removal (065) left owed, as the act
+    /// itself does and the road beside the writer takes a crash between its
+    /// steps up (099): each source whose act the projection may still hold the
+    /// values of has its keys destroyed, the projection is rebuilt, and the
+    /// storage reclaimed ([`Self::reclaim`]). Each step is idempotent.
     /// `None` where nothing was owed, and where the reclaim failed: the
     /// values are erased already, so a failed reclaim is owed and told,
     /// never an error (lakelands#1179).
@@ -1376,10 +1374,9 @@ impl Lake {
                 restating.push(act.clone());
             }
         }
-        // The records the owed sources wrote and the acts restate are
-        // refolded alone where nothing else reads them, and the
-        // projection rebuilt otherwise: either restates it as the log now
-        // reads.
+        // The records the owed sources wrote and the acts restate are refolded
+        // alone where nothing else reads them, and the projection rebuilt
+        // otherwise: either restates it as the log now reads.
         Ok(Some(match scrub.is_empty() && restating.is_empty() {
             true => scrub::Restate::nothing(),
             false => {
@@ -1585,9 +1582,8 @@ impl Lake {
         }))
     }
 
-    /// Keep this handle's rate of the last rebuild and time of the last
-    /// reclaim in the projection ([`TIMED`]), at `head`, in a transaction
-    /// of its own.
+    /// Keep this handle's rate of the last rebuild and time of the last reclaim
+    /// in the projection ([`TIMED`]), at `head`, in a transaction of its own.
     fn keep_timed(&self, head: Position) -> Result<()> {
         let (rate, ms) = self.timed();
         let timed = serde_json::json!({"rebuilt_rate": rate, "reclaim_ms": ms});
@@ -2097,10 +2093,9 @@ fn named(
     }
 }
 
-/// What an event names that only the store's fold makes, said as the
-/// refusal says it: a type of the kept form, an output under a seam of
-/// the store's own, or a record of a view. `None` for every event a door
-/// appends.
+/// What an event names that only the store's fold makes, said as the refusal
+/// says it: a type of the kept form, an output under a seam of the store's own,
+/// or a record of a view. `None` for every event a door appends.
 fn foreign(o: &Ontology, body: &EventBody) -> Option<Flaw> {
     let (ty, declares) = match body {
         EventBody::OutputRecorded { seam, .. } => {
@@ -2193,11 +2188,10 @@ fn last_act(view: &dyn ProjectionView) -> Result<Position> {
     }
 }
 
-/// The source the feed index keeps an event under, as the log names it
-/// before an erasure takes the seal away: the one its seal names first,
-/// else its envelope's. An ingest's seal names no other source than its
-/// envelope's; a reader refuses one that does
-/// (`lakelands_core::log::misplaced`).
+/// The source the feed index keeps an event under, as the log names it before
+/// an erasure takes the seal away: the one its seal names first, else its
+/// envelope's. An ingest's seal names no other source than its envelope's; a
+/// reader refuses one that does (`lakelands_core::log::misplaced`).
 pub(crate) fn indexed(e: &Event) -> Option<SourceId> {
     let sealed = e.sealed.as_ref().and_then(|s| s.source.as_ref());
     sealed.or(e.source.as_ref()).cloned()
@@ -2407,9 +2401,8 @@ impl Staged {
         }
     }
 
-    /// The type the view holds the records of `ty` under: the one they
-    /// had before the transaction, which a step of it may have moved them
-    /// from.
+    /// The type the view holds the records of `ty` under: the one they had
+    /// before the transaction, which a step of it may have moved them from.
     fn known<'a>(&'a self, ty: &'a TypeName) -> &'a TypeName {
         let moves = self.steps.iter().rev().filter_map(Step::migrated);
         moves.fold(ty, |t, s| s.origin(t))
