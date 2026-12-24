@@ -54,6 +54,7 @@ does, not its standard error quiet.
 | `lakelands_seals_total` | count | after a seal's checkpoint is folded |
 | `lakelands_queue_depth` | level | when a write joins the queue, and when a turn begins |
 | `lakelands_tip` | level | when the writer publishes its tip |
+| `lakelands_fold_from` | level | at every open that folds and every rebuild of a running handle, before its first commit: the position the fold begins after |
 | `lakelands_folded_through` | level | after each commit of the projection |
 | `lakelands_rebuilding` | level | 1 when a rebuild begins, 0 when it ends, by an unwind as well |
 | `lakelands_active_segment_bytes` | level | when the writer weighs its segment for a seal by size, on an engine that reports it |
@@ -65,6 +66,8 @@ does, not its standard error quiet.
 | `lakelands_commit_seconds` | spread | around each commit of the projection |
 | `lakelands_read_seconds` | spread | around a read that answers, from its view to its answer; a refused read is not timed |
 | `lakelands_batch_writes` | spread | the writes a turn decided together, whatever each answered; a write alone as one |
+
+From such a fold a host computes what is done, `lakelands_folded_through` less `lakelands_fold_from`, and the total, `lakelands_tip` less `lakelands_fold_from`. A standby open and `take_over` tell neither `lakelands_tip` nor `lakelands_fold_from`.
 
 Times are told in microseconds; a host exports them as it chooses.
 

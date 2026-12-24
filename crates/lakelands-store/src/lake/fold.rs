@@ -537,6 +537,7 @@ impl Lake {
         // lake with an act (lakelands#1232).
         let midway = from != Position::GENESIS && self.acts_known(w)?;
         w.zone = Some(crate::writes::Zone::new(&w.ontology, midway));
+        self.fold_begins(w, from.0.saturating_sub(1));
         let folded = (|| {
             for page in self.pages(from) {
                 self.fold_all(w, &page?, Reads::default(), true)?;
@@ -1628,6 +1629,7 @@ impl Lake {
         self.keys.unlist();
         let began = std::time::Instant::now();
         self.level(Level::Rebuilding, 1);
+        self.level(Level::FoldFrom, 0);
         // Told ended however the rebuild ends, a panic out of it included.
         let ended = Told(self, Level::Rebuilding, 0);
         let folded = (|| {
@@ -1736,6 +1738,7 @@ impl Lake {
             w.ahead.clone(),
             w.owed.clone(),
             w.failed,
+            w.from_owed,
         );
         let built = {
             let builder = builder.turn();
@@ -1748,6 +1751,7 @@ impl Lake {
                 std::mem::swap(&mut w.ahead, &mut b.ahead);
                 std::mem::swap(&mut w.owed, &mut b.owed);
                 std::mem::swap(&mut w.failed, &mut b.failed);
+                std::mem::swap(&mut w.from_owed, &mut b.from_owed);
             };
             lend(w, &mut b);
             b.rebuilding = how == Beside::Rebuild;
@@ -1771,7 +1775,14 @@ impl Lake {
                 Err(e)
             }
             Err(_) => {
-                (w.removals, w.forgotten, w.ahead, w.owed, w.failed) = before;
+                (
+                    w.removals,
+                    w.forgotten,
+                    w.ahead,
+                    w.owed,
+                    w.failed,
+                    w.from_owed,
+                ) = before;
                 Lake::discard_ahead(&self.location, self.seams.clone())?;
                 Ok(Swapped::Busy(built.ahead.is_some()))
             }

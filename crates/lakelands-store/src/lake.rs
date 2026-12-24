@@ -137,6 +137,8 @@ pub struct Writer {
     /// A rebuild is folding: an act it meets after its source's keys were
     /// destroyed has erased what they sealed.
     pub rebuilding: bool,
+    /// An open has yet to tell where its fold begins ([`Level::FoldFrom`]).
+    pub(crate) from_owed: bool,
     /// While a fold of the log runs: the sets it decides itself, from the
     /// first value it erased that each reads (lakelands#1232).
     pub(crate) zone: Option<crate::writes::Zone>,
@@ -707,6 +709,13 @@ impl Lake {
         }
     }
 
+    /// Tell, once an open, the position its fold begins after.
+    fn fold_begins(&self, w: &mut Writer, at: u64) {
+        if std::mem::take(&mut w.from_owed) {
+            self.level(Level::FoldFrom, at);
+        }
+    }
+
     /// The microseconds since `began`, observed as `n`.
     pub(crate) fn since(&self, n: Spread, began: Option<std::time::Instant>) {
         if let Some(t) = began {
@@ -950,7 +959,9 @@ impl Lake {
         } else {
             // A read-only handle reads what the writer folded: its head is
             // the projection's position, which it can be read at.
-            self.set_head(folded.map_or(0, |p| p.0));
+            let at = folded.map_or(0, |p| p.0);
+            self.fold_begins(w, at);
+            self.set_head(at);
             self.unleased();
         }
         // The head's shape, and where the last event that ends a range

@@ -874,11 +874,13 @@ impl lakelands_api::seam::Meter for Told {
 
 /// An open that folds tells the log's end before its first
 /// `FoldedThrough`, and tells `FoldedThrough` at each page it commits, in
-/// every mode that folds (lakelands#2193).
+/// every mode that folds (lakelands#2193); and before it where the fold
+/// begins: the projection's position, 0 for a rebuild, the tip where
+/// nothing is left to fold (lakelands#2337).
 #[test]
 fn an_open_that_folds_tells_the_tip_before_it_folds() {
     use lakelands_api::seam::Level;
-    let events = 2 * PAGE as u64 + 100;
+    let events = 3 * PAGE as u64 + 100;
     for mode in [OpenMode::Write, OpenMode::Rebuild] {
         let name = format!("tip-first-{mode:?}").to_lowercase();
         let opener = lakelands_engine_mem::MemoryOpener::new();
@@ -901,11 +903,17 @@ fn an_open_that_folds_tells_the_tip_before_it_folds() {
             }
         });
         let end = lake.head().0;
-        // A stop that left the projection behind the log.
+        // A stop that left the projection a page into the log.
         lake.engine.projection().clear().unwrap();
+        let page = lake.pages(Position::GENESIS).next().unwrap().unwrap();
+        let mut w = lock(&lake.writer);
+        lake.fold_all(&mut w, &page, Default::default(), true)
+            .unwrap();
+        drop(w);
+        let stopped = lake.engine.projection().folded_through().unwrap();
         drop((lake, cat));
         let meter = Arc::new(Told::default());
-        let _reopened = Lake::open(&location, seams(Some(meter.clone())), mode).unwrap();
+        let reopened = Lake::open(&location, seams(Some(meter.clone())), mode).unwrap();
         let told = lock(&meter.0).clone();
         let first = |l| told.iter().position(|(n, _)| *n == l);
         let (tip, folded) = (first(Level::Tip), first(Level::FoldedThrough));
@@ -913,6 +921,22 @@ fn an_open_that_folds_tells_the_tip_before_it_folds() {
         assert_eq!(told[tip.unwrap()].1, end, "{mode:?}: the log's end");
         let through = told.iter().filter(|(n, _)| *n == Level::FoldedThrough);
         assert!(through.count() >= 3, "{mode:?}: a commit for each page");
+        let from = first(Level::FoldFrom).unwrap();
+        assert!(Some(from) < folded, "{mode:?}: FoldFrom first, {told:?}");
+        let resumed = if mode == OpenMode::Write {
+            stopped.unwrap().0
+        } else {
+            0
+        };
+        assert_eq!(told[from].1, resumed, "{mode:?}: where the fold began");
+        drop(reopened);
+        for mode in [OpenMode::Write, OpenMode::Read] {
+            let meter = Arc::new(Told::default());
+            Lake::open(&location, seams(Some(meter.clone())), mode).unwrap();
+            let told = lock(&meter.0);
+            let of = |l| told.iter().find(|(n, _)| *n == l).map(|t| t.1);
+            assert_eq!(of(Level::FoldFrom), of(Level::Tip), "{mode:?}: {told:?}");
+        }
     }
 }
 

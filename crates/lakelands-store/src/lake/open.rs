@@ -154,6 +154,7 @@ impl Writer {
             removals: Vec::new(),
             ahead: BTreeSet::new(),
             rebuilding: false,
+            from_owed: false,
             zone: None,
             sized: None,
         }
@@ -185,6 +186,7 @@ impl Lake {
         // watches `FoldedThrough` knows how far it has to go; the tell
         // after the fold carries the tip the open's own appends move.
         lake.level(Level::Tip, tip_at);
+        lake.writer().from_owed = true;
         // The last reclaim's time is read before the rebuild replaces the
         // projection that keeps it.
         if rebuilds {

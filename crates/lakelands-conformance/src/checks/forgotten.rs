@@ -1055,8 +1055,9 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// the next appends land and then answer that the lease was lost, the
 /// commit in doubt, and how many are refused so, appending nothing; either
 /// gives the lease up first (126); and how many output rows of a seam
-/// outside `sys:` the projection was asked to put (lakelands#2105).
-pub type Fails = Arc<[AtomicU32; 20]>;
+/// outside `sys:` the projection was asked to put (lakelands#2105); and
+/// how many of the next swaps find another reader.
+pub type Fails = Arc<[AtomicU32; 21]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1171,6 +1172,10 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         self.inner.mark_built()
     }
     fn swap(&self, lease: &Lease) -> lakelands_api::Result<Option<Position>> {
+        if fails(&self.fails, 20) {
+            let lake = self.lake().to_string();
+            return Err(Error::unavailable(Situation::SwapBusy { lake }));
+        }
         self.inner.swap(lease)
     }
     fn may_swap(&self) -> lakelands_api::Result<bool> {
