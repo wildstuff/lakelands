@@ -31,6 +31,22 @@ and its rules are part of the contract:
   (lakelands#2323). A field read through a reference compares as the type
   it is read from declares it, in a verb's `requires` and in a constraint
   alike.
+  *Amended 2026-12-23 (lakelands#2335):* a rule holding a comparison that
+  this makes false whatever the record holds is refused where it is new or
+  changed, naming the field, its declared type and what it was compared
+  with. That is `==`, `!=`, `<`, `<=`, `>`, `>=` or `in` between a path
+  declared `text` and a side that is certainly a number, an instant, a
+  duration or a yes/no; a text literal, `null` and a kind only a record
+  settles are accepted, and so is a text literal against a date or number
+  field. It is checked in type, derived-relation and value-type
+  constraints and filters, derived fields, a view's `where` and measures
+  (a merged source's too), a verb's `requires`, preconditions and set
+  values, trigger conditions, aging rules, object sets and expression
+  functions, and in the migrations that change them. What the lake already
+  holds stands: it opens, imports, evaluates as before, and declared again
+  unchanged it is accepted, so that a host declaring its whole ontology at
+  start is not stopped by a rule it wrote earlier. A read's condition is
+  not judged: there the comparison is false and nothing is refused.
 - **Kinds that do not compare never match.** A number against text that
   is not a number, a boolean against anything but a boolean, a JSON value
   against anything but another: every operator is false, `!=` included,

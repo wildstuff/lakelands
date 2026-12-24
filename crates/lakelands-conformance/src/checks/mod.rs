@@ -183,6 +183,7 @@ mod stored_vectors;
 mod stranded;
 mod streaming;
 mod taken_lease;
+mod text_compared;
 mod thin;
 mod thinned;
 mod trigger_firing;
@@ -1659,6 +1660,12 @@ pub const ALL: &[Check] = &[
     export::INTEGER_DAMAGE,
     sized::SEALED_BY_SIZE,
     taken_lease::TAKEN_LEASE,
+    text_compared::AGING,
+    text_compared::DECLARED,
+    text_compared::ACCEPTED,
+    text_compared::ELSEWHERE,
+    text_compared::MIGRATED,
+    text_compared::STORED,
     standby::STANDBY,
     standby::STANDBY_FAILED,
     grid::GRID,

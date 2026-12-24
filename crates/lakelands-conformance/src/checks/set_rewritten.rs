@@ -149,11 +149,13 @@ async fn link(l: &Lake, from: &str, ok: serde_json::Value) -> Result<Outcome, Fa
 async fn a_migration_decides_the_sets_over_its_link_types(store: Store, given: Given) -> Held {
     let l = Lake::of(store.as_ref());
     l.declare(type_of("person", &[("name", Text)])).await?;
-    l.declare(doc("id", Text)).await?;
+    // Declared while `ok` is a boolean: `ok = true` over a text is refused.
+    l.declare(doc("id", Boolean)).await?;
     for (name, filter) in SETS {
         l.declare_as(object_set_on(name, LINKS, filter), name)
             .await?;
     }
+    l.migrate(doc("id", Text)).await?;
     l.upsert("person", "p1", json!({"name": "p"})).await?;
     l.upsert("doc", "d1", json!({"id": "d1", "code": "D1"}))
         .await?;

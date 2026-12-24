@@ -2342,7 +2342,8 @@ pub async fn nothing_that_never_acts_is_declared_on_a_view(store: Arc<dyn LakeSt
     let set = Declaration::ObjectSet(ObjectSetDecl {
         name: "busy".into(),
         of: "partner_totals".into(),
-        filter: "count > 0".into(),
+        // `count` is declared `text`: compared with a number it is refused.
+        filter: "count != '0'".into(),
         description: None,
         decided_at: Default::default(),
     });

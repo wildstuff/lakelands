@@ -934,6 +934,13 @@
    "right": "boolean"
   },
   {
+   "code": "text_compared",
+   "declared": "text",
+   "expr": "s",
+   "field": "f",
+   "kind": "boolean"
+  },
+  {
    "code": "kind_takes_number",
    "expr": "s",
    "kind": "boolean"

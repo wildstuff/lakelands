@@ -208,3 +208,52 @@ pub fn of(e: &Expr, field: Reads<'_>) -> Result<Option<Kind>, Case> {
         }
     })
 }
+
+/// Why a comparison of `e` can never hold: one side is a field declared
+/// `text`, the other certainly a number, an instant, a duration or a yes/no,
+/// and a text has no order or equality against any of them. Nested
+/// comparisons are walked too. Apart from [`of`], which a read's condition
+/// is judged by: there such a comparison is false and nothing is refused.
+pub fn text_compared(e: &Expr, field: Reads<'_>) -> Vec<Case> {
+    let mut found = Vec::new();
+    walk_compared(e, e, field, &mut found);
+    found
+}
+
+fn walk_compared(whole: &Expr, e: &Expr, field: Reads<'_>, found: &mut Vec<Case>) {
+    let mut pair = |a: &Expr, b: &Expr| {
+        for (text, other) in [(a, b), (b, a)] {
+            let Expr::Path { path } = text else { continue };
+            let Some((StorageKind::Text, n)) = field(path) else {
+                continue;
+            };
+            let Ok(Some(kind)) = of(other, field) else {
+                continue;
+            };
+            if n == path.len() && kind != Kind::Text {
+                found.push(Case::TextCompared {
+                    expr: super::print(whole),
+                    field: path[n - 1].clone(),
+                    declared: StorageKind::Text,
+                    kind,
+                });
+            }
+        }
+    };
+    match e {
+        Expr::Cmp { lhs, rhs, .. } => pair(lhs, rhs),
+        Expr::In { arg, list } => list.iter().for_each(|item| pair(arg, item)),
+        _ => {}
+    }
+    // The arguments of `in_force` name another type's fields, not this one's.
+    let elsewhere = matches!(
+        e,
+        Expr::Call {
+            func: Func::InForce,
+            ..
+        }
+    );
+    if !elsewhere {
+        super::children(e).for_each(|c| walk_compared(whole, c, field, found));
+    }
+}
