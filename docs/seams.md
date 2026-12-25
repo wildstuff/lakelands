@@ -1271,12 +1271,10 @@ record (`docs/decisions/022-functions-are-declarations.md`, extended):
 - `from` names a `sensitive` field only if the embedding field is
   `sensitive` too. A vector gives its text away to whoever can read it,
   and the text is sent to the operator's endpoint in any case.
-- It is declared only where the bound backend names the model and
-  answers the field's `dimensions`; otherwise the declaration is refused
-  as `Unbound`, naming what it needs. An embedding the type in force
-  holds with the same `from`, model and dimensions needs no backend,
-  since declared unchanged it makes nothing due; `recompute` of the type
-  always needs one. A due embedding whose backend is
+- It is declared whether or not the bound backend names the model and
+  answers the field's `dimensions`; until one that does is bound, what
+  is due waits. `recompute` of the type needs one, and is refused as
+  `Unbound` without, naming what it needs. A due embedding whose backend is
   gone, or names another model or other dimensions, when the call would
   be made is not made; the field waits. It is made, with the backend
   bound, when its record is written again, `recompute` names its type,
@@ -1315,9 +1313,10 @@ record (`docs/decisions/022-functions-are-declarations.md`, extended):
   alone records the refusal (lakelands#658). The others in its batch are
   embedded. One refused text in 64 costs 13 requests, all 64 refused cost
   127; a request that succeeds costs nothing more. Any other failure, and
-  an answer with the wrong number of vectors, ends the asking: it is
-  recorded for every text of the batch not answered yet, and the texts
-  answered before it keep their vectors.
+  an answer with the wrong number of vectors or a vector of another
+  length than the backend declares, ends the asking: it is recorded for
+  every text of the batch not answered yet, and the texts answered before
+  it keep their vectors.
 
 There is no default backend: without one, `search` ranks lexically and
 over vectors callers supply, and says in its answer which ranking it

@@ -37,7 +37,7 @@ check! { INGEST_CARDINALITY = ingest_holds_a_source_relations_cardinality_over_t
 check! { REDECLARED_TARGET = a_relation_declared_again_with_another_target_is_a_migration, "027 and 035, extended: a relation removed by migrate has its live links retired, and the preflight lists it under `dropped` with their number, none when none is live (lakelands#554); its link type stands with them as history, so declaring it again with another target would reshape them, and is refused, naming the link type" }
 check! { RESTRICTED_LINK = a_restricted_link_is_walked_only_with_the_restricted_grant, "035 and the retention hold: a link's edge comes from its own record, so a restricted link is walked only by a principal with the `restricted` grant" }
 check! { NARROWING = narrowing_a_relations_cardinality_is_refused_while_links_would_break, "027 and §2.3: narrowing a relation's cardinality is a migration, and its preflight refuses it while live links would break the narrower rule" }
-check! { LINK_CHECKS_MIGRATED = a_migration_meets_its_link_types_checks, "027, 028 and 035, extended (lakelands#1124): a link field that only the checks of its link type refuse (a `json` field named like a type, a derived field that depends on no field, one a function computes from an input the link does not hold, an embedding that is not derived) is refused alike, naming the link type under its owner's links, by `declare`, by a migration that keeps the owner's shape and by one that reshapes it, at the preflight and at the apply, appending nothing and leaving the link type undeclared, and an embedding on the links with no backend bound is refused as unbound by a reshaping migration, at the preflight and at the apply, and at the accept of one proposed while it was bound; a change only a migration may make is told after every other check, so `declare` tells such a fault before a reshape, and of several such changes the first, in a fixed order: the type's reshape, then each link type's, then a constraint added" }
+check! { LINK_CHECKS_MIGRATED = a_migration_meets_its_link_types_checks, "027, 028 and 035, extended (lakelands#1124): a link field that only the checks of its link type refuse (a `json` field named like a type, a derived field that depends on no field, one a function computes from an input the link does not hold, an embedding that is not derived) is refused alike, naming the link type under its owner's links, by `declare`, by a migration that keeps the owner's shape and by one that reshapes it, at the preflight and at the apply, appending nothing and leaving the link type undeclared; a change only a migration may make is told after every other check, so `declare` tells such a fault before a reshape, and of several such changes the first, in a fixed order: the type's reshape, then each link type's, then a constraint added" }
 
 const LT: &str = "sys.link.invoice.approved_by";
 pub(super) const SEPT: &str = "2026-09-01T00:00:00.000000Z";
@@ -1785,41 +1785,6 @@ async fn a_migration_meets_its_link_types_checks(store: Store) -> Held {
             "{what} leaves `{lt}` undeclared; it is described {shown:?}"
         );
     }
-    // An embedding no bound backend makes is refused as unbound by a
-    // reshaping migration too, at the preflight and at the apply.
-    let before = store.head().await.must("reading the head")?;
-    let embedded = json!([text("t"), {"name": "v", "type": {"kind": "vector", "dimensions": 3},
-        "authority": "derived", "embed": {"from": ["t"], "model": crate::backing::EMBED_MODEL}}]);
-    let to = bill("text", "text", Some(embedded), false);
-    let unbound = [
-        ("preflight", pre(to.clone()).await.map(drop)),
-        ("apply", apply(to.clone()).await.map(drop)),
-    ];
-    for (door, r) in unbound {
-        ensure!(
-            matches!(r, Err(Error::Unbound { .. })),
-            "an embedding on `signed_by`'s links with no backend bound is refused as unbound \
-             by a reshaping migration's {door}; it answered {r:?}"
-        );
-    }
-    head_unmoved(store.as_ref(), before, "an unbound embedding").await?;
-    // Proposed with its backend bound, it is refused at the accept once
-    // another model's backend is bound in its place.
-    let bind = |model| store.bind_embed(crate::backing::embedder_as(model, 3));
-    bind(crate::backing::EMBED_MODEL).must("binding the suite's backend")?;
-    let (migration, report) = (Box::new(migration(to)), Default::default());
-    let write = ProposedWrite::Migrate { migration, report };
-    let Ok(Outcome::Proposed { proposal, .. }) = l.cat.propose(&l.own, write, "v".into()).await
-    else {
-        return Err(Failure::new("proposing the reshape with its backend bound"));
-    };
-    bind("another-model").must("binding another model's backend")?;
-    let accepted = l.cat.accept(&l.own, &proposal).await;
-    ensure!(
-        matches!(accepted, Err(Error::Unbound { .. })),
-        "a reshape proposed with its backend bound is refused as unbound at the accept once \
-         another is bound; it answered {accepted:?}"
-    );
     // Of several changes only a migration may make, the first is told:
     // `checked_by`, dropped, is declared again to another target, which
     // reshapes the links its link type holds as history.

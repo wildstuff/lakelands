@@ -319,17 +319,13 @@ async fn a_hybrid_search_fuses_its_weighed_lexical_ranking(store: Store, reopen:
     }
     // Without a vector, over `e`, the embedding of `note`, declared where
     // the suite's backend is bound and searched where none is.
-    use super::embeddings::{reopen_failed, with_embedder};
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    use super::embeddings::opened;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let mut e = memo(true);
     e.fields
         .push(embedding("e", 2, &["note"], backing::EMBED_MODEL));
     Lake::of(store.as_ref()).migrate(e).await?;
-    let store = reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let store = opened(&reopen, store, None).await?;
     let l = Lake::of(store.as_ref());
     let fallback = json!({"mode": "hybrid", "text": "invoice", "field": "e"});
     let alone = search(&l, &l.own, fallback).await?;

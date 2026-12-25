@@ -132,7 +132,14 @@ impl Call<'_> {
                 Declaration::Type(w.ontology.as_declared(name)?)
             }
         };
-        self.check_bound(&declaration, None, None)?;
+        self.check_bound(&declaration)?;
+        if let Declaration::Type(t) = &declaration {
+            self.check_embeddings(t)?;
+            // A relation's fields embed on its link type's records.
+            for lt in links::link_types_of(t) {
+                self.check_embeddings(&lt)?;
+            }
+        }
         Ok(declaration)
     }
 
@@ -641,7 +648,7 @@ impl Call<'_> {
         bound: bool,
     ) -> Result<()> {
         judged_set((ontology, held), declarations, |d| match bound {
-            true => self.check_bound(d, Some(ontology), None),
+            true => self.check_bound(d),
             false => Ok(()),
         })
     }

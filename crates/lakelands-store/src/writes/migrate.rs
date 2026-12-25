@@ -1249,10 +1249,6 @@ impl Call<'_> {
                 links: moved,
             });
         }
-        // What `declare` needs bound, on the type and its link types, at
-        // the preflight as at the apply, once the renames it reads are
-        // judged, against the links stored too (lakelands#1124).
-        self.check_bound(&to, Some(&w.ontology), Some(m))?;
         for d in carried(&w.ontology, m) {
             let key = lakelands_core::engines::declaration_key(&d);
             let (kind, name) = key.split_once(' ').unwrap_or_default();

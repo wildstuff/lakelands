@@ -315,7 +315,7 @@ impl Call<'_> {
         if !Sight::held(self.who, &w.ontology).reads_all_fields() {
             declare::check_declaration(&w.ontology, &declaration, false)?;
         }
-        self.check_bound(&declaration, Some(&w.ontology), None)?;
+        self.check_bound(&declaration)?;
         self.verbs_still_read(&w.ontology, std::slice::from_ref(&declaration))?;
         let changed = (!w.ontology.in_force(&declaration)).then(|| declaration.clone());
         let set = (vec![declaration], changed.into_iter().collect());

@@ -212,9 +212,8 @@ Rejected:
 - **Not a faster declaration.** The writer turn that puts a declaration in
   force stays linear in its type's records (`docs/hosting.md`: 4.1–4.5 s per
   100 000). A sublinear turn needs a record of its own.
-- **Not a waiver of the unbound refusal.** A declaration with no embedding
-  backend bound is still refused as unbound; that is lakelands#2267, next
-  round.
+- **Not where a declaration is judged.** A declaration with no embedding
+  backend bound is taken, and its vectors wait (022, lakelands#2267).
 - **Not a retry of a refusal.** A refused text is final.
 - **Not a retry of other backings.** Backed functions other than embeddings
   keep 022's rule: a recorded failure is not called again except by a

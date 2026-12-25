@@ -46,7 +46,7 @@ async fn memo(store: &dyn LakeStore) -> Result<TypeDecl, Failure> {
 }
 
 /// `m` preflighted, then applied as its report says: the first refusal.
-async fn migrated(l: &Lake, m: Migration) -> lakelands_api::Result<()> {
+pub(super) async fn migrated(l: &Lake, m: Migration) -> lakelands_api::Result<()> {
     let report = l.cat.migrate(&l.own, m.clone()).await?;
     let applied = l.cat.migrate_apply(&l.own, m, &report.data.report_id);
     applied.await.map(|_| ())

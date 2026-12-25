@@ -1090,13 +1090,11 @@ async fn a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_a
     store: Store,
     reopen: crate::Reopen,
 ) -> Held {
-    use super::embeddings::{reopen_failed, with_embedder};
+    use super::embeddings::{opened, reopen_failed};
     use crate::backing::{
         EMBED_MODEL, KIND, embedded, embedder, made, plug, plug_text, unplug, unplug_text,
     };
-    let bound = || with_embedder(Some(embedder()));
-    let again = |e| reopen_failed("with the suite's backings", e);
-    let mut store = reopen(store, bound()).await.map_err(again)?;
+    let mut store = opened(&reopen, store, Some(embedder())).await?;
     let l = Lake::of(store.as_ref());
     let colour = |one_of: &[&str]| vt(json!({"name": "colour", "kind": "text", "one_of": one_of}));
     for decl in [status(&["open", "done"]), colour(&["red", "blue"])] {
@@ -1229,7 +1227,7 @@ async fn a_value_rename_calls_what_reads_the_new_value_and_no_recorded_failure_a
     let before = calls();
     let m = renamed(&["live", "done"], &[("active", "live")]);
     apply(store.as_ref(), &l, m).await?;
-    store = reopen(store, bound()).await.map_err(again)?;
+    store = opened(&reopen, store, Some(embedder())).await?;
     // The open asks again for the embedding that failed for an outage
     // (136), in a task of its own; the functions' failures stay.
     healed[6] = None;

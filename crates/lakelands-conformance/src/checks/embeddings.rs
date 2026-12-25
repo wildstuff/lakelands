@@ -13,12 +13,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lakelands_api::VerbName;
 
+use super::migrate::migrated;
 use super::search::doc_search;
 use crate::backing::{
-    EMBED_MODEL, EXECUTOR, UNREACHABLE, embedded, executed, plug_text, release, unplug_text,
+    EMBED_MODEL, EXECUTOR, LONG, LONG_SAID, TWICE, UNREACHABLE, embedded, executed, plug_text,
+    release, unplug_text,
 };
 use crate::fixture::{
-    derived, doors, get_at, owner, read, recorded_outputs, source_record, sourced,
+    computed_by, derived, doors, get_at, owner, read, recorded_outputs, source_record, sourced,
 };
 use crate::prelude::*;
 
@@ -27,8 +29,10 @@ check! { VECTOR_COVERAGE_ASKED = a_principals_coverage_counts_what_it_is_answere
 check! { EMBED_WRITE = a_write_embeds_its_text_and_records_the_vector, "022, extended, and the log format: the store embeds the joined `from` text after the write, records the vector as `output_recorded` under `embed:<model>` naming the field, and the field holds it, its metadata naming the model as its procedure", embedding }
 check! { EMBED_ONCE = the_same_text_is_embedded_once_whichever_record_asks, "002 and 022, extended: a vector recorded for a text under a model is read back for every later record with that text, and after a record's text changed and came back; the log holds one output per distinct text", embedding }
 check! { EMBED_REBUILD = a_rebuild_reads_the_vectors_back_without_embedding, "001 and 002: a rebuild folds the recorded vectors; the fields read as before and nothing is embedded", embedding }
-check! { EMBED_OTHER_MODEL = an_embedding_whose_model_the_backend_does_not_make_is_refused_at_declare, "022, extended: an embedding is declared only where the bound backend names its model and makes vectors of its dimensions; otherwise the declaration is refused as unbound", embedding }
-check! { EMBED_NO_BACKEND = an_embedding_without_a_backend_is_refused_at_declare, "022, extended: with no embedding backend bound, declaring an embedding is refused as unbound, naming the model" }
+check! { EMBED_OTHER_MODEL = an_embedding_of_another_model_or_dimensions_is_declared_and_waits, "022, extended (lakelands#2267): an embedding of another model, or of other dimensions, than the bound backend makes is declared, and a migration proposed where the backend makes it is accepted where it does not; no vector is stored and `vector_coverage` counts the records due", embedding }
+check! { EMBED_NO_BACKEND = an_embedding_declared_without_a_backend_waits_for_its_bind, "022, extended (lakelands#2267): with no embedding backend bound an embedding is declared; the field has no value and no error, `vector_coverage` counting the records with text due, through a writer's open with none, with another model or with other dimensions, until a backend of its model and dimensions is bound; a vector of another length than that backend declares, or two for one text, is no value but the call's failure, asked again at the next open", reopens }
+check! { EMBED_DIMENSIONS_CHANGED = a_vector_of_other_dimensions_is_not_the_calls_output, "022, extended (lakelands#2267): a vector recorded for the same text and model in other dimensions is no output of the call, and one answered after its field was migrated to other dimensions is not recorded, so a record of a field of the text's recorded dimensions is still filled without a call; the field waits for a new one, takes no error from it, and is filled when the backend of its dimensions is bound", reopens }
+check! { EMBED_SOURCES_CHANGED = an_embedding_redeclared_over_other_fields_waits_and_fills, "022 and 136, extended (lakelands#2267): redeclared over other fields with no backend bound, an embedding loses the vectors of the declaration before at once, is in no vector search until it is filled again, and is filled from the new fields at the bind", reopens }
 check! { EMBED_REDECLARED = a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_embeds_nothing_new, "022, extended: a change of `from` or `model` is a redeclaration that makes the field due on every live record, one call per distinct text; declaring it again unchanged reads the recorded vectors back", embedding }
 check! { EMBED_REDECLARED_PLAIN = a_redeclaration_that_computes_nothing_differently_derives_no_record_again, "022, extended (lakelands#2196): declaring an embedding-carrying type again with a change that touches none of what its fields compute (a plain field added) derives no record again, on a live declare and in the fold of the log after a rebuild; a change of `from` still does", embedding }
 check! { EMBED_RECOMPUTE_DERIVED = a_recompute_of_a_type_with_a_derived_field_retries_its_failed_embedding, "022, extended (lakelands#2196): `recompute` of a type appends it as declared, a derived field listing no input where the lake completes it; the fold compares it with the type in force in the completed form, so it is identical and retries a failed embedding", embedding }
@@ -46,16 +50,10 @@ check! { EMBED_NAMES_LATEST = a_fill_after_a_retry_names_the_new_output_and_a_fa
 /// output, and those that name one by `output_at`.
 async fn carried_and_named(
     store: &dyn LakeStore,
-    from: lakelands_api::Position,
-) -> Result<
-    (
-        Vec<lakelands_api::event::Event>,
-        Vec<lakelands_api::event::Event>,
-    ),
-    Failure,
-> {
+    from: Position,
+) -> Result<(Vec<Event>, Vec<Event>), Failure> {
     let outputs = outputs_from(store, from).await?;
-    let named = |e: &lakelands_api::event::Event| {
+    let named = |e: &Event| {
         matches!(
             e.body,
             EventBody::OutputRecorded {
@@ -68,9 +66,7 @@ async fn carried_and_named(
 }
 
 /// The seam, input and `output_at` of an `output_recorded`.
-fn call_of(
-    e: &lakelands_api::event::Event,
-) -> Option<(&str, &str, Option<lakelands_api::Position>)> {
+fn call_of(e: &Event) -> Option<(&str, &str, Option<Position>)> {
     match &e.body {
         EventBody::OutputRecorded {
             seam,
@@ -135,9 +131,7 @@ async fn a_vector_the_log_holds_is_named_by_its_position_not_carried_again(
     all_east(store.as_ref(), "after the declaration").await?;
     store.rebuild().await.must("rebuilding the lake")?;
     all_east(store.as_ref(), "after a rebuild").await?;
-    let store = (given.reopen)(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("without an embedding backend", e))?;
+    let store = opened(&given.reopen, store, None).await?;
     all_east(store.as_ref(), "opened again without a backend").await?;
     let scratch = super::export::Scratch::new(given.scratch.clone());
     let dir = scratch.dir("named");
@@ -178,7 +172,7 @@ async fn a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried(stor
         named.len()
     );
     let head = store.head().await.must("reading the head")?;
-    let retried = lakelands_api::Position(head.0 + 1);
+    let retried = Position(head.0 + 1);
     plug_text(text);
     recomputed(&l).await?;
     let (answered, named) = carried_and_named(store.as_ref(), retried).await?;
@@ -203,7 +197,7 @@ async fn a_fill_after_a_retry_names_the_new_output_and_a_failure_is_carried(stor
 
 check! { EMBED_FILL_REACTS = an_embedded_vector_recomputes_the_derived_fields_that_read_it, "012 and 022, extended: the field a vector fills is changed through the fold's ordinary path, so a derived field reading it is recomputed", embedding }
 
-fn notes_with(vec: FieldDecl, extra: Vec<FieldDecl>) -> lakelands_api::ontology::TypeDecl {
+fn notes_with(vec: FieldDecl, extra: Vec<FieldDecl>) -> TypeDecl {
     let mut fields = vec![
         field("title", StorageKind::Text),
         field("body", StorageKind::Text),
@@ -214,17 +208,13 @@ fn notes_with(vec: FieldDecl, extra: Vec<FieldDecl>) -> lakelands_api::ontology:
 }
 
 /// `note` whose `vec` of `dimensions` embeds `from` with `model`.
-pub(super) fn notes_by(
-    from: &[&str],
-    model: &str,
-    dimensions: u32,
-) -> lakelands_api::ontology::TypeDecl {
+pub(super) fn notes_by(from: &[&str], model: &str, dimensions: u32) -> TypeDecl {
     notes_with(embedding("vec", dimensions, from, model), vec![])
 }
 
 /// `note` computed again by the door: declared again it would settle nothing.
 async fn recomputed(l: &Lake) -> Held {
-    let what = lakelands_api::write::Recompute::Type("note".into());
+    let what = Recompute::Type("note".into());
     let done = l.cat.recompute(&l.own, what).await;
     done.must("computing `note` again")?;
     crate::fixture::recovered(l, "note").await
@@ -241,6 +231,22 @@ async fn notes(store: &dyn LakeStore) -> Result<Lake, Failure> {
 async fn vec_of(store: &dyn LakeStore, key: &str) -> Result<Option<Value>, Failure> {
     let r = read(doors(store).as_ref(), &owner(store), "note", key).await?;
     Ok(value(&r, "vec").cloned())
+}
+
+/// Binds the suite's backend on the open lake.
+fn bind_suites(store: &Store) -> Held {
+    let bound = store.bind_embed(backing::embedder());
+    bound.must("binding the suite's backend")
+}
+
+/// Whether `r` reads with the title `text` and a `vec` holding no value
+/// and no error, and what it reads.
+fn waiting_with(r: &Record, text: &str) -> (bool, String) {
+    let (title, vec) = (value(r, "title"), value(r, "vec"));
+    let error = r.meta.get("vec").and_then(|m| m.error.as_ref());
+    let waits = title == Some(&json!(text)) && vec.is_none_or(Value::is_null) && error.is_none();
+    let held = format!("{title:?}, `vec` {vec:?}, error {error:?}");
+    (waits, held)
 }
 
 /// The vector (1, 0) as `output_recorded` carries it: the base64 of its
@@ -375,32 +381,218 @@ fn answered<T>(r: &lakelands_api::Result<T>) -> String {
     }
 }
 
-async fn an_embedding_whose_model_the_backend_does_not_make_is_refused_at_declare(
-    store: Store,
-) -> Held {
+/// [`notes_by`] `title` under [`EMBED_MODEL`], as the type `name`.
+fn titled(name: &str, dimensions: u32) -> TypeDecl {
+    let mut declared = notes_by(&["title"], EMBED_MODEL, dimensions);
+    declared.name = name.into();
+    declared
+}
+
+/// [`backing::embedder_as`], to open a lake with.
+fn of(model: &str, dimensions: u32) -> Option<Arc<dyn lakelands_api::seam::EmbedBackend>> {
+    Some(backing::embedder_as(model, dimensions))
+}
+
+/// `vec`'s coverage in `ty` as (embedded, due, failed), and `key`'s vector.
+async fn waiting(
+    store: &dyn LakeStore,
+    ty: &str,
+    key: &str,
+) -> Result<((u64, u64, u64), Option<Value>), Failure> {
+    let l = Lake::of(store);
+    let c = l.cat.vector_coverage(&l.own, &ty.into()).await;
+    let c = c.must("reading the coverage")?.data;
+    let read = l.read(ty, key).await?;
+    let [one] = &c[..] else {
+        return Err(Failure::new(format!("`{ty}` has one embedding: {c:?}")));
+    };
+    let counts = (one.embedded, one.due, one.failed);
+    Ok((counts, value(&read, "vec").cloned()))
+}
+
+async fn an_embedding_of_another_model_or_dimensions_is_declared_and_waits(store: Store) -> Held {
     let l = Lake::of(store.as_ref());
-    let other_model = l.try_declare(notes_by(&["title"], "another-model", 2));
-    let other_model = other_model.await;
-    let other_dimensions = l.try_declare(notes_by(&["title"], EMBED_MODEL, 3)).await;
+    for (ty, model, dimensions) in [("note", "another-model", 2), ("memo", EMBED_MODEL, 3)] {
+        let mut declared = notes_by(&["title"], model, dimensions);
+        declared.name = ty.into();
+        l.declare(declared).await?;
+        l.upsert(ty, "n", json!({"title": "Other shape quay"}))
+            .await?;
+        let got = waiting(store.as_ref(), ty, "n").await?;
+        ensure!(
+            got == ((0, 1, 0), None),
+            "`vec` of `{model}` in {dimensions} dimensions is taken and waits: {got:?}"
+        );
+    }
+    l.migrate(notes_by(&["title"], EMBED_MODEL, 2)).await?;
+    let bind = |model| store.bind_embed(backing::embedder_as(model, 3));
+    bind(EMBED_MODEL).must("binding a backend of 3 dimensions")?;
+    let (to, report) = (notes_by(&["title"], EMBED_MODEL, 3), Default::default());
+    let migration = Box::new(migration(to));
+    let write = ProposedWrite::Migrate { migration, report };
+    let Ok(Outcome::Proposed { proposal, .. }) = l.cat.propose(&l.own, write, "v".into()).await
+    else {
+        return Err(Failure::new("proposing 3 dimensions"));
+    };
+    bind("another-model").must("binding a backend of another model")?;
+    let accepted = l.cat.accept(&l.own, &proposal).await;
+    accepted.must("accepting it under a backend of another model")?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
     ensure!(
-        is_unbound(&other_model) && is_unbound(&other_dimensions),
-        "the bound backend makes `{EMBED_MODEL}` vectors of 2 dimensions; declaring an \
-         embedding with another model, or with 3 dimensions, must be refused as unbound; \
-         they answered {} and {}",
-        answered(&other_model),
-        answered(&other_dimensions)
+        got == ((0, 1, 0), None),
+        "the accepted `vec` of 3 dimensions waits: {got:?}"
     );
     Ok(())
 }
 
-async fn an_embedding_without_a_backend_is_refused_at_declare(store: Store) -> Held {
+async fn an_embedding_declared_without_a_backend_waits_for_its_bind(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let mut store = opened(&reopen, store, None).await?;
     let l = Lake::of(store.as_ref());
-    let got = l.try_declare(notes_by(&["title"], EMBED_MODEL, 2)).await;
+    l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
+    l.upsert("note", "n", json!({"title": "Unbound quay"}))
+        .await?;
+    for embed in [None, of("another-model", 2), of(EMBED_MODEL, 3)] {
+        store = opened(&reopen, store, embed).await?;
+        let got = waiting(store.as_ref(), "note", "n").await?;
+        ensure!(got == ((0, 1, 0), None), "`vec` waits: {got:?}");
+    }
+    bind_suites(&store)?;
+    settled(store.as_ref()).await?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
     ensure!(
-        matches!(got.as_ref().err().and_then(Error::seam), Some(Seam::Embedding { model, .. }) if model == EMBED_MODEL),
-        "with no embedding backend bound, declaring an embedding must be refused as \
-         unbound, naming the model `{EMBED_MODEL}`; it answered {}",
-        answered(&got)
+        got.0 == (1, 0, 0) && is_east(&got.1),
+        "the bind fills what waits: {got:?}"
+    );
+    let (long, twice) = (format!("{LONG} quay"), format!("{TWICE} quay"));
+    let two = "answered 2 vectors for 1 texts";
+    for (text, asked, kept, said) in [
+        (&long, 1, 2, LONG_SAID),
+        (&long, 2, 2, LONG_SAID),
+        (&twice, 1, 3, two),
+    ] {
+        let l = Lake::of(store.as_ref());
+        if asked == 1 {
+            l.upsert("note", "n", json!({"title": text})).await?;
+        }
+        let sent = came(|| async { embedded(text) >= asked }).await;
+        let got = waiting(store.as_ref(), "note", "n").await?;
+        let error = format!("{:?}", l.read("note", "n").await?.meta.get("vec"));
+        let outputs = recorded_outputs(store.as_ref()).await?.len();
+        ensure!(
+            sent && got == ((0, 1, 1), None) && error.contains(said) && outputs == kept,
+            "3 numbers for 2, or 2 vectors for a text, fail the call, asked again at the next \
+             open: {got:?}, error {error}, sent {sent}, {outputs} outputs"
+        );
+        store = opened(&reopen, store, of(EMBED_MODEL, 2)).await?;
+    }
+    Ok(())
+}
+
+async fn a_vector_of_other_dimensions_is_not_the_calls_output(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let store = opened(&reopen, store, of(EMBED_MODEL, 3)).await?;
+    let l = Lake::of(store.as_ref());
+    let (text, shared) = ("held-widened pier", json!({"title": "Shared quay"}));
+    l.declare(titled("memo", 3)).await?;
+    l.upsert("memo", "asked", shared.clone()).await?;
+    l.declare(titled("pier", 2)).await?;
+    l.upsert("pier", "s", shared.clone()).await?;
+    l.declare(titled("berth", 2)).await?;
+    l.upsert("berth", "s", shared.clone()).await?;
+    l.upsert("pier", "p", json!({"title": text})).await?;
+    bind_suites(&store)?;
+    let sent = came(|| async { embedded(text) == 1 }).await;
+    l.migrate(titled("pier", 3)).await?;
+    l.migrate(type_decl("berth", vec![searchable("title")]))
+        .await?;
+    l.upsert("memo", "before", shared.clone()).await?;
+    let before = waiting(store.as_ref(), "memo", "before").await?;
+    release(text);
+    // A write that owes a call answers after the one in flight is recorded.
+    l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
+    l.upsert("note", "n", json!({"title": "Widened quay"}))
+        .await?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
+    ensure!(got.0 == (1, 0, 0), "`vec` is filled first: {got:?}");
+    let got = waiting(store.as_ref(), "pier", "p").await?;
+    ensure!(
+        sent && got == ((0, 2, 0), None),
+        "an answer of 2 dimensions, come after `vec` became 3, leaves it waiting \
+         without an error: {got:?}, sent {sent}"
+    );
+    l.upsert("memo", "after", shared).await?;
+    let after = waiting(store.as_ref(), "memo", "after").await?;
+    let asked = embedded("Shared quay");
+    ensure!(
+        before.0 == (2, 0, 0) && after == ((3, 0, 0), before.1.clone()) && asked == 2,
+        "a text's vector of 3 numbers fills a new record before and after the late answer \
+         of 2, unasked: {before:?}, {after:?}, asked {asked}"
+    );
+    let store = opened(&reopen, store, None).await?;
+    let l = Lake::of(store.as_ref());
+    l.upsert("memo", "m", json!({"title": "Widened quay"}))
+        .await?;
+    let got = waiting(store.as_ref(), "memo", "m").await?;
+    ensure!(
+        got == ((3, 1, 0), None),
+        "the same text over 3 dimensions waits without an error: {got:?}"
+    );
+    let wider = store.bind_embed(backing::embedder_as(EMBED_MODEL, 3));
+    wider.must("binding a backend of 3 dimensions")?;
+    settled_of(store.as_ref(), "memo").await?;
+    let got = waiting(store.as_ref(), "memo", "m").await?.1;
+    let width = got.as_ref().and_then(Value::as_array).map(Vec::len);
+    ensure!(
+        width == Some(3),
+        "the bind makes a vector of 3 numbers: {got:?}"
+    );
+    Ok(())
+}
+
+async fn an_embedding_redeclared_over_other_fields_waits_and_fills(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
+    let quays_of = |from: &[&str]| {
+        let vec = embedding("vec", 2, from, EMBED_MODEL);
+        let body = field("body", StorageKind::Text);
+        type_decl("note", vec![searchable("title"), body, vec])
+    };
+    let l = Lake::of(store.as_ref());
+    l.declare(quays_of(&["title", "body"])).await?;
+    let narrowed = json!({"title": "Narrowed quay", "body": "Narrowed body"});
+    l.upsert("note", "n", narrowed).await?;
+    let store = opened(&reopen, store, None).await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(quays_of(&["title"])).await?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
+    let hybrid = quay(store.as_ref(), None).await;
+    let words = Search {
+        ty: "note".into(),
+        ..doc_search(SearchMode::lexical("narrowed"))
+    };
+    let words = l.cat.search(&l.own, words).await;
+    let words = words.must("a word search while `vec` waits")?.data;
+    let unranked = hybrid.as_ref().ok().and_then(|h| h.unranked.as_ref());
+    let unbound = matches!(unranked.map(|u| &u.why), Some(Error::Unbound { .. }));
+    ensure!(
+        got == ((0, 1, 0), None) && unbound && words.hits.len() == 1,
+        "redeclared over `title` alone, the old vector is gone, a hybrid search leaves it \
+         unranked as unbound and words are still found: {got:?}, {}, {words:?}",
+        answered(&hybrid)
+    );
+    bind_suites(&store)?;
+    settled(store.as_ref()).await?;
+    let got = waiting(store.as_ref(), "note", "n").await?;
+    ensure!(
+        got.0 == (1, 0, 0) && embedded("Narrowed quay") == 1,
+        "the bind makes `vec` of `title` alone: {got:?}"
     );
     Ok(())
 }
@@ -821,7 +1013,7 @@ async fn backlog(l: &Lake, tag: &str, held: &[usize]) -> Result<Vec<String>, Fai
 }
 
 /// `doc` with `code`, which every record holds, and `body`.
-fn coded() -> lakelands_api::ontology::TypeDecl {
+fn coded() -> TypeDecl {
     let code = FieldDecl {
         required: true,
         ..sourced("code", StorageKind::Text)
@@ -1003,6 +1195,19 @@ pub(super) fn with_embedder(embed: Option<Arc<dyn lakelands_api::seam::EmbedBack
     }
 }
 
+/// The lake opened again for writing with `embed` bound.
+pub(super) async fn opened(
+    reopen: &Reopen,
+    store: Store,
+    embed: Option<Arc<dyn lakelands_api::seam::EmbedBackend>>,
+) -> Result<Store, Failure> {
+    let bound = embed
+        .as_ref()
+        .map(|e| (e.model().to_string(), e.dimensions()));
+    let opened = reopen(store, with_embedder(embed)).await;
+    opened.map_err(|e| reopen_failed(&format!("with the embedding backend {bound:?}"), e))
+}
+
 pub(super) fn reopen_failed(what: &str, e: Error) -> Failure {
     Failure::new(format!("opening the lake again {what} failed: {e} ({e:?})"))
 }
@@ -1013,20 +1218,13 @@ async fn a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_un
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    let mut store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let mut store = opened(&reopen, store, Some(backing::embedder())).await?;
     let l = notes(store.as_ref()).await?;
     l.upsert("note", "n1", json!({"title": "Quayside crane"}))
         .await?;
     let before = store.head().await.must("reading the head")?;
     for (model, dimensions) in [("another-model", 2), (EMBED_MODEL, 3)] {
-        store = reopen(
-            store,
-            with_embedder(Some(backing::embedder_as(model, dimensions))),
-        )
-        .await
-        .map_err(|e| reopen_failed(&format!("with a backend of `{model}`/{dimensions}"), e))?;
+        store = opened(&reopen, store, of(model, dimensions)).await?;
         let got = quay(store.as_ref(), None).await;
         // The refusal names both: what the field was declared with, and
         // what is bound.
@@ -1047,18 +1245,13 @@ async fn a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_un
     // The engines index the head's vectors only: `vec` declared again with
     // `another-model`, a search as of before is embedded by the head's
     // declaration, not by the one it reads.
-    let other = || with_embedder(Some(backing::embedder_as("another-model", 2)));
-    store = reopen(store, other())
-        .await
-        .map_err(|e| reopen_failed("with a backend of `another-model`", e))?;
+    store = opened(&reopen, store, of("another-model", 2)).await?;
     let l = Lake::of(store.as_ref());
     l.declare(notes_by(&["title", "body"], "another-model", 2))
         .await?;
     recomputed(&l).await?;
     let ranked = quay(store.as_ref(), Some(before)).await;
-    store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    store = opened(&reopen, store, Some(backing::embedder())).await?;
     let old = quay(store.as_ref(), Some(before)).await;
     ensure!(
         ranked.as_ref().is_ok_and(|h| h.ranked_by == "hybrid")
@@ -1099,9 +1292,7 @@ async fn a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text(
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    let mut store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let mut store = opened(&reopen, store, Some(backing::embedder())).await?;
     // `note` is declared `secret`: one not shown it is answered as if it
     // were not there.
     let l = Lake::of(store.as_ref());
@@ -1139,9 +1330,7 @@ async fn a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text(
     for (round, backend) in backends.into_iter().enumerate() {
         if let Some((model, dimensions)) = backend {
             let embed = backing::embedder_as(model, dimensions);
-            store = reopen(store, with_embedder(Some(embed)))
-                .await
-                .map_err(|e| reopen_failed(&format!("with a backend of `{model}`"), e))?;
+            store = opened(&reopen, store, Some(embed)).await?;
         }
         let (s, text) = (store.as_ref(), |of: &str| format!("Judged {round} {of}"));
         let (ghost, ghost_calls) = judged(s, &own, ("zz", "vec", None), &text("zz")).await;
@@ -1189,33 +1378,18 @@ async fn a_hybrid_search_is_judged_for_its_caller_before_its_model_or_its_text(
 check! { EMBED_WAITS = a_due_embedding_waits_while_no_backend_makes_it, "seams, EmbedBackend and 022, extended: a due embedding whose backend is gone or makes another model or other dimensions is not made; the field waits, with neither a value nor metadata, `vector_coverage` counting it due, and a writer's open with such a backend sends its text nowhere; a writer's open with the backend bound makes every waiting embedding of its model, each text sent once, and `vector_coverage` counts none due after", reopens }
 
 async fn a_due_embedding_waits_while_no_backend_makes_it(store: Store, reopen: Reopen) -> Held {
-    let mut store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let mut store = opened(&reopen, store, Some(backing::embedder())).await?;
     notes(store.as_ref()).await?;
-    for (key, embed, what) in [
-        ("gone", None, "with no embedding backend"),
-        (
-            "other",
-            Some(backing::embedder_as("another-model", 2)),
-            "with a backend of another model",
-        ),
-        (
-            "wider",
-            Some(backing::embedder_as(EMBED_MODEL, 3)),
-            "with a backend of other dimensions",
-        ),
-    ] {
-        store = reopen(store, with_embedder(embed))
-            .await
-            .map_err(|e| reopen_failed(what, e))?;
+    let (other, wider) = (of("another-model", 2), of(EMBED_MODEL, 3));
+    for (key, embed) in [("gone", None), ("other", other), ("wider", wider)] {
+        store = opened(&reopen, store, embed).await?;
         let text = format!("Waiting {key} bollard");
         let l = Lake::of(store.as_ref());
         l.upsert("note", key, json!({"title": text})).await?;
         let r = l.read("note", key).await?;
         ensure!(
             value(&r, "vec").is_none() && !r.meta.contains_key("vec") && embedded(&text) == 0,
-            "`{key}` was written {what} bound: its `vec` must wait, with neither a value \
+            "`{key}` was written with no backend of its model bound: its `vec` must wait, with neither a value \
              nor metadata, and its text sent nowhere; it reads {:?} with metadata {:?}, \
              and the text was sent {} times",
             value(&r, "vec"),
@@ -1237,9 +1411,7 @@ async fn a_due_embedding_waits_while_no_backend_makes_it(store: Store, reopen: R
         embedded(&texts[0])
     );
     // The backend is back: the writer's open makes what waits.
-    store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend again", e))?;
+    store = opened(&reopen, store, Some(backing::embedder())).await?;
     let coverage = settled(store.as_ref()).await?;
     let mut made = Vec::new();
     for k in keys {
@@ -1258,12 +1430,20 @@ async fn a_due_embedding_waits_while_no_backend_makes_it(store: Store, reopen: R
 /// The coverage of `note.vec` once nothing of it is due, or as it stands
 /// after asking for half a minute.
 async fn settled(store: &dyn LakeStore) -> Result<lakelands_api::read::VectorCoverage, Failure> {
+    settled_of(store, "note").await
+}
+
+/// [`settled`], for the `vec` of `ty`.
+async fn settled_of(
+    store: &dyn LakeStore,
+    ty: &str,
+) -> Result<lakelands_api::read::VectorCoverage, Failure> {
     let mut asked = 0;
     loop {
-        let c = store.vector_coverage(&"note".into()).await;
-        let c = c.must("asking vector_coverage of `note`")?;
+        let c = store.vector_coverage(&ty.into()).await;
+        let c = c.must("asking vector_coverage")?;
         let vec = c.into_iter().find(|c| c.field.as_str() == "vec");
-        let vec = vec.ok_or_else(|| Failure::new("`vec` in the coverage of `note`"))?;
+        let vec = vec.ok_or_else(|| Failure::new("`vec` in the coverage"))?;
         asked += 1;
         if vec.due == 0 || asked == 600 {
             return Ok(vec);
@@ -1272,18 +1452,15 @@ async fn settled(store: &dyn LakeStore) -> Result<lakelands_api::read::VectorCov
     }
 }
 
-check! { EMBED_BOUND_LATE = a_backend_bound_after_open_is_read_from_then_on, "lakelands#641, lakelands#1296 and seams, EmbedBackend: `bind_embed` on an open lake appends nothing where nothing of its model waits, and from then on a declaration of its model is admitted, a write's embedding is made and a hybrid search embeds its text; a vector that fell due while none was bound is made once, in a task of the bind's own, `vector_coverage` counting none due after; a later bind replaces the backend, whatever its model", reopens }
-check! { EMBED_UNBOUND_KEPT = a_declaration_that_keeps_an_embedding_needs_no_backend, "022, extended, and lakelands#641: with no backend bound, a declaration that keeps a type's embedding as in force is admitted (restated, alone or in a set, with a relation whose link type embeds; a field added beside it; a migration, one renaming the relation or the embedding and a field it is made from, or swapping two fields it is made from in its order, which carries the vectors), while one that adds an embedding or changes its model, dimensions or `from` is refused as unbound, naming the field, a migration at its preflight as at its apply (lakelands#1124), and so are one made from a name a rename frees and declares again and `recompute` of the type; a relation rename that changes its link embedding, or one onto a name whose links are stored beside an embedding added, is told so, not unbound; a set adding an embedding is refused as unbound", reopens }
+check! { EMBED_BOUND_LATE = a_backend_bound_after_open_is_read_from_then_on, "lakelands#641, lakelands#1296 and seams, EmbedBackend: `bind_embed` on an open lake appends nothing where nothing of its model waits, and from then on what waits is made, a write's embedding is made and a hybrid search embeds its text; a vector that fell due while none was bound is made once, in a task of the bind's own, `vector_coverage` counting none due after; a later bind replaces the backend, whatever its model", reopens }
+check! { EMBED_UNBOUND_KEPT = a_declaration_that_keeps_an_embedding_needs_no_backend, "022, extended, and lakelands#641: with no backend bound, a declaration that keeps a type's embedding as in force (restated, alone or in a set, with a relation whose link type embeds; a field added beside it; a migration, one renaming the relation or the embedding and a field it is made from, or swapping two fields it is made from in its order) carries the vectors, while `recompute` of the type, or of one whose link type embeds, is refused as unbound, naming the field; a name a rename frees and declares again is carried none; a relation rename that changes its link embedding, or one onto a name whose links are stored beside an embedding added, is told so, not unbound", reopens }
 
 /// A hybrid search over `note.vec` for "quay", as the owner, as of `as_of`.
-async fn quay(
-    store: &dyn LakeStore,
-    as_of: Option<lakelands_api::Position>,
-) -> lakelands_api::Result<lakelands_api::query::Hits> {
+async fn quay(store: &dyn LakeStore, as_of: Option<Position>) -> lakelands_api::Result<Hits> {
     let mode = SearchMode::hybrid("quay", "vec");
     let search = Search {
         ty: "note".into(),
-        at: lakelands_api::ReadAt {
+        at: ReadAt {
             as_of,
             ..Default::default()
         },
@@ -1297,15 +1474,15 @@ async fn quay(
 
 /// `berth`, whose `moors` to `note` carries `near`, the embedding of its
 /// link's `memo`.
-fn berths() -> lakelands_api::ontology::TypeDecl {
+fn berths() -> TypeDecl {
     let mut ty = type_decl("berth", vec![field("name", StorageKind::Text)]);
     let fields = vec![
         field("memo", StorageKind::Text),
         embedding("near", 2, &["memo"], EMBED_MODEL),
     ];
-    ty.relations = vec![lakelands_api::ontology::RelationDecl {
+    ty.relations = vec![RelationDecl {
         fields,
-        ..lakelands_api::ontology::RelationDecl::to("moors", "note")
+        ..RelationDecl::to("moors", "note")
     }];
     ty
 }
@@ -1313,27 +1490,19 @@ fn berths() -> lakelands_api::ontology::TypeDecl {
 /// `note` and `berths` declared with the suite's backend, with the note `kept`
 /// moored by the berth `b`, and the lake opened again with none bound.
 async fn unbound_notes(store: Store, reopen: &Reopen) -> Result<Store, Failure> {
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(reopen, store, Some(backing::embedder())).await?;
     let l = notes(store.as_ref()).await?;
     l.declare(berths()).await?;
     l.upsert("note", "kept", json!({"title": "Kept quay"}))
         .await?;
     l.upsert("berth", "b", json!({"name": "b"})).await?;
-    let (ty, rel, memo) = (
-        "berth".into(),
-        "moors".into(),
-        patch(json!({"memo": "Kept quay"})),
-    );
-    let (b, kept) = ("b".into(), "kept".into());
+    let (ty, rel, b, kept) = ("berth".into(), "moors".into(), "b".into(), "kept".into());
+    let memo = patch(json!({"memo": "Kept quay"}));
     let moored = l
         .cat
         .link(&l.own, &ty, &b, &rel, &kept, memo, Default::default());
     moored.await.must("mooring `b` to `kept`")?;
-    reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))
+    opened(reopen, store, None).await
 }
 
 async fn a_backend_bound_after_open_is_read_from_then_on(store: Store, reopen: Reopen) -> Held {
@@ -1343,9 +1512,7 @@ async fn a_backend_bound_after_open_is_read_from_then_on(store: Store, reopen: R
     l.upsert("note", "early", json!({"title": early})).await?;
     let before = quay(store.as_ref(), None);
     let before = before.await.must("a hybrid search with none bound")?;
-    store
-        .bind_embed(backing::embedder())
-        .must("binding the suite's backend")?;
+    bind_suites(&store)?;
     let coverage = settled(store.as_ref()).await?;
     let made = vec_of(store.as_ref(), "early").await?;
     ensure!(
@@ -1379,15 +1546,11 @@ async fn a_backend_bound_after_open_is_read_from_then_on(store: Store, reopen: R
          to {after}"
     );
     let search = quay(store.as_ref(), None).await;
-    let other = l.try_declare(notes_by(&["title", "body"], "another-model", 2));
-    let other = other.await;
     ensure!(
-        other.is_ok() && is_unbound(&search),
-        "a second bind replaces the first: a search over `note.vec`, of `{EMBED_MODEL}`, \
-         is unbound and `vec` declared with `another-model` is admitted; they answered {} \
-         and {}",
-        answered(&search),
-        answered(&other)
+        is_unbound(&search),
+        "a second bind replaces the first: a search over `note.vec`, of `{EMBED_MODEL}`, is \
+         unbound; it answered {}",
+        answered(&search)
     );
     Ok(())
 }
@@ -1401,63 +1564,25 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     let kept = notes_by(&["title", "body"], EMBED_MODEL, 2);
     l.declare(kept.clone()).await?;
     l.declare(berths()).await?;
-    let set = vec![lakelands_api::write::Declaration::Type(kept.clone())];
+    let set = vec![Declaration::Type(kept.clone())];
     let fut = l.cat.apply(&l.own, set);
     fut.await.must("applying `note` as in force")?;
-    // Other dimensions reshape the field: a migration, checked the same
-    // way at its preflight and at its apply (lakelands#1124).
-    let wider = migration(notes_by(&["title", "body"], EMBED_MODEL, 3));
-    let report = l.cat.migrate(&l.own, wider.clone()).await.map(drop);
-    let added = notes_with(
-        kept.fields[2].clone(),
-        vec![embedding("vec2", 2, &["body"], EMBED_MODEL)],
-    );
-    let recompute = lakelands_api::write::Recompute::Type("note".into());
-    for (got, named, what) in [
-        (
-            l.try_declare(notes_by(&["title"], EMBED_MODEL, 2))
-                .await
-                .map(drop),
-            "vec",
-            "`note` with its `from` changed",
-        ),
-        (
-            l.try_declare(notes_by(&["title", "body"], "another-model", 2))
-                .await
-                .map(drop),
-            "vec",
-            "`note` with its model changed",
-        ),
-        (
-            l.try_declare(added.clone()).await.map(drop),
-            "vec2",
-            "`note` with an embedding added",
-        ),
-        (
-            l.cat
-                .apply(&l.own, vec![lakelands_api::write::Declaration::Type(added)])
-                .await
-                .map(drop),
-            "vec2",
-            "a set adding that embedding",
-        ),
-        (report, "vec", "the preflight of `vec` with 3 dimensions"),
-        (
-            l.cat.migrate_apply(&l.own, wider, "-").await.map(drop),
-            "vec",
-            "`vec` migrated to 3 dimensions",
-        ),
-        (
-            l.cat.recompute(&l.own, recompute).await.map(drop),
-            "vec",
-            "`recompute` of `note`",
-        ),
-    ] {
+    let config = json!({"token": "unbound_recompute", "echo": "name"});
+    super::backings::echoing(store.as_ref(), "echo", "name", config).await?;
+    let mut slip = berths();
+    slip.name = "slip".into();
+    slip.fields
+        .push(computed_by("said", StorageKind::Text, "echo", &["name"]));
+    l.declare(slip).await?;
+    let link = "sys.link.slip.moors";
+    for (of, ty_named, named) in [("note", "note", "vec"), ("slip", link, "near")] {
+        let recompute = Recompute::Type(of.into());
+        let got = l.cat.recompute(&l.own, recompute).await;
         ensure!(
             matches!(got.as_ref().err().and_then(Error::seam), Some(Seam::Embedding { ty, field, .. })
-                if ty.as_str() == "note" && field == named),
-            "with none bound, {what} must be refused as unbound, naming `note.{named}`; it \
-             answered {}",
+                if ty.as_str() == ty_named && field == named),
+            "with none bound, `recompute` of `{of}` must be refused as unbound, naming \
+             `{ty_named}.{named}`; it answered {}",
             answered(&got)
         );
     }
@@ -1471,19 +1596,11 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     // due: a relation, and a field with one its embedding is made from.
     let mut docked = berths();
     docked.relations[0].name = "docks".into();
-    let docked = lakelands_api::write::Migration {
+    let docked = Migration {
         relation_renames: vec![("moors".into(), "docks".into())],
         ..migration(docked)
     };
-    let report = l.cat.migrate(&l.own, docked.clone()).await;
-    let id = report
-        .must("the preflight of `moors` renamed")?
-        .data
-        .report_id;
-    l.cat
-        .migrate_apply(&l.own, docked, &id)
-        .await
-        .must("renaming `moors`")?;
+    migrated(&l, docked).await.must("renaming `moors`")?;
     // `note` with its fields under these names, `vec2` made from `from`.
     let note = |names: [&str; 2], from: [&str; 2], more: Vec<FieldDecl>| {
         let fields = names.map(|n| field(n, StorageKind::Text)).to_vec();
@@ -1493,16 +1610,7 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     let renamed = note(["title", "text"], ["title", "text"], vec![]);
     l.migrate_renaming(renamed, &[("body", "text"), ("vec", "vec2")])
         .await?;
-    // A name a rename frees and `to` declares again is a field anew, whose
-    // text no vector was made of; a swap that keeps the text keeps it.
-    let mut fresh = field("text", StorageKind::Text);
-    fresh.initial = Some(json!("fresh"));
-    let reused = lakelands_api::write::Migration {
-        renames: vec![("text".into(), "words".into())],
-        fill: vec!["text".into()],
-        ..migration(note(["title", "words"], ["title", "text"], vec![fresh]))
-    };
-    let reused = l.cat.migrate(&l.own, reused).await.map(drop);
+    // A swap that keeps the text keeps the vector.
     l.migrate_renaming(
         note(["text", "title"], ["text", "title"], vec![]),
         &[("title", "text"), ("text", "title")],
@@ -1513,7 +1621,7 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     let mut piers = berths();
     piers.relations[0].name = "piers".into();
     piers.relations[0].fields[1] = embedding("near", 3, &["memo"], EMBED_MODEL);
-    let piers = lakelands_api::write::Migration {
+    let piers = Migration {
         relation_renames: vec![("docks".into(), "piers".into())],
         ..migration(piers)
     };
@@ -1522,11 +1630,10 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     // embedding added: `old1`'s link outlives the relation.
     let mut held = berths();
     held.relations[0].name = "docks".into();
-    held.relations
-        .push(lakelands_api::ontology::RelationDecl::to("old1", "note"));
+    held.relations.push(RelationDecl::to("old1", "note"));
     l.declare(held.clone()).await?;
-    let (ty, rel, nothing) = ("berth".into(), "old1".into(), patch(json!({})));
-    let (b, kept) = ("b".into(), "kept".into());
+    let (ty, rel, b, kept) = ("berth".into(), "old1".into(), "b".into(), "kept".into());
+    let nothing = patch(json!({}));
     let linked = l
         .cat
         .link(&l.own, &ty, &b, &rel, &kept, nothing, Default::default());
@@ -1537,11 +1644,18 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     onto.relations[0].name = "old1".into();
     onto.fields
         .push(embedding("vnew", 2, &["name"], EMBED_MODEL));
-    let onto = lakelands_api::write::Migration {
+    let onto = Migration {
         relation_renames: vec![("docks".into(), "old1".into())],
         ..migration(onto)
     };
     let onto = l.cat.migrate(&l.own, onto).await;
+    let mut fresh = field("text", StorageKind::Text);
+    fresh.initial = Some(json!("fresh"));
+    let reused = Migration {
+        renames: vec![("text".into(), "words".into())],
+        fill: vec!["text".into()],
+        ..migration(note(["words", "title"], ["text", "title"], vec![fresh]))
+    };
     let (link, note) = (
         l.all_found("sys.link.berth.docks", Default::default())
             .await?,
@@ -1556,13 +1670,15 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
         value(&note, "vec2")
     );
     ensure!(
-        matches!(reused.as_ref().err().and_then(Error::seam), Some(Seam::Embedding { field, .. }) if field == "vec2")
-            && matches!(invalid_case(&piers), Some(Case::RelationRenameChanges))
+        matches!(invalid_case(&piers), Some(Case::RelationRenameChanges))
             && matches!(invalid_case(&onto), Some(Case::RenameNameHeld)),
-        "with none bound, `vec2` made from a `text` declared anew is refused as unbound, a \
-         rename that changes `near` is told so, and so is one onto `old1`, whose link is \
-         stored; they answered {}, {piers:?} and {onto:?}",
-        answered(&reused)
+        "with none bound, a rename that changes `near` is told so, and so is one onto \
+         `old1`, whose link is stored; they answered {piers:?} and {onto:?}"
+    );
+    migrated(&l, reused).await.must("freeing `text`")?;
+    ensure!(
+        value(&l.read("note", "kept").await?, "vec2").is_none(),
+        "a name a rename frees and declares again is a field anew, carried no vector"
     );
     Ok(())
 }
@@ -1654,10 +1770,7 @@ async fn an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_ref
     for (what, vec, extra) in cases {
         let got = l.try_declare(notes_with(vec, extra)).await;
         ensure!(
-            matches!(
-                refused_on(&got),
-                Some(("vec", lakelands_api::Refusal::Invalid(..)))
-            ),
+            matches!(refused_on(&got), Some(("vec", Refusal::Invalid(..)))),
             "declaring `vec` as {what} must be refused as invalid, naming `vec`; it answered {}",
             answered(&got)
         );
@@ -1683,9 +1796,7 @@ check! { EMBED_BATCH = no_request_carries_more_than_sixty_four_texts, "seams, Em
 async fn no_request_carries_more_than_sixty_four_texts(store: Store, reopen: Reopen) -> Held {
     // A model of its own, so the sizes counted are this check's alone.
     let model = "conformance-batch";
-    let store = reopen(store, with_embedder(Some(backing::embedder_as(model, 2))))
-        .await
-        .map_err(|e| reopen_failed(&format!("with a backend of `{model}`"), e))?;
+    let store = opened(&reopen, store, Some(backing::embedder_as(model, 2))).await?;
     let l = Lake::of(store.as_ref());
     // Ingest writes source fields: the text comes from a source here. The
     // records come first and the embedding after, so that one declaration
@@ -1741,9 +1852,7 @@ async fn a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one(
 ) -> Held {
     // The declaration is made with a backend; the lake is then opened with
     // none, so what is written waits and the bind makes it as one batch.
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     notes(store.as_ref()).await?;
     let mut store = store;
     let mut costs = Vec::new();
@@ -1765,9 +1874,7 @@ async fn a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one(
         crate::fixture::pause(std::time::Duration::from_millis(200)).await;
         let from = store.head().await.must("reading the head")?;
         jobs.0.store(0, Ordering::Release);
-        store
-            .bind_embed(backing::embedder())
-            .must("binding the suite's backend")?;
+        bind_suites(&store)?;
         let got = settled(store.as_ref()).await?;
         crate::fixture::pause(std::time::Duration::from_millis(200)).await;
         costs.push(jobs.0.load(Ordering::Acquire));
@@ -1797,9 +1904,7 @@ async fn an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed(
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    let mut store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let mut store = opened(&reopen, store, Some(backing::embedder())).await?;
     notes(store.as_ref()).await?;
     let texts: Vec<String> = (0..5).map(|i| format!("Open owes harbour {i}")).collect();
     let l = Lake::of(store.as_ref());
@@ -1810,9 +1915,7 @@ async fn an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed(
     settled(store.as_ref()).await?;
     let asked = |texts: &[String]| texts.iter().map(|t| embedded(t)).collect::<Vec<_>>();
     let before = asked(&texts);
-    store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend again", e))?;
+    store = opened(&reopen, store, Some(backing::embedder())).await?;
     let got = settled(store.as_ref()).await?;
     crate::fixture::pause(std::time::Duration::from_millis(200)).await;
     let after = asked(&texts);
@@ -1821,16 +1924,12 @@ async fn an_open_asks_the_backend_only_for_the_text_whose_vector_is_owed(
         "a writer's open with every vector held asks the backend for nothing: the five texts \
          were sent {before:?} times before the open and {after:?} after, coverage {got:?}"
     );
-    store = reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    store = opened(&reopen, store, None).await?;
     let owed = "Open owes the one lacking its vector";
     Lake::of(store.as_ref())
         .upsert("note", "owed", json!({"title": owed}))
         .await?;
-    store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend, a vector owed", e))?;
+    store = opened(&reopen, store, Some(backing::embedder())).await?;
     let got = settled(store.as_ref()).await?;
     crate::fixture::pause(std::time::Duration::from_millis(200)).await;
     let (made, now) = (embedded(owed), asked(&texts));
@@ -1899,7 +1998,7 @@ async fn a_text_the_backend_refuses_fails_alone_in_its_batch(store: Store) -> He
     fut.await.must("ingesting `p8`")?;
     let p8 = pier_vecs(store.as_ref(), 9).await?.pop();
     let sent = embedded(&titles[5]);
-    let what = lakelands_api::write::Recompute::Type("pier".into());
+    let what = Recompute::Type("pier".into());
     let fut = l.cat.recompute(&l.own, what);
     fut.await.must("computing `pier` again")?;
     covered(&l, "pier").await?;
@@ -1924,7 +2023,7 @@ async fn weather_fails_every_text_its_request_had_not_answered(store: Store) -> 
         model: EMBED_MODEL.to_owned(),
     };
     let exchange = lakelands_api::error::Exchange::Status { status: 503 };
-    let down = lakelands_api::error::Situation::Remote { remote, exchange }.to_string();
+    let down = Situation::Remote { remote, exchange }.to_string();
     ensure!(
         calls == 5
             && got[0] == "east"
@@ -1940,7 +2039,7 @@ async fn weather_fails_every_text_its_request_had_not_answered(store: Store) -> 
 
 async fn coverage(store: &dyn LakeStore, what: &str) -> Result<(u64, u64), Failure> {
     let c = store
-        .vector_coverage(&lakelands_api::TypeName::from("note"))
+        .vector_coverage(&TypeName::from("note"))
         .await
         .must(&format!("asking vector_coverage of `note` {what}"))?;
     match c.as_slice() {
@@ -1999,17 +2098,15 @@ async fn vector_coverage_counts_embedded_and_due_records_at_the_head(store: Stor
          vector_coverage answered {got:?}"
     );
 
-    let missing = store
-        .vector_coverage(&lakelands_api::TypeName::from("nowhere"))
-        .await;
+    let missing = store.vector_coverage(&TypeName::from("nowhere")).await;
     ensure!(
-        matches!(missing, Err(lakelands_api::Error::NotFound { .. })),
+        matches!(missing, Err(Error::NotFound { .. })),
         "vector_coverage of a type the lake does not hold is not found; it answered {missing:?}"
     );
     l.declare(type_decl("plain", vec![field("text", StorageKind::Text)]))
         .await?;
     let none = store
-        .vector_coverage(&lakelands_api::TypeName::from("plain"))
+        .vector_coverage(&TypeName::from("plain"))
         .await
         .must("asking vector_coverage of a type without embeddings")?;
     ensure!(
@@ -2093,11 +2190,8 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
             (seen.1, seen.2)
         );
         let asked = l.cat.vector_coverage(&who, &note).await;
-        let got = triple(
-            &asked
-                .must("a narrowed principal asking vector_coverage")?
-                .data,
-        );
+        let asked = asked.must("a narrowed principal asking vector_coverage")?;
+        let got = triple(&asked.data);
         ensure!(
             got == Ok(want),
             "`{}`, answered the one note titled {only:?}, asked vector_coverage: (embedded, due, \
@@ -2121,11 +2215,8 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
         now.meta.get("vec")
     );
     let asked = l.cat.vector_coverage(&l.own, &note).await;
-    let got = triple(
-        &asked
-            .must("asking vector_coverage after the new text")?
-            .data,
-    );
+    let asked = asked.must("asking vector_coverage after the new text")?;
+    let got = triple(&asked.data);
     ensure!(
         got == Ok((4, 0, 0)),
         "a refused note whose text changed is embedded once the backend takes it, and the \
@@ -2135,11 +2226,8 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
     let again = format!("{UNREACHABLE} coverage again");
     l.upsert("note", "n4", json!({"title": again})).await?;
     let asked = l.cat.vector_coverage(&l.own, &note).await;
-    let got = triple(
-        &asked
-            .must("asking vector_coverage after a second refusal")?
-            .data,
-    );
+    let asked = asked.must("asking vector_coverage after a second refusal")?;
+    let got = triple(&asked.data);
     ensure!(
         got == Ok((3, 0, 1)),
         "a note whose new text is refused again is refused, and no longer embedded: (3, 0, 1) \
@@ -2163,7 +2251,7 @@ check! { EMBED_DEFERRED_VERB = a_deferred_verb_call_answers_before_its_embedding
 check! { INGEST_DEFERRED = an_ingest_that_defers_its_computed_fields_answers_before_them, "022/135: an ingest made with `defer_computed_fields` answers at its append: there its record reads with its text and a `vec` holding no value and no error, and the lake then makes the embedding with no later write; an ingest without the option answers with its vector filled", embedding }
 
 /// `note`, whose searchable `title` its `vec` embeds.
-fn quays() -> lakelands_api::ontology::TypeDecl {
+fn quays() -> TypeDecl {
     let vec = embedding("vec", 2, &["title"], EMBED_MODEL);
     type_decl("note", vec![searchable("title"), vec])
 }
@@ -2230,18 +2318,11 @@ async fn a_write_that_defers_its_computed_fields_answers_before_them(store: Stor
         .position();
     let got = l.cat.get(&l.own, &note, get_at("n1", Some(at)));
     let r = got.await.must("reading `n1` at its answer")?.data;
-    let (vec, error) = (
-        value(&r, "vec"),
-        r.meta.get("vec").and_then(|m| m.error.clone()),
-    );
+    let (waits, held) = waiting_with(&r, text);
     ensure!(
-        value(&r, "title") == Some(&json!(text))
-            && vec.is_none_or(Value::is_null)
-            && error.is_none(),
+        waits,
         "as of its answer, a deferred write's record reads with its title and a `vec` \
-         holding no value and no error, its embedding held at the backend; it reads \
-         {:?}, `vec` {vec:?}, error {error:?}",
-        value(&r, "title")
+         holding no value and no error, its embedding held at the backend; it reads {held}"
     );
     let [lexical, along] = quay_searches();
     let (found, near) = (ranked(&l, lexical).await?, ranked(&l, along.clone()).await?);
@@ -2378,18 +2459,11 @@ async fn a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_w
         .position();
     let got = l.cat.get(&l.own, &note, get_at("n1", Some(at)));
     let r = got.await.must("reading `n1` at the call's answer")?.data;
-    let (vec, error) = (
-        value(&r, "vec"),
-        r.meta.get("vec").and_then(|m| m.error.clone()),
-    );
+    let (waits, held) = waiting_with(&r, text);
     ensure!(
-        value(&r, "title") == Some(&json!(text))
-            && vec.is_none_or(Value::is_null)
-            && error.is_none(),
+        waits,
         "as of its answer, a deferred call of a verb that writes the embedded text reads \
-         with that text and a `vec` holding no value and no error; it reads {:?}, `vec` \
-         {vec:?}, error {error:?}",
-        value(&r, "title")
+         with that text and a `vec` holding no value and no error; it reads {held}"
     );
     release(text);
     let c = settled(store.as_ref()).await?;
@@ -2526,7 +2600,7 @@ async fn an_ingest_that_defers_its_computed_fields_answers_before_them(store: St
     };
     l.declare(type_decl("note", vec![title, vec])).await?;
     let note = TypeName::from("note");
-    let wire = lakelands_api::SourceId::from("wire");
+    let wire = SourceId::from("wire");
     let ingest = |key: &str, text: &str, defer: bool| {
         let opts = lakelands_api::IngestOpts {
             defer_computed_fields: defer,
@@ -2553,17 +2627,11 @@ async fn an_ingest_that_defers_its_computed_fields_answers_before_them(store: St
     let at = said.last().map(|w| w.position);
     let got = l.cat.get(&l.own, &note, get_at("n1", at));
     let r = got.await.must("reading `n1` at its answer")?.data;
-    let (vec, error) = (
-        value(&r, "vec"),
-        r.meta.get("vec").and_then(|m| m.error.clone()),
-    );
+    let (waits, held) = waiting_with(&r, text);
     ensure!(
-        value(&r, "title") == Some(&json!(text))
-            && vec.is_none_or(Value::is_null)
-            && error.is_none(),
+        waits,
         "as of its answer, a deferring ingest's record reads with its title and a `vec` \
-         holding no value and no error; it reads {:?}, `vec` {vec:?}, error {error:?}",
-        value(&r, "title")
+         holding no value and no error; it reads {held}"
     );
     release(text);
     let c = settled(store.as_ref()).await?;
