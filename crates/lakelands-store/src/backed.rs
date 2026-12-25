@@ -2251,8 +2251,9 @@ fn written(output: Value) -> Value {
 /// backend refuses for what it carries (`Invalid`) is asked again as two
 /// halves, the first first, so only a text refused alone records the
 /// refusal. Any other failure, and an answer with the wrong number of
-/// vectors, is weather: it ends the asking and is the output of every
-/// text not answered yet.
+/// vectors or a vector of another length than the backend declares, is
+/// weather: it ends the asking and is the output of every text not
+/// answered yet.
 async fn embed_each(backend: &dyn EmbedBackend, texts: &[String]) -> Vec<Value> {
     use lakelands_api::{Error, Refusal};
     let mut out: Vec<Option<Value>> = vec![None; texts.len()];
@@ -2262,14 +2263,17 @@ async fn embed_each(backend: &dyn EmbedBackend, texts: &[String]) -> Vec<Value> 
     while let Some(span) = spans.pop() {
         let (from, to) = (span.start, span.end);
         let answer = backend.embed(&texts[span.clone()]).await.and_then(|v| {
-            if v.len() == to - from {
-                return Ok(v);
-            }
+            let (answered, asked) = (v.len() as u64, (to - from) as u64);
+            let want = u64::from(backend.dimensions());
+            let odd = v.iter().map(|v| v.len() as u64).find(|n| *n != want);
+            let exchange = match odd {
+                _ if answered != asked => Exchange::Vectors { answered, asked },
+                Some(answered) => Exchange::Dimensions { answered, want },
+                None => return Ok(v),
+            };
             let remote = Remote::Embedding {
                 model: backend.model().to_owned(),
             };
-            let (answered, asked) = (v.len() as u64, (to - from) as u64);
-            let exchange = Exchange::Vectors { answered, asked };
             Err(Error::unavailable(Situation::Remote { remote, exchange }))
         });
         match answer {
@@ -2310,6 +2314,12 @@ async fn embed_each(backend: &dyn EmbedBackend, texts: &[String]) -> Vec<Value> 
 /// it fills something. Where it is the call's latest output, and no
 /// failure, the fill names it by `output_at` instead of carrying it again
 /// (`docs/decisions/053-a-recorded-output-is-recorded-once.md`).
+///
+/// A vector of other dimensions than its field has now is not recorded: it
+/// would stand as its text's latest output before the vector of a field of
+/// the same model that has its dimensions. The declaration moved while the
+/// backend was asked: a field removed or renamed since has no dimensions,
+/// counted as 0, so no vector is recorded for it.
 fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<Position>> {
     let mut w = lake.for_write()?;
     // A sealed output asks its version of the key store again, as an
@@ -2325,6 +2335,13 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
         .flatten()
         .map(Value::String);
     let output = written.as_ref().and_then(vector_read).unwrap_or(output);
+    // The declaration may have moved while the backend was asked: `w` holds
+    // it as it stands until the append, and no migration comes between.
+    let field = (w.ontology.types.get(&d.ty)).and_then(|t| t.decl.field(&d.field));
+    let dimensions = field.and_then(|f| f.ty.dimensions).unwrap_or(0);
+    if model(&d.call).is_some() && other_dimensions(Some(dimensions), &output) {
+        return Ok(None);
+    }
     let latest = view.output(&d.seam, &d.input)?;
     let output_at = latest
         .filter(|(_, v)| *v == output && !is_failure(v))

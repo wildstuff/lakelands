@@ -310,6 +310,7 @@ async fn an_output_is_a_failure_in_one_of_two_forms_and_no_other(store: Store) -
         ("not_true", json!({"error": "d", "refused": false}), None),
         ("other", json!({"error": "e", "other": true}), None),
         ("not_text", json!({"error": 3, "refused": true}), None),
+        ("array", json!(["error", "f"]), None),
     ];
     for (key, raw, _) in &cases {
         l.upsert("form", key, json!({"raw": raw})).await?;

@@ -931,7 +931,7 @@ pub trait LakeStore: Send + Sync {
     /// [`Self::reclaim_owed`] and finishes the acts waiting on it.
     async fn compact(&self) -> Result<crate::write::CompactReport>;
 
-    /// Bind the embedding backend the lake's declarations, writes and
+    /// Bind the embedding backend the lake's recomputes, writes and
     /// searches read from now on, in place of the one bound at open or
     /// by an earlier bind, whatever its model. Nothing is recorded: the
     /// binding is the host's configuration, not a fact of the log. What

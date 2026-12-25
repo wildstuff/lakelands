@@ -170,6 +170,11 @@ pub const NORTH: &str = "north";
 /// component is `1e16`.
 pub const VAST: &str = "vast";
 
+/// A text it answers a vector of one number too many for.
+pub const LONG: &str = "overlong";
+/// What the failure of [`LONG`] says where two dimensions are declared.
+pub const LONG_SAID: &str = "a vector of 3 dimensions, not 2";
+
 #[derive(Default)]
 struct Embeds {
     calls: usize,
@@ -234,7 +239,7 @@ impl EmbedBackend for Embedder {
             .iter()
             .chain(texts.iter().take(usize::from(twice)))
             .map(|t| {
-                let mut v = vec![0.0; dimensions];
+                let mut v = vec![0.0; dimensions + usize::from(t.starts_with(LONG))];
                 let at = usize::from(t.starts_with(NORTH));
                 if let (Some(one), false) = (v.get_mut(at), t.starts_with(NOWHERE)) {
                     *one = if t.starts_with(VAST) { 1e16 } else { 1.0 };
