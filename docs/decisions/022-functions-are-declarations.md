@@ -524,6 +524,11 @@ migration changed its field's dimensions is not recorded: it would stand
 as the latest output for its text, and a field that holds the vector of
 the text's recorded dimensions would be asked for again.
 
+A backend that answers a vector of another length than it declares has
+failed the call. No vector of that request is stored; each field it was
+to fill takes an error that names both lengths, and is asked for again
+as after an outage.
+
 The vectors of the declaration before are cleared when the new one is in
 force, not when a backend is bound (136). Until the field is filled again
 it is in no vector search, `vector_coverage` counts its records `due`,

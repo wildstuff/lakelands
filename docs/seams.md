@@ -1313,9 +1313,10 @@ record (`docs/decisions/022-functions-are-declarations.md`, extended):
   alone records the refusal (lakelands#658). The others in its batch are
   embedded. One refused text in 64 costs 13 requests, all 64 refused cost
   127; a request that succeeds costs nothing more. Any other failure, and
-  an answer with the wrong number of vectors, ends the asking: it is
-  recorded for every text of the batch not answered yet, and the texts
-  answered before it keep their vectors.
+  an answer with the wrong number of vectors or a vector of another
+  length than the backend declares, ends the asking: it is recorded for
+  every text of the batch not answered yet, and the texts answered before
+  it keep their vectors.
 
 There is no default backend: without one, `search` ranks lexically and
 over vectors callers supply, and says in its answer which ranking it
