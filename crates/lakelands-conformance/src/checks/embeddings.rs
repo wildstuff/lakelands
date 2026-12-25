@@ -1690,16 +1690,9 @@ async fn a_renamed_source_declared_again_computes_from_the_new_field(
     reopen: Reopen,
 ) -> Held {
     let store = opened(&reopen, store, Some(backing::embedder())).await?;
-    // `note` with these text fields, `echo` and `vec` made from `from`.
     let note = |names: &[&str], from: &str| {
-        let mut fields: Vec<FieldDecl> = (names.iter())
-            .map(|n| field(n, StorageKind::Text))
-            .collect();
-        fields.push(FieldDecl {
-            authority: Authority::Derived,
-            derived: Some(from.into()),
-            ..field("echo", StorageKind::Text)
-        });
+        let mut fields: Vec<_> = names.iter().map(|n| field(n, StorageKind::Text)).collect();
+        fields.push(derived("echo", StorageKind::Text, from, &[from]));
         fields.push(embedding("vec", 2, &[from], EMBED_MODEL));
         type_decl("note", fields)
     };
@@ -1711,9 +1704,7 @@ async fn a_renamed_source_declared_again_computes_from_the_new_field(
     let got = waiting(store.as_ref(), "note", "a").await?;
     ensure!(
         got.0 == (1, 0, 0) && got.1.is_some() && embedded("Freed quay") == 1,
-        "`text` renamed `words`, which `vec` follows, keeps the vector and asks nothing: \
-         {got:?}, asked {} times",
-        embedded("Freed quay")
+        "a rename `vec` follows keeps the vector and asks nothing: {got:?}"
     );
     l.migrate_renaming(note(&["body", "words"], "words"), &[("words", "body")])
         .await?;
@@ -1721,8 +1712,7 @@ async fn a_renamed_source_declared_again_computes_from_the_new_field(
     let echo = value(&l.read("note", "a").await?, "echo").cloned();
     ensure!(
         got == ((0, 0, 0), None) && echo.is_none(),
-        "`words` renamed `body` and declared again holds nothing, so neither `vec` nor \
-         `echo` is made of the text `body` holds: {got:?}, `echo` {echo:?}"
+        "`words`, freed and declared again, holds nothing: {got:?}, `echo` {echo:?}"
     );
     l.upsert("note", "b", json!({"words": "Freed mole"}))
         .await?;
@@ -1733,7 +1723,7 @@ async fn a_renamed_source_declared_again_computes_from_the_new_field(
     let got = waiting(store.as_ref(), "note", "b").await?;
     ensure!(
         got == ((0, 0, 0), None),
-        "with no backend bound, `b` holds no vector of the text `old` took: {got:?}"
+        "with none bound, `b` keeps no vector: {got:?}"
     );
     Ok(())
 }
@@ -2303,58 +2293,91 @@ async fn vector_coverage_counts_a_text_refused_for_good_apart_from_due(store: St
 check! { EMBED_DEFERRED = a_write_that_defers_its_computed_fields_answers_before_them, "022, extended: a write made with `defer_computed_fields` answers at its own position while its embedding is being made: there its record reads with its text and a `vec` holding no value and no error, a lexical search finds it at once and a vector search leaves it out without failing; a task of the lake's own then makes the embedding, no later write asked, and the vector search finds it; a write without the option answers with its vector filled", embedding }
 check! { EMBED_DEFERRED_UPDATE = a_record_written_again_while_its_deferred_embedding_is_made_ends_with_its_latest_text, "022, extended: a record written again with `defer_computed_fields` holds no vector of its earlier text while its new text's embedding is made, and one written again while that embedding is in flight ends with the vector of its latest text, though that vector was recorded before the earlier text's answer, or its latest text's call waited behind the one in flight", embedding }
 check! { EMBED_DEFERRED_VERB = a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_waits, "022, extended: a call of a verb that writes made with `defer_computed_fields` answers at its own position, the embedding of the text it wrote holding no value and no error there, and a task of the lake's own makes it; a call that hands an external verb to its executor waits for the executor as without the option and answers with its output", embedding }
-check! { VECTOR_COVERAGE_WHERE = vector_coverage_over_a_filter_counts_what_a_find_answers, "116: vector_coverage_where answers vector_coverage's counts over the records the filter selects and a find answers the principal; a filter a find refuses it refuses" }
-async fn vector_coverage_over_a_filter_counts_what_a_find_answers(store: Store) -> Held {
-    let l = Lake::of(store.as_ref());
-    l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
-    let (refused, failing) = (format!("{UNREACHABLE} quay"), "Where quay failing");
+check! { VECTOR_COVERAGE_WHERE = vector_coverage_over_a_filter_counts_the_records_it_selects, "116: vector_coverage_where answers vector_coverage's counts, embedded, due and refused, over the records the filter selects", embedding }
+type Covered = lakelands_api::Result<Vec<lakelands_api::read::VectorCoverage>>;
+
+/// `note` A embedded in batch `a`, B due and C refused in batch `bc`.
+async fn batches(l: &Lake, failing: &str) -> Held {
+    let vec = embedding("vec", 2, &["title"], EMBED_MODEL);
+    let fields = vec![searchable("title"), field("batch", StorageKind::Text), vec];
+    l.declare(type_decl("note", fields)).await?;
     unplug_text(failing);
-    let rows = [
-        ("a", "Where quay one"),
-        ("b", failing),
-        ("c", refused.as_str()),
-    ];
-    for (key, title) in rows {
-        l.upsert("note", key, json!({"title": title})).await?;
-    }
-    let note = TypeName::from("note");
-    let s = store.as_ref();
-    let only = json!({"default": "read", "types": {"note": {"only": {"title": failing}}}});
-    let mine = super::only::holder(s, "where_mine", only);
-    let but_one = format!("title != '{}'", rows[0].1);
-    for (who, filter, want) in [
-        (&l.own, but_one.as_str(), (0, 1, 1)),
-        (&l.own, "title = 'Where quay one'", (1, 0, 0)),
-        (&l.own, "title = 'nobody'", (0, 0, 0)),
-        (&mine, but_one.as_str(), (0, 1, 0)),
+    let refused = format!("{UNREACHABLE} {failing}");
+    for (key, title, batch) in [
+        ("a", "Batch quay one", "a"),
+        ("b", failing, "bc"),
+        ("c", refused.as_str(), "bc"),
     ] {
-        let asked = l
-            .cat
-            .vector_coverage_where(who, &note, &filter.into())
-            .await;
-        let got = triple(&asked.must("asking vector_coverage_where of `note`")?.data);
-        ensure!(
-            got == Ok(want),
-            "`{}` asked over `{filter}` is answered (embedded, due, refused) {want:?}; got {got:?}",
-            who.id
-        );
+        let fields = json!({"title": title, "batch": batch});
+        l.upsert("note", key, fields).await?;
     }
-    let blind = crate::fixture::field_access(s, "where_blind", "note", &[("title", Access::None)]);
-    let find = lakelands_api::read::Find {
-        filter: Some(but_one.as_str().into()),
-        ..lakelands_api::read::Find::default()
-    };
-    let found = l.cat.find(&blind, &note, find).await.map(|_| ());
-    let asked = l
-        .cat
-        .vector_coverage_where(&blind, &note, &but_one.as_str().into())
-        .await;
-    let asked = asked.map(|_| ());
-    let same = matches!((&found, &asked), (Err(a), Err(b)) if a.to_string() == b.to_string());
-    ensure!(
-        same,
-        "a filter over an unreadable field is refused as `find` refuses it: {found:?} / {asked:?}"
-    );
+    Ok(())
+}
+
+async fn covered_where(l: &Lake, who: &Principal, filter: &str) -> Covered {
+    let (note, filter) = (TypeName::from("note"), Condition::from(filter));
+    let asked = l.cat.vector_coverage_where(who, &note, &filter);
+    asked.await.map(|r| r.data)
+}
+
+async fn vector_coverage_over_a_filter_counts_the_records_it_selects(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    batches(&l, "Batch quay failing").await?;
+    for (filter, want) in [
+        ("batch = 'bc'", (0, 1, 1)),
+        ("batch = 'a'", (1, 0, 0)),
+        ("batch = 'nobody'", (0, 0, 0)),
+    ] {
+        let asked = covered_where(&l, &l.own, filter).await;
+        let got = triple(&asked.must("asking over a filter")?);
+        ensure!(got == Ok(want), "over `{filter}`: {want:?}; got {got:?}");
+    }
+    Ok(())
+}
+
+check! { VECTOR_COVERAGE_WHERE_ASKED = vector_coverage_over_a_filter_tells_no_more_than_a_find, "116 and lakelands#1595: vector_coverage_where refuses what a find with its filter refuses, counts the records that find counts, and names no embedding field its principal cannot read", embedding }
+async fn vector_coverage_over_a_filter_tells_no_more_than_a_find(store: Store) -> Held {
+    use {super::only::holder, crate::fixture::field_access};
+    let l = Lake::of(store.as_ref());
+    let failing = "Told quay failing";
+    batches(&l, failing).await?;
+    let s = store.as_ref();
+    let own = json!({"title": failing});
+    let rows = json!({"default": "read", "types": {"note": {"only": own}}});
+    let whole = json!({"default": "read",
+        "types": {"note": {"only": own, "whole_sets_only": true}}});
+    let (note, filter) = (TypeName::from("note"), "batch = 'bc'");
+    for (who, want) in [
+        (holder(s, "told_rows", rows), Some((0, 1, 0))),
+        (holder(s, "told_whole", whole), None),
+        (holder(s, "told_hidden", json!({"default": "none"})), None),
+        (
+            field_access(s, "told_blind", "note", &[("batch", Access::None)]),
+            None,
+        ),
+    ] {
+        let find = Find {
+            filter: Some(filter.into()),
+            total: true,
+            ..Find::default()
+        };
+        let found = l.cat.find(&who, &note, find).await;
+        let asked = covered_where(&l, &who, filter).await;
+        let agreed = match (&found, &asked, want) {
+            (Ok(found), Ok(counts), Some(want)) => {
+                let counted = want.0 + want.1 + want.2;
+                matches!(&found.data, Found::Records { total, .. } if *total == Some(counted))
+                    && triple(counts) == Ok(want)
+            }
+            (Err(found), Err(asked), None) => found.to_string() == asked.to_string(),
+            _ => false,
+        };
+        ensure!(agreed, "`{}`: find {found:?}, coverage {asked:?}", who.id);
+    }
+    let unread = field_access(s, "told_no_vec", "note", &[("vec", Access::None)]);
+    let asked = covered_where(&l, &unread, filter).await;
+    let got = asked.must("asking without `vec`")?;
+    ensure!(got.is_empty(), "an unreadable field: {got:?}");
     Ok(())
 }
 

@@ -559,7 +559,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             Door::VectorCoverage { ty: (*ty).into() },
             "GET …/types/<type>/coverage",
             none,
-            &[],
+            &[("where", Kind::Text)],
             BodyAs::Nothing,
             Writes::No,
         ),

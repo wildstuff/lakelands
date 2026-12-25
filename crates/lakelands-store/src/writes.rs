@@ -70,8 +70,8 @@ use crate::backed::{Outputs, is_backed};
 use crate::declare::{self};
 use crate::exec::Turn;
 use crate::lake::{
-    AGING_RULE_TYPE, Lake, SETTING_TYPE, Writer, computes_again, computing_changed,
-    every, fields_again, find_proposal, revalued,
+    AGING_RULE_TYPE, Lake, SETTING_TYPE, Writer, computes_again, computing_changed, every,
+    fields_again, find_proposal, revalued,
 };
 use crate::log::{self, Draft};
 use crate::ontology::Ontology;

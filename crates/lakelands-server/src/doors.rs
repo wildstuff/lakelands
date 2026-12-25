@@ -682,9 +682,14 @@ pub(crate) async fn run(
         Door::VectorCoverage { ty } => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
-            struct D {}
-            let _: D = args(label, &a)?;
-            to_json(&c.vector_coverage(who, ty).await?)
+            struct D {
+                #[serde(default, rename = "where")]
+                filter: Option<Condition>,
+            }
+            match args::<D>(label, &a)?.filter {
+                Some(f) => to_json(&c.vector_coverage_where(who, ty, &f).await?),
+                None => to_json(&c.vector_coverage(who, ty).await?),
+            }
         }
         Door::PurgePreflight { source } => {
             #[derive(Deserialize)]

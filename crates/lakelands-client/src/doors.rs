@@ -376,6 +376,23 @@ impl Catalog for RemoteCatalog {
         self.go(who, call).await
     }
 
+    async fn vector_coverage_where(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        filter: &Condition,
+    ) -> Result<Reply<Vec<VectorCoverage>>> {
+        if let Condition::Expr(_) = filter {
+            return Err(Error::invalid(Case::FindWhereText));
+        }
+        let call = Call::new(
+            Method::GET,
+            format!("types/{}/coverage", seg(ty.as_str(), Segment::Type)?),
+        )
+        .query(query_of(&serde_json::json!({ "where": filter })));
+        self.go(who, call).await
+    }
+
     async fn purge_preflight(
         &self,
         who: &Principal,

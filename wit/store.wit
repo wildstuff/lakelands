@@ -15,7 +15,7 @@ interface store {
         lake-id, type-name, record-key, relation-name, verb-name, proposal-id, source-id, position,
         principal, write-context, limits, verification, error, timestamp, age-report, purge-report,
         compact-report, vector-coverage, forget-report, forget-set-report, selection, remove-report, erase-report,
-        thin, thin-report, thin-reply, judge, judge-reply, vector-coverage-reply,
+        thin, thin-report, thin-reply, judge, judge-reply, vector-coverage-reply, condition,
         find, found-reply, get, record-reply, patch, write-opts, outcome,
         proposed-write, proposal-filter, proposals-reply, source-record, committed, ingest-error, accept-error, ingest-opts,
         feed-filter, feed-batch, version, read-at,
@@ -191,6 +191,9 @@ interface store {
         /// embedding fields of the type it reads, over the records it is
         /// answered (116). It is no tool.
         vector-coverage: func(who: principal, %type: type-name) -> result<vector-coverage-reply, error>;
+        /// `vector-coverage` over the records `where` selects, judged as
+        /// `find` judges it.
+        vector-coverage-where: func(who: principal, %type: type-name, where: condition) -> result<vector-coverage-reply, error>;
         /// `purge-preflight` of the lake store asked by `who` through this
         /// catalog's context, as a write is judged: answered where `who`
         /// may retire every record the purge would take, naming only what
