@@ -82,9 +82,6 @@ use crate::ontology::{Entry, Ontology};
 /// may split a batch further.
 pub(crate) const EMBED_BATCH: usize = 64;
 
-/// The rounds a timer asks again in after the last new failure ([`arm`]).
-const ROUNDS: u32 = 8;
-
 /// What a due call asks of which seam.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Call {
@@ -1399,22 +1396,19 @@ pub(crate) fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
     lock(&turn.retrying).2 = true;
 }
 
-/// Count a call that failed for an outage, `new` if it had not failed before.
-/// Where no timer runs, or an open or bind came since it started, one starts in
-/// its place and asks again: first `limits.embed_retry_first_ms` after this
-/// failure, then after twice the wait before, at most
-/// `limits.embed_retry_max_ms`. It ends once nothing failed is left, or eight
-/// rounds after the last new failure.
-fn arm(lake: &Lake, weak: Weak<Lake>, new: bool) {
+/// A call failed for an outage: where no timer runs, or an open or bind came
+/// since it started, one starts in its place and asks again: first
+/// `limits.embed_retry_first_ms` after this failure, then after twice the wait
+/// before, at most `limits.embed_retry_max_ms`, until nothing failed is left.
+fn arm(lake: &Lake, weak: Weak<Lake>) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
     };
     let mut retrying = lock(&lake.retrying);
-    if let (_, Some(left), false) = &mut *retrying {
-        *left = if new { ROUNDS } else { *left };
+    if let (_, true, false) = *retrying {
         return;
     }
-    *retrying = (retrying.0 + 1, Some(ROUNDS), false);
+    *retrying = (retrying.0 + 1, true, false);
     let timer = retrying.0;
     let ms = |n: u32| std::time::Duration::from_millis(n.into());
     let mut wait = ms(lake.limits.embed_retry_first_ms);
@@ -1425,20 +1419,23 @@ fn arm(lake: &Lake, weak: Weak<Lake>, new: bool) {
             let Some(lake) = weak.upgrade() else {
                 return;
             };
-            let owe = exec::write(&lake, move |t: &Turn<'_>| match goes_on(t, timer, 1) {
+            let owe = exec::write(&lake, move |t: &Turn<'_>| match goes_on(t, timer) {
                 true => Ok(Some(owe_waiting(t).unwrap_or_default())),
                 false => Ok(None),
             });
-            let Ok(Some(own)) = owe.await else {
-                return;
-            };
+            let owed = owe.await;
             drop(lake);
-            drain(&weak, own).await;
+            match owed {
+                Ok(Some(own)) => drain(&weak, own).await,
+                Ok(None) => return,
+                // A turn that answered an error says nothing: ask next round.
+                Err(_) => {}
+            }
             let Some(lake) = weak.upgrade() else {
                 return;
             };
-            let on = exec::write(&lake, move |t: &Turn<'_>| Ok(goes_on(t, timer, 0)));
-            if !on.await.unwrap_or(false) {
+            let on = exec::write(&lake, move |t: &Turn<'_>| Ok(goes_on(t, timer)));
+            if !on.await.unwrap_or(true) {
                 return;
             }
             wait = wait.saturating_mul(2).min(longest);
@@ -1446,17 +1443,16 @@ fn arm(lake: &Lake, weak: Weak<Lake>, new: bool) {
     });
 }
 
-/// Whether `timer` has a round left and something to ask for, `spent` rounds
-/// taken from it; one that has not is over, and the next failure starts another.
-fn goes_on(lake: &Turn<'_>, timer: u64, spent: u32) -> bool {
+/// Whether `timer` is the one running and has something to ask for; one that
+/// has nothing is over, and the next failure starts another.
+fn goes_on(lake: &Turn<'_>, timer: u64) -> bool {
     let failed = any_failed(lake).unwrap_or(true);
     let mut retrying = lock(&lake.retrying);
     if retrying.0 != timer {
         return false;
     }
-    let left = retrying.1.filter(|left| failed && *left > 0);
-    retrying.1 = left.map(|left| left - spent);
-    left.is_some()
+    retrying.1 = failed;
+    failed
 }
 
 /// Whether an embedding the backend bound now makes failed for an outage,
@@ -1918,7 +1914,7 @@ async fn make(
                 && retries(true, false, Some(output))
             {
                 drop(l.writer().held.remove(&k));
-                arm(l, weak.clone(), false);
+                arm(l, weak.clone());
                 continue;
             }
             let c = took[*t].read.cause;
@@ -1934,7 +1930,7 @@ async fn make(
                 Err(e) => return Err(e),
             }
             if outage && !refused.contains_key(t) && matches!(d.call, Call::Embed { .. }) {
-                arm(l, weak.clone(), !retries(true, false, recorded.as_ref()));
+                arm(l, weak.clone());
             }
             known.insert(k);
         }
