@@ -525,8 +525,9 @@ for a new one, and takes no error from it.
 The vectors of the declaration before are cleared when the new one is in
 force, not when a backend is bound (136). Until the field is filled again
 it is in no vector search, `vector_coverage` counts its records `due`,
-and a hybrid search over it with no backend of its model is refused as
-unbound.
+and a hybrid search over it answers by its text, the vector part named
+in `unranked`, where no backend is bound (025), and is refused as unbound
+where the bound one is of another model or other dimensions.
 
 `recompute` is the exception. It declares nothing and asks for the calls
 now, so without a backend that makes them it is refused as unbound.

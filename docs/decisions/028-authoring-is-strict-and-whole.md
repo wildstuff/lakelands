@@ -302,7 +302,7 @@ own checks, strict and whole as above, on the type and on each of its
 link types, a change only a migration may make told last (027,
 lakelands#1124); then what it needs bound: a
 trigger's `max_depth` within the lake's (`invalid`), a backed
-function's backing (`unbound`), each embedding's model (`unbound`).
+function's backing (`unbound`). No embedding's model is asked for (022).
 
 **`apply`**: the `schema` grant; a set that is not empty (`invalid`);
 then every declaration's own checks and bound checks, collected: one

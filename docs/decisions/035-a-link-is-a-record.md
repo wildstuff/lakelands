@@ -126,10 +126,10 @@ link type as on any type.
 - A migration's `to` meets every check of its link types that
   `declare` makes, a reshaping one too: a link field only those checks
   refuse is refused by the preflight and by the apply, naming the link
-  type, and an embedding no bound backend makes is refused as unbound
-  there, as on the type itself (lakelands#1124). One it renames, or a
-  relation it renames, is compared with the one it is renamed from:
-  its vectors are carried, so it needs no backend. A name a rename frees
+  type (lakelands#1124); an embedding there needs no backend, as on the
+  type itself (022). A field or a relation it renames is compared with
+  the one it is renamed from: its vectors are carried. A name a rename
+  frees
   and `to` declares again is a field anew. What it needs bound is asked
   after its renames are judged, against the links stored too, so a
   malformed rename is told so whatever is bound. A link field that a

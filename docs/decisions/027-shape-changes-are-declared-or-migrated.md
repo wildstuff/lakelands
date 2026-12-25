@@ -24,11 +24,9 @@ each link type's in declared order, then the constraint's. So a
 declaration that both reshapes and holds a fault is told the fault,
 which the migration it is sent to would refuse as well, and a
 migration's `to` meets every check `declare` makes of it: one that
-reshapes is not spared the checks of its link types. What it needs
-bound is checked after them all (028), so `declare` tells a reshape
-beside an embedding no bound backend makes `reshapes`, and a migration
-of it is refused as unbound. A lake that took such a migration before
-this rule keeps what it took.
+reshapes is not spared the checks of its link types. What it needs bound
+is checked after them all (028). A lake that took such a migration
+before this rule keeps what it took.
 
 A field that a part its author may not know of reads (an embedding, a
 derived or computed field, a relation it is not shown, a constraint it
@@ -725,8 +723,7 @@ converts, a narrowed cardinality breaks no live link (`constraint`);
 then the report id is the one the preflight answered (`invalid`); then
 the migration is lossless (`migration`, with the report); then the set
 memberships it changes are within the lake's `max_set_changes`
-(`too_large`, naming the set); then each embedding's model is bound
-(`unbound`).
+(`too_large`, naming the set).
 
 **`migrate_value_type_apply`**: the `schema` grant; the value type is
 declared, accepts something other than it does or renames a value, and

@@ -182,7 +182,7 @@ macro_rules! door_checks {
             a_required_field_is_judged_over_the_record_whole,
             #[host_ops]
             a_field_that_declares_initial_makes_no_owner,
-            an_embedding_is_unbound_where_no_backend_is_bound,
+            an_embedding_is_taken_and_waits_where_no_backend_is_bound,
             a_link_to_no_live_record_or_over_no_link_relation_is_refused,
             every_door_refuses_a_view_alike,
             a_retired_record_leaves_reads_but_not_its_past,
@@ -5693,43 +5693,35 @@ pub async fn sys_types_cannot_be_declared(store: Arc<dyn LakeStore>) {
     assert_eq!(refusal(&e).1, &Refusal::Reserved);
 }
 
-/// An embedding is declared only where a backend of its model is bound;
-/// these doors bind none.
-pub async fn an_embedding_is_unbound_where_no_backend_is_bound(store: Arc<dyn LakeStore>) {
+/// An embedding is declared with no backend bound, as these doors are, and
+/// its field waits (lakelands#2267).
+pub async fn an_embedding_is_taken_and_waits_where_no_backend_is_bound(store: Arc<dyn LakeStore>) {
     let f = setup(store).await;
-    let decl: TypeDecl = serde_json::from_value(json!({
-        "name": "note",
-        "fields": [
-            {"name": "body", "type": {"kind": "text"}},
-            {"name": "vec", "type": {"kind": "vector", "dimensions": 2}, "authority": "derived",
-             "embed": {"from": ["body"], "model": "m"}}
-        ]
-    }))
-    .unwrap();
-    let e = f
-        .catalog
-        .declare(&f.cast.owner, Declaration::Type(decl))
-        .await
-        .unwrap_err();
-    assert!(matches!(&e, Error::Unbound { .. }), "{e:?}");
-    // Added to a type already declared, the same.
-    let vec = |from: &str| -> FieldDecl {
+    let (c, own, note) = (&f.catalog, &f.cast.owner, ty("note"));
+    let vec = |name: &str, from: &str| -> FieldDecl {
         serde_json::from_value(json!({
-            "name": "vec", "type": {"kind": "vector", "dimensions": 2}, "authority": "derived",
+            "name": name, "type": {"kind": "vector", "dimensions": 2}, "authority": "derived",
             "embed": {"from": [from], "model": "m"}
         }))
         .unwrap()
     };
-    let e = f
-        .catalog
-        .add_field(&f.cast.owner, &INVOICE.into(), vec("verdict"))
-        .await
-        .unwrap_err();
-    assert!(matches!(&e, Error::Unbound { .. }), "{e:?}");
-    // Declared against the rules, it is invalid before it is unbound.
-    let e = f
-        .catalog
-        .add_field(&f.cast.owner, &INVOICE.into(), vec("nowhere"))
+    let mut decl: TypeDecl = serde_json::from_value(json!({
+        "name": "note", "fields": [{"name": "body", "type": {"kind": "text"}}]
+    }))
+    .unwrap();
+    decl.fields.push(vec("vec", "body"));
+    c.declare(own, Declaration::Type(decl)).await.unwrap();
+    let n = key("N-1");
+    let body = patch(&[("body", json!("harbour"))]);
+    let wrote = c.upsert(own, &note, &n, body, WriteOpts::default());
+    wrote.await.unwrap();
+    c.add_field(own, &note, vec("more", "body")).await.unwrap();
+    let seen = c.vector_coverage(own, &note).await.unwrap().data;
+    let seen: Vec<_> = seen.iter().map(|v| (v.due, v.embedded)).collect();
+    assert_eq!(seen, [(1, 0), (1, 0)]);
+    // Declared against the rules, it is invalid all the same.
+    let e = c
+        .add_field(own, &INVOICE.into(), vec("vec", "nowhere"))
         .await
         .unwrap_err();
     let case = Case::UnknownField {

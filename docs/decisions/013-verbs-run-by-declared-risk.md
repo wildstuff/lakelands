@@ -421,12 +421,12 @@ executor, then as `call` from the record on; a declaration as `apply`
 checks a set, then its set changes (`too_large`); a migration for the
 shape it was proposed on (`invalid`, lakelands#489), then by its
 preflight, then for what it restates against what its report restates
-(`invalid`, 027), then `migration`, then its set changes (`too_large`),
-then its embedding model (`unbound`); a value type's tightening for the
-declaration it was proposed on (`invalid`), then by its preflight,
-then, with renames, for the fields its report named (`invalid`, 027),
-then `invalid` with the count, then, with renames, its set changes
-(`too_large`). Any refusal leaves the proposal pending.
+(`invalid`, 027), then `migration`, then its set changes (`too_large`);
+a value type's tightening for the declaration it was proposed on
+(`invalid`), then by its preflight, then, with renames, for the fields
+its report named (`invalid`, 027), then `invalid` with the count, then,
+with renames, its set changes (`too_large`). Any refusal leaves the
+proposal pending.
 
 A refusal of an upsert's, a retirement's or a call's write at the
 accept is told as its reviewer's listing shows the write, and what an
