@@ -18,8 +18,8 @@ use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_conformance::checks::ALL;
 use lakelands_conformance::{
-    Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Fault, Formatted, FreshLake, Harness,
-    ImportThrough, ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit,
+    Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Formatted, FreshLake, Harness,
+    ImportThrough, ImportedLake, LARGE_LAKE, Leave, Leaving, Lower, Meter, ReadDeclared, Refit,
     Reopen, Roomer, Standby, Tipper, Twin, below, continue_below, run_all, run_one,
 };
 use lakelands_engine_sqlite::SqliteOpener;
@@ -62,30 +62,15 @@ impl Harness for Sqlite {
         })
     }
 
-    fn faulter(&self) -> Fault {
+    fn refitter(&self) -> Refit {
         let root = self.root.clone();
-        Arc::new(move |store, host, wrap| {
+        Arc::new(move |store, host, limits, wrap| {
             let root = root.clone();
             Box::pin(async move {
                 let lake = store.lake().to_string();
                 store.close().await?;
                 drop(store);
                 let seams = engine(wrap(Arc::new(SqliteOpener)), host);
-                let dir = root.join(&lake);
-                lakelands_store::open(Location::sqlite(lake, dir), seams, OpenMode::Write).await
-            })
-        })
-    }
-
-    fn relimiter(&self) -> Relimit {
-        let root = self.root.clone();
-        Arc::new(move |store, host, limits| {
-            let root = root.clone();
-            Box::pin(async move {
-                let lake = store.lake().to_string();
-                store.close().await?;
-                drop(store);
-                let seams = engine(Arc::new(SqliteOpener), host);
                 let dir = root.join(&lake);
                 let location = Location {
                     limits,

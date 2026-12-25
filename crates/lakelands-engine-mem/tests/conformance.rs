@@ -17,8 +17,8 @@ use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
 use lakelands_conformance::checks::ALL;
 use lakelands_conformance::{
-    Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Fault, Formatted, FreshLake, Harness,
-    ImportThrough, ImportedLake, LARGE_LAKE, Leave, Leaving, Meter, ReadDeclared, Relimit, Reopen,
+    Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Formatted, FreshLake, Harness,
+    ImportThrough, ImportedLake, LARGE_LAKE, Leave, Leaving, Meter, ReadDeclared, Refit, Reopen,
     Roomer, Standby, Tipper, Twin, below, continue_below, run_all, run_one,
 };
 use lakelands_engine_mem::MemoryOpener;
@@ -60,27 +60,14 @@ impl Harness for Memory {
         })
     }
 
-    fn faulter(&self) -> Fault {
+    fn refitter(&self) -> Refit {
         let opener = self.opener.clone();
-        Arc::new(move |store, host, wrap| {
+        Arc::new(move |store, host, limits, wrap| {
             let opener = opener.clone();
             Box::pin(async move {
                 let lake = store.lake().to_string();
                 store.close().await?;
                 let seams = engine(wrap(Arc::new(opener)), host);
-                lakelands_store::open(Location::memory(lake), seams, OpenMode::Write).await
-            })
-        })
-    }
-
-    fn relimiter(&self) -> Relimit {
-        let opener = self.opener.clone();
-        Arc::new(move |store, host, limits| {
-            let opener = opener.clone();
-            Box::pin(async move {
-                let lake = store.lake().to_string();
-                store.close().await?;
-                let seams = engine(Arc::new(opener), host);
                 let location = Location {
                     limits,
                     ..Location::memory(lake)

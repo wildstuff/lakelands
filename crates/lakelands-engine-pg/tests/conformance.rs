@@ -17,9 +17,9 @@ use lakelands_api::{LakeStore, Location};
 use lakelands_conformance::Check;
 use lakelands_conformance::checks::ALL;
 use lakelands_conformance::{
-    Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Fault, Formatted, FreshLake, Harness,
-    ImportThrough, ImportedLake, Leave, Leaving, Lower, Meter, ReadDeclared, Relimit, Reopen,
-    Roomer, Standby, Tipper, Twin, below, continue_below, run_checks, run_one,
+    Ahead, BuiltAhead, Continue, Continued, DeclaredAtTip, Formatted, FreshLake, Harness,
+    ImportThrough, ImportedLake, Leave, Leaving, Lower, Meter, ReadDeclared, Refit, Reopen, Roomer,
+    Standby, Tipper, Twin, below, continue_below, run_checks, run_one,
 };
 use lakelands_engine_pg::PgOpener;
 use peak_alloc::PeakAlloc;
@@ -59,30 +59,15 @@ impl Harness for Pg {
         })
     }
 
-    fn faulter(&self) -> Fault {
+    fn refitter(&self) -> Refit {
         let url = self.url.clone();
-        Arc::new(move |store, host, wrap| {
+        Arc::new(move |store, host, limits, wrap| {
             let url = url.clone();
             Box::pin(async move {
                 let schema = store.lake().to_string();
                 store.close().await?;
                 drop(store);
                 let seams = engine(wrap(Arc::new(PgOpener)), host);
-                let location = common::location(&url, &schema, &schema);
-                lakelands_store::open(location, seams, OpenMode::Write).await
-            })
-        })
-    }
-
-    fn relimiter(&self) -> Relimit {
-        let url = self.url.clone();
-        Arc::new(move |store, host, limits| {
-            let url = url.clone();
-            Box::pin(async move {
-                let schema = store.lake().to_string();
-                store.close().await?;
-                drop(store);
-                let seams = engine(Arc::new(PgOpener), host);
                 let location = Location {
                     limits,
                     ..common::location(&url, &schema, &schema)

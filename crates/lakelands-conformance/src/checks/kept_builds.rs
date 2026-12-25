@@ -20,7 +20,9 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::read::{Find, Found};
 use lakelands_api::seam::SETTING_TYPE;
 
-use super::builds::{First, chunked, rows, until_appended, until_first, until_logged};
+use super::builds::{
+    First, chunked, late, polled, rows, until_appended, until_first, until_logged,
+};
 use super::export::Scratch;
 use crate::fixture::source_record;
 use crate::prelude::*;
@@ -134,10 +136,7 @@ async fn a_kept_view_building_in_parts_answers_as_the_lake_did_before(
         let unwhole = unwhole.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             for _ in 0..20 {
                 let said = keeping(l, "by_s").await?;
                 if !is_kept(&said) {
@@ -210,10 +209,7 @@ async fn a_record_written_beside_a_kept_build_is_in_its_group_once_it_is_kept(
     let writer = {
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             // `a-low` sorts before every `r…` key the fill walks, `z-late`
             // after every one: whichever side of the cursor the write lands
             // on, the group must hold both records once and no record twice.
@@ -281,20 +277,8 @@ async fn a_write_beside_a_kept_build_is_answered_before_the_setting_is(
         let done = done.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
-            l.ingest(
-                "late",
-                vec![source_record(
-                    "row",
-                    "late",
-                    json!({"n": size + 5, "s": "late"}),
-                )],
-            )
-            .await
-            .must("ingesting a record beside the kept build")?;
+            until_appended(l, KEPT).await?;
+            late(l, size).await?;
             done.lock().expect("the order").push("write");
             Ok::<_, Failure>(())
         }
@@ -337,10 +321,7 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
         let l = &l;
         let made = l.set(KEPT, json!(true));
         let done = async {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             Ok::<_, Failure>(())
         };
         match until_first(made, done).await {
@@ -440,10 +421,7 @@ async fn a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean(
         let beside = beside.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             let got = groups(l, "by_s").await?;
             seen.lock().expect("the answers").push(got);
             beside.store(true, Ordering::SeqCst);
@@ -479,16 +457,8 @@ async fn a_kept_setting_taken_back_between_two_parts_of_its_build_ends_clean(
         let beside = beside.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
-            for _ in 0..2_000 {
-                if beside.load(Ordering::SeqCst) {
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+            until_appended(l, KEPT).await?;
+            polled(2_000, || async { Ok(beside.load(Ordering::SeqCst)) }).await?;
             l.retire(SETTING_TYPE, KEPT).await?;
             Ok::<_, Failure>(())
         }
@@ -541,10 +511,7 @@ async fn a_kept_setting_set_again_after_a_take_back_is_whole(store: Store, given
         let retiring = retiring.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             retiring.store(true, Ordering::SeqCst);
             l.retire(SETTING_TYPE, KEPT).await?;
             Ok::<_, Failure>(())
@@ -554,23 +521,14 @@ async fn a_kept_setting_set_again_after_a_take_back_is_whole(store: Store, given
         let retiring = retiring.clone();
         let l = &l;
         async move {
-            for _ in 0..4_000 {
-                if retiring.load(Ordering::SeqCst) {
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+            polled(4_000, || async { Ok(retiring.load(Ordering::SeqCst)) }).await?;
             // The take-back has landed once its record is retired, and its
             // door waits for the groups to go: a set now is a write that
             // lands after it.
-            let mut gone = false;
-            for _ in 0..4_000 {
-                if l.read(SETTING_TYPE, KEPT).await.is_err() {
-                    gone = true;
-                    break;
-                }
-                pause(Duration::from_millis(1)).await;
-            }
+            let gone = polled(4_000, || async {
+                Ok(l.read(SETTING_TYPE, KEPT).await.is_err())
+            })
+            .await?;
             ensure!(
                 gone,
                 "the take-back's record was never retired, so the setting was not set again \
@@ -638,10 +596,7 @@ async fn a_kept_group_whose_smallest_record_moves_beside_the_build_answers_its_n
     let writer = {
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             // `a-hold` sorts before every `r…` key the fill walks: written
             // now, the fill folds it, or the writer applies it beside the
             // cursor. Either way it is `s0`'s smallest.
@@ -726,10 +681,7 @@ async fn a_kept_view_over_a_view_starts_after_its_inner_view_is_kept(
         let seen = seen.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             // The setting's fold has landed once the inner view answers
             // `building`: the outer view's setting was appended before it,
             // and by then the outer is either started or still not asked,
@@ -846,10 +798,7 @@ async fn a_type_declared_again_beside_a_kept_build_is_whole_once_it_is(
         let seen = seen.clone();
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             for _ in 0..20 {
                 let got = groups(l, "by_s").await?;
                 seen.lock().expect("the answers").push(got);
@@ -861,10 +810,7 @@ async fn a_type_declared_again_beside_a_kept_build_is_whole_once_it_is(
     let declarer = {
         let l = &l;
         async move {
-            ensure!(
-                until_appended(l, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_appended(l, KEPT).await?;
             // The same fields and one more: the type's shape moves while
             // its kept view builds, as a declaration that changes it does.
             let fields = vec![
@@ -938,10 +884,7 @@ async fn a_copy_taken_beside_a_kept_build_imports_kept(store: Store, given: Give
         let l = &l;
         let dir = dir.clone();
         async move {
-            ensure!(
-                until_logged(l, s, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_logged(l, s, KEPT).await?;
             lakelands_core::export::write(s, &dir)
                 .await
                 .must("exporting the lake beside the kept build")?;
@@ -1011,10 +954,7 @@ async fn a_set_or_trigger_over_a_view_a_build_has_not_kept_is_refused(
     let declarer = {
         let (l, s, refused, readers) = (&l, store.as_ref(), refused.clone(), &readers);
         async move {
-            ensure!(
-                until_logged(l, s, KEPT).await?,
-                "`{KEPT}` was never appended, so no build began"
-            );
+            until_logged(l, s, KEPT).await?;
             for (code, name, d) in readers {
                 let before = s.head().await.must("the head")?;
                 let d = declaration(code, name, d);

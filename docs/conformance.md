@@ -2013,6 +2013,9 @@ belongs in the suite, not beside one engine:
 
 - `a_bind_asks_again_for_an_embedding_that_failed_for_an_outage` — 136 (lakelands#2238, lakelands#2266): an embedding that failed as unavailable is asked again at `bind_embed`, all of them once the backend serves; a retry that fails again appends nothing; a text refused for good is never asked again; `vector_coverage` counts the failed ones as `failed`, never more than `due`, and none once the backend serves
 - `an_open_lake_asks_again_on_its_timer_and_a_writers_open_asks_too` — 136 (lakelands#2238): a writer's open with a backend asks again for an embedding that failed for an outage, and an open lake bound to a backend asks again on its timer, with no bind and no open, until `failed` and `due` are 0
+- `the_timer_counts_from_the_failure_and_starts_again_at_the_next` — 136 (lakelands#2343): an outage that begins once eight rounds from the open are past is asked again on the timer until `due` and `failed` are 0, and a second one in the same open as the first, from the first wait; a text refused for good is never asked again, and a lake with nothing failed asks nothing
+- `the_timer_asks_eight_times_from_the_last_new_failure` — 136 (lakelands#2343): an outage is asked again eight times, then no more, until a text fails that had not failed before or a backend is bound, each of which gives eight again; one that fails while the timer runs gives it eight from there, and a bind while it runs leaves one timer; a text made meanwhile gives none
+- `the_timer_outlives_a_lost_lease` — 136 (lakelands#2343): a retry timer that fires while its writer has lost the lease asks nothing and runs on: once a write took the lease again, the text that failed is made with no other write, open or bind
 
 **verbs on type**
 

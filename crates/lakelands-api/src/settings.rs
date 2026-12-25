@@ -192,12 +192,12 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         range: "milliseconds",
-        says: "How long a lake open and bound to an embedder waits before it first asks again for the texts that failed for an outage; the wait doubles after each ask, eight times, up to `limits.embed_retry_max_ms`. An open or a bind asks at once and starts the count again.",
+        says: "How long a lake open and bound to an embedder waits, from the failure, before it first asks again for the texts that failed for an outage; the wait doubles after each ask, up to `limits.embed_retry_max_ms`, for eight asks from the last failure of a text that had not failed before. An open or a bind asks at once, and the next failure, a repeated one too, starts the count again.",
         ..location("limits.embed_retry_first_ms", "60000")
     },
     Setting {
         range: "milliseconds",
-        says: "The longest wait between two asks for the texts that failed for an outage.",
+        says: "The longest wait between two asks for the texts that failed for an outage; the wait doubles up to it from `limits.embed_retry_first_ms`, counted from the failure.",
         ..location("limits.embed_retry_max_ms", "3600000")
     },
     Setting {

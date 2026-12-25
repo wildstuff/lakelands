@@ -1966,9 +1966,10 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   `failed` counts the part of `due` whose last call failed for an
   outage (lakelands#2266): the lake asks for them again at a writer's
   open, at `bind_embed`, and on a timer while it is open and bound
-  (after `limits.embed_retry_first_ms`, a minute unless set, the wait
-  doubling up to `limits.embed_retry_max_ms`, an hour, eight times), and a
-  retry that fails again records nothing (decision 136). A
+  (`limits.embed_retry_first_ms` after the failure, a minute unless set,
+  the wait doubling up to `limits.embed_retry_max_ms`, an hour, eight
+  times from the last failure of a text that had not failed before), and
+  a retry that fails again records nothing (decision 136). A
   read `with_meta` tells which records: a refused field holds no value
   and its meta has `error` and `refused: true`; a pending or transiently
   failed one has no `refused`.

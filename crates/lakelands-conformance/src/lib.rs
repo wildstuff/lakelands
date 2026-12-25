@@ -179,9 +179,10 @@ pub trait Harness: Send + Sync {
     fn reopener(&self) -> Reopen;
 
     /// How this harness opens a lake it handed out again with other
-    /// [`Limits`](lakelands_api::location::Limits): the [`Relimit`] a check
-    /// that needs a lake past one of its ceilings is given.
-    fn relimiter(&self) -> Relimit;
+    /// [`Limits`](lakelands_api::location::Limits), through an engine the
+    /// check wraps around its own: the [`Refit`] a check's [`Relimit`] and
+    /// [`Fault`] are made of.
+    fn refitter(&self) -> Refit;
 
     /// A directory of the harness's own, which a check that writes files
     /// (an export) writes under: each such check is given the
@@ -228,20 +229,6 @@ pub trait Harness: Send + Sync {
         Arc::new(|_, _, _, _, _| {
             Box::pin(async {
                 let op = "continue".to_owned();
-                let seam = lakelands_api::error::Seam::Operation { op };
-                Err(lakelands_api::Error::unbound(seam))
-            })
-        })
-    }
-
-    /// How this harness opens a lake it handed out again through an engine
-    /// the check wraps around its own: the [`Fault`] a check that injects
-    /// a fault below the store is given. A harness without one answers
-    /// `unbound`.
-    fn faulter(&self) -> Fault {
-        Arc::new(|_, _, _| {
-            Box::pin(async {
-                let op = "fault".to_owned();
                 let seam = lakelands_api::error::Seam::Operation { op };
                 Err(lakelands_api::Error::unbound(seam))
             })
@@ -420,6 +407,8 @@ pub struct Given {
     /// How the harness opens the check's lake again through a wrapped
     /// engine.
     pub fault: Fault,
+    /// Both at once.
+    pub refit: Refit,
     /// Where the harness keeps the check's lake, if it can name it.
     pub location: Option<lakelands_api::Location>,
     /// How the harness builds a lake's projection ahead.
@@ -595,6 +584,13 @@ pub type Wrap = Arc<
     dyn Fn(
             Arc<dyn lakelands_api::engine::EngineOpener>,
         ) -> Arc<dyn lakelands_api::engine::EngineOpener>
+        + Send
+        + Sync,
+>;
+
+/// A [`Relimit`] and a [`Fault`] in one open.
+pub type Refit = Arc<
+    dyn Fn(Arc<dyn LakeStore>, Seams, lakelands_api::location::Limits, Wrap) -> FreshLake<'static>
         + Send
         + Sync,
 >;
@@ -978,9 +974,12 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         }
     };
     fixture::default_limits(store.as_ref())?;
+    let refit = harness.refitter();
+    let (limited, faulty) = (refit.clone(), refit.clone());
     let given = Given {
         reopen: harness.reopener(),
-        relimit: harness.relimiter(),
+        relimit: Arc::new(move |s, seams, limits| limited(s, seams, limits, Arc::new(|o| o))),
+        refit,
         scratch: harness.scratch().join(check.name),
         meter: harness.meter(),
         large_lake: harness.large_lake(),
@@ -989,7 +988,7 @@ async fn run_check(harness: &dyn Harness, check: &Check) -> Result<(), Failure> 
         import_through: harness.importer_through(),
         continued: harness.continuer(),
         twin: harness.twinner(),
-        fault: harness.faulter(),
+        fault: Arc::new(move |s, seams, wrap| faulty(s, seams, Default::default(), wrap)),
         location: harness.location(store.lake()),
         ahead: harness.aheader(),
         room: harness.roomer(),
