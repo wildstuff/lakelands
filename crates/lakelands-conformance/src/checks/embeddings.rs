@@ -1683,6 +1683,61 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     Ok(())
 }
 
+check! { EMBED_SOURCE_FREED = a_renamed_source_declared_again_computes_from_the_new_field, "022, extended (lakelands#2349): a migration that renames a field an embedding or a derivation reads and declares its name again computes the record from the new field, which holds nothing, with a backend bound and with none; a rename that the embedding follows keeps its vector and asks nothing", reopens }
+
+async fn a_renamed_source_declared_again_computes_from_the_new_field(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
+    // `note` with these text fields, `echo` and `vec` made from `from`.
+    let note = |names: &[&str], from: &str| {
+        let mut fields: Vec<FieldDecl> = (names.iter())
+            .map(|n| field(n, StorageKind::Text))
+            .collect();
+        fields.push(FieldDecl {
+            authority: Authority::Derived,
+            derived: Some(from.into()),
+            ..field("echo", StorageKind::Text)
+        });
+        fields.push(embedding("vec", 2, &[from], EMBED_MODEL));
+        type_decl("note", fields)
+    };
+    let l = Lake::of(store.as_ref());
+    l.declare(note(&["text"], "text")).await?;
+    l.upsert("note", "a", json!({"text": "Freed quay"})).await?;
+    l.migrate_renaming(note(&["words"], "words"), &[("text", "words")])
+        .await?;
+    let got = waiting(store.as_ref(), "note", "a").await?;
+    ensure!(
+        got.0 == (1, 0, 0) && got.1.is_some() && embedded("Freed quay") == 1,
+        "`text` renamed `words`, which `vec` follows, keeps the vector and asks nothing: \
+         {got:?}, asked {} times",
+        embedded("Freed quay")
+    );
+    l.migrate_renaming(note(&["body", "words"], "words"), &[("words", "body")])
+        .await?;
+    let got = waiting(store.as_ref(), "note", "a").await?;
+    let echo = value(&l.read("note", "a").await?, "echo").cloned();
+    ensure!(
+        got == ((0, 0, 0), None) && echo.is_none(),
+        "`words` renamed `body` and declared again holds nothing, so neither `vec` nor \
+         `echo` is made of the text `body` holds: {got:?}, `echo` {echo:?}"
+    );
+    l.upsert("note", "b", json!({"words": "Freed mole"}))
+        .await?;
+    let store = opened(&reopen, store, None).await?;
+    let l = Lake::of(store.as_ref());
+    let again = note(&["body", "old", "words"], "words");
+    l.migrate_renaming(again, &[("words", "old")]).await?;
+    let got = waiting(store.as_ref(), "note", "b").await?;
+    ensure!(
+        got == ((0, 0, 0), None),
+        "with no backend bound, `b` holds no vector of the text `old` took: {got:?}"
+    );
+    Ok(())
+}
+
 check! { EMBED_RULES = an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused, "seams, EmbedBackend, and TypeDecl::embedding_problem: an embed field is a derived vector with dimensions, made from distinct text fields of its type other than itself, sensitive where a source is; anything else is refused as invalid, whatever backend is bound", embedding }
 
 async fn an_embedding_that_is_not_a_derived_vector_of_its_own_text_fields_is_refused(

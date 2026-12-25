@@ -1061,13 +1061,11 @@ impl Lake {
                 if shrinks {
                     projection.drop_states(StatesOf::Superseded(&migration.to.name, None))?;
                 }
-                // What reads a filled field is computed again, as of this
-                // event, as a create computes it (050): queued as a value's
-                // rename queues it.
+                // What reads a field whose value it changes is computed
+                // again, as of this event, as a create computes it (050):
+                // queued as a value's rename queues it.
                 // So is a type whose computed fields it changes (lakelands#1070).
-                let filled =
-                    !migration.fill.is_empty() && computes(&w.ontology, &migration.to.name);
-                if filled || again {
+                if again || revalued(&w.ontology, migration) {
                     staged.rederive(w, e, std::slice::from_ref(&migration.to.name));
                 }
             }
@@ -2236,6 +2234,14 @@ pub(crate) fn renamed_fields(o: &Ontology, t: &TypeDecl, vt: &ValueTypeName) -> 
 pub(crate) fn computes(o: &Ontology, t: &TypeName) -> bool {
     let computed = |f: &FieldDecl| f.derived.is_some() || f.function.is_some() || f.embed.is_some();
     o.ty(t).is_ok_and(|t| t.fields.iter().any(computed))
+}
+
+/// Whether `m` changes what a computed field of its type reads under a
+/// name: it fills a field (050), or renames one and declares its name
+/// again, which is a field anew (lakelands#2349).
+pub(crate) fn revalued(o: &Ontology, m: &Migration) -> bool {
+    let freed = |(from, _): &(FieldName, FieldName)| m.to.has_field(from);
+    (!m.fill.is_empty() || m.renames.iter().any(freed)) && computes(o, &m.to.name)
 }
 
 /// One `migrated` event a transaction folded: what it does to a record,
