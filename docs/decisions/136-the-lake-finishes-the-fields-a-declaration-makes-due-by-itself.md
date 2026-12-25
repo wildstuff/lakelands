@@ -106,8 +106,10 @@ happen.
 
 A retry that fails again records nothing, because the failure already
 recorded says it. One that answers records its output, and the later output
-holds. A refusal records `refused`. So the log does not grow with an
-outage's length, and a replay still reads what was recorded.
+holds. A refusal records `refused`. A good answer such a retry fails to
+record appends nothing either, where a failure already stands: it is held,
+and recorded by a later round without being asked for again. So the log does
+not grow with an outage's length, and a replay still reads what was recorded.
 
 It supersedes, for embeddings only, 022, "A failure is recorded as an
 output, and the same call is not made again", and the bind section's "A

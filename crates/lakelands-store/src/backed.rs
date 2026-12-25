@@ -1843,8 +1843,9 @@ fn listed(lake: &Turn<'_>, whose: &Whose) -> Option<(Vec<(usize, Owed)>, BTreeSe
 ///
 /// A recording the key store refuses stops its entry alone, owed as read;
 /// the others go on. Any other failure to record an entry of `alone` (a
-/// drain's own) or an orphan is recorded as the call's failure (136); one a
-/// caller or another drain waits for ends the batch: the rest owed, held.
+/// drain's own) or an orphan is recorded as the call's failure (136), except
+/// a waiting sweep's where one already stands; one a caller or another drain
+/// waits for ends the batch: the rest owed, held.
 /// Answers the refusals, by the cause of the entry each stopped.
 async fn make(
     lake: &Arc<Lake>,
@@ -1923,6 +1924,8 @@ async fn make(
             match record(l, d.clone(), output.clone(), known.contains(&k)) {
                 Ok(_) => drop(l.writer().held.remove(&k)),
                 Err(e) if refused_key(&e) => drop(refused.insert(*t, e)),
+                // A failure standing is not recorded again (136).
+                Err(_) if lone && waits && retries(true, false, recorded.as_ref()) => outage = true,
                 Err(e) if lone => {
                     record(l, d.clone(), json!({ "error": e.said() }), false)?;
                     outage = true;

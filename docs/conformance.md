@@ -2017,8 +2017,8 @@ belongs in the suite, not beside one engine:
 - `an_open_lake_asks_again_on_its_timer_and_a_writers_open_asks_too` — 136 (lakelands#2238): a writer's open with a backend asks again for an embedding that failed for an outage, and an open lake bound to a backend asks again on its timer, with no bind and no open, until `failed` and `due` are 0
 - `the_timer_counts_from_the_failure_and_starts_again_at_the_next` — 136 (lakelands#2343): an outage that begins long after the open is asked again on the timer until `due` and `failed` are 0, and a second one in the same open as the first, from the first wait; a text refused for good is never asked again, and a lake with nothing failed asks nothing
 - `the_timer_asks_for_as_long_as_the_outage_lasts` — 136 (lakelands#2347): an outage is asked again well past the eighth round, for as long as it lasts; a bind while the timer runs leaves one timer; once the backend serves the text is made with no write, open or bind
-- `a_text_on_a_retired_record_keeps_no_timer` — 136 (lakelands#2347): a failed text on a re-keyed and then retired record keeps no timer going: the next failure is asked after the first wait
-- `the_timer_outlives_a_lost_lease` — 136 (lakelands#2343): a retry timer whose writer has lost the lease for more than eight rounds asks nothing and runs on: once a write took the lease again, the text that failed is made with no other write, open or bind
+- `a_text_on_a_retired_record_keeps_no_timer` — 136 (lakelands#2347): a failed text on a retired record, re-keyed before or never, keeps no timer going: the next failure is asked after the first wait
+- `the_timer_outlives_a_lost_lease` — 136 (lakelands#2343): a retry timer whose writer has lost the lease for more than eight rounds asks nothing and runs on: once a write took the lease again, the text that failed is made with no other write, open or bind; a good answer then not recorded, round after round, appends nothing
 
 **verbs on type**
 
