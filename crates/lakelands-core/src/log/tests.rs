@@ -1020,7 +1020,14 @@ fn a_calendar_function_is_refused_before_format_32() {
              "derived": derived}]});
         let mut declared = shape.clone();
         declared["declare"] = json!("type");
+        let value_type = json!({"name": "due", "kind": "date",
+            "constraint": derived.replace("d,", "value,") + " >= value"});
+        let mut valued = value_type.clone();
+        valued["declare"] = json!("value_type");
         for body in [
+            json!({"kind": "declared", "version": 1, "declaration": valued}),
+            json!({"kind": "value_type_migrated", "declaration": value_type, "version": 2,
+                   "renames": [], "report_id": "r", "types": []}),
             json!({"kind": "declared", "version": 1, "declaration": declared}),
             json!({"kind": "migrated", "migration": {"to": shape},
                    "schema_hash": "0".repeat(64), "version": 2, "report_id": "r"}),
