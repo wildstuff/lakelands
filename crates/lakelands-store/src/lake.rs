@@ -275,10 +275,10 @@ pub struct Lake {
     /// Held while a batch of the lake's owed calls is made: one batch at a
     /// time per lake.
     pub calls: tokio::sync::Mutex<()>,
-    /// The timer asking again for the embeddings that failed, by number, and
-    /// the rounds it has left, `None` once it is over, and whether the next
-    /// failure starts it over (`crate::backed::make_waiting`).
-    pub(crate) retrying: Mutex<(u64, Option<u32>, bool)>,
+    /// The timer asking again for the embeddings that failed, by number,
+    /// whether it runs, and whether the next failure starts it over
+    /// (`crate::backed::make_waiting`).
+    pub(crate) retrying: Mutex<(u64, bool, bool)>,
     /// The causes writes wait for in [`crate::backed::settle`], each with
     /// how many wait: an entry of any other cause is an orphan.
     pub(crate) waiting: Mutex<BTreeMap<Position, usize>>,
