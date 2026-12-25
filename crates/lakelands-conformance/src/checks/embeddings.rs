@@ -375,6 +375,18 @@ fn answered<T>(r: &lakelands_api::Result<T>) -> String {
     }
 }
 
+/// [`notes_by`] `title` under [`EMBED_MODEL`], as the type `name`.
+fn titled(name: &str, dimensions: u32) -> lakelands_api::ontology::TypeDecl {
+    let mut declared = notes_by(&["title"], EMBED_MODEL, dimensions);
+    declared.name = name.into();
+    declared
+}
+
+/// [`backing::embedder_as`], to open a lake with.
+fn of(model: &str, dimensions: u32) -> Option<Arc<dyn lakelands_api::seam::EmbedBackend>> {
+    Some(backing::embedder_as(model, dimensions))
+}
+
 /// `vec`'s coverage in `ty` as (embedded, due, failed), and `key`'s vector.
 async fn waiting(
     store: &dyn LakeStore,
@@ -436,20 +448,13 @@ async fn an_embedding_declared_without_a_backend_waits_for_its_bind(
     l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
     l.upsert("note", "n", json!({"title": "Unbound quay"}))
         .await?;
-    for (embed, what) in [
-        (None, "with none bound"),
-        (
-            Some(backing::embedder_as("another-model", 2)),
-            "with a backend of another model",
-        ),
-        (
-            Some(backing::embedder_as(EMBED_MODEL, 3)),
-            "with a backend of other dimensions",
-        ),
-    ] {
+    for embed in [None, of("another-model", 2), of(EMBED_MODEL, 3)] {
+        let bound = embed
+            .as_ref()
+            .map(|e| (e.model().to_string(), e.dimensions()));
         store = opened(&reopen, store, embed).await?;
         let got = waiting(store.as_ref(), "note", "n").await?;
-        ensure!(got == ((0, 1, 0), None), "{what}, `vec` waits: {got:?}");
+        ensure!(got == ((0, 1, 0), None), "{bound:?}: `vec` waits: {got:?}");
     }
     store
         .bind_embed(backing::embedder())
@@ -469,6 +474,20 @@ async fn a_vector_of_other_dimensions_is_not_the_calls_output(
 ) -> Held {
     let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let l = Lake::of(store.as_ref());
+    l.declare(titled("pier", 2)).await?;
+    let text = "held-widened pier";
+    deferred(&l, "pier", "p", json!({"title": text})).await?;
+    let sent = came(|| async { embedded(text) == 1 }).await;
+    l.migrate(titled("pier", 3)).await?;
+    let at = store.head().await.must("reading the head")?;
+    release(text);
+    let landed = came(|| async { store.head().await.is_ok_and(|h| h > at) }).await;
+    let got = waiting(store.as_ref(), "pier", "p").await?;
+    ensure!(
+        sent && landed && got == ((0, 1, 0), None),
+        "an answer of 2 dimensions, recorded after `vec` became 3, leaves it waiting \
+         without an error: {got:?}, sent {sent}, recorded {landed}"
+    );
     l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
     l.upsert("note", "n", json!({"title": "Widened quay"}))
         .await?;
@@ -476,9 +495,7 @@ async fn a_vector_of_other_dimensions_is_not_the_calls_output(
     ensure!(got.0 == (1, 0, 0), "`vec` is filled first: {got:?}");
     let store = opened(&reopen, store, None).await?;
     let l = Lake::of(store.as_ref());
-    let mut memo = notes_by(&["title"], EMBED_MODEL, 3);
-    memo.name = "memo".into();
-    l.declare(memo).await?;
+    l.declare(titled("memo", 3)).await?;
     l.upsert("memo", "m", json!({"title": "Widened quay"}))
         .await?;
     let got = waiting(store.as_ref(), "memo", "m").await?;
@@ -1174,12 +1191,7 @@ async fn a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_un
         .await?;
     let before = store.head().await.must("reading the head")?;
     for (model, dimensions) in [("another-model", 2), (EMBED_MODEL, 3)] {
-        store = opened(
-            &reopen,
-            store,
-            Some(backing::embedder_as(model, dimensions)),
-        )
-        .await?;
+        store = opened(&reopen, store, of(model, dimensions)).await?;
         let got = quay(store.as_ref(), None).await;
         // The refusal names both: what the field was declared with, and
         // what is bound.
@@ -1200,12 +1212,7 @@ async fn a_hybrid_search_over_an_embedding_the_bound_backend_does_not_make_is_un
     // The engines index the head's vectors only: `vec` declared again with
     // `another-model`, a search as of before is embedded by the head's
     // declaration, not by the one it reads.
-    store = opened(
-        &reopen,
-        store,
-        Some(backing::embedder_as("another-model", 2)),
-    )
-    .await?;
+    store = opened(&reopen, store, of("another-model", 2)).await?;
     let l = Lake::of(store.as_ref());
     l.declare(notes_by(&["title", "body"], "another-model", 2))
         .await?;
@@ -1340,19 +1347,8 @@ check! { EMBED_WAITS = a_due_embedding_waits_while_no_backend_makes_it, "seams, 
 async fn a_due_embedding_waits_while_no_backend_makes_it(store: Store, reopen: Reopen) -> Held {
     let mut store = opened(&reopen, store, Some(backing::embedder())).await?;
     notes(store.as_ref()).await?;
-    for (key, embed, what) in [
-        ("gone", None, "with no embedding backend"),
-        (
-            "other",
-            Some(backing::embedder_as("another-model", 2)),
-            "with a backend of another model",
-        ),
-        (
-            "wider",
-            Some(backing::embedder_as(EMBED_MODEL, 3)),
-            "with a backend of other dimensions",
-        ),
-    ] {
+    let (other, wider) = (of("another-model", 2), of(EMBED_MODEL, 3));
+    for (key, embed) in [("gone", None), ("other", other), ("wider", wider)] {
         store = opened(&reopen, store, embed).await?;
         let text = format!("Waiting {key} bollard");
         let l = Lake::of(store.as_ref());
@@ -1360,7 +1356,7 @@ async fn a_due_embedding_waits_while_no_backend_makes_it(store: Store, reopen: R
         let r = l.read("note", key).await?;
         ensure!(
             value(&r, "vec").is_none() && !r.meta.contains_key("vec") && embedded(&text) == 0,
-            "`{key}` was written {what} bound: its `vec` must wait, with neither a value \
+            "`{key}` was written with no backend of its model bound: its `vec` must wait, with neither a value \
              nor metadata, and its text sent nowhere; it reads {:?} with metadata {:?}, \
              and the text was sent {} times",
             value(&r, "vec"),
