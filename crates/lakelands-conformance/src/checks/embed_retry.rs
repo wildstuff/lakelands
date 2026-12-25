@@ -20,7 +20,7 @@ use crate::prelude::*;
 check! { EMBED_RETRIED_AT_BIND = a_bind_asks_again_for_an_embedding_that_failed_for_an_outage, "136 (lakelands#2238, lakelands#2266): an embedding that failed as unavailable is asked again at `bind_embed`, all of them once the backend serves; a retry that fails again appends nothing; a text refused for good is never asked again; `vector_coverage` counts the failed ones as `failed`, never more than `due`, and none once the backend serves", embedding }
 check! { EMBED_RETRIED_ON_TIMER = an_open_lake_asks_again_on_its_timer_and_a_writers_open_asks_too, "136 (lakelands#2238): a writer's open with a backend asks again for an embedding that failed for an outage, and an open lake bound to a backend asks again on its timer, with no bind and no open, until `failed` and `due` are 0", given }
 check! { EMBED_RETRIED_FROM_FAILURE = the_timer_counts_from_the_failure_and_starts_again_at_the_next, "136 (lakelands#2343): an outage that begins once eight rounds from the open are past is asked again on the timer until `due` and `failed` are 0, and a second one in the same open as the first, from the first wait; a text refused for good is never asked again, and a lake with nothing failed asks nothing", given }
-check! { EMBED_RETRY_BOUNDED = the_timer_asks_eight_times_from_the_last_new_failure, "136 (lakelands#2343): an outage is asked again eight times, then no more, until a text fails that had not failed before or a backend is bound, each of which gives eight again; one that fails while the timer runs gives it eight from there", given }
+check! { EMBED_RETRY_BOUNDED = the_timer_asks_eight_times_from_the_last_new_failure, "136 (lakelands#2343): an outage is asked again eight times, then no more, until a text fails that had not failed before or a backend is bound, each of which gives eight again; one that fails while the timer runs gives it eight from there, and a bind while it runs leaves one timer", given }
 
 /// The coverage of `note.vec`, held to `failed <= due`.
 async fn vec_cov(store: &dyn LakeStore) -> Result<VectorCoverage, Failure> {
@@ -267,5 +267,16 @@ async fn the_timer_asks_eight_times_from_the_last_new_failure(store: Store, give
         "a new failure starts the count, and one while it runs gives it eight from there: \
          the three texts were sent {ends:?} times"
     );
+    for _ in 0..2 {
+        let asked = embedded(one);
+        s.bind_embed(backing::embedder())
+            .must("binding it as a timer runs")?;
+        sent(one, asked + 2).await;
+    }
+    let (from, asked) = (std::time::Instant::now(), embedded(one));
+    sent(one, asked + 7).await;
+    // Seven waits of 100 ms, or six if a round was under way at the bind.
+    let took = from.elapsed();
+    ensure!(took.as_millis() >= 500, "one timer runs: {took:?}");
     Ok(())
 }
