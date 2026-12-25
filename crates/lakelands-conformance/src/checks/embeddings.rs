@@ -491,10 +491,14 @@ async fn a_vector_of_other_dimensions_is_not_the_calls_output(
     l.upsert("memo", "asked", shared.clone()).await?;
     l.declare(titled("pier", 2)).await?;
     l.upsert("pier", "s", shared.clone()).await?;
+    l.declare(titled("berth", 2)).await?;
+    l.upsert("berth", "s", shared.clone()).await?;
     l.upsert("pier", "p", json!({"title": text})).await?;
     bind_suites(&store)?;
     let sent = came(|| async { embedded(text) == 1 }).await;
     l.migrate(titled("pier", 3)).await?;
+    l.migrate(type_decl("berth", vec![searchable("title")]))
+        .await?;
     l.upsert("memo", "before", shared.clone()).await?;
     let before = waiting(store.as_ref(), "memo", "before").await?;
     release(text);
@@ -551,12 +555,8 @@ async fn an_embedding_redeclared_over_other_fields_waits_and_fills(
     };
     let l = Lake::of(store.as_ref());
     l.declare(quays_of(&["title", "body"])).await?;
-    l.upsert(
-        "note",
-        "n",
-        json!({"title": "Narrowed quay", "body": "Narrowed body"}),
-    )
-    .await?;
+    let narrowed = json!({"title": "Narrowed quay", "body": "Narrowed body"});
+    l.upsert("note", "n", narrowed).await?;
     let store = opened(&reopen, store, None).await?;
     let l = Lake::of(store.as_ref());
     l.declare(quays_of(&["title"])).await?;
