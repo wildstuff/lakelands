@@ -79,9 +79,10 @@ again:
 
 - at a writer's open with a backend bound;
 - at `bind_embed`;
-- while the lake stays open and bound, on a timer: first after 1 minute, the
-  delay doubling up to 1 hour, at most 8 timed attempts per call in one
-  process. An open or a bind starts the count again.
+- while the lake stays open and bound, on a timer: first 1 minute after
+  the failure, the delay doubling up to 1 hour, until nothing failed is left
+  or 8 rounds after the last new failure. An open or a bind asks at once, and
+  a failure then starts the count again.
 
 The two delays are the host's to set, per lake, in its `Location`: two
 members are added to `Limits` (`crates/lakelands-api/src/location.rs`),
@@ -282,4 +283,6 @@ replay cannot read).
 - Amended 2026-12-24 (lakelands#2343): the timer's count starts at the
   failure, and at the last failure of a call that had not failed before, so
   an outage in a lake open for hours is asked again like one at its open.
-  Held by `EMBED_RETRIED_FROM_FAILURE` and `EMBED_RETRY_BOUNDED`.
+  A round without the lease asks nothing and the timer runs on. Held by
+  `EMBED_RETRIED_FROM_FAILURE`, `EMBED_RETRY_BOUNDED` and
+  `EMBED_RETRY_OUTLIVES_LEASE`.

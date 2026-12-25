@@ -1441,9 +1441,10 @@ fn goes_on(lake: &Turn<'_>, timer: u64, spent: u32) -> bool {
     left.is_some()
 }
 
-/// Whether an embedding the backend bound now makes failed for an outage.
+/// Whether an embedding the backend bound now makes failed for an outage,
+/// asked with or without the lease: a lost one leaves the failure standing.
 fn any_failed(lake: &Turn<'_>) -> Result<bool> {
-    if !lake.is_writer() || lake.embed().is_none() {
+    if lake.embed().is_none() {
         return Ok(false);
     }
     let view = lake.engine.view(None)?;
@@ -1475,7 +1476,8 @@ fn any_unmade(
     let mut after: Option<RecordKey> = None;
     loop {
         let keys = view.unvectored(&decl.name, made, after.as_ref(), EMBED_BATCH as u32)?;
-        if view.get_many(&decl.name, &keys)?.iter().any(unmade) {
+        let got = view.get_many(&decl.name, &keys)?;
+        if (got.iter()).any(|r| !r.retired && !r.is_ended() && unmade(r)) {
             return Ok(true);
         }
         match keys.last() {

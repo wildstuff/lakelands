@@ -1490,6 +1490,7 @@ pub const ALL: &[Check] = &[
     embed_retry::EMBED_RETRIED_ON_TIMER,
     embed_retry::EMBED_RETRIED_FROM_FAILURE,
     embed_retry::EMBED_RETRY_BOUNDED,
+    embed_retry::EMBED_RETRY_OUTLIVES_LEASE,
     proposals::EXECUTOR_RECORDED,
     proposals::EXECUTOR_KEPT,
     proposals::EXECUTOR_DECLINES,

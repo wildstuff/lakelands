@@ -20,7 +20,8 @@ use crate::prelude::*;
 check! { EMBED_RETRIED_AT_BIND = a_bind_asks_again_for_an_embedding_that_failed_for_an_outage, "136 (lakelands#2238, lakelands#2266): an embedding that failed as unavailable is asked again at `bind_embed`, all of them once the backend serves; a retry that fails again appends nothing; a text refused for good is never asked again; `vector_coverage` counts the failed ones as `failed`, never more than `due`, and none once the backend serves", embedding }
 check! { EMBED_RETRIED_ON_TIMER = an_open_lake_asks_again_on_its_timer_and_a_writers_open_asks_too, "136 (lakelands#2238): a writer's open with a backend asks again for an embedding that failed for an outage, and an open lake bound to a backend asks again on its timer, with no bind and no open, until `failed` and `due` are 0", given }
 check! { EMBED_RETRIED_FROM_FAILURE = the_timer_counts_from_the_failure_and_starts_again_at_the_next, "136 (lakelands#2343): an outage that begins once eight rounds from the open are past is asked again on the timer until `due` and `failed` are 0, and a second one in the same open as the first, from the first wait; a text refused for good is never asked again, and a lake with nothing failed asks nothing", given }
-check! { EMBED_RETRY_BOUNDED = the_timer_asks_eight_times_from_the_last_new_failure, "136 (lakelands#2343): an outage is asked again eight times, then no more, until a text fails that had not failed before or a backend is bound, each of which gives eight again; one that fails while the timer runs gives it eight from there, and a bind while it runs leaves one timer", given }
+check! { EMBED_RETRY_BOUNDED = the_timer_asks_eight_times_from_the_last_new_failure, "136 (lakelands#2343): an outage is asked again eight times, then no more, until a text fails that had not failed before or a backend is bound, each of which gives eight again; one that fails while the timer runs gives it eight from there, and a bind while it runs leaves one timer; a text made meanwhile gives none", given }
+check! { EMBED_RETRY_OUTLIVES_LEASE = the_timer_outlives_a_lost_lease, "136 (lakelands#2343): a retry timer that fires while its writer has lost the lease asks nothing and runs on: once a write took the lease again, the text that failed is made with no other write, open or bind", given }
 
 /// The coverage of `note.vec`, held to `failed <= due`.
 async fn vec_cov(store: &dyn LakeStore) -> Result<VectorCoverage, Failure> {
@@ -238,6 +239,10 @@ async fn the_timer_asks_eight_times_from_the_last_new_failure(store: Store, give
     let quiet = Duration::from_millis(600);
     let (one, two) = ("Bounded quay one", "Bounded quay two");
     fails(s, one).await?;
+    sent(one, 5).await;
+    let l = Lake::of(s);
+    l.upsert("note", "made", json!({"title": "Bounded quay made"}))
+        .await?;
     sent(one, 9).await;
     crate::fixture::pause(quiet).await;
     ensure!(
@@ -278,5 +283,33 @@ async fn the_timer_asks_eight_times_from_the_last_new_failure(store: Store, give
     // Seven waits of 100 ms, or six if a round was under way at the bind.
     let took = from.elapsed();
     ensure!(took.as_millis() >= 500, "one timer runs: {took:?}");
+    Ok(())
+}
+
+async fn the_timer_outlives_a_lost_lease(store: Store, given: Given) -> Held {
+    let losing: super::forgotten::Fails = Arc::default();
+    let wrap = super::forgotten::failing(&losing);
+    let refit = given.refit.clone();
+    let relimit = Arc::new(move |s, seams, limits| refit(s, seams, limits, wrap.clone()));
+    let store = waiting(store, Given { relimit, ..given }, 500, 500).await?;
+    let (s, text) = (store.as_ref(), "Leaseless quay");
+    fails(s, text).await?;
+    losing[18].store(1, Ordering::SeqCst);
+    let l = Lake::of(s);
+    let write = || l.upsert("note", "other", json!({"title": "Leased quay"}));
+    let lost = write().await;
+    plug_text(text);
+    crate::fixture::pause(Duration::from_millis(1_200)).await;
+    ensure!(
+        lost.is_err() && embedded(text) == 1,
+        "without the lease the timer asks nothing: {lost:?}, sent {} times",
+        embedded(text)
+    );
+    write().await?;
+    let c = until(s, |c| c.due == 0).await?;
+    ensure!(
+        (c.embedded, c.due, c.failed) == (2, 0, 0) && embedded(text) == 2,
+        "with the lease taken again the timer makes the text: {c:?}"
+    );
     Ok(())
 }

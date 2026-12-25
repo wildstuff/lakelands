@@ -26,7 +26,7 @@ use lakelands_api::{
 
 use super::fixture::Must;
 use super::{
-    Check, Failure, Fault, FreshLake, Given, Harness, Held, Relimit, Reopen, Report, Store, Tally,
+    Check, Failure, FreshLake, Given, Harness, Held, Refit, Relimit, Reopen, Report, Store, Tally,
     checks, run_all, run_checks, run_one,
 };
 
@@ -214,11 +214,8 @@ impl Harness for DownHarness {
     fn reopener(&self) -> Reopen {
         Arc::new(|_, _| Box::pin(async { Err(down()) }))
     }
-    fn relimiter(&self) -> Relimit {
-        Arc::new(|_, _, _| Box::pin(async { Err(down()) }))
-    }
-    fn faulter(&self) -> Fault {
-        Arc::new(|_, _, _| Box::pin(async { Err(down()) }))
+    fn refitter(&self) -> Refit {
+        Arc::new(|_, _, _, _| Box::pin(async { Err(down()) }))
     }
     fn importer(&self) -> super::Import {
         Arc::new(|_, _, _, _| Box::pin(async { Err(down()) }))
@@ -241,8 +238,8 @@ impl Harness for NoLakes {
     fn reopener(&self) -> Reopen {
         Arc::new(|_, _| Box::pin(async { Err(down()) }))
     }
-    fn relimiter(&self) -> Relimit {
-        Arc::new(|_, _, _| Box::pin(async { Err(down()) }))
+    fn refitter(&self) -> Refit {
+        Arc::new(|_, _, _, _| Box::pin(async { Err(down()) }))
     }
     fn scratch(&self) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("lakelands-conformance-{}", std::process::id()))
@@ -505,7 +502,8 @@ fn given_of(reopen: Reopen, relimit: Relimit) -> Given {
         import_through: h.importer_through(),
         continued: h.continuer(),
         twin: h.twinner(),
-        fault: h.faulter(),
+        fault: Arc::new(|_, _, _| Box::pin(async { Err(down()) })),
+        refit: h.refitter(),
         location: None,
         ahead: h.aheader(),
         room: h.roomer(),
@@ -540,7 +538,8 @@ fn at_one_set_change_relimits_as_the_checks_did_by_hand() {
         ..Limits::default()
     };
     assert_eq!(*seen.lock().unwrap(), [by_hand]);
-    let failing = given_of(DownHarness.reopener(), DownHarness.relimiter());
+    let failing: Relimit = Arc::new(|_, _, _| Box::pin(async { Err(down()) }));
+    let failing = given_of(DownHarness.reopener(), failing);
     let got = block_on(super::fixture::at_one_set_change(&failing, a_store(), "x"));
     assert_eq!(got.err().unwrap().to_string(), format!("x: {}", down()));
 }
