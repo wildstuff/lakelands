@@ -73,6 +73,7 @@ pub(crate) use fold::{
     computes, computes_again, computing_changed, fields_again, renamed_fields, using_types,
 };
 pub(crate) use open::{lease_drafts, opener};
+pub(crate) use verify::count_into;
 
 /// What only the writer changes.
 pub struct Writer {

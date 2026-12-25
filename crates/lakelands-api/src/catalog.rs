@@ -14,6 +14,7 @@ use futures_core::Stream;
 use crate::describe::{LakeDescription, TypeDescription};
 use crate::error::Result;
 use crate::event::Digest;
+use crate::expr::Condition;
 use crate::id::{
     LakeId, Position, ProposalId, RecordKey, RelationName, SourceId, TypeName, VerbName, Version,
 };
@@ -466,6 +467,19 @@ pub trait Catalog: Send + Sync {
     ) -> Result<Reply<Vec<crate::read::VectorCoverage>>> {
         let _ = (who, ty);
         let op = "vector_coverage".to_owned();
+        Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
+    }
+
+    /// [`Self::vector_coverage`] over the records `filter` selects, judged
+    /// as `find` judges it. It is no tool. This default answers it unbound.
+    async fn vector_coverage_where(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        filter: &Condition,
+    ) -> Result<Reply<Vec<crate::read::VectorCoverage>>> {
+        let _ = (who, ty, filter);
+        let op = "vector_coverage_where".to_owned();
         Err(crate::Error::unbound(crate::error::Seam::Operation { op }))
     }
 

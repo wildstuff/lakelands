@@ -1138,6 +1138,7 @@ pub const ALL: &[Check] = &[
     embeddings::VECTOR_COVERAGE,
     embeddings::VECTOR_COVERAGE_REFUSED,
     embeddings::VECTOR_COVERAGE_ASKED,
+    embeddings::VECTOR_COVERAGE_WHERE,
     embeddings::EMBED_ONCE,
     embeddings::EMBED_REBUILD,
     embeddings::EMBED_OTHER_MODEL,

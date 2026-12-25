@@ -2,8 +2,8 @@
 //! kept state a read of a type is made over.
 
 use super::*;
-use crate::lake::Answered;
-use lakelands_api::read::GroupKey;
+use crate::lake::{Answered, count_into};
+use lakelands_api::read::{GroupKey, VectorCoverage};
 
 impl<'a> Reader<'a> {
     /// `describe`, as `asked` asked it, and what it tells at its answer.
@@ -415,6 +415,36 @@ impl<'a> Reader<'a> {
         let all = self.count(decl, filter);
         self.retired.set(false);
         Ok(all?.saturating_sub(live))
+    }
+
+    /// The vector coverage of `ty` over the records `filter` selects,
+    /// judged as `find` judges it and counting only what a `find` answers.
+    pub(crate) fn covered_where(
+        &self,
+        ty: &TypeName,
+        filter: &lakelands_api::expr::Condition,
+    ) -> Result<Vec<VectorCoverage>> {
+        let decl = self.named_type(ty)?.clone();
+        self.sight.check_whole_set(ty)?;
+        self.sight.check_key_or_listing(ty)?;
+        let e = self.named_sets(&decl.name, filter, &[Place::Where])?;
+        self.sight
+            .check_probe(&decl, core_derive::reads(&e).iter())?;
+        crate::declare::evaluates(&e, &decl, &[Place::Where])?;
+        crate::declare::compared_across(&self.shape.ontology, &decl, &e)?;
+        let read = |f: &&FieldDecl| f.embed.is_some() && self.sight.reads(ty, &f.name);
+        let fields: Vec<&FieldDecl> = decl.fields.iter().filter(read).collect();
+        let of = |f: &&FieldDecl| VectorCoverage::of(f.name.clone());
+        let mut out: Vec<_> = fields.iter().map(of).collect();
+        if !fields.is_empty() {
+            self.each_member(&decl, Some(&e), COUNT_PAGE, |r| {
+                if let Some(told) = self.sight.told(r) {
+                    count_into(&fields, &told, r, &mut out);
+                }
+                Ok(())
+            })?;
+        }
+        Ok(out)
     }
 
     /// The records [`Self::records`] would answer, handed to `each` one at
