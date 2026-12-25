@@ -2338,11 +2338,9 @@ async fn vector_coverage_over_a_filter_counts_the_records_it_selects(store: Stor
 check! { VECTOR_COVERAGE_WHERE_ASKED = vector_coverage_over_a_filter_tells_no_more_than_a_find, "116 and lakelands#1595: vector_coverage_where refuses what a find with its filter refuses, counts the records that find counts, and names no embedding field its principal cannot read", embedding }
 async fn vector_coverage_over_a_filter_tells_no_more_than_a_find(store: Store) -> Held {
     use {super::only::holder, crate::fixture::field_access};
-    let l = Lake::of(store.as_ref());
-    let failing = "Told quay failing";
+    let (l, failing) = (Lake::of(store.as_ref()), "Told quay failing");
     batches(&l, failing).await?;
-    let s = store.as_ref();
-    let own = json!({"title": failing});
+    let (s, own) = (store.as_ref(), json!({"title": failing}));
     let rows = json!({"default": "read", "types": {"note": {"only": own}}});
     let whole = json!({"default": "read",
         "types": {"note": {"only": own, "whole_sets_only": true}}});
