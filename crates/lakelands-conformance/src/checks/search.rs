@@ -895,16 +895,12 @@ async fn a_hybrid_search_without_a_vector_or_a_backend_ranks_lexically_and_says_
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    use super::embeddings::{reopen_failed, with_embedder};
+    use super::embeddings::opened;
     // `e` is declared, and its records written, where the suite's backend
     // is bound; the search is made where none is.
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     two_embedded_docs(store.as_ref()).await?;
-    let store = reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let store = opened(&reopen, store, None).await?;
     let got = doors(store.as_ref())
         .search(&owner(store.as_ref()), doc_search(over_e("quayside")))
         .await
@@ -1205,11 +1201,9 @@ async fn a_vector_search_may_bring_text_the_lake_embeds_with_the_fields_model(
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    use super::embeddings::{reopen_failed, with_embedder};
+    use super::embeddings::opened;
     use crate::backing::{embed_calls, embedded};
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let l = two_embedded_docs(store.as_ref()).await?;
     let Lake { cat, own } = &l;
     // The suite's backend makes "harbour" (1, 0): the vector `brought`.
@@ -1390,9 +1384,7 @@ async fn a_vector_search_may_bring_text_the_lake_embeds_with_the_fields_model(
          calls",
         embed_calls() - before
     );
-    let store = reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let store = opened(&reopen, store, None).await?;
     let got = doors(store.as_ref())
         .search(
             &owner(store.as_ref()),
@@ -1406,9 +1398,7 @@ async fn a_vector_search_may_bring_text_the_lake_embeds_with_the_fields_model(
         got.map(|r| r.data.ranked_by)
     );
     let other = backing::embedder_as("another-model", 2);
-    let store = reopen(store, with_embedder(Some(other)))
-        .await
-        .map_err(|e| reopen_failed("with a backend of another model", e))?;
+    let store = opened(&reopen, store, Some(other)).await?;
     let before = embed_calls();
     let got = doors(store.as_ref())
         .search(
@@ -1442,12 +1432,10 @@ async fn a_vector_ranking_reads_a_vector_field_and_makes_no_call_it_cannot_use(
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    use super::embeddings::{reopen_failed, with_embedder};
+    use super::embeddings::opened;
     use crate::backing::embedded;
     use lakelands_api::query::VectorTerm;
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let l = Lake::of(store.as_ref());
     let fields = vec![
         searchable("title"),
@@ -1562,9 +1550,7 @@ async fn a_vector_ranking_reads_a_vector_field_and_makes_no_call_it_cannot_use(
     };
     wrong.extend(judge(&store, std::mem::take(&mut rows)).await);
     // Where no backend is bound, the same.
-    let store = reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let store = opened(&reopen, store, None).await?;
     let unbound = vec![
         (
             "a hybrid search over `plain` without a vector, no backend",
@@ -1733,11 +1719,9 @@ async fn a_search_as_of_a_position_ranks_by_the_heads_declaration(
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    use super::embeddings::{reopen_failed, with_embedder};
+    use super::embeddings::opened;
     use crate::backing::{EMBED_MODEL, embedded};
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let s = store.as_ref();
     let (l, own) = (Lake::of(s), owner(s));
     let model = |from: &str| embedding("e", 2, &[from], EMBED_MODEL);

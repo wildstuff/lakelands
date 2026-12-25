@@ -410,10 +410,9 @@ made yet. No caller waited for any call a fold of the log made due.
 A vector field may declare that it is the embedding of text fields of
 its record: `embed: { from: [fields…], model }`. It is computed like a
 field computed by a backed function, and follows every rule of one:
-- It is declared only where an embedding backend naming its model and
-  its dimensions is bound, and refused as `unbound` otherwise, unless
-  the type in force holds it unchanged ("A declaration needs the
-  embedding backend only for what it makes due").
+- It is declared whether or not an embedding backend of its model and
+  dimensions is bound ("A declaration is taken whether or not its
+  embedding backend is bound").
 - It stands in the one reads-graph, reading its `from` fields.
 - The fold makes it due when its text changes, when it is waiting, or
   when what computes it is declared again.
@@ -451,8 +450,8 @@ naming the input.
 
 A host binds the embedding backend on an open lake with
 `LakeStore::bind_embed`, in place of the one its open brought or an
-earlier bind, whatever its model. From then on a declaration of its
-model is admitted, an embedding that falls due is made, and a hybrid
+earlier bind, whatever its model. From then on an
+embedding that waits or falls due is made, and a hybrid
 search embeds its text. A batch reads the bound backend when it asks and
 holds it until it is answered, so a bind meanwhile reaches the next
 batch.
@@ -493,7 +492,7 @@ lease up once the batch in flight is recorded.
 A second bind replaces the first, whatever its model, so a host moves
 from one model to another without a reopen. A field of the old model
 then waits, and a hybrid search over it is refused as unbound, until
-its type is declared with the new model.
+its type is declared with the new model, before or after the bind.
 
 **Why.** A host's model can answer later than the host opens its lakes:
 a sidecar that loads slowly, a model still downloading on a fresh
@@ -504,24 +503,37 @@ lease. Without a bind, a lake opened in that window had no backend for
 the life of its process: its records got no vector and its search
 answered lexically until a restart.
 
-### A declaration needs the embedding backend only for what it makes due
+### A declaration is taken whether or not its embedding backend is bound
 
-A declaration needs the backend only for what it makes due. An
-embedding the type in force holds with the same `from`, model and
-dimensions is admitted with none bound, or another bound: declared
-unchanged it makes nothing due. So a host that states its types at
-every start, or adds a field beside an embedding, is not refused while
-its model is not up. An embedding added, or one whose `from`, model or
-dimensions change, makes every record due and needs the backend; so
-does `recompute` of the type, whose purpose is the calls. A relation's
-link types and a migration's target are compared the same way, by the
-field's name, so an embedding a migration renames needs the backend.
-A declaration that changes the type and keeps its embedding still
-settles the type again, which calls again for each recorded failure;
-with none bound those calls are dropped, so the fields read as waiting,
-their `error` gone, until a backend is bound: the bind or the open then
-fills them from their recorded failure, and `recompute` makes them.
-`vector_coverage` counts them as due either way.
+A declaration says what a field is; a binding says what this process can
+compute now. The first is in the log, the second is not. So an embedding
+is declared, changed, migrated, proposed and accepted with no backend
+bound, or with one of another model or other dimensions. What it makes
+due waits.
+
+What the declaration says of itself is still judged when it is made: a
+field that is no vector or has no dimensions, one that is also computed,
+a `from` that is missing, unknown, sensitive or not text.
+
+The model and the dimensions are compared where a call is made: at the
+bind, at a writer's open and at a write. A backend of another model or
+other dimensions is never asked, so no vector of a wrong length is stored
+and the field goes on waiting. A vector recorded for the same text and
+model in other dimensions is not an output of the call: the field waits
+for a new one, and takes no error from it.
+
+The vectors of the declaration before are cleared when the new one is in
+force, not when a backend is bound (136). Until the field is filled again
+it is in no vector search, `vector_coverage` counts its records `due`,
+and a hybrid search over it with no backend of its model is refused as
+unbound.
+
+`recompute` is the exception. It declares nothing and asks for the calls
+now, so without a backend that makes them it is refused as unbound.
+
+The cost: a model name spelled wrong is no longer refused at the
+declaration. It shows as `due` that does not fall, and as a search
+refused with both models named.
 
 ### A reader sees a waiting field cleared with no `error`, and a failed one cleared with its reason
 
@@ -645,3 +657,6 @@ output that is not deterministic is recorded.
   accepted, and every call names the write that set it off
   (lakelands#997, record 064).
 - Record 135 (lakelands#2201), 2026-12-16: an ingest may answer before the computed fields its writes set off, `defer_computed_fields`; the fields are computed after, in-process.
+- lakelands#2267, 2026-12-25: a declaration no longer needs the
+  embedding backend; the model and dimensions are compared where the call
+  is made.

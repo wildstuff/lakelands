@@ -175,10 +175,8 @@ async fn a_search_limited_to_named_fields_matches_and_ranks_in_those_only(
     );
     // Without a vector, over `e`, the embedding of `note`: declared where
     // the suite's backend is bound, searched where none is (lakelands#743).
-    use super::embeddings::{reopen_failed, with_embedder};
-    let store = reopen(store, with_embedder(Some(backing::embedder())))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    use super::embeddings::opened;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let e = embedding("e", 2, &["note"], backing::EMBED_MODEL);
     let fields = vec![
         searchable("note"),
@@ -190,9 +188,7 @@ async fn a_search_limited_to_named_fields_matches_and_ranks_in_those_only(
     Lake::of(store.as_ref())
         .declare(type_decl("doc", fields))
         .await?;
-    let store = reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let store = opened(&reopen, store, None).await?;
     let fallback = answer(
         store.as_ref(),
         &own,

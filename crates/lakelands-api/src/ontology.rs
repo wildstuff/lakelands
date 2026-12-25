@@ -621,8 +621,8 @@ pub struct EmbedDecl {
     /// The text fields of the same record whose values, joined in this
     /// order with one blank line, are embedded.
     pub from: Vec<FieldName>,
-    /// The model the vectors come from; the bound embedding backend must
-    /// name it.
+    /// The model that makes the vectors. They wait until a backend of this
+    /// model and of the field's dimensions is bound.
     pub model: String,
 }
 

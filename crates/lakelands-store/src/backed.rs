@@ -339,6 +339,14 @@ fn failure_of(output: &Value) -> Option<&str> {
     }
 }
 
+/// Whether a recorded output is a vector of other than `dimensions`, which
+/// is no output of an embedding call of them. A failure is no vector, and a
+/// function has no dimensions.
+fn other_dimensions(dimensions: Option<u32>, output: &Value) -> bool {
+    let vector = output.as_array();
+    vector.is_some_and(|v| dimensions.is_some_and(|d| v.len() != d as usize))
+}
+
 /// Whether a recorded output is a failure.
 fn is_failure(output: &Value) -> bool {
     failure_of(output).is_some()
@@ -857,6 +865,11 @@ pub(crate) fn settle_fields(
         if let (None, Some(plain), false, false) = (&recorded, &plain, moved, unsettled) {
             recorded = outputs.recorded(&seam, plain)?;
         }
+        let dimensions = match computer {
+            Computer::Embed(..) => field.ty.dimensions,
+            Computer::Function(_) => None,
+        };
+        let recorded = recorded.filter(|o| !other_dimensions(dimensions, o));
         // A value type's rename is forced so that a call it moved is
         // seen, and calls no recorded failure again: that call is as it was.
         // A failure for good is no call's retry: this input, the digest of
@@ -959,6 +972,9 @@ pub(crate) fn put_output(
         Input::Plain(d) | Input::Sealed(d, _) => d,
         Input::Two | Input::Keyless => return Ok(false),
     };
+    if matches!(computer, Computer::Embed(..)) && other_dimensions(f.ty.dimensions, output) {
+        return Ok(false);
+    }
     let decided = computer
         .decided()
         .then(|| on_record(&now, &decl.name, (key, made)));
@@ -1277,7 +1293,9 @@ pub fn page(
         }
         let mut owes = Vec::new();
         for mut d in due {
+            let dimensions = model(&d.call).map(|(_, dimensions)| dimensions);
             let recorded = view.output(&d.seam, &d.input)?.map(|(_, v)| v);
+            let recorded = recorded.filter(|o| !other_dimensions(dimensions, o));
             let accepted = o.decides(&d).filter(|x| x.rejected.is_none());
             let accepted = accepted.map(|x| Accepted {
                 position: x.position,

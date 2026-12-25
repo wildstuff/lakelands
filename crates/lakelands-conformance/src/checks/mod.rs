@@ -1142,6 +1142,8 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_REBUILD,
     embeddings::EMBED_OTHER_MODEL,
     embeddings::EMBED_NO_BACKEND,
+    embeddings::EMBED_DIMENSIONS_CHANGED,
+    embeddings::EMBED_SOURCES_CHANGED,
     embeddings::EMBED_REDECLARED,
     embeddings::EMBED_REDECLARED_PLAIN,
     embeddings::EMBED_RECOMPUTE_DERIVED,

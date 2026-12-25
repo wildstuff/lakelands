@@ -1385,16 +1385,10 @@ impl Call<'_> {
     }
 
     /// A function computed outside the store is declared only where a
-    /// backing of its kind is bound; replay never asks. An embedding is
-    /// compared with the one `in_force` holds, where there is one to
-    /// compare with: across a migration's renames, with the field or the
-    /// relation it is renamed from, whose vectors it carries.
-    pub(super) fn check_bound(
-        &self,
-        d: &Declaration,
-        in_force: Option<&Ontology>,
-        m: Option<&Migration>,
-    ) -> Result<()> {
+    /// backing of its kind is bound; replay never asks. An embedding asks
+    /// for no backend where it is declared: the model and the dimensions
+    /// are compared where a call is made.
+    pub(super) fn check_bound(&self, d: &Declaration) -> Result<()> {
         // A trigger's ceiling lies within the lake's (021).
         if let Declaration::Trigger(t) = d
             && let Some(m) = t.max_depth
@@ -1414,41 +1408,13 @@ impl Call<'_> {
                 kind: f.backing.clone(),
             }));
         }
-        if let Declaration::Type(t) = d {
-            let renames = m.map_or(&[][..], |m| &m.renames);
-            self.check_embeddings(t, in_force, (&t.name, renames))?;
-            // A relation's fields embed on its link type's records.
-            let moved = m.map(links::moved).unwrap_or_default();
-            for lt in links::link_types_of(t) {
-                let was = moved.iter().find(|(_, new)| **new == lt.name);
-                let was = was.map_or(&lt.name, |(old, _)| old);
-                self.check_embeddings(&lt, in_force, (was, &[]))?;
-            }
-        }
         Ok(())
     }
 
-    /// A type's embeddings are declared only where the bound embedding
-    /// backend names their model and makes vectors of their dimensions,
-    /// unless `in_force` holds the field with the same embedding: one
-    /// declared unchanged makes nothing due, so a lake with no backend
-    /// bound can still restate or grow the type around it. `named` and
-    /// `renames` give the type and its fields as `in_force` holds them,
-    /// before a migration renames them.
-    fn check_embeddings(
-        &self,
-        t: &TypeDecl,
-        in_force: Option<&Ontology>,
-        (named, renames): (&TypeName, &[(FieldName, FieldName)]),
-    ) -> Result<()> {
-        // The name a field holds in force: the one it is renamed from, or
-        // its own, unless a rename frees that name and `to` declares it
-        // anew, a field with none in force.
-        let old = |n: &FieldName| match renames.iter().find(|(_, new)| new == n) {
-            Some((old, _)) => Some(old.clone()),
-            None => (!renames.iter().any(|(old, _)| old == n)).then(|| n.clone()),
-        };
-        let (bound, mut was) = (self.lake.embed(), None);
+    /// Asking for a type's vectors needs the bound embedding backend to
+    /// name their model and make vectors of their dimensions.
+    pub(super) fn check_embeddings(&self, t: &TypeDecl) -> Result<()> {
+        let bound = self.lake.embed();
         for f in &t.fields {
             let Some(e) = &f.embed else {
                 continue;
@@ -1458,18 +1424,6 @@ impl Call<'_> {
                 .as_ref()
                 .is_some_and(|b| b.model() == e.model && b.dimensions() == dimensions)
             {
-                continue;
-            }
-            let was = was.get_or_insert_with(|| in_force.and_then(|o| o.as_declared(named).ok()));
-            let kept = was
-                .iter()
-                .flat_map(|w| &w.fields)
-                .find(|k| Some(&k.name) == old(&f.name).as_ref());
-            let from: Option<Vec<FieldName>> = e.from.iter().map(old).collect();
-            let same = |k: &EmbedDecl| k.model == e.model && from.as_ref() == Some(&k.from);
-            if kept.is_some_and(|k| {
-                k.ty.dimensions == f.ty.dimensions && k.embed.as_ref().is_some_and(same)
-            }) {
                 continue;
             }
             let bound = bound.map(|b| lakelands_api::error::Bound {

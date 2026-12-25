@@ -13,7 +13,7 @@
 use lakelands_api::location::Limits;
 use lakelands_api::read::VectorCoverage;
 
-use super::embeddings::{notes_by, reopen_failed, with_embedder};
+use super::embeddings::{notes_by, opened, reopen_failed, with_embedder};
 use crate::backing::{EMBED_MODEL, UNREACHABLE, embedded, plug_text, unplug_text};
 use crate::prelude::*;
 
@@ -116,9 +116,7 @@ async fn an_open_lake_asks_again_on_its_timer_and_a_writers_open_asks_too(
     given: Given,
 ) -> Held {
     let reopen = given.reopen.clone();
-    let bound = || with_embedder(Some(backing::embedder()));
-    let store = reopen(store, bound()).await;
-    let store = store.map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let l = Lake::of(store.as_ref());
     l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
     let first = "Timer quay at open";
@@ -128,8 +126,7 @@ async fn an_open_lake_asks_again_on_its_timer_and_a_writers_open_asks_too(
         "a write whose text fails for an outage records the failure: coverage {c:?}"
     );
     plug_text(first);
-    let store = reopen(store, bound()).await;
-    let store = store.map_err(|e| reopen_failed("with the backend serving", e))?;
+    let store = opened(&reopen, store, Some(backing::embedder())).await?;
     let c = until(store.as_ref(), |c| c.due == 0).await?;
     ensure!(
         c.failed == 0 && c.embedded == 1 && embedded(first) == 2,

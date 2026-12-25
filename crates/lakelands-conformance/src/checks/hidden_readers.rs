@@ -3,7 +3,7 @@
 //! refused on that field, before any check that would name the hidden
 //! part.
 
-use super::embeddings::{reopen_failed, with_embedder};
+use super::embeddings::opened;
 use crate::backing::{EMBED_MODEL, embedder_as};
 use crate::fixture::{derived, type_of};
 use crate::prelude::*;
@@ -198,9 +198,7 @@ async fn table(l: &Lake, who: &Principal, bound: &str) -> Held {
 }
 
 async fn a_field_a_hidden_part_reads_stands_to_its_author(store: Store, reopen: Reopen) -> Held {
-    let store = reopen(store, with_embedder(Some(embedder_as(EMBED_MODEL, 2))))
-        .await
-        .map_err(|e| reopen_failed("with the suite's embedding backend", e))?;
+    let store = opened(&reopen, store, Some(embedder_as(EMBED_MODEL, 2))).await?;
     let l = Lake::of(store.as_ref());
     let mut who = field_access(store.as_ref(), "author", "he", &[("salary", Access::None)]);
     (who.grants.schema, who.grants.review, who.grants.restricted) = (true, true, true);
@@ -222,8 +220,6 @@ async fn a_field_a_hidden_part_reads_stands_to_its_author(store: Store, reopen: 
         .bind_embed(embedder_as("another-model", 2))
         .must("binding another model's backend")?;
     table(&l, &who, "another model's backend").await?;
-    let store = reopen(store, with_embedder(None))
-        .await
-        .map_err(|e| reopen_failed("with no embedding backend", e))?;
+    let store = opened(&reopen, store, None).await?;
     table(&Lake::of(store.as_ref()), &who, "no backend").await
 }

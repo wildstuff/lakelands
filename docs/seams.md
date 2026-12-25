@@ -1271,12 +1271,10 @@ record (`docs/decisions/022-functions-are-declarations.md`, extended):
 - `from` names a `sensitive` field only if the embedding field is
   `sensitive` too. A vector gives its text away to whoever can read it,
   and the text is sent to the operator's endpoint in any case.
-- It is declared only where the bound backend names the model and
-  answers the field's `dimensions`; otherwise the declaration is refused
-  as `Unbound`, naming what it needs. An embedding the type in force
-  holds with the same `from`, model and dimensions needs no backend,
-  since declared unchanged it makes nothing due; `recompute` of the type
-  always needs one. A due embedding whose backend is
+- It is declared whether or not the bound backend names the model and
+  answers the field's `dimensions`; until one that does is bound, what
+  is due waits. `recompute` of the type needs one, and is refused as
+  `Unbound` without, naming what it needs. A due embedding whose backend is
   gone, or names another model or other dimensions, when the call would
   be made is not made; the field waits. It is made, with the backend
   bound, when its record is written again, `recompute` names its type,

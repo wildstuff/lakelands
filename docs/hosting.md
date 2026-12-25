@@ -108,8 +108,8 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   with `embed` is the embedding of text fields of its record: the store
   embeds the text after the write, records each vector in the log
   (`output_recorded`) and reads it back on replay, one call per text and
-  model. Such a field is declared only where the bound backend names its
-  model and dimensions, unless the type in force holds it unchanged. A
+  model. Such a field is declared whether or not a backend of its
+  model and dimensions is bound; until one is, its vectors wait. A
   backend that comes up after the open is bound then with
   `LakeStore::bind_embed`. Change the model or the fields it is made from by
   declaring the type again. Every live record is then embedded again, and
@@ -1889,11 +1889,8 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   sidecar loading, a model downloading) opens them without one and
   calls `LakeStore::bind_embed` once the model answers; no reopen. Until
   then a due embedding waits, a hybrid search ranks lexically and says
-  so, and a declaration that adds an embedding, or changes one's
-  `from`, model or dimensions, is refused as `Unbound`; a type stated
-  again as in force, or grown beside its embedding, is admitted, and one
-  grown turns the embedding's recorded failures into waiting fields,
-  their `error` gone, until the bind and `recompute`. The
+  so, and a declaration is taken whether it names that model or not
+  (lakelands#2267); `recompute` alone is refused as `Unbound`. The
   bind, as a writer's open with the model, makes what waited on it in a
   task of its own, and `vector_coverage` counts those records due until
   it is through (lakelands#1296). It does not call again for a failure
