@@ -176,7 +176,7 @@ fn printing_adds_only_needed_parentheses() {
 }
 
 /// Every function of the contract. A function added to `Func` is added here.
-const ALL_FUNCS: [Func; 30] = [
+const ALL_FUNCS: [Func; 32] = [
     Func::Now,
     Func::Today,
     Func::KnownAt,
@@ -202,6 +202,8 @@ const ALL_FUNCS: [Func; 30] = [
     Func::Abs,
     Func::Round,
     Func::DateBucket,
+    Func::AddMonths,
+    Func::EndOf,
     Func::Count,
     Func::Sum,
     Func::Min,

@@ -1006,6 +1006,38 @@ fn a_unique_is_refused_before_format_31() {
     assert_eq!(misplaced(&in_format(UNIQUE_SINCE, declared)), None);
 }
 
+/// `add_months` and `end_of` are format 32's: a declaration or a
+/// migration of an earlier format that calls either is refused (017).
+#[test]
+fn a_calendar_function_is_refused_before_format_32() {
+    for (member, derived) in [
+        ("add_months", "add_months(d, 1)"),
+        ("end_of", "end_of(d, 'month')"),
+    ] {
+        let shape = json!({"name": "line", "fields": [
+            {"name": "d", "type": {"kind": "date"}},
+            {"name": "e", "type": {"kind": "date"}, "authority": "derived",
+             "derived": derived}]});
+        let mut declared = shape.clone();
+        declared["declare"] = json!("type");
+        for body in [
+            json!({"kind": "declared", "version": 1, "declaration": declared}),
+            json!({"kind": "migrated", "migration": {"to": shape},
+                   "schema_hash": "0".repeat(64), "version": 2, "report_id": "r"}),
+        ] {
+            match misplaced(&in_format(CALENDAR_SINCE - 1, body.clone())) {
+                Some(Flaw::MemberSince {
+                    member: m, since, ..
+                }) => {
+                    assert_eq!((m.as_str(), since), (member, CALENDAR_SINCE));
+                }
+                other => panic!("`{member}` before format 32 is refused; it answered {other:?}"),
+            }
+            assert_eq!(misplaced(&in_format(CALENDAR_SINCE, body)), None);
+        }
+    }
+}
+
 /// A relation's `member` and a match pair's are format 31's: in a
 /// declaration of an earlier format either is refused (134).
 #[test]

@@ -162,6 +162,25 @@ pub fn check(e: &Expr, place: Place) -> Result<(), Case> {
                         return Err(Case::BucketZone { zone: z.clone() });
                     }
                 }
+                // The unit and the zone are quoted, and an `n` written
+                // as a number is whole.
+                Func::AddMonths | Func::EndOf => {
+                    let wrong = || Case::CalendarArguments { name: name.clone() };
+                    if *func == Func::EndOf {
+                        let unit = quoted(args.get(1)).ok_or_else(wrong)?;
+                        if !BUCKET_UNITS.contains(&unit.as_str()) {
+                            return Err(Case::BucketUnit { unit: unit.clone() });
+                        }
+                    } else if args.get(1).is_some_and(fractional) {
+                        return Err(wrong());
+                    }
+                    if args.len() == 3 {
+                        let zone = quoted(args.get(2)).ok_or_else(wrong)?;
+                        if !super::zone::known(zone) {
+                            return Err(Case::BucketZone { zone: zone.clone() });
+                        }
+                    }
+                }
                 Func::Previous | Func::Changed
                     if !(guard || matches!(place, Place::Write | Place::AtRead)) =>
                 {
@@ -192,6 +211,17 @@ pub fn check(e: &Expr, place: Place) -> Result<(), Case> {
             };
             args.iter().try_for_each(|a| check(a, inner))
         }
+    }
+}
+
+/// Whether `e` is a number written with a fraction, negated or not.
+fn fractional(e: &Expr) -> bool {
+    match e {
+        Expr::Neg { arg } => fractional(arg),
+        Expr::Lit {
+            value: Literal::Number(n),
+        } => (n.parse::<rust_decimal::Decimal>()).is_ok_and(|n| !n.fract().is_zero()),
+        _ => false,
     }
 }
 

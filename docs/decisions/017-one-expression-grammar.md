@@ -120,6 +120,43 @@ before it falls in the window that starts before it, and none is lost.
 It is the one function with two arguments more, and no new unit. A read
 and a declaration may call it.
 
+### `add_months` moves by calendar months, `end_of` names a unit's last day
+
+`add_months(x, n)` is `x` moved by `n` calendar months, `n` any expression
+answering a whole number, negative and zero included. A day the target
+month lacks becomes that month's last day (31 January + 1 month is 28
+February, in a leap year the 29th), and the clamp is not remembered:
+two calls of one month each are not one call of two. A duration cannot
+say this, a month having no width.
+
+`end_of(x, unit)` is the start of the **last day** of the unit holding
+`x`, the units those of `date_bucket`; a week ends on Sunday and `'day'`
+answers that day. So `end_of(d, 'month')` of a February of 2028 is
+2028-02-29 and fits a `date` field. It is not the unit's last instant:
+`at <= end_of(at, 'month')` leaves out most of the last day. The whole
+unit is, in UTC, `at < end_of(at, 'month') + 1d`.
+
+Both answer an instant, as `date_bucket` does, and may be called
+wherever it is called as a value; a kept view's group term stays
+`date_bucket` alone. Without a zone the calendar is UTC's and the time
+of day stays. With one, quoted as for `date_bucket`, the local date
+moves and the local time of day stays; a local time the zone skips or
+repeats is read by the time-zone library's `compatible` rule (the later
+instant for a skipped one, the earlier for a repeated one). A `date` is
+that date: its UTC midnight without a zone, and with one the instant
+the resulting date starts there. A kept view such a zone cuts records
+the database's copy as for `date_bucket` (098).
+
+A call whose form is wrong (`end_of` without a quoted unit, a zone not
+quoted, a number literal for `n` that is not whole) is refused
+`calendar_arguments` where it is declared or read; an `n` of a kind
+that is certainly no number, `kind_takes_number`; a unit or zone not
+known, `bucket_unit` and `bucket_zone`. At evaluation an `n` that is no
+whole number is `months_not_whole`: a verb that computes it refuses,
+while a derived field, a filter and a group answer null, as for any
+value they cannot compute. A missing `x` or `n`, or an `x` that is no
+instant, answers null.
+
 ## Why
 
 A caller should learn `where` once. When filters, guards and derived
@@ -151,6 +188,8 @@ that pushes filters down into its own query language, complete.
 - The function set grew on the read side by `date_bucket`, for `find`'s
   `where`, an aggregate's named group keys and a pattern's `where`
   (lakelands#145).
+- `add_months` and `end_of`: a date some months on and a unit's last
+  day could not be said (lakelands#2288).
 - The log format admitted `date_bucket` in every expression a
   declaration keeps (lakelands#174).
 - Three operations on a duration got a meaning, and `floor` was added;

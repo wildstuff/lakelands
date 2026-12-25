@@ -93,7 +93,10 @@ fn date_bucket_by_a_width_counts_its_windows_from_the_origin_both_ways() {
 #[test]
 fn date_bucket_takes_one_of_its_units_quoted() {
     for (text, why) in [
-        ("date_bucket(d, 'fortnight')", "knows no unit 'fortnight'"),
+        (
+            "date_bucket(d, 'fortnight')",
+            "no calendar unit 'fortnight'",
+        ),
         ("date_bucket(d, unit)", "takes a calendar unit quoted"),
         ("date_bucket(d, 30d)", "date_bucket(t, 30d, origin)"),
         ("date_bucket(d, '30d', d)", "a width is written unquoted"),
