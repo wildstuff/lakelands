@@ -450,11 +450,10 @@ naming the input.
 
 A host binds the embedding backend on an open lake with
 `LakeStore::bind_embed`, in place of the one its open brought or an
-earlier bind, whatever its model. From then on an
-embedding that waits or falls due is made, and a hybrid
-search embeds its text. A batch reads the bound backend when it asks and
-holds it until it is answered, so a bind meanwhile reaches the next
-batch.
+earlier bind, whatever its model. From then on an embedding that waits
+or falls due is made, and a hybrid search embeds its text. A batch reads
+the bound backend when it asks and holds it until it is answered, so a
+bind meanwhile reaches the next batch.
 
 The bind is not recorded. The fold never reads the binding: what falls
 due is decided from the log alone, and each vector names its model in
@@ -520,7 +519,10 @@ bind, at a writer's open and at a write. A backend of another model or
 other dimensions is never asked, so no vector of a wrong length is stored
 and the field goes on waiting. A vector recorded for the same text and
 model in other dimensions is not an output of the call: the field waits
-for a new one, and takes no error from it.
+for a new one, and takes no error from it. An answer that comes after a
+migration changed its field's dimensions is not recorded: it would stand
+as the latest output for its text, and a field that holds the vector of
+the text's recorded dimensions would be asked for again.
 
 The vectors of the declaration before are cleared when the new one is in
 force, not when a backend is bound (136). Until the field is filled again

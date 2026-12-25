@@ -2310,6 +2310,10 @@ async fn embed_each(backend: &dyn EmbedBackend, texts: &[String]) -> Vec<Value> 
 /// it fills something. Where it is the call's latest output, and no
 /// failure, the fill names it by `output_at` instead of carrying it again
 /// (`docs/decisions/053-a-recorded-output-is-recorded-once.md`).
+///
+/// A vector of other dimensions than its field has now is not recorded: it
+/// would stand as its text's latest output before the vector of a field of
+/// the same model that has its dimensions.
 fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<Position>> {
     let mut w = lake.for_write()?;
     // A sealed output asks its version of the key store again, as an
@@ -2325,6 +2329,13 @@ fn record(lake: &Turn<'_>, d: Due, output: Value, known: bool) -> Result<Option<
         .flatten()
         .map(Value::String);
     let output = written.as_ref().and_then(vector_read).unwrap_or(output);
+    // The declaration may have moved while the backend was asked: `w` holds
+    // it as it stands until the append, and no migration comes between.
+    let field = (w.ontology.types.get(&d.ty)).and_then(|t| t.decl.field(&d.field));
+    let dimensions = field.and_then(|f| f.ty.dimensions).unwrap_or(0);
+    if model(&d.call).is_some() && other_dimensions(Some(dimensions), &output) {
+        return Ok(None);
+    }
     let latest = view.output(&d.seam, &d.input)?;
     let output_at = latest
         .filter(|(_, v)| *v == output && !is_failure(v))

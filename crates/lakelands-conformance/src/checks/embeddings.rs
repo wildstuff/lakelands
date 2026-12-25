@@ -30,7 +30,7 @@ check! { EMBED_ONCE = the_same_text_is_embedded_once_whichever_record_asks, "002
 check! { EMBED_REBUILD = a_rebuild_reads_the_vectors_back_without_embedding, "001 and 002: a rebuild folds the recorded vectors; the fields read as before and nothing is embedded", embedding }
 check! { EMBED_OTHER_MODEL = an_embedding_of_another_model_or_dimensions_is_declared_and_waits, "022, extended (lakelands#2267): an embedding of another model, or of other dimensions, than the bound backend makes is declared, and a migration proposed where the backend makes it is accepted where it does not; no vector is stored and `vector_coverage` counts the records due", embedding }
 check! { EMBED_NO_BACKEND = an_embedding_declared_without_a_backend_waits_for_its_bind, "022, extended (lakelands#2267): with no embedding backend bound an embedding is declared; the field has no value and no error, `vector_coverage` counting the records with text due, through a writer's open with none, with another model or with other dimensions, until a backend of its model and dimensions is bound", reopens }
-check! { EMBED_DIMENSIONS_CHANGED = a_vector_of_other_dimensions_is_not_the_calls_output, "022, extended (lakelands#2267): a vector recorded for the same text and model in other dimensions is no output of the call; the field waits for a new one, takes no error from it, and is filled when the backend of its dimensions is bound", reopens }
+check! { EMBED_DIMENSIONS_CHANGED = a_vector_of_other_dimensions_is_not_the_calls_output, "022, extended (lakelands#2267): a vector recorded for the same text and model in other dimensions is no output of the call, and one answered after its field was migrated to other dimensions is not recorded, so a record of a field of the text's recorded dimensions is still filled without a call; the field waits for a new one, takes no error from it, and is filled when the backend of its dimensions is bound", reopens }
 check! { EMBED_SOURCES_CHANGED = an_embedding_redeclared_over_other_fields_waits_and_fills, "022 and 136, extended (lakelands#2267): redeclared over other fields with no backend bound, an embedding loses the vectors of the declaration before at once, is in no vector search until it is filled again, and is filled from the new fields at the bind", reopens }
 check! { EMBED_REDECLARED = a_changed_embedding_is_due_on_every_live_record_and_an_unchanged_one_embeds_nothing_new, "022, extended: a change of `from` or `model` is a redeclaration that makes the field due on every live record, one call per distinct text; declaring it again unchanged reads the recorded vectors back", embedding }
 check! { EMBED_REDECLARED_PLAIN = a_redeclaration_that_computes_nothing_differently_derives_no_record_again, "022, extended (lakelands#2196): declaring an embedding-carrying type again with a change that touches none of what its fields compute (a plain field added) derives no record again, on a live declare and in the fold of the log after a rebuild; a change of `from` still does", embedding }
@@ -244,6 +244,22 @@ async fn vec_of(store: &dyn LakeStore, key: &str) -> Result<Option<Value>, Failu
     Ok(value(&r, "vec").cloned())
 }
 
+/// Binds the suite's backend on the open lake.
+fn bind_suites(store: &Store) -> Held {
+    let bound = store.bind_embed(backing::embedder());
+    bound.must("binding the suite's backend")
+}
+
+/// Whether `r` reads with the title `text` and a `vec` holding no value
+/// and no error, and what it reads.
+fn waiting_with(r: &lakelands_api::Record, text: &str) -> (bool, String) {
+    let (title, vec) = (value(r, "title"), value(r, "vec"));
+    let error = r.meta.get("vec").and_then(|m| m.error.as_ref());
+    let waits = title == Some(&json!(text)) && vec.is_none_or(Value::is_null) && error.is_none();
+    let held = format!("{title:?}, `vec` {vec:?}, error {error:?}");
+    (waits, held)
+}
+
 /// The vector (1, 0) as `output_recorded` carries it: the base64 of its
 /// little-endian `f32`s.
 const EAST_WRITTEN: &str = "AACAPwAAAAA=";
@@ -454,9 +470,7 @@ async fn an_embedding_declared_without_a_backend_waits_for_its_bind(
         let got = waiting(store.as_ref(), "note", "n").await?;
         ensure!(got == ((0, 1, 0), None), "`vec` waits: {got:?}");
     }
-    store
-        .bind_embed(backing::embedder())
-        .must("binding the suite's backend")?;
+    bind_suites(&store)?;
     settled(store.as_ref()).await?;
     let got = waiting(store.as_ref(), "note", "n").await?;
     ensure!(
@@ -470,35 +484,47 @@ async fn a_vector_of_other_dimensions_is_not_the_calls_output(
     store: Store,
     reopen: Reopen,
 ) -> Held {
-    let store = opened(&reopen, store, Some(backing::embedder())).await?;
+    let store = opened(&reopen, store, of(EMBED_MODEL, 3)).await?;
     let l = Lake::of(store.as_ref());
+    let (text, shared) = ("held-widened pier", json!({"title": "Shared quay"}));
+    l.declare(titled("memo", 3)).await?;
+    l.upsert("memo", "asked", shared.clone()).await?;
     l.declare(titled("pier", 2)).await?;
-    let text = "held-widened pier";
-    deferred(&l, "pier", "p", json!({"title": text})).await?;
+    l.upsert("pier", "s", shared.clone()).await?;
+    l.upsert("pier", "p", json!({"title": text})).await?;
+    bind_suites(&store)?;
     let sent = came(|| async { embedded(text) == 1 }).await;
     l.migrate(titled("pier", 3)).await?;
-    let at = store.head().await.must("reading the head")?;
+    l.upsert("memo", "before", shared.clone()).await?;
+    let before = waiting(store.as_ref(), "memo", "before").await?;
     release(text);
-    let landed = came(|| async { store.head().await.is_ok_and(|h| h > at) }).await;
-    let got = waiting(store.as_ref(), "pier", "p").await?;
-    ensure!(
-        sent && landed && got == ((0, 1, 0), None),
-        "an answer of 2 dimensions, recorded after `vec` became 3, leaves it waiting \
-         without an error: {got:?}, sent {sent}, recorded {landed}"
-    );
+    // A write that owes a call answers after the one in flight is recorded.
     l.declare(notes_by(&["title"], EMBED_MODEL, 2)).await?;
     l.upsert("note", "n", json!({"title": "Widened quay"}))
         .await?;
     let got = waiting(store.as_ref(), "note", "n").await?;
     ensure!(got.0 == (1, 0, 0), "`vec` is filled first: {got:?}");
+    let got = waiting(store.as_ref(), "pier", "p").await?;
+    ensure!(
+        sent && got == ((0, 2, 0), None),
+        "an answer of 2 dimensions, come after `vec` became 3, leaves it waiting \
+         without an error: {got:?}, sent {sent}"
+    );
+    l.upsert("memo", "after", shared).await?;
+    let after = waiting(store.as_ref(), "memo", "after").await?;
+    let asked = embedded("Shared quay");
+    ensure!(
+        before.0 == (2, 0, 0) && after == ((3, 0, 0), before.1.clone()) && asked == 2,
+        "a text's vector of 3 numbers fills a new record before and after the late answer \
+         of 2, unasked: {before:?}, {after:?}, asked {asked}"
+    );
     let store = opened(&reopen, store, None).await?;
     let l = Lake::of(store.as_ref());
-    l.declare(titled("memo", 3)).await?;
     l.upsert("memo", "m", json!({"title": "Widened quay"}))
         .await?;
     let got = waiting(store.as_ref(), "memo", "m").await?;
     ensure!(
-        got == ((0, 1, 0), None),
+        got == ((3, 1, 0), None),
         "the same text over 3 dimensions waits without an error: {got:?}"
     );
     let wider = store.bind_embed(backing::embedder_as(EMBED_MODEL, 3));
@@ -550,9 +576,7 @@ async fn an_embedding_redeclared_over_other_fields_waits_and_fills(
          unranked as unbound and words are still found: {got:?}, {}, {words:?}",
         answered(&hybrid)
     );
-    store
-        .bind_embed(backing::embedder())
-        .must("binding the suite's backend")?;
+    bind_suites(&store)?;
     settled(store.as_ref()).await?;
     let got = waiting(store.as_ref(), "note", "n").await?;
     ensure!(
@@ -1480,9 +1504,7 @@ async fn a_backend_bound_after_open_is_read_from_then_on(store: Store, reopen: R
     l.upsert("note", "early", json!({"title": early})).await?;
     let before = quay(store.as_ref(), None);
     let before = before.await.must("a hybrid search with none bound")?;
-    store
-        .bind_embed(backing::embedder())
-        .must("binding the suite's backend")?;
+    bind_suites(&store)?;
     let coverage = settled(store.as_ref()).await?;
     let made = vec_of(store.as_ref(), "early").await?;
     ensure!(
@@ -1848,9 +1870,7 @@ async fn a_batch_of_embeddings_costs_the_writer_the_same_jobs_as_one(
         crate::fixture::pause(std::time::Duration::from_millis(200)).await;
         let from = store.head().await.must("reading the head")?;
         jobs.0.store(0, Ordering::Release);
-        store
-            .bind_embed(backing::embedder())
-            .must("binding the suite's backend")?;
+        bind_suites(&store)?;
         let got = settled(store.as_ref()).await?;
         crate::fixture::pause(std::time::Duration::from_millis(200)).await;
         costs.push(jobs.0.load(Ordering::Acquire));
@@ -2305,18 +2325,11 @@ async fn a_write_that_defers_its_computed_fields_answers_before_them(store: Stor
         .position();
     let got = l.cat.get(&l.own, &note, get_at("n1", Some(at)));
     let r = got.await.must("reading `n1` at its answer")?.data;
-    let (vec, error) = (
-        value(&r, "vec"),
-        r.meta.get("vec").and_then(|m| m.error.clone()),
-    );
+    let (waits, held) = waiting_with(&r, text);
     ensure!(
-        value(&r, "title") == Some(&json!(text))
-            && vec.is_none_or(Value::is_null)
-            && error.is_none(),
+        waits,
         "as of its answer, a deferred write's record reads with its title and a `vec` \
-         holding no value and no error, its embedding held at the backend; it reads \
-         {:?}, `vec` {vec:?}, error {error:?}",
-        value(&r, "title")
+         holding no value and no error, its embedding held at the backend; it reads {held}"
     );
     let [lexical, along] = quay_searches();
     let (found, near) = (ranked(&l, lexical).await?, ranked(&l, along.clone()).await?);
@@ -2453,18 +2466,11 @@ async fn a_deferred_verb_call_answers_before_its_embedding_and_an_external_one_w
         .position();
     let got = l.cat.get(&l.own, &note, get_at("n1", Some(at)));
     let r = got.await.must("reading `n1` at the call's answer")?.data;
-    let (vec, error) = (
-        value(&r, "vec"),
-        r.meta.get("vec").and_then(|m| m.error.clone()),
-    );
+    let (waits, held) = waiting_with(&r, text);
     ensure!(
-        value(&r, "title") == Some(&json!(text))
-            && vec.is_none_or(Value::is_null)
-            && error.is_none(),
+        waits,
         "as of its answer, a deferred call of a verb that writes the embedded text reads \
-         with that text and a `vec` holding no value and no error; it reads {:?}, `vec` \
-         {vec:?}, error {error:?}",
-        value(&r, "title")
+         with that text and a `vec` holding no value and no error; it reads {held}"
     );
     release(text);
     let c = settled(store.as_ref()).await?;
@@ -2628,17 +2634,11 @@ async fn an_ingest_that_defers_its_computed_fields_answers_before_them(store: St
     let at = said.last().map(|w| w.position);
     let got = l.cat.get(&l.own, &note, get_at("n1", at));
     let r = got.await.must("reading `n1` at its answer")?.data;
-    let (vec, error) = (
-        value(&r, "vec"),
-        r.meta.get("vec").and_then(|m| m.error.clone()),
-    );
+    let (waits, held) = waiting_with(&r, text);
     ensure!(
-        value(&r, "title") == Some(&json!(text))
-            && vec.is_none_or(Value::is_null)
-            && error.is_none(),
+        waits,
         "as of its answer, a deferring ingest's record reads with its title and a `vec` \
-         holding no value and no error; it reads {:?}, `vec` {vec:?}, error {error:?}",
-        value(&r, "title")
+         holding no value and no error; it reads {held}"
     );
     release(text);
     let c = settled(store.as_ref()).await?;
