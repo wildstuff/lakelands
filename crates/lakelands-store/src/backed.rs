@@ -1372,27 +1372,31 @@ fn made_here(lake: &Lake, decl: &TypeDecl) -> Vec<FieldName> {
 /// whose recorded output for its input is a failure that is not a refusal is
 /// asked again by that sweep; one refused for good never is, and another backed
 /// function that failed is made again by `recompute` alone. A retry that fails
-/// again records nothing. The timer counts from the recorded failure ([`arm`]).
+/// again records nothing. The next failure, a retry's too, starts the timer over
+/// ([`arm`]): the sweep finds what failed, so nothing more is read here.
 pub(crate) fn make_waiting(lake: &Arc<Lake>, turn: &Turn<'_>) {
     if let Ok(own) = owe_waiting(turn) {
         apart(lake, own);
     }
-    if any_failed(turn).unwrap_or(true) {
-        arm(turn, Arc::downgrade(lake));
-    }
+    lock(&turn.retrying).2 = true;
 }
 
-/// Start the timer that asks again for the embeddings that failed for an
-/// outage, in place of one that runs: first `limits.embed_retry_first_ms` after
-/// the failure, open or bind that starts it, then after twice the wait before,
-/// at most `limits.embed_retry_max_ms`. It ends once nothing failed is left, or
-/// eight rounds after the last failure of a call that had not failed before.
-fn arm(lake: &Lake, weak: Weak<Lake>) {
+/// Count a call that failed for an outage, `new` if it had not failed before.
+/// Where no timer runs, or an open or bind came since it started, one starts in
+/// its place and asks again: first `limits.embed_retry_first_ms` after this
+/// failure, then after twice the wait before, at most
+/// `limits.embed_retry_max_ms`. It ends once nothing failed is left, or eight
+/// rounds after the last new failure.
+fn arm(lake: &Lake, weak: Weak<Lake>, new: bool) {
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         return;
     };
     let mut retrying = lock(&lake.retrying);
-    *retrying = (retrying.0 + 1, Some(ROUNDS));
+    if let (_, Some(left), false) = &mut *retrying {
+        *left = if new { ROUNDS } else { *left };
+        return;
+    }
+    *retrying = (retrying.0 + 1, Some(ROUNDS), false);
     let timer = retrying.0;
     let ms = |n: u32| std::time::Duration::from_millis(n.into());
     let mut wait = ms(lake.limits.embed_retry_first_ms);
@@ -1894,6 +1898,7 @@ async fn make(
                 && retries(true, false, Some(output))
             {
                 drop(l.writer().held.remove(&k));
+                arm(l, weak.clone(), false);
                 continue;
             }
             let c = took[*t].read.cause;
@@ -1908,13 +1913,8 @@ async fn make(
                 }
                 Err(e) => return Err(e),
             }
-            // The one place a failure for an outage starts the timer.
             if outage && !refused.contains_key(t) && matches!(d.call, Call::Embed { .. }) {
-                if lock(&l.retrying).1.is_none() {
-                    arm(l, weak.clone());
-                } else if !retries(true, false, recorded.as_ref()) {
-                    lock(&l.retrying).1 = Some(ROUNDS);
-                }
+                arm(l, weak.clone(), !retries(true, false, recorded.as_ref()));
             }
             known.insert(k);
         }

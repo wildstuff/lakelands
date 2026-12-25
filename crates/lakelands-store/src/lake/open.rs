@@ -398,7 +398,7 @@ impl Lake {
             limits: location.limits,
             location: location.clone(),
             calls: tokio::sync::Mutex::new(()),
-            retrying: Mutex::new((0, None)),
+            retrying: Mutex::new((0, None, false)),
             queue: Arc::default(),
             waiting: Mutex::new(BTreeMap::new()),
             sorted_whole: Mutex::new(BTreeMap::new()),
