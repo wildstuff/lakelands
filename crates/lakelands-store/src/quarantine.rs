@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lakelands_api::engine::ProjectionView;
-use lakelands_api::error::{Case, Named};
+use lakelands_api::error::Case;
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::quarantine::{
     ClosedWhy, QuarantineClose, QuarantineFilter, QuarantineId, QuarantineState, Quarantined,
@@ -196,8 +196,7 @@ pub(crate) fn shown(
     if sight.holds_all() {
         return q;
     }
-    let mut named = Named::default();
-    q.refusal.names(&mut named);
+    let mut named = crate::sealing::refusal::names(&q.refusal);
     // A constraint is told to one who reads every field it reads, as a
     // proposal's refusal tells it.
     let read = |f: &FieldName| sight.reads_from(&q.ty, f);

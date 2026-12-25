@@ -126,6 +126,7 @@ mod provenance;
 mod purge;
 mod quarantine;
 mod quarantine_host;
+mod quarantine_sealed;
 mod query_model;
 mod reached;
 mod reactions;
@@ -365,6 +366,7 @@ pub const ALL: &[Check] = &[
     quarantine::QUARANTINED_ACTS,
     quarantine::QUARANTINED_CLOSED,
     quarantine::QUARANTINED_VERSIONS,
+    quarantine_sealed::QUARANTINED_REFUSAL_SEALED,
     quarantine_host::QUARANTINED_BY_HOST,
     quarantine_host::QUARANTINED_BY_RUN_AND_LINE,
     quarantine_host::QUARANTINED_ACROSS_CALLS,

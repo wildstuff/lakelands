@@ -388,6 +388,10 @@ belongs in the suite, not beside one engine:
 - `a_quarantined_record_closes_when_it_lands_or_is_dismissed` — 085: a resubmission lands and closes `resubmitted`, under a mended key too; one that is a duplicate appends the close alone; an author's `upsert`, an `enact` and another source's ingest at the key close `landed`; an aging move and a duplicate at the key close nothing; a dismiss closes and its repeat appends nothing; a closed quarantined record is listed with no cell
 - `a_quarantined_record_is_versioned_and_read_as_its_type_is_redeclared` — 085: the same delivery sent again appends nothing for a row refused the same way, open or dismissed, and makes version 2 of one refused otherwise, reopening a dismissed one; a renamed field's cell is read under its new name; a renamed relation's link records quarantined are listed under its new link type, and a link sent to the link type it had is quarantined as `unclaimed_link_type`; a removed sensitive field's cell stays masked
 
+**quarantine sealed**
+
+- `a_quarantined_refusal_holds_no_value_of_an_erasable_field` — 085, extended: a record refused for the value of an erasable field, each kind of value and a constraint that reads one, is quarantined with a refusal that names the field and the rule and not the value: neither the log, an export nor a backup holds it outside its box, while the record is held, after a dismiss and after its source is forgotten; a write that quarantines nothing is answered the value, one who reads the field is listed the rule beside the cell, one who does not is listed neither; the record sent again under its delivery is a duplicate; a rebuild and an import answer the same rows
+
 **quarantine host**
 
 - `a_record_the_host_refused_is_quarantined` — 085, extended: `quarantine` keeps a record the host refused, though its cells would land, under `(erp, run-1, 4)` with the host's cause and reason as `refused_by_host`, and lands nothing; without a pair under the store's delivery at index 0; a type not declared and a cause not of its form are refused, appending nothing
