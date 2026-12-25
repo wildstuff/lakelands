@@ -80,9 +80,9 @@ again:
 - at a writer's open with a backend bound;
 - at `bind_embed`;
 - while the lake stays open and bound, on a timer: first 1 minute after
-  the failure, the delay doubling up to 1 hour, until nothing failed is left
-  or 8 rounds after the last new failure. An open or a bind asks at once, and
-  a failure then starts the count again.
+  the failure, the delay doubling up to 1 hour and staying there until
+  nothing failed is left, however long that takes. An open or a bind asks at
+  once, and a failure then starts the delay over.
 
 The two delays are the host's to set, per lake, in its `Location`: two
 members are added to `Limits` (`crates/lakelands-api/src/location.rs`),
@@ -106,8 +106,10 @@ happen.
 
 A retry that fails again records nothing, because the failure already
 recorded says it. One that answers records its output, and the later output
-holds. A refusal records `refused`. So the log does not grow with an
-outage's length, and a replay still reads what was recorded.
+holds. A refusal records `refused`. A good answer such a retry fails to
+record appends nothing either, where a failure already stands: it is held,
+and recorded by a later round without being asked for again. So the log does
+not grow with an outage's length, and a replay still reads what was recorded.
 
 It supersedes, for embeddings only, 022, "A failure is recorded as an
 output, and the same call is not made again", and the bind section's "A
@@ -186,10 +188,13 @@ that still waits for its calls, and keep their claims.
   bind cannot tell a failure of the backend's absence from a final one, is
   gone for embeddings. Asking where that distinction lives avoids a consumer
   recomputing every function of a type to retry a few embeddings.
-- **A bounded timer, and no record of a repeated failure.** An outage has no
-  end the lake can know; a bounded backoff gives it time without hammering
-  the backend, and recording nothing for a failure already recorded keeps
-  the log's size independent of the outage's length.
+- **A timer that does not give up, and no record of a repeated failure.** An
+  outage has no end the lake can know, and a host cannot tell "a retry is
+  coming" from "none is": a text that failed stays `failed` and `due` either
+  way. So while an open, bound lake counts a failed text, a retry is coming.
+  The capped backoff keeps the backend from being hammered, and recording
+  nothing for a failure already recorded keeps the log's size independent of
+  the outage's length.
 - **`failed` inside `due`.** A host that waits on `due` keeps waiting, and a
   host that wants to tell an outage from a queue subtracts.
 
@@ -200,8 +205,11 @@ Rejected:
   asks each caller to know what a sweep costs.
 - **Retrying only at a bind or an open.** A lake that stays open through an
   outage and a recovery would stay without vectors until a restart.
-- **Retrying without a bound.** An unavailable backend would be asked
-  forever by every open lake.
+- **Giving up after a number of rounds.** The lake would stop in silence, and
+  its answer would still read as work to come until a bind, an open or a new
+  failure.
+- **Giving up and saying so.** A new member on the coverage answer, for a
+  state the host could only answer with a bind.
 - **Recording each failed retry.** The log would grow with the length of an
   outage, and a replay would read the same failure many times.
 - **Leaving `failed` out and counting it in `due` alone.** A host cannot tell
@@ -285,3 +293,11 @@ replay cannot read).
   A round without the lease asks nothing and the timer runs on. Held by
   `EMBED_RETRIED_FROM_FAILURE`, `EMBED_RETRY_BOUNDED` and
   `EMBED_RETRY_OUTLIVES_LEASE`.
+- Amended 2026-12-25 (lakelands#2347): the timer no longer gives up after 8
+  rounds. Its end was silent: a host cannot tell "a retry is coming" from
+  "none is", so `failed` and `due` answered as if one were. An open, bound
+  lake now asks, at most once every `limits.embed_retry_max_ms`, for as long
+  as a text stays failed, and an unavailable backend is asked for that long by
+  every such lake. Held by `EMBED_RETRY_UNBOUNDED` (in place of
+  `EMBED_RETRY_BOUNDED`), `EMBED_RETRY_OUTLIVES_LEASE` and
+  `EMBED_RETRY_ENDS_WITH_ITS_TEXTS`.
