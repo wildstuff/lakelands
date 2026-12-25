@@ -130,9 +130,7 @@ link type as on any type.
   type itself (022). A field or a relation it renames is compared with
   the one it is renamed from: its vectors are carried. A name a rename
   frees
-  and `to` declares again is a field anew. What it needs bound is asked
-  after its renames are judged, against the links stored too, so a
-  malformed rename is told so whatever is bound. A link field that a
+  and `to` declares again is a field anew. A link field that a
   link field its author may not know of reads stands to that author as
   it is (027): no check of the link type names the hidden one.
 - The link type is classified at every declaration, against the one in

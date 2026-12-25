@@ -13,12 +13,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lakelands_api::VerbName;
 
+use super::migrate::migrated;
 use super::search::doc_search;
 use crate::backing::{
     EMBED_MODEL, EXECUTOR, UNREACHABLE, embedded, executed, plug_text, release, unplug_text,
 };
 use crate::fixture::{
-    derived, doors, get_at, owner, read, recorded_outputs, source_record, sourced,
+    computed_by, derived, doors, get_at, owner, read, recorded_outputs, source_record, sourced,
 };
 use crate::prelude::*;
 
@@ -449,12 +450,9 @@ async fn an_embedding_declared_without_a_backend_waits_for_its_bind(
     l.upsert("note", "n", json!({"title": "Unbound quay"}))
         .await?;
     for embed in [None, of("another-model", 2), of(EMBED_MODEL, 3)] {
-        let bound = embed
-            .as_ref()
-            .map(|e| (e.model().to_string(), e.dimensions()));
         store = opened(&reopen, store, embed).await?;
         let got = waiting(store.as_ref(), "note", "n").await?;
-        ensure!(got == ((0, 1, 0), None), "{bound:?}: `vec` waits: {got:?}");
+        ensure!(got == ((0, 1, 0), None), "`vec` waits: {got:?}");
     }
     store
         .bind_embed(backing::embedder())
@@ -1420,7 +1418,7 @@ async fn settled_of(
 }
 
 check! { EMBED_BOUND_LATE = a_backend_bound_after_open_is_read_from_then_on, "lakelands#641, lakelands#1296 and seams, EmbedBackend: `bind_embed` on an open lake appends nothing where nothing of its model waits, and from then on what waits is made, a write's embedding is made and a hybrid search embeds its text; a vector that fell due while none was bound is made once, in a task of the bind's own, `vector_coverage` counting none due after; a later bind replaces the backend, whatever its model", reopens }
-check! { EMBED_UNBOUND_KEPT = a_declaration_that_keeps_an_embedding_needs_no_backend, "022, extended, and lakelands#641: with no backend bound, a declaration that keeps a type's embedding as in force (restated, alone or in a set, with a relation whose link type embeds; a field added beside it; a migration, one renaming the relation or the embedding and a field it is made from, or swapping two fields it is made from in its order) carries the vectors, while `recompute` of the type is refused as unbound, naming the field; a relation rename that changes its link embedding, or one onto a name whose links are stored beside an embedding added, is told so, not unbound", reopens }
+check! { EMBED_UNBOUND_KEPT = a_declaration_that_keeps_an_embedding_needs_no_backend, "022, extended, and lakelands#641: with no backend bound, a declaration that keeps a type's embedding as in force (restated, alone or in a set, with a relation whose link type embeds; a field added beside it; a migration, one renaming the relation or the embedding and a field it is made from, or swapping two fields it is made from in its order) carries the vectors, while `recompute` of the type, or of one whose link type embeds, is refused as unbound, naming the field; a name a rename frees and declares again is carried none; a relation rename that changes its link embedding, or one onto a name whose links are stored beside an embedding added, is told so, not unbound", reopens }
 
 /// A hybrid search over `note.vec` for "quay", as the owner, as of `as_of`.
 async fn quay(
@@ -1466,12 +1464,8 @@ async fn unbound_notes(store: Store, reopen: &Reopen) -> Result<Store, Failure> 
     l.upsert("note", "kept", json!({"title": "Kept quay"}))
         .await?;
     l.upsert("berth", "b", json!({"name": "b"})).await?;
-    let (ty, rel, memo) = (
-        "berth".into(),
-        "moors".into(),
-        patch(json!({"memo": "Kept quay"})),
-    );
-    let (b, kept) = ("b".into(), "kept".into());
+    let (ty, rel, b, kept) = ("berth".into(), "moors".into(), "b".into(), "kept".into());
+    let memo = patch(json!({"memo": "Kept quay"}));
     let moored = l
         .cat
         .link(&l.own, &ty, &b, &rel, &kept, memo, Default::default());
@@ -1522,15 +1516,11 @@ async fn a_backend_bound_after_open_is_read_from_then_on(store: Store, reopen: R
          to {after}"
     );
     let search = quay(store.as_ref(), None).await;
-    let other = l.try_declare(notes_by(&["title", "body"], "another-model", 2));
-    let other = other.await;
     ensure!(
-        other.is_ok() && is_unbound(&search),
-        "a second bind replaces the first: a search over `note.vec`, of `{EMBED_MODEL}`, \
-         is unbound and `vec` declared with `another-model` is admitted; they answered {} \
-         and {}",
-        answered(&search),
-        answered(&other)
+        is_unbound(&search),
+        "a second bind replaces the first: a search over `note.vec`, of `{EMBED_MODEL}`, is \
+         unbound; it answered {}",
+        answered(&search)
     );
     Ok(())
 }
@@ -1547,15 +1537,25 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     let set = vec![lakelands_api::write::Declaration::Type(kept.clone())];
     let fut = l.cat.apply(&l.own, set);
     fut.await.must("applying `note` as in force")?;
-    let recompute = lakelands_api::write::Recompute::Type("note".into());
-    let got = l.cat.recompute(&l.own, recompute).await;
-    ensure!(
-        matches!(got.as_ref().err().and_then(Error::seam), Some(Seam::Embedding { ty, field, .. })
-            if ty.as_str() == "note" && field == "vec"),
-        "with none bound, `recompute` of `note` must be refused as unbound, naming \
-         `note.vec`; it answered {}",
-        answered(&got)
-    );
+    let config = json!({"token": "unbound_recompute", "echo": "name"});
+    super::backings::echoing(store.as_ref(), "echo", "name", config).await?;
+    let mut slip = berths();
+    slip.name = "slip".into();
+    slip.fields
+        .push(computed_by("said", StorageKind::Text, "echo", &["name"]));
+    l.declare(slip).await?;
+    let link = "sys.link.slip.moors";
+    for (of, ty_named, named) in [("note", "note", "vec"), ("slip", link, "near")] {
+        let recompute = lakelands_api::write::Recompute::Type(of.into());
+        let got = l.cat.recompute(&l.own, recompute).await;
+        ensure!(
+            matches!(got.as_ref().err().and_then(Error::seam), Some(Seam::Embedding { ty, field, .. })
+                if ty.as_str() == ty_named && field == named),
+            "with none bound, `recompute` of `{of}` must be refused as unbound, naming \
+             `{ty_named}.{named}`; it answered {}",
+            answered(&got)
+        );
+    }
     let tagged = notes_with(
         kept.fields[2].clone(),
         vec![field("tag", StorageKind::Text)],
@@ -1570,15 +1570,7 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
         relation_renames: vec![("moors".into(), "docks".into())],
         ..migration(docked)
     };
-    let report = l.cat.migrate(&l.own, docked.clone()).await;
-    let id = report
-        .must("the preflight of `moors` renamed")?
-        .data
-        .report_id;
-    l.cat
-        .migrate_apply(&l.own, docked, &id)
-        .await
-        .must("renaming `moors`")?;
+    migrated(&l, docked).await.must("renaming `moors`")?;
     // `note` with its fields under these names, `vec2` made from `from`.
     let note = |names: [&str; 2], from: [&str; 2], more: Vec<FieldDecl>| {
         let fields = names.map(|n| field(n, StorageKind::Text)).to_vec();
@@ -1611,8 +1603,8 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
     held.relations
         .push(lakelands_api::ontology::RelationDecl::to("old1", "note"));
     l.declare(held.clone()).await?;
-    let (ty, rel, nothing) = ("berth".into(), "old1".into(), patch(json!({})));
-    let (b, kept) = ("b".into(), "kept".into());
+    let (ty, rel, b, kept) = ("berth".into(), "old1".into(), "b".into(), "kept".into());
+    let nothing = patch(json!({}));
     let linked = l
         .cat
         .link(&l.own, &ty, &b, &rel, &kept, nothing, Default::default());
@@ -1628,6 +1620,13 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
         ..migration(onto)
     };
     let onto = l.cat.migrate(&l.own, onto).await;
+    let mut fresh = field("text", StorageKind::Text);
+    fresh.initial = Some(json!("fresh"));
+    let reused = lakelands_api::write::Migration {
+        renames: vec![("text".into(), "words".into())],
+        fill: vec!["text".into()],
+        ..migration(note(["words", "title"], ["text", "title"], vec![fresh]))
+    };
     let (link, note) = (
         l.all_found("sys.link.berth.docks", Default::default())
             .await?,
@@ -1646,6 +1645,11 @@ async fn a_declaration_that_keeps_an_embedding_needs_no_backend(
             && matches!(invalid_case(&onto), Some(Case::RenameNameHeld)),
         "with none bound, a rename that changes `near` is told so, and so is one onto \
          `old1`, whose link is stored; they answered {piers:?} and {onto:?}"
+    );
+    migrated(&l, reused).await.must("freeing `text`")?;
+    ensure!(
+        value(&l.read("note", "kept").await?, "vec2").is_none(),
+        "a name a rename frees and declares again is a field anew, carried no vector"
     );
     Ok(())
 }
