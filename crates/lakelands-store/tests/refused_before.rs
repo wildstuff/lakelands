@@ -22,7 +22,7 @@ use lakelands_api::{
     Catalog, Error, LakeId, LakeStore, Location, Position, Result, SourceId, Timestamp,
     WriteContext,
 };
-use lakelands_conformance::fixture::{owner_of, source_record};
+use lakelands_conformance::fixture::{owner_of, source_record, upsert};
 use lakelands_core::{canonical, engines, log};
 use lakelands_engine_mem::MemoryOpener;
 use lakelands_store::log::{Draft, seal};
@@ -232,7 +232,6 @@ async fn ingested(cat: &dyn Catalog, fields: Value) {
 /// The log of a lake in which a source sent the key, and an older build
 /// then declared `t`, which computes it.
 async fn declared_by_an_older_build(at: &MemoryOpener, keys: &Arc<Keys>, t: TypeDecl) {
-    let location = Location::memory(LAKE);
     {
         let store = opened(at, keys, OpenMode::Create).await;
         let cat = store.catalog(WriteContext::default());
@@ -241,21 +240,26 @@ async fn declared_by_an_older_build(at: &MemoryOpener, keys: &Arc<Keys>, t: Type
         first.expect("a key its source sends is declared");
         ingested(cat.as_ref(), json!({"k": "ada", "raw": "Ada"})).await;
     }
+    let declared = EventBody::Declared {
+        schema_hash: lakelands_core::shape::schema_hash(&t).ok(),
+        declaration: Declaration::Type(t),
+        version: 2,
+        with_the_set: false,
+    };
+    written_by_an_older_build(at, vec![declared]);
+}
+
+/// Appends `bodies` as an older build wrote them, none of them judged.
+fn written_by_an_older_build(at: &MemoryOpener, bodies: Vec<EventBody>) {
+    let location = Location::memory(LAKE);
     let engine = at.open(&location, OpenMode::Write).expect("an engine");
     let lease = engine.take_lease("an older writer").expect("the lease");
     let (tip, mut prev) = engine.tip().expect("a tip").expect("a log");
-    let bodies = [
-        EventBody::LeaseTaken {
-            fence: lease.fence,
-            holder: lease.holder.clone(),
-        },
-        EventBody::Declared {
-            schema_hash: lakelands_core::shape::schema_hash(&t).ok(),
-            declaration: Declaration::Type(t),
-            version: 2,
-            with_the_set: false,
-        },
-    ];
+    let taken = EventBody::LeaseTaken {
+        fence: lease.fence,
+        holder: lease.holder.clone(),
+    };
+    let bodies = std::iter::once(taken).chain(bodies);
     let mut stored = Vec::new();
     let now = std::time::SystemTime::UNIX_EPOCH.elapsed().expect("a time");
     let now = Timestamp(now.as_micros() as i64);
@@ -273,6 +277,23 @@ async fn declared_by_an_older_build(at: &MemoryOpener, keys: &Arc<Keys>, t: Type
     }
     engine.append(&lease, &stored).expect("the older log");
     engine.release_lease(&lease).expect("it lets go");
+}
+
+/// Exports the lake to a directory of the name `to` and imports it.
+async fn moved(store: &dyn LakeStore, keys: &Arc<Keys>, to: &str) {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("refused-before-{to}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = lakelands_core::export::write(store, &dir).await;
+    out.expect("it exports");
+    let seams = Seams {
+        engines: vec![Arc::new(MemoryOpener::new())],
+        keys: Some(keys.clone()),
+        ..Seams::default()
+    };
+    let back = lakelands_store::import(Location::memory(LAKE), seams, dir.clone()).await;
+    back.expect("its export is imported");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -325,19 +346,7 @@ async fn a_key_an_older_log_computes_from_an_erasable_field_is_kept_until_its_ty
         assert_eq!(rebuilt, got);
 
         if raw == "ADA" {
-            let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-                .join(format!("refused-before-{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            let out = lakelands_core::export::write(store.as_ref(), &dir).await;
-            out.expect("it exports");
-            let seams = Seams {
-                engines: vec![Arc::new(MemoryOpener::new())],
-                keys: Some(keys.clone()),
-                ..Seams::default()
-            };
-            let back = lakelands_store::import(Location::memory(LAKE), seams, dir.clone()).await;
-            back.expect("its export is imported");
-            let _ = std::fs::remove_dir_all(&dir);
+            moved(store.as_ref(), &keys, "key").await;
 
             store
                 .forget_source(&"crm".into(), None)
@@ -398,4 +407,88 @@ async fn a_key_an_older_log_computes_from_an_erasable_field_is_not_kept_by_a_mig
         matches!(case, Some(lakelands_api::error::Case::ErasableKey)),
         "{e:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_set_and_a_trigger_an_older_log_keys_by_an_erasable_field_are_kept_as_they_stand() {
+    let (at, keys, owner) = (
+        MemoryOpener::new(),
+        Arc::new(Keys::default()),
+        owner_of(LAKE),
+    );
+    let read = |d: Value| serde_json::from_value::<Declaration>(d).expect("a declaration");
+    let reader = |i: usize, least: u32| {
+        let r = [
+            json!({"declare": "object_set", "name": "often", "of": "seen", "where": format!("n >= {least}")}),
+            json!({"declare": "trigger", "name": "noted", "on": "seen", "when": format!("n >= {least}")}),
+        ];
+        read(r[i].clone())
+    };
+    {
+        let store = opened(&at, &keys, OpenMode::Create).await;
+        let cat = store.catalog(WriteContext::default());
+        let view = json!({"declare": "type", "name": "seen", "key": ["raw"], "fields": [
+            {"name": "raw", "type": {"kind": "text"}}, {"name": "n", "type": {"kind": "number"}}],
+            "view": {"source": "person", "group_by": ["raw"],
+                     "measures": [{"name": "n", "expr": "count()"}]}});
+        let kept = json!({"key": "view_kept.seen", "value": true});
+        let person = Declaration::Type(sent_key(keyed(SINCE, &[])));
+        for d in [person, read(view)] {
+            cat.declare(&owner, d).await.expect("it is declared");
+        }
+        let set = upsert(cat.as_ref(), &owner, "sys.setting", "view_kept.seen", kept).await;
+        set.expect("the view is kept");
+        ingested(cat.as_ref(), json!({"k": "ada", "raw": "Ada"})).await;
+    }
+    let declared = |i| EventBody::Declared {
+        schema_hash: None,
+        declaration: reader(i, 1),
+        version: 1,
+        with_the_set: false,
+    };
+    let joined = EventBody::ObjectSetChanged {
+        set: "often".into(),
+        ty: "seen".into(),
+        key: serde_json::from_value(json!("Ada")).expect("a key"),
+        joined: true,
+    };
+    written_by_an_older_build(&at, vec![declared(0), joined, declared(1)]);
+    for raw in ["Bea", "Cyd"] {
+        let store = opened(&at, &keys, OpenMode::Write).await;
+        let cat = store.catalog(WriteContext::default());
+        let head = store.head().await.expect("a head");
+        for i in [0, 1] {
+            let alone = cat.declare(&owner, reader(i, 1)).await;
+            alone.expect("as it stands it is taken");
+            let set = cat.apply(&owner, vec![reader(i, 1)]).await;
+            set.expect("and in a set");
+            let e = cat.declare(&owner, reader(i, 2)).await;
+            let e = e.expect_err("changed, it is refused");
+            let case = e.case().map(|s| &s.case);
+            assert!(
+                matches!(case, Some(lakelands_api::error::Case::ErasableKey)),
+                "{e:?}"
+            );
+        }
+        assert_eq!(store.head().await.expect("a head"), head);
+        let mut other = sent_key(keyed(SINCE, &[]));
+        other.description = Some(raw.into());
+        let other = cat.declare(&owner, Declaration::Type(other)).await;
+        other.expect("a change of the source that brings no other field is taken");
+        ingested(cat.as_ref(), json!({"k": "ada", "raw": raw})).await;
+        let get = || serde_json::from_value(json!({"key": raw})).expect("a get");
+        let of = "seen".into();
+        let seen = || cat.get(&owner, &of, get());
+        let got = seen().await.expect("its group").data;
+        store.verify(None, None).await.expect("it verifies");
+        store.rebuild().await.expect("it rebuilds");
+        assert_eq!(seen().await.expect("its group").data, got);
+        if raw == "Cyd" {
+            moved(store.as_ref(), &keys, "set").await;
+            let gone = store.forget_source(&"crm".into(), None).await;
+            gone.expect("its source is forgotten");
+            seen().await.expect_err("its group is gone");
+            store.rebuild().await.expect("it rebuilds, forgotten");
+        }
+    }
 }

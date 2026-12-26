@@ -164,6 +164,29 @@ author not shown the set the refusal names no set: one that moves a
 source is refused `no_longer_declarable`, naming the source the author
 is changing, and any other `not_granted`.
 
+### A set reads no kept view keyed by an erasable field
+
+The event of a membership names its group by the key, and a key stands in
+plaintext in the log (058). So a set or a trigger on a kept view is refused
+`erasable_key` where a field the view groups by is erasable or computed
+from an erasable one, through its sources, its measures and the views it
+reads. The rule judges the ontology a declaration or a migration would
+leave: a new set or trigger, and under a standing one its view, a source
+of it, a computed field or a function between. An author not shown the set
+or the trigger is answered as above.
+
+The view itself is kept: its rows are made again by the rebuild after a
+forget. The same set is taken over a view grouped by a field that is not
+erasable, whatever its measures read.
+
+A lake that already holds such a set or trigger keeps it: its log opens,
+folds, rebuilds and is exported as before, and the same declaration made
+again changes nothing and is taken. A change that brings its view's key no
+further erasable field is taken too. The events already written stay as
+they are, and forgetting the source does not erase the keys in them. To
+stop writing them, withdraw the set or the trigger, or group the view by a
+field that is not erasable.
+
 ### A trigger on a kept view fires where a group's row is put
 
 A trigger's `on` may name a view the lake keeps (lakelands#1185), as a
@@ -283,4 +306,6 @@ them would mean running a migration twice.
   `where` and its merged sources', kept or not (lakelands#1441), and a
   kept set a read names by `in_set` answers by its kept membership,
   whatever its `where` reads (lakelands#1437).
+- A set or a trigger on a kept view grouped by an erasable field, or by one
+  computed from it, is refused, 2026-12-26. It was accepted before.
 - Amended by 099 (lakelands#1652), proposed for 0.23.0.

@@ -13,6 +13,7 @@ use lakelands_api::error::lock;
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::DataKey;
 
+use super::only::holder;
 use crate::fixture::source_record;
 use crate::prelude::*;
 
@@ -43,6 +44,12 @@ check!(
 check!(
     KEY_MOVED = a_change_of_a_type_keeps_what_its_erasable_fields_say_out_of_its_key,
     "058, extended: a migration is refused as `erasable_key` where its key reads a field that was erasable or computed from one before it, kept, renamed, made a source's or shared, or with the erasable field dropped, and as `erasable_dropped` where it renames an erasable field to one that is not; while the type holds records, a declaration or a migration that makes a source's field of one computed from an erasable field is refused as `erasable_dropped`, and while it holds a retired one, so is a declaration of the type or of its function that computes the field from others; none appends anything, and the same is taken over a field that is not erasable, a rename that keeps `erasable`, and a type with no record",
+    reopens
+);
+
+check!(
+    KEPT_KEY = a_set_or_a_trigger_reads_no_kept_view_keyed_by_an_erasable_field,
+    "058 and 066, extended: a set or a trigger on a kept view is refused as `erasable_key` where a group of the view is an erasable field or computed from one, through a merged source, a measure, a term or a view it reads too: declared new, or standing while its view, a field between, its function or a migration that declares its view again would leave it so; an author shown no such reader is told the type is no longer declarable; none appends anything; the view itself is kept, and the same is taken over fields that are not erasable, an erasable field a measure alone reads among them",
     reopens
 );
 
@@ -1330,5 +1337,186 @@ async fn a_sources_first_sealed_write_is_planned_as_the_fold_computes_it(
         "`c2`'s first sealed write calls `yell` once ({called}), fills `loud` ({:?}) by its output (at {filled:?}), and joins `loud_ada` after it (at {joined:?})",
         r.fields.get("loud")
     );
+    Ok(())
+}
+
+async fn a_set_or_a_trigger_reads_no_kept_view_keyed_by_an_erasable_field(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&reopen, store, with(&keys), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    let read = |v: Value| {
+        serde_json::from_value::<Declaration>(v)
+            .map_err(|e| Failure::new(format!("a declaration does not read: {e}")))
+    };
+    let small = |of: &str| {
+        json!({"declare": "function", "name": "small", "backing": "expr",
+               "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]})
+    };
+    l.declare_json(small("plain")).await?;
+    // `grp` computed from `of` through `mid`, `called` by the function; of
+    // the source's own, `sealed` are erasable.
+    let source = |name: &str, of: &str, sealed: &[&str]| {
+        let by = |e: &str| json!({ "derived": e });
+        let fields = [
+            ("id", json!("source")),
+            ("mid", by(&format!("lower({of})"))),
+            ("grp", by("upper(mid)")),
+            ("called", json!({"function": "small"})),
+            (
+                "day",
+                json!({"authority": "source", "erasable": sealed.contains(&"day")}),
+            ),
+        ];
+        let mut t = keyed(name, &["id"], sealed, &fields)?;
+        for f in t.fields.iter_mut().filter(|f| f.name.as_str() == "day") {
+            f.ty.kind = StorageKind::Date;
+        }
+        Ok::<_, Failure>(t)
+    };
+    // The view `name` of `of` by `group`, merging `merged` in by its field.
+    let view = |name: &str, of: &str, group: Value, merged: Option<(&str, &str)>| {
+        let named = group.get("name").unwrap_or(&group).clone();
+        // Of a term, `top` is the group again.
+        let (kind, top) = match group.is_string() {
+            true => ("text", json!("max(day)")),
+            false => ("date", named.clone()),
+        };
+        let merge = merged.map(|(of, by)| json!({"source": of, "group_by": [by], "measures": []}));
+        json!({"declare": "type", "name": name, "key": [named],
+            "fields": [{"name": named, "type": {"kind": kind}}, {"name": "top", "type": {"kind": "date"}},
+                       {"name": "n", "type": {"kind": "number"}}],
+            "view": {"source": of, "group_by": [group], "merge": Vec::from_iter(merge),
+                "measures": [{"name": "top", "expr": top}, {"name": "n", "expr": "count()"}]}})
+    };
+    let over = |name: &str, of: &str| {
+        json!({"declare": "type", "name": name, "key": ["top"],
+            "fields": [{"name": "top", "type": {"kind": "date"}}, {"name": "n", "type": {"kind": "number"}}],
+            "view": {"source": of, "group_by": ["top"], "measures": [{"name": "n", "expr": "count()"}]}})
+    };
+    let set = |of: &str| json!({"declare": "object_set", "name": format!("in_{of}"), "of": of, "where": "n >= 1"});
+    let trigger = |of: &str| json!({"declare": "trigger", "name": format!("on_{of}"), "on": of, "when": "n >= 1"});
+    let term = || json!({"name": "week", "expr": "date_bucket(day, 'week')"});
+    l.declare(source("shut", "raw", &["raw", "day"])?).await?;
+    l.declare(source("open", "plain", &["raw"])?).await?;
+    l.declare(source("bare", "raw", &[])?).await?;
+    for ty in ["shut", "open", "bare"] {
+        let fields = json!({"id": "1", "raw": "Ada", "plain": "Bob", "day": "2026-01-05"});
+        l.ingest("crm", vec![source_record(ty, "1", fields)])
+            .await
+            .must("a record")?;
+    }
+    let mut taken = Vec::new();
+    let said = json!({"code": "erasable_key"});
+    // Declared new: each view is kept, and read by neither where `shut`.
+    let mut views = Vec::new();
+    for (shut, group, of, merged) in [
+        (true, json!("raw"), "shut", None),
+        (true, json!("grp"), "shut", None),
+        (true, term(), "shut", None),
+        (true, json!("plain"), "open", Some(("shut", "grp"))),
+        (false, json!("plain"), "shut", None),
+        (false, json!("grp"), "open", None),
+        (false, term(), "open", None),
+        (false, json!("plain"), "open", Some(("bare", "raw"))),
+    ] {
+        let name = format!("v{}", views.len());
+        l.declare_json(view(&name, of, group, merged)).await?;
+        views.push((name, shut));
+    }
+    for (of, shut) in [("v2", true), ("v4", true), ("bare_v", false)] {
+        if !shut {
+            l.declare_json(view(of, "bare", json!("plain"), None))
+                .await?;
+        }
+        let name = format!("over_{of}");
+        l.declare_json(over(&name, of)).await?;
+        l.set(&format!("view_kept.{of}"), json!(true)).await?;
+        views.push((name, shut));
+    }
+    for (name, shut) in &views {
+        l.set(&format!("view_kept.{name}"), json!(true)).await?;
+        for reader in [set(name), trigger(name)] {
+            let head = store.head().await.must("the head")?;
+            let what = format!("declaring {reader}");
+            let answer = l.cat.declare(&l.own, read(reader)?).await;
+            if !shut {
+                answer.must(&what)?;
+                continue;
+            }
+            taken.extend(refused_like(&what, answer, &said).err());
+            if store.head().await.must("the head")? != head {
+                taken.push(Failure::new(format!("{what} appends")));
+            }
+        }
+    }
+    // The view between, declared by an author not shown the readers.
+    let blind = json!({"default": "write", "schema": true, "restricted": true,
+                       "types": {"over_bare_v": {"default": "none"}}});
+    let blind = holder(store.as_ref(), "blind", blind);
+    let way = view("bare_v", "shut", json!("plain"), None);
+    let answer = l.cat.declare(&blind, read(way)?).await;
+    let gone = json!({"code": "no_longer_declarable", "type": "bare_v"});
+    taken.extend(refused_like("the view between", answer, &gone).err());
+    // Standing over fields that are not erasable, and one of them made so.
+    let ways = |ty: &str, v: &str| {
+        let made = |of, sealed: &[&str]| {
+            Ok::<_, Failure>(json!(Declaration::Type(source(ty, of, sealed)?)))
+        };
+        Ok::<_, Failure>([
+            ("raw", made("raw", &["raw"])?),
+            ("grp", made("raw", &["raw"])?),
+            ("called", small("raw")),
+            ("plain", view(v, ty, json!("raw"), None)),
+            ("plain", view(v, ty, json!("grp"), None)),
+        ])
+    };
+    for i in 0..5 {
+        for (r, reader) in [set, trigger].into_iter().enumerate() {
+            let (ty, v) = (format!("s{i}{r}"), format!("w{i}{r}"));
+            let (group, way) = ways(&ty, &v)?[i].clone();
+            // `raw` is erasable from the start where the way moves another.
+            let sealed: &[&str] = if i < 2 { &[] } else { &["raw"] };
+            let from = if i == 1 || i == 4 { "raw" } else { "plain" };
+            l.declare(source(&ty, from, sealed)?).await?;
+            l.declare_json(view(&v, &ty, json!(group), None)).await?;
+            l.set(&format!("view_kept.{v}"), json!(true)).await?;
+            l.declare_json(reader(&v)).await?;
+            let head = store.head().await.must("the head")?;
+            let what = format!("{way} under {}", reader(&v));
+            let gone = json!({"code": "no_longer_declarable", "type": ty});
+            let blind = json!({"default": "write", "schema": true, "restricted": true,
+                               "types": {&v: {"default": "none"}}});
+            let blind = holder(store.as_ref(), &format!("blind{i}{r}"), blind);
+            for (who, said) in [(&l.own, &said), (&blind, &gone)] {
+                // An author of the view is shown it, and a function is no type.
+                if i > 1 && who.id == blind.id {
+                    continue;
+                }
+                let answer = l.cat.declare(who, read(way.clone())?).await;
+                let what = format!("{what}, by `{}`", who.id);
+                taken.extend(refused_like(&what, answer, said).err());
+            }
+            // A migration that declares the view again.
+            if i > 2 {
+                let mut again = way;
+                again.as_object_mut().map(|o| o.remove("declare"));
+                let m = lakelands_api::write::Migration {
+                    views: vec![serde_json::from_value(again).doing("a view")?],
+                    ..crate::fixture::migration(source(&ty, from, sealed)?)
+                };
+                let what = format!("migrating to {}", json!(m));
+                taken.extend(refused_like(&what, l.cat.migrate(&l.own, m).await, &said).err());
+            }
+            if store.head().await.must("the head")? != head {
+                taken.push(Failure::new(format!("{what} appends")));
+            }
+            // The same again is accepted.
+            l.declare_json(reader(&v)).await?;
+        }
+    }
+    ensure!(taken.is_empty(), "each is refused; not so: {taken:#?}");
     Ok(())
 }

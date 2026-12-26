@@ -350,6 +350,9 @@ impl Call<'_> {
         for v in &m.views {
             after.put(Declaration::Type(v.clone()), 0, None);
         }
+        let named = m.views.iter().chain([&m.to]).map(|t| t.name.clone());
+        let who = judged.unwrap_or(self.who);
+        viewed::clear_keys((&w.ontology, &after), &named.collect(), who)?;
         for v in &m.views {
             declare::text_compared(&w.ontology, &after, &Declaration::Type(v.clone()))?;
         }

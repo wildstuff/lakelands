@@ -72,6 +72,8 @@ A forgotten source id is never given a key again, so an ingest from it is refuse
 
 A lake that declared such a type before this was refused keeps it: its log opens, folds, is exported and is forgotten from as before, and the same declaration made again, as a host makes it at each start, changes nothing and is taken. A changed declaration of the type is taken only where it cures it, with a key that reads no erasable field. The keys already in such a log stay in plaintext, and forgetting the source does not erase them.
 
+**A set or a trigger on a kept view** (extended) is refused where the view is grouped by an erasable field or by one computed from it, since its events name each group by its key (066). An older lake that holds one keeps it, as 066 says.
+
 Also refused: `erasable` on a field only authors or the fold write, whose
 values the key of no source seals, and on a relation's field. A field
 once erasable is never declared without it: a source's later values would
@@ -275,4 +277,5 @@ What it gives up is plaintext in the log for the fields that opt in. Those field
 - Amended by 099 (lakelands#1652), proposed for 0.23.0.
 - A key computed from an erasable field is refused as an erasable key field is, 2026-12-26. Only the field itself was refused before.
 - A migration is judged by what the stored values were computed from, 2026-12-26. Only the declaration it leads to was judged before.
+- A set or a trigger on a kept view keyed by an erasable field is refused, 2026-12-26.
 - Amended by 100 (lakelands#1640), proposed for 0.23.0.

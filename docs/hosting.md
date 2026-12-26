@@ -601,7 +601,10 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     id, never an e-mail address or a name, nor a value computed from one.
     A key that is an `erasable` field or is computed from one is refused
     at declaration; a type declared so by an earlier version stays, and
-    is cured by declaring a key that reads no such field.
+    is cured by declaring a key that reads no such field. A set or a
+    trigger on a kept view grouped by such a field is refused alike; one
+    an earlier version declared stays and goes on writing the group's key
+    to the log, until it is withdrawn or the view is grouped otherwise;
   Rows that one act should remove, such as samples seeded beside a
   lake's own data, are written through `ingest` under a source id of
   their own, into fields declared `shared` (lakelands#611). An authored
