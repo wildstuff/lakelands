@@ -97,7 +97,7 @@ use declaration::{
 };
 pub(crate) use declaration::{initials, put_as_appended, risk_word};
 pub(crate) use migrate::{conditions, retarget_types, value_report_id};
-use migrate::{fits, retarget_values, retargets, stored};
+use migrate::{fits, held, retarget_values, retargets, stored};
 pub(crate) use plan::Against;
 pub(crate) use plan::When;
 pub(crate) use plan::shown_plan;

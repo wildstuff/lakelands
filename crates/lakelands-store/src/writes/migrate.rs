@@ -217,6 +217,16 @@ pub(super) fn stored(view: &dyn ProjectionView, ty: &TypeName) -> Result<u64> {
     Ok(n)
 }
 
+/// Whether `ty` holds a record, a `retired` one where that is asked.
+pub(super) fn held(view: &dyn ProjectionView, ty: &TypeName, retired: bool) -> Result<bool> {
+    let mut any = false;
+    crate::lake::walk(view, ty, true, |r| {
+        any |= !retired || r.retired;
+        Ok(())
+    })?;
+    Ok(any)
+}
+
 impl Call<'_> {
     /// The preflight, the record keys the migration moves and, given the
     /// time it is applied at, the set memberships it changes: each record
@@ -330,6 +340,8 @@ impl Call<'_> {
         // view against it, or the view would refuse every read after.
         let mut after = probe.clone();
         after.put(Declaration::Type(m.to.clone()), 0, None);
+        let held = |retired| held(view, &m.to.name, retired);
+        declare::seal_kept(&before, after.ty(&m.to.name)?, Some(&m.renames), held)?;
         // The views it declares again, each judged by [`views_over`] (again
         // at an accept) and as its author's declaration, stand in place of
         // those in force, so each is checked among the readers below

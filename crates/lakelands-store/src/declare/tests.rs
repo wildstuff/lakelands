@@ -331,9 +331,9 @@ fn a_key_whose_origin_cannot_be_told_is_computed_from_an_erasable_field() {
 
 #[test]
 fn a_function_is_not_changed_to_compute_a_key_from_an_erasable_field() {
-    let f = |of: &str| -> Declaration {
+    let f = |by: &str, of: &str| -> Declaration {
         let f = serde_json::json!({"declare": "function", "name": "small", "backing": "expr",
-            "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]});
+            "expr": format!("{by}({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]});
         serde_json::from_value(f).expect("a function")
     };
     let by = |name: &str| {
@@ -345,20 +345,22 @@ fn a_function_is_not_changed_to_compute_a_key_from_an_erasable_field() {
     let plain = serde_json::json!({"name": "plain", "type": {"kind": "text"},
                                    "authority": "source"});
     // The key itself, one through a field between, and a field no key reads,
-    // beside a key its source sends or an older lake computes without it.
+    // beside a key its source sends or an older lake computes without it;
+    // and a key the function computes from another field after as before.
     let own = serde_json::json!({"name": "k", "type": {"kind": "text"}, "authority": "source"});
     let older = serde_json::json!({"name": "k", "type": {"kind": "text"},
                                    "authority": "derived", "derived": "lower(raw)"});
-    for (rest, refused) in [
-        (serde_json::json!([plain, by("k")]), true),
-        (serde_json::json!([plain, by("mid"), through]), true),
-        (serde_json::json!([plain, by("mid"), own]), false),
-        (serde_json::json!([plain, by("mid"), older]), false),
+    for (rest, of, refused) in [
+        (serde_json::json!([plain, by("k")]), "raw", true),
+        (serde_json::json!([plain, by("mid"), through]), "raw", true),
+        (serde_json::json!([plain, by("mid"), own]), "raw", false),
+        (serde_json::json!([plain, by("mid"), older]), "raw", false),
+        (serde_json::json!([plain, by("k")]), "plain", false),
     ] {
         let mut o = Ontology::default();
-        o.put(f("plain"), 1, None);
+        o.put(f("lower", "plain"), 1, None);
         o.put(Declaration::Type(keyed(rest.clone())), 1, None);
-        let e = check_declaration(&o, &f("raw"), false).err();
+        let e = check_declaration(&o, &f("upper", of), false).err();
         let case = e.as_ref().and_then(Error::case).map(|s| &s.case);
         assert_eq!(
             matches!(case, Some(Case::ErasableKey)),
@@ -366,8 +368,8 @@ fn a_function_is_not_changed_to_compute_a_key_from_an_erasable_field() {
             "{rest}: {e:?}"
         );
         // As an older lake may hold it, it is taken again as it stands.
-        o.put(f("raw"), 2, None);
-        let again = check_declaration(&o, &f("raw"), false).err();
+        o.put(f("upper", of), 2, None);
+        let again = check_declaration(&o, &f("upper", of), false).err();
         assert!(again.is_none(), "{rest}: {again:?}");
     }
 }

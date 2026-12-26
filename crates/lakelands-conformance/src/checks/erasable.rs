@@ -41,6 +41,12 @@ check!(
 );
 
 check!(
+    KEY_MOVED = a_change_of_a_type_keeps_what_its_erasable_fields_say_out_of_its_key,
+    "058, extended: a migration is refused as `erasable_key` where its key reads a field that was erasable or computed from one before it, kept, renamed, made a source's or shared, or with the erasable field dropped, and as `erasable_dropped` where it renames an erasable field to one that is not; while the type holds records, a declaration or a migration that makes a source's field of one computed from an erasable field is refused as `erasable_dropped`, and while it holds a retired one, so is a declaration of the type or of its function that computes the field from others; none appends anything, and the same is taken over a field that is not erasable, a rename that keeps `erasable`, and a type with no record",
+    reopens
+);
+
+check!(
     KEY_MISSING = a_key_the_key_store_does_not_give_fails_closed,
     "058: a lake whose log holds a source's sealed value, opened with a key store that does not give its key, takes no new key for that source: its next ingest is refused unavailable naming the source and the key, appending nothing, and the key store is asked for none; a rebuild answers the same, and a lost key is never read as an erasure; with the key store that holds it the rebuild answers the plaintext again",
     reopens
@@ -643,6 +649,159 @@ fn keyed(
     let fields: Vec<Value> = own.into_iter().chain(computed).collect();
     serde_json::from_value(json!({"name": name, "key": key, "fields": fields}))
         .map_err(|e| Failure::new(format!("the check's type does not read: {e}")))
+}
+
+async fn a_change_of_a_type_keeps_what_its_erasable_fields_say_out_of_its_key(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&reopen, store, with(&keys), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    let id = || ("id", json!("source"));
+    let by = |e: &str| json!({ "derived": e });
+    let shared = || json!({"authority": "shared"});
+    let k = || ("k", by("lower(plain)"));
+    // Each type has `grp` computed from `of`, `k` from `plain`, and `raw`
+    // alone is erasable.
+    let before = |name: &str, of: &str| {
+        let grp = ("grp", by(&format!("lower({of})")));
+        keyed(name, &["id"], &["raw"], &[id(), grp, k()])
+    };
+    // What a type becomes: its key, the fields beside `id`, `raw` and
+    // `plain`, the field dropped and what is renamed.
+    type Row<'a> = (
+        &'a str,
+        Vec<(&'a str, Value)>,
+        &'a str,
+        &'a [(&'a str, &'a str)],
+    );
+    let source = || json!("source");
+    let upper = || ("k", by("upper(grp)"));
+    let key = "erasable_key";
+    let seal = "erasable_dropped";
+    let rows: Vec<(Row, &str)> = vec![
+        (("grp", vec![("grp", source())], "", &[]), key),
+        (("grp", vec![("grp", shared())], "", &[]), key),
+        (("g", vec![("g", source())], "", &[("grp", "g")]), key),
+        (("grp", vec![("grp", source())], "raw", &[]), key),
+        (("k", vec![("grp", source()), upper()], "", &[]), key),
+        (("id", vec![("grp", source()), k()], "", &[]), seal),
+        (
+            ("id", vec![("g", shared()), k()], "", &[("grp", "g")]),
+            seal,
+        ),
+    ];
+    let to = |name: &str, (key, fields, dropped, _): &Row| {
+        let all: Vec<_> = [id()].into_iter().chain(fields.iter().cloned()).collect();
+        let mut t = keyed(name, &[*key], &["raw"], &all)?;
+        t.fields.retain(|f| f.name.as_str() != *dropped);
+        Ok::<_, Failure>(t)
+    };
+    let migration = |t, renames: &[(&str, &str)]| lakelands_api::write::Migration {
+        renames: (renames.iter().map(|(a, b)| ((*a).into(), (*b).into()))).collect(),
+        ..crate::fixture::migration(t)
+    };
+    let sent = |ty: &str| {
+        let fields = json!({"id": "1", "raw": "Ada", "plain": "Bob"});
+        l.ingest("crm", vec![source_record(ty, "1", fields)])
+    };
+    let mut taken = Vec::new();
+    for (i, (row, case)) in rows.iter().enumerate() {
+        let (secret, open) = (format!("secret{i}"), format!("open{i}"));
+        for (name, of) in [(&secret, "raw"), (&open, "plain")] {
+            l.declare(before(name, of)?).await?;
+            sent(name).await.must("a record")?;
+        }
+        let head = store.head().await.must("the head")?;
+        let m = migration(to(&secret, row)?, row.3);
+        let said = json!({ "code": case });
+        let what = format!("migrating to {}", json!(m));
+        taken.extend(refused_like(&what, l.cat.migrate(&l.own, m).await, &said).err());
+        if *case == seal && row.3.is_empty() {
+            let answer = l.try_declare(to(&secret, row)?).await;
+            taken.extend(refused_like("declaring it", answer, &said).err());
+        }
+        ensure!(
+            store.head().await.must("the head")? == head,
+            "it appends nothing"
+        );
+        l.migrate_renaming(to(&open, row)?, row.3).await?;
+        // With no record nothing computed is held, so its key alone is judged.
+        if *case == seal {
+            let none = format!("none{i}");
+            l.declare(before(&none, "raw")?).await?;
+            l.migrate_renaming(to(&none, row)?, row.3).await?;
+        }
+    }
+    // `raw` renamed, with `erasable` and without, and a key that reads it.
+    for (i, (key, kept)) in [("id", false), ("raw2", false), ("k", false), ("id", true)]
+        .into_iter()
+        .enumerate()
+    {
+        let name = format!("named{i}");
+        let k = |of: &str| ("k", by(&format!("lower({of})")));
+        l.declare(keyed(&name, &["id"], &["raw"], &[id(), k("raw")])?)
+            .await?;
+        sent(&name).await.must("a record")?;
+        let raw2 = ("raw2", json!({"authority": "source", "erasable": kept}));
+        let mut t = keyed(&name, &[key], &[], &[id(), raw2, k("raw2")])?;
+        t.fields.retain(|f| f.name.as_str() != "raw");
+        let renames = [("raw", "raw2")];
+        if kept {
+            l.migrate_renaming(t, &renames).await?;
+            continue;
+        }
+        let planned = l.cat.migrate(&l.own, migration(t, &renames)).await;
+        let said = json!({ "code": seal });
+        taken.extend(refused_like(&format!("renaming, keyed by {key}"), planned, &said).err());
+    }
+    // Computed from `plain` instead, by the type or by its function: a live
+    // record takes the new value, a retired one keeps what it has.
+    for (i, (of, retired)) in [("raw", true), ("raw", false), ("plain", true)]
+        .into_iter()
+        .enumerate()
+    {
+        let (own, called) = (format!("own{i}"), format!("called{i}"));
+        let small = format!("small{i}");
+        let function = |of: &str| {
+            json!({"declare": "function", "name": small, "backing": "expr",
+                   "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]})
+        };
+        let grp = |of: &str| ("grp", by(&format!("lower({of})")));
+        let owned = |key: &str, of: &str| keyed(&own, &[key], &["raw"], &[id(), grp(of)]);
+        l.declare_json(function(of)).await?;
+        l.declare(owned("id", of)?).await?;
+        let calls = ("grp", json!({ "function": small }));
+        l.declare(keyed(&called, &["id"], &["raw"], &[id(), calls])?)
+            .await?;
+        for name in [&own, &called] {
+            sent(name).await.must("a record")?;
+            if retired {
+                l.retire(name, "1").await?;
+            }
+        }
+        let ways = [
+            json!(Declaration::Type(owned("id", "plain")?)),
+            function("plain"),
+        ];
+        for way in ways {
+            let way = serde_json::from_value(way)
+                .map_err(|e| Failure::new(format!("a declaration does not read: {e}")))?;
+            let answer = l.cat.declare(&l.own, way).await;
+            if of == "raw" && retired {
+                let said = json!({ "code": seal });
+                taken.extend(refused_like("computing it from `plain`", answer, &said).err());
+            } else {
+                answer.must("nothing kept is erasable")?;
+            }
+        }
+        if !retired {
+            l.migrate(owned("grp", "plain")?).await?;
+        }
+    }
+    ensure!(taken.is_empty(), "each is refused; not so: {taken:#?}");
+    Ok(())
 }
 
 async fn a_key_computed_from_an_erasable_field_is_refused(store: Store, _: Reopen) -> Held {

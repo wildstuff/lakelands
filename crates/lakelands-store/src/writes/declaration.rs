@@ -653,6 +653,28 @@ impl Call<'_> {
         })
     }
 
+    /// No type `declarations` leaves computed otherwise lets out what it
+    /// keeps of an erasable field ([`declare::seal_kept`]).
+    fn seals_kept(&self, w: &Writer, declarations: &[Declaration]) -> Result<()> {
+        let sealed = |t: &&TypeDecl| t.fields.iter().any(|f| f.erasable);
+        let types = &w.ontology.types;
+        let sealed: Vec<_> = types.values().map(|e| &e.decl).filter(sealed).collect();
+        let computes = |d| matches!(d, &Declaration::Type(_) | &Declaration::Function(_));
+        if sealed.is_empty() || !declarations.iter().any(computes) {
+            return Ok(());
+        }
+        let mut left = w.ontology.clone();
+        (declarations.iter()).for_each(|d| left.put(d.clone(), 0, None));
+        let view = self.lake.engine.view(None)?;
+        for was in sealed {
+            if let Some(to) = left.types.get(&was.name) {
+                let held = |retired| held(view.as_ref(), &was.name, retired);
+                declare::seal_kept(was, &to.decl, None, held)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The drafts that declare a checked set: each declaration at its next
     /// version, with the link types its relations need; and the sections
     /// of its plan, of the types it computes again (062). Judged as a
@@ -765,6 +787,7 @@ impl Call<'_> {
                 (declarations.iter()).for_each(|d| whole.put(d.clone(), 0, None));
                 whole
             });
+        self.seals_kept(w, &declarations)?;
         // The types it withdraws itself, whose withdrawals the lake does not
         // append again beside a type's.
         let withdrawn = types_withdrawn(&declarations);

@@ -636,20 +636,73 @@ fn erasable(o: &Ontology, owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>)
     Err(Error::invalid_at(&f.name, at(&on, why)))
 }
 
-/// The part of `t`'s key that is computed from an erasable field, directly
-/// or through other computed fields, and where `by` names a function,
-/// through it; `t` is completed, so an expression whose reads cannot be
-/// told reads every field.
+/// Whether `t`'s field `name` is among `of` or computed from one of them,
+/// directly or through other computed fields; `t` is completed, so an
+/// expression whose reads cannot be told reads every field.
+pub(crate) fn reads(t: &TypeDecl, name: &FieldName, of: &[FieldName]) -> bool {
+    let made = |f| crate::writes::computed_from(t, f, of, &mut Vec::new());
+    of.contains(name) || t.field(name).is_some_and(made)
+}
+
+/// The names of `t`'s fields that are `which`.
+pub(crate) fn those(t: &TypeDecl, which: impl Fn(&FieldDecl) -> bool) -> Vec<FieldName> {
+    let fields = t.fields.iter().filter(|f| which(f));
+    fields.map(|f| f.name.clone()).collect()
+}
+
+/// The part of `t`'s key that [`reads`] an erasable field, and where `by`
+/// names a function, through it.
 fn key_from_erasable<'t>(t: &'t TypeDecl, by: Option<&str>) -> Option<&'t FieldName> {
-    let reads = |f: &FieldDecl, of: &[_]| crate::writes::computed_from(t, f, of, &mut Vec::new());
-    let named = |f: &FieldDecl| f.name.clone();
-    let mut of: Vec<_> = (t.fields.iter().filter(|f| f.erasable).map(named)).collect();
+    let mut of = those(t, |f| f.erasable);
     if by.is_some() {
-        let through = |f: &&FieldDecl| f.function.as_deref() == by && reads(f, &of);
-        of = t.fields.iter().filter(through).map(named).collect();
+        of = those(t, |f| f.function.as_deref() == by && reads(t, &f.name, &of));
     }
-    let from = |k: &&FieldName| of.contains(k) || t.field(k).is_some_and(|f| reads(f, &of));
-    t.key.iter().find(from)
+    t.key.iter().find(|k| reads(t, k, &of))
+}
+
+/// What `was` keeps of an erasable field stays out of plaintext in `to`,
+/// each completed (058, extended). No erasable field is renamed to one that
+/// is not; a migration, which alone brings `renames`, builds no key from one
+/// or from a field computed from one, for it reads the stored values; and
+/// none computed from one comes to read none while a record `held` keeps its
+/// value: any does where it is written, a retired one where it is computed.
+pub(crate) fn seal_kept(
+    was: &TypeDecl,
+    to: &TypeDecl,
+    renames: Option<&[(FieldName, FieldName)]>,
+    held: impl Fn(bool) -> Result<bool>,
+) -> Result<()> {
+    let sealed = those(was, |f| f.erasable);
+    if sealed.is_empty() {
+        return Ok(());
+    }
+    let from = |f: &FieldDecl| {
+        let renamed = renames.unwrap_or_default().iter().find(|r| r.1 == f.name);
+        renamed.map_or(&f.name, |r| &r.0).clone()
+    };
+    let refuse = |name: &FieldName, case| {
+        let on = [of_type(&to.name), of_field(name)];
+        Err(Error::invalid_at(name, at(&on, case)))
+    };
+    if let Some(f) = (to.fields.iter()).find(|f| !f.erasable && sealed.contains(&from(f))) {
+        return refuse(&f.name, Case::ErasableDropped);
+    }
+    let of = those(to, |f| reads(was, &from(f), &sealed));
+    let key = to.key.iter().find(|k| reads(to, k, &of));
+    if let (Some(k), true) = (key, renames.is_some()) {
+        return refuse(k, Case::ErasableKey);
+    }
+    // A part of the key an older lake computed so stands in every key it
+    // has: read from elsewhere, it is cured.
+    let erasable = those(to, |f| f.erasable);
+    for f in &to.fields {
+        let left = of.contains(&f.name) && !reads(to, &f.name, &erasable);
+        let computed = f.derived.is_some() || f.function.is_some();
+        if left && !was.key.contains(&from(f)) && held(computed)? {
+            return refuse(&f.name, Case::ErasableDropped);
+        }
+    }
+    Ok(())
 }
 
 /// No part of `t`'s key is computed from an erasable field: the key stands
