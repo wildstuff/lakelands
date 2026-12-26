@@ -577,16 +577,21 @@ fn calendar(func: Func, vals: &[Val]) -> Result<Val> {
             zone::Step::Months(n.to_i64().ok_or_else(overflow)?)
         }
     };
-    let date = matches!(&vals[0], Val::Text(day) if day.len() == 10);
+    let date = is_date(&vals[0]);
     match zone::moved(t.0, date, step, zone) {
         Some(at) => Ok(Val::Time(Timestamp(at))),
-        None => match (zone, &vals[1]) {
+        None => match (zone, step) {
             (Some(z), _) if !zone::known(z) => err(Case::BucketZone { zone: z.to_owned() }),
             // A unit it does not know, else an instant past the calendar.
-            (_, Val::Text(unit)) => bucket_start(t, unit).and(Err(overflow())),
+            (_, zone::Step::End(unit)) => bucket_start(t, unit).and(Err(overflow())),
             _ => Err(overflow()),
         },
     }
+}
+
+/// Whether `v` is a `date`'s value, a day and no instant.
+fn is_date(v: &Val) -> bool {
+    matches!(v, Val::Text(day) if day.len() == 10)
 }
 
 fn overflow() -> Case {
@@ -1022,9 +1027,9 @@ fn call(func: Func, args: &[Expr], scope: &dyn Scope) -> Result<Val> {
                 // Cut in a zone's local calendar; the declaration has
                 // refused a zone the database does not name. A date, which
                 // has no time of day, is that same date in the zone.
-                Some(Val::Text(zone)) => match match &vals[0] {
-                    Val::Text(day) if day.len() == 10 => zone::date_start(t.0, unit, zone),
-                    _ => zone::local_start(t.0, unit, zone),
+                Some(Val::Text(zone)) => match match is_date(&vals[0]) {
+                    true => zone::date_start(t.0, unit, zone),
+                    false => zone::local_start(t.0, unit, zone),
                 } {
                     Some(start) => Val::Time(Timestamp(start)),
                     None if !zone::known(zone) => {

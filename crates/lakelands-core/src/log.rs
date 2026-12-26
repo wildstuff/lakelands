@@ -445,7 +445,10 @@ fn calendar_in(body: &EventBody) -> Option<&'static str> {
     let called = [(Func::AddMonths, "add_months"), (Func::EndOf, "end_of")];
     let found = called.into_iter().find(|(func, _)| {
         let is = |f| f == *func;
-        held.iter().any(|d| declares(d, &|e| calls(e, &is)))
+        // A type's constraints are not among its conditions.
+        let constraints = types_in(body).into_iter().flat_map(|t| &t.constraints);
+        held.iter().any(|d| declares(d, &|e| calls(e, &is))) || { constraints }
+            .any(|c| c.holds.parsed().is_ok_and(|e| calls(&e, &is)))
     });
     found.map(|(_, name)| name)
 }

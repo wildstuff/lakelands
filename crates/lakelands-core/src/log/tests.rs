@@ -1024,12 +1024,20 @@ fn a_calendar_function_is_refused_before_format_32() {
             "constraint": derived.replace("d,", "value,") + " >= value"});
         let mut valued = value_type.clone();
         valued["declare"] = json!("value_type");
+        let mut constrained = json!({"name": "line",
+            "fields": [{"name": "d", "type": {"kind": "date"}}],
+            "constraints": [{"name": "c", "holds": format!("{derived} >= d")}]});
+        let constrained_to = constrained.clone();
+        constrained["declare"] = json!("type");
         for body in [
             json!({"kind": "declared", "version": 1, "declaration": valued}),
             json!({"kind": "value_type_migrated", "declaration": value_type, "version": 2,
                    "renames": [], "report_id": "r", "types": []}),
             json!({"kind": "declared", "version": 1, "declaration": declared}),
             json!({"kind": "migrated", "migration": {"to": shape},
+                   "schema_hash": "0".repeat(64), "version": 2, "report_id": "r"}),
+            json!({"kind": "declared", "version": 1, "declaration": constrained}),
+            json!({"kind": "migrated", "migration": {"to": constrained_to},
                    "schema_hash": "0".repeat(64), "version": 2, "report_id": "r"}),
         ] {
             match misplaced(&in_format(CALENDAR_SINCE - 1, body.clone())) {

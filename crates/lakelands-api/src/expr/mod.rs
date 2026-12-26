@@ -688,8 +688,9 @@ impl Expr {
             || children(self).any(Expr::steps_in_one_write)
     }
 
-    /// Whether it cuts a `date_bucket` in a zone's local calendar, anywhere
-    /// in it: what the copy of the time-zone database decides ([`zone`]).
+    /// Whether it reads a zone's local calendar anywhere in it, by a zoned
+    /// `date_bucket`, `add_months` or `end_of`: what the copy of the
+    /// time-zone database decides ([`zone`]).
     pub fn zoned(&self) -> bool {
         let cut = |args: &[Expr]| {
             let unit = matches!(

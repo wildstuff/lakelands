@@ -145,7 +145,9 @@ repeats is read by the time-zone library's `compatible` rule (the later
 instant for a skipped one, the earlier for a repeated one). A `date` is
 that date: its UTC midnight without a zone, and with one the instant
 the resulting date starts there. A kept view such a zone cuts records
-the database's copy as for `date_bucket` (098).
+the database's copy as for `date_bucket` (098). A zoned answer is an
+instant, so it leaves a `date` field empty unless it is UTC midnight,
+as a zoned `date_bucket`'s does.
 
 A call whose form is wrong (`end_of` without a quoted unit, a zone not
 quoted, a number literal for `n` that is not whole) is refused

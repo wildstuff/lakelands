@@ -59,17 +59,17 @@ check!(
 
 check!(
     MONTHS_ZONED = add_months_and_end_of_move_local_dates_in_a_named_zone,
-    "017, extended (lakelands#2288): with a zone add_months moves the local date and keeps the local time of day across both changes of offset, a local time the clocks skip read after the gap and one they repeat read as the first; a `date` is that date, and its answer the instant the resulting date starts there; end_of answers the local start of the unit's last day"
+    "017, extended (lakelands#2288): with a zone add_months moves the local date and keeps the local time of day across both changes of offset, a local time the clocks skip read after the gap and one they repeat read as the first; a `date` is that date, and its answer the instant the resulting date starts there; end_of answers the local start of the unit's last day; such an instant leaves a `date` field empty, as a zoned date_bucket's does, unless it is UTC midnight"
 );
 
 check!(
     MONTHS_DECLARED = a_declaration_may_call_add_months_and_end_of,
-    "017, extended (lakelands#2288): a derived date field, a constraint, a view's where and an object set's filter may call add_months and end_of; end_of(add_months(d, 3), 'month') is the end of the month three months on; a replay answers the same"
+    "017, extended (lakelands#2288): a derived date field, a constraint, a view's where and an object set's filter may call add_months and end_of; end_of(add_months(d, 3), 'month') is the end of the month three months on; the view and the set hold what their where says; a replay answers the same"
 );
 
 check!(
     MONTHS_REFUSED = add_months_and_end_of_answer_null_or_are_refused_by_name,
-    "017, extended (lakelands#2288): add_months and end_of are null where x is null or no instant, and add_months where n is null; a fractional n written as a number, a unit or a zone not quoted are refused `calendar_arguments` and a fractional n met at evaluation `months_not_whole`; a unit outside the five is `bucket_unit`, a zone unknown `bucket_zone`, an n of a kind that is no number `kind_takes_number`"
+    "017, extended (lakelands#2288): add_months and end_of are null where x is null or no instant, and add_months where n is null, so that a group by either is then the null group; a count of months past the calendar is too large; a fractional n written as a number, a unit or a zone not quoted are refused `calendar_arguments` and a fractional n met at evaluation `months_not_whole`; a unit outside the five is `bucket_unit`, a zone unknown `bucket_zone`, an n of a kind that is no number `kind_takes_number`"
 );
 
 /// Declares `term`, a date `d`, an instant `at` and a number `n` with one
@@ -243,6 +243,34 @@ async fn add_months_and_end_of_move_local_dates_in_a_named_zone(store: Store) ->
     ] {
         answers(&l, key, json!({"d": d, "at": at, "n": n}), &want).await?;
     }
+    // A zoned answer is an instant: a `date` field holds it only where it is
+    // UTC midnight, and is otherwise left empty.
+    let exprs = [
+        "add_months(d, 1, 'Europe/Berlin')",
+        "end_of(d, 'month', 'Europe/Berlin')",
+        "end_of(d, 'month', 'America/New_York')",
+        "date_bucket(d, 'month', 'Europe/Berlin')",
+        "end_of(d, 'month', 'UTC')",
+    ];
+    let mut fields = vec![json!({"name": "d", "type": {"kind": "date"}})];
+    for (i, expr) in exprs.iter().enumerate() {
+        fields.push(json!({"name": format!("x{i}"), "type": {"kind": "date"},
+            "authority": "derived", "derived": expr, "depends_on": ["d"]}));
+    }
+    l.declare_json(json!({"declare": "type", "name": "span", "fields": fields}))
+        .await?;
+    l.upsert("span", "march", json!({"d": "2030-03-15"}))
+        .await?;
+    let held = l.read("span", "march").await?;
+    let got: Vec<_> = (0..exprs.len())
+        .map(|i| crate::fixture::value(&held, &format!("x{i}")).cloned())
+        .map(|v| v.filter(|v| !v.is_null()))
+        .collect();
+    let want = [None, None, None, None, Some(json!("2030-03-31"))];
+    ensure!(
+        got == want,
+        "the `date` fields of {exprs:?} hold {got:?}, not {want:?}"
+    );
     Ok(())
 }
 
@@ -296,15 +324,37 @@ async fn a_declaration_may_call_add_months_and_end_of(store: Store) -> Held {
          "fields": [{"name": "paid", "type": {"kind": "date"}},
                     {"name": "n", "type": {"kind": "number"}}],
          "view": {"source": "contract", "group_by": ["paid"],
-                  "where": "paid <= end_of(add_months(notice, 1), 'quarter')",
+                  "where": "paid <= end_of(add_months(notice, -2), 'quarter')",
                   "measures": [{"name": "n", "expr": "count()"}]}},
         {"declare": "object_set", "name": "due", "of": "contract",
-         "where": "add_months(notice, 3) <= end_of(ends, 'week')"}
+         "where": "paid <= end_of(add_months(notice, -2), 'month')"}
     ]))
     .expect("declarations");
     cat.apply(own, more)
         .await
         .must("applying a view and an object set calling the calendar functions")?;
+    l.upsert(
+        "contract",
+        "early",
+        json!({"notice": "2027-11-30", "paid": "2027-09-15"}),
+    )
+    .await?;
+    let seen: Vec<_> = (l.all_found("quarterly", Find::default()).await?)
+        .iter()
+        .map(|r| r.fields.get("paid").cloned())
+        .collect();
+    ensure!(
+        seen == [Some(json!("2027-09-15"))],
+        "the view keeps the one contract paid by the quarter two months back; it holds {seen:?}"
+    );
+    let due: Vec<_> = (l.all_found("contract", find_where("in_set('due')")).await?)
+        .iter()
+        .map(|r| r.key.to_string())
+        .collect();
+    ensure!(
+        due == ["early"],
+        "the object set holds `early` alone; it holds {due:?}"
+    );
     Ok(())
 }
 
@@ -315,14 +365,15 @@ async fn add_months_and_end_of_answer_null_or_are_refused_by_name(store: Store) 
         "add_months(d, n)",
         "end_of(d, 'month')",
         "add_months('soon', 1)",
+        "end_of('soon', 'month')",
     ];
     terms(&l, &exprs).await?;
-    answers(&l, "no_date", json!({"n": 1}), &["", "", ""]).await?;
+    answers(&l, "no_date", json!({"n": 1}), &["", "", "", ""]).await?;
     answers(
         &l,
         "no_n",
         json!({"d": "2028-01-15"}),
-        &["", "2028-01-31", ""],
+        &["", "2028-01-31", "", ""],
     )
     .await?;
     // A derived value that cannot be computed is left empty, as any is.
@@ -330,10 +381,35 @@ async fn add_months_and_end_of_answer_null_or_are_refused_by_name(store: Store) 
         &l,
         "half",
         json!({"d": "2028-01-15", "n": 1.5}),
-        &["", "2028-01-31", ""],
+        &["", "2028-01-31", "", ""],
     )
     .await?;
     let term = TypeName::from("term");
+    // A group whose key cannot be computed is the null group.
+    let by_months = Find {
+        aggregate: Some(Aggregate {
+            measures: vec![agg("n", AggFunc::Count, None)],
+            group_by: vec![GroupKey::Named {
+                name: "bucket".into(),
+                expr: Condition::Text("add_months(d, n)".to_owned()),
+            }],
+        }),
+        ..Find::default()
+    };
+    let what = "grouping by add_months(d, n) with a fractional n";
+    let reply = cat.find(own, &term, by_months).await.must(what)?;
+    let Found::Groups { rows, .. } = reply.data else {
+        fail!("{what} answered records, not groups");
+    };
+    ensure!(
+        rows.len() == 1
+            && rows[0]
+                .by
+                .get("bucket")
+                .is_none_or(serde_json::Value::is_null)
+            && decimal(rows[0].values.get("n")) == Some(3.into()),
+        "{what} answers the null group of all three records; it answered {rows:?}"
+    );
     for (expr, expected) in [
         (
             "add_months(d, 1.5)",
@@ -396,6 +472,28 @@ async fn add_months_and_end_of_answer_null_or_are_refused_by_name(store: Store) 
             .as_ref()
             .is_err_and(|e| e.to_string().contains("whole months, not by `1.5`")),
         "a verb adding 1.5 months is refused, naming it; it answered {called:?}"
+    );
+    // A count of months past the calendar is too large, however it is written.
+    l.declare_json(
+        json!({"declare": "verb", "name": "defer", "on": "term", "risk": "low",
+        "effect": "write",
+        "set": [{"field": "until", "value": "add_months(d, '999999999')"}]}),
+    )
+    .await?;
+    let called = cat
+        .call(
+            own,
+            &"defer".into(),
+            Some(&"half".into()),
+            Default::default(),
+            WriteOpts::default(),
+        )
+        .await;
+    ensure!(
+        called
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("too large")),
+        "a verb adding '999999999' months is refused as too large; it answered {called:?}"
     );
     Ok(())
 }
