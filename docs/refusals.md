@@ -392,7 +392,7 @@ What a refusal is about.
 | `erasable_authored` | — | only a source's values are sealed under its key; an author's stay plaintext | A field declared erasable that only its authors or the fold write. |
 | `erasable_dropped` | — | a source's later values would enter the log in plaintext, and the ones sealed stay sealed | A field that was erasable declared without it. |
 | `erasable_not_of_type` | — | only a field of a type declares it | A field of no type declared erasable. |
-| `erasable_key` | — | a key's field is the record's key, which stays plaintext in every event | A key field declared erasable. |
+| `erasable_key` | — | a record's key stays plaintext in every event, so no field of a key is erasable or computed from an erasable field | A key field declared erasable, or a key computed from an erasable field. |
 | `erasable_reference` | — | a field that names a record is read by every walk, so it stays plaintext | A field that names a record declared erasable. |
 | `admits_not_authored` | — | only an authored field admits a source: a shared field takes every source already, a source field is any source's, and no source writes a derived field or one only verbs write | `admits` on a field whose authority is not `authored`. |
 | `admits_not_of_type` | — | only a field of a type's own records admits a source; no ingest writes a view's field, a relation's, a verb's payload or a function's input | `admits` on a field no `ingest` writes. |

@@ -1341,7 +1341,7 @@ impl Call<'_> {
 /// Each `initial` of `t` in the one form a write of its field stores, so
 /// that two spellings of one value are one declaration (050). A value the
 /// check refuses is left as sent, for the check to refuse.
-fn initials(o: &Ontology, t: &mut TypeDecl) -> bool {
+pub(crate) fn initials(o: &Ontology, t: &mut TypeDecl) -> bool {
     let mut changed = false;
     for f in &mut t.fields {
         let vt =

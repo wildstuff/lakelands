@@ -95,7 +95,7 @@ use declaration::{
     Authored, arriving, changed_link_types, link_type_drafts, no_link_relation, ordinary_door,
     system_declared, verbs_judged_again,
 };
-pub(crate) use declaration::{put_as_appended, risk_word};
+pub(crate) use declaration::{initials, put_as_appended, risk_word};
 pub(crate) use migrate::{conditions, retarget_types, value_report_id};
 use migrate::{fits, retarget_values, retargets, stored};
 pub(crate) use plan::Against;

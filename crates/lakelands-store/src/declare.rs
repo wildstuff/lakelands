@@ -636,6 +636,41 @@ fn erasable(o: &Ontology, owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>)
     Err(Error::invalid_at(&f.name, at(&on, why)))
 }
 
+/// The part of `t`'s key that is computed from an erasable field, directly
+/// or through other computed fields, and where `by` names a function,
+/// through it; `t` is completed, so an expression whose reads cannot be
+/// told reads every field.
+fn key_from_erasable<'t>(t: &'t TypeDecl, by: Option<&str>) -> Option<&'t FieldName> {
+    let reads = |f: &FieldDecl, of: &[_]| crate::writes::computed_from(t, f, of, &mut Vec::new());
+    let named = |f: &FieldDecl| f.name.clone();
+    let mut of: Vec<_> = (t.fields.iter().filter(|f| f.erasable).map(named)).collect();
+    if by.is_some() {
+        let through = |f: &&FieldDecl| f.function.as_deref() == by && reads(f, &of);
+        of = t.fields.iter().filter(through).map(named).collect();
+    }
+    let from = |k: &&FieldName| of.contains(k) || t.field(k).is_some_and(|f| reads(f, &of));
+    t.key.iter().find(from)
+}
+
+/// No part of `t`'s key is computed from an erasable field: the key stands
+/// in plaintext in every event (058, extended). A lake that declared such a
+/// type before this was refused keeps it, and `t` as `stored` holds it is
+/// taken again. Said of the key, which its author names, for the erasable
+/// field may not be its author's to know.
+fn key_not_erasable(stored: &Ontology, o: &Ontology, t: &TypeDecl) -> Result<()> {
+    let whole = o.completed(t);
+    let Some(k) = key_from_erasable(&whole, None) else {
+        return Ok(());
+    };
+    let mut again = t.clone();
+    crate::writes::initials(o, &mut again);
+    if stored.in_force(&Declaration::Type(again)) {
+        return Ok(());
+    }
+    let on = [of_type(&t.name), of_field(k)];
+    Err(Error::invalid_at(k, at(&on, Case::ErasableKey)))
+}
+
 /// `state_move` stands on a type's own field, no key, that its authors, its
 /// verbs or (`shared`) a source and its verbs write, and no step derives
 /// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
@@ -2625,6 +2660,7 @@ pub(crate) fn check_over(
                 return Err(Error::refused(None, Refusal::Reserved));
             }
             type_decl(o, t)?;
+            key_not_erasable(stored, o, t)?;
             in_force(o, t)?;
             kept_names(o, t)?;
             read_as_stored(o, t)?;
@@ -2972,7 +3008,13 @@ pub(crate) fn check_over(
             // the type says. Said of the function: the type may not be
             // its author's to know.
             let called = |n: &str| probe.functions.get(n).map(|e| &e.decl);
+            let changed = !stored.in_force(d);
             for t in callers() {
+                // Nor compute a key from an erasable field (058, extended).
+                let whole = probe.types.get(&t.decl.name).filter(|_| changed);
+                if whole.is_some_and(|t| key_from_erasable(&t.decl, Some(&f.name)).is_some()) {
+                    return Err(Error::invalid(at(&on, Case::ErasableKey)));
+                }
                 let links = t.decl.relations.iter().map(|r| &r.fields);
                 for fields in std::iter::once(&t.decl.fields).chain(links) {
                     for x in fields {

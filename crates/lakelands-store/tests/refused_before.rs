@@ -3,22 +3,29 @@
 //! (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`,
 //! extended). This build writes no such refusal, so the test writes the
 //! older log through the engine seam, from one of its own.
+//!
+//! So too a log that declares a type whose key is computed from an
+//! erasable field, which this build refuses to declare
+//! (`docs/decisions/058-a-source-may-be-forgotten.md`, extended).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use lakelands_api::engine::{CanonicalEvent, EngineOpener, OpenMode};
-use lakelands_api::event::{Digest, EventId};
+use lakelands_api::event::{Digest, EventBody, EventId};
 use lakelands_api::id::KeyId;
+use lakelands_api::ontology::TypeDecl;
 use lakelands_api::quarantine::{QuarantineFilter, QuarantineId, Quarantined};
 use lakelands_api::seam::{DataKey, KeyStore, Seams};
-use lakelands_api::write::{Committed, IngestOpts};
+use lakelands_api::write::{Committed, Declaration, IngestOpts, Migration};
 use lakelands_api::{
-    Catalog, Error, LakeId, LakeStore, Location, Position, Result, SourceId, WriteContext,
+    Catalog, Error, LakeId, LakeStore, Location, Position, Result, SourceId, Timestamp,
+    WriteContext,
 };
 use lakelands_conformance::fixture::{owner_of, source_record};
 use lakelands_core::{canonical, engines, log};
 use lakelands_engine_mem::MemoryOpener;
+use lakelands_store::log::{Draft, seal};
 use serde_json::{Value, json};
 
 const LAKE: &str = "refused-before";
@@ -184,4 +191,211 @@ async fn a_refusal_an_older_log_keeps_whole_is_read_as_before() {
 
     store.rebuild().await.expect("it rebuilds");
     assert_eq!(listed(cat.as_ref()).await, rows);
+}
+
+/// A time in the one form a write stores.
+const SINCE: &str = "2026-01-01T00:00:00.000000Z";
+
+/// A type keyed by `k`, `lower(raw)`, with `raw` erasable, a time
+/// whose `initial` is spelled as said, and the fields `more`.
+fn keyed(initial: &str, more: &[&str]) -> TypeDecl {
+    let mut fields = vec![
+        json!({"name": "raw", "type": {"kind": "text"}, "authority": "source",
+               "required": true, "erasable": true}),
+        json!({"name": "k", "type": {"kind": "text"}, "authority": "derived",
+               "derived": "lower(raw)", "depends_on": ["raw"], "required": true}),
+        json!({"name": "since", "type": {"kind": "date_time"}, "initial": initial}),
+    ];
+    fields.extend(
+        more.iter()
+            .map(|f| json!({"name": f, "type": {"kind": "text"}})),
+    );
+    let t = json!({"name": "person", "key": ["k"], "fields": fields});
+    serde_json::from_value(t).expect("a type")
+}
+
+/// `t` with its key sent by the source, not computed.
+fn sent_key(mut t: TypeDecl) -> TypeDecl {
+    let k = json!({"name": "k", "type": t.fields[1].ty, "authority": "source", "required": true});
+    t.fields[1] = serde_json::from_value(k).expect("a field");
+    t
+}
+
+/// The person `ada`, whose `raw` is as said, from the source.
+async fn ingested(cat: &dyn Catalog, fields: Value) {
+    let (owner, crm) = (owner_of(LAKE), "crm".into());
+    let ada = vec![source_record("person", "ada", fields)];
+    let sent = lakelands_api::ingest_all_with(cat, &owner, &crm, IngestOpts::default(), ada);
+    sent.await.expect("its record lands");
+}
+
+/// The log of a lake in which a source sent the key, and an older build
+/// then declared `t`, which computes it.
+async fn declared_by_an_older_build(at: &MemoryOpener, keys: &Arc<Keys>, t: TypeDecl) {
+    let location = Location::memory(LAKE);
+    {
+        let store = opened(at, keys, OpenMode::Create).await;
+        let cat = store.catalog(WriteContext::default());
+        let first = Declaration::Type(sent_key(t.clone()));
+        let first = cat.declare(&owner_of(LAKE), first).await;
+        first.expect("a key its source sends is declared");
+        ingested(cat.as_ref(), json!({"k": "ada", "raw": "Ada"})).await;
+    }
+    let engine = at.open(&location, OpenMode::Write).expect("an engine");
+    let lease = engine.take_lease("an older writer").expect("the lease");
+    let (tip, mut prev) = engine.tip().expect("a tip").expect("a log");
+    let bodies = [
+        EventBody::LeaseTaken {
+            fence: lease.fence,
+            holder: lease.holder.clone(),
+        },
+        EventBody::Declared {
+            schema_hash: lakelands_core::shape::schema_hash(&t).ok(),
+            declaration: Declaration::Type(t),
+            version: 2,
+            with_the_set: false,
+        },
+    ];
+    let mut stored = Vec::new();
+    let now = std::time::SystemTime::UNIX_EPOCH.elapsed().expect("a time");
+    let now = Timestamp(now.as_micros() as i64);
+    for (i, body) in (1..).zip(bodies) {
+        let draft = Draft::system(now, body);
+        let (event, canon) = seal(
+            &location.lake,
+            Position(tip.0 + i),
+            &prev,
+            lease.fence,
+            draft,
+        );
+        prev = event.hash.clone();
+        stored.push(canon);
+    }
+    engine.append(&lease, &stored).expect("the older log");
+    engine.release_lease(&lease).expect("it lets go");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_an_older_log_computes_from_an_erasable_field_is_kept_until_its_type_changes() {
+    let (at, keys, owner) = (
+        MemoryOpener::new(),
+        Arc::new(Keys::default()),
+        owner_of(LAKE),
+    );
+    declared_by_an_older_build(&at, &keys, keyed(SINCE, &[])).await;
+    let ty = "person".into();
+    // Opened, and opened again on what it wrote.
+    for raw in ["ada", "ADA"] {
+        let store = opened(&at, &keys, OpenMode::Write).await;
+        let cat = store.catalog(WriteContext::default());
+        // A host declares its types at each start, alone or as a set.
+        let head = store.head().await.expect("a head");
+        for initial in [SINCE, "2026-01-01T00:00:00Z"] {
+            let same = Declaration::Type(keyed(initial, &[]));
+            let alone = cat.declare(&owner, same.clone()).await;
+            alone.expect("the type as it stands is taken");
+            let set = cat.apply(&owner, vec![same]).await;
+            set.expect("and in a set");
+        }
+        assert_eq!(store.head().await.expect("a head"), head);
+        // Changed, it is held to the rule.
+        let more = Declaration::Type(keyed(SINCE, &["note"]));
+        let note = serde_json::from_value(json!({"name": "note", "type": {"kind": "text"}}));
+        for refused in [
+            cat.declare(&owner, more.clone()).await,
+            cat.apply(&owner, vec![more]).await,
+            cat.add_field(&owner, &ty, note.expect("a field")).await,
+        ] {
+            let e = refused.expect_err("a changed type is refused");
+            let case = e.case().map(|s| &s.case);
+            assert!(
+                matches!(case, Some(lakelands_api::error::Case::ErasableKey)),
+                "{e:?}"
+            );
+        }
+        assert_eq!(store.head().await.expect("a head"), head);
+
+        ingested(cat.as_ref(), json!({"raw": raw})).await;
+        let get = || serde_json::from_value(json!({"key": "ada"})).expect("a get");
+        let got = cat.get(&owner, &ty, get()).await.expect("a record").data;
+        assert_eq!(json!(got.fields)["raw"], raw);
+        store.verify(None, None).await.expect("it verifies");
+        store.rebuild().await.expect("it rebuilds");
+        let rebuilt = cat.get(&owner, &ty, get()).await.expect("a record").data;
+        assert_eq!(rebuilt, got);
+
+        if raw == "ADA" {
+            let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("refused-before-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let out = lakelands_core::export::write(store.as_ref(), &dir).await;
+            out.expect("it exports");
+            let seams = Seams {
+                engines: vec![Arc::new(MemoryOpener::new())],
+                keys: Some(keys.clone()),
+                ..Seams::default()
+            };
+            let back = lakelands_store::import(Location::memory(LAKE), seams, dir.clone()).await;
+            back.expect("its export is imported");
+            let _ = std::fs::remove_dir_all(&dir);
+
+            store
+                .forget_source(&"crm".into(), None)
+                .await
+                .expect("its source is forgotten");
+            let gone = cat.get(&owner, &ty, get()).await;
+            assert!(!format!("{gone:?}").contains("ADA"), "{gone:?}");
+            store.rebuild().await.expect("it rebuilds, forgotten");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_an_older_log_computes_from_an_erasable_field_is_cured_by_a_changed_type() {
+    let (at, keys, owner) = (
+        MemoryOpener::new(),
+        Arc::new(Keys::default()),
+        owner_of(LAKE),
+    );
+    declared_by_an_older_build(&at, &keys, keyed(SINCE, &[])).await;
+    let store = opened(&at, &keys, OpenMode::Write).await;
+    let cat = store.catalog(WriteContext::default());
+    let cured = sent_key(keyed(SINCE, &["note"]));
+    let cured = cat.declare(&owner, Declaration::Type(cured)).await;
+    cured.expect("a type whose key its source sends is taken");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_an_older_log_computes_from_an_erasable_field_is_not_kept_by_a_migration() {
+    let (at, keys, owner) = (
+        MemoryOpener::new(),
+        Arc::new(Keys::default()),
+        owner_of(LAKE),
+    );
+    // A relation that a matching value gives, then the field that holds it:
+    // all the migration changes, and what it may where `declare` may not.
+    let person = |carried: Value| {
+        let mut t = keyed(SINCE, &["boss"]);
+        let boss = json!({"kind": "reference", "target": "person"});
+        for i in [1, 3] {
+            t.fields[i].ty = serde_json::from_value(boss.clone()).expect("a type of field");
+        }
+        let mut r = json!({"name": "led_by", "target": "person", "cardinality": "many_to_one"});
+        for (name, how) in carried.as_object().expect("a carrier") {
+            r[name] = how.clone();
+        }
+        t.relations = vec![serde_json::from_value(r).expect("a relation")];
+        t
+    };
+    let matched = json!({"derived": {"match": [{"from": "boss", "to": "k"}]}});
+    declared_by_an_older_build(&at, &keys, person(matched)).await;
+    let store = opened(&at, &keys, OpenMode::Write).await;
+    let cat = store.catalog(WriteContext::default());
+    let to = Migration::to(person(json!({"via": "boss"})));
+    let e = cat.migrate(&owner, to).await.expect_err("it is refused");
+    let case = e.case().map(|s| &s.case);
+    assert!(
+        matches!(case, Some(lakelands_api::error::Case::ErasableKey)),
+        "{e:?}"
+    );
 }

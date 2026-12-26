@@ -183,7 +183,10 @@ need its own sealing, sight and erasure.
 its canonical form, never coerced to the field or judged against it:
 the refusal may be that it does not fit. A host that maps a file's
 columns hands its cells as text, and reads them back as text. The type,
-the key as sent, `seen_at` and `upstream` are kept beside them.
+the key as sent, `seen_at` and `upstream` are kept beside them, in
+plaintext. So no type declares a key that is an erasable field or is
+computed from one (058, extended); a lake that declared such a type
+before that was refused keeps it, with its keys as they stand.
 
 **Each version is an event of its own call.** Its envelope names its
 record's delivery in that call, which is the id's only for the first
@@ -222,7 +225,9 @@ where the same holds of each of its key fields. Any other key is of
 unknown origin and left out. A host's words may be made of any cell, so
 neither its reason nor its cause is kept, whatever they say: only that
 the host refused. Two refusals of one record under one id that differ
-only in those words are then one, and the second is a duplicate. The
+only in those words are then one, and the second is a duplicate: a
+refusal that was dismissed and comes again under its id for a new
+reason of the host's leaves the row closed. The
 writer is answered the whole refusal in its call, and a reader of the
 field has the cell itself beside the code. Sealing the refusal in the
 box was weighed: it would keep the sentence, and change the event's

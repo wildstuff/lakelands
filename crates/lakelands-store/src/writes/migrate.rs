@@ -316,7 +316,7 @@ impl Call<'_> {
         let seen = declare::carried_by_via(&w.ontology, &before, &m.to, &m.renames);
         probe.put(Declaration::Type(seen), 0, None);
         let to = Declaration::Type(m.to.clone());
-        if let Err(e) = declare::check_declaration(&probe, &to, false) {
+        if let Err(e) = declare::check_over(&w.ontology, &probe, &to, false) {
             // A reshape is answered before the tools' names are read, and a
             // migration leaves no problem among them either (027, extended).
             declare::unless_a_migration(e)?;

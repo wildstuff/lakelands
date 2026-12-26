@@ -63,7 +63,12 @@ A forgotten source id is never given a key again, so an ingest from it is refuse
 
 **Values only.** The members that make the log readable and walkable stay plaintext, and so do those that make the log verifiable. So these are **refused `erasable` at declaration**:
 - a key field: its value is the record key, in every event and every reference;
+- a field a key is computed from (extended): the key then says of the value what the expression leaves of it, and stands in plaintext as any key does;
 - a `reference` field: its value is another record's key, and a walk reads it.
+
+**A computed key** (extended). A type is refused where its key, or any one part of a composite key, reads an erasable field, directly or through other computed fields. The rule judges the ontology a declaration would leave, so it holds for a new type, for a key made computed, for a field made erasable that a key already reads, and for a change to a computed field or to a function between the two. What a key reads is judged by the walk that judges a quarantined record's refusal (085), and an expression whose reads cannot be told is taken to read every field.
+
+A lake that declared such a type before this was refused keeps it: its log opens, folds, is exported and is forgotten from as before, and the same declaration made again, as a host makes it at each start, changes nothing and is taken. A changed declaration of the type is taken only where it cures it, with a key that reads no erasable field. The keys already in such a log stay in plaintext, and forgetting the source does not erase them.
 
 Also refused: `erasable` on a field only authors or the fold write, whose
 values the key of no source seals, and on a relation's field. A field
@@ -266,4 +271,5 @@ What it gives up is plaintext in the log for the fields that opt in. Those field
 - The preflight and the act read the source's events by the feed index, where each walked the whole log, the act under the writer's lock: about 6 s at 200 000 events, on either engine, to count what the source's 2 000 held (lakelands#1151).
 - The act refolds only the records its sources wrote where nothing else reads them, and rebuilds otherwise, saying why (lakelands#1120). The rebuild under the writer's lock grew with the lake, not with the source: about 32 s on SQLite and 129 s on PostgreSQL at 100 000 records to erase what one source of a hundred held. The fold stays one: the refold runs it over the records the source wrote, the rebuild over every record, and the suite compares them read for read. A host that wants the reference way sets `limits.forget_rebuild`.
 - Amended by 099 (lakelands#1652), proposed for 0.23.0.
+- A key computed from an erasable field is refused as an erasable key field is, 2026-12-26. Only the field itself was refused before.
 - Amended by 100 (lakelands#1640), proposed for 0.23.0.

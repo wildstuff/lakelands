@@ -1000,6 +1000,7 @@ pub const ALL: &[Check] = &[
     erasable::SEALED_IN_THE_LOG,
     erasable::ONE_BOX,
     erasable::ERASABLE_DECLARED,
+    erasable::KEY_COMPUTED,
     erasable::KEY_MISSING,
     erasable::SEALED_OUTPUT,
     erasable::FIRST_SEALED,

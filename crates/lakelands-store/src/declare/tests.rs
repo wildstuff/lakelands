@@ -302,3 +302,72 @@ fn a_member_is_read_from_a_json_field_only_and_a_member_pair_stands_alone() {
     let case = judged(pairs(&[("pots", "n")]));
     assert!(matches!(case, Some(Case::PairKinds { .. })), "{case:?}");
 }
+
+/// The type `t` keyed by `k`, with `raw` erasable and `how` for the rest.
+fn keyed(how: serde_json::Value) -> TypeDecl {
+    let raw = serde_json::json!({"name": "raw", "type": {"kind": "text"},
+                                 "authority": "source", "erasable": true});
+    let mut fields = vec![raw];
+    fields.extend(how.as_array().expect("fields").iter().cloned());
+    let t = serde_json::json!({"name": "t", "key": ["k"], "fields": fields});
+    serde_json::from_value(t).expect("a type")
+}
+
+#[test]
+fn a_key_whose_origin_cannot_be_told_is_computed_from_an_erasable_field() {
+    let k = |derived: &str| {
+        keyed(serde_json::json!([{"name": "k", "type": {"kind": "text"},
+            "authority": "derived", "derived": derived}]))
+    };
+    let o = Ontology::default();
+    let judged = |t: TypeDecl| {
+        let e = key_not_erasable(&o, &o, &t).err();
+        e.as_ref().and_then(Error::case).map(|s| s.case.clone())
+    };
+    let unread = judged(k("lower(("));
+    assert!(matches!(unread, Some(Case::ErasableKey)), "{unread:?}");
+    assert_eq!(judged(k("'one'")), None);
+}
+
+#[test]
+fn a_function_is_not_changed_to_compute_a_key_from_an_erasable_field() {
+    let f = |of: &str| -> Declaration {
+        let f = serde_json::json!({"declare": "function", "name": "small", "backing": "expr",
+            "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]});
+        serde_json::from_value(f).expect("a function")
+    };
+    let by = |name: &str| {
+        serde_json::json!({"name": name, "type": {"kind": "text"},
+                                             "authority": "derived", "function": "small"})
+    };
+    let through = serde_json::json!({"name": "k", "type": {"kind": "text"},
+                                     "authority": "derived", "derived": "upper(mid)"});
+    let plain = serde_json::json!({"name": "plain", "type": {"kind": "text"},
+                                   "authority": "source"});
+    // The key itself, one through a field between, and a field no key reads,
+    // beside a key its source sends or an older lake computes without it.
+    let own = serde_json::json!({"name": "k", "type": {"kind": "text"}, "authority": "source"});
+    let older = serde_json::json!({"name": "k", "type": {"kind": "text"},
+                                   "authority": "derived", "derived": "lower(raw)"});
+    for (rest, refused) in [
+        (serde_json::json!([plain, by("k")]), true),
+        (serde_json::json!([plain, by("mid"), through]), true),
+        (serde_json::json!([plain, by("mid"), own]), false),
+        (serde_json::json!([plain, by("mid"), older]), false),
+    ] {
+        let mut o = Ontology::default();
+        o.put(f("plain"), 1, None);
+        o.put(Declaration::Type(keyed(rest.clone())), 1, None);
+        let e = check_declaration(&o, &f("raw"), false).err();
+        let case = e.as_ref().and_then(Error::case).map(|s| &s.case);
+        assert_eq!(
+            matches!(case, Some(Case::ErasableKey)),
+            refused,
+            "{rest}: {e:?}"
+        );
+        // As an older lake may hold it, it is taken again as it stands.
+        o.put(f("raw"), 2, None);
+        let again = check_declaration(&o, &f("raw"), false).err();
+        assert!(again.is_none(), "{rest}: {again:?}");
+    }
+}

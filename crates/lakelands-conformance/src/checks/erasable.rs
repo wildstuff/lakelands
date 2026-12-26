@@ -35,6 +35,12 @@ check!(
 );
 
 check!(
+    KEY_COMPUTED = a_key_computed_from_an_erasable_field_is_refused,
+    "058, extended: a type whose key, or one part of it, is computed from an erasable field, by an expression, one nested in another, a function or through another computed field, is refused as `erasable_key` on that part of the key: declared new, declared again with its key computed, with `erasable` on a field the key reads or with a field between them computed anew, and by a migration; a function its key calls is not declared again to compute one from it; nothing is appended; a key computed from fields that are not erasable is taken, beside an erasable field",
+    reopens
+);
+
+check!(
     KEY_MISSING = a_key_the_key_store_does_not_give_fails_closed,
     "058: a lake whose log holds a source's sealed value, opened with a key store that does not give its key, takes no new key for that source: its next ingest is refused unavailable naming the source and the key, appending nothing, and the key store is asked for none; a rebuild answers the same, and a lost key is never read as an erasure; with the key store that holds it the rebuild answers the plaintext again",
     reopens
@@ -610,6 +616,135 @@ async fn erasable_is_declared_on_a_sources_own_field_alone_and_stays(
         shown == ["name"],
         "`describe` shows `name` alone as erasable; it shows {shown:?}"
     );
+    Ok(())
+}
+
+/// The type `name`, `raw` and `plain` a source's, those of `erasable`
+/// erasable, and each of `computed` computed as it says.
+fn keyed(
+    name: &str,
+    key: &[&str],
+    erasable: &[&str],
+    computed: &[(&str, Value)],
+) -> Result<lakelands_api::ontology::TypeDecl, Failure> {
+    let own = ["raw", "plain"].map(|f| {
+        json!({"name": f, "type": {"kind": "text"}, "authority": "source",
+               "required": true, "erasable": erasable.contains(&f)})
+    });
+    let computed = computed.iter().map(|(f, how)| {
+        let mut field = json!({"name": f, "type": {"kind": "text"}, "required": true});
+        let source = how == "source";
+        field["authority"] = json!(if source { "source" } else { "derived" });
+        for (k, v) in how.as_object().into_iter().flatten() {
+            field[k] = v.clone();
+        }
+        field
+    });
+    let fields: Vec<Value> = own.into_iter().chain(computed).collect();
+    serde_json::from_value(json!({"name": name, "key": key, "fields": fields}))
+        .map_err(|e| Failure::new(format!("the check's type does not read: {e}")))
+}
+
+async fn a_key_computed_from_an_erasable_field_is_refused(store: Store, _: Reopen) -> Held {
+    let l = Lake::of(store.as_ref());
+    let function = |of: &str| {
+        json!({"declare": "function", "name": "small", "backing": "expr",
+               "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]})
+    };
+    l.declare_json(function("plain")).await?;
+    let by = |e: &str| json!({ "derived": e });
+    let small = || json!({"function": "small"});
+    let source = || json!("source");
+    let of_key = json!({"code": "erasable_key", "at": [{"code": "field", "name": "k"}]});
+
+    // What stands before each is declared again: the key a source's, or
+    // computed from `plain`, itself, through `mid` or by a function.
+    let raw = &["raw"][..];
+    let stand = [
+        keyed("sent", &["k"], raw, &[("k", source())])?,
+        keyed("pair", &["plain", "k"], raw, &[("k", source())])?,
+        keyed(
+            "open",
+            &["k"],
+            &[],
+            &[("mid", by("lower(raw)")), ("k", by("upper(mid)"))],
+        )?,
+        keyed(
+            "mid",
+            &["k"],
+            raw,
+            &[("mid", by("lower(plain)")), ("k", by("upper(mid)"))],
+        )?,
+        keyed("called", &["k"], raw, &[("k", small())])?,
+    ];
+    for t in &stand {
+        l.declare(t.clone()).await?;
+    }
+    let head = store.head().await.must("the head")?;
+
+    let lower = || [("k", by("lower(raw)"))];
+    let through = || [("mid", by("lower(raw)")), ("k", by("upper(mid)"))];
+    let refused = [
+        keyed("new", &["k"], raw, &lower())?,
+        keyed(
+            "new",
+            &["k"],
+            raw,
+            &[("k", by("concat('m-', upper(trim(raw)))"))],
+        )?,
+        keyed(
+            "new",
+            &["k"],
+            raw,
+            &[("k", by("if(raw is null, 'a', 'b')"))],
+        )?,
+        keyed("new", &["k"], raw, &through())?,
+        keyed("new", &["plain", "k"], raw, &lower())?,
+        keyed("new", &["k", "plain"], raw, &through())?,
+        keyed("sent", &["k"], raw, &lower())?,
+        keyed("pair", &["plain", "k"], raw, &lower())?,
+        keyed("open", &["k"], raw, &through())?,
+        keyed("mid", &["k"], raw, &through())?,
+        keyed("called", &["k"], &["raw", "plain"], &[("k", small())])?,
+    ];
+    let mut taken = Vec::new();
+    for (i, mut t) in refused.into_iter().enumerate() {
+        if t.name.as_str() == "new" {
+            t.name = format!("new{i}").into();
+        }
+        let what = format!("declaring {}", json!(t));
+        let answer = l.try_declare(t).await;
+        taken.extend(refused_like(&what, answer, &of_key).err());
+    }
+    ensure!(taken.is_empty(), "each is refused; not so: {taken:#?}");
+    let again = serde_json::from_value(function("raw"))
+        .map_err(|e| Failure::new(format!("the check's function does not read: {e}")))?;
+    refused_like(
+        "declaring the function a key calls over an erasable field",
+        l.cat.declare(&l.own, again).await,
+        &json!({"code": "erasable_key"}),
+    )?;
+    // A key only a migration changes, to one computed from `raw`.
+    let moved = keyed(
+        "sent",
+        &["m"],
+        raw,
+        &[("k", source()), ("m", by("lower(raw)"))],
+    )?;
+    let planned = l
+        .cat
+        .migrate(&l.own, crate::fixture::migration(moved))
+        .await;
+    let of_key = json!({"code": "erasable_key", "at": [{"code": "field", "name": "m"}]});
+    refused_like("migrating a key", planned, &of_key)?;
+    let after = store.head().await.must("the head")?;
+    ensure!(after == head, "a refused declaration appends nothing");
+    // The same types as they stand, and one keyed beside `raw`.
+    for t in stand {
+        l.declare(t).await?;
+    }
+    let beside = [("k", by("lower(plain)")), ("mid", by("lower(raw)"))];
+    l.declare(keyed("beside", &["k"], raw, &beside)?).await?;
     Ok(())
 }
 
