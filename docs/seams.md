@@ -904,7 +904,8 @@ counted by none. It is the host's, with no door yet; `lakelands-client`
 answers it `unbound`. Counting `due` walks the type's records without a
 vector, a page at a time, so its time is linear in them (suite:
 `vector_coverage_counts_embedded_and_due_records_at_the_head`).
-`vector_coverage_where(who, type, where)` answers the same counts over
+
+`Catalog::vector_coverage_where(who, type, where)` answers the same counts over
 the records the filter selects; over REST it is `where` on
 `…/types/<type>/coverage` (suite:
 `vector_coverage_over_a_filter_counts_the_records_it_selects`).
