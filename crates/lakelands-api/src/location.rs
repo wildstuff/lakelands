@@ -300,9 +300,8 @@ pub struct Limits {
     /// failed for an outage; an open or a bind asks at once.
     pub embed_retry_first_ms: u32,
     /// The longest wait, in milliseconds, between two such asks; the wait
-    /// doubles from the first up to it, eight times from the last failure
-    /// of a text that had not failed before, or the first after an open or
-    /// a bind.
+    /// doubles from the first up to it and stays there until no text is
+    /// left failed, however long the outage lasts.
     pub embed_retry_max_ms: u32,
     /// The most records a whole-graph measure may reach; past it the
     /// measure is refused `too_large`, never cut. Also the largest
