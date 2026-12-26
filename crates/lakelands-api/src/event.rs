@@ -24,18 +24,19 @@ use crate::write::{Declaration, Migration, ProposedWrite};
 /// [`OLDEST_LOG_FORMAT`] or after this one is refused by name, with the
 /// numbers, and nothing of it is read (`docs/log-format.md` §6,
 /// `docs/decisions/054-a-lake-is-written-in-one-format-a-release.md`).
-pub const LOG_FORMAT_VERSION: u32 = 31;
+pub const LOG_FORMAT_VERSION: u32 = 32;
 
 /// The oldest log format this release reads: 23, whose events are format
-/// 31's without `values_erased`, without a `values_removed` of a `record`
+/// 32's without `values_erased`, without a `values_removed` of a `record`
 /// or a `quarantined` selection, without a key that ends in an occurrence
 /// without `context.asked_through`, without a `borrow` declaration and
 /// without a constraint's `over`, without its `each` and without
 /// `keys_left_behind`, without a failure's `refused`, without a type's
-/// `unique` and with a recorded `vector` as an array of numbers (format 24
-/// adds the first two, 25 the third, 26 the fourth, 27 the fifth, 28 the
-/// sixth, 29 the next three, 30 `refused`, 31 `unique` and the vector as
-/// base64), so each reads as it was written. A writer's open of a lake of an older format than
+/// `unique`, with a recorded `vector` as an array of numbers and without the
+/// functions `add_months` and `end_of` (format 24 adds the first two, 25 the
+/// third, 26 the fourth, 27 the fifth, 28 the sixth, 29 the next three, 30
+/// `refused`, 31 `unique` and the vector as base64, 32 the two functions), so
+/// each reads as it was written. A writer's open of a lake of an older format than
 /// this release writes carries it up: its `lease_taken` is the lake's
 /// first event of this format (lakelands#1824).
 pub const OLDEST_LOG_FORMAT: u32 = 23;

@@ -176,7 +176,7 @@ fn printing_adds_only_needed_parentheses() {
 }
 
 /// Every function of the contract. A function added to `Func` is added here.
-const ALL_FUNCS: [Func; 30] = [
+const ALL_FUNCS: [Func; 32] = [
     Func::Now,
     Func::Today,
     Func::KnownAt,
@@ -202,6 +202,8 @@ const ALL_FUNCS: [Func; 30] = [
     Func::Abs,
     Func::Round,
     Func::DateBucket,
+    Func::AddMonths,
+    Func::EndOf,
     Func::Count,
     Func::Sum,
     Func::Min,
@@ -257,4 +259,80 @@ fn nesting_at_the_limit_parses_and_one_more_is_refused_where_it_begins() {
 fn a_hundred_thousand_open_parentheses_are_refused_without_overflow() {
     let text = "(".repeat(100_000);
     assert_eq!(parse(&text), Err(too_deep(32, 32)));
+}
+
+#[test]
+fn add_months_and_end_of_are_checked_by_form() {
+    use crate::expr::{Place, check, kind};
+    let checked = |text: &str| check(&parse(text).unwrap(), Place::Write);
+    for text in [
+        "add_months(d, n)",
+        "add_months(d, -2, 'Europe/Berlin')",
+        "end_of(d, 'week')",
+    ] {
+        assert_eq!(checked(text), Ok(()), "{text}");
+    }
+    for (text, code) in [
+        ("add_months(d, 1.5)", "calendar_arguments"),
+        ("add_months(d, -1.5)", "calendar_arguments"),
+        ("add_months(d, 1, z)", "calendar_arguments"),
+        ("end_of(d, u)", "calendar_arguments"),
+        ("end_of(d, 'decade')", "bucket_unit"),
+        ("end_of(d, 'day', 'Mars/Olympus')", "bucket_zone"),
+    ] {
+        let why = format!("{:?}", checked(text).unwrap_err());
+        let why = why.replace('_', "").to_lowercase();
+        assert!(why.starts_with(&code.replace('_', "")), "{text}: {why}");
+    }
+    let of = |text: &str| kind::of(&parse(text).unwrap(), &|_| None);
+    assert_eq!(of("add_months(d, 1)"), Ok(Some(kind::Kind::Instant)));
+    assert!(of("add_months(d, true)").is_err());
+    for (text, zoned) in [
+        ("add_months(d, 1, 'UTC')", true),
+        ("end_of(d, 'day', 'UTC')", true),
+        ("x = end_of(d, 'day', 'UTC')", true),
+        ("date_bucket(d, 'day', 'UTC')", true),
+        ("add_months(d, 1)", false),
+        ("date_bucket(d, 'day')", false),
+    ] {
+        assert_eq!(parse(text).unwrap().zoned(), zoned, "{text}");
+    }
+}
+
+#[test]
+fn moved_adds_months_and_finds_a_units_last_day() {
+    use crate::expr::zone::{Step, moved};
+    let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap().as_microsecond();
+    let day = |s: &str| at(&format!("{s}T00:00:00Z"));
+    // 2028-05-10 is a Wednesday.
+    for (unit, last) in [
+        ("day", "2028-05-10"),
+        ("week", "2028-05-14"),
+        ("month", "2028-05-31"),
+        ("quarter", "2028-06-30"),
+        ("year", "2028-12-31"),
+    ] {
+        let got = moved(day("2028-05-10"), true, Step::End(unit), None);
+        assert_eq!(got, Some(day(last)), "{unit}");
+    }
+    // A quarter's last month is that quarter's, not the next.
+    let march = moved(day("2028-03-10"), true, Step::End("quarter"), None);
+    assert_eq!(march, Some(day("2028-03-31")));
+    assert_eq!(moved(0, true, Step::End("decade"), None), None);
+    let month = |t, date, zone| moved(t, date, Step::Months(1), zone);
+    assert_eq!(
+        month(day("2028-01-31"), true, None),
+        Some(day("2028-02-29"))
+    );
+    // A date stays that date in a zone west of UTC; an instant moves its
+    // local date.
+    let zone = Some("America/New_York");
+    assert_eq!(
+        month(day("2028-03-01"), true, zone),
+        Some(at("2028-04-01T04:00:00Z"))
+    );
+    assert_eq!(
+        month(day("2028-03-01"), false, zone),
+        Some(at("2028-03-29T23:00:00Z"))
+    );
 }

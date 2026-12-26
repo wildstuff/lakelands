@@ -93,7 +93,10 @@ fn date_bucket_by_a_width_counts_its_windows_from_the_origin_both_ways() {
 #[test]
 fn date_bucket_takes_one_of_its_units_quoted() {
     for (text, why) in [
-        ("date_bucket(d, 'fortnight')", "knows no unit 'fortnight'"),
+        (
+            "date_bucket(d, 'fortnight')",
+            "no calendar unit 'fortnight'",
+        ),
         ("date_bucket(d, unit)", "takes a calendar unit quoted"),
         ("date_bucket(d, 30d)", "date_bucket(t, 30d, origin)"),
         ("date_bucket(d, '30d', d)", "a width is written unquoted"),
@@ -528,4 +531,24 @@ fn landing_in_a_field_follows_its_kind() {
         Some(json!("2026-09-01T00:00:00.000000Z"))
     );
     assert_eq!(to_json(&Val::Null, K::Text, None), Some(Value::Null));
+}
+
+#[test]
+fn add_months_and_end_of_refuse_what_they_cannot_answer() {
+    let why = |text: &str| {
+        let e = run(
+            text,
+            json!({"d": "2028-01-31", "n": 1.5, "z": "Mars/Olympus"}),
+        );
+        format!("{:?}", e.unwrap_err())
+    };
+    assert!(why("add_months(d, n)").contains("MonthsNotWhole"));
+    assert!(why("end_of(d, 'decade')").contains("BucketUnit"));
+    assert!(why("add_months(d, 1, 'Mars/Olympus')").contains("BucketZone"));
+    assert!(why("add_months(d, 100000000)").contains("Overflow"));
+    let t = Timestamp::parse("2028-02-29T00:00:00Z").unwrap();
+    assert_eq!(
+        ok("add_months(d, 1)", json!({"d": "2028-01-31"})),
+        Val::Time(t)
+    );
 }

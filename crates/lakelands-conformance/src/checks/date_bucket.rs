@@ -8,6 +8,9 @@
 //! so every engine is held to the same groups, counts and exact sums. A
 //! bucket starts at midnight UTC: the day, Monday of the ISO week, the
 //! first of the month, of the quarter and of the year.
+//!
+//! `add_months` and `end_of`, the grammar's two other calendar functions,
+//! are held here too, over lakes of their own.
 
 use lakelands_api::Value;
 
@@ -43,6 +46,457 @@ check!(
     ZONED_DATE = a_date_is_bucketed_as_the_same_date_in_a_zone,
     "017, extended (lakelands#1667): a `date` has no time of day, so date_bucket(d, unit, zone) reads it as that same date in the zone, never as the instant of its UTC midnight: in America/New_York the day of 2030-07-15 starts at 2030-07-15T04:00Z, its week (it is a Monday) as well, and the month of 2030-07-01 at 2030-07-01T04:00Z; in Pacific/Honolulu July starts at 2030-07-01T10:00Z, and in Europe/Berlin the day of 2030-07-15 at 2030-07-14T22:00Z; the same in a find's group, a `where`, a derived field and a view's group term, on every engine"
 );
+
+check!(
+    MONTHS = add_months_moves_by_calendar_months_and_clamps_to_the_months_end,
+    "017, extended (lakelands#2288): add_months(x, n) moves x by n calendar months in UTC, keeping the time of day; a day the target month lacks is that month's last day, forwards, backwards and across a year's end; n is any expression answering a whole number, zero and negative included, and the clamp of one step is not remembered by the next"
+);
+
+check!(
+    END_OF = end_of_answers_the_start_of_the_last_day_of_every_unit,
+    "017, extended (lakelands#2288): end_of(x, unit) answers the start of the last day of the day, ISO week, month, quarter or year holding x, so of February 2028 it is 2028-02-29, and of a unit's last day that day"
+);
+
+check!(
+    MONTHS_ZONED = add_months_and_end_of_move_local_dates_in_a_named_zone,
+    "017, extended (lakelands#2288): with a zone add_months moves the local date and keeps the local time of day across both changes of offset, a local time the clocks skip read after the gap and one they repeat read as the first; a `date` is that date, and its answer the instant the resulting date starts there; end_of answers the local start of the unit's last day; such an instant leaves a `date` field empty, as a zoned date_bucket's does, unless it is UTC midnight"
+);
+
+check!(
+    MONTHS_DECLARED = a_declaration_may_call_add_months_and_end_of,
+    "017, extended (lakelands#2288): a derived date field, a constraint, a view's where and an object set's filter may call add_months and end_of; end_of(add_months(d, 3), 'month') is the end of the month three months on; the view and the set hold what their where says; a replay answers the same"
+);
+
+check!(
+    MONTHS_REFUSED = add_months_and_end_of_answer_null_or_are_refused_by_name,
+    "017, extended (lakelands#2288): add_months and end_of are null where x is null or no instant, and add_months where n is null, so that a group by either is then the null group; a count of months past the calendar is too large; a fractional n written as a number, a unit or a zone not quoted are refused `calendar_arguments` and a fractional n met at evaluation `months_not_whole`; a unit outside the five is `bucket_unit`, a zone unknown `bucket_zone`, an n of a kind that is no number `kind_takes_number`"
+);
+
+/// Declares `term`, a date `d`, an instant `at` and a number `n` with one
+/// derived instant for each of `exprs`, named `x0`, `x1` and so on.
+async fn terms(l: &Lake, exprs: &[&str]) -> Held {
+    let mut fields = vec![
+        json!({"name": "d", "type": {"kind": "date"}}),
+        json!({"name": "at", "type": {"kind": "date_time"}}),
+        json!({"name": "n", "type": {"kind": "number"}}),
+        json!({"name": "until", "type": {"kind": "date_time"}}),
+    ];
+    for (i, expr) in exprs.iter().enumerate() {
+        fields.push(
+            json!({"name": format!("x{i}"), "type": {"kind": "date_time"},
+            "authority": "derived", "derived": expr, "depends_on": ["d", "at", "n"]}),
+        );
+    }
+    l.declare_json(json!({"declare": "type", "name": "term", "fields": fields}))
+        .await?;
+    Ok(())
+}
+
+/// Writes one `term` and requires its derived fields to be `want`, each an
+/// instant to the minute in UTC, or `""` for none.
+async fn answers(l: &Lake, key: &str, record: serde_json::Value, want: &[&str]) -> Held {
+    l.upsert("term", key, record.clone()).await?;
+    let held = l.read("term", key).await?;
+    for (i, want) in want.iter().enumerate() {
+        let got = match crate::fixture::value(&held, &format!("x{i}")) {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Null) | None => String::new(),
+            Some(other) => other.to_string(),
+        };
+        let want = match *want {
+            "" => String::new(),
+            day if day.len() == 10 => format!("{day}T00:00:00.000000Z"),
+            minute => format!("{minute}:00.000000Z"),
+        };
+        ensure!(
+            got == want,
+            "of {record}, derived field x{i} must be {want:?}; it holds {got:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn add_months_moves_by_calendar_months_and_clamps_to_the_months_end(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let exprs = [
+        "add_months(d, n)",
+        "add_months(add_months(d, 1), 1)",
+        "add_months(at, -1)",
+    ];
+    terms(&l, &exprs).await?;
+    for (key, d, n, moved, twice) in [
+        ("common", "2027-01-31", 1, "2027-02-28", "2027-03-28"),
+        ("leap", "2028-01-31", 1, "2028-02-29", "2028-03-29"),
+        ("back", "2027-03-31", -1, "2027-02-28", "2027-05-30"),
+        ("over", "2027-12-31", 2, "2028-02-29", "2028-02-29"),
+        ("none", "2027-01-31", 0, "2027-01-31", "2027-03-28"),
+    ] {
+        let record = json!({"d": d, "n": n, "at": "2028-03-31T17:45:00Z"});
+        answers(&l, key, record, &[moved, twice, "2028-02-29T17:45"]).await?;
+    }
+    Ok(())
+}
+
+async fn end_of_answers_the_start_of_the_last_day_of_every_unit(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let exprs = [
+        "end_of(d, 'day')",
+        "end_of(d, 'week')",
+        "end_of(d, 'month')",
+        "end_of(d, 'quarter')",
+        "end_of(d, 'year')",
+        "end_of(at, 'month')",
+    ];
+    terms(&l, &exprs).await?;
+    let thursday = json!({"d": "2028-02-10", "at": "2028-02-29T23:59:00Z"});
+    let want = [
+        "2028-02-10",
+        "2028-02-13",
+        "2028-02-29",
+        "2028-03-31",
+        "2028-12-31",
+        "2028-02-29",
+    ];
+    answers(&l, "within", thursday, &want).await?;
+    // 2028-12-31 is a Sunday: the last day of all five.
+    let sunday = json!({"d": "2028-12-31", "at": "2028-12-31T00:00:00Z"});
+    answers(&l, "last", sunday, &["2028-12-31"; 6]).await
+}
+
+async fn add_months_and_end_of_move_local_dates_in_a_named_zone(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let exprs = [
+        "add_months(at, n, 'Europe/Berlin')",
+        "add_months(at, n)",
+        "add_months(d, n, 'Europe/Berlin')",
+        "end_of(d, 'month', 'Europe/Berlin')",
+        "end_of(at, 'month', 'Europe/Berlin')",
+    ];
+    terms(&l, &exprs).await?;
+    // The clocks of Berlin go forward on 2030-03-31 and back on 2030-10-27.
+    for (key, d, at, n, want) in [
+        (
+            "spring",
+            "2030-03-15",
+            "2030-03-15T12:00:00Z",
+            1,
+            [
+                "2030-04-15T11:00",
+                "2030-04-15T12:00",
+                "2030-04-14T22:00",
+                "2030-03-30T23:00",
+                "2030-03-30T23:00",
+            ],
+        ),
+        (
+            "autumn",
+            "2030-10-15",
+            "2030-10-15T11:00:00Z",
+            1,
+            [
+                "2030-11-15T12:00",
+                "2030-11-15T11:00",
+                "2030-11-14T23:00",
+                "2030-10-30T23:00",
+                "2030-10-30T23:00",
+            ],
+        ),
+        (
+            "skipped",
+            "2030-01-31",
+            "2030-01-31T01:30:00Z",
+            2,
+            [
+                "2030-03-31T01:30",
+                "2030-03-31T01:30",
+                "2030-03-30T23:00",
+                "2030-01-30T23:00",
+                "2030-01-30T23:00",
+            ],
+        ),
+        (
+            "repeated",
+            "2030-03-31",
+            "2030-01-27T01:30:00Z",
+            9,
+            [
+                "2030-10-27T00:30",
+                "2030-10-27T01:30",
+                "2030-12-30T23:00",
+                "2030-03-30T23:00",
+                "2030-01-30T23:00",
+            ],
+        ),
+        (
+            "april",
+            "2030-09-30",
+            "2030-03-31T22:30:00Z",
+            0,
+            [
+                "2030-03-31T22:30",
+                "2030-03-31T22:30",
+                "2030-09-29T22:00",
+                "2030-09-29T22:00",
+                "2030-04-29T22:00",
+            ],
+        ),
+    ] {
+        answers(&l, key, json!({"d": d, "at": at, "n": n}), &want).await?;
+    }
+    // A zoned answer is an instant: a `date` field holds it only where it is
+    // UTC midnight, and is otherwise left empty.
+    let exprs = [
+        "add_months(d, 1, 'Europe/Berlin')",
+        "end_of(d, 'month', 'Europe/Berlin')",
+        "end_of(d, 'month', 'America/New_York')",
+        "date_bucket(d, 'month', 'Europe/Berlin')",
+        "end_of(d, 'month', 'UTC')",
+    ];
+    let mut fields = vec![json!({"name": "d", "type": {"kind": "date"}})];
+    for (i, expr) in exprs.iter().enumerate() {
+        fields.push(json!({"name": format!("x{i}"), "type": {"kind": "date"},
+            "authority": "derived", "derived": expr, "depends_on": ["d"]}));
+    }
+    l.declare_json(json!({"declare": "type", "name": "span", "fields": fields}))
+        .await?;
+    l.upsert("span", "march", json!({"d": "2030-03-15"}))
+        .await?;
+    let held = l.read("span", "march").await?;
+    let got: Vec<_> = (0..exprs.len())
+        .map(|i| crate::fixture::value(&held, &format!("x{i}")).cloned())
+        .map(|v| v.filter(|v| !v.is_null()))
+        .collect();
+    let want = [None, None, None, None, Some(json!("2030-03-31"))];
+    ensure!(
+        got == want,
+        "the `date` fields of {exprs:?} hold {got:?}, not {want:?}"
+    );
+    Ok(())
+}
+
+async fn a_declaration_may_call_add_months_and_end_of(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    l.declare_json(json!({"declare": "type", "name": "contract",
+    "fields": [
+        {"name": "notice", "type": {"kind": "date"}},
+        {"name": "paid", "type": {"kind": "date"}},
+        {"name": "ends", "type": {"kind": "date"}, "authority": "derived",
+         "derived": "end_of(add_months(notice, 3), 'month')", "depends_on": ["notice"]}
+    ],
+    "constraints": [
+        {"name": "in_time", "holds": "paid <= add_months(notice, 2)"},
+        {"name": "in_year", "holds": "paid <= end_of(notice, 'year')"}
+    ]}))
+    .await?;
+    l.upsert(
+        "contract",
+        "c",
+        json!({"notice": "2027-11-30", "paid": "2027-12-30"}),
+    )
+    .await?;
+    for (paid, constraint) in [("2028-01-01", "in_year"), ("2028-01-31", "in_time")] {
+        let before = store.head().await.must("reading the head")?;
+        let write = json!({"notice": "2027-11-30", "paid": paid});
+        let refused = l.upsert("contract", "c", write).await;
+        ensure!(
+            refused
+                .as_ref()
+                .is_err_and(|e| e.message.contains(constraint)),
+            "paid {paid} breaks `{constraint}`; the write answered {refused:?}"
+        );
+        crate::fixture::head_unmoved(store.as_ref(), before, "a refused write").await?;
+    }
+    let ends = |held: &lakelands_api::Record| crate::fixture::value(held, "ends").cloned();
+    let first = ends(&l.read("contract", "c").await?);
+    ensure!(
+        first == Some(json!("2028-02-29")),
+        "three months from 2027-11-30 end with February 2028; `ends` holds {first:?}"
+    );
+    store.rebuild().await.must("rebuilding the projection")?;
+    let again = ends(&l.read("contract", "c").await?);
+    ensure!(
+        again == first,
+        "after a replay `ends` holds {again:?}, not {first:?}"
+    );
+    let more: Vec<Declaration> = serde_json::from_value(json!([
+        {"declare": "type", "name": "quarterly", "key": ["paid"],
+         "fields": [{"name": "paid", "type": {"kind": "date"}},
+                    {"name": "n", "type": {"kind": "number"}}],
+         "view": {"source": "contract", "group_by": ["paid"],
+                  "where": "paid <= end_of(add_months(notice, -2), 'quarter')",
+                  "measures": [{"name": "n", "expr": "count()"}]}},
+        {"declare": "object_set", "name": "due", "of": "contract",
+         "where": "paid <= end_of(add_months(notice, -2), 'month')"}
+    ]))
+    .expect("declarations");
+    cat.apply(own, more)
+        .await
+        .must("applying a view and an object set calling the calendar functions")?;
+    l.upsert(
+        "contract",
+        "early",
+        json!({"notice": "2027-11-30", "paid": "2027-09-15"}),
+    )
+    .await?;
+    let seen: Vec<_> = (l.all_found("quarterly", Find::default()).await?)
+        .iter()
+        .map(|r| r.fields.get("paid").cloned())
+        .collect();
+    ensure!(
+        seen == [Some(json!("2027-09-15"))],
+        "the view keeps the one contract paid by the quarter two months back; it holds {seen:?}"
+    );
+    let due: Vec<_> = (l.all_found("contract", find_where("in_set('due')")).await?)
+        .iter()
+        .map(|r| r.key.to_string())
+        .collect();
+    ensure!(
+        due == ["early"],
+        "the object set holds `early` alone; it holds {due:?}"
+    );
+    Ok(())
+}
+
+async fn add_months_and_end_of_answer_null_or_are_refused_by_name(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    let exprs = [
+        "add_months(d, n)",
+        "end_of(d, 'month')",
+        "add_months('soon', 1)",
+        "end_of('soon', 'month')",
+    ];
+    terms(&l, &exprs).await?;
+    answers(&l, "no_date", json!({"n": 1}), &["", "", "", ""]).await?;
+    answers(
+        &l,
+        "no_n",
+        json!({"d": "2028-01-15"}),
+        &["", "2028-01-31", "", ""],
+    )
+    .await?;
+    // A derived value that cannot be computed is left empty, as any is.
+    answers(
+        &l,
+        "half",
+        json!({"d": "2028-01-15", "n": 1.5}),
+        &["", "2028-01-31", "", ""],
+    )
+    .await?;
+    let term = TypeName::from("term");
+    // A group whose key cannot be computed is the null group.
+    let by_months = Find {
+        aggregate: Some(Aggregate {
+            measures: vec![agg("n", AggFunc::Count, None)],
+            group_by: vec![GroupKey::Named {
+                name: "bucket".into(),
+                expr: Condition::Text("add_months(d, n)".to_owned()),
+            }],
+        }),
+        ..Find::default()
+    };
+    let what = "grouping by add_months(d, n) with a fractional n";
+    let reply = cat.find(own, &term, by_months).await.must(what)?;
+    let Found::Groups { rows, .. } = reply.data else {
+        fail!("{what} answered records, not groups");
+    };
+    ensure!(
+        rows.len() == 1
+            && rows[0]
+                .by
+                .get("bucket")
+                .is_none_or(serde_json::Value::is_null)
+            && decimal(rows[0].values.get("n")) == Some(3.into()),
+        "{what} answers the null group of all three records; it answered {rows:?}"
+    );
+    for (expr, expected) in [
+        (
+            "add_months(d, 1.5)",
+            json!({"code": "calendar_arguments", "name": "add_months"}),
+        ),
+        (
+            "add_months(d, -0.5)",
+            json!({"code": "calendar_arguments", "name": "add_months"}),
+        ),
+        (
+            "add_months(d, 1, at)",
+            json!({"code": "calendar_arguments", "name": "add_months"}),
+        ),
+        (
+            "end_of(d, at)",
+            json!({"code": "calendar_arguments", "name": "end_of"}),
+        ),
+        (
+            "end_of(d, 'month', at)",
+            json!({"code": "calendar_arguments", "name": "end_of"}),
+        ),
+        (
+            "end_of(d, 'fortnight')",
+            json!({"code": "bucket_unit", "unit": "fortnight"}),
+        ),
+        (
+            "end_of(d, 'month', 'Mars/Olympus')",
+            json!({"code": "bucket_zone"}),
+        ),
+        (
+            "add_months(d, 1, 'Mars/Olympus')",
+            json!({"code": "bucket_zone"}),
+        ),
+        ("add_months(d, true)", json!({"code": "kind_takes_number"})),
+    ] {
+        let found = find_where(&format!("{expr} is not null"));
+        let refused = cat.find(own, &term, found).await;
+        ensure!(
+            crate::fixture::invalid_like(&refused, &expected),
+            "`{expr}` must be refused {expected}; find answered {refused:?}"
+        );
+    }
+    // A verb, which may not leave a value empty, names the part.
+    l.declare_json(
+        json!({"declare": "verb", "name": "extend", "on": "term", "risk": "low",
+        "effect": "write", "set": [{"field": "until", "value": "add_months(d, n)"}]}),
+    )
+    .await?;
+    let called = cat
+        .call(
+            own,
+            &"extend".into(),
+            Some(&"half".into()),
+            Default::default(),
+            WriteOpts::default(),
+        )
+        .await;
+    ensure!(
+        called
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("whole months, not by `1.5`")),
+        "a verb adding 1.5 months is refused, naming it; it answered {called:?}"
+    );
+    // A count of months past the calendar is too large, however it is written.
+    l.declare_json(
+        json!({"declare": "verb", "name": "defer", "on": "term", "risk": "low",
+        "effect": "write",
+        "set": [{"field": "until", "value": "add_months(d, '999999999')"}]}),
+    )
+    .await?;
+    let called = cat
+        .call(
+            own,
+            &"defer".into(),
+            Some(&"half".into()),
+            Default::default(),
+            WriteOpts::default(),
+        )
+        .await;
+    ensure!(
+        called
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("too large")),
+        "a verb adding '999999999' months is refused as too large; it answered {called:?}"
+    );
+    Ok(())
+}
 
 /// The days of the lake, as `YYYY-MM-DD`.
 fn days() -> Vec<String> {

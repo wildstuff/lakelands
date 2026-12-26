@@ -438,3 +438,7 @@ them.
   written as the base64 of its `f32`s. A reader refuses either on an
   event of 30 or earlier as damage. Lakes of 23 to 30 are read and
   carried up to it by a writer's open.
+- Amended by lakelands#2288: format 32; a declaration may call
+  `add_months` and `end_of`, which a reader refuses as damage on an
+  event of 31 or earlier. Lakes of 23 to 31 are read and carried up to
+  it by a writer's open.

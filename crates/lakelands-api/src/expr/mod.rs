@@ -103,7 +103,8 @@
 //! measures and in `find`'s aggregate, where a set of records is in
 //! scope.
 //! `date_bucket(x, 'unit')` serves reads (`find`'s `where` and group
-//! keys, a pattern's `where`) and every expression a declaration keeps.
+//! keys, a pattern's `where`) and every expression a declaration keeps,
+//! as do `add_months(x, n)` and `end_of(x, 'unit')`.
 //!
 //! # Determinism
 //!
@@ -431,6 +432,18 @@ pub enum Func {
     /// the log keeps, may call is the format's (`docs/log-format.md` §6,
     /// Appendix B).
     DateBucket,
+    /// `add_months(x, n)`, `add_months(x, n, 'zone')`: `x` moved by `n`
+    /// calendar months, a day the target month lacks becoming that month's
+    /// last. Without a zone in the UTC calendar, the time of day kept; with
+    /// one the local date moves and the local time of day is kept, and a
+    /// `date` is that date there. An instant. Null when `x` is not an
+    /// instant or `n` is null.
+    AddMonths,
+    /// `end_of(x, 'unit')`, `end_of(x, 'unit', 'zone')`: the instant at
+    /// which the **last day** of the calendar unit holding `x` starts, the
+    /// units those of `date_bucket`; not the unit's last instant. Null when
+    /// `x` is not an instant.
+    EndOf,
     /// `count(…)`: aggregate; see the module documentation.
     Count,
     /// `sum(field)`: aggregate.
@@ -675,8 +688,9 @@ impl Expr {
             || children(self).any(Expr::steps_in_one_write)
     }
 
-    /// Whether it cuts a `date_bucket` in a zone's local calendar, anywhere
-    /// in it: what the copy of the time-zone database decides ([`zone`]).
+    /// Whether it reads a zone's local calendar anywhere in it, by a zoned
+    /// `date_bucket`, `add_months` or `end_of`: what the copy of the
+    /// time-zone database decides ([`zone`]).
     pub fn zoned(&self) -> bool {
         let cut = |args: &[Expr]| {
             let unit = matches!(
@@ -688,6 +702,8 @@ impl Expr {
             unit && args.len() == 3
         };
         matches!(self, Expr::Call { func: Func::DateBucket, args } if cut(args))
+            || matches!(self, Expr::Call { func: Func::AddMonths | Func::EndOf, args }
+                if args.len() == 3)
             || children(self).any(Expr::zoned)
     }
 

@@ -1384,10 +1384,14 @@ catalog! {
         BroughtByCountsOnly => "`brought_by` counts the records a source brought, and only that: give it with an `aggregate` of `count()` measures alone, and no page, `total`, `retired` or other aggregate",
         /// A `date_bucket` given neither a unit nor a width and an origin.
         BucketArguments => "date_bucket() takes a calendar unit quoted ('day', 'week', 'month', 'quarter' or 'year'), and no origin but the time zone it is cut in quoted or none, or a width above zero and the origin its windows are counted from, as in date_bucket(t, 'day', 'Europe/Berlin') or date_bucket(t, 30d, origin)",
-        /// A `date_bucket` unit it does not know.
-        BucketUnit { unit: String } => "date_bucket() knows no unit '{unit}'; the units are 'day', 'week', 'month', 'quarter' and 'year', and a width is written unquoted, as in date_bucket(t, 30d, origin)",
-        /// A `date_bucket` zone the time-zone database does not name.
-        BucketZone { zone: String } => "date_bucket() knows no time zone '{zone}'; a zone is named as the IANA time-zone database names it, as in 'Europe/Berlin'",
+        /// A calendar unit `date_bucket` or `end_of` does not know.
+        BucketUnit { unit: String } => "there is no calendar unit '{unit}'; the units are 'day', 'week', 'month', 'quarter' and 'year', and a width is written unquoted, as in date_bucket(t, 30d, origin)",
+        /// A zone of a calendar function the time-zone database does not name.
+        BucketZone { zone: String } => "there is no time zone '{zone}'; a zone is named as the IANA time-zone database names it, as in 'Europe/Berlin'",
+        /// An `add_months` or `end_of` whose arguments are not of their form.
+        CalendarArguments { name: String } => "{name}() is given an argument of the wrong form: add_months(x, n) takes a whole number of months and end_of(x, 'unit') a calendar unit quoted, each with the time zone quoted or none, as in add_months(d, 3, 'Europe/Berlin') or end_of(d, 'month')",
+        /// An `add_months` asked to move by part of a month.
+        MonthsNotWhole { number: String } => "a date moves by whole months, not by `{number}`",
         /// A `date_bucket` unit that is no text.
         BucketUnitText { #[serde(with = "closed")] value: Box<Operand> } => "date_bucket() takes its unit as text, not {value}",
         /// A call with a number of arguments its function does not take.

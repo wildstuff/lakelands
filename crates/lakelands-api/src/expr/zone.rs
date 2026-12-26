@@ -9,10 +9,14 @@
 //! every engine and on every host. A local day starts at its local
 //! midnight, or where a change of offset first leaves one, so it is 23 or
 //! 25 hours long on the days the offset changes.
+//!
+//! The arithmetic of `add_months` and `end_of` is here too ([`moved`]), on
+//! the same calendar.
 
 use std::sync::OnceLock;
 
-use jiff::civil::Date;
+use jiff::SignedDuration;
+use jiff::civil::{Date, DateTime, datetime};
 use jiff::tz::{TimeZone, TimeZoneDatabase};
 
 /// The name the IANA gives the release of the database built in, such as
@@ -91,6 +95,63 @@ pub fn date_start(t: i64, unit: &str, zone_name: &str) -> Option<i64> {
         .ok()?
         .to_zoned(TimeZone::UTC);
     start_of(utc.date(), unit, tz)
+}
+
+/// What [`moved`] does to the local date of an instant.
+#[derive(Debug, Clone, Copy)]
+pub enum Step<'a> {
+    /// `add_months`: this many calendar months on, or back.
+    Months(i64),
+    /// `end_of`: the start of the last day of this calendar unit.
+    End(&'a str),
+}
+
+/// `t` moved by `step` in the calendar of `zone_name`, or of UTC with none;
+/// `date` says `t` is a `date`'s UTC midnight, which is that same date in
+/// every zone. Months keep the local time of day, a day the target month
+/// lacks becoming its last; a local time the clocks skip or repeat is read
+/// by jiff's `compatible` rule. `None` for a zone or a unit not known, and
+/// outside the calendar.
+pub fn moved(t: i64, date: bool, step: Step<'_>, zone_name: Option<&str>) -> Option<i64> {
+    const EPOCH: DateTime = datetime(1970, 1, 1, 0, 0, 0, 0);
+    let tz = match zone_name {
+        Some(name) => Some(zone(name)?),
+        None => None,
+    };
+    // UTC is plain civil arithmetic: `jiff::Timestamp` ends a day short of
+    // the calendar, and a `date` may hold its last.
+    let local = match &tz {
+        Some(tz) if !date => {
+            let at = jiff::Timestamp::from_microsecond(t).ok()?;
+            at.to_zoned(tz.clone()).datetime()
+        }
+        _ => EPOCH.checked_add(SignedDuration::from_micros(t)).ok()?,
+    };
+    let to = match step {
+        Step::Months(n) => local.checked_add(jiff::Span::new().try_months(n).ok()?),
+        Step::End(unit) => Ok(last_day(local.date(), unit)?.at(0, 0, 0, 0)),
+    }
+    .ok()?;
+    match tz {
+        Some(tz) => Some(to.to_zoned(tz).ok()?.timestamp().as_microsecond()),
+        None => i64::try_from(to.duration_since(EPOCH).as_micros()).ok(),
+    }
+}
+
+/// The last day of the `unit` holding `day`; a week ends on Sunday.
+fn last_day(day: Date, unit: &str) -> Option<Date> {
+    let last = |month: i8| Some(Date::new(day.year(), month, 1).ok()?.last_of_month());
+    match unit {
+        "day" => Some(day),
+        "week" => {
+            let left = 6 - day.weekday().to_monday_zero_offset();
+            day.checked_add(jiff::Span::new().days(left)).ok()
+        }
+        "month" => Some(day.last_of_month()),
+        "quarter" => last((day.month() - 1) / 3 * 3 + 3),
+        "year" => last(12),
+        _ => None,
+    }
 }
 
 /// The instant the local `unit` holding the local `day` starts in `tz`.

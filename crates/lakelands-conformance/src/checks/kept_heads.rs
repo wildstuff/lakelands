@@ -141,12 +141,12 @@ async fn alike(l: &Lake, at: &[Position], when: &str, red: &mut Vec<String>) -> 
 check!(
     ZONED_REFOLDED =
         a_kept_zoned_view_cut_under_another_tzdb_copy_is_folded_again_at_a_writers_open,
-    "098 (lakelands#1677, lakelands#1667): a kept view grouped by a day of Europe/Berlin, a kept view over it and a kept view grouped by a day in UTC answer as their twins; their kept records are then each given another sum below the store, and the zoned view's state is marked as cut under another copy of the time-zone database; a writer's open folds the zoned view and the view over it again, so they answer as their twins and `describe_type` says `kept`, while the view in UTC, no copy of the database deciding it, is not folded again and answers the sums it was given",
+    "098 (lakelands#1677, lakelands#1667): a kept view grouped by a day of Europe/Berlin, a kept view over it, a kept view grouped by a day in UTC and (lakelands#2288) two whose `where` calls add_months and end_of in Europe/Berlin answer as their twins; their kept records are then each given another sum below the store, and the zoned view's state is marked as cut under another copy of the time-zone database; a writer's open folds every view a zone cuts, and the view over one, again, so they answer as their twins and `describe_type` says `kept`, while the view in UTC, no copy of the database deciding it, is not folded again and answers the sums it was given",
     given
 );
 
 /// The views [`ZONED_REFOLDED`] keeps, each with its twin, `<name>_twin`.
-const ZONED: [&str; 3] = ["local", "over", "utc"];
+const ZONED: [&str; 5] = ["local", "over", "utc", "moved", "ended"];
 
 async fn a_kept_zoned_view_cut_under_another_tzdb_copy_is_folded_again_at_a_writers_open(
     store: Store,
@@ -177,6 +177,17 @@ async fn a_kept_zoned_view_cut_under_another_tzdb_copy_is_folded_again_at_a_writ
             &[("s", "sum(s)")],
         );
         l.declare(over).await?;
+        // A zone named in a `where` cuts too (lakelands#2288).
+        for (name, holds) in [
+            ("moved", "at < add_months(at, 1, 'Europe/Berlin')"),
+            ("ended", "at < end_of(at, 'year', 'Europe/Berlin')"),
+        ] {
+            let fields = vec![field("s", num)];
+            let name = format!("{name}{twin}");
+            let mut view = view_of(&name, "reading", &[], fields, &[("s", "sum(v)")]);
+            view.view.as_mut().expect("a view").r#where = Some(Condition::Text(holds.into()));
+            l.declare(view).await?;
+        }
     }
     for view in ZONED {
         l.set(&format!("{VIEW_KEPT_SETTING}{view}"), json!(true))
@@ -208,7 +219,7 @@ async fn a_kept_zoned_view_cut_under_another_tzdb_copy_is_folded_again_at_a_writ
         "the writer's open meets the projection the check marks"
     );
     let l = Lake::of(store.as_ref());
-    for view in ["local", "over"] {
+    for view in ["local", "over", "moved", "ended"] {
         twinned(&l, view, "folded again at the open", &mut red).await?;
     }
     let utc = sums(&l, "utc").await?;
