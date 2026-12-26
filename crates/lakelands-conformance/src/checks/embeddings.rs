@@ -416,17 +416,19 @@ async fn an_embedding_of_another_model_or_dimensions_is_declared_and_waits(store
         let mut declared = notes_by(&["title"], model, dimensions);
         declared.name = ty.into();
         l.declare(declared).await?;
-        l.upsert(ty, "n", json!({"title": "Other shape quay"}))
-            .await?;
+        // A text of its own: a vector made for `memo` is no output `note` reads back.
+        let title = format!("Other shape {ty}");
+        l.upsert(ty, "n", json!({"title": title})).await?;
         let got = waiting(store.as_ref(), ty, "n").await?;
         ensure!(
             got == ((0, 1, 0), None),
             "`vec` of `{model}` in {dimensions} dimensions is taken and waits: {got:?}"
         );
     }
-    l.migrate(notes_by(&["title"], EMBED_MODEL, 2)).await?;
+    // Bound first: a vector made in 2 dimensions would refuse the proposal of 3.
     let bind = |model| store.bind_embed(backing::embedder_as(model, 3));
     bind(EMBED_MODEL).must("binding a backend of 3 dimensions")?;
+    l.migrate(notes_by(&["title"], EMBED_MODEL, 2)).await?;
     let (to, report) = (notes_by(&["title"], EMBED_MODEL, 3), Default::default());
     let migration = Box::new(migration(to));
     let write = ProposedWrite::Migrate { migration, report };
