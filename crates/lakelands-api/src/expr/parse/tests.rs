@@ -315,6 +315,9 @@ fn moved_adds_months_and_finds_a_units_last_day() {
         let got = moved(day("2028-05-10"), true, Step::End(unit), None);
         assert_eq!(got, Some(day(last)), "{unit}");
     }
+    // A quarter's last month is that quarter's, not the next.
+    let march = moved(day("2028-03-10"), true, Step::End("quarter"), None);
+    assert_eq!(march, Some(day("2028-03-31")));
     assert_eq!(moved(0, true, Step::End("decade"), None), None);
     let month = |t, date, zone| moved(t, date, Step::Months(1), zone);
     assert_eq!(
