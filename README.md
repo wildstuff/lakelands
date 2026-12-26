@@ -178,20 +178,23 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.43.0`.** Lakelands `0.43.0` is the `lakelands` CLI, its
+> **Status: `0.44.0`.** Lakelands `0.44.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1457 checks through the doors and 112 through the
+> conformance suite (@DOOR@ checks through the doors and @SEAM@ through the
 > engine seam), with 135 decision records and the event log at format
-> version 31, installable from the release. Its budgets: see
+> version 32, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
-> Beside what `0.42.0` held (the numbers are issues), a host can show how
-> far a rebuild has come: every open that folds and every rebuild of a
-> running handle tells where its fold begins (`FoldFrom`), beside the log's
-> tip and the position folded through (lakelands#2337). A rule that compares
-> a text field with a number, date, duration or yes/no is refused when it is
-> registered; rules a lake already holds keep running (lakelands#2335).
-> The log format stays 31: a lake of `0.42.0` opens as it is.
+> Beside what `0.43.0` held (the numbers are issues), an embedding that
+> failed is asked again with no further write, also after an outage and for
+> a declaration whose backend is not there yet (lakelands#2344,
+> lakelands#2348, lakelands#2354), and a declaration is finished although
+> its caller left (lakelands#2366). Vector coverage can be asked over the
+> records a condition selects (lakelands#2295). A date can be moved by whole
+> months and taken to the end of its month, quarter or year
+> (lakelands#2288).
+> The log format moves from 31 to 32, one way: a lake of `0.43.0` is carried
+> up at its first open by a writer and `0.43.0` does not open it again.
 > The lakes `0.23.0` and `0.24.0` made
 > through their doors stay kept, never edited, under
 > `docs/log-format/lakes/`.
@@ -318,7 +321,9 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.43.0` built what the status block above lists. `0.42.0` built
+milestones. `0.44.0` built what the status block above lists. `0.43.0` built
+a fold that tells where it begins and a refusal for a text field compared as
+something else. `0.42.0` built
 fields that may be unique, an ingest window held across calls, relations by
 array member and a type that keeps its current state alone (records 133 to
 137). `0.41.0` built
