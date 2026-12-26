@@ -40,6 +40,7 @@ use async_trait::async_trait;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::describe::{LakeDescription, TypeDescription};
 use lakelands_api::error::{Error, Result, Situation};
+use lakelands_api::expr::Condition;
 use lakelands_api::id::{LakeId, Position, ProposalId, RecordKey, RelationName, SourceId};
 use lakelands_api::id::{TypeName, VerbName, Version};
 use lakelands_api::location::{EngineConfig, Limits, Location};
@@ -330,6 +331,16 @@ impl Catalog for ForwardingCatalog {
         ty: &TypeName,
     ) -> Result<Reply<Vec<VectorCoverage>>> {
         self.read().await?.vector_coverage(who, ty).await
+    }
+
+    async fn vector_coverage_where(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        filter: &Condition,
+    ) -> Result<Reply<Vec<VectorCoverage>>> {
+        let c = self.read().await?;
+        c.vector_coverage_where(who, ty, filter).await
     }
 
     async fn purge_preflight(

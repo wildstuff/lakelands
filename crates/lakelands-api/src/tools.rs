@@ -165,9 +165,9 @@ crate::tagged_enum! {
         /// `enact`: a change made against its plan. Served over REST only, as
         /// `plan` is.
         Enact,
-        /// `vector_coverage`: what a type's embedding fields hold. Served
-        /// over REST only; no tool asks it, as coverage is the host's
-        /// operational question
+        /// `vector_coverage`: what a type's embedding fields hold, with
+        /// `where` over the records it selects. Served over REST only; no
+        /// tool asks it, as coverage is the host's operational question
         /// (`docs/decisions/116-a-principal-asks-coverage-and-a-purge-s-report.md`).
         VectorCoverage {
             /// The type.

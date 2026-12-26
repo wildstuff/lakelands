@@ -1960,6 +1960,9 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   the live records whose text the backend refused for good. A refused
   text is not due, and `refused` never falls by itself, so a host waits
   on `due` alone and reads `refused` as the count it has to act on.
+  `vector_coverage_where(who, type, where)` answers the same counts over
+  the records the filter selects; over REST it is `where` on
+  `…/types/<type>/coverage`.
   `failed` counts the part of `due` whose last call failed for an
   outage (lakelands#2266): the lake asks for them again at a writer's
   open, at `bind_embed`, and on a timer while it is open and bound

@@ -1037,6 +1037,17 @@ impl Catalog for Doors {
         self.read(who, (ReadAt::default(), None), read).await
     }
 
+    async fn vector_coverage_where(
+        &self,
+        who: &Principal,
+        ty: &TypeName,
+        filter: &lakelands_api::expr::Condition,
+    ) -> Result<Reply<Vec<lakelands_api::read::VectorCoverage>>> {
+        let (ty, filter) = (ty.clone(), filter.clone());
+        let read = move |r: &crate::reads::Reader<'_>| r.covered_where(&ty, &filter);
+        self.read(who, (ReadAt::default(), None), read).await
+    }
+
     async fn purge_preflight(
         &self,
         who: &Principal,

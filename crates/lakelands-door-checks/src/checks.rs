@@ -5719,6 +5719,14 @@ pub async fn an_embedding_is_taken_and_waits_where_no_backend_is_bound(store: Ar
     let seen = c.vector_coverage(own, &note).await.unwrap().data;
     let seen: Vec<_> = seen.iter().map(|v| (v.due, v.embedded)).collect();
     assert_eq!(seen, [(1, 0), (1, 0)]);
+    // Over a filter, the records it selects (lakelands#2295).
+    for (filter, due) in [("body = 'harbour'", 1), ("body = 'quay'", 0)] {
+        let selected = filter.into();
+        let asked = c.vector_coverage_where(own, &note, &selected);
+        let seen = asked.await.unwrap().data;
+        let seen: Vec<_> = seen.iter().map(|v| v.due).collect();
+        assert_eq!(seen, [due, due], "{filter}");
+    }
     // Declared against the rules, it is invalid all the same.
     let e = c
         .add_field(own, &INVOICE.into(), vec("vec", "nowhere"))

@@ -65,6 +65,25 @@ a principal, and each appends nothing.**
   field's meta carries `refused: true` beside `error` (decision 010),
   and the count follows that flag.
 
+### Coverage over a filter
+
+`Catalog::vector_coverage_where(who, ty, filter)` answers the same counts
+over the records `filter` selects. A host that embeds one part of a type
+at a time asks whether that part is done, and does not have to keep its
+own rule for what is due and what is refused for good.
+
+The filter is `find`'s, and is judged as `find` judges it: a field the
+principal may not read is refused, not evaluated, and a grant that takes
+no filter or no count refuses it. Only records a `find` answers that
+principal are counted. So the counts tell nothing that a `find` with the
+same filter and a total does not.
+
+It is a method of its own, with a default body that answers `unbound`, so
+no caller and no implementor changes. It has no tool and no `LakeStore`
+form. Over REST it is the `where` of the coverage door. It walks the
+records the filter selects, and the whole type where no index serves the
+filter.
+
 ### A purge's report is refused where the purge would be
 
 - A type named that the principal is not shown is refused `not_found`.

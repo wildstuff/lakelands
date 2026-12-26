@@ -70,9 +70,11 @@ pub(crate) use described::{Answered, Described};
 use fold::{Beside, Migrated, Recomputed, Step, Swapped};
 pub use fold::{Built, Tipped};
 pub(crate) use fold::{
-    computes, computes_again, computing_changed, fields_again, renamed_fields, using_types,
+    computes, computes_again, computing_changed, fields_again, renamed_fields, revalued,
+    using_types,
 };
 pub(crate) use open::{lease_drafts, opener};
+pub(crate) use verify::count_into;
 
 /// What only the writer changes.
 pub struct Writer {
