@@ -46,7 +46,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use lakelands_api::error::{Case, Operand};
-use lakelands_api::expr::{ArithOp, CmpOp, Expr, Func, Literal, zone};
+use lakelands_api::expr::{ArithOp, CmpOp, Expr, Func, Literal, func_name, zone};
 pub use lakelands_api::expr::{Place, check};
 use lakelands_api::ontology::{StorageKind, TypeDecl};
 use lakelands_api::{FieldMeta, FieldName, Timestamp};
@@ -550,6 +550,50 @@ fn truthy(v: &Val) -> bool {
     *v == Val::Bool(true)
 }
 
+/// `add_months` and `end_of`: the calendar arithmetic is [`zone::moved`]'s;
+/// here the values are read and its `None` is told apart.
+fn calendar(func: Func, vals: &[Val]) -> Result<Val> {
+    let form = || Case::CalendarArguments {
+        name: func_name(func).to_owned(),
+    };
+    let zone = match vals.get(2) {
+        None => None,
+        Some(Val::Text(zone)) => Some(zone.as_str()),
+        Some(_) => return err(form()),
+    };
+    let (Some(t), false) = (as_time(&vals[0]), matches!(vals[1], Val::Null)) else {
+        return Ok(Val::Null);
+    };
+    let step = match (func, &vals[1]) {
+        (Func::EndOf, Val::Text(unit)) => zone::Step::End(unit),
+        (Func::EndOf, _) => return err(form()),
+        (_, n) => {
+            let n = number(n)?;
+            if !n.fract().is_zero() {
+                return err(Case::MonthsNotWhole {
+                    number: n.to_string(),
+                });
+            }
+            zone::Step::Months(n.to_i64().ok_or_else(overflow)?)
+        }
+    };
+    let date = is_date(&vals[0]);
+    match zone::moved(t.0, date, step, zone) {
+        Some(at) => Ok(Val::Time(Timestamp(at))),
+        None => match (zone, step) {
+            (Some(z), _) if !zone::known(z) => err(Case::BucketZone { zone: z.to_owned() }),
+            // A unit it does not know, else an instant past the calendar.
+            (_, zone::Step::End(unit)) => bucket_start(t, unit).and(Err(overflow())),
+            _ => Err(overflow()),
+        },
+    }
+}
+
+/// Whether `v` is a `date`'s value, a day and no instant.
+fn is_date(v: &Val) -> bool {
+    matches!(v, Val::Text(day) if day.len() == 10)
+}
+
 fn overflow() -> Case {
     Case::Overflow
 }
@@ -983,9 +1027,9 @@ fn call(func: Func, args: &[Expr], scope: &dyn Scope) -> Result<Val> {
                 // Cut in a zone's local calendar; the declaration has
                 // refused a zone the database does not name. A date, which
                 // has no time of day, is that same date in the zone.
-                Some(Val::Text(zone)) => match match &vals[0] {
-                    Val::Text(day) if day.len() == 10 => zone::date_start(t.0, unit, zone),
-                    _ => zone::local_start(t.0, unit, zone),
+                Some(Val::Text(zone)) => match match is_date(&vals[0]) {
+                    true => zone::date_start(t.0, unit, zone),
+                    false => zone::local_start(t.0, unit, zone),
                 } {
                     Some(start) => Val::Time(Timestamp(start)),
                     None if !zone::known(zone) => {
@@ -1015,6 +1059,7 @@ fn call(func: Func, args: &[Expr], scope: &dyn Scope) -> Result<Val> {
                 });
             }
         },
+        Func::AddMonths | Func::EndOf => calendar(func, &vals)?,
         Func::Round => {
             let digits = match vals.get(1) {
                 Some(d) => u32::try_from(usize_of(d)?).map_err(|_| overflow())?,

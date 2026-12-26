@@ -1,0 +1,88 @@
+{
+  "erasable": [],
+  "events": [
+    "0 lake_created",
+    "1 lease_taken",
+    "2 declared",
+    "3 declared",
+    "4 declared",
+    "5 declared",
+    "6 declared",
+    "7 record_ingested",
+    "8 record_ingested",
+    "9 record_ingested",
+    "10 record_upserted",
+    "11 output_recorded",
+    "12 record_upserted",
+    "13 output_recorded"
+  ],
+  "head": 13,
+  "made_by": "v0.43.0",
+  "records": [
+    [
+      "partner",
+      "p1",
+      {
+        "city": "Hamburg",
+        "id": "p1",
+        "name": "Harbor Supplies"
+      },
+      false
+    ],
+    [
+      "partner",
+      "p2",
+      {
+        "city": "Bremen",
+        "id": "p2",
+        "name": "Lake Mills"
+      },
+      false
+    ],
+    [
+      "invoice",
+      "r1",
+      {
+        "due": "2028-01-31",
+        "due_month": "2028-01-01",
+        "lines": [
+          {
+            "partner": "p1"
+          },
+          {
+            "partner": "p2"
+          }
+        ],
+        "number": "r1"
+      },
+      false
+    ],
+    [
+      "note",
+      "n1",
+      {
+        "body": "A write crosses the lake",
+        "title": "Sealing",
+        "vec": [
+          1,
+          0
+        ]
+      },
+      false
+    ],
+    [
+      "note",
+      "n2",
+      {
+        "body": "b",
+        "title": "unreachable quay"
+      },
+      false
+    ]
+  ],
+  "types": [
+    "partner",
+    "invoice",
+    "note"
+  ]
+}

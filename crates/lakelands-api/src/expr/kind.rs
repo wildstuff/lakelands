@@ -174,6 +174,12 @@ pub fn of(e: &Expr, field: Reads<'_>) -> Result<Option<Kind>, Case> {
                 Func::Lower | Func::Upper | Func::Trim | Func::Concat | Func::Substr => Some(Text),
                 Func::Replace => Some(Text),
                 Func::Len | Func::Count => Some(Number),
+                Func::AddMonths | Func::EndOf => match (func, kinds.get(1).copied().flatten()) {
+                    (Func::AddMonths, Some(kind @ (Boolean | Instant | Duration))) => {
+                        return Err(Case::KindTakesNumber { expr: expr(), kind });
+                    }
+                    _ => Some(Instant),
+                },
                 Func::Abs | Func::Round | Func::Floor | Func::Sum | Func::Avg => match first {
                     Some(kind @ (Boolean | Instant | Duration)) => {
                         return Err(Case::KindTakesNumber { expr: expr(), kind });

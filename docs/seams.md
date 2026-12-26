@@ -711,8 +711,13 @@ so a derived field can hold the bucket
 `date_bucket(x, 30d, origin)` answers the start of the window of that
 width holding `x`, the windows counted from `origin` in both directions:
 a width is a duration, written unquoted, and always takes its origin (a
-literal instant, a field, `today()`); a declaration may call it too. **The
-ceiling:** buckets are UTC only, and there is no number bucket.
+literal instant, a field, `today()`); a declaration may call it too.
+`add_months(x, n)` is `x` moved by `n` calendar months, a day the target
+month lacks becoming its last, and `end_of(x, unit)` the start of the
+last day of the unit holding `x`; each takes a zone as a last argument.
+`end_of` is not the unit's last instant: in UTC the whole month is
+`at < end_of(at, 'month') + 1d`. **The
+ceiling:** there is no number bucket.
 
 ### Reading an object set
 

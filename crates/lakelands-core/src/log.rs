@@ -274,6 +274,10 @@ pub(crate) const UNIQUE_SINCE: u32 = 31;
 /// (`docs/decisions/134-a-relation-may-be-carried-by-a-member-of-the-objects-in-a-json-array.md`).
 pub(crate) const RELATION_MEMBER_SINCE: u32 = 31;
 
+/// The log format that brought the functions `add_months` and `end_of`
+/// (`docs/decisions/017-one-expression-grammar.md`).
+pub(crate) const CALENDAR_SINCE: u32 = 32;
+
 /// The log format that writes a recorded `vector` as [`vector_text`]: an
 /// event of an earlier one holds its numbers and reads as it was written.
 #[doc(hidden)]
@@ -420,6 +424,33 @@ fn carries_member(body: &EventBody) -> bool {
     (types_in(body).iter().flat_map(|t| &t.relations)).any(|r| {
         r.member.is_some() || (r.derived.iter().flat_map(|d| &d.pairs)).any(|p| p.member.is_some())
     })
+}
+
+/// The name of the calendar function (017) an expression that `body`
+/// declares, or migrates to, calls.
+fn calendar_in(body: &EventBody) -> Option<&'static str> {
+    use crate::expr::walk::{calls, declares};
+    use lakelands_api::expr::Func;
+    use lakelands_api::write::Declaration;
+    let held: Vec<Declaration> = match body {
+        EventBody::Declared { declaration, .. } => vec![declaration.clone()],
+        EventBody::ValueTypeMigrated { declaration, .. } => {
+            vec![Declaration::ValueType(declaration.clone())]
+        }
+        _ => types_in(body)
+            .into_iter()
+            .map(|t| Declaration::Type(t.clone()))
+            .collect(),
+    };
+    let called = [(Func::AddMonths, "add_months"), (Func::EndOf, "end_of")];
+    let found = called.into_iter().find(|(func, _)| {
+        let is = |f| f == *func;
+        // A type's constraints are not among its conditions.
+        let constraints = types_in(body).into_iter().flat_map(|t| &t.constraints);
+        held.iter().any(|d| declares(d, &|e| calls(e, &is))) || { constraints }
+            .any(|c| c.holds.parsed().is_ok_and(|e| calls(&e, &is)))
+    });
+    found.map(|(_, name)| name)
 }
 
 /// Whether this release reads an event written in log format `v`: from
@@ -603,6 +634,15 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             member: "output".to_owned(),
             v: event.v,
             since: VECTOR_SINCE,
+        });
+    }
+    if event.v < CALENDAR_SINCE
+        && let Some(name) = calendar_in(&event.body)
+    {
+        return Some(Flaw::MemberSince {
+            member: name.to_owned(),
+            v: event.v,
+            since: CALENDAR_SINCE,
         });
     }
     if event.v < ASKED_THROUGH_SINCE && event.context.asked_through.is_some() {
