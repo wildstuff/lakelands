@@ -908,7 +908,10 @@ vector, a page at a time, so its time is linear in them (suite:
 `Catalog::vector_coverage_where(who, type, where)` answers the same counts over
 the records the filter selects; over REST it is `where` on
 `…/types/<type>/coverage` (suite:
-`vector_coverage_over_a_filter_counts_the_records_it_selects`).
+`vector_coverage_over_a_filter_counts_the_records_it_selects`). Neither count
+is narrowed by valid time: on a valid-timed type the filtered one reads with no
+`valid_at`, as a `find` that names none does, so it too counts a record whose
+validity has ended.
 
 `put`, `remove` and `count`, over the vectors of one field of one type:
 
