@@ -725,11 +725,11 @@ impl Doors {
         }
     }
 
-    /// A write that can make an external verb due, with its drain, its
-    /// hand-out and the recording of the answer, run in a task of its own
-    /// that the caller awaits: a caller who goes away, as a request whose
-    /// client closed its connection does, does not stop it between the
-    /// call's append and its answer's recording.
+    /// A write with its drain or the hand-over of its sweep, and the
+    /// hand-out and recorded answer of an external verb it made due, run in
+    /// a task of its own that the caller awaits: a caller who goes away, as a
+    /// request whose client closed its connection does, does not stop it
+    /// between the append and what the append owes.
     async fn detached<F>(&self, who: &Principal, by: (MadeDue, bool), f: F) -> Result<Outcome>
     where
         F: FnOnce(&Call<'_>) -> Result<(Outcome, Option<External>)> + Send + 'static,
@@ -742,16 +742,15 @@ impl Doors {
         task.await.unwrap_or_else(|e| Err(exec::stopped(&e)))
     }
 
-    /// A write whose outcome is [`Doors::handed`]'s. One of declarations
+    /// A [`Doors::detached`] write that hands no verb out. One of declarations
     /// (`defer`) answers once it is in force, as a write made with
     /// `defer_computed_fields` does: the sweep it owes is the lake's own (136).
     async fn write_settled<F>(&self, who: &Principal, defer: bool, f: F) -> Result<Outcome>
     where
         F: FnOnce(&Call<'_>) -> Result<Outcome> + Send + 'static,
     {
-        let (outcome, own) = self.write(who, |c| owing(|| f(c))).await?;
         let by = MadeDue::Call { keyed: false };
-        self.handed(who, ((outcome, None), own), (by, defer)).await
+        self.detached(who, (by, defer), |c| Ok((f(c)?, None))).await
     }
 
     /// Hand an external verb to its executor and record the answer; the
