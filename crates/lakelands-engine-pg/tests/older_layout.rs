@@ -32,6 +32,7 @@ use lakelands_api::principal::Principal;
 use lakelands_api::query::{Search, SearchMode};
 use lakelands_api::read::ReadAt;
 use lakelands_api::{LakeStore, Location};
+use lakelands_backings::keyring::FileKeyring;
 use lakelands_conformance::fixture::{
     Lake, array_walks, computed_by, learnings, reads_all, restrict, source_record, sourced,
     type_decl, vector,
@@ -192,6 +193,54 @@ async fn an_older_layout_with_an_erasable_value_is_rebuilt() {
     assert!(lost.contains("tables of another layout"), "{lost}");
     store.close().await.unwrap();
     common::drop_schema(&url, &schema);
+}
+
+/// A format-30 lake of layout 14 (SQLite's 12) holding an erasable value,
+/// as 0.41.0 left it (`fixtures/sealed-30`: its schema dumped as SQL and
+/// its file keyring), is carried up by the writer's open with its value in
+/// clear (lakelands#2331).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_format_30_lake_with_an_erasable_value_is_carried_up() {
+    let Some(url) = common::url_or_skip("format 30, sealed") else {
+        return;
+    };
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sealed-30");
+    let schema = common::fresh_schema();
+    let dump = std::fs::read_to_string(from.join("lake.sql")).unwrap();
+    alter(&url, &dump.replace("sealed30", &schema));
+    // The keyring is opened on a copy, which its reads may write beside.
+    let keys = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(&schema);
+    std::fs::create_dir_all(&keys).unwrap();
+    std::fs::copy(from.join("older.keys.db"), keys.join("older.keys.db")).unwrap();
+    let layout = format!("SELECT n FROM \"{schema}\".meta WHERE k = 'layout'");
+    let written = |format: u32| {
+        let events = format!(
+            "SELECT count(*) FROM \"{schema}\".log \
+             WHERE strpos(convert_from(bytes, 'UTF8'), '\"v\":{format}') > 0"
+        );
+        tokio::task::block_in_place(|| one(&url, &events))
+    };
+    let was = tokio::task::block_in_place(|| one(&url, &layout));
+    assert!(was == 14 && written(30) > 0 && written(LOG_FORMAT_VERSION) == 0);
+    let mut seams = seams();
+    seams.keys = Some(Arc::new(FileKeyring::new(&keys)));
+    let location = common::location(&url, "older", &schema);
+    let store = lakelands_store::open(location, seams, OpenMode::Write)
+        .await
+        .unwrap();
+    let why = store.rebuilt_at_open();
+    assert!(
+        why.as_ref().is_some_and(|w| w.contains("layout 14")),
+        "{why:?}"
+    );
+    let note = Lake::of(store.as_ref()).read("note", "a").await.unwrap();
+    assert_eq!(note.fields["title"], "kept");
+    store.verify(None, None).await.unwrap();
+    let now = tokio::task::block_in_place(|| one(&url, &layout));
+    assert!(now > was && written(LOG_FORMAT_VERSION) > 0);
+    store.close().await.unwrap();
+    common::drop_schema(&url, &schema);
+    let _ = std::fs::remove_dir_all(&keys);
 }
 
 /// The tables of a lake 0.19.0 made, which opens no schema holding others.
