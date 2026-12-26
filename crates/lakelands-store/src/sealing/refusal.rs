@@ -1,88 +1,72 @@
-//! What a log keeps of a refusal beside the sealed cells it is about
-//! (085): never a value of theirs.
+//! What a log keeps of a refusal beside sealed cells (085): no value of theirs.
 
 use std::collections::BTreeSet;
 
-use lakelands_api::error::{Case, Named, Refusal, Said, Shape};
-use lakelands_api::ontology::{StorageKind, TypeDecl};
-use lakelands_api::{Error, Patch, Value};
+use lakelands_api::error::{Case, Named, Place, Said, Shape};
+use lakelands_api::ontology::{FieldDecl, StorageKind, TypeDecl};
+use lakelands_api::{Error, FieldName, RecordKey, Value};
+
+use crate::writes::computed_from;
 
 #[cfg(test)]
 mod tests;
 
-/// The refusal `e` of a record of `decl` with `cells`, as the log keeps it
-/// beside them (085): whole where the type has no erasable field, or
-/// where each word it says is a name of the declaration or of the record
-/// written. A case that says anything else, which may be a sealed value
-/// or made of one, keeps its code, its field and the places it is said
-/// at, without its parameters; another refusal keeps its kind alone. So
-/// a case is kept whole for what it holds, not for being listed here.
-pub(crate) fn withheld(e: &Error, decl: &TypeDecl, cells: &Patch) -> Error {
-    let erasable = || decl.fields.iter().filter(|f| f.erasable);
-    if erasable().next().is_none() {
+/// The refusal `e` of the record `key` of `decl`, as the log keeps it (085):
+/// whole where the type has no erasable field, or where all it says is a name
+/// of the declaration, or the key [`safe_key`] answers. A case that says
+/// anything else, as one no rule here knows, or a host's words, of any origin,
+/// keeps its code, field and places alone; another refusal keeps its kind.
+pub(crate) fn withheld(e: &Error, decl: &TypeDecl, key: &RecordKey) -> Error {
+    let sealed = |f: &FieldDecl| f.erasable.then(|| f.name.clone());
+    let sealed: Vec<_> = decl.fields.iter().filter_map(sealed).collect();
+    if sealed.is_empty() {
         return e.clone();
     }
-    let sealed = || erasable().filter_map(|f| cells.get(&f.name));
-    let said = e.case();
-    if let Some(Case::RefusedByHost { cause, reason }) = said.map(|s| &s.case) {
-        // The host's own words, which name no value by its contract.
-        if !sealed().any(|v| told(v, reason)) {
-            return e.clone();
-        }
-        let (cause, reason) = (cause.clone(), "the host's reason is not kept".to_owned());
-        let said = Said::from(Case::RefusedByHost { cause, reason });
-        return Error::refused(None, Refusal::Declined(Box::new(said)));
-    }
-    let mut named = Named::default();
-    e.names(&mut named);
     let mut names = BTreeSet::new();
     leaves(&serde_json::to_value(decl).unwrap_or_default(), &mut |v| {
         names.extend(v.as_str().map(str::to_owned));
     });
-    // A name the case is typed to say, unless it is made of a sealed cell.
-    let said_names = (named.types.iter().map(ToString::to_string))
-        .chain(named.fields.iter().map(ToString::to_string))
-        .chain(named.keys.iter().map(ToString::to_string));
-    names.extend(said_names.filter(|n| !sealed().any(|v| told(v, n))));
-    let known = |v: &Value| {
-        let mut known = true;
-        leaves(v, &mut |leaf| {
-            let word = leaf.as_str().is_some_and(|w| names.contains(w));
-            known &= word || leaf.is_null() || a_kind(leaf);
-        });
-        known
+    let said = e.case();
+    let safe = said.and_then(|s| safe_key(&s.case, decl, key, &sealed));
+    let judged = |n: &Named| {
+        !n.unjudged
+            && n.values.is_empty()
+            && n.keys.iter().all(|k| Some(k) == safe)
+            && n.types.iter().all(|t| names.contains(t.as_str()))
+            && n.fields.iter().all(|f| names.contains(f.as_str()))
     };
     let mut wire = serde_json::to_value(e).unwrap_or_default();
-    let mut rest = wire.clone();
-    if let Some(rest) = rest.as_object_mut() {
-        rest.remove("error");
-        // The sentence says the case's own parameters, judged below.
-        rest.remove("message");
-        if let Some(reason) = rest.get_mut("reason").and_then(Value::as_object_mut) {
-            reason.remove("refusal");
-            reason.remove("code");
-            reason.remove("message");
-            for place in (reason.get_mut("at").and_then(Value::as_array_mut))
-                .into_iter()
-                .flatten()
-            {
-                place.as_object_mut().map(|p| p.remove("code"));
-            }
+    // A word a parameter says beside the names judged by their type.
+    let mut known = true;
+    if let Some(reason) = wire.get("reason").and_then(Value::as_object) {
+        let beside = |k: &str| matches!(k, "refusal" | "code" | "message" | "at" | "key");
+        for (_, v) in reason.iter().filter(|(k, _)| !beside(k)) {
+            leaves(v, &mut |leaf| {
+                let word = leaf.as_str().is_some_and(|w| names.contains(w));
+                known &= word || leaf.is_null() || a_kind(leaf);
+            });
         }
     }
-    if named.values.is_empty() && !named.unjudged && known(&rest) {
+    let mut named = Named::default();
+    e.names(&mut named);
+    if known && judged(&named) {
         return e.clone();
     }
-    let kept = said.and_then(|_| {
-        let reason = wire.get_mut("reason")?.as_object_mut()?;
+    let kept = said.and_then(|said| {
+        let mut places = said.at.iter().map(|place| {
+            let mut named = Named::default();
+            nothing_at(vec![place.clone()]).names(&mut named);
+            judged(&named)
+        });
+        let outer = wire.as_object_mut()?;
+        outer.retain(|k, v| {
+            !matches!(k.as_str(), "field" | "type") || v.as_str().is_some_and(|n| names.contains(n))
+        });
+        let reason = outer.get_mut("reason")?.as_object_mut()?;
         let message = without_value(reason.get("code")?.as_str()?);
         reason.retain(|k, _| matches!(k.as_str(), "refusal" | "code" | "at"));
         if let Some(at) = reason.get_mut("at").and_then(Value::as_array_mut) {
-            at.retain(|place| {
-                let mut place = place.clone();
-                place.as_object_mut().map(|p| p.remove("code"));
-                known(&place)
-            });
+            at.retain(|_| places.next() == Some(true));
         }
         reason.insert("message".into(), message.into());
         lakelands_api::strict::from_value(wire).ok()
@@ -90,45 +74,61 @@ pub(crate) fn withheld(e: &Error, decl: &TypeDecl, cells: &Patch) -> Error {
     kept.unwrap_or_else(|| e.kind_alone())
 }
 
+/// The key `case` says, where no field `sealed` can have made it: what a
+/// reference of `decl` names, or the record's own, `key`. Another case's
+/// key, and another record's, is of no origin known here.
+fn safe_key<'c>(
+    case: &'c Case,
+    decl: &TypeDecl,
+    key: &RecordKey,
+    sealed: &[FieldName],
+) -> Option<&'c RecordKey> {
+    let made = |f| computed_from(decl, f, sealed, &mut Vec::new());
+    let safe = |f: &FieldName| decl.field(f).is_some_and(|f| !f.erasable && !made(f));
+    match case {
+        Case::NotLive { field, ty, key } => {
+            let to = decl.field(field).and_then(|f| f.ty.target.as_ref());
+            (to == Some(ty) && safe(field)).then_some(key)
+        }
+        Case::ConstraintBroken { ty, key: of, .. } => {
+            (*ty == decl.name && of == key && decl.key.iter().all(safe)).then_some(of)
+        }
+        _ => None,
+    }
+}
+
 /// What a case of `code` kept without its parameters says.
 fn without_value(code: &str) -> String {
     format!("refused as `{code}`, for a value the refusal does not repeat")
 }
 
+/// A case that names nothing, said at `at`: what its places name.
+fn nothing_at(at: Vec<Place>) -> Said {
+    Said {
+        at,
+        case: Case::HostLineMissing,
+    }
+}
+
 /// What `e` names, for its reader's sight: what is left of a case
-/// [`withheld`] is its field, its type and its places, beside a
-/// declaration's rule.
+/// [`withheld`] is its field, type and places, and is a declared rule's
+/// unless the host refused.
 pub(crate) fn names(e: &Error) -> Named {
     let mut named = Named::default();
-    let bare = |c: &Case| {
-        matches!(c, Case::Unknown(u)
-            if u.params().is_empty() && u.message() == without_value(u.code()))
-    };
     if let Error::Refused { field, ty, .. } = e
-        && let Some(said) = e.case().filter(|said| bare(&said.case))
+        && let Some(said) = e.case()
+        && let Case::Unknown(u) = &said.case
+        && u.params().is_empty()
+        && u.message() == without_value(u.code())
     {
-        let (at, case) = (said.at.clone(), Case::HostLineMissing);
-        let said = Refusal::Invalid(Box::new(Said { at, case }));
-        Error::refused(field.clone(), said).names(&mut named);
+        nothing_at(said.at.clone()).names(&mut named);
+        named.fields.extend(field.clone());
         named.types.extend(ty.clone());
-        named.declared = true;
+        named.declared = u.code() != "refused_by_host";
     } else {
         e.names(&mut named);
     }
     named
-}
-
-/// Whether `text` holds a text or a number of `v`.
-fn told(v: &Value, text: &str) -> bool {
-    let mut told = false;
-    leaves(v, &mut |leaf| {
-        told |= match leaf {
-            Value::String(s) => !s.is_empty() && text.contains(s.as_str()),
-            Value::Number(n) => text.contains(&n.to_string()),
-            _ => false,
-        };
-    });
-    told
 }
 
 /// Whether `v` is a word of the contract for a value's kind or its form.

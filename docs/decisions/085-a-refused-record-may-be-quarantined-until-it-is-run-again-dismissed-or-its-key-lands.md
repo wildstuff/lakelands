@@ -139,7 +139,8 @@ have sent it, its type and key, its cells, and the host's refusal, a
 stable cause code of 1 to 64 bytes of `a`–`z`, `0`–`9` and `_` and a
 sentence for the operator, which names no cell's value. The record is
 not ingested and no rule of its type judges it; its refusal is
-`declined`, case `refused_by_host`, with the cause and the sentence. A
+`declined`, case `refused_by_host`, with the cause and the sentence,
+kept only where the type has no `erasable` field (below). A
 cause or sentence not of that form is `invalid`, `host_refusal_form`.
 A call of the door holds one record, at place 0 always, so under a
 named run or delivery its place would make every row of the run one
@@ -208,9 +209,20 @@ a record whose type declares an `erasable` field is kept without
 values: its kind, the field and type it names, its case's code and the
 names the ontology declares stay, and every other parameter and the
 sentence made of them are left out. A case is kept whole only where all
-it says is a declared name or a word of the declaration, so a case
-added later is kept without its values until it shows it has none. A
-host's own reason is kept unless it holds a sealed cell's value. The
+it says is a declared name, a word of the declaration, or a key known
+not to come from an erasable field, so a case added later is kept
+without its values until it shows it has none.
+
+A key is judged by where it comes from, not by how it reads: an
+expression can change a value's case, cut it or join it to another, and
+no comparison with the cells finds every such form. The key a computed
+reference names is kept where its expression reads no erasable field,
+directly or through another computed field, and the record's own key
+where the same holds of each of its key fields. Any other key is of
+unknown origin and left out. A host's words may be made of any cell, so
+neither its reason nor its cause is kept, whatever they say: only that
+the host refused. Two refusals of one record under one id that differ
+only in those words are then one, and the second is a duplicate. The
 writer is answered the whole refusal in its call, and a reader of the
 field has the cell itself beside the code. Sealing the refusal in the
 box was weighed: it would keep the sentence, and change the event's

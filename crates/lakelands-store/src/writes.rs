@@ -1628,7 +1628,7 @@ fn computed_references(
 /// force lists what each is computed from. What a written field lists
 /// clears or keeps it and computes nothing. `seen` holds the fields asked
 /// already, none at first.
-fn computed_from<'d>(
+pub(crate) fn computed_from<'d>(
     decl: &'d TypeDecl,
     f: &'d FieldDecl,
     sent: &[FieldName],

@@ -996,9 +996,8 @@ fn quarantining(
     let by = r.by.clone().or_else(|| target.and_then(|q| q.by.clone()));
     let sealed = sealing((lake, w, view, now), apart, pair, (decl, &r.fields));
     let sealed = sealed.map_err(|e| ingested(e, index, first, r))?;
-    // The caller is answered `e`; what is kept of it repeats no value of
-    // the box beside it.
-    let kept = crate::sealing::refusal::withheld(&e, decl, &r.fields);
+    // The caller is answered `e`; the log keeps no value the box holds.
+    let kept = crate::sealing::refusal::withheld(&e, decl, &r.key);
     let body = |version: u32, refusal: &Error| EventBody::RecordQuarantined {
         ty: r.ty.clone(),
         key: r.key.clone(),
@@ -1018,7 +1017,7 @@ fn quarantining(
     let mut same = |q: &Quarantined| -> Result<bool> {
         Ok(match &q.closed {
             None => {
-                let held = || crate::sealing::refusal::withheld(&q.refusal, decl, &r.fields);
+                let held = || crate::sealing::refusal::withheld(&q.refusal, decl, &r.key);
                 q.cells == r.fields && (q.refusal == kept || held() == kept)
             }
             Some(c) if c.why == ClosedWhy::Removed => false,

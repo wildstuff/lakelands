@@ -390,7 +390,7 @@ belongs in the suite, not beside one engine:
 
 **quarantine sealed**
 
-- `a_quarantined_refusal_holds_no_value_of_an_erasable_field` — 085, extended: a record refused for the value of an erasable field, each kind of value and a constraint that reads one, is quarantined with a refusal that names the field and the rule and not the value: neither the log, an export nor a backup holds it outside its box, while the record is held, after a dismiss and after its source is forgotten; a write that quarantines nothing is answered the value, one who reads the field is listed the rule beside the cell, one who does not is listed neither; the record sent again under its delivery is a duplicate; a rebuild and an import answer the same rows
+- `a_quarantined_refusal_holds_no_value_of_an_erasable_field` — 085, extended: a record refused for the value of an erasable field, each kind of value, a constraint that reads one and a reference computed from one, itself or through another field, is quarantined with a refusal that names the field and the rule and not the value: neither the log, an export nor a backup holds it outside its box, while the record is held, after a dismiss and after its source is forgotten; a reference computed from no such field keeps the key it names; of a record its host refused only that it did is kept, neither the cause nor the sentence; a write that quarantines nothing is answered the value, one who reads the field is listed the rule beside the cell, one who does not is listed neither; the record sent again under its delivery is a duplicate; a rebuild and an import answer the same rows
 
 **quarantine host**
 

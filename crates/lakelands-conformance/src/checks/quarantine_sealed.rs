@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use lakelands_api::quarantine::QuarantineId;
+use lakelands_api::quarantine::{HostRefused, QuarantineId};
 use lakelands_api::write::IngestOpts;
 
 use super::erasable::{plain_outside_box, with};
@@ -15,13 +15,14 @@ use crate::prelude::*;
 
 check!(
     QUARANTINED_REFUSAL_SEALED = a_quarantined_refusal_holds_no_value_of_an_erasable_field,
-    "085, extended: a record refused for the value of an erasable field, each kind of value and a constraint that reads one, is quarantined with a refusal that names the field and the rule and not the value: neither the log, an export nor a backup holds it outside its box, while the record is held, after a dismiss and after its source is forgotten; a write that quarantines nothing is answered the value, one who reads the field is listed the rule beside the cell, one who does not is listed neither; the record sent again under its delivery is a duplicate; a rebuild and an import answer the same rows",
+    "085, extended: a record refused for the value of an erasable field, each kind of value, a constraint that reads one and a reference computed from one, itself or through another field, is quarantined with a refusal that names the field and the rule and not the value: neither the log, an export nor a backup holds it outside its box, while the record is held, after a dismiss and after its source is forgotten; a reference computed from no such field keeps the key it names; of a record its host refused only that it did is kept, neither the cause nor the sentence; a write that quarantines nothing is answered the value, one who reads the field is listed the rule beside the cell, one who does not is listed neither; the record sent again under its delivery is a duplicate; a rebuild and an import answer the same rows",
     given
 );
 
-/// Each erasable field of `member`, a value it refuses, and the code of
+/// Each erasable field of `member`, [`MEMBERS`] of them, then of `guest`, a
+/// value it refuses, and the code of
 /// the case it is refused for.
-const REFUSED: [(&str, &str, &str); 7] = [
+const REFUSED: [(&str, &str, &str); 14] = [
     ("born", "Sealed-born", "not_date"),
     ("met", "Sealed-met", "not_date_time"),
     ("owed", "Sealed-owed", "not_decimal"),
@@ -29,7 +30,42 @@ const REFUSED: [(&str, &str, &str); 7] = [
     ("place", "Sealed-place", "geo_unknown_type"),
     ("score", "Sealed-score", "constraint_broken"),
     ("until", "Sealed-until", "constraint_broken"),
+    ("plain", "Sealed-plain", "not_live"),
+    ("lowered", "Sealed-lowered", "not_live"),
+    ("raised", "Sealed-raised", "not_live"),
+    ("trimmed", " Sealed-trimmed ", "not_live"),
+    ("cut", "Sealed-cut", "not_live"),
+    ("joined", "Sealed-joined", "not_live"),
+    ("twice", "Sealed-twice", "not_live"),
 ];
+
+/// How many of [`REFUSED`] are of `member`, whose constraints bind each.
+const MEMBERS: usize = 7;
+
+/// Each reference of `guest`, which is computed, `to_` the field it is
+/// computed from: from an erasable one, but the last.
+const COMPUTED: [(&str, &str); 8] = [
+    ("plain", "plain"),
+    ("lowered", "lower(lowered)"),
+    ("raised", "upper(raised)"),
+    ("trimmed", "trim(trimmed)"),
+    ("cut", "substr(cut, 0, 9)"),
+    ("joined", "if(joined is null, null, concat('p-', joined))"),
+    ("once", "lower(once)"),
+    ("nick", "lower(nick)"),
+];
+
+/// The cause a host refuses a member for, made of what it read.
+const CAUSE: &str = "unknown_id_4711";
+
+/// What every value of [`REFUSED`] begins with, as an expression over it
+/// or a host's sentence writes it, and [`CAUSE`].
+const SAID: [&str; 4] = ["Sealed-", "sealed-", "SEALED-", CAUSE];
+
+/// Whether `text` holds a word of [`SAID`].
+fn told(text: &str) -> bool {
+    SAID.iter().any(|w| text.contains(w))
+}
 
 async fn declare_member(l: &Lake) -> Held {
     let state = json!({"declare": "value_type", "name": "state", "kind": "text",
@@ -50,6 +86,20 @@ async fn declare_member(l: &Lake) -> Held {
             {"name": "scored", "holds": "score * 1d >= 0d"},
             {"name": "ended", "holds": "until + 1d > until"}]});
     l.declare_json(member).await?;
+    let text = |name: &str| json!({"name": name, "type": {"kind": "text"}, "authority": "source"});
+    let club = json!({"declare": "type", "name": "club", "key": ["id"], "fields": [text("id")]});
+    l.declare_json(club).await?;
+    let once = json!({"name": "once", "type": {"kind": "text"}, "authority": "derived",
+        "derived": "trim(twice)", "depends_on": ["twice"]});
+    let mut fields = vec![text("id"), text("nick"), once];
+    let guests = REFUSED[MEMBERS..].iter();
+    fields.extend(guests.map(|(name, ..)| field(name, json!({"kind": "text"}))));
+    fields.extend(COMPUTED.map(|(from, derived)| {
+        json!({"name": format!("to_{from}"), "type": {"kind": "reference", "target": "club"},
+            "authority": "derived", "derived": derived, "depends_on": [from]})
+    }));
+    let guest = json!({"declare": "type", "name": "guest", "key": ["id"], "fields": fields});
+    l.declare_json(guest).await?;
     Ok(())
 }
 
@@ -58,7 +108,9 @@ fn member(field: &str, value: &str) -> SourceRecord {
         "place" => json!({"type": value, "coordinates": [1.5, 2.5]}),
         _ => json!(value),
     };
-    source_record("member", field, json!({"id": field, field: written}))
+    let of_member = REFUSED[..MEMBERS].iter().any(|(f, ..)| *f == field);
+    let ty = if of_member { "member" } else { "guest" };
+    source_record(ty, field, json!({"id": field, field: written}))
 }
 
 /// `bytes`, then what each zlib stream in them inflates to: an append of
@@ -75,7 +127,7 @@ fn inflated(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-/// The files under `dir`, at any depth, that hold a value of [`REFUSED`].
+/// The files under `dir`, at any depth, that hold a word of [`SAID`].
 fn holding(dir: &Path, hits: &mut Vec<String>) -> Held {
     for entry in std::fs::read_dir(dir).doing("listing a directory")? {
         let path = entry.doing("listing a directory")?.path();
@@ -84,24 +136,22 @@ fn holding(dir: &Path, hits: &mut Vec<String>) -> Held {
             continue;
         }
         let bytes = inflated(std::fs::read(&path).doing("reading a file")?);
-        for (_, value, _) in REFUSED {
-            if bytes.windows(value.len()).any(|w| w == value.as_bytes()) {
-                hits.push(format!("{} holds {value}", path.display()));
+        for word in SAID {
+            if bytes.windows(word.len()).any(|w| w == word.as_bytes()) {
+                hits.push(format!("{} holds {word}", path.display()));
             }
         }
     }
     Ok(())
 }
 
-/// Every place outside its box a value of [`REFUSED`] stands in: the
+/// Every place outside its box a word of [`SAID`] stands in: the
 /// events, an export and a backup, each named after `when`.
 async fn found(store: &Store, scratch: &Path, when: &str) -> Result<Vec<String>, Failure> {
     let mut hits = Vec::new();
     for e in events_after(store.as_ref(), Position(0)).await? {
-        for (_, value, _) in REFUSED {
-            if !plain_outside_box(&e, &[value]) {
-                hits.push(format!("event {:?} holds {value}", e.position));
-            }
+        if !plain_outside_box(&e, &SAID) {
+            hits.push(format!("event {:?} holds one", e.position));
         }
     }
     for what in ["export", "backup"] {
@@ -125,6 +175,37 @@ fn at(source: &str, index: usize) -> QuarantineId {
     qid(source, "mon", index as u64)
 }
 
+/// A guest its host refused, in words made of a cell, is listed to one
+/// who does not read every field as refused by its host, and no more; it
+/// is a duplicate when it is sent again.
+async fn refused_by_its_host(l: &Lake, masks: &Principal) -> Held {
+    let erp = "erp".into();
+    for duplicate in [false, true] {
+        let refused = HostRefused {
+            record: SourceRecord {
+                line: Some(1),
+                ..member("lowered", "Sealed-host")
+            },
+            cause: CAUSE.into(),
+            reason: "no member \"SEALED-HOST\", nor host, sealed-".into(),
+        };
+        let kept = l.cat.quarantine(&l.own, &erp, kept("mon"), refused);
+        let kept = kept.await.must("quarantining what the host refused")?;
+        ensure!(kept.duplicate == duplicate, "it answered {kept:?}");
+    }
+    for who in [&l.own, masks] {
+        let row = row_of(l, who, at("erp", 1)).await?;
+        let row = row.ok_or_else(|| Failure::new("the host's is not listed"))?;
+        let said = row.refusal.to_string();
+        ensure!(
+            said.contains("refused_by_host") && !told(&said) && row.cause.is_none(),
+            "only that the host refused must be listed; it reads {said}, {:?}",
+            row.cause
+        );
+    }
+    Ok(())
+}
+
 async fn a_quarantined_refusal_holds_no_value_of_an_erasable_field(
     store: Store,
     given: Given,
@@ -138,11 +219,22 @@ async fn a_quarantined_refusal_holds_no_value_of_an_erasable_field(
         windows.must("quarantining the members")?;
     }
     let one = |i: usize| vec![member(REFUSED[i].0, REFUSED[i].1)];
-    let whole = fed(&l, &l.own, "all", IngestOpts::default(), one(0)).await;
-    let whole = whole.err().map(|e| e.to_string()).unwrap_or_default();
+    for (i, (_, _, code)) in REFUSED.into_iter().enumerate() {
+        let whole = fed(&l, &l.own, "all", IngestOpts::default(), one(i)).await;
+        let whole = whole.err().map(|e| e.to_string()).unwrap_or_default();
+        ensure!(
+            told(&whole) == (code != "constraint_broken"),
+            "a writer must be answered the value its own record is refused for; it read `{whole}`"
+        );
+    }
+    let nick = vec![member("nick", "Nobody-7")];
+    let windows = fed(&l, &l.own, "kin", kept("mon"), nick).await;
+    windows.must("quarantining a guest of no club")?;
+    let row = row_of(&l, &l.own, at("kin", 0)).await?;
+    let said = row.map(|r| r.refusal.to_string()).unwrap_or_default();
     ensure!(
-        whole.contains(REFUSED[0].1),
-        "a writer must be answered the value its own record is refused for; it read `{whole}`"
+        said.contains("nobody-7"),
+        "a reference computed from no erasable field must keep its key; it reads `{said}`"
     );
     let fields = |born: &str| {
         json!({"default": "read", "ingest": true, "types": {"member": {"default": "read",
@@ -150,12 +242,13 @@ async fn a_quarantined_refusal_holds_no_value_of_an_erasable_field(
     };
     let reads = holder(store.as_ref(), "reads", fields("read"));
     let masks = holder(store.as_ref(), "masks", fields("none"));
-    for (i, (field, value, code)) in REFUSED.into_iter().enumerate() {
+    refused_by_its_host(&l, &masks).await?;
+    for (i, (field, _, code)) in REFUSED.into_iter().enumerate() {
         let row = row_of(&l, &reads, at("crm", i)).await?;
         let row = row.ok_or_else(|| Failure::new(format!("`{field}` is not listed")))?;
         let said = serde_json::to_string(&row.refusal).doing("writing a refusal")?;
         ensure!(
-            said.contains(code) && !said.contains(value) && row.cells.contains_key(field),
+            said.contains(code) && !told(&said) && row.cells.contains_key(field),
             "one who reads `{field}` must be listed `{code}` beside its cell, without the \
              value; the refusal reads {said}"
         );
@@ -163,11 +256,8 @@ async fn a_quarantined_refusal_holds_no_value_of_an_erasable_field(
     let row = row_of(&l, &masks, at("crm", 0)).await?;
     let row = row.ok_or_else(|| Failure::new("`born` is not listed"))?;
     let said = serde_json::to_string(&row).doing("writing a row")?;
-    let told = [REFUSED[0].1, REFUSED[0].2]
-        .iter()
-        .any(|w| said.contains(w));
     ensure!(
-        !told && row.more,
+        !told(&said) && !said.contains(REFUSED[0].2) && row.more,
         "one who does not read `born` must be listed neither its value nor its rule: {said}"
     );
     let again = fed(&l, &l.own, "crm", kept("mon"), records()).await;
