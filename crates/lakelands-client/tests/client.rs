@@ -682,6 +682,25 @@ async fn an_export_over_the_wire_is_the_served_stores_own() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A typed condition has no query form (lakelands#2295).
+#[tokio::test(flavor = "multi_thread")]
+async fn coverage_over_a_typed_condition_is_refused_before_it_is_sent() {
+    use lakelands_api::expr::{Condition, Expr, Literal};
+    let (addr, taken) = fake(Vec::new()).await;
+    let lake = LakeId::from("finance");
+    let remote = common::remote(addr, &lake, keys(&["owner"]));
+    let c = remote.catalog(WriteContext::default());
+    let value = Literal::Bool(true);
+    let typed = Condition::Expr(Expr::Lit { value });
+    let ty = TypeName::from("invoice");
+    let who = owner(&lake);
+    let asked = c.vector_coverage_where(&who, &ty, &typed);
+    let e = asked.await.unwrap_err().to_string();
+    let want = lakelands_api::Error::invalid(lakelands_api::error::Case::FindWhereText);
+    assert_eq!(e, want.to_string());
+    assert_eq!(taken.load(Ordering::SeqCst), 0);
+}
+
 /// The host's operations are no network door's: each is `Unbound`,
 /// naming it, and nothing is sent.
 #[tokio::test(flavor = "multi_thread")]

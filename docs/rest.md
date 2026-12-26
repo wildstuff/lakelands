@@ -133,7 +133,7 @@ key may hold any character.
 |---|---|---|
 | `GET …/types/<type>/records` | find | query: `where`, `order_by`, `limit`, `cursor`, `offset`, `total`, `retired`, `after`, `aggregate`, `with_meta`, `params`, `as_of`, `valid_at` |
 | `GET …/types/<type>/records/<key>` | get | query: `with_meta`, `params`, `as_of`, `valid_at` |
-| `GET …/types/<type>/coverage` | vector coverage of one type, as the caller is answered it: the embedding fields it reads and, for each, how many are embedded, due, failed (of due) and refused | — |
+| `GET …/types/<type>/coverage` | vector coverage of one type, as the caller is answered it: the embedding fields it reads and, for each, how many are embedded, due, failed (of due) and refused | query: `where`; with it the counts are over the records it selects. It takes no `valid_at`: on a valid-timed type, records are counted whatever their validity, filtered or not |
 | `PUT …/types/<type>/records/<key>` | upsert | body: the fields to change; `If-Match`, `If-None-Match`, `Idempotency-Key` |
 | `DELETE …/types/<type>/records/<key>` | retire | `If-Match`, `Idempotency-Key` |
 | `PUT …/types/<type>/records/<key>/links/<relation>/<to>` | link | body: the link's own fields (none is `{}` or no body); `If-Match`, `If-None-Match`, `Idempotency-Key` |
