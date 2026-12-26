@@ -68,11 +68,19 @@ worked out by hand:
   standard input and answers `"low"` for a `gross` under 2000, `"mid"`
   under 5000 and `"high"` from 5000.
 
-**Why the fakes run first.** A function or embedding call that fails is
-recorded as a failure and is final for its input. If the embedding
-endpoint is down during the ingest, `summary_vec` stays empty with the
-error in its metadata. Only a later `apply` of the bundle calls again.
-Start both fake servers before the first `ingest`.
+**Why the fakes run first.** A *function* call that fails is recorded as
+a failure and is final for its input. An *embedding* call that fails for
+an outage is recorded too, and `summary_vec` stays empty with the error
+in its metadata, but the lake asks again: when a writer opens it, when a
+host binds an embedding backend, and on a timer while a process keeps it
+open ([record 136](../decisions/136-the-lake-finishes-the-fields-a-declaration-makes-due-by-itself.md)).
+In this walk each command opens the lake and ends, so the timer rarely
+runs. The next command that writes asks again as it opens, beside its own
+work and without waiting for the answers: a short one, such as `age`, can
+end before they are recorded, and then the next one asks again. A `serve`
+stays open long enough. The positions below hold only if every vector is
+made by the ingest itself, so start both fake servers before the first
+`ingest`.
 
 ## The data, and the answer by hand
 
@@ -130,8 +138,8 @@ be created anywhere; the page creates it inside the clone.
 The two fakes listen on the fixed ports 8701 (embeddings) and 8702
 (deliveries), which `lakelands.json` names, so both must be free. A fake
 that cannot bind its port says so in its log and ends. The ingest then
-records every embedding as a failure (see "A failed call is final"
-below), so check `embed.log` and `hook.log` if a vector is missing. Both
+records every embedding as a failure (see "Why the fakes run first"
+above), so check `embed.log` and `hook.log` if a vector is missing. Both
 fakes log to a file, so their lines stay out of the commands' output.
 
 ```sh
@@ -332,10 +340,12 @@ pkill -f 'walk_2_fake (embed|hook)'
   unavailable. Plain `lakelands serve` without `--mcp` is refused
   ("nothing to serve was named"). Filed as lakelands#88. This walk
   configures no `server`, so every `serve` ends with its client.
-- **A failed call is final for its input.** If the fake is not
-  listening, the ingest records each embedding as a failure, and the
-  vectors stay empty until the bundle is applied again. The walk starts
-  the fakes first.
+- **A failed call is final for its input.** When the walk was written, an
+  ingest without a listening fake recorded each embedding as a failure,
+  and the vectors stayed empty until the bundle was applied again. Record
+  136 changed that for embeddings, which the lake now asks for again by
+  itself; a failed function call is still final. The walk starts the
+  fakes first all the same, for its positions.
 
 ## Recording the walk
 

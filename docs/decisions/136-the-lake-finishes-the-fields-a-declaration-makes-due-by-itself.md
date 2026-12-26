@@ -301,3 +301,12 @@ replay cannot read).
   every such lake. Held by `EMBED_RETRY_UNBOUNDED` (in place of
   `EMBED_RETRY_BOUNDED`), `EMBED_RETRY_OUTLIVES_LEASE` and
   `EMBED_RETRY_ENDS_WITH_ITS_TEXTS`.
+- Amended 2026-12-26 (lakelands#2351): this holds for a caller who leaves
+  too. The write and the hand-over of its sweep run in a task of their own,
+  which the caller awaits (`Doors::detached`), so a declaration in force has
+  its sweep made wherever its caller stopped waiting. Until then the lake
+  took the sweep over only once the caller had read the write's answer: a
+  caller gone between the two left a declaration in force whose vectors
+  waited for the next write that owed a call. `reject` and `enact` go the
+  same way; what they answer, and when, is unchanged. Held by
+  `EMBED_CALLER_LEFT`.

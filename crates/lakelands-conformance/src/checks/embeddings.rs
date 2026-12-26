@@ -10,6 +10,7 @@
 //! often each text was sent; each check uses texts of its own.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 
 use lakelands_api::VerbName;
 
@@ -416,17 +417,19 @@ async fn an_embedding_of_another_model_or_dimensions_is_declared_and_waits(store
         let mut declared = notes_by(&["title"], model, dimensions);
         declared.name = ty.into();
         l.declare(declared).await?;
-        l.upsert(ty, "n", json!({"title": "Other shape quay"}))
-            .await?;
+        // A text of its own: a vector made for `memo` is no output `note` reads back.
+        let title = format!("Other shape {ty}");
+        l.upsert(ty, "n", json!({"title": title})).await?;
         let got = waiting(store.as_ref(), ty, "n").await?;
         ensure!(
             got == ((0, 1, 0), None),
             "`vec` of `{model}` in {dimensions} dimensions is taken and waits: {got:?}"
         );
     }
-    l.migrate(notes_by(&["title"], EMBED_MODEL, 2)).await?;
+    // Bound first: a vector made in 2 dimensions would refuse the proposal of 3.
     let bind = |model| store.bind_embed(backing::embedder_as(model, 3));
     bind(EMBED_MODEL).must("binding a backend of 3 dimensions")?;
+    l.migrate(notes_by(&["title"], EMBED_MODEL, 2)).await?;
     let (to, report) = (notes_by(&["title"], EMBED_MODEL, 3), Default::default());
     let migration = Box::new(migration(to));
     let write = ProposedWrite::Migrate { migration, report };
@@ -986,6 +989,7 @@ async fn an_embedded_vector_recomputes_the_derived_fields_that_read_it(store: St
 
 check! { EMBED_BESIDE_BACKLOG = a_write_beside_a_backlog_waits_for_the_batch_in_flight_and_its_own, "022, extended, and 008: while the embeddings a declaration made due over a type are being made, a write that owes nothing answers at once, and one that owes a call answers after the batch in flight and its own, its field visible from its answer, while the rest is still being made; the declaration answers once in force (136), and the lake makes the rest, each text once", embedding }
 check! { EMBED_ORPHAN_SWEEP = a_sweep_whose_caller_went_away_is_finished_by_the_lake, "022, extended, and 136: the embeddings a declaration whose caller went away made due wait for no one; the lake makes every one of them by itself, each text once, and a later write that owes a call answers at its own output, no batch of theirs after it", embedding }
+check! { EMBED_CALLER_LEFT = a_declaration_in_force_is_swept_wherever_its_caller_left, "136 (lakelands#2351): a declaration whose caller goes away at any of its waits, declared, added as a field or migrated to, is swept by the lake once it is in force, with no later write", embedding }
 check! { DECLARED_IN_FORCE = a_declaration_answers_in_force_before_the_embeddings_it_made_due, "136 (lakelands#2265): a declaration that makes embeddings due answers once it is in force, before they are made: as of its answer `vector_coverage` counts its records due and the record whose text the backend holds holds no vector; the lake then makes every one by itself, each text once", embedding }
 check! { EMBED_SWEEP_REKEYED = a_rekey_while_a_type_is_embedded_leaves_every_record_embedded_once, "022, extended, and 027: a re-key that lands while the embeddings a declaration made due over its type are being made answers at once, and every record is then embedded under its new key, each text once", embedding }
 
@@ -1145,6 +1149,69 @@ async fn a_sweep_whose_caller_went_away_is_finished_by_the_lake(store: Store) ->
          call answers the head at its own output, with no batch of the sweep after it; \
          {last:?}"
     );
+    Ok(())
+}
+
+async fn a_declaration_in_force_is_swept_wherever_its_caller_left(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    for door in ["declare", "add_field", "migrate"] {
+        let (mut left, mut in_force, mut answered) = (0, 0, false);
+        while !answered {
+            left += 1;
+            let ty = format!("{door}_{left}");
+            let text = format!("held-{ty}");
+            let to = titled(&ty, 2);
+            let mut plain = to.clone();
+            plain.fields.retain(|f| f.name.as_str() != "vec");
+            l.declare(plain).await?;
+            l.upsert(&ty, "n", json!({"title": text})).await?;
+            let m = lakelands_api::write::Migration::to(to.clone());
+            let report = l.cat.migrate(&l.own, m.clone()).await;
+            let report = report.must("the preflight")?.data.report_id;
+            let mut declared: Caller<'_, Held> = match door {
+                "declare" => Box::pin(async { l.declare(to).await.map(drop) }),
+                "migrate" => Box::pin(async {
+                    let applied = l.cat.migrate_apply(&l.own, m, &report).await;
+                    applied.must("applying the migration").map(drop)
+                }),
+                _ => Box::pin(async {
+                    let vec = embedding("vec", 2, &["title"], EMBED_MODEL);
+                    let added = l.cat.add_field(&l.own, &ty.as_str().into(), vec).await;
+                    added.must("adding `vec`").map(drop)
+                }),
+            };
+            // The caller goes away at its wait number `left`, or is answered.
+            let mut waits = 0;
+            answered = std::future::poll_fn(|cx| {
+                let polled = declared.as_mut().poll(cx);
+                waits += 1;
+                match polled {
+                    Poll::Ready(held) => Poll::Ready(held.map(|()| true)),
+                    Poll::Pending if waits == left => Poll::Ready(Ok(false)),
+                    Poll::Pending => Poll::Pending,
+                }
+            })
+            .await?;
+            drop(declared);
+            let of_ty = ty.as_str().into();
+            let covers = || store.vector_coverage(&of_ty);
+            let stands = || async { covers().await.is_ok_and(|c| !c.is_empty()) };
+            let stands = came(stands).await;
+            release(&text);
+            // One that never came in force owes no sweep.
+            if !stands {
+                continue;
+            }
+            in_force += u32::from(!answered);
+            let vec = settled_of(store.as_ref(), &ty).await?;
+            ensure!(
+                (vec.embedded, vec.due) == (1, 0),
+                "`{door}` in force, its caller gone at wait {left}, is swept with no later \
+                 write; vector_coverage answered {vec:?}"
+            );
+        }
+        ensure!(in_force > 0, "`{door}` came in force after its caller left");
+    }
     Ok(())
 }
 
