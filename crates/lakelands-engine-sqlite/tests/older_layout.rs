@@ -10,14 +10,18 @@
 //! edges table without the edges of an array of keys, answers them after
 //! the first writer's open (lakelands#1551).
 
+mod common;
+
 use std::sync::Arc;
 
 use lakelands_api::engine::OpenMode;
 use lakelands_api::error::Situation;
+use lakelands_api::event::LOG_FORMAT_VERSION;
 use lakelands_api::ontology::FieldDecl;
 use lakelands_api::ontology::StorageKind::{Decimal, Text};
 use lakelands_api::seam::Seams;
 use lakelands_api::{LakeStore, Location};
+use lakelands_backings::keyring::FileKeyring;
 use lakelands_conformance::fixture::{
     Lake, array_walks, computed_by, learnings, source_record, sourced, type_decl,
 };
@@ -234,6 +238,52 @@ async fn a_lake_0_20_0_left_holding_an_array_answers_its_edges_after_the_first_w
         None,
         "the next writer's open rebuilds nothing"
     );
+    store.close().await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A format-30, layout-12 lake holding an erasable value, as 0.41.0 left
+/// it (`fixtures/sealed-30`: its files, its projection dumped as SQL and
+/// its file keyring), is carried up by the writer's open with its value in
+/// clear (lakelands#2331).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_format_30_lake_with_an_erasable_value_is_carried_up() {
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sealed-30");
+    let dir = common::scratch("older-layout", "sealed");
+    std::fs::create_dir_all(dir.join("log")).unwrap();
+    std::fs::create_dir_all(dir.join("index")).unwrap();
+    let log = "log/00000000000000000000.jsonl";
+    let index = "index/00000000000000000000.idx";
+    for file in ["lake", "lease", log, index, "older.keys.db"] {
+        std::fs::copy(from.join(file), dir.join(file)).unwrap();
+    }
+    let db = || rusqlite::Connection::open(dir.join("projection.db")).unwrap();
+    let dump = std::fs::read_to_string(from.join("projection.sql")).unwrap();
+    db().execute_batch(&dump).unwrap();
+    let layout = || -> i64 {
+        db().query_row("SELECT v FROM meta WHERE k = 'layout'", [], |r| r.get(0))
+            .unwrap()
+    };
+    let written = |format: u32| {
+        let log = std::fs::read_to_string(dir.join(log)).unwrap();
+        log.contains(&format!("\"v\":{format}"))
+    };
+    assert!(layout() == 12 && written(30) && !written(LOG_FORMAT_VERSION));
+    let mut seams = common::seams();
+    seams.keys = Some(Arc::new(FileKeyring::new(&dir)));
+    let location = Location::sqlite("older", &dir);
+    let store = lakelands_store::open(location, seams, OpenMode::Write)
+        .await
+        .unwrap();
+    let why = store.rebuilt_at_open();
+    assert!(
+        why.as_ref().is_some_and(|w| w.contains("layout 12")),
+        "{why:?}"
+    );
+    let note = Lake::of(store.as_ref()).read("note", "a").await.unwrap();
+    assert_eq!(note.fields["title"], "kept");
+    store.verify(None, None).await.unwrap();
+    assert!(layout() > 12 && written(LOG_FORMAT_VERSION));
     store.close().await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }

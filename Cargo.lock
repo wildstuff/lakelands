@@ -1256,6 +1256,7 @@ dependencies = [
  "flate2",
  "fs4",
  "lakelands-api",
+ "lakelands-backings",
  "lakelands-conformance",
  "lakelands-core",
  "lakelands-store",
