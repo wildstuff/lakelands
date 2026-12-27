@@ -520,47 +520,37 @@ impl<'a> Reader<'a> {
         self.named_type(ty).map(drop)
     }
 
-    /// The record `key` of `ty` as the head holds it, retired or not, where
-    /// [`Self::get`] answers it to this reader, who then follows its
-    /// changes and so hears of its retirement.
-    fn may_follow(&self, ty: &TypeName, key: &RecordKey) -> Option<StoredRecord> {
+    /// Whether this reader may follow the changes of record `key` of `ty`:
+    /// whether [`Self::get`] answers it as the head holds it, retired or
+    /// not, so that its owner hears of its retirement.
+    pub fn may_follow(&self, ty: &TypeName, key: &RecordKey) -> bool {
         let get = Get {
             key: key.clone(),
             with_meta: false,
             params: Default::default(),
             at: Default::default(),
         };
-        let decl = self.named_type(ty).ok()?;
         let retired = self.retired.replace(true);
-        let held = self.held_by_key(decl, &get);
+        let follows = self.get(ty, &get).is_ok();
         self.retired.set(retired);
-        let held = held.ok().flatten()?;
-        self.sight.visible(decl, &held, false).map(|_| held)
+        follows
     }
 
     /// `get`.
     pub fn get(&self, ty: &TypeName, get: &Get) -> Result<Record> {
         let decl = self.named_type(ty)?.clone();
-        self.held_by_key(&decl, get)?
-            .and_then(|r| self.sight.visible(&decl, &r, get.with_meta))
-            .ok_or_else(|| Error::NotFound {
-                missing: Missing::Record {
-                    ty: ty.clone(),
-                    key: get.key.clone(),
-                },
-            })
-    }
-
-    /// The record `get` names of the type `decl` declares, before its
-    /// fields are judged.
-    fn held_by_key(&self, decl: &TypeDecl, get: &Get) -> Result<Option<StoredRecord>> {
-        let ty = &decl.name;
-        self.bind_params(decl, &get.params)?;
-        let stored = if let Some(kept) = self.kept(decl)? {
+        self.bind_params(&decl, &get.params)?;
+        let missing = || Error::NotFound {
+            missing: Missing::Record {
+                ty: ty.clone(),
+                key: get.key.clone(),
+            },
+        };
+        let stored = if let Some(kept) = self.kept(&decl)? {
             self.kept_by_key(ty, kept, std::slice::from_ref(&get.key))?
                 .pop()
         } else if decl.view.is_some() {
-            let found = (self.records(decl, None)?.into_iter()).find(|r| r.key == get.key);
+            let found = (self.records(&decl, None)?.into_iter()).find(|r| r.key == get.key);
             // A group the view left out is refused, naming the innermost
             // view that left one out; a view that left none out itself
             // but read through one that did cannot say a key is not there.
@@ -577,9 +567,9 @@ impl<'a> Reader<'a> {
             found
         } else {
             let held = self.at_read(ty, self.view.get(ty, &get.key)?.into_iter().collect())?;
-            let ends = self.admitted_ends(decl, &held)?;
+            let ends = self.admitted_ends(&decl, &held)?;
             let mut held = held.into_iter().zip(ends);
-            let found = held.find(|(r, ends)| *ends && self.live(decl, r));
+            let found = held.find(|(r, ends)| *ends && self.live(&decl, r));
             // A key a thinning took is refused, naming its horizon (102).
             if found.is_none()
                 && let Some(before) = self.view.thinned_at(ty, &get.key)?
@@ -591,10 +581,14 @@ impl<'a> Reader<'a> {
         };
         // A read that admits retired records ([`Self::may_follow`]) answers
         // one as it was held, which `visible` would take for not there.
-        Ok(stored.map(|mut r| {
+        let admitted = |mut r: StoredRecord| {
             r.retired &= !self.retired.get();
             r
-        }))
+        };
+        stored
+            .map(admitted)
+            .and_then(|r| self.sight.visible(&decl, &r, get.with_meta))
+            .ok_or_else(missing)
     }
 
     /// What a judged poll asks of this reader.
@@ -616,7 +610,7 @@ pub struct Follower<'r, 'a> {
     reader: &'r Reader<'a>,
     renames: Vec<Renamed>,
     types: HashMap<TypeName, bool>,
-    records: HashMap<(TypeName, RecordKey), Option<StoredRecord>>,
+    records: HashMap<(TypeName, RecordKey), bool>,
 }
 
 impl Follower<'_, '_> {
@@ -628,7 +622,7 @@ impl Follower<'_, '_> {
         about.iter().all(|a| match (&a.ty, &a.key) {
             (None, _) => false,
             (Some(ty), None) => self.reads(ty),
-            (Some(ty), Some(key)) => self.record(ty, key).is_some(),
+            (Some(ty), Some(key)) => self.record(ty, key),
         }) && self.shown(at, carries)
     }
 
@@ -637,13 +631,10 @@ impl Follower<'_, '_> {
         *self.types.entry(ty.clone()).or_insert_with(read)
     }
 
-    fn record(&mut self, ty: &TypeName, key: &RecordKey) -> Option<&StoredRecord> {
-        if !self.reads(ty) {
-            return None;
-        }
+    fn record(&mut self, ty: &TypeName, key: &RecordKey) -> bool {
         let of = (ty.clone(), key.clone());
         let judged = || self.reader.may_follow(ty, key);
-        self.records.entry(of).or_insert_with(judged).as_ref()
+        self.reads(ty) && *self.records.entry(of).or_insert_with(judged)
     }
 
     /// Whether what an event at `at` carries is what the reader is shown at
@@ -660,27 +651,18 @@ impl Follower<'_, '_> {
         match carries {
             Carries::Nothing => true,
             Carries::Reason => sight.sees_restricted(),
-            Carries::Fields { ty, key, fields } => {
-                let kept = |f: &FieldName| !self.renames.iter().any(|r| moved(r, ty, f));
-                fields.iter().all(|(f, _)| kept(f))
-                    && reader.named_type(ty).is_ok_and(|decl| {
-                        let held = self.record(ty, key);
-                        held.is_some_and(|r| sight.shows_change(decl, r, fields.iter().copied()))
-                    })
-            }
-            Carries::Filled {
+            Carries::Fields {
                 ty,
                 fields,
                 rekeyed,
             } => {
-                let shown = |f: &FieldName| {
+                let shown = |f: &&FieldName| {
                     !self.renames.iter().any(|r| moved(r, ty, f))
                         && (reader.named_type(ty).ok())
                             .and_then(|d| Some((d, d.field(f)?)))
                             .is_some_and(|(d, f)| sight.shows_everywhere(d, f))
                 };
-                fields.iter().all(shown)
-                    && rekeyed.iter().all(|k| self.record(&k.ty, &k.to).is_some())
+                fields.iter().all(shown) && rekeyed.iter().all(|k| self.record(&k.ty, &k.to))
             }
             Carries::ValuesOf { value_type, types } => types.iter().all(|ty| {
                 reader.named_type(ty).is_ok_and(|d| {

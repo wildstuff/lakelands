@@ -345,7 +345,8 @@ pub trait ChangeFeed: Send + Sync {
     ///
     /// The history is judged as every other read is: a filter naming a
     /// type `who` may not read is refused as `may_read` refuses it, and
-    /// an event about a record `who` may not read is passed over, still
+    /// an event about a record `who` may not read, or carrying a field it
+    /// is not shown on every record, is passed over, still
     /// counted among those examined, `next` moving past it
     /// (`docs/decisions/004-the-change-feed-is-the-log.md`). The store's
     /// own consumers read as an owner.

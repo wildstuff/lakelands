@@ -159,10 +159,12 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   lake's next append, instead of sleeping and polling (lakelands#1061).
   A consumer that does not read everything is not told every change:
   one that sets or clears a field its grant holds back (`none`, `masked`,
-  or a `hide_where` that holds) is withheld whole, with the readable
-  fields it wrote beside it, and so are a restriction's reason without
-  `restricted` and changes written under a name since renamed; `next`
-  moves past them. Such a consumer reads the record again through `get`
+  or named by a `hide_where`, whatever its condition says of the record
+  now, since it may have said otherwise when the value was written) is
+  withheld whole, with the readable fields it wrote beside it. So are a
+  type declared or migrated with an `initial` for such a field, a
+  restriction's reason without `restricted`, and changes written under a
+  name since renamed; `next` moves past them. Such a consumer reads the record again through `get`
   for its present readable fields, on a timer of its own where it must
   not miss one, or is granted the field.
   It acknowledges on its own side. The host keeps the

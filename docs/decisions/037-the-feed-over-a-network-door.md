@@ -17,7 +17,10 @@ the feed and adds no judgement of its own.
 No event is rewritten for its reader: one is told whole or not at all,
 so its bytes are the log's bytes. An event that carries one field its
 reader is not shown is therefore not told, the readable fields beside it
-included; the reader finds those through `get`.
+included; the reader finds those through `get`. A field that a
+`hide_where` of its grant can lower counts as not shown on every record:
+the condition at the head says nothing of what it said when the value
+was written.
 
 ## Why
 
