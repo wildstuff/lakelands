@@ -113,7 +113,7 @@ ended, so a write sent meanwhile queues in front of it. FIFO does the rest: **a 
 waits for at most the turn in front of it**, plus the writes in front of it, as any
 write does. The state of a job is in the log and the acts' lists, not in the runner:
 a runner that dies loses nothing, and the writer's open starts it again without
-holding the open up; today's open finishes an owed act before it answers.
+holding the open up, an owed act's job among them.
 
 **Acts that overlap.** `found` takes an earlier act's events into `inside` and into what
 is left, and leaves them out of its counts (read, `remove.rs:265-270`), but only for an
@@ -958,9 +958,8 @@ is on it yet.
   the same. `OWED` is empty; the open and the standby take the kinds they ask as an argument
   inside the store (`opened_owing`, `standing_by`), so the road's tests open through both with the
   test's kind beside the store's. A failure to find what is owed is not reported: the store keeps
-  no log of its own, and the job stays owed for the next open. The open still finishes an owed forget or removal before it answers
-  (`finish_forgetting`): moving that beside the writer opens the window that reading through
-  closes, so it moves with R2.
+  no log of its own, and the job stays owed for the next open. An owed forget or removal is finished
+  by such a job too, after the open has answered.
 - **Measured** on the shared machine of this step, not a quiet one: beside a job of 50 ms turns,
   20 writes each waited for at most the one turn in front of them on memory and on SQLite, and
   PostgreSQL's run is CI's. The machine stretched each 50 ms sleep to as much as 200 ms, so the test

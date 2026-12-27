@@ -401,15 +401,23 @@ fn a_lossless_preflight_and_its_migration_agree() {
     let records = vec![record("a", json!(12)), record("b", Value::Null)];
     let report = preflight(&before, &retype(), records.clone(), &|_| true).unwrap();
     assert!(report.lossless);
-    let (_, fields) = &records[0];
-    let out = migrate_record(&before, &retype(), fields).unwrap().unwrap();
+    let out = migrate_record(&before, &retype(), &records[0].1, false);
+    let out = out.unwrap().unwrap();
     assert_eq!(out["amount"], json!("12"));
     assert_eq!(out["note"], json!("n"));
     let lossy_record = record("c", json!(0.5)).1;
     assert_eq!(
-        migrate_record(&before, &retype(), &lossy_record).unwrap(),
+        migrate_record(&before, &retype(), &lossy_record, false).unwrap(),
         None
     );
+}
+
+#[test]
+fn a_present_value_that_does_not_convert_is_refused_where_values_may_be_taken() {
+    let before = invoice(StorageKind::Number);
+    let lossy = record("c", json!(0.5)).1;
+    let out = migrate_record(&before, &retype(), &lossy, true);
+    assert_eq!(out.unwrap(), None);
 }
 
 #[test]
@@ -430,7 +438,7 @@ fn renames_move_values_to_the_new_name() {
     assert_eq!((total.convertible, total.not_convertible), (1, 1));
     assert_eq!(total.sample_keys, vec![RecordKey::from("b")]);
 
-    let out = migrate_record(&before, &migration, &records[0].1)
+    let out = migrate_record(&before, &migration, &records[0].1, false)
         .unwrap()
         .unwrap();
     assert_eq!(out.get("total"), Some(&json!(42)));
@@ -452,7 +460,7 @@ fn a_rename_without_a_retype_is_not_reported_but_still_moves() {
     .unwrap();
     assert!(report.fields.is_empty());
     assert!(report.lossless);
-    let out = migrate_record(&before, &migration, &record("a", json!("1")).1)
+    let out = migrate_record(&before, &migration, &record("a", json!("1")).1, false)
         .unwrap()
         .unwrap();
     assert_eq!(out.get("remark"), Some(&json!("n")));
@@ -468,7 +476,7 @@ fn two_fields_may_swap_names() {
         ],
         ..Migration::to(invoice(StorageKind::Text))
     };
-    let out = migrate_record(&before, &migration, &record("a", json!("1")).1)
+    let out = migrate_record(&before, &migration, &record("a", json!("1")).1, false)
         .unwrap()
         .unwrap();
     assert_eq!(out.get("amount"), Some(&json!("n")));
@@ -497,7 +505,7 @@ fn a_removed_field_is_dropped_from_the_record() {
     let mut to = invoice(StorageKind::Number);
     to.fields.retain(|f| f.name.as_str() != "note");
     let migration = Migration::to(to);
-    let out = migrate_record(&before, &migration, &record("a", json!(1)).1)
+    let out = migrate_record(&before, &migration, &record("a", json!(1)).1, false)
         .unwrap()
         .unwrap();
     assert!(!out.contains_key("note"));

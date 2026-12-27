@@ -1065,6 +1065,7 @@ pub const ALL: &[Check] = &[
     erase::ERASE_ON_LANDING,
     erase::ERASE_CARRIED,
     erase::ERASE_REBUILT,
+    erase::ERASE_MIGRATED,
     erase::ERASE_VERIFIES,
     erase::ERASE_SOURCES,
     erase::ERASE_NOT_AS_REMOVED,
