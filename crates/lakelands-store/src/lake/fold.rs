@@ -2414,7 +2414,8 @@ impl Migrated {
                 let (ty, key) = (r.ty.clone(), r.key.clone());
                 damaged(Part::Log, Some(self.at), Flaw::CannotConvert { ty, key })
             };
-            let converted = shape::migrate_record(&self.before, &self.migration, &r.fields)
+            // A fold told a later act meets here what the act left (065).
+            let converted = shape::migrate_record(&self.before, &self.migration, &r.fields, true)
                 .map_err(|_| cannot())?
                 .ok_or_else(cannot)?;
             let renames = &self.migration.renames;

@@ -238,11 +238,13 @@ fn added(before: &TypeDecl, migration: &Migration) -> Vec<RelationName> {
 /// Convert one stored record by a migration: renamed fields move to
 /// their new names, retyped fields convert, removed fields are dropped.
 /// `None` when any checked field would not convert, which a lossless
-/// preflight rules out.
+/// preflight rules out. Where acts later in the log may have `taken`
+/// values (065), a field without the value it converts stays without one.
 pub fn migrate_record(
     before: &TypeDecl,
     migration: &Migration,
     fields: &BTreeMap<FieldName, Value>,
+    taken: bool,
 ) -> Result<Option<BTreeMap<FieldName, Value>>, Said> {
     let plan = Plan::new(before, migration)?;
     let mut out = BTreeMap::new();
@@ -250,6 +252,7 @@ pub fn migrate_record(
         let value = if step.checked {
             match step.convert(fields) {
                 Some(v) => v,
+                None if taken && step.from.is_some() && step.stored(fields).is_none() => None,
                 None => return Ok(None),
             }
         } else {

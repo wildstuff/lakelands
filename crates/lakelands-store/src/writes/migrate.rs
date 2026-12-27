@@ -569,7 +569,7 @@ impl Call<'_> {
         // A live record holds what the migration fills, as the fold leaves
         // it, so its key and its memberships are decided with it (050).
         let convert = |decl: &TypeDecl, m: &Migration, r: &StoredRecord| {
-            let fields = shape::migrate_record(decl, m, &r.fields);
+            let fields = shape::migrate_record(decl, m, &r.fields, false);
             let mut fields = fields
                 .map_err(Error::invalid)?
                 .unwrap_or_else(|| r.fields.clone());
