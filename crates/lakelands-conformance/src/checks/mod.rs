@@ -126,6 +126,7 @@ mod provenance;
 mod purge;
 mod quarantine;
 mod quarantine_host;
+mod quarantine_sealed;
 mod query_model;
 mod reached;
 mod reactions;
@@ -365,6 +366,7 @@ pub const ALL: &[Check] = &[
     quarantine::QUARANTINED_ACTS,
     quarantine::QUARANTINED_CLOSED,
     quarantine::QUARANTINED_VERSIONS,
+    quarantine_sealed::QUARANTINED_REFUSAL_SEALED,
     quarantine_host::QUARANTINED_BY_HOST,
     quarantine_host::QUARANTINED_BY_RUN_AND_LINE,
     quarantine_host::QUARANTINED_ACROSS_CALLS,
@@ -998,6 +1000,11 @@ pub const ALL: &[Check] = &[
     erasable::SEALED_IN_THE_LOG,
     erasable::ONE_BOX,
     erasable::ERASABLE_DECLARED,
+    erasable::KEY_COMPUTED,
+    erasable::KEY_MOVED,
+    erasable::KEY_LEFT,
+    erasable::KEY_LEFT_UNREAD,
+    erasable::KEPT_KEY,
     erasable::KEY_MISSING,
     erasable::SEALED_OUTPUT,
     erasable::FIRST_SEALED,
@@ -1066,6 +1073,7 @@ pub const ALL: &[Check] = &[
     erase::ERASE_CARRIED,
     erase::ERASE_REBUILT,
     erase::ERASE_MIGRATED,
+    erase::ERASE_THEN_MIGRATED,
     erase::ERASE_VERIFIES,
     erase::ERASE_SOURCES,
     erase::ERASE_NOT_AS_REMOVED,

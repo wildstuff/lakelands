@@ -78,7 +78,8 @@ no more.
 
 **The refusal** goes into the quarantined record and not into the
 stream: the one the writer would have been answered, kind, reason and
-names.
+names. Of a type with an `erasable` field it is kept without the
+values it names (below, **What the refusal repeats**).
 
 ### A quarantined record is keyed by its source, its first delivery and its place in that delivery
 
@@ -138,7 +139,8 @@ have sent it, its type and key, its cells, and the host's refusal, a
 stable cause code of 1 to 64 bytes of `a`–`z`, `0`–`9` and `_` and a
 sentence for the operator, which names no cell's value. The record is
 not ingested and no rule of its type judges it; its refusal is
-`declined`, case `refused_by_host`, with the cause and the sentence. A
+`declined`, case `refused_by_host`, with the cause and the sentence,
+kept only where the type has no `erasable` field (below). A
 cause or sentence not of that form is `invalid`, `host_refusal_form`.
 A call of the door holds one record, at place 0 always, so under a
 named run or delivery its place would make every row of the run one
@@ -181,7 +183,10 @@ need its own sealing, sight and erasure.
 its canonical form, never coerced to the field or judged against it:
 the refusal may be that it does not fit. A host that maps a file's
 columns hands its cells as text, and reads them back as text. The type,
-the key as sent, `seen_at` and `upstream` are kept beside them.
+the key as sent, `seen_at` and `upstream` are kept beside them, in
+plaintext. So no type declares a key that is an erasable field or is
+computed from one (058, extended); a lake that declared such a type
+before that was refused keeps it, with its keys as they stand.
 
 **Each version is an event of its own call.** Its envelope names its
 record's delivery in that call, which is the id's only for the first
@@ -200,6 +205,35 @@ and the version before the event, so no record's box shares one, and
 the same cells quarantined again at the same version seal to the same
 bytes. A cell to seal with no key store bound is refused `unbound`, and
 the stream ends, as an erasable value of a landed record ends it.
+
+**What the refusal repeats** (extended). A refusal may quote the value
+it refuses, and it stands beside the box, not in it. So the refusal of
+a record whose type declares an `erasable` field is kept without
+values: its kind, the field and type it names, its case's code and the
+names the ontology declares stay, and every other parameter and the
+sentence made of them are left out. A case is kept whole only where all
+it says is a declared name, a word of the declaration, or a key known
+not to come from an erasable field, so a case added later is kept
+without its values until it shows it has none.
+
+A key is judged by where it comes from, not by how it reads: an
+expression can change a value's case, cut it or join it to another, and
+no comparison with the cells finds every such form. The key a computed
+reference names is kept where its expression reads no erasable field,
+directly or through another computed field, and the record's own key
+where the same holds of each of its key fields. Any other key is of
+unknown origin and left out. A host's words may be made of any cell, so
+neither its reason nor its cause is kept, whatever they say: only that
+the host refused. Two refusals of one record under one id that differ
+only in those words are then one, and the second is a duplicate: a
+refusal that was dismissed and comes again under its id for a new
+reason of the host's leaves the row closed. The
+writer is answered the whole refusal in its call, and a reader of the
+field has the cell itself beside the code. Sealing the refusal in the
+box was weighed: it would keep the sentence, and change the event's
+form for every reader of the log. A log written before this rule holds
+such refusals whole, and is read, verified and matched for duplicates
+as it stands.
 
 **Sealing every cell**, as if every field were erasable, was weighed
 and not taken. It would need a key store for any quarantined record,
@@ -533,7 +567,10 @@ The checks that would pin it, on every engine:
    one type of the source closes that type's and a purge of the source
    the rest; the reports of the three acts, preflight and act, count
    the quarantined records each closes by type; a rebuild and an import
-   answer the same quarantined records as the head.
+   answer the same quarantined records as the head;
+   a refusal for the value of an erasable field names the field and its
+   case and repeats no value, in the log, an export and a backup, while
+   the record is held, once dismissed and once its source is forgotten.
 5. Closing: a resubmission lands and closes `resubmitted`, under a
    mended key too; one that is a duplicate appends the close alone; an
    author's `upsert`, an `enact` and another source's ingest at the key

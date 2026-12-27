@@ -126,7 +126,7 @@ pub struct Quarantined {
     /// Whether the refusal holds more than its reader is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
-    /// The host's cause code for a record it refused, listed to every reader (085).
+    /// The host's cause code, listed to every reader; none where a field is erasable (085).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
     /// Its close, for a closed one.

@@ -1283,5 +1283,6 @@ pub fn digest(key: &DataKey, call: &Value) -> Digest {
     Digest(canonical::hex(&m.finalize().into_bytes()))
 }
 
+pub(crate) mod refusal;
 #[cfg(test)]
 mod tests;
