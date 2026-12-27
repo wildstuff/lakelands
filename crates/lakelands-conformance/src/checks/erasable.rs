@@ -1530,10 +1530,10 @@ async fn a_set_or_a_trigger_reads_no_kept_view_keyed_by_an_erasable_field(
     // The view `name` of `of` by `group`, merging `merged` in by its field.
     let view = |name: &str, of: &str, group: Value, merged: Option<(&str, &str)>| {
         let named = group.get("name").unwrap_or(&group).clone();
-        // Of a term, `top` is the group again.
-        let (kind, top) = match group.is_string() {
-            true => ("text", json!("max(day)")),
-            false => ("date", named.clone()),
+        // Of a term, `top` is the group again, read inside a call.
+        let (kind, top) = match group.as_str() {
+            Some(_) => ("text", "max(day)".to_owned()),
+            None => ("date", "coalesce(week, week)".to_owned()),
         };
         let merge = merged.map(|(of, by)| json!({"source": of, "group_by": [by], "measures": []}));
         json!({"declare": "type", "name": name, "key": [named],
