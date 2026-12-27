@@ -954,9 +954,15 @@ impl Lake {
         // Only the writer folds; a handle opened read-only reads what the
         // writer folded, and writes nothing.
         if w.lease.is_some() {
+            // A whole fold, one a crash cut short included, that met an act
+            // untold is followed by one told it before the head is told.
+            let whole = folded.is_none() || self.unjudged()?;
             self.tell_owed(w)?;
             let from = folded.map_or(Position::GENESIS, Position::next);
             self.fold_from(w, from)?;
+            if whole && self.met_untold()? {
+                self.rebuild_held(w)?;
+            }
             self.publish(w);
         } else {
             // A read-only handle reads what the writer folded: its head is

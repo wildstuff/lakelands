@@ -103,13 +103,34 @@ It says the room it takes before it starts. Run again, it goes on from
 its mark. A fold that met an act erasing values, a source forgotten or
 values removed, may hold what the act erased, since it folded those
 values before it was told the act. Such a build folds the whole log
-again, told the act, as a rebuild is. The writer's open that upgrades
-the lake then folds only the events after the mark. An act erasing
-values among those events is met the same way: the open folds them,
-swaps, and then folds the whole log again to finish the act, as the old
-release did when it wrote it. The open says so, since it then takes as
-long as an upgrade without the build ahead; a build ahead run again
-after the act moves that cost to before the upgrade.
+again, told the act, as a rebuild is. So does every open that folds the
+whole log: one to rebuild, the upgrade's open where no build ahead fits,
+and one that finds no projection. An open to rebuild that can read the
+lists of acts in a projection of its own layout tells its fold those
+acts, and folds once. After such an open returns, no read answers a
+value an act erased, and none waits for the job that finishes the act.
+Before it returns, a reader open on a projection folded in place can
+answer one, until the second fold ends.
+
+A crash between the two folds does not lose this. A scratch is marked
+built last, after it was judged, so one a crash left before that is
+unfit and is not gone on from. A whole fold in place keeps a row of the
+store's own, written with its first page and cleared with the last page
+of a fold that met no act untold. Whoever takes the lease and finds the
+row, a writer's open, a standby taking over or a writer that lost its
+lease, goes on with the fold and, where it met an act untold, folds the
+whole log again, told, before it answers as the lease's holder. Until
+one has, a reader or a standby that has not taken over can answer an
+erased value from the fold the crash left in place, and so can a writer
+that lost its lease, in its own reads, until its next write has taken
+the lease again.
+
+The writer's open that goes on from a build ahead folds only the events
+after its mark. An act erasing values among those events does not cost
+the build: the open folds them and swaps, and the job beside the writer
+finishes the act (099); until it has, a read can answer the old value.
+A build ahead run again after the act and before the upgrade leaves the
+job nothing to finish.
 
 A swap refused `swap_busy`, because another handle has the projection
 open, is not the open's failure. A reader left running must not keep a

@@ -66,7 +66,8 @@ and does not make one.
   entry per key, not per write, and its position is that of the first
   write under its key. The row is
   kept the way the store already keeps its own rows beside recorded
-  outputs (`sys:kept`, `sys:timed`, `sys:forgotten`, `sys:removed`):
+  outputs (`sys:kept`, `sys:timed`, `sys:forgotten`, `sys:removed`, and
+  `sys:unjudged` for a whole fold in place not yet judged):
   under a reserved name, `sys:apart`, with the digest of the source and
   the delivery id as its input. The projection holds no delivery id in
   the clear for this, and a rebuild folds the same rows from the same

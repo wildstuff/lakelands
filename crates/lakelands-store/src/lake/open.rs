@@ -28,6 +28,8 @@ struct Opened {
     /// The log's last position as the open found it, before any fold.
     tip_at: u64,
     older: Option<String>,
+    /// An open to rebuild found a projection of this layout.
+    readable: bool,
 }
 
 /// What every handle on the lake at `location` does before it folds or
@@ -45,6 +47,9 @@ fn opened(location: &Location, seams: &Seams, mode: OpenMode) -> Result<Opened> 
     let log_ends = opener.log_ends(location)?;
     let written = log::one_format(&location.lake, log_ends.as_ref())?;
     let tip_at = log_ends.map_or(0, |(_, tip)| tip.position.0);
+    // Asked of a handle of its own, gone again before the rebuild's opens:
+    // that one reads whatever layout it finds.
+    let readable = mode == OpenMode::Rebuild && opener.open(location, OpenMode::Read).is_ok();
     let (engine, older) = match opener.open(location, mode) {
         Err(e) if mode != OpenMode::Read && older_layout(&e).is_some() => {
             (opener.open(location, OpenMode::Rebuild)?, older_layout(&e))
@@ -71,6 +76,7 @@ fn opened(location: &Location, seams: &Seams, mode: OpenMode) -> Result<Opened> 
         written,
         tip_at,
         older,
+        readable,
     })
 }
 
@@ -177,6 +183,7 @@ impl Lake {
             written,
             tip_at,
             older: rebuilt_at_open,
+            readable,
         } = opened(location, &seams, mode)?;
         let rebuilds = mode == OpenMode::Rebuild || rebuilt_at_open.is_some();
         let began = std::time::Instant::now();
@@ -201,11 +208,17 @@ impl Lake {
             OpenMode::Rebuild => Beside::Open,
             _ => Beside::Resume,
         };
+        // A projection of this layout lists the acts, so the open to
+        // rebuild tells them as [`Turn::rebuild`] does, and folds once.
         let built = match rebuilds {
+            true if readable => {
+                lake.rebuild_held(&mut lake.writer())?;
+                Swapped::Kept
+            }
             true => lake.rebuilt_beside(&mut lake.writer(), how)?,
             false => Swapped::Kept,
         };
-        if rebuilds && !matches!(built, Swapped::In(_)) {
+        if rebuilds && !readable && !matches!(built, Swapped::In(_)) {
             lake.engine.projection().clear()?;
         }
         let said = rebuilt_at_open.map(|why| match built {
@@ -308,21 +321,7 @@ impl Lake {
         builder.level(Level::Tip, log_ends.map_or(0, |(_, tip)| tip.position.0));
         let mut w = builder.writer();
         w.rebuilding = builder.engine.projection().folded_through()?.is_none();
-        let built = builder.build(&mut w, false)?;
-        let (list, acts) = builder.acts_listed()?;
-        if !list.values().chain(acts.values()).any(|s| s == "owed") {
-            return Ok(built);
-        }
-        let view = builder.engine.view(None)?;
-        w.removals = crate::remove::told(&builder, view.as_ref())?;
-        drop(view);
-        w.rebuilding = true;
-        let again = builder.build(&mut w, true)?;
-        Ok(Built {
-            ahead: None,
-            events: built.events + again.events,
-            ..again
-        })
+        builder.build_told(&mut w, false, false)
     }
 
     /// The declarations in force at the log's tip, read beside any writer:
