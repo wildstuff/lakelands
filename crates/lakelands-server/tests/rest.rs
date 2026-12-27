@@ -581,6 +581,8 @@ async fn a_narrowed_stream_follows_the_head_as_its_reader() {
     c.declare(&common::owner(), Declaration::Verb(verb))
         .await
         .unwrap();
+    // Nor is a write of a field the clerk is not shown.
+    upsert("secret", "MARK").await;
     let hidden = store.head().await.unwrap().0;
     upsert("status", "paid").await;
     let (after, _, data, _) = tokio::time::timeout(wait, events.next())

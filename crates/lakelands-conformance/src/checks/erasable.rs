@@ -19,7 +19,7 @@ use crate::prelude::*;
 
 check!(
     SEALED_IN_THE_LOG = a_sources_value_of_an_erasable_field_is_sealed_in_the_log_and_read_plain,
-    "058, 083: a source's value of an erasable field enters the log as `record_ingested` with `sealed` naming the key's version and the field, the patch leaving the value out and `sealed.box` holding it as base64 that is not the plaintext, while a field that is not erasable stays plaintext in the patch; the record reads the plaintext, at the head and after a rebuild; the same value sent again against the same state appends nothing, the same value on another record seals to another box, and a value that returns after another (A, B, A) appends again; with no key store bound such a value is refused as unbound and nothing is appended",
+    "058, 083: a source's value of an erasable field enters the log as `record_ingested` with `sealed` naming the key's version and the field, the patch leaving the value out and `sealed.box` holding it as base64 that is not the plaintext, while a field that is not erasable stays plaintext in the patch; a poll by a reader not shown the sealed field withholds the event; the record reads the plaintext, at the head and after a rebuild; the same value sent again against the same state appends nothing, the same value on another record seals to another box, and a value that returns after another (A, B, A) appends again; with no key store bound such a value is refused as unbound and nothing is appended",
     reopens
 );
 
@@ -400,6 +400,15 @@ async fn a_sources_value_of_an_erasable_field_is_sealed_in_the_log_and_read_plai
         sealed == Some((&k, vec!["name".into()])),
         "the event's `sealed` names key `{k}` and the field `name`; it is {:?}",
         e.sealed
+    );
+    let grant = json!({"default": "read", "types": {"person": {"fields": {"name": "none"}}}});
+    let who = super::only::holder(store.as_ref(), "nameless", grant);
+    let (feed, all) = (store.feed(), Default::default());
+    let batch = feed.poll(&who, before.next(), &all, u32::MAX).await;
+    let told = batch.must("polling without `name`")?.events;
+    ensure!(
+        told.iter().all(|t| t.position != e.position),
+        "a reader not shown `name` was told the event that seals it"
     );
     let base64 = boxed(e).is_some_and(|s| !s.is_empty() && s.len() % 4 == 0)
         && plain_outside_box(e, &["Ada"]);

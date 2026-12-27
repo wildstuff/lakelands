@@ -2,8 +2,12 @@
 //! and one record by key.
 
 use super::*;
+use std::collections::HashMap;
+
 use crate::purge::came_from;
+use lakelands_api::engine::About;
 use lakelands_api::seam::kept_name;
+use lakelands_core::feed::Carries;
 
 impl<'a> Reader<'a> {
     /// `find`.
@@ -585,6 +589,89 @@ impl<'a> Reader<'a> {
             .map(admitted)
             .and_then(|r| self.sight.visible(&decl, &r, get.with_meta))
             .ok_or_else(missing)
+    }
+
+    /// What a judged poll asks of this reader.
+    pub fn follower(&self) -> Result<Follower<'_, 'a>> {
+        Ok(Follower {
+            reader: self,
+            renames: self.lake.renames(Some(self.view.as_ref()))?,
+            types: HashMap::new(),
+            records: HashMap::new(),
+        })
+    }
+}
+
+/// A reader of the change feed: which events it is told, every type and
+/// record judged once
+/// (`docs/decisions/004-the-change-feed-is-the-log.md` §A poll is judged
+/// as its reader).
+pub struct Follower<'r, 'a> {
+    reader: &'r Reader<'a>,
+    renames: Vec<Renamed>,
+    types: HashMap<TypeName, bool>,
+    records: HashMap<(TypeName, RecordKey), bool>,
+}
+
+impl Follower<'_, '_> {
+    /// Whether it is told an event at `at`: it may read each type the event
+    /// is `about` and get each record, and the event `carries` nothing the
+    /// reader is not shown. An event about no type is the lake's, told only
+    /// to one who reads everything.
+    pub fn follows(&mut self, at: Position, about: &[About], carries: &Carries<'_>) -> bool {
+        about.iter().all(|a| match (&a.ty, &a.key) {
+            (None, _) => false,
+            (Some(ty), None) => self.reads(ty),
+            (Some(ty), Some(key)) => self.record(ty, key),
+        }) && self.shown(at, carries)
+    }
+
+    fn reads(&mut self, ty: &TypeName) -> bool {
+        let read = || self.reader.may_read(ty).is_ok();
+        *self.types.entry(ty.clone()).or_insert_with(read)
+    }
+
+    fn record(&mut self, ty: &TypeName, key: &RecordKey) -> bool {
+        let of = (ty.clone(), key.clone());
+        let judged = || self.reader.may_follow(ty, key);
+        self.reads(ty) && *self.records.entry(of).or_insert_with(judged)
+    }
+
+    /// Whether what an event at `at` carries is what the reader is shown at
+    /// the head. A name a later migration took from a field, or from its
+    /// type, is held: what bears it now is another.
+    fn shown(&mut self, at: Position, carries: &Carries<'_>) -> bool {
+        let reader = self.reader;
+        let sight = &reader.sight;
+        let moved = |r: &Renamed, ty: &TypeName, f: &FieldName| {
+            r.at > at
+                && r.ty == *ty
+                && (r.to.is_some() || r.renames.iter().any(|(old, _)| old == f))
+        };
+        match carries {
+            Carries::Nothing => true,
+            Carries::Reason => sight.sees_restricted(),
+            Carries::Fields {
+                ty,
+                fields,
+                rekeyed,
+            } => {
+                let shown = |f: &&FieldName| {
+                    !self.renames.iter().any(|r| moved(r, ty, f))
+                        && (reader.named_type(ty).ok())
+                            .and_then(|d| Some((d, d.field(f)?)))
+                            .is_some_and(|(d, f)| sight.shows_everywhere(d, f))
+                };
+                fields.iter().all(shown) && rekeyed.iter().all(|k| self.record(&k.ty, &k.to))
+            }
+            Carries::ValuesOf { value_type, types } => types.iter().all(|ty| {
+                reader.named_type(ty).is_ok_and(|d| {
+                    let of = |f: &&FieldDecl| f.ty.value_type.as_ref() == Some(*value_type);
+                    let mut of = d.fields.iter().filter(of).peekable();
+                    of.peek().is_some() && of.all(|f| sight.shows_everywhere(d, f))
+                })
+            }),
+        }
     }
 }
 
