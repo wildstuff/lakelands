@@ -348,7 +348,10 @@ pub trait ChangeFeed: Send + Sync {
     /// an event about a record `who` may not read, or carrying a field it
     /// is not shown on every record, is passed over, still
     /// counted among those examined, `next` moving past it
-    /// (`docs/decisions/004-the-change-feed-is-the-log.md`). The store's
+    /// (`docs/decisions/004-the-change-feed-is-the-log.md`). One who does
+    /// not read everything is told each event with its `prev` and `hash`
+    /// zero and cannot verify the chain
+    /// (`docs/decisions/037-the-feed-over-a-network-door.md`). The store's
     /// own consumers read as an owner.
     async fn poll(
         &self,

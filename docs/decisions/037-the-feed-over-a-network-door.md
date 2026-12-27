@@ -8,19 +8,25 @@ principal's poll of the store's feed is
 (`docs/decisions/004-the-change-feed-is-the-log.md`, "A poll is judged
 as its reader"). One that reads every field of every record, withheld
 records included (`Grants::reads_everything` in `lakelands-api`), gets
-the log as it is. Any other gets the events it may be told, each as the
-log holds it, and none it may not.
+the log as it is. Any other gets the events it may be told, each with
+its content whole and without its link in the hash chain, and none it
+may not.
 
 The rule is the store's, not a transport's: a door hands its caller to
 the feed and adds no judgement of its own.
 
-No event is rewritten for its reader: one is told whole or not at all,
-so its bytes are the log's bytes. An event that carries one field its
+No event's content is rewritten for its reader: it is told whole or not
+at all. An event that carries one field its
 reader is not shown is therefore not told, the readable fields beside it
 included; the reader finds those through `get`. A field that a
 `hide_where` of its grant can lower counts as not shown on every record:
 the condition at the head says nothing of what it said when the value
 was written.
+
+A reader that does not read everything is told each event with `prev`
+and `hash` zero, whether or not the event before it was withheld, and
+cannot verify the chain. The feed does this where it judges the poll, so
+every door answers alike.
 
 ## Why
 
@@ -31,10 +37,17 @@ its own could differ from the store it serves, and a client of a remote
 lake would read another feed than the store's.
 
 Removing values from an event would make it something other than the
-log: it would no longer match its hash, and a relay could not tell a
-masked event from a corrupted one. A consumer that verifies the hash
-chain therefore reads as a principal that reads everything, as relays,
-workers and deliverers do.
+log, and its reader could not tell a value left out from one never
+written.
+
+The two hashes are left out because they say something of withheld
+events. `prev` is the hash of the event before, so a reader that guesses
+a withheld value, and the little else of that event it does not know,
+could check the guess against it. Leaving out `prev` alone, or only
+after a gap, is not enough: an event's own `hash` covers its `prev`, and
+the next event's `prev` is that hash, so either still checks the guess.
+A consumer that verifies the hash chain therefore reads as a principal
+that reads everything, as relays, workers and deliverers do.
 
 ## What it is not
 
@@ -61,4 +74,5 @@ workers and deliverers do.
   it and the refusal went (lakelands#1957).
 - "Told whole or not at all" was applied to the record and not to its
   fields, so an event was told whole to a reader whose grant holds back
-  a field it carries. It is now withheld.
+  a field it carries. It is now withheld, and the events told beside it
+  no longer carry the hashes a withheld value could be guessed by.

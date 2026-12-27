@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::describe::{LakeDescription, TypeDescription};
 use lakelands_api::engine::OpenMode;
+use lakelands_api::event::Digest;
 use lakelands_api::location::Location;
 use lakelands_api::ontology::FieldDecl;
 use lakelands_api::principal::WriteContext;
@@ -1974,6 +1975,12 @@ impl ChangeFeed for Feed {
                 let mut kept = followed(&lake, who, &filter.types, &events)?.into_iter();
                 let both = events.into_iter().zip(ends);
                 (events, ends) = both.filter(|_| kept.next().unwrap_or(false)).unzip();
+                // Either hash covers the event before, which may be withheld,
+                // and a guess of its value could be checked by it (037).
+                for e in &mut events {
+                    e.prev = Digest::zero();
+                    e.hash = Digest::zero();
+                }
                 overruled.retain(|p| events.binary_search_by_key(p, |e| e.position).is_ok());
             }
             ends.dedup();

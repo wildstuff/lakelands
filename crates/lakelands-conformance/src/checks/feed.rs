@@ -3,6 +3,7 @@
 //! `docs/decisions/001-the-log-is-the-truth.md`).
 
 use lakelands_api::SetOff;
+use lakelands_api::event::{Digest, Event};
 use lakelands_api::ontology::StorageKind::{Number, Text};
 
 use crate::fixture::{source_record, type_of, upsert};
@@ -56,7 +57,7 @@ async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
 }
 
 check! { AS_ITS_READER = a_poll_answers_what_its_reader_may_read, "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself; and a wait is asked as a reader too (lakelands#1963): one confined to one type, waiting past a write of a type it may not read, gets a head no further than the head its own poll then reads, and a principal of another lake is refused the wait as it is refused the poll" }
-check! { HELD_FIELDS = a_poll_tells_no_change_that_carries_a_field_its_reader_is_not_shown, "004 and 037, extended: a poll tells a reader a change only if it is shown, on every record of the type, each field the change carries; else the event is withheld whole, whatever the filter, and `next` moves past it. A field at `none`, at `masked`, or that a `hide_where` of the grant can lower is held, whatever the condition says of the record now: a write made while it held is withheld after the record left it, was retired and came back, or was given a new key and its old one was used again. Withheld are a write that sets, clears or seals such a field, a link and a fed record that carry it, a write under a name since renamed, declared again or not, or since dropped, a type declared or migrated with an `initial` for it, a migration that fills it, one that gives a new key to a record the reader may not get, a value type's values renamed under it, and a setting that names it to a reader not told the setting; a change of readable fields alone, a retirement and a release are told; the reason a record was restricted for is told only to a reader with `restricted`; and one who reads everything is told them all" }
+check! { HELD_FIELDS = a_poll_tells_no_change_that_carries_a_field_its_reader_is_not_shown, "004 and 037, extended: a poll tells a reader a change only if it is shown, on every record of the type, each field the change carries; else the event is withheld whole, whatever the filter, and `next` moves past it. A field at `none`, at `masked`, or that a `hide_where` of the grant can lower is held, whatever the condition says of the record now: a write made while it held is withheld after the record left it, was retired and came back, or was given a new key and its old one was used again. Withheld are a write that sets, clears or seals such a field, a link and a fed record that carry it, a write under a name since renamed, declared again or not, or since dropped, a type declared or migrated with an `initial` for it, a migration that fills it, one that gives a new key to a record the reader may not get, a value type's values renamed under it, and a setting that names it to a reader not told the setting; a change of readable fields alone, a retirement and a release are told; the reason a record was restricted for is told only to a reader with `restricted`; and one who reads everything is told them all. Every event told to a reader that does not read everything has `prev` and `hash` zero, since each covers the event before, which may be withheld, and a guess of its value could be checked by it; one who reads everything gets both as the log holds them" }
 check! { WAIT_ENDS_AT_THE_NEXT_APPEND = a_wait_ends_at_the_next_append, "004, extended (lakelands#1061): a wait on the feed past the head ends at the next append, while another caller writes, and answers the head a poll then reads up to, never past it: a poll from where the wait began answers that append; a wait past a head that nothing moves ends once its bound has passed and answers that head; a wait behind the head answers at once" }
 
 async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
@@ -1503,6 +1504,20 @@ async fn a_poll_tells_no_change_that_carries_a_field_its_reader_is_not_shown(sto
         for filter in [filter(&[], &[], &[]), filter(&[], &types, &[])] {
             let batch = s.feed().poll(&who, start.next(), &filter, u32::MAX).await;
             let batch = batch.must(&format!("polling as {name}"))?;
+            let zero = Digest::zero();
+            let linked = |e: &Event| e.prev != zero && e.hash != zero;
+            let bare = |e: &Event| e.prev == zero && e.hash == zero;
+            if !(batch.events.iter()).all(|e| {
+                if name == "everything" {
+                    linked(e)
+                } else {
+                    bare(e)
+                }
+            }) {
+                wrong.push(format!(
+                    "{name}, {filter:?}: `prev` or `hash` is not as due"
+                ));
+            }
             if batch.next <= batch.head {
                 wrong.push(format!("{name}: `next` stopped at {}", batch.next));
             }
