@@ -1056,8 +1056,10 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// commit in doubt, and how many are refused so, appending nothing; either
 /// gives the lease up first (126); and how many output rows of a seam
 /// outside `sys:` the projection was asked to put (lakelands#2105); and
-/// how many of the next swaps find another reader.
-pub type Fails = Arc<[AtomicU32; 21]>;
+/// how many of the next swaps find another reader; and the write below
+/// the store, a clear, a commit, a scratch's mark or a swap, from which on
+/// all fail, as a process that dies there makes none (0: none).
+pub type Fails = Arc<[AtomicU32; 22]>;
 
 /// The harness's engine with a projection whose next reclaims and
 /// clears fail as [`Fails`] says (lakelands#1161).
@@ -1129,6 +1131,18 @@ fn fails(fails: &Fails, i: usize) -> bool {
     n.load(Ordering::SeqCst) > 0 && n.fetch_sub(1, Ordering::SeqCst) > 0
 }
 
+/// Refuses a write once the writer is dead, as index 21 of [`Fails`] says.
+fn alive(fails: &Fails) -> lakelands_api::Result<()> {
+    match fails[21].load(Ordering::SeqCst) {
+        0 => Ok(()),
+        1 => Err(crashed()),
+        left => {
+            fails[21].store(left - 1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+}
+
 impl EngineOpener for ReclaimsOpener {
     fn name(&self) -> &str {
         self.inner.name()
@@ -1148,7 +1162,9 @@ impl EngineOpener for ReclaimsOpener {
     ) -> lakelands_api::Result<Box<dyn lakelands_api::engine::LakeEngine>> {
         // A rebuild beside the projection clears and folds the scratch:
         // its clears and commits count and fail as the projection's do.
-        let inner = self.inner.open_scratch(location)?;
+        // With no scratch it folds in place, as after a swap refused.
+        let inner = self.inner.open_scratch(location);
+        let inner = inner.inspect_err(|_| self.fails[20].store(0, Ordering::SeqCst))?;
         Ok(Reclaims::new(inner, &self.fails, &self.inner, location))
     }
     fn open(
@@ -1169,9 +1185,11 @@ impl lakelands_api::engine::LakeEngine for Reclaims {
         self.inner.name()
     }
     fn mark_built(&self) -> lakelands_api::Result<Option<Position>> {
+        alive(&self.fails)?;
         self.inner.mark_built()
     }
     fn swap(&self, lease: &Lease) -> lakelands_api::Result<Option<Position>> {
+        alive(&self.fails)?;
         if fails(&self.fails, 20) {
             let lake = self.lake().to_string();
             return Err(Error::unavailable(Situation::SwapBusy { lake }));
@@ -1298,6 +1316,7 @@ impl ProjectionStore for Reclaims {
         {
             return Err(crashed());
         }
+        alive(&self.fails)?;
         self.inner.projection().commit(through)
     }
     fn rollback(&self) {
@@ -1414,6 +1433,7 @@ impl ProjectionStore for Reclaims {
         if fails(&self.fails, 1) {
             return Err(crashed());
         }
+        alive(&self.fails)?;
         self.inner.projection().clear()?;
         self.fails[4].fetch_add(1, Ordering::SeqCst);
         Ok(())

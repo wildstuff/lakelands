@@ -110,6 +110,16 @@ impl Lake {
             // A `begin` that is refused leaves the writer behind like any
             // other failure of the fold: the events are in the log.
             projection.begin()?;
+            // A whole fold in place says so with its first page: until its
+            // last, whoever takes the lease and finds it judges it.
+            let in_place = of_log && !scoped && w.lease.is_some();
+            let whole = in_place && events[0].position == Position::GENESIS;
+            let unjudged = |stands: bool, at| {
+                projection.put_output(UNJUDGED, &Digest::zero(), &Value::from(stands), at)
+            };
+            if whole {
+                unjudged(true, Position::GENESIS)?;
+            }
             let mut view = self.scoped.view(self.engine.view(None)?);
             for (i, e) in events.iter().enumerate() {
                 self.scoped
@@ -149,7 +159,12 @@ impl Lake {
             }
             self.scoped.reads_at(last.position);
             self.flush(w, view.as_ref(), &mut staged, events, owed)?;
-            self.decide_whole(w, view.as_ref(), &mut staged)
+            self.decide_whole(w, view.as_ref(), &mut staged)?;
+            let ends = in_place && w.tip.as_ref().is_some_and(|t| t.0 == last.position);
+            if ends && (whole || self.unjudged()?) && !untold(view.as_ref(), &staged)? {
+                unjudged(false, last.position)?;
+            }
+            Ok(())
         })()
         .and_then(|()| self.commit_at(projection, last.position));
         match result {
@@ -1628,6 +1643,7 @@ impl Lake {
         let began = std::time::Instant::now();
         self.level(Level::Rebuilding, 1);
         self.level(Level::FoldFrom, 0);
+        w.from_owed = false;
         // Told ended however the rebuild ends, a panic out of it included.
         let ended = Told(self, Level::Rebuilding, 0);
         let folded = (|| {
@@ -1644,7 +1660,8 @@ impl Lake {
             w.ontology = Ontology::default().named();
             w.settings = BTreeMap::new();
             // A page at a time: a rebuild in place that stops is continued
-            // by the next fold from where it committed, as a failed fold is.
+            // by the next fold from where it committed, as a failed fold
+            // is, and by the next to take the lease, who finds it [`UNJUDGED`].
             w.rebuilding = true;
             let folded = self.fold_from(w, Position::GENESIS);
             w.rebuilding = false;
@@ -1677,11 +1694,12 @@ impl Lake {
     }
 
     /// Fold the log into this lake's scratch, on `w`, from where it is
-    /// folded through to the log's tip, and mark it built there. `whole`
-    /// empties it first, so the whole log is folded. The fold is the
+    /// folded through to the log's tip. `whole` empties it first, so the
+    /// whole log is folded. It is not marked built: [`Self::build_told`]
+    /// judges it first. The fold is the
     /// writer's, under the flag `w.rebuilding` holds, and is told the acts
     /// `w.removals` holds.
-    pub(super) fn build(&self, w: &mut Writer, whole: bool) -> Result<Built> {
+    fn build(&self, w: &mut Writer, whole: bool) -> Result<Built> {
         if whole {
             self.engine.projection().clear()?;
         }
@@ -1694,13 +1712,43 @@ impl Lake {
         }
         let from = folded.map_or(Position::GENESIS, Position::next);
         self.fold_from(w, from)?;
-        let through = self.engine.mark_built()?;
+        let through = self.engine.projection().folded_through()?;
         let events = through.map_or(0, |t| (t.0 + 1).saturating_sub(from.0));
         Ok(Built {
             ahead: folded,
             through,
             events,
         })
+    }
+
+    /// [`Self::build`], and the whole log again, told the acts, where the
+    /// fold met one that erased values untold: what is built holds nothing
+    /// an act erased. With `tail`, an act met past a build ahead is left to
+    /// the job beside the writer (099), so the build ahead is not lost.
+    /// It is marked built last: a scratch a crash left before that is
+    /// unfit, and removed by whoever opens it next.
+    pub(super) fn build_told(&self, w: &mut Writer, whole: bool, tail: bool) -> Result<Built> {
+        let mut built = self.build(w, whole)?;
+        if !(tail && built.ahead.is_some()) && self.met_untold()? {
+            w.removals = crate::remove::told(self, self.engine.view(None)?.as_ref())?;
+            w.rebuilding = true;
+            built.events += self.build(w, true)?.events;
+            built.ahead = None;
+        }
+        built.through = self.engine.mark_built()?;
+        Ok(built)
+    }
+
+    /// Whether a whole fold in place began and was not judged
+    /// ([`UNJUDGED`]).
+    pub(super) fn unjudged(&self) -> Result<bool> {
+        let kept = self.engine.view(None)?.output(UNJUDGED, &Digest::zero())?;
+        Ok(kept.is_some_and(|(_, v)| v == true))
+    }
+
+    /// Whether the projection lists an act its fold met untold.
+    pub(super) fn met_untold(&self) -> Result<bool> {
+        untold(self.engine.view(None)?.as_ref(), &Staged::default())
     }
 
     /// Build the scratch beside this lake's projection as `how` says, and
@@ -1726,6 +1774,14 @@ impl Lake {
         let Some(mut builder) = Lake::scratch(&self.location, &self.seams)? else {
             return Ok(Swapped::Kept);
         };
+        // A mark a build ahead left would pass for this one's, were it cut
+        // short at the same event: it goes first.
+        let marked = builder.engine.projection().folded_through()?.is_some();
+        if marked && how != Beside::Resume {
+            drop(builder);
+            Lake::discard_ahead(&self.location, self.seams.clone())?;
+            builder = Lake::scratch(&self.location, &self.seams)?.ok_or_else(no_lease)?;
+        }
         // Proven by the scratch's lists: the projection may be of an older layout.
         let mut keys = (*self.keys).clone();
         keys.log = Some(builder.engine.clone());
@@ -1753,7 +1809,7 @@ impl Lake {
             };
             lend(w, &mut b);
             b.rebuilding = how == Beside::Rebuild;
-            let built = builder.build(&mut b, how != Beside::Resume);
+            let built = builder.build_told(&mut b, how != Beside::Resume, true);
             lend(w, &mut b);
             built?
         };
@@ -1828,6 +1884,20 @@ pub(crate) enum Swapped {
     /// caller folds in place. True where a build ahead the open would
     /// have gone on from was removed.
     Busy(bool),
+}
+
+/// The store's own seam that says whether the whole log is being folded
+/// in place and not yet judged ([`Lake::met_untold`]): written with the
+/// first page, since an empty projection keeps no row, and `false` with
+/// the last page of a fold that met no act untold. Whoever takes the lease
+/// and finds it judges the fold before it answers ([`Lake::catch_up_in`]).
+const UNJUDGED: &str = "sys:unjudged";
+
+/// Whether `view` under `staged` lists an act its fold met untold.
+fn untold(view: &dyn ProjectionView, staged: &Staged) -> Result<bool> {
+    let list = forgotten_list(view, staged)?;
+    let acts = crate::remove::removed_list(view, staged)?;
+    Ok(list.values().chain(acts.values()).any(|s| s == "owed"))
 }
 
 /// How a build beside the projection begins.
