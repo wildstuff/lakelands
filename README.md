@@ -181,7 +181,7 @@ terrain Lakelands is built for, and where it is not the right tool.
 > **Status: `0.44.0`.** Lakelands `0.44.0` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1473 checks through the doors and 112 through the
+> conformance suite (1474 checks through the doors and 112 through the
 > engine seam), with 135 decision records and the event log at format
 > version 32, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
