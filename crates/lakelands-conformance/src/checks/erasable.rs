@@ -49,7 +49,13 @@ check!(
 
 check!(
     KEY_LEFT = a_key_computed_from_an_erasable_field_is_left_only_where_it_says_the_value,
-    "058, extended: in a lake that declares a key computed from an erasable field, as an older version took it, the computed field comes to read no erasable field, by a declaration or a migration, renamed or not, only where each record that keeps its value has that value in its key, at the field's place, escaped as a key is; one live record updated under its key since, or a retired one where the field is computed from others, has it refused as `erasable_dropped`; a record with no value there gives nothing away, and an occurrence is no part of the value; every such lake is still cured by another key with the field computed as it was, or dropped; no event holds the later value in plaintext",
+    "058, extended: in a lake that declares a key computed from an erasable field, as an older version took it, the computed field comes to read no erasable field, by a declaration or a migration, renamed or not, only where each record that keeps its value has that value in its key, at the field's place, escaped as a key is; one live record updated under its key since, or a retired one where the field is computed from others, has it refused as `erasable_dropped`; a record that never had a value there, or whose value was erased, does not count, and an occurrence is no part of the value; every such lake is still cured by another key with the field computed as it was, or dropped; no event holds the later value in plaintext",
+    given
+);
+
+check!(
+    KEY_LEFT_UNREAD = a_key_whose_value_cannot_be_read_is_not_left,
+    "058, 129, extended: where the host said a source's keys were left behind, a value that is there but cannot be read is not taken for none: a change by which a key's field comes to read no erasable field is refused as `erasable_dropped`, by a migration, renamed or not, or a declaration, of a live record or a retired one, with `field_meta` or without, and where the computation answers something in place of the value; another key with the field computed as it was, or dropped, is taken meanwhile, and so is a record whose value was erased; once the keys are back and the lake is rebuilt, a record whose value stands in its key is taken, one whose value does not is refused, and no event holds that value in plaintext",
     given
 );
 
@@ -1012,28 +1018,11 @@ async fn a_key_computed_from_an_erasable_field_is_left_only_where_it_says_the_va
                 .into_iter()
                 .chain(field.clone())
                 .collect();
-            let to = |key: &[&str]| {
-                let mut t = keyed(&ty, key, &["raw"], &fields)?;
-                for f in t.fields.iter_mut() {
-                    f.required = ["id", "plain"].contains(&f.name.as_str());
-                }
-                Ok::<_, Failure>(t)
-            };
-            let named = field.as_ref().map_or("grp", |f| f.0);
-            let renames = match named {
-                "g" => vec![("grp".into(), "g".into())],
-                _ => Vec::new(),
-            };
-            let migration = |t| lakelands_api::write::Migration {
-                renames: renames.clone(),
-                ..crate::fixture::migration(t)
-            };
+            let to = |key: &[&str]| lax(keyed(&ty, key, &["raw"], &fields)?);
             let what = format!("{ty}: {key:?} to {moved:?} with {field:?}, `raw` then {new:?}");
             let head = store.head().await.must("the head")?;
-            let answer = match moved {
-                Some(k) => l.cat.migrate(&l.own, migration(to(&[*k])?)).await.map(drop),
-                None => l.try_declare(to(key)?).await.map(drop),
-            };
+            let t = to(moved.as_ref().map_or(*key, std::slice::from_ref))?;
+            let answer = changed(&l, t, moved.is_some()).await;
             if let (Some(code), 2..) = (refused, n) {
                 wrong.extend(refused_like(&what, answer, &json!({ "code": code })).err());
                 if store.head().await.must("the head")? != head {
@@ -1062,6 +1051,157 @@ async fn a_key_computed_from_an_erasable_field_is_left_only_where_it_says_the_va
         let open = plain_outside_box(&e, &["ZSecret", "zsecret"]);
         ensure!(open, "the event at {} holds the later value", e.position);
     }
+    Ok(())
+}
+
+/// `t` with no field required but `id` and `plain`, so a record can lose
+/// its value.
+fn lax(mut t: lakelands_api::ontology::TypeDecl) -> Result<TypeDecl, Failure> {
+    for f in t.fields.iter_mut() {
+        f.required = ["id", "plain"].contains(&f.name.as_str());
+    }
+    Ok(t)
+}
+
+/// Changes a type to `t`, by a migration that is applied where `moved`,
+/// `grp` renamed to `g` where `t` has one, or else by a declaration.
+async fn changed(l: &Lake, t: TypeDecl, moved: bool) -> Result<(), Error> {
+    if !moved {
+        return l.try_declare(t).await.map(drop);
+    }
+    let mut m = crate::fixture::migration(t);
+    if m.to.fields.iter().any(|f| f.name.as_str() == "g") {
+        m.renames = vec![("grp".into(), "g".into())];
+    }
+    let report = l.cat.migrate(&l.own, m.clone()).await?;
+    let id = report.data.report_id;
+    l.cat.migrate_apply(&l.own, m, &id).await.map(drop)
+}
+
+async fn a_key_whose_value_cannot_be_read_is_not_left(store: Store, given: Given) -> Held {
+    let by = |e: &str| ("grp", json!({ "derived": e }));
+    let low = || by("lower(raw)");
+    let or = || by("if(raw is null, 'eve', lower(raw))");
+    let sent = || ("grp", json!("source"));
+    let g = || ("g", json!("source"));
+    // How `grp`, the key, is computed, whether the record is retired, what
+    // `grp` becomes, whether the key moves to `id`, whose value `raw` is,
+    // and whether the change is refused while `crm`'s keys are left behind.
+    let rows = [
+        (low(), false, Some(sent()), true, "crm", true),
+        (low(), true, Some(by("lower(plain)")), true, "crm", true),
+        (low(), false, Some(sent()), false, "crm", true),
+        (low(), true, Some(by("lower(plain)")), false, "crm", true),
+        (low(), false, Some(g()), true, "crm", true),
+        (or(), false, Some(sent()), true, "crm", true),
+        (low(), false, Some(low()), true, "crm", false),
+        (low(), false, None, true, "crm", false),
+        (low(), false, Some(sent()), true, "erp", false),
+    ];
+    // Each with and without provenance, `raw` its key's value or a later.
+    let each =
+        || (0..rows.len() * 4).map(|n| (format!("t{n}"), &rows[n / 4], n & 1 > 0, n & 2 > 0));
+    let typed = |ty: &str, key: &str, erp: bool, bare: bool, grp: Option<(&'static str, Value)>| {
+        // Beside an erased `raw`, `plain` is what was left behind.
+        let erasable = if erp { &["raw", "plain"][..] } else { &["raw"] };
+        let fields: Vec<_> = [("id", json!("source"))].into_iter().chain(grp).collect();
+        let mut t = lax(keyed(ty, &[key], erasable, &fields)?)?;
+        t.field_meta = !bare;
+        Ok::<_, Failure>(t)
+    };
+    let was = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&was), "with a key store").await?;
+    let mut older = Vec::new();
+    for (ty, (grp, _, _, _, from, _), bare, _) in each() {
+        let (l, erp) = (Lake::of(store.as_ref()), *from == "erp");
+        l.declare(typed(&ty, "grp", erp, bare, Some(sent()))?)
+            .await?;
+        let first = source_record(&ty, "eve", json!({"id": "0", "plain": "bob"}));
+        l.ingest("crm", vec![first]).await.must("a record")?;
+        older.push(Declaration::Type(typed(
+            &ty,
+            "grp",
+            erp,
+            bare,
+            Some(grp.clone()),
+        )?));
+    }
+    let store = crate::fixture::declared_below(store, &given, older).await?;
+    let store = again(&given.reopen, store, with(&was), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    for (ty, (_, retired, _, _, from, _), _, later) in each() {
+        for raw in ["Eve", "ZSecret"].iter().take(1 + usize::from(later)) {
+            let value = source_record(&ty, "eve", json!({ "raw": raw }));
+            l.ingest(from, vec![value]).await.must("a value")?;
+        }
+        if *retired {
+            l.retire(&ty, "eve").await?;
+        }
+    }
+    let erp = SourceId::from("erp");
+    let report = store.forget_preflight(&erp).await.must("a preflight")?;
+    let forgot = store.forget_source(&erp, Some(&report.report_id)).await;
+    forgot.must("forgetting `erp`")?;
+    let Some(location) = given.location.clone() else {
+        return Err(Failure::new("the harness names no location of the lake"));
+    };
+    let human = PrincipalKind::Human;
+    let ask = crate::Leaving {
+        source: None,
+        by: principal(store.as_ref(), human, "ops", Grants::default()),
+        preflight: false,
+    };
+    store.close().await.must("closing the lake")?;
+    let now = Arc::new(Keys::default());
+    match (given.leave)(location.clone(), with(&now), ask).await {
+        Err(Error::Unbound { .. }) => return Ok(()),
+        left => left.must("the act")?,
+    };
+    let store = again(&given.reopen, store, with(&now), "after the act").await?;
+    let l = Lake::of(store.as_ref());
+    let mut wrong = Vec::new();
+    for back in [false, true] {
+        if back {
+            now.restore(&was, (store.lake(), &"crm".into()));
+            store.rebuild().await.must("a rebuild")?;
+        }
+        for (ty, (_, _, grp, moved, from, left), bare, later) in each() {
+            if back && !left {
+                continue;
+            }
+            let what = format!("{ty}: {grp:?}, moved {moved}, bare {bare}, later {later}, {back}");
+            let key = if *moved { "id" } else { "grp" };
+            let t = typed(&ty, key, *from == "erp", bare, grp.clone())?;
+            let answer = changed(&l, t, *moved).await;
+            if *left && (later || !back) {
+                let said = json!({"code": "erasable_dropped"});
+                wrong.extend(refused_like(&what, answer, &said).err());
+            } else if let Err(e) = answer {
+                wrong.push(Failure::new(format!("{what}: {e}")));
+            }
+            if back && later && *moved {
+                let mut t = typed(&ty, "grp", false, bare, Some(sent()))?;
+                t.fields
+                    .iter_mut()
+                    .for_each(|f| f.required |= f.name.as_str() == "grp");
+                if changed(&l, t, true).await.is_ok() {
+                    wrong.push(Failure::new(format!("{what}: the later value makes a key")));
+                }
+            }
+        }
+    }
+    for e in log_events(store.as_ref()).await? {
+        if !plain_outside_box(&e, &["ZSecret", "zsecret"]) {
+            wrong.push(Failure::new(format!(
+                "{} holds the later value",
+                e.position
+            )));
+        }
+    }
+    ensure!(
+        wrong.is_empty(),
+        "each answers as it must; not so: {wrong:#?}"
+    );
     Ok(())
 }
 

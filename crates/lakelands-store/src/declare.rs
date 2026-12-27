@@ -665,8 +665,8 @@ fn key_from_erasable<'t>(t: &'t TypeDecl, by: Option<&str>) -> Option<&'t FieldN
 /// is not; a migration, which alone brings `renames`, builds no key from one
 /// or from a field computed from one, for it reads the stored values; and
 /// none computed from one comes to read none while a record `held` keeps a
-/// value of it that its key does not say: any may where it is written, a
-/// retired one where it is computed.
+/// value of it that its key does not say or that cannot be read: any may
+/// where it is written, a retired one where it is computed.
 pub(crate) fn seal_kept(
     was: &TypeDecl,
     to: &TypeDecl,
@@ -693,10 +693,9 @@ pub(crate) fn seal_kept(
     if let (Some(k), true) = (key, renames.is_some()) {
         return refuse(k, Case::ErasableKey);
     }
-    // An older lake may have computed a part of its key so. Where each
-    // record's value still stands in that record's key, the log says it
-    // already, and the field is cured; a source may have sent another since
-    // under the same key, which stands nowhere else.
+    // An older lake may have computed a part of its key so, and is cured
+    // where each record's key says the value. Where one record holds a value
+    // its key does not have, the change is refused as for any other field.
     let erasable = those(to, |f| f.erasable);
     for f in &to.fields {
         let left = of.contains(&f.name) && !reads(to, &f.name, &erasable);

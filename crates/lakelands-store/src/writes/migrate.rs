@@ -218,25 +218,30 @@ pub(super) fn stored(view: &dyn ProjectionView, ty: &TypeName) -> Result<u64> {
 }
 
 /// Whether `ty` holds a record, a `retired` one where that is asked; of a
-/// field `f` of its key, one whose value is not its key's own part there.
+/// field `f` of its key, one whose value is not its key's own part there,
+/// or cannot be read now, as `f` or a field it is computed from was left
+/// behind.
 pub(super) fn held(
     view: &dyn ProjectionView,
     ty: &TypeDecl,
     (f, retired): (&FieldName, bool),
 ) -> Result<bool> {
     let at = ty.key.iter().position(|k| k == f);
-    let said = |r: &StoredRecord, at| match r.fields.get(f) {
-        None | Some(Value::Null) => true,
-        Some(v) => {
-            let part = lakelands_api::key::key_component(v);
-            part.is_some_and(|p| r.key.as_str().split(':').nth(at) == Some(&p))
-        }
+    let said = |r: &StoredRecord, at| {
+        let left = |(g, m): (&FieldName, &lakelands_api::record::FieldMeta)| {
+            m.left_behind && crate::declare::reads(ty, f, std::slice::from_ref(g))
+        };
+        // Asked first: an expression may answer a value without its input.
+        !r.meta.iter().any(left)
+            && match r.fields.get(f) {
+                None | Some(Value::Null) => true,
+                Some(v) => lakelands_api::key::key_component(v)
+                    .is_some_and(|p| r.key.as_str().split(':').nth(at) == Some(&p)),
+            }
     };
-    let mut any = false;
-    crate::lake::walk(view, &ty.name, true, |r| {
-        any |= (!retired || r.retired) && !at.is_some_and(|at| said(&r, at));
-        Ok(())
-    })?;
+    let mut walk = crate::lake::Walk::new(view, &ty.name, true);
+    let any = walk.any(|r| (!retired || r.retired) && !at.is_some_and(|at| said(&r, at)));
+    walk.failed()?;
     Ok(any)
 }
 

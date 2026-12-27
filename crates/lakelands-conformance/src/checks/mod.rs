@@ -1003,6 +1003,7 @@ pub const ALL: &[Check] = &[
     erasable::KEY_COMPUTED,
     erasable::KEY_MOVED,
     erasable::KEY_LEFT,
+    erasable::KEY_LEFT_UNREAD,
     erasable::KEPT_KEY,
     erasable::KEY_MISSING,
     erasable::SEALED_OUTPUT,
