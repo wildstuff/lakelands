@@ -15,7 +15,9 @@ The rule is the store's, not a transport's: a door hands its caller to
 the feed and adds no judgement of its own.
 
 No event is rewritten for its reader: one is told whole or not at all,
-so its bytes are the log's bytes.
+so its bytes are the log's bytes. An event that carries one field its
+reader is not shown is therefore not told, the readable fields beside it
+included; the reader finds those through `get`.
 
 ## Why
 
@@ -54,3 +56,6 @@ workers and deliverers do.
   since the feed answered every caller as an owner. Once a poll was
   judged as its reader (lakelands#1914), the door handed its caller to
   it and the refusal went (lakelands#1957).
+- "Told whole or not at all" was applied to the record and not to its
+  fields, so an event was told whole to a reader whose grant holds back
+  a field it carries. It is now withheld.

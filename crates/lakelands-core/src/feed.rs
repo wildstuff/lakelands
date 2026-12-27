@@ -5,10 +5,11 @@
 //! answer always comes from the log (`docs/seams.md` §`ChangeFeed`).
 
 use lakelands_api::engine::About;
-use lakelands_api::event::EventBody;
-use lakelands_api::id::{RecordKey, TypeName};
+use lakelands_api::event::{Event, EventBody};
+use lakelands_api::id::{FieldName, RecordKey, TypeName, ValueTypeName};
 use lakelands_api::seam::FeedFilter;
-use lakelands_api::write::Declaration;
+use lakelands_api::write::{Declaration, Rekey};
+use serde_json::Value;
 
 /// The most positions an engine's index decides in one
 /// [`matching`](lakelands_api::engine::ProjectionView::matching) whose
@@ -70,6 +71,98 @@ pub fn about(body: &EventBody) -> Vec<About> {
         }];
     }
     about
+}
+
+/// What an event tells beside its kind and what it is [`about`], which a
+/// poll's reader has to be shown to be told the event
+/// (`docs/decisions/004-the-change-feed-is-the-log.md` §A poll is judged
+/// as its reader).
+#[derive(Debug, PartialEq)]
+pub enum Carries<'e> {
+    /// No field's value.
+    Nothing,
+    /// Fields of the record `key` of `ty`, each with the value the event
+    /// holds; none for one it holds sealed.
+    Fields {
+        /// The record's type.
+        ty: &'e TypeName,
+        /// The record's key.
+        key: &'e RecordKey,
+        /// Each field, and its value.
+        fields: Vec<(&'e FieldName, Option<&'e Value>)>,
+    },
+    /// Why a record was restricted, which no read answers.
+    Reason,
+    /// Fields of `ty` a migration gave a value on the records that held
+    /// none, and the records it gave another key.
+    Filled {
+        /// The type migrated.
+        ty: &'e TypeName,
+        /// The fields filled.
+        fields: &'e [FieldName],
+        /// Each record's old and new key.
+        rekeyed: &'e [Rekey],
+    },
+    /// Values of the fields of `types` whose value type is `value_type`.
+    ValuesOf {
+        /// The value type.
+        value_type: &'e ValueTypeName,
+        /// The types whose records hold them.
+        types: &'e [TypeName],
+    },
+}
+
+/// What `event` [carries](Carries). Every kind is named, so a new one says
+/// what it carries before it is told to anyone.
+pub fn carries(event: &Event) -> Carries<'_> {
+    match &event.body {
+        EventBody::RecordUpserted { ty, key, patch, .. }
+        | EventBody::RecordIngested { ty, key, patch, .. } => {
+            let sealed = event.sealed.iter().flat_map(|s| &s.fields);
+            let held = patch.iter().map(|(f, v)| (f, Some(v)));
+            let fields = held.chain(sealed.map(|f| (f, None))).collect();
+            Carries::Fields { ty, key, fields }
+        }
+        EventBody::RecordRestricted { .. } => Carries::Reason,
+        EventBody::Migrated {
+            migration, rekeyed, ..
+        } => Carries::Filled {
+            ty: &migration.to.name,
+            fields: &migration.fill,
+            rekeyed,
+        },
+        EventBody::ValueTypeMigrated {
+            declaration, types, ..
+        } => Carries::ValuesOf {
+            value_type: &declaration.name,
+            types,
+        },
+        // A type's shape, or a record's key and what became of it.
+        EventBody::Declared { .. }
+        | EventBody::RecordRetired { .. }
+        | EventBody::RecordUnrestricted { .. }
+        | EventBody::TriggerFired { .. }
+        | EventBody::TriggerDropped { .. }
+        | EventBody::ObjectSetChanged { .. } => Carries::Nothing,
+        // About no type: told to one who reads everything, unjudged.
+        EventBody::LakeCreated { .. }
+        | EventBody::LeaseTaken { .. }
+        | EventBody::SourceForgotten { .. }
+        | EventBody::ValuesRemoved { .. }
+        | EventBody::ValuesThinned { .. }
+        | EventBody::VerbCalled { .. }
+        | EventBody::WriteProposed { .. }
+        | EventBody::WriteAccepted { .. }
+        | EventBody::WriteRejected { .. }
+        | EventBody::OutputRecorded { .. }
+        | EventBody::Checkpoint { .. }
+        | EventBody::RecordQuarantined { .. }
+        | EventBody::QuarantineClosed { .. }
+        | EventBody::SourcePurged { .. }
+        | EventBody::ActWhole { .. }
+        | EventBody::ValuesErased { .. }
+        | EventBody::KeysLeftBehind { .. } => Carries::Nothing,
+    }
 }
 
 /// Whether `filter` admits an event of `kind` about `about`: its kind is

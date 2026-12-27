@@ -157,6 +157,14 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   caught up when `next` is past `head`, not when a batch is empty. A
   caught-up host calls `wait(next - 1, within)`, which ends at the
   lake's next append, instead of sleeping and polling (lakelands#1061).
+  A consumer that does not read everything is not told every change:
+  one that sets or clears a field its grant holds back (`none`, `masked`,
+  or a `hide_where` that holds) is withheld whole, with the readable
+  fields it wrote beside it, and so are a restriction's reason without
+  `restricted` and changes written under a name since renamed; `next`
+  moves past them. Such a consumer reads the record again through `get`
+  for its present readable fields, on a timer of its own where it must
+  not miss one, or is granted the field.
   It acknowledges on its own side. The host keeps the
   position it has read up to; the store keeps no consumer state. A relay onto a message bus is the
   host's code, never Lakelands'; the dedup key of a change is

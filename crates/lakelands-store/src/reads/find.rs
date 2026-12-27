@@ -2,8 +2,12 @@
 //! and one record by key.
 
 use super::*;
+use std::collections::HashMap;
+
 use crate::purge::came_from;
+use lakelands_api::engine::About;
 use lakelands_api::seam::kept_name;
+use lakelands_core::feed::Carries;
 
 impl<'a> Reader<'a> {
     /// `find`.
@@ -516,37 +520,47 @@ impl<'a> Reader<'a> {
         self.named_type(ty).map(drop)
     }
 
-    /// Whether this reader may follow the changes of record `key` of `ty`:
-    /// whether [`Self::get`] answers it as the head holds it, retired or
-    /// not, so that its owner hears of its retirement.
-    pub fn may_follow(&self, ty: &TypeName, key: &RecordKey) -> bool {
+    /// The record `key` of `ty` as the head holds it, retired or not, where
+    /// [`Self::get`] answers it to this reader, who then follows its
+    /// changes and so hears of its retirement.
+    fn may_follow(&self, ty: &TypeName, key: &RecordKey) -> Option<StoredRecord> {
         let get = Get {
             key: key.clone(),
             with_meta: false,
             params: Default::default(),
             at: Default::default(),
         };
+        let decl = self.named_type(ty).ok()?;
         let retired = self.retired.replace(true);
-        let follows = self.get(ty, &get).is_ok();
+        let held = self.held_by_key(decl, &get);
         self.retired.set(retired);
-        follows
+        let held = held.ok().flatten()?;
+        self.sight.visible(decl, &held, false).map(|_| held)
     }
 
     /// `get`.
     pub fn get(&self, ty: &TypeName, get: &Get) -> Result<Record> {
         let decl = self.named_type(ty)?.clone();
-        self.bind_params(&decl, &get.params)?;
-        let missing = || Error::NotFound {
-            missing: Missing::Record {
-                ty: ty.clone(),
-                key: get.key.clone(),
-            },
-        };
-        let stored = if let Some(kept) = self.kept(&decl)? {
+        self.held_by_key(&decl, get)?
+            .and_then(|r| self.sight.visible(&decl, &r, get.with_meta))
+            .ok_or_else(|| Error::NotFound {
+                missing: Missing::Record {
+                    ty: ty.clone(),
+                    key: get.key.clone(),
+                },
+            })
+    }
+
+    /// The record `get` names of the type `decl` declares, before its
+    /// fields are judged.
+    fn held_by_key(&self, decl: &TypeDecl, get: &Get) -> Result<Option<StoredRecord>> {
+        let ty = &decl.name;
+        self.bind_params(decl, &get.params)?;
+        let stored = if let Some(kept) = self.kept(decl)? {
             self.kept_by_key(ty, kept, std::slice::from_ref(&get.key))?
                 .pop()
         } else if decl.view.is_some() {
-            let found = (self.records(&decl, None)?.into_iter()).find(|r| r.key == get.key);
+            let found = (self.records(decl, None)?.into_iter()).find(|r| r.key == get.key);
             // A group the view left out is refused, naming the innermost
             // view that left one out; a view that left none out itself
             // but read through one that did cannot say a key is not there.
@@ -563,9 +577,9 @@ impl<'a> Reader<'a> {
             found
         } else {
             let held = self.at_read(ty, self.view.get(ty, &get.key)?.into_iter().collect())?;
-            let ends = self.admitted_ends(&decl, &held)?;
+            let ends = self.admitted_ends(decl, &held)?;
             let mut held = held.into_iter().zip(ends);
-            let found = held.find(|(r, ends)| *ends && self.live(&decl, r));
+            let found = held.find(|(r, ends)| *ends && self.live(decl, r));
             // A key a thinning took is refused, naming its horizon (102).
             if found.is_none()
                 && let Some(before) = self.view.thinned_at(ty, &get.key)?
@@ -577,14 +591,105 @@ impl<'a> Reader<'a> {
         };
         // A read that admits retired records ([`Self::may_follow`]) answers
         // one as it was held, which `visible` would take for not there.
-        let admitted = |mut r: StoredRecord| {
+        Ok(stored.map(|mut r| {
             r.retired &= !self.retired.get();
             r
+        }))
+    }
+
+    /// What a judged poll asks of this reader.
+    pub fn follower(&self) -> Result<Follower<'_, 'a>> {
+        Ok(Follower {
+            reader: self,
+            renames: self.lake.renames(Some(self.view.as_ref()))?,
+            types: HashMap::new(),
+            records: HashMap::new(),
+        })
+    }
+}
+
+/// A reader of the change feed: which events it is told, every type and
+/// record judged once
+/// (`docs/decisions/004-the-change-feed-is-the-log.md` §A poll is judged
+/// as its reader).
+pub struct Follower<'r, 'a> {
+    reader: &'r Reader<'a>,
+    renames: Vec<Renamed>,
+    types: HashMap<TypeName, bool>,
+    records: HashMap<(TypeName, RecordKey), Option<StoredRecord>>,
+}
+
+impl Follower<'_, '_> {
+    /// Whether it is told an event at `at`: it may read each type the event
+    /// is `about` and get each record, and the event `carries` nothing the
+    /// reader is not shown. An event about no type is the lake's, told only
+    /// to one who reads everything.
+    pub fn follows(&mut self, at: Position, about: &[About], carries: &Carries<'_>) -> bool {
+        about.iter().all(|a| match (&a.ty, &a.key) {
+            (None, _) => false,
+            (Some(ty), None) => self.reads(ty),
+            (Some(ty), Some(key)) => self.record(ty, key).is_some(),
+        }) && self.shown(at, carries)
+    }
+
+    fn reads(&mut self, ty: &TypeName) -> bool {
+        let read = || self.reader.may_read(ty).is_ok();
+        *self.types.entry(ty.clone()).or_insert_with(read)
+    }
+
+    fn record(&mut self, ty: &TypeName, key: &RecordKey) -> Option<&StoredRecord> {
+        if !self.reads(ty) {
+            return None;
+        }
+        let of = (ty.clone(), key.clone());
+        let judged = || self.reader.may_follow(ty, key);
+        self.records.entry(of).or_insert_with(judged).as_ref()
+    }
+
+    /// Whether what an event at `at` carries is what the reader is shown at
+    /// the head. A name a later migration took from a field, or from its
+    /// type, is held: what bears it now is another.
+    fn shown(&mut self, at: Position, carries: &Carries<'_>) -> bool {
+        let reader = self.reader;
+        let sight = &reader.sight;
+        let moved = |r: &Renamed, ty: &TypeName, f: &FieldName| {
+            r.at > at
+                && r.ty == *ty
+                && (r.to.is_some() || r.renames.iter().any(|(old, _)| old == f))
         };
-        stored
-            .map(admitted)
-            .and_then(|r| self.sight.visible(&decl, &r, get.with_meta))
-            .ok_or_else(missing)
+        match carries {
+            Carries::Nothing => true,
+            Carries::Reason => sight.sees_restricted(),
+            Carries::Fields { ty, key, fields } => {
+                let kept = |f: &FieldName| !self.renames.iter().any(|r| moved(r, ty, f));
+                fields.iter().all(|(f, _)| kept(f))
+                    && reader.named_type(ty).is_ok_and(|decl| {
+                        let held = self.record(ty, key);
+                        held.is_some_and(|r| sight.shows_change(decl, r, fields.iter().copied()))
+                    })
+            }
+            Carries::Filled {
+                ty,
+                fields,
+                rekeyed,
+            } => {
+                let shown = |f: &FieldName| {
+                    !self.renames.iter().any(|r| moved(r, ty, f))
+                        && (reader.named_type(ty).ok())
+                            .and_then(|d| Some((d, d.field(f)?)))
+                            .is_some_and(|(d, f)| sight.shows_everywhere(d, f))
+                };
+                fields.iter().all(shown)
+                    && rekeyed.iter().all(|k| self.record(&k.ty, &k.to).is_some())
+            }
+            Carries::ValuesOf { value_type, types } => types.iter().all(|ty| {
+                reader.named_type(ty).is_ok_and(|d| {
+                    let of = |f: &&FieldDecl| f.ty.value_type.as_ref() == Some(*value_type);
+                    let mut of = d.fields.iter().filter(of).peekable();
+                    of.peek().is_some() && of.all(|f| sight.shows_everywhere(d, f))
+                })
+            }),
+        }
     }
 }
 

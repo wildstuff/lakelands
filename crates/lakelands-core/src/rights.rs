@@ -290,11 +290,7 @@ impl Sight<'_> {
         // there says, masked whether or not it holds a value (006).
         let lowered = self.lowered(&decl.name, &stored.fields);
         let stored = self.told(stored)?;
-        let who = self.who();
-        let access = |f: &FieldDecl| match lowered.get(&f.name) {
-            Some(a) => *a,
-            None => field_access(who, decl, f),
-        };
+        let access = |f: &FieldDecl| self.access_on(&lowered, decl, f);
         let (mut fields, mut masked, mut meta) = (BTreeMap::new(), Vec::new(), BTreeMap::new());
         let held = stored.fields.get(lakelands_api::seam::STRANDED);
         for f in &decl.fields {
@@ -338,6 +334,47 @@ impl Sight<'_> {
             stranded: held.is_some(),
             cut: held.and_then(Value::as_str).map(str::to_owned),
         })
+    }
+
+    /// What its principal may do with `f` of `decl` on a record whose
+    /// `lowered` fields its hidings lower: a hiding's access, else its
+    /// grant's.
+    fn access_on(
+        &self,
+        lowered: &BTreeMap<FieldName, Access>,
+        decl: &TypeDecl,
+        f: &FieldDecl,
+    ) -> Access {
+        match lowered.get(&f.name) {
+            Some(a) => *a,
+            None => field_access(self.who(), decl, f),
+        }
+    }
+
+    /// Whether [`Self::visible`] shows its principal, of `stored`, every
+    /// field a change of it `carried`, each with the value it carried where
+    /// the change holds one. A name `decl` does not declare is not shown,
+    /// and a setting's value is shown where it is told as it is
+    /// (`docs/decisions/037-the-feed-over-a-network-door.md`).
+    pub fn shows_change<'c>(
+        &self,
+        decl: &TypeDecl,
+        stored: &StoredRecord,
+        carried: impl IntoIterator<Item = (&'c FieldName, Option<&'c Value>)>,
+    ) -> bool {
+        let lowered = self.lowered(&decl.name, &stored.fields);
+        let settings = self.narrows_settings(&decl.name);
+        let told = |v: &Value| self.setting(stored.key.as_str(), v.clone()).as_ref() == Some(v);
+        carried.into_iter().all(|(name, value)| {
+            let read = |f| self.access_on(&lowered, decl, f).reads();
+            decl.field(name).is_some_and(read)
+                && (!settings || name.as_str() != "value" || value.is_some_and(told))
+        })
+    }
+
+    /// Whether its principal is shown `f` of `decl` on every record.
+    pub fn shows_everywhere(&self, decl: &TypeDecl, f: &FieldDecl) -> bool {
+        field_access(self.who(), decl, f).reads() && !self.lowers_somewhere(decl, &f.name)
     }
 }
 
