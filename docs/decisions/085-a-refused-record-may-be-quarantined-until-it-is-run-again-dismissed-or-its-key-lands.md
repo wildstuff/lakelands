@@ -227,13 +227,14 @@ neither its reason nor its cause is kept, whatever they say: only that
 the host refused. Two refusals of one record under one id that differ
 only in those words are then one, and the second is a duplicate: a
 refusal that was dismissed and comes again under its id for a new
-reason of the host's leaves the row closed. The
-writer is answered the whole refusal in its call, and a reader of the
-field has the cell itself beside the code. Sealing the refusal in the
-box was weighed: it would keep the sentence, and change the event's
+reason of the host's leaves the row closed. The writer is answered the
+record's index in its call, as for any quarantined record; a caller that
+wants the whole refusal sends without `quarantine_refused`. A reader of
+the field has the cell itself beside the code. Sealing the refusal in
+the box was weighed: it would keep the sentence, and change the event's
 form for every reader of the log. A log written before this rule holds
-such refusals whole, and is read, verified and matched for duplicates
-as it stands.
+such refusals whole, and is read, verified and matched for duplicates as
+it stands.
 
 **Sealing every cell**, as if every field were erasable, was weighed
 and not taken. It would need a key store for any quarantined record,
