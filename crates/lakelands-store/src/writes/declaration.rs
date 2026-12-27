@@ -668,7 +668,7 @@ impl Call<'_> {
         let view = self.lake.engine.view(None)?;
         for was in sealed {
             if let Some(to) = left.types.get(&was.name) {
-                let held = |retired| held(view.as_ref(), &was.name, retired);
+                let held = |f: &_, retired| held(view.as_ref(), was, (f, retired));
                 declare::seal_kept(was, &to.decl, None, held)?;
             }
         }

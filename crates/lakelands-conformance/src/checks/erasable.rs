@@ -48,6 +48,12 @@ check!(
 );
 
 check!(
+    KEY_LEFT = a_key_computed_from_an_erasable_field_is_left_only_where_it_says_the_value,
+    "058, extended: in a lake that declares a key computed from an erasable field, as an older version took it, the computed field comes to read no erasable field, by a declaration or a migration, renamed or not, only where each record that keeps its value has that value in its key, at the field's place, escaped as a key is; one live record updated under its key since, or a retired one where the field is computed from others, has it refused as `erasable_dropped`; a record with no value there gives nothing away, and an occurrence is no part of the value; every such lake is still cured by another key with the field computed as it was, or dropped; no event holds the later value in plaintext",
+    given
+);
+
+check!(
     KEPT_KEY = a_set_or_a_trigger_reads_no_kept_view_keyed_by_an_erasable_field,
     "058 and 066, extended: a set or a trigger on a kept view is refused as `erasable_key` where a group of the view is an erasable field or computed from one, through a merged source, a measure, a term or a view it reads too: declared new, or standing while its view, a field between, its function or a migration that declares its view again would leave it so; an author shown no such reader is told the type is no longer declarable; none appends anything; the view itself is kept, and the same is taken over fields that are not erasable, an erasable field a measure alone reads among them",
     reopens
@@ -911,6 +917,151 @@ async fn a_key_computed_from_an_erasable_field_is_refused(store: Store, _: Reope
     }
     let beside = [("k", by("lower(plain)")), ("mid", by("lower(raw)"))];
     l.declare(keyed("beside", &["k"], raw, &beside)?).await?;
+    Ok(())
+}
+
+async fn a_key_computed_from_an_erasable_field_is_left_only_where_it_says_the_value(
+    store: Store,
+    given: Given,
+) -> Held {
+    let by = |e: &str| json!({ "derived": e });
+    let grp = |of: &str| ("grp", by(&format!("lower({of})")));
+    let sent = || ("grp", json!("source"));
+    let before = |name: &str, key: &[&str], grp| {
+        let mut t = keyed(name, key, &["raw"], &[("id", json!("source")), grp])?;
+        // Neither is required, so a record can lose its value.
+        for f in t.fields.iter_mut() {
+            f.required = !["raw", "grp"].contains(&f.name.as_str());
+        }
+        Ok::<_, Failure>(t)
+    };
+    let g = || ("g", json!("source"));
+    let (whole, parts) = (&["grp"][..], &["plain", "grp"][..]);
+    let seal = Some("erasable_dropped");
+    // The key it has, whether its records are retired, what `grp` becomes,
+    // the key it moves to (none: declared again with the one it has), and
+    // how that is refused where a record's value is not its key's.
+    type Row<'a> = (
+        &'a [&'a str],
+        bool,
+        Option<(&'a str, Value)>,
+        Option<&'a str>,
+        Option<&'a str>,
+    );
+    let rows: Vec<Row> = vec![
+        (whole, false, Some(sent()), Some("id"), seal),
+        (whole, true, Some(grp("plain")), Some("id"), seal),
+        (whole, false, Some(grp("plain")), Some("id"), None),
+        (parts, false, Some(sent()), Some("id"), seal),
+        (whole, false, Some(g()), Some("id"), seal),
+        (whole, false, Some(sent()), None, seal),
+        (whole, true, Some(grp("plain")), None, seal),
+        (whole, false, Some(grp("raw")), Some("id"), None),
+        (whole, false, None, Some("id"), None),
+    ];
+    // What the first record's `raw` becomes: nothing new, no value, the
+    // key's other part, and another value.
+    let news = [
+        None,
+        Some(Value::Null),
+        Some(json!("bob")),
+        Some(json!("ZSecret")),
+    ];
+    let name = |i: usize, n: usize| format!("t{i}x{n}");
+    let keys = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
+    // `:` is escaped in a key; the last is an occurrence.
+    let held = [("Ad:a", "ad%3Aa"), ("Eve", "eve"), ("Eve", "eve:#2")];
+    let at = |key: &[&str], k: &str| match key.len() {
+        1 => k.to_owned(),
+        _ => format!("bob:{k}"),
+    };
+    let mut older = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        for n in 0..news.len() {
+            let (l, ty) = (Lake::of(store.as_ref()), name(i, n));
+            l.declare(before(&ty, row.0, sent())?).await?;
+            for (id, (raw, k)) in held.iter().enumerate() {
+                let fields = json!({"id": id.to_string(), "raw": raw, "plain": "bob"});
+                l.ingest("crm", vec![source_record(&ty, &at(row.0, k), fields)])
+                    .await
+                    .must("a record under its key")?;
+            }
+            older.push(Declaration::Type(before(&ty, row.0, grp("raw"))?));
+        }
+    }
+    let store = crate::fixture::declared_below(store, &given, older).await?;
+    let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    let mut wrong = Vec::new();
+    for (i, (key, retired, field, moved, refused)) in rows.iter().enumerate() {
+        for (n, new) in news.iter().enumerate() {
+            let ty = name(i, n);
+            if let Some(raw) = new {
+                let fields = json!({"id": "0", "raw": raw, "plain": "bob"});
+                l.ingest("crm", vec![source_record(&ty, &at(key, held[0].1), fields)])
+                    .await
+                    .must("an update under the same key")?;
+            }
+            if *retired {
+                for (_, k) in &held {
+                    l.retire(&ty, &at(key, k)).await?;
+                }
+            }
+            let fields: Vec<_> = [("id", json!("source"))]
+                .into_iter()
+                .chain(field.clone())
+                .collect();
+            let to = |key: &[&str]| {
+                let mut t = keyed(&ty, key, &["raw"], &fields)?;
+                for f in t.fields.iter_mut() {
+                    f.required = ["id", "plain"].contains(&f.name.as_str());
+                }
+                Ok::<_, Failure>(t)
+            };
+            let named = field.as_ref().map_or("grp", |f| f.0);
+            let renames = match named {
+                "g" => vec![("grp".into(), "g".into())],
+                _ => Vec::new(),
+            };
+            let migration = |t| lakelands_api::write::Migration {
+                renames: renames.clone(),
+                ..crate::fixture::migration(t)
+            };
+            let what = format!("{ty}: {key:?} to {moved:?} with {field:?}, `raw` then {new:?}");
+            let head = store.head().await.must("the head")?;
+            let answer = match moved {
+                Some(k) => l.cat.migrate(&l.own, migration(to(&[*k])?)).await.map(drop),
+                None => l.try_declare(to(key)?).await.map(drop),
+            };
+            if let (Some(code), 2..) = (refused, n) {
+                wrong.extend(refused_like(&what, answer, &json!({ "code": code })).err());
+                if store.head().await.must("the head")? != head {
+                    wrong.push(Failure::new(format!("{what} appends")));
+                }
+                continue;
+            }
+            if let Err(e) = answer {
+                wrong.push(Failure::new(format!("{what}: {e}")));
+                continue;
+            }
+            // Cured, and `grp` computed from `raw` still makes no key.
+            if field.as_ref() == Some(&grp("raw")) {
+                let m = crate::fixture::migration(to(&["grp"])?);
+                let said = json!({"code": "erasable_key"});
+                wrong.extend(refused_like(&what, l.cat.migrate(&l.own, m).await, &said).err());
+            }
+        }
+    }
+    ensure!(
+        wrong.is_empty(),
+        "each answers as it must; not so: {wrong:#?}"
+    );
+    store.rebuild().await.must("a rebuild")?;
+    for e in log_events(store.as_ref()).await? {
+        let open = plain_outside_box(&e, &["ZSecret", "zsecret"]);
+        ensure!(open, "the event at {} holds the later value", e.position);
+    }
     Ok(())
 }
 

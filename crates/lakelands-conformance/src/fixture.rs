@@ -946,6 +946,7 @@ pub async fn appended_below(
                 fence,
                 body,
                 delivery: None,
+                sealed: None,
                 ..template.clone()
             });
             (tip, prev) = (position, line.hash.clone());
