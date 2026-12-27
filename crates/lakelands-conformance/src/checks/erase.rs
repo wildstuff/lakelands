@@ -5,18 +5,22 @@
 //! position, the record stays live, keys, references and `initial`
 //! values stay, and the act is one `values_erased` event.
 
+use lakelands_api::engine::OpenMode;
 use lakelands_api::error::Flaw;
 use lakelands_api::event::OLDEST_LOG_FORMAT;
+use lakelands_api::location::EngineConfig;
 use lakelands_api::quarantine::{ClosedWhy, QuarantineId};
 use lakelands_api::seam::ERASE_ON_CLOSE_SETTING;
 use lakelands_api::write::{EraseReport, Selection};
 use lakelands_api::{IngestOpts, Origin};
 
-use super::erasable::{again, person, with};
+use super::erasable::{Keys, again, person, with};
+use super::forgotten::{Fails, failing};
+use super::migrate::migrated;
 use super::only::holder;
 use super::quarantine::{closed_as, fed, inv, invoice, kept, qid, quarantine_at, resubmitting};
-use super::removed::{at, erased, tracked, visits};
-use crate::fixture::{refused_as, source_record};
+use super::removed::{Gate, Opens, at, erased, tracked, visits};
+use crate::fixture::{derived, refused_as, source_record};
 use crate::prelude::*;
 
 check! { ERASE_RECORD = an_erase_by_record_erases_it_at_every_position, "115: an erase by record erases every value of the record, authored and sourced, and no read returns one at the head or at an earlier position" }
@@ -33,6 +37,8 @@ check! { ERASE_NOT_REMOVE = remove_values_refuses_the_new_selections, "115: `rem
 check! { ERASE_ON_DISMISS = a_dismiss_erases_with_the_setting_on, "115: with `erase_on_close` set, a dismiss appends `quarantine_closed` and then `values_erased` of the id" }
 check! { ERASE_ON_LANDING = a_landing_erases_only_with_the_setting_on, "115: with `erase_on_close` set, a close by landing erases the quarantined copy in the same append; with it unset, the close erases nothing" }
 check! { ERASE_CARRIED = export_import_and_reopen_answer_the_erased_values, "115: an export, its import and the lake opened again answer the same erased values as the lake", given }
+check! { ERASE_REBUILT = every_rebuild_road_answers_the_erased_values, "115 and 071: a rebuild, an open to rebuild, a writer's open of a projection an older build laid out, the next open or a standby taking over after that one died at any of its writes, and one that finds no projection each answer the values erased and removed before it as erased from their first read, at the head and at the position before the acts, whether they were sealed or not", given }
+check! { ERASE_MIGRATED = a_migration_converts_what_an_act_left_of_a_record, "065, 058 and 115: an erase of a record or a field, a removal and a forget after a migration that made the field required, retyped it or re-keyed its type by a field computed from it each finish, the value read at no position, with the type's provenance kept or not, the other records unchanged, and every rebuild road answers the same", given }
 check! { ERASE_VERIFIES = an_export_with_values_erased_verifies, "115: a verifier of an export holding `values_erased` answers it whole", given }
 check! { ERASE_SOURCES = the_report_names_the_sources, "115: the report names each source that wrote a value of the erased record, and no author" }
 check! { ERASE_NOT_AS_REMOVED = a_values_removed_of_a_record_is_damage, "115: a `values_removed` whose selection is a record, its hash made right, is refused as damage by a verifier and by an import", given }
@@ -451,6 +457,281 @@ async fn export_import_and_reopen_answer_the_erased_values(store: Store, given: 
         "the lake opened again reads v1 as {reopened}; it read {here}"
     );
     Ok(())
+}
+
+/// The records a check of the rebuild roads reads, each at every position.
+struct Reads<'a>(&'a [&'a str], &'a [&'a str], &'a [Option<Position>]);
+
+/// What `reads` answer.
+async fn answers(l: &Lake, reads: &Reads<'_>) -> Result<Vec<Value>, Failure> {
+    let mut all = Vec::new();
+    for ty in reads.0 {
+        for key in reads.1 {
+            for when in reads.2 {
+                let r = at(l, ty, key, *when).await?;
+                all.push(json!([ty, key, when, r.map(|r| r.fields)]));
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// Holds that `store` answers `want` to `reads`, after `road`.
+async fn judge(road: &str, store: &Store, reads: &Reads<'_>, want: &[Value]) -> Held {
+    let got = answers(&Lake::of(store.as_ref()), reads).await?;
+    let back: Vec<_> = got.iter().zip(want).filter(|(g, w)| g != w).collect();
+    ensure!(
+        back.is_empty(),
+        "{road} answers otherwise than before it (now, before): {back:?}"
+    );
+    Ok(())
+}
+
+/// `keys` bound to a lake whose writer's turns, after the one its open
+/// takes, wait until the second is dropped: no job of the open restates
+/// what the open itself answers.
+fn held(keys: &Arc<Keys>) -> (Seams, Opens) {
+    let gate = Arc::new(Gate::default());
+    gate.arm();
+    gate.let_one_through();
+    let seams = Seams {
+        meter: Some(gate.clone()),
+        ..with(keys)
+    };
+    (seams, Opens(gate))
+}
+
+/// A reader of `lake`, which no handle has open.
+async fn reader(given: &Given, lake: &lakelands_api::LakeId) -> Result<Store, Failure> {
+    let (none, seams): (crate::Lines, _) =
+        (Box::new(|_, _| (Vec::new(), 0)), with(&Arc::default()));
+    let open = (given.continued)(None, lake.clone(), none, OpenMode::Read, seams).await;
+    open.doing("reading the log")?.opened.doing("opening")
+}
+
+/// `store` closed, its jobs let through, and a reader in its place once
+/// nothing holds its lake: the next open finds no handle on the projection.
+async fn alone(given: &Given, store: Store, opens: Opens) -> Result<Store, Failure> {
+    let (lake, gate) = (store.lake().clone(), opens.0.clone());
+    drop(opens);
+    store.close().await.must("closing")?;
+    drop(store);
+    settles(30_000, Duration::from_millis(2), || async {
+        let held = Arc::strong_count(&gate);
+        ensure!(held == 1, "{held} hold the closed lake's meter");
+        Ok(())
+    })
+    .await?;
+    reader(given, &lake).await
+}
+
+async fn every_rebuild_road_answers_the_erased_values(store: Store, given: Given) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&keys), "with keys").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(person()).await?;
+    let mut plain = person();
+    plain.name = "plain".into();
+    plain.fields.iter_mut().for_each(|f| f.erasable = false);
+    l.declare(plain).await?;
+    for ty in ["person", "plain"] {
+        for held in ["whole field kept", "lone", "noted"] {
+            let of = |k| json!({"id": k, "name": "Ada", "city": "Ulm"});
+            let rows = held.split(' ').map(|k| source_record(ty, k, of(k)));
+            brought(&l, ty, held, rows.collect()).await?;
+        }
+        l.upsert(ty, "noted", json!({"note": "hi"})).await?;
+        l.upsert(ty, "whole", json!({"note": "hi"})).await?;
+    }
+    filled(&l, "plain").await?;
+    let then = store.head().await.must("reading the head")?;
+    let keys_read = ["whole", "field", "kept", "lone", "noted"];
+    let reads = Reads(&["person", "plain"], &keys_read, &[None, Some(then)]);
+    let before = answers(&l, &reads).await?;
+    for ty in ["person", "plain"] {
+        erase(store.as_ref(), &rec(ty, "lone", None)).await?;
+        taken(store.as_ref(), ty, ["whole", "field"], "noted").await?;
+    }
+    let want = answers(&l, &reads).await?;
+    ensure!(want != before, "the acts erased nothing: {want:?}");
+    drop(l);
+    roads(store, given, &keys, &reads).await
+}
+
+/// `rows` from `source` in the delivery `delivery`.
+async fn brought(l: &Lake, source: &str, delivery: &str, rows: Vec<SourceRecord>) -> Held {
+    let opts = IngestOpts {
+        delivery: Some(delivery.into()),
+        ..IngestOpts::default()
+    };
+    let fed = fed(l, &l.own, source, opts, rows).await;
+    fed.must("feeding").map(drop)
+}
+
+/// Takes the record `whole` of `ty`, the name of `field`, and what the
+/// delivery `lot` brought.
+async fn taken(store: &dyn LakeStore, ty: &str, [whole, field]: [&str; 2], lot: &str) -> Held {
+    erase(store, &rec(ty, whole, None)).await?;
+    erase(store, &rec(ty, field, Some("name"))).await?;
+    let lot = Selection::Delivery(lot.into());
+    let removed = store.remove_values(&ty.into(), &lot, false, None).await;
+    removed.must("removing the delivery").map(drop)
+}
+
+/// More records of `ty` than a page of a fold holds: what follows comes on
+/// a later page than what came before.
+async fn filled(l: &Lake, ty: &str) -> Held {
+    let of = |n| source_record(ty, &format!("f{n}"), json!({"id": format!("f{n}")}));
+    let filler = l.ingest("filler", (0..1100).map(of).collect()).await;
+    filler.must("filling a page").map(drop)
+}
+
+/// Holds that every road that rebuilds `store`'s projection answers
+/// `reads` as `store` does.
+async fn roads(store: Store, given: Given, keys: &Arc<Keys>, reads: &Reads<'_>) -> Held {
+    let want = answers(&Lake::of(store.as_ref()), reads).await?;
+    store.rebuild().await.must("rebuilding")?;
+    judge("a rebuild", &store, reads, &want).await?;
+
+    let lake = store.lake().clone();
+    let (seams, opens) = held(keys);
+    let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
+    let open = (given.continued)(Some(store), lake.clone(), none, OpenMode::Rebuild, seams).await;
+    let mut store = open.doing("reading the log")?.opened.doing("opening")?;
+    judge("an open to rebuild", &store, reads, &want).await?;
+    store = alone(&given, store, opens).await?;
+
+    // A writer over an older layout dies at its nth write, its swap
+    // finding a reader, and the next one opens what it left (the older
+    // layout still, where it died before that swap), or a standby takes it.
+    for (nth, stands) in (1..).flat_map(|nth| [(nth, false), (nth, true)]) {
+        let fails: Fails = Default::default();
+        for (i, n) in [(3, 1), (20, 1), (21, nth)] {
+            fails[i].store(n, Ordering::SeqCst);
+        }
+        let (seams, mut opens) = held(keys);
+        let open = (given.fault)(store, seams, failing(&fails)).await;
+        fails[21].store(0, Ordering::SeqCst);
+        let whole = open.is_ok();
+        store = match open {
+            Ok(store) => store,
+            Err(e) => {
+                ensure!(nth < 40, "the open never ends: {e}");
+                let left = reader(&given, &lake).await?;
+                let (seams, next) = held(keys);
+                opens = next;
+                if stands {
+                    let every = Duration::from_millis(5);
+                    let by = (given.standby)(lake.clone(), seams, every, Arc::new(|e| e));
+                    let (standby, standing) = by.await.doing("opening a standby")?;
+                    standing.await.doing("taking over after a crash")?;
+                    standby
+                } else {
+                    fails[3].store(fails[20].swap(0, Ordering::SeqCst), Ordering::SeqCst);
+                    let open = (given.fault)(left, seams, failing(&fails)).await;
+                    open.doing("opening after a crash")?
+                }
+            }
+        };
+        let road = format!("an open (or a standby: {stands}) after a crash at write {nth}");
+        judge(&road, &store, reads, &want).await?;
+        store = alone(&given, store, opens).await?;
+        if whole {
+            break;
+        }
+    }
+
+    let Some(location) = &given.location else {
+        return Ok(());
+    };
+    store.close().await.must("closing")?;
+    if (given.lower)(location) {
+        let (seams, opens) = held(keys);
+        store = again(&given.reopen, store, seams, "over an older layout").await?;
+        judge("an open over an older layout", &store, reads, &want).await?;
+        store = alone(&given, store, opens).await?;
+        store.close().await.must("closing")?;
+    }
+    if let EngineConfig::Sqlite { dir, .. } = &location.engine {
+        for file in ["projection.db", "projection.db-wal", "projection.db-shm"] {
+            let _ = std::fs::remove_file(dir.join(file));
+        }
+        let (seams, _opens) = held(keys);
+        store = again(&given.reopen, store, seams, "with no projection").await?;
+        judge("an open with no projection", &store, reads, &want).await?;
+    }
+    Ok(())
+}
+
+async fn a_migration_converts_what_an_act_left_of_a_record(store: Store, given: Given) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&keys), "with keys").await?;
+    let l = Lake::of(store.as_ref());
+    let types = ["tightened", "unmarked", "retyped", "rekeyed"];
+    let held = ["whole", "field", "lone", "lost", "kept"];
+    let mut decls = Vec::new();
+    for ty in types {
+        let mut decl = person();
+        (decl.name, decl.field_meta) = (ty.into(), ty != "unmarked");
+        if ty == "rekeyed" {
+            decl.fields
+                .push(derived("grp", StorageKind::Text, "lower(name)", &["name"]));
+        }
+        let mut code = field("code", StorageKind::Text);
+        code.initial = Some(json!("unset"));
+        decl.fields.push(code.clone());
+        l.declare(decl.clone()).await?;
+        for (n, key) in held.into_iter().enumerate() {
+            let code = format!("c{n}");
+            let fields = json!({"id": key, "name": n.to_string(), "city": "Ulm"});
+            let from = if key == "lost" { key } else { ty };
+            brought(&l, from, key, vec![source_record(ty, key, fields)]).await?;
+            l.upsert(ty, key, json!({"note": "hi", "code": code}))
+                .await?;
+        }
+        decls.push(decl);
+    }
+    let old = store.head().await.must("reading the head")?;
+    for mut to in decls {
+        let rekeyed = to.name.as_str() == "rekeyed";
+        to.fields[if rekeyed { 4 } else { 1 }].required = true;
+        if rekeyed {
+            to.key = vec!["grp".into()];
+        } else if to.name.as_str() == "retyped" {
+            to.fields[1].ty = FieldType::kind(StorageKind::Number);
+        }
+        let mut migration = Migration::to(to);
+        migration.fill = vec!["code".into()];
+        let code = migration.to.fields.last_mut();
+        code.expect("code was pushed").required = true;
+        migrated(&l, migration).await.must("migrating")?;
+    }
+    l.declare(person()).await?;
+    filled(&l, "person").await?;
+    let then = store.head().await.must("reading the head")?;
+    let named = [&held[..], &["0", "1", "2", "3", "4"]].concat();
+    let reads = Reads(&types, &named, &[None, Some(then), Some(old)]);
+    let before = answers(&l, &reads).await?;
+    for ty in types {
+        let i = if ty == "rekeyed" { 5 } else { 0 };
+        taken(store.as_ref(), ty, [named[i], named[i + 1]], "lone").await?;
+    }
+    let act = store.forget_source(&"lost".into(), None).await;
+    act.must("forgetting")?;
+    // The name is gone wherever it read, an erased record's code is its
+    // initial, none before the migration; nothing of a kept record is.
+    for (was, is) in before.iter().zip(answers(&l, &reads).await?) {
+        let kept = was[1] == "kept" || was[1] == "4";
+        let code = match was[1].as_str().unwrap_or_default() {
+            "whole" | "0" => json!((!is[3].is_null() && was[2] != json!(old)).then_some("unset")),
+            "lone" | "2" if is[3].is_null() => Value::Null,
+            _ => was[3]["code"].clone(),
+        };
+        let gone = is[3]["name"].is_null() && is[3]["code"] == code;
+        ensure!(if kept { *was == is } else { gone }, "{was} reads {is}");
+    }
+    drop(l);
+    roads(store, given, &keys, &reads).await
 }
 
 async fn an_export_with_values_erased_verifies(store: Store, given: Given) -> Held {

@@ -7,7 +7,8 @@
 # scripts/release/notes.sh reads it, and refuses a minor release whose
 # milestones are missing, misshapen or another release's
 # (docs/development.md, Releasing). A patch release has none.
-release 0.43.0
-- 📊 **A rebuild shows how far it has come.** A host is told where a fold begins (`FoldFrom`) beside the log's tip (`Tip`) and the position folded through (`FoldedThrough`), so it can compute done and total.
-- 🚫 **A text field compared as something else is refused.** A rule that compares a text field with a number, date, duration or yes/no is now refused when it is registered.
-- 🧱 **Stored rules keep running.** Rules a lake already holds run as before, and opening and importing a lake do not run the new check.
+release 0.44.0
+- 📅 **Due dates a month ahead.** A lake can now work out a date a number of months from another, or the last day of its month, quarter or year, so 31 January plus one month is the last day of February.
+- 🔁 **Search vectors catch up by themselves.** When the embedding service fails or is not there yet, Lakelands asks it again without waiting for another write.
+- 📊 **See how complete search is for a set of records.** Vector coverage can be asked for only the records a condition selects, in process, over REST and through WIT.
+- 🔒 **This upgrade is one way.** A lake that 0.44.0 has written to is not opened by 0.43.0 again, so take a backup before you upgrade.
