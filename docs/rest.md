@@ -577,8 +577,9 @@ The stream is read as the principal the request resolves to, a host's
 the store's own feed is (`docs/decisions/037-the-feed-over-a-network-door.md`).
 One that reads everything (`Grants::reads_everything`) gets the log as
 it is. Any other is told the events about types it may read and records
-it may get, and none about no type; `: next` moves past what it is not
-told. A filter naming a type it may not read is answered as `may_read`
+it may get, and none about no type; an event that carries a field it is
+not shown is withheld whole, and the record is read again through `get`.
+`: next` moves past what it is not told. A filter naming a type it may not read is answered as `may_read`
 refuses it, as an HTTP status before the stream starts. Such a stream
 reads the log by itself and shares no read with another.
 
