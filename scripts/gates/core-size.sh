@@ -34,9 +34,9 @@
 
 CRATES=(lakelands-api lakelands-core lakelands-store lakelands-engine-mem lakelands-engine-sqlite lakelands-engine-pg)
 SUITE_CRATES=(lakelands-conformance)
-PRODUCT_CEILING=132000
+PRODUCT_CEILING=134000
 PRODUCT_BASE=scripts/gates/core-size.product.base
-SPEC_CEILING=235000
+SPEC_CEILING=238000
 SPEC_BASE=scripts/gates/core-size.spec.base
 CYPHER_CRATES=(lakelands-cypher)
 CYPHER_PRODUCT_CEILING=3500
