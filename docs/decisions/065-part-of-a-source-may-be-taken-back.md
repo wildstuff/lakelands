@@ -385,11 +385,12 @@ knows it. A crash between steps is finished by the next writer's open.
 A repeat of the act finishes it and appends nothing.
 
 A fold that knows an act takes its values before it meets a migration
-that came between them. The migration leaves a field whose value is
-absent there without one, required or not, unless the migration fills
-it: then it takes its declared `initial`, as where the taking follows
-it; a value that is present and does not convert is still damage, and
-the migration asked of a live lake is still refused over either.
+that came between them. A migration the fold meets, whether it knows an
+act or not, leaves a field whose value is absent without one, required
+or not, unless the migration fills it: then it takes its declared
+`initial`, as where the taking follows it; a value that is present and
+does not convert is still damage, and the migration asked of a live lake
+is still refused over either.
 
 What an earlier act took is not taken again. The act asked again, once
 the earlier one is done, takes only what the source wrote since in the

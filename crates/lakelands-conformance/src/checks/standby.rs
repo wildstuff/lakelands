@@ -245,16 +245,16 @@ const PLANTED: &str = "the planted fault";
 /// The harness's engine opener, whose handles put the lease they take
 /// where the check can let it go behind the writer's back, count their
 /// takes, and, where it plants a fault, refuse every append of a handle
-/// opened for writing.
+/// opened for writing. No scratch opened through it is marked built.
 #[derive(Clone)]
-struct Planted {
+pub(super) struct Planted {
     taken: Taken,
     takes: Arc<AtomicUsize>,
     fails: bool,
 }
 
 impl Planted {
-    fn new(fails: bool) -> Planted {
+    pub(super) fn new(fails: bool) -> Planted {
         let (taken, takes) = (Arc::default(), Arc::default());
         Planted {
             taken,
@@ -264,7 +264,7 @@ impl Planted {
     }
 
     /// The wrap that opens through this.
-    fn wrap(&self) -> crate::Wrap {
+    pub(super) fn wrap(&self) -> crate::Wrap {
         let planted = self.clone();
         Arc::new(move |inner| {
             let planted = planted.clone();
@@ -304,7 +304,13 @@ impl EngineOpener for Letting {
         }))
     }
     fn open_scratch(&self, location: &Location) -> lakelands_api::Result<Box<dyn LakeEngine>> {
-        self.inner.open_scratch(location)
+        let inner = Arc::from(self.inner.open_scratch(location)?);
+        let (planted, fails) = (self.planted.clone(), false);
+        Ok(Box::new(Let {
+            inner,
+            planted,
+            fails,
+        }))
     }
     fn room(&self, location: &Location) -> lakelands_api::Result<u64> {
         self.inner.room(location)
@@ -384,7 +390,8 @@ impl LakeEngine for Let {
         self.inner.vectors()
     }
     fn mark_built(&self) -> lakelands_api::Result<Option<Position>> {
-        self.inner.mark_built()
+        let lake = PLANTED.to_owned();
+        Err(Error::unavailable(Situation::NoScratch { lake }))
     }
     fn swap(&self, lease: &Lease) -> lakelands_api::Result<Option<Position>> {
         self.inner.swap(lease)
