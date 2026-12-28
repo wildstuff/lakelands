@@ -256,7 +256,7 @@ impl Lake {
                 }
             }
         }
-        if rebuilds {
+        if rebuilds && !readable {
             let tip = lake.writer().tip.as_ref().map_or(0, |t| t.0.0);
             let events = match built {
                 Swapped::In(b) => b.events,
