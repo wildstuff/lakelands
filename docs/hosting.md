@@ -577,15 +577,21 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
      that finds no projection fold this way, while an open to rebuild that
      can read the lists of acts folds once. A reader open on the
      projection can answer the erased value. **It ends** when the second
-     fold does; once the open has returned, no read answers the value.
-  2. **A crash between the two folds of a fold in place.** A reader, or a
-     standby that has not taken over, can answer the erased value from the
-     fold the crash left, and so can a writer that lost its lease, in its
-     own reads. A fold beside is not concerned: a scratch a crash left is
-     never gone on from. **It ends** when the next to take the lease (a
-     writer's open, a standby taking over, the writer that lost it, at its
-     next write) has folded the whole log again, told the act, which it
-     does before it answers as the lease's holder.
+     fold does; once the open or `rebuild` has succeeded, no read answers
+     the value. One that fails partway leaves the second window.
+  2. **A fold in place that stops before its end**, the first fold or the
+     second, by a crash or by a returned error (a full disk, the key
+     store). It commits page by page, so what it committed stays. A
+     reader, or a standby that has not taken over, can answer the erased
+     value from it, and so can the handle whose fold stopped, a writer
+     that lost its lease among them, in its own reads. A fold beside is
+     not concerned: no read sees its scratch. **It ends** when the next to
+     take the lease (a writer's open, a standby taking over, the writer
+     that lost it, at its next write) has finished the fold and, where it
+     met an act untold, folded the whole log again, told the act, which it
+     does before it answers as the lease's holder. A handle whose
+     `rebuild` failed and that keeps the lease finishes the fold at its
+     next write.
   3. **An upgrade that goes on from a build ahead** (SQLite and
      PostgreSQL). An act among the events written after the build's mark
      is folded with them, and the open swaps without folding the log again.
