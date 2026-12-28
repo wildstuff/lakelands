@@ -367,21 +367,16 @@ impl Drop for Store {
 pub struct Doors {
     lake: Arc<Lake>,
     context: WriteContext,
-}
-
-impl Clone for Doors {
-    fn clone(&self) -> Doors {
-        self.lake.hold();
-        Doors {
-            lake: self.lake.clone(),
-            context: self.context.clone(),
-        }
-    }
+    /// Whether these are the caller's handle. A task's are not
+    /// ([`Doors::beside`]), and drop without giving the lease up.
+    owns: bool,
 }
 
 impl Drop for Doors {
     fn drop(&mut self) {
-        self.lake.release();
+        if self.owns {
+            self.lake.release();
+        }
     }
 }
 
@@ -439,6 +434,20 @@ impl Doors {
         Doors {
             lake: lake.clone(),
             context,
+            owns: true,
+        }
+    }
+
+    /// These doors for a task that a caller awaits and may leave: they hold
+    /// the lake, not its lease, as a job beside the writer does. The lease
+    /// lives by the handle of the caller who waits; once the last is gone
+    /// the task's next turn at the writer is refused, and what it left
+    /// stays owed in the log.
+    fn beside(&self) -> Doors {
+        Doors {
+            lake: self.lake.clone(),
+            context: self.context.clone(),
+            owns: false,
         }
     }
 
@@ -452,7 +461,7 @@ impl Doors {
     ) -> Result<Outcome> {
         let asked = crate::build::asked(&write);
         let by = (MadeDue::Call { keyed: false }, opts.defer_computed_fields);
-        let (doors, who) = (self.clone(), who.clone());
+        let (doors, who) = (self.beside(), who.clone());
         let task = tokio::spawn(async move {
             let (outcome, own) = doors
                 .write(&who, move |c| owing(|| c.record(&write, opts)))
@@ -647,7 +656,7 @@ impl Doors {
         if !jobs.is_empty() {
             exec::records(&self.lake, jobs);
         }
-        let (doors, count) = (self.clone(), asked.len());
+        let (doors, count) = (self.beside(), asked.len());
         let task = tokio::spawn(async move {
             let mut answers = Vec::new();
             for (who, defer, build, rx) in asked {
@@ -756,7 +765,7 @@ impl Doors {
     where
         F: FnOnce(&Call<'_>) -> Result<(Outcome, Option<External>)> + Send + 'static,
     {
-        let (doors, who) = (self.clone(), who.clone());
+        let (doors, who) = (self.beside(), who.clone());
         let task = tokio::spawn(async move {
             let ((outcome, external), own) = doors.write(&who, |c| owing(|| f(c))).await?;
             doors.handed(&who, ((outcome, external), own), by).await
@@ -1296,7 +1305,7 @@ impl Catalog for Doors {
     }
 
     async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>> {
-        let (doors, who, list) = (self.clone(), who.clone(), proposals.to_vec());
+        let (doors, who, list) = (self.beside(), who.clone(), proposals.to_vec());
         // In a task of its own, as an accept alone is: a caller who goes
         // away does not stop it between its append and its answer.
         let task = tokio::spawn(async move {

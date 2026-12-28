@@ -319,4 +319,9 @@ replay cannot read).
   wherever the caller stopped waiting. A setting whose build fails is still
   answered with that failure, and the lake makes what the write owed.
   What a caller who stays is answered, and when, is unchanged. Held by
-  `RECORD_CALLER_LEFT` and `SETTING_CALLER_LEFT`.
+  `RECORD_CALLER_LEFT` and `SETTING_CALLER_LEFT`. Such a task, that of
+  `Doors::detached` and of `accept_many` included, holds the lake and not
+  its lease: the lease lives while the caller holds the store or a door of
+  it, and no longer because a task whose caller left still waits for a
+  backend or a build. A lake let go meanwhile opens again at once, and what
+  the task left stays owed in the log for that open.

@@ -2,7 +2,8 @@
 //! whose fold fails, a job that panics while it is decided, a batch that
 //! panics in its fold, one whose tell panics after its append, one whose
 //! panic escapes the turn with an entry queued behind it, a lake let go
-//! on its answer and opened again, a write computed outside the store,
+//! on its answer and opened again, or while a write whose caller left is
+//! embedded, a write computed outside the store,
 //! and a write a backing computes whose fold fails with writes queued
 //! behind it (lakelands#1332, lakelands#1313); and a change judged by
 //! records that cannot be read.
@@ -21,7 +22,7 @@ use lakelands_api::error::{Case, Situation};
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::read::{Get, ReadAt};
 use lakelands_api::seam::{EmbedBackend, FunctionBacking, FunctionCall, Seams};
-use lakelands_api::write::{Declaration, Outcome, Recompute};
+use lakelands_api::write::{Declaration, Outcome, ProposedWrite, Recompute};
 use lakelands_api::{LakeStore, Location, Position, Result, WriteContext};
 use lakelands_engine_mem::MemoryOpener;
 use lakelands_store::batch::{Asked, Write};
@@ -317,6 +318,83 @@ async fn a_lake_let_go_on_its_answer_opens_again() {
     }
 }
 
+/// An embedder of the model `lengths` that tells it was asked and never
+/// answers.
+#[derive(Default)]
+struct Hangs(tokio::sync::Notify);
+
+#[async_trait]
+impl EmbedBackend for Hangs {
+    fn model(&self) -> &str {
+        "lengths"
+    }
+    fn dimensions(&self) -> u32 {
+        2
+    }
+    async fn embed(&self, _: &[String]) -> Result<Vec<Vec<f32>>> {
+        self.0.notify_one();
+        std::future::pending().await
+    }
+}
+
+/// A write whose caller left while its embedding is made is no handle of
+/// the caller's: a host that drops the store opens the lake again at once,
+/// however long the backend takes, and that open makes the embedding
+/// (lakelands#2367). Of each door that runs its write in a task.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_whose_caller_left_does_not_keep_the_lease() {
+    let mut kept = Vec::new();
+    for door in ["upsert", "alone", "accept", "accept_many"] {
+        let place = probed(&Arc::default());
+        let hangs = Arc::new(Hangs::default());
+        let (location, mut seams) = place(door, 0);
+        seams.embed = Some(hangs.clone());
+        let opened = lakelands_store::batch::open(location, seams, OpenMode::Create);
+        let (store, batches) = opened.await.expect("the lake opens");
+        declare_doc(store.as_ref(), door).await;
+        let cat = store.catalog(WriteContext::default());
+        let (context, who, write, opts) = asked(door, "doc", "d", json!({"body": "text"}));
+        let Write::Upsert(ty, key, patch) = write.clone() else {
+            unreachable!("an upsert")
+        };
+        let mut proposals = Vec::new();
+        if door.starts_with("accept") {
+            let (ty, key, patch, opts) = (ty.clone(), key.clone(), patch.clone(), opts.clone());
+            let upsert = ProposedWrite::Upsert {
+                ty,
+                key,
+                patch,
+                opts,
+            };
+            match cat.propose(&who, upsert, "why".into()).await {
+                Ok(Outcome::Proposed { proposal, .. }) => proposals.push(proposal),
+                other => panic!("{door}: not proposed: {other:?}"),
+            }
+        }
+        let call = async {
+            match door {
+                "upsert" => drop(cat.upsert(&who, &ty, &key, patch, opts).await),
+                "alone" => drop(batches.alone(context, (who.clone(), write, opts)).await),
+                "accept" => drop(cat.accept(&who, &proposals[0]).await),
+                _ => drop(cat.accept_many(&who, &proposals).await),
+            }
+        };
+        tokio::select! {
+            () = call => panic!("{door}: answered before its embedding was made"),
+            () = hangs.0.notified() => (),
+            () = tokio::time::sleep(Duration::from_secs(20)) => panic!("{door}: never embeds"),
+        }
+        drop((cat, batches, store));
+        let (location, mut seams) = place(door, 0);
+        seams.embed = Some(Arc::new(Lengths));
+        match lakelands_store::open(location, seams, OpenMode::Write).await {
+            Ok(store) => assert!(embedded(store.as_ref(), 1).await, "{door}: left unmade"),
+            Err(e) => kept.push((door, e)),
+        }
+    }
+    assert!(kept.is_empty(), "the lease is still held: {kept:?}");
+}
+
 /// An embedder whose vector is the text's length.
 struct Lengths;
 
@@ -517,6 +595,12 @@ async fn embedding(
     let (store, batches) = lakelands_store::batch::open(location, seams, OpenMode::Create)
         .await
         .expect("the lake opens");
+    declare_doc(store.as_ref(), name).await;
+    (store, batches)
+}
+
+/// Declare the type `doc` of the lake `name`, which embeds its `body`.
+async fn declare_doc(store: &dyn LakeStore, name: &str) {
     let doc = json!({"declare": "type", "name": "doc",
         "fields": [{"name": "body", "type": {"kind": "text"}},
                    {"name": "near", "type": {"kind": "vector", "dimensions": 2},
@@ -525,8 +609,6 @@ async fn embedding(
     let cat = store.catalog(WriteContext::default());
     let who = batched::owner(name, "owner");
     cat.declare(&who, doc).await.expect("`doc` is declared");
-    drop(cat);
-    (store, batches)
 }
 
 /// An upsert of `key` in `ty` by the owner of the lake `name`.
