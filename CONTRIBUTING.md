@@ -171,6 +171,10 @@ the maintainers decide and size the raise. Do not add the row yourself.
   closed enum, a member a struct literal must set, a trait method to
   implement) is named in the pull request; the `host-changes` job lists
   them (`docs/development.md`, releases).
+- A changed behaviour a host can observe (a field now empty, an answer,
+  a refusal, what counts as a duplicate) is named in the pull request
+  too, with what a host does about it. No job lists these
+  (`docs/development.md`, changed behaviour).
 - The host surface (`docs/decisions/056-the-host-surface-changes-by-one-release-of-deprecation.md`)
   loses an item only after a release has shipped it
   `#[deprecated(since = "0.X.0", note = "<what to use instead>")]`: a

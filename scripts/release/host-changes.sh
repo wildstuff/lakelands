@@ -34,7 +34,9 @@
 # reads it. Only
 # changes count: an addition asks nothing of a host, so it is not listed.
 # An item a line already names is not reported twice. With nothing found
-# it says so. It exits 0 whatever it finds, and 2 when it cannot run.
+# it says that the public surface asks no change of a host, and that
+# changed behaviour is not compared: a release reads that by hand
+# (docs/development.md, releases). It exits 0 whatever it finds, and 2 when it cannot run.
 #
 # In all three of its own comparisons (a trait method's signature, a
 # function's or method's, a field's type) a type written by another path
@@ -54,6 +56,8 @@
 # same rule `Self::Out` and a type named `Out` read as one.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+
+NONE="- The public surface asks no change of a host; changed behaviour is not compared."
 
 CRATES=(lakelands-api lakelands-client lakelands-core lakelands-store
     lakelands-engine-mem lakelands-engine-sqlite lakelands-engine-pg)
@@ -524,12 +528,15 @@ field_rows() {
 
 if [ "${#compare[@]}" -gt 0 ]; then
     was_src="$(cat "${compare[0]}")"
-    method_rows "$(printf '%s\n' "$was_src" | methods)" "$(methods < "${compare[1]}")" |
-        awk -F '\t' '{ print "trait method " $1 ": was `" $2 "`, now `" $4 "`" }'
-    function_rows "$was_src" "${compare[1]}" |
-        awk -F '\t' '{ print "function or method " $1 ": was `" $2 "`, now `" $4 "`" }'
-    field_rows "$was_src" "${compare[1]}" |
-        awk -F '\t' '{ print "field " $1 ": was `" $2 "`, now `" $3 "`" }'
+    found="$(
+        method_rows "$(printf '%s\n' "$was_src" | methods)" "$(methods < "${compare[1]}")" |
+            awk -F '\t' '{ print "trait method " $1 ": was `" $2 "`, now `" $4 "`" }'
+        function_rows "$was_src" "${compare[1]}" |
+            awk -F '\t' '{ print "function or method " $1 ": was `" $2 "`, now `" $4 "`" }'
+        field_rows "$was_src" "${compare[1]}" |
+            awk -F '\t' '{ print "field " $1 ": was `" $2 "`, now `" $3 "`" }'
+    )"
+    printf '%s\n' "${found:-$NONE}"
     exit 0
 fi
 
@@ -606,7 +613,7 @@ fi
 echo "Changes a host must make, since $baseline:"
 echo
 if [ "${#lines[@]}" -eq 0 ]; then
-    echo "- No change a host must make."
+    echo "$NONE"
 else
     printf '%s\n' "${lines[@]}" | sort -u | sed 's/^/- /'
 fi

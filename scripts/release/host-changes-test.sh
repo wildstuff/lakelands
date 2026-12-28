@@ -14,6 +14,9 @@
 # struct and a method under `#[doc(hidden)]` whose types change, which
 # are not reported: they are no host's.
 #
+# A comparison without a finding (a file against itself) answers that the
+# public surface asks nothing and that behaviour was not compared.
+#
 # Then `reach` over a small tree (tree/src): an item of a hidden `pub mod`
 # that a visible `pub use` re-exports reaches a host by the parent's path,
 # one only a hidden re-export names or none names does not, an item of a
@@ -29,6 +32,14 @@ if diff <(printf '%s\n' "$got") "$dir/expected.txt"; then
     echo "host-changes-test: the report is the fixture's ($(wc -l < "$dir/expected.txt" | tr -d ' ') lines)"
 else
     echo "host-changes-test: the report differs from $dir/expected.txt (<: reported, >: expected)" >&2
+    exit 1
+fi
+none="$(scripts/release/host-changes.sh --compare "$dir/was.rs" "$dir/was.rs")"
+want="- The public surface asks no change of a host; changed behaviour is not compared."
+if [ "$none" = "$want" ]; then
+    echo "host-changes-test: with no finding the report says what it compared"
+else
+    echo "host-changes-test: with no finding the report says '$none', expected '$want'" >&2
     exit 1
 fi
 reached="$(while read -r file item; do
