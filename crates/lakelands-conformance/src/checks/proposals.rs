@@ -6,11 +6,13 @@
 use lakelands_api::error::Naming;
 use lakelands_api::principal::WriteContext;
 
+use super::export::{Scratch, edit, files, import_seams};
 use super::only::{alice, claim_with, claims, de, holder};
 use crate::backing::EXECUTOR;
 use crate::fixture::{doors, owner, read, reviewer};
 use crate::prelude::*;
 
+check! { PROPOSAL_OPTIONS = a_proposal_records_only_the_options_the_log_names, "lakelands#2380 and the log format: a proposed call, upsert and retirement made with `defer_computed_fields` record in `opts` only the members the log format names; a log already holding the option in a proposal is imported, rebuilt and its proposal accepted", given }
 check! { VERB_BY_RISK = a_low_verb_runs_and_a_higher_one_is_proposed, "013: a `low` verb that writes authored fields runs at once; any other risk is recorded as a proposal and runs only when accepted; a call is refused for its payload before its record, for its record before its version, and a retry answers before the grants (013, extended); a payload member the verb does not declare, even a field of its type, is refused naming the verb and the member, not as a field the type lacks (lakelands#656)" }
 check! { EXTERNAL_UNBOUND = an_external_verb_without_an_executor_is_unbound, "013 and 015: a verb whose effect reaches outside the lake runs only through a bound executor; `describe` names the executor and says beforehand that it is not bound; without one, calling it at any risk or proposing a call of it answers `unbound` naming the executor, after the grant and before the payload (013, extended), and nothing is appended" }
 check! { NOT_PROPOSED_IF_IT_COULD_NOT_RUN = a_riskier_call_that_could_not_run_now_is_not_proposed, "013, extended, and 024, extended: a call that would become a proposal is checked as if it ran now: at a stale version it is a conflict, and where its `requires` does not hold it is refused as a precondition, the version first; nothing is appended" }
@@ -81,6 +83,64 @@ fn proposal(o: &Outcome) -> Result<(Position, ProposalId), Failure> {
 async fn kinds_from(store: &dyn LakeStore, from: Position) -> Result<Vec<EventBody>, Failure> {
     let events = events_from(store, from).await?;
     Ok(events.into_iter().map(|e| e.body).collect())
+}
+
+async fn a_proposal_records_only_the_options_the_log_names(store: Store, given: Given) -> Held {
+    let l = ledger(store.as_ref()).await?;
+    let Lake { own, cat } = &l;
+    let defer = WriteOpts {
+        defer_computed_fields: true,
+        ..WriteOpts::default()
+    };
+    let (verb, key) = ("pay".into(), "i".into());
+    let paid = patch(json!({"reference": "TX-1"}));
+    let paid = cat.call(own, &verb, Some(&key), paid, defer).await;
+    let (first, _) = proposal(&paid.must("calling `pay`")?)?;
+    for write in [
+        json!({"write": "upsert", "type": "invoice", "key": "i", "patch": {"status": "held"},
+               "opts": {"defer_computed_fields": true}}),
+        json!({"write": "retire", "type": "invoice", "key": "i",
+               "opts": {"defer_computed_fields": true}}),
+    ] {
+        let said = cat.propose(own, de(write), "later".into()).await;
+        said.must("proposing a write")?;
+    }
+    let mut recorded = Vec::new();
+    for body in kinds_from(store.as_ref(), first).await? {
+        let body = serde_json::to_value(&body).doing("serialising an event")?;
+        recorded.push(body["write"]["opts"].clone());
+    }
+    ensure!(
+        recorded == vec![json!({}); 3],
+        "each proposal made with `defer_computed_fields` records empty `opts`; they are {recorded:?}"
+    );
+
+    let scratch = Scratch::new(given.scratch.clone());
+    let dir = scratch.dir("older");
+    let written = lakelands_core::export::write(store.as_ref(), &dir).await;
+    written.must("exporting the lake")?;
+    let file = files(&dir)?.pop();
+    let file = file.ok_or_else(|| Failure::new("an export holds a file".to_owned()))?;
+    edit(&dir, &file, None, |e| {
+        e["body"]["write"]["opts"] = json!({"defer_computed_fields": true});
+    })?;
+    let lake = store.lake().clone();
+    let imported = (given.import)(dir, lake, None, import_seams()).await;
+    let older = imported
+        .doing("importing a proposal that holds the option")?
+        .store;
+    older.rebuild().await.must("rebuilding the imported lake")?;
+    let head = older.head().await.must("reading the head")?;
+    let logged = kinds_from(older.as_ref(), head).await?;
+    let [EventBody::WriteProposed { proposal, .. }] = logged.as_slice() else {
+        return Err(Failure::new(format!(
+            "the head is the proposal: {logged:?}"
+        )));
+    };
+    let (cat, who) = (doors(older.as_ref()), reviewer(older.as_ref(), false));
+    let accepted = cat.accept(&who, proposal).await;
+    accepted.must("accepting the older proposal")?;
+    Ok(())
 }
 
 async fn a_low_verb_runs_and_a_higher_one_is_proposed(store: Store) -> Held {

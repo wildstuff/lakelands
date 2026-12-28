@@ -102,7 +102,7 @@ impl Call<'_> {
                 verb: verb.clone(),
                 key: key.cloned(),
                 payload: payload.clone(),
-                opts: opts.clone(),
+                opts: recorded(opts.clone()),
             };
             let why = format!(
                 "`{verb}` is declared {} risk; it runs when accepted",
@@ -390,6 +390,12 @@ impl Call<'_> {
                 *plan = shown.map(Box::new);
             }
             return Ok(outcome);
+        }
+        if let ProposedWrite::Upsert { opts, .. }
+        | ProposedWrite::Retire { opts, .. }
+        | ProposedWrite::Call { opts, .. } = &mut write
+        {
+            *opts = recorded(std::mem::take(opts));
         }
         let d = self.proposal(&w, now, (write, why, pinned), &key_opt);
         drop(view);
@@ -1472,5 +1478,22 @@ fn proposed_for(lake: &Lake, p: &lakelands_api::write::Proposal) -> Result<Propo
             asked_through: e.context.asked_through,
         }),
         _ => Ok(Proposer::default()),
+    }
+}
+
+/// What a proposal keeps of a write's options: what is written, not how
+/// the caller waits. Every member is named, so a new one is decided here.
+fn recorded(opts: WriteOpts) -> WriteOpts {
+    let WriteOpts {
+        expected_version,
+        idempotency_key,
+        defer_computed_fields: _,
+        by,
+    } = opts;
+    WriteOpts {
+        expected_version,
+        idempotency_key,
+        defer_computed_fields: false,
+        by,
     }
 }
