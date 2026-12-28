@@ -562,6 +562,38 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   delivery, if it had one. It has no command and no door: a host calls
   it from its own code, and `remove_values` refuses these selections as
   `remove_erases`.
+  **A limit of an erasure: a rebuild that is not finished**
+  (`docs/decisions/071-a-rebuild-builds-beside-the-projection.md`). A
+  rebuild normally folds beside the projection the lake answers from, and
+  no read sees it before it is swapped in. In three windows a read can
+  still answer a value an act erased (a forgetting, or values taken back
+  or erased):
+  1. **A whole fold in place, while it runs.** The whole log is folded
+     into the projection itself on an engine that keeps no scratch (the
+     memory engine), on SQLite where another handle reads the projection,
+     which refuses the swap, and by an open that finds no projection, on
+     any engine. Where such a fold meets an act it was not told of, a
+     second fold follows, told the act: the upgrade's open and an open
+     that finds no projection fold this way, while an open to rebuild that
+     can read the lists of acts folds once. A reader open on the
+     projection can answer the erased value. **It ends** when the second
+     fold does; once the open has returned, no read answers the value.
+  2. **A crash between the two folds of a fold in place.** A reader, or a
+     standby that has not taken over, can answer the erased value from the
+     fold the crash left, and so can a writer that lost its lease, in its
+     own reads. A fold beside is not concerned: a scratch a crash left is
+     never gone on from. **It ends** when the next to take the lease (a
+     writer's open, a standby taking over, the writer that lost it, at its
+     next write) has folded the whole log again, told the act, which it
+     does before it answers as the lease's holder.
+  3. **An upgrade that goes on from a build ahead** (SQLite and
+     PostgreSQL). An act among the events written after the build's mark
+     is folded with them, and the open swaps without folding the log again.
+     A read can answer the old value. **It ends** when the job beside the
+     writer has finished the act
+     (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`).
+     `lakelands build-ahead` run again after the act, before the upgrade,
+     leaves no such window.
   **Quarantining a refused record**
   (`docs/decisions/085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`):
   an ingest with `IngestOpts::quarantine_refused` keeps a record
@@ -997,15 +1029,16 @@ moment before, and opens a moment later.
   A build ahead whose mark the log no longer holds (a backup older than
   it restored, the lake imported anew) is not used: the open folds the
   whole log, and the next build ahead removes it and begins anew. A
-  forget, purge or removal the old release made after the build is
-  folded into it as a full rebuild would, so the build ahead answers
-  what the full rebuild answers, but not at the tail's cost. A removal
-  of values after the build, and a forget the lake's rates do not scope,
-  makes the open fold the whole log again after the swap, as the old
-  release did when it made it: the open then takes as long as one
-  without the build ahead, and says so (`then the whole log again`).
-  Running `lakelands build-ahead` again after the act folds the whole
-  log beside the old release instead, and the open is short again.
+  forget, purge or removal the old release made after the build is folded
+  with the rest of the tail and does not cost the build: the open swaps,
+  and the job beside the writer finishes the act
+  (`docs/decisions/099-work-beside-the-writer-runs-in-parts.md`). Until it
+  has finished a forget or a removal, a read can answer the old value (the
+  third window of **A limit of an erasure**, under **What a host
+  implements**). Running
+  `lakelands build-ahead` again after the act and before the upgrade
+  folds the whole log beside the old release instead, and leaves the job
+  nothing to finish.
 
   On SQLite a projection another handle reads (a reader of either
   release left running) cannot be swapped. The open then folds the whole
