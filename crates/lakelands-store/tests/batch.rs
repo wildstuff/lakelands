@@ -507,6 +507,136 @@ async fn a_sweep_past_one_page_embeds_every_owed_record() {
     assert_eq!(seen, [(70, 0)], "every owed record is embedded");
 }
 
+/// A lake of `probe` whose type `doc` embeds its `body`, with its batches.
+async fn embedding(
+    probe: &Arc<Probe>,
+    name: &str,
+) -> (Arc<dyn LakeStore>, lakelands_store::batch::Batches) {
+    let (location, mut seams) = probed(probe)(name, 0);
+    seams.embed = Some(Arc::new(Lengths));
+    let (store, batches) = lakelands_store::batch::open(location, seams, OpenMode::Create)
+        .await
+        .expect("the lake opens");
+    let doc = json!({"declare": "type", "name": "doc",
+        "fields": [{"name": "body", "type": {"kind": "text"}},
+                   {"name": "near", "type": {"kind": "vector", "dimensions": 2},
+                    "authority": "derived", "embed": {"from": ["body"], "model": "lengths"}}]});
+    let doc: Declaration = serde_json::from_value(doc).expect("a declaration");
+    let cat = store.catalog(WriteContext::default());
+    let who = batched::owner(name, "owner");
+    cat.declare(&who, doc).await.expect("`doc` is declared");
+    drop(cat);
+    (store, batches)
+}
+
+/// An upsert of `key` in `ty` by the owner of the lake `name`.
+fn asked(name: &str, ty: &str, key: &str, fields: Value) -> Asked {
+    let fields = serde_json::from_value(fields).expect("a patch");
+    let write = Write::Upsert(ty.into(), key.into(), fields);
+    let who = batched::owner(name, "owner");
+    (WriteContext::default(), who, write, Default::default())
+}
+
+/// Whether all `n` records of `doc` are embedded within a while.
+async fn embedded(store: &dyn LakeStore, n: u64) -> bool {
+    for _ in 0..100 {
+        if due(store, &"doc".into()).await == [(n, 0)] {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+/// Several records written in one call, and one decided alone, whose caller
+/// goes away at each of the call's waits: every one is embedded with no
+/// further write (lakelands#2367).
+#[tokio::test(flavor = "multi_thread")]
+async fn records_of_a_caller_who_left_are_embedded() {
+    let mut unmade = Vec::new();
+    for (name, n) in [("left_several", 3), ("left_alone", 1)] {
+        let (mut left, mut answered) = (0, false);
+        while !answered {
+            left += 1;
+            let lake = format!("{name}_{left}");
+            let (store, batches) = embedding(&Arc::default(), &lake).await;
+            let doc = |i| {
+                asked(
+                    &lake,
+                    "doc",
+                    &format!("d{i}"),
+                    json!({"body": format!("t{i}")}),
+                )
+            };
+            let mut call: std::pin::Pin<Box<dyn Future<Output = ()> + Send + '_>> = if n == 1 {
+                let (context, who, write, opts) = doc(0);
+                let call = batches.alone(context, (who, write, opts));
+                Box::pin(async move { applied(&call.await) })
+            } else {
+                let call = batches.write((0..n).map(doc).collect());
+                Box::pin(async move { call.await.iter().for_each(applied) })
+            };
+            let mut waits = 0;
+            answered = std::future::poll_fn(|cx| {
+                let done = call.as_mut().poll(cx).is_ready();
+                waits += 1;
+                match done || waits == left {
+                    true => std::task::Poll::Ready(done),
+                    false => std::task::Poll::Pending,
+                }
+            })
+            .await;
+            drop(call);
+            if !embedded(store.as_ref(), n).await {
+                unmade.push((name, left));
+            }
+        }
+        assert!(left > 1, "{name}: a caller left before its answer");
+    }
+    assert!(
+        unmade.is_empty(),
+        "not embedded, by wait left at: {unmade:?}"
+    );
+}
+
+/// A setting whose index build fails, at each view it can fail at, still
+/// hands over the call its turn found due: one of a record whose own fold
+/// had failed (lakelands#2367).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_build_still_hands_over_what_the_write_made_due() {
+    let (mut failed, mut unmade) = (0, Vec::new());
+    for nth in 1..=12 {
+        let probe: Arc<Probe> = Arc::default();
+        let name = format!("failed_build_{nth}");
+        let (store, batches) = embedding(&probe, &name).await;
+        *probe.refuse_commit.lock().unwrap() = Some(1);
+        let doc = asked(&name, "doc", "d", json!({"body": "text"}));
+        batches.write(vec![doc]).await;
+        *probe.refuse_view.lock().unwrap() = Some(nth);
+        let key = "sort_index.doc";
+        let set = json!({"key": key, "value": ["body"]});
+        let set = asked(&name, "sys.setting", key, set);
+        let answers = batches.write(vec![set]).await;
+        *probe.refuse_view.lock().unwrap() = None;
+        let log = batched::log(store.as_ref()).await;
+        let stored = log.iter().any(
+            |e| matches!(&e.body, EventBody::RecordUpserted { key: k, .. } if k.as_str() == key),
+        );
+        println!("view {nth}: stored {stored}, {:?}", answers[0]);
+        if stored && answers[0].is_err() {
+            failed += 1;
+            if !embedded(store.as_ref(), 1).await {
+                unmade.push(nth);
+            }
+        }
+    }
+    assert!(failed > 0, "a build failed after its setting was stored");
+    assert!(
+        unmade.is_empty(),
+        "not embedded, by view refused: {unmade:?}"
+    );
+}
+
 /// Keys in memory, one a source, that refuse a source's key once told.
 #[derive(Default)]
 struct Keys {

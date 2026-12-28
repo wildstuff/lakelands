@@ -1180,6 +1180,8 @@ pub const ALL: &[Check] = &[
     embeddings::EMBED_BESIDE_BACKLOG,
     embeddings::EMBED_ORPHAN_SWEEP,
     embeddings::EMBED_CALLER_LEFT,
+    embeddings::RECORD_CALLER_LEFT,
+    embeddings::SETTING_CALLER_LEFT,
     embeddings::EMBED_SWEEP_REKEYED,
     embeddings::DECLARED_IN_FORCE,
     embeddings::EMBED_DEFERRED,

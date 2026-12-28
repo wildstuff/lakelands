@@ -310,3 +310,13 @@ replay cannot read).
   waited for the next write that owed a call. `reject` and `enact` go the
   same way; what they answer, and when, is unchanged. Held by
   `EMBED_CALLER_LEFT`.
+- Amended 2026-12-29 (lakelands#2367): the same holds for a record write,
+  through the doors `upsert`, `retire`, `link` and `unlink`, alone or
+  several queued as one entry. What follows the append, the hand-over of
+  the calls the write made due and the index build a setting asked for,
+  runs in a task the caller awaits (`Doors::alone`, `Doors::records`), so a
+  stored record gets its embedding, and a stored setting its index,
+  wherever the caller stopped waiting. A setting whose build fails is still
+  answered with that failure, and the lake makes what the write owed.
+  What a caller who stays is answered, and when, is unchanged. Held by
+  `RECORD_CALLER_LEFT` and `SETTING_CALLER_LEFT`.

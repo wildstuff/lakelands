@@ -442,7 +442,8 @@ impl Doors {
         }
     }
 
-    /// One record write decided and appended alone ([`crate::batch`]).
+    /// One record write decided and appended alone ([`crate::batch`]), in a
+    /// task of its own, as [`Self::detached`] runs.
     pub async fn alone(
         &self,
         who: &Principal,
@@ -450,20 +451,21 @@ impl Doors {
         opts: WriteOpts,
     ) -> Result<Outcome> {
         let asked = crate::build::asked(&write);
-        let defer = opts.defer_computed_fields;
-        let (outcome, own) = self
-            .write(who, move |c| owing(|| c.record(&write, opts)))
-            .await?;
-        let by = MadeDue::Call { keyed: false };
-        let answered = self
-            .handed(who, ((outcome, None), own), (by, defer))
-            .await?;
-        // The setting asked for an index: build it beside the writer and
-        // answer when it is whole, as an act's door answers.
-        if let Some((ty, kind)) = asked {
-            crate::build::finish(&self.lake, &ty, kind).await?;
-        }
-        Ok(answered)
+        let by = (MadeDue::Call { keyed: false }, opts.defer_computed_fields);
+        let (doors, who) = (self.clone(), who.clone());
+        let task = tokio::spawn(async move {
+            let (outcome, own) = doors
+                .write(&who, move |c| owing(|| c.record(&write, opts)))
+                .await?;
+            let answered = doors.handed(&who, ((outcome, None), own), by).await?;
+            // The setting asked for an index: build it beside the writer and
+            // answer when it is whole, as an act's door answers.
+            if let Some((ty, kind)) = asked {
+                crate::build::finish(&doors.lake, &ty, kind).await?;
+            }
+            Ok(answered)
+        });
+        task.await.unwrap_or_else(|e| Err(exec::stopped(&e)))
     }
 
     /// What the bound reranker scores a window at, by key. A read: nothing
@@ -619,7 +621,9 @@ impl Doors {
     }
 
     /// Record writes, queued as one entry ([`writes::write_many`]), each
-    /// answered as [`Self::handed`] answers.
+    /// answered as [`Self::handed`] answers. They are queued at the first
+    /// poll; what they owe is made in one task the caller awaits, as in
+    /// [`Self::detached`], and by the lake where a setting's build fails.
     pub(crate) async fn records(&self, writes: Vec<Asked>) -> Vec<Result<Outcome>> {
         let (mut jobs, mut asked) = (Vec::new(), Vec::new());
         for (context, who, write, opts) in writes {
@@ -643,25 +647,42 @@ impl Doors {
         if !jobs.is_empty() {
             exec::records(&self.lake, jobs);
         }
-        let mut answers = Vec::new();
-        for (who, defer, build, rx) in asked {
-            let answer = match rx {
-                Ok(rx) => rx.await.unwrap_or_else(|_| Err(exec::halted(true))),
-                Err(e) => Err(e),
-            };
-            let by = MadeDue::Call { keyed: false };
-            answers.push(match answer {
-                Ok((outcome, own)) => match build {
-                    Some((ty, kind)) => match crate::build::finish(&self.lake, &ty, kind).await {
-                        Ok(()) => self.handed(&who, ((outcome, None), own), (by, defer)).await,
-                        Err(e) => Err(e),
-                    },
-                    None => self.handed(&who, ((outcome, None), own), (by, defer)).await,
-                },
-                Err(e) => Err(e),
-            });
+        let (doors, count) = (self.clone(), asked.len());
+        let task = tokio::spawn(async move {
+            let mut answers = Vec::new();
+            for (who, defer, build, rx) in asked {
+                let answer = match rx {
+                    Ok(rx) => rx.await.unwrap_or_else(|_| Err(exec::halted(true))),
+                    Err(e) => Err(e),
+                };
+                answers.push(match answer {
+                    Ok((outcome, own)) => doors.built(&who, (outcome, own), (build, defer)).await,
+                    Err(e) => Err(e),
+                });
+            }
+            answers
+        });
+        let stopped = |e| (0..count).map(|_| Err(exec::stopped(&e))).collect();
+        task.await.unwrap_or_else(stopped)
+    }
+
+    /// A queued write's answer: the index its setting asked for is whole,
+    /// then what it made due is handed over ([`Self::handed`]). A build that
+    /// fails is the answer; the lake then makes what the write owes.
+    async fn built(
+        &self,
+        who: &Principal,
+        (outcome, own): (Outcome, BTreeSet<Position>),
+        (build, defer): (Option<(TypeName, crate::build::Kind)>, bool),
+    ) -> Result<Outcome> {
+        if let Some((ty, kind)) = build
+            && let Err(e) = crate::build::finish(&self.lake, &ty, kind).await
+        {
+            crate::backed::apart(&self.lake, own);
+            return Err(e);
         }
-        answers
+        let by = MadeDue::Call { keyed: false };
+        self.handed(who, ((outcome, None), own), (by, defer)).await
     }
 
     /// One record write, as [`Self::records`] answers it.

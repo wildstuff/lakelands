@@ -14,13 +14,13 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::Poll;
 
 use lakelands_api::engine::OpenMode;
 use lakelands_api::read::{Find, Found};
 use lakelands_api::seam::SETTING_TYPE;
 
 use super::export::Scratch;
+use super::forgotten::{Fails, failing};
 use crate::fixture::{get_at, order, source_record};
 use crate::prelude::*;
 
@@ -254,32 +254,34 @@ pub(super) async fn until_logged(l: &Lake, store: &dyn LakeStore, key: &str) -> 
     Ok(())
 }
 
-/// Which of two futures answered first.
-pub(super) enum First<A, B> {
-    Made(A),
-    Done(B),
+/// The lake opened again as [`chunked`] opens it, by a writer that dies
+/// where `fails` says.
+pub(super) async fn chunked_mortal(
+    given: &Given,
+    store: Store,
+    fails: &Fails,
+) -> Result<Store, Failure> {
+    let limits = Limits {
+        order_chunk: 1,
+        ..limits()
+    };
+    (given.refit)(store, Seams::default(), limits, failing(fails))
+        .await
+        .doing("the harness opened no lake")
 }
 
-/// Polls `made` and `done` together until one answers. When `done` does,
-/// `made` is polled once more first: a door that has appended its record
-/// sends its build in that poll, before it is dropped here, so the lake
-/// is left with a build between its turns.
-pub(super) async fn until_first<A, B>(
-    made: impl Future<Output = A>,
-    done: impl Future<Output = B>,
-) -> First<A, B> {
-    let (mut made, mut done) = (Box::pin(made), Box::pin(done));
-    std::future::poll_fn(|cx| {
-        if let Poll::Ready(made) = made.as_mut().poll(cx) {
-            return Poll::Ready(First::Made(made));
-        }
-        if let Poll::Ready(done) = done.as_mut().poll(cx) {
-            let _ = made.as_mut().poll(cx);
-            return Poll::Ready(First::Done(done));
-        }
-        Poll::Pending
-    })
-    .await
+/// Writes the setting `key` with a writer that dies between two turns of
+/// its build: a hundred writes land, the setting's own and the first
+/// turns, and none after them, as in a process that ended. The build of a
+/// [`chunked`] lake of 400 records takes more. A caller that only goes
+/// leaves the build running (136).
+pub(super) async fn dies_building(l: &Lake, fails: &Fails, key: &str, value: Value) -> Held {
+    fails[21].store(101, Ordering::SeqCst);
+    ensure!(
+        l.set(key, value).await.is_err(),
+        "the build was whole before the writer died, so nothing was owed"
+    );
+    until_appended(l, key).await
 }
 
 async fn a_setting_that_builds_in_parts_changes_no_answer_either_kind(
@@ -829,31 +831,16 @@ async fn a_build_stopped_between_turns_is_finished_by_the_next_open(
     given: Given,
 ) -> Held {
     let size = u64::from(given.large_lake.clamp(400, 800));
-    let store = chunked(&given, store).await?;
+    let fails: Fails = Arc::default();
+    let store = chunked_mortal(&given, store, &fails).await?;
     let l = rows(store.as_ref(), size).await?;
     let before = answers(&l, size).await?;
     let whole = u32::try_from(size).unwrap_or(u32::MAX);
     let ordered = page(&l, "n", whole, 0).await?;
     let lake = store.lake().clone();
     // The setting's door appends its record and sends the build; the
-    // caller then goes, and the lake with it, as a process that ended
-    // between two of the build's turns.
-    {
-        let l = &l;
-        let made = l.set("sort_index.row", json!(["n"]));
-        let done = async {
-            until_appended(l, "sort_index.row").await?;
-            Ok::<_, Failure>(())
-        };
-        match until_first(made, done).await {
-            First::Done(seen) => seen?,
-            First::Made(_) => {
-                return Err(Failure::new(
-                    "the build was whole before the lake was let go, so nothing was owed",
-                ));
-            }
-        }
-    }
+    // writer then dies between two of the build's turns.
+    dies_building(&l, &fails, "sort_index.row", json!(["n"])).await?;
     drop(l);
     drop(store);
     // The next open of the same lake, a new writer: it finds the build

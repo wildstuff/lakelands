@@ -1711,6 +1711,12 @@ async fn the_log_answers_where_the_index_decides_nothing() {
     }
 }
 
+/// The runtime of a process that dies: a write outlives its caller
+/// (136), so only its runtime's end stops it.
+fn host() -> tokio::runtime::Runtime {
+    tokio::runtime::Runtime::new().expect("a runtime")
+}
+
 /// A setting's take-back stopped between two chunks of its drop is owed in
 /// the projection's mark `dropping`, and the next writer's open finishes
 /// the drop.
@@ -1737,8 +1743,9 @@ async fn a_drop_stopped_between_chunks_is_finished_by_the_next_open() {
             "{on:?}: the build is not whole, so there is no setting to take back"
         );
         drop(view);
+        let host = host();
         let mut take_back =
-            tokio::spawn(async move { doors.retire(SETTING_TYPE, "sort_index.row").await });
+            host.spawn(async move { doors.retire(SETTING_TYPE, "sort_index.row").await });
         // The retire's fold marks the field `dropping` before the door's
         // drop runs its chunks: stop the lake there, as a process that died.
         let mut marked = false;
@@ -1756,7 +1763,7 @@ async fn a_drop_stopped_between_chunks_is_finished_by_the_next_open() {
             panic!("{on:?}: the take-back answered {answer:?} before any mark");
         }
         assert!(marked, "{on:?}: the retire marked no field dropping");
-        take_back.abort();
+        host.shutdown_background();
         let _ = take_back.await;
         drop(lake);
 
@@ -1815,7 +1822,8 @@ async fn a_setting_build_stopped_between_turns_is_finished_by_the_next_open() {
             .map(|i| fx::source_record("row", &format!("n{i:05}"), json!({"n": format!("{i:05}")})))
             .collect();
         doors.ingest("load", rows).await.expect("the rows");
-        let mut set = tokio::spawn(async move { doors.set("sort_index.row", json!(["n"])).await });
+        let host = host();
+        let mut set = host.spawn(async move { doors.set("sort_index.row", json!(["n"])).await });
         // The setting's append marks the field building before the door
         // sends the build: stop the lake there, as a process that died.
         let mut marked = false;
@@ -1833,7 +1841,7 @@ async fn a_setting_build_stopped_between_turns_is_finished_by_the_next_open() {
             panic!("{on:?}: the set answered {answer:?} before any mark");
         }
         assert!(marked, "{on:?}: the append marked no field building");
-        set.abort();
+        host.shutdown_background();
         let _ = set.await;
         drop(lake);
 

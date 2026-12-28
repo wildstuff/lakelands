@@ -21,9 +21,10 @@ use lakelands_api::read::{Find, Found};
 use lakelands_api::seam::SETTING_TYPE;
 
 use super::builds::{
-    First, chunked, late, polled, rows, until_appended, until_first, until_logged,
+    chunked, chunked_mortal, dies_building, late, polled, rows, until_appended, until_logged,
 };
 use super::export::Scratch;
+use super::forgotten::Fails;
 use crate::fixture::source_record;
 use crate::prelude::*;
 
@@ -309,30 +310,15 @@ async fn a_kept_build_stopped_between_parts_is_finished_by_the_next_open(
     given: Given,
 ) -> Held {
     let size = u64::from(given.large_lake.clamp(400, 800));
-    let store = chunked(&given, store).await?;
+    let fails: Fails = Arc::default();
+    let store = chunked_mortal(&given, store, &fails).await?;
     let l = rows(store.as_ref(), size).await?;
     by_s(&l).await?;
     let before = groups(&l, "by_s").await?;
     let lake = store.lake().clone();
     // The setting's door appends its record and sends the build; the
-    // caller then goes, and the lake with it, as a process that ended
-    // between two of the build's turns.
-    {
-        let l = &l;
-        let made = l.set(KEPT, json!(true));
-        let done = async {
-            until_appended(l, KEPT).await?;
-            Ok::<_, Failure>(())
-        };
-        match until_first(made, done).await {
-            First::Done(seen) => seen?,
-            First::Made(_) => {
-                return Err(Failure::new(
-                    "the build was whole before the lake was let go, so nothing was owed",
-                ));
-            }
-        }
-    }
+    // writer then dies between two of the build's turns.
+    dies_building(&l, &fails, KEPT, json!(true)).await?;
     drop(l);
     drop(store);
     // The next open of the same lake, a new writer: it finds the build owed
