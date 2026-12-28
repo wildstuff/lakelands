@@ -93,7 +93,8 @@ pub struct Event {
     pub position: Position,
     /// Its identifier.
     pub id: EventId,
-    /// The hash of the event at `position - 1`; [`Digest::zero`] at 0.
+    /// The hash of the event at `position - 1`; [`Digest::zero`] at 0, and
+    /// in every event a poll tells a reader that does not read everything.
     pub prev: Digest,
     /// The lake's wall time when the event was appended.
     pub known_at: Timestamp,
@@ -138,7 +139,8 @@ pub struct Event {
     pub sealed: Option<Sealed>,
     /// The kind and its payload.
     pub body: EventBody,
-    /// SHA-256 over the event's canonical bytes without this field.
+    /// SHA-256 over the event's canonical bytes without this field;
+    /// [`Digest::zero`] where a poll leaves `prev` out.
     pub hash: Digest,
 }
 

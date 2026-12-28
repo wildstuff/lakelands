@@ -1116,8 +1116,9 @@ catalog! {
         ErasableDropped => "a source's later values would enter the log in plaintext, and the ones sealed stay sealed",
         /// A field of no type declared erasable.
         ErasableNotOfType => "only a field of a type declares it",
-        /// A key field declared erasable.
-        ErasableKey => "a key's field is the record's key, which stays plaintext in every event",
+        /// A key field declared erasable, or a key computed from an erasable
+        /// field.
+        ErasableKey => "a record's key stays plaintext in every event, so no field of a key is erasable or computed from an erasable field",
         /// A field that names a record declared erasable.
         ErasableReference => "a field that names a record is read by every walk, so it stays plaintext",
         /// `admits` on a field whose authority is not `authored`.

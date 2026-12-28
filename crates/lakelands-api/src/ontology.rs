@@ -338,7 +338,8 @@ pub struct FieldDecl {
     pub searchable: bool,
     /// Whether a source's values of the field are kept in the log sealed
     /// under that source's key, so forgetting the source erases them
-    /// (`docs/decisions/058-a-source-may-be-forgotten.md`). Not part of
+    /// (`docs/decisions/058-a-source-may-be-forgotten.md`). No field of a
+    /// key, nor one a key is computed from. Not part of
     /// the schema hash: it says how values are kept, not what they are.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erasable: bool,

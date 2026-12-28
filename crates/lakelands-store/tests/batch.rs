@@ -4,7 +4,8 @@
 //! panic escapes the turn with an entry queued behind it, a lake let go
 //! on its answer and opened again, a write computed outside the store,
 //! and a write a backing computes whose fold fails with writes queued
-//! behind it (lakelands#1332, lakelands#1313).
+//! behind it (lakelands#1332, lakelands#1313); and a change judged by
+//! records that cannot be read.
 
 #[path = "batched/mod.rs"]
 mod batched;
@@ -16,7 +17,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use lakelands_api::engine::OpenMode;
-use lakelands_api::error::Situation;
+use lakelands_api::error::{Case, Situation};
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::read::{Get, ReadAt};
 use lakelands_api::seam::{EmbedBackend, FunctionBacking, FunctionCall, Seams};
@@ -808,4 +809,42 @@ async fn a_batch_whose_tell_panics_after_its_append_answers_every_job_and_keeps_
     assert_eq!(items(store.as_ref(), head).await, ["a", "b"]);
     assert!(reads(store.as_ref(), name, "a").await, "a reads");
     store.close().await.expect("the lake closes");
+}
+
+/// A field computed from an erasable one is computed from another only where
+/// no retired record keeps its value: where the records cannot be read the
+/// change is answered that failure, and is not taken as if there were none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_change_judged_by_records_that_cannot_be_read_is_not_taken() {
+    let lake = "unread";
+    let o = batched::opened(&probed(&Arc::default()), lake, 0, None).await;
+    let (cat, who) = (
+        o.store.catalog(WriteContext::default()),
+        batched::owner(lake, "owner"),
+    );
+    let text = json!({"kind": "text"});
+    let low = |of: &str| -> Declaration {
+        let d = json!({"declare": "type", "name": "person", "fields": [
+            {"name": "name", "type": text, "authority": "source", "erasable": true},
+            {"name": "city", "type": text},
+            {"name": "low", "type": text, "authority": "derived",
+             "derived": format!("lower({of})"), "depends_on": [of]}]});
+        serde_json::from_value(d).expect("a declaration reads")
+    };
+    cat.declare(&who, low("name")).await.expect("it declares");
+    let (ty, key) = ("person".into(), "p".into());
+    let city = serde_json::from_value(json!({"city": "Ulm"})).expect("a patch");
+    let put = cat.upsert(&who, &ty, &key, city, Default::default()).await;
+    applied(&put);
+    applied(&cat.retire(&who, &ty, &key, Default::default()).await);
+    o.faults.scans.store(1, Ordering::SeqCst);
+    let unread = cat.declare(&who, low("city")).await;
+    let busy = matches!(batched::situation(&unread), Some(Situation::Busy { .. }));
+    assert!(busy, "answered the failure: {unread:?}");
+    let judged = cat.declare(&who, low("city")).await;
+    let judged = judged.map_err(|e| e.case().map(|s| s.case.clone()));
+    assert!(
+        matches!(judged, Err(Some(Case::ErasableDropped))),
+        "{judged:?}"
+    );
 }

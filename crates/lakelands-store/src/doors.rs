@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::describe::{LakeDescription, TypeDescription};
 use lakelands_api::engine::OpenMode;
+use lakelands_api::event::Digest;
 use lakelands_api::location::Location;
 use lakelands_api::ontology::FieldDecl;
 use lakelands_api::principal::WriteContext;
@@ -1974,6 +1975,12 @@ impl ChangeFeed for Feed {
                 let mut kept = followed(&lake, who, &filter.types, &events)?.into_iter();
                 let both = events.into_iter().zip(ends);
                 (events, ends) = both.filter(|_| kept.next().unwrap_or(false)).unzip();
+                // Either hash covers the event before, which may be withheld,
+                // and a guess of its value could be checked by it (037).
+                for e in &mut events {
+                    e.prev = Digest::zero();
+                    e.hash = Digest::zero();
+                }
                 overruled.retain(|p| events.binary_search_by_key(p, |e| e.position).is_ok());
             }
             ends.dedup();
@@ -2013,39 +2020,21 @@ impl ChangeFeed for Feed {
     }
 }
 
-/// Which of `events` `who` may follow, one answer an event, once each of
-/// the filter's `types` is one `who` may read, refused as `may_read`
-/// refuses it: each type an event is about one `who` may read, and each
-/// record one `who` may get, every type and record judged once. An event
-/// about no type is the lake's, and only one who reads everything follows
-/// it.
+/// Which of `events` `who` is told, one answer an event, once each of the
+/// filter's `types` is one `who` may read, refused as `may_read` refuses
+/// it: the reads judge what each event is about and what it carries.
 fn followed(
     lake: &Lake,
     who: Principal,
     types: &[TypeName],
     events: &[lakelands_api::event::Event],
 ) -> Result<Vec<bool>> {
-    use std::collections::HashMap;
     let read = reading(lake, who, Default::default(), None, |r| {
         types.iter().try_for_each(|ty| r.may_read(ty))?;
-        let (mut types, mut records) = (HashMap::new(), HashMap::new());
-        let mut follows = |a: &lakelands_api::engine::About| match (&a.ty, &a.key) {
-            (None, _) => false,
-            (Some(ty), key) => {
-                let typed = *types
-                    .entry(ty.clone())
-                    .or_insert_with(|| r.may_read(ty).is_ok());
-                typed
-                    && key.as_ref().is_none_or(|key| {
-                        *records
-                            .entry((ty.clone(), key.clone()))
-                            .or_insert_with(|| r.may_follow(ty, key))
-                    })
-            }
-        };
+        let mut follower = r.follower()?;
         Ok(events
             .iter()
-            .map(|e| feed::about(&e.body).iter().all(&mut follows))
+            .map(|e| follower.follows(e.position, &feed::about(&e.body), &feed::carries(e)))
             .collect())
     })?;
     Ok(read.data)

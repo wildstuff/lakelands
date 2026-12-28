@@ -38,7 +38,8 @@ check! { ERASE_ON_DISMISS = a_dismiss_erases_with_the_setting_on, "115: with `er
 check! { ERASE_ON_LANDING = a_landing_erases_only_with_the_setting_on, "115: with `erase_on_close` set, a close by landing erases the quarantined copy in the same append; with it unset, the close erases nothing" }
 check! { ERASE_CARRIED = export_import_and_reopen_answer_the_erased_values, "115: an export, its import and the lake opened again answer the same erased values as the lake", given }
 check! { ERASE_REBUILT = every_rebuild_road_answers_the_erased_values, "115 and 071: a rebuild, an open to rebuild, a writer's open of a projection an older build laid out, the next open or a standby taking over after that one died at any of its writes, and one that finds no projection each answer the values erased and removed before it as erased from their first read, at the head and at the position before the acts, whether they were sealed or not", given }
-check! { ERASE_MIGRATED = a_migration_converts_what_an_act_left_of_a_record, "065, 058 and 115: an erase of a record or a field, a removal and a forget after a migration that made the field required, retyped it or re-keyed its type by a field computed from it each finish, the value read at no position, with the type's provenance kept or not, the other records unchanged, and every rebuild road answers the same", given }
+check! { ERASE_MIGRATED = a_migration_converts_what_an_act_left_of_a_record, "065, 058 and 115: an erase of a record or a field, a removal and a forget after a migration that made the field required, retyped it or re-keyed its type by a computed field each finish, the value read at no position, with the type's provenance kept or not, the other records unchanged, and every rebuild road answers the same", given }
+check! { ERASE_THEN_MIGRATED = a_key_moved_after_an_erase_brings_nothing_back, "115, 058 and 065: of two records one delivery of a source brought, sealed under one key, one is erased and then the type's key moves, away from a field of its own or from one an older declaration computed from the erased field: the erased value itself and its box appear in no event of the change, which writes once more the old key the log already held, in the second case one computed from that value; no read returns the value, at the head or before the erase, to the writer, to a reader before a writer opens to rebuild, to that writer or to a reader after it; the other record keeps its value. The check guards the rebuild, the fold of the log: it passes on the store of v0.44.0 too", given }
 check! { ERASE_VERIFIES = an_export_with_values_erased_verifies, "115: a verifier of an export holding `values_erased` answers it whole", given }
 check! { ERASE_SOURCES = the_report_names_the_sources, "115: the report names each source that wrote a value of the erased record, and no author" }
 check! { ERASE_NOT_AS_REMOVED = a_values_removed_of_a_record_is_damage, "115: a `values_removed` whose selection is a record, its hash made right, is refused as damage by a verifier and by an import", given }
@@ -675,7 +676,7 @@ async fn a_migration_converts_what_an_act_left_of_a_record(store: Store, given: 
         (decl.name, decl.field_meta) = (ty.into(), ty != "unmarked");
         if ty == "rekeyed" {
             decl.fields
-                .push(derived("grp", StorageKind::Text, "lower(name)", &["name"]));
+                .push(derived("grp", StorageKind::Text, "lower(city)", &["city"]));
         }
         let mut code = field("code", StorageKind::Text);
         code.initial = Some(json!("unset"));
@@ -683,7 +684,7 @@ async fn a_migration_converts_what_an_act_left_of_a_record(store: Store, given: 
         l.declare(decl.clone()).await?;
         for (n, key) in held.into_iter().enumerate() {
             let code = format!("c{n}");
-            let fields = json!({"id": key, "name": n.to_string(), "city": "Ulm"});
+            let fields = json!({"id": key, "name": n.to_string(), "city": n.to_string()});
             let from = if key == "lost" { key } else { ty };
             brought(&l, from, key, vec![source_record(ty, key, fields)]).await?;
             l.upsert(ty, key, json!({"note": "hi", "code": code}))
@@ -732,6 +733,78 @@ async fn a_migration_converts_what_an_act_left_of_a_record(store: Store, given: 
     }
     drop(l);
     roads(store, given, &keys, &reads).await
+}
+
+async fn a_key_moved_after_an_erase_brings_nothing_back(store: Store, given: Given) -> Held {
+    let keys = Arc::new(Keys::default());
+    let mut store = again(&given.reopen, store, with(&keys), "with keys").await?;
+    let mut older = Vec::new();
+    for (ty, part) in [("moved", "city"), ("cured", "grp")] {
+        let l = Lake::of(store.as_ref());
+        let mut decl = person();
+        (decl.name, decl.key) = (ty.into(), vec!["id".into(), part.into()]);
+        decl.fields.push(sourced("grp", StorageKind::Text));
+        l.declare(decl.clone()).await?;
+        let row = |id: &str, name: &str, part: &str| {
+            let fields = json!({"id": id, "name": name, "city": "ulm"});
+            source_record(ty, &format!("{id}:{part}"), fields)
+        };
+        let [ada, bob] = if ty == "moved" {
+            ["ulm"; 2]
+        } else {
+            ["ada", "bob"]
+        };
+        let rows = vec![row("gone", "Ada", ada), row("kept", "Bob", bob)];
+        brought(&l, "crm", ty, rows).await?;
+        decl.fields[4] = derived("grp", StorageKind::Text, "lower(name)", &["name"]);
+        older.push(decl);
+    }
+    let below = older.iter().cloned().map(Declaration::Type).collect();
+    store = crate::fixture::declared_below(store, &given, below).await?;
+    store = again(&given.reopen, store, with(&keys), "with keys").await?;
+    let then = store.head().await.must("reading the head")?;
+    let named = [
+        "gone", "kept", "gone:ulm", "kept:ulm", "gone:ada", "kept:bob",
+    ];
+    let reads = Reads(&["moved", "cured"], &named, &[None, Some(then)]);
+    let l = Lake::of(store.as_ref());
+    let holds = |all: &[Value], name: &str| all.iter().filter(|r| r[3]["name"] == name).count();
+    let before = answers(&l, &reads).await?;
+    let held_by = [holds(&before, "Ada"), holds(&before, "Bob")];
+    ensure!(held_by == [4, 4], "each record reads its name: {before:?}");
+    erase(store.as_ref(), &rec("moved", "gone:ulm", None)).await?;
+    erase(store.as_ref(), &rec("cured", "gone:ada", None)).await?;
+    let erased = store.head().await.must("reading the head")?;
+    for mut to in older {
+        to.key = vec!["id".into()];
+        migrated(&l, Migration::to(to)).await.must("migrating")?;
+    }
+    for e in events_after(store.as_ref(), erased).await? {
+        let bare = e.sealed.is_none() && !json!(e).to_string().contains("Ada");
+        ensure!(bare, "the change wrote the value or a box: {e:?}");
+    }
+    let want = answers(&l, &reads).await?;
+    let held_by = [holds(&want, "Ada"), holds(&want, "Bob")];
+    ensure!(held_by == [0, 4], "only the name kept reads: {want:?}");
+    let stays = |ty: &str| {
+        want.iter()
+            .any(|r| r[0] == ty && r[1] == "gone" && !r[3].is_null())
+    };
+    ensure!(stays("moved") && stays("cured"), "it stays live: {want:?}");
+    drop(l);
+
+    let lake = store.lake().clone();
+    let (seams, opens) = held(&keys);
+    store = again(&given.reopen, store, seams, "after the change").await?;
+    store = alone(&given, store, opens).await?;
+    judge("a reader before the rebuild", &store, &reads, &want).await?;
+    let (seams, opens) = held(&keys);
+    let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
+    let open = (given.continued)(Some(store), lake, none, OpenMode::Rebuild, seams).await;
+    store = open.doing("reading the log")?.opened.doing("opening")?;
+    judge("a writer's open to rebuild", &store, &reads, &want).await?;
+    store = alone(&given, store, opens).await?;
+    judge("a reader after it", &store, &reads, &want).await
 }
 
 async fn an_export_with_values_erased_verifies(store: Store, given: Given) -> Held {

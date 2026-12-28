@@ -95,9 +95,9 @@ use declaration::{
     Authored, arriving, changed_link_types, link_type_drafts, no_link_relation, ordinary_door,
     system_declared, verbs_judged_again,
 };
-pub(crate) use declaration::{put_as_appended, risk_word};
+pub(crate) use declaration::{initials, put_as_appended, risk_word};
 pub(crate) use migrate::{conditions, retarget_types, value_report_id};
-use migrate::{fits, retarget_values, retargets, stored};
+use migrate::{fits, held, retarget_values, retargets, stored};
 pub(crate) use plan::Against;
 pub(crate) use plan::When;
 pub(crate) use plan::shown_plan;
@@ -1628,7 +1628,7 @@ fn computed_references(
 /// force lists what each is computed from. What a written field lists
 /// clears or keeps it and computes nothing. `seen` holds the fields asked
 /// already, none at first.
-fn computed_from<'d>(
+pub(crate) fn computed_from<'d>(
     decl: &'d TypeDecl,
     f: &'d FieldDecl,
     sent: &[FieldName],

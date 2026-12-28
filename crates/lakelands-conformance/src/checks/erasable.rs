@@ -13,12 +13,13 @@ use lakelands_api::error::lock;
 use lakelands_api::id::KeyId;
 use lakelands_api::seam::DataKey;
 
+use super::only::holder;
 use crate::fixture::source_record;
 use crate::prelude::*;
 
 check!(
     SEALED_IN_THE_LOG = a_sources_value_of_an_erasable_field_is_sealed_in_the_log_and_read_plain,
-    "058, 083: a source's value of an erasable field enters the log as `record_ingested` with `sealed` naming the key's version and the field, the patch leaving the value out and `sealed.box` holding it as base64 that is not the plaintext, while a field that is not erasable stays plaintext in the patch; the record reads the plaintext, at the head and after a rebuild; the same value sent again against the same state appends nothing, the same value on another record seals to another box, and a value that returns after another (A, B, A) appends again; with no key store bound such a value is refused as unbound and nothing is appended",
+    "058, 083: a source's value of an erasable field enters the log as `record_ingested` with `sealed` naming the key's version and the field, the patch leaving the value out and `sealed.box` holding it as base64 that is not the plaintext, while a field that is not erasable stays plaintext in the patch; a poll by a reader not shown the sealed field withholds the event; the record reads the plaintext, at the head and after a rebuild; the same value sent again against the same state appends nothing, the same value on another record seals to another box, and a value that returns after another (A, B, A) appends again; with no key store bound such a value is refused as unbound and nothing is appended",
     reopens
 );
 
@@ -31,6 +32,36 @@ check!(
 check!(
     ERASABLE_DECLARED = erasable_is_declared_on_a_sources_own_field_alone_and_stays,
     "058: `erasable` is refused on a key field, on a field that names a record, on a field only authors or the fold write, and on a relation's field; a field that was erasable is not declared without it; `describe` shows it",
+    reopens
+);
+
+check!(
+    KEY_COMPUTED = a_key_computed_from_an_erasable_field_is_refused,
+    "058, extended: a type whose key, or one part of it, is computed from an erasable field, by an expression, one nested in another, a function or through another computed field, is refused as `erasable_key` on that part of the key: declared new, declared again with its key computed, with `erasable` on a field the key reads or with a field between them computed anew, and by a migration; a function its key calls is not declared again to compute one from it; nothing is appended; a key computed from fields that are not erasable is taken, beside an erasable field",
+    reopens
+);
+
+check!(
+    KEY_MOVED = a_change_of_a_type_keeps_what_its_erasable_fields_say_out_of_its_key,
+    "058, extended: a migration is refused as `erasable_key` where its key reads a field that was erasable or computed from one before it, kept, renamed, made a source's or shared, or with the erasable field dropped, and as `erasable_dropped` where it renames an erasable field to one that is not; while the type holds records, a declaration or a migration that makes a source's field of one computed from an erasable field is refused as `erasable_dropped`, and while it holds a retired one, so is a declaration of the type or of its function that computes the field from others; none appends anything, and the same is taken over a field that is not erasable, a rename that keeps `erasable`, and a type with no record",
+    reopens
+);
+
+check!(
+    KEY_LEFT = a_key_computed_from_an_erasable_field_is_left_only_where_it_says_the_value,
+    "058, extended: in a lake that declares a key computed from an erasable field, as an older version took it, the computed field comes to read no erasable field, by a declaration or a migration, renamed or not, only where each record that keeps its value has that value in its key, at the field's place, escaped as a key is; one live record updated under its key since, or a retired one where the field is computed from others, has it refused as `erasable_dropped`; a record that never had a value there, or whose value was erased, does not count, and an occurrence is no part of the value; every such lake is still cured by another key with the field computed as it was, or dropped; no event holds the later value in plaintext",
+    given
+);
+
+check!(
+    KEY_LEFT_UNREAD = a_key_whose_value_cannot_be_read_is_not_left,
+    "058, 129, extended: where the host said a source's keys were left behind, a value that is there but cannot be read is not taken for none: a change by which a key's field comes to read no erasable field is refused as `erasable_dropped`, by a migration, renamed or not, or a declaration, of a live record or a retired one, with `field_meta` or without, and where the computation answers something in place of the value; another key with the field computed as it was, or dropped, is taken meanwhile, and so is a record whose value was erased; once the keys are back and the lake is rebuilt, a record whose value stands in its key is taken, one whose value does not is refused, and no event holds that value in plaintext",
+    given
+);
+
+check!(
+    KEPT_KEY = a_set_or_a_trigger_reads_no_kept_view_keyed_by_an_erasable_field,
+    "058 and 066, extended: a set or a trigger on a kept view is refused as `erasable_key` where a group of the view is an erasable field or computed from one, through a merged source, a measure, a term or a view it reads too: declared new, or standing while its view, a field between, its function or a migration that declares its view again would leave it so; an author shown no such reader is told the type is no longer declarable; none appends anything; the view itself is kept, and the same is taken over fields that are not erasable, an erasable field a measure alone reads among them",
     reopens
 );
 
@@ -370,6 +401,15 @@ async fn a_sources_value_of_an_erasable_field_is_sealed_in_the_log_and_read_plai
         "the event's `sealed` names key `{k}` and the field `name`; it is {:?}",
         e.sealed
     );
+    let grant = json!({"default": "read", "types": {"person": {"fields": {"name": "none"}}}});
+    let who = super::only::holder(store.as_ref(), "nameless", grant);
+    let (feed, all) = (store.feed(), Default::default());
+    let batch = feed.poll(&who, before.next(), &all, u32::MAX).await;
+    let told = batch.must("polling without `name`")?.events;
+    ensure!(
+        told.iter().all(|t| t.position != e.position),
+        "a reader not shown `name` was told the event that seals it"
+    );
     let base64 = boxed(e).is_some_and(|s| !s.is_empty() && s.len() % 4 == 0)
         && plain_outside_box(e, &["Ada"]);
     ensure!(
@@ -609,6 +649,567 @@ async fn erasable_is_declared_on_a_sources_own_field_alone_and_stays(
     ensure!(
         shown == ["name"],
         "`describe` shows `name` alone as erasable; it shows {shown:?}"
+    );
+    Ok(())
+}
+
+/// The type `name`, `raw` and `plain` a source's, those of `erasable`
+/// erasable, and each of `computed` computed as it says.
+fn keyed(
+    name: &str,
+    key: &[&str],
+    erasable: &[&str],
+    computed: &[(&str, Value)],
+) -> Result<lakelands_api::ontology::TypeDecl, Failure> {
+    let own = ["raw", "plain"].map(|f| {
+        json!({"name": f, "type": {"kind": "text"}, "authority": "source",
+               "required": true, "erasable": erasable.contains(&f)})
+    });
+    let computed = computed.iter().map(|(f, how)| {
+        let mut field = json!({"name": f, "type": {"kind": "text"}, "required": true});
+        let source = how == "source";
+        field["authority"] = json!(if source { "source" } else { "derived" });
+        for (k, v) in how.as_object().into_iter().flatten() {
+            field[k] = v.clone();
+        }
+        field
+    });
+    let fields: Vec<Value> = own.into_iter().chain(computed).collect();
+    serde_json::from_value(json!({"name": name, "key": key, "fields": fields}))
+        .map_err(|e| Failure::new(format!("the check's type does not read: {e}")))
+}
+
+async fn a_change_of_a_type_keeps_what_its_erasable_fields_say_out_of_its_key(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&reopen, store, with(&keys), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    let id = || ("id", json!("source"));
+    let by = |e: &str| json!({ "derived": e });
+    let shared = || json!({"authority": "shared"});
+    let k = || ("k", by("lower(plain)"));
+    // Each type has `grp` computed from `of`, `k` from `plain`, and `raw`
+    // alone is erasable.
+    let before = |name: &str, of: &str| {
+        let grp = ("grp", by(&format!("lower({of})")));
+        keyed(name, &["id"], &["raw"], &[id(), grp, k()])
+    };
+    // What a type becomes: its key, the fields beside `id`, `raw` and
+    // `plain`, the field dropped and what is renamed.
+    type Row<'a> = (
+        &'a str,
+        Vec<(&'a str, Value)>,
+        &'a str,
+        &'a [(&'a str, &'a str)],
+    );
+    let source = || json!("source");
+    let upper = || ("k", by("upper(grp)"));
+    let key = "erasable_key";
+    let seal = "erasable_dropped";
+    let rows: Vec<(Row, &str)> = vec![
+        (("grp", vec![("grp", source())], "", &[]), key),
+        (("grp", vec![("grp", shared())], "", &[]), key),
+        (("g", vec![("g", source())], "", &[("grp", "g")]), key),
+        (("grp", vec![("grp", source())], "raw", &[]), key),
+        (("k", vec![("grp", source()), upper()], "", &[]), key),
+        (("id", vec![("grp", source()), k()], "", &[]), seal),
+        (
+            ("id", vec![("g", shared()), k()], "", &[("grp", "g")]),
+            seal,
+        ),
+    ];
+    let to = |name: &str, (key, fields, dropped, _): &Row| {
+        let all: Vec<_> = [id()].into_iter().chain(fields.iter().cloned()).collect();
+        let mut t = keyed(name, &[*key], &["raw"], &all)?;
+        t.fields.retain(|f| f.name.as_str() != *dropped);
+        Ok::<_, Failure>(t)
+    };
+    let migration = |t, renames: &[(&str, &str)]| lakelands_api::write::Migration {
+        renames: (renames.iter().map(|(a, b)| ((*a).into(), (*b).into()))).collect(),
+        ..crate::fixture::migration(t)
+    };
+    let sent = |ty: &str| {
+        let fields = json!({"id": "1", "raw": "Ada", "plain": "Bob"});
+        l.ingest("crm", vec![source_record(ty, "1", fields)])
+    };
+    let mut taken = Vec::new();
+    for (i, (row, case)) in rows.iter().enumerate() {
+        let (secret, open) = (format!("secret{i}"), format!("open{i}"));
+        for (name, of) in [(&secret, "raw"), (&open, "plain")] {
+            l.declare(before(name, of)?).await?;
+            sent(name).await.must("a record")?;
+        }
+        let head = store.head().await.must("the head")?;
+        let m = migration(to(&secret, row)?, row.3);
+        let said = json!({ "code": case });
+        let what = format!("migrating to {}", json!(m));
+        taken.extend(refused_like(&what, l.cat.migrate(&l.own, m).await, &said).err());
+        if *case == seal && row.3.is_empty() {
+            let answer = l.try_declare(to(&secret, row)?).await;
+            taken.extend(refused_like("declaring it", answer, &said).err());
+        }
+        ensure!(
+            store.head().await.must("the head")? == head,
+            "it appends nothing"
+        );
+        l.migrate_renaming(to(&open, row)?, row.3).await?;
+        // With no record nothing computed is held, so its key alone is judged.
+        if *case == seal {
+            let none = format!("none{i}");
+            l.declare(before(&none, "raw")?).await?;
+            l.migrate_renaming(to(&none, row)?, row.3).await?;
+        }
+    }
+    // `raw` renamed, with `erasable` and without, and a key that reads it.
+    for (i, (key, kept)) in [("id", false), ("raw2", false), ("k", false), ("id", true)]
+        .into_iter()
+        .enumerate()
+    {
+        let name = format!("named{i}");
+        let k = |of: &str| ("k", by(&format!("lower({of})")));
+        l.declare(keyed(&name, &["id"], &["raw"], &[id(), k("raw")])?)
+            .await?;
+        sent(&name).await.must("a record")?;
+        let raw2 = ("raw2", json!({"authority": "source", "erasable": kept}));
+        let mut t = keyed(&name, &[key], &[], &[id(), raw2, k("raw2")])?;
+        t.fields.retain(|f| f.name.as_str() != "raw");
+        let renames = [("raw", "raw2")];
+        if kept {
+            l.migrate_renaming(t, &renames).await?;
+            continue;
+        }
+        let planned = l.cat.migrate(&l.own, migration(t, &renames)).await;
+        let said = json!({ "code": seal });
+        taken.extend(refused_like(&format!("renaming, keyed by {key}"), planned, &said).err());
+    }
+    // Computed from `plain` instead, by the type or by its function: a live
+    // record takes the new value, a retired one keeps what it has.
+    for (i, (of, retired)) in [("raw", true), ("raw", false), ("plain", true)]
+        .into_iter()
+        .enumerate()
+    {
+        let (own, called) = (format!("own{i}"), format!("called{i}"));
+        let small = format!("small{i}");
+        let function = |of: &str| {
+            json!({"declare": "function", "name": small, "backing": "expr",
+                   "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]})
+        };
+        let grp = |of: &str| ("grp", by(&format!("lower({of})")));
+        let owned = |key: &str, of: &str| keyed(&own, &[key], &["raw"], &[id(), grp(of)]);
+        l.declare_json(function(of)).await?;
+        l.declare(owned("id", of)?).await?;
+        let calls = ("grp", json!({ "function": small }));
+        l.declare(keyed(&called, &["id"], &["raw"], &[id(), calls])?)
+            .await?;
+        for name in [&own, &called] {
+            sent(name).await.must("a record")?;
+            if retired {
+                l.retire(name, "1").await?;
+            }
+        }
+        let ways = [
+            json!(Declaration::Type(owned("id", "plain")?)),
+            function("plain"),
+        ];
+        for way in ways {
+            let way = serde_json::from_value(way)
+                .map_err(|e| Failure::new(format!("a declaration does not read: {e}")))?;
+            let answer = l.cat.declare(&l.own, way).await;
+            if of == "raw" && retired {
+                let said = json!({ "code": seal });
+                taken.extend(refused_like("computing it from `plain`", answer, &said).err());
+            } else {
+                answer.must("nothing kept is erasable")?;
+            }
+        }
+        if !retired {
+            l.migrate(owned("grp", "plain")?).await?;
+        }
+    }
+    ensure!(taken.is_empty(), "each is refused; not so: {taken:#?}");
+    Ok(())
+}
+
+async fn a_key_computed_from_an_erasable_field_is_refused(store: Store, _: Reopen) -> Held {
+    let l = Lake::of(store.as_ref());
+    let function = |of: &str| {
+        json!({"declare": "function", "name": "small", "backing": "expr",
+               "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]})
+    };
+    l.declare_json(function("plain")).await?;
+    let by = |e: &str| json!({ "derived": e });
+    let small = || json!({"function": "small"});
+    let source = || json!("source");
+    let of_key = json!({"code": "erasable_key", "at": [{"code": "field", "name": "k"}]});
+
+    // What stands before each is declared again: the key a source's, or
+    // computed from `plain`, itself, through `mid` or by a function.
+    let raw = &["raw"][..];
+    let stand = [
+        keyed("sent", &["k"], raw, &[("k", source())])?,
+        keyed("pair", &["plain", "k"], raw, &[("k", source())])?,
+        keyed(
+            "open",
+            &["k"],
+            &[],
+            &[("mid", by("lower(raw)")), ("k", by("upper(mid)"))],
+        )?,
+        keyed(
+            "mid",
+            &["k"],
+            raw,
+            &[("mid", by("lower(plain)")), ("k", by("upper(mid)"))],
+        )?,
+        keyed("called", &["k"], raw, &[("k", small())])?,
+    ];
+    for t in &stand {
+        l.declare(t.clone()).await?;
+    }
+    let head = store.head().await.must("the head")?;
+
+    let lower = || [("k", by("lower(raw)"))];
+    let through = || [("mid", by("lower(raw)")), ("k", by("upper(mid)"))];
+    let refused = [
+        keyed("new", &["k"], raw, &lower())?,
+        keyed(
+            "new",
+            &["k"],
+            raw,
+            &[("k", by("concat('m-', upper(trim(raw)))"))],
+        )?,
+        keyed(
+            "new",
+            &["k"],
+            raw,
+            &[("k", by("if(raw is null, 'a', 'b')"))],
+        )?,
+        keyed("new", &["k"], raw, &through())?,
+        keyed("new", &["plain", "k"], raw, &lower())?,
+        keyed("new", &["k", "plain"], raw, &through())?,
+        keyed("sent", &["k"], raw, &lower())?,
+        keyed("pair", &["plain", "k"], raw, &lower())?,
+        keyed("open", &["k"], raw, &through())?,
+        keyed("mid", &["k"], raw, &through())?,
+        keyed("called", &["k"], &["raw", "plain"], &[("k", small())])?,
+    ];
+    let mut taken = Vec::new();
+    for (i, mut t) in refused.into_iter().enumerate() {
+        if t.name.as_str() == "new" {
+            t.name = format!("new{i}").into();
+        }
+        let what = format!("declaring {}", json!(t));
+        let answer = l.try_declare(t).await;
+        taken.extend(refused_like(&what, answer, &of_key).err());
+    }
+    ensure!(taken.is_empty(), "each is refused; not so: {taken:#?}");
+    let again = serde_json::from_value(function("raw"))
+        .map_err(|e| Failure::new(format!("the check's function does not read: {e}")))?;
+    refused_like(
+        "declaring the function a key calls over an erasable field",
+        l.cat.declare(&l.own, again).await,
+        &json!({"code": "erasable_key"}),
+    )?;
+    // A key only a migration changes, to one computed from `raw`.
+    let moved = keyed(
+        "sent",
+        &["m"],
+        raw,
+        &[("k", source()), ("m", by("lower(raw)"))],
+    )?;
+    let planned = l
+        .cat
+        .migrate(&l.own, crate::fixture::migration(moved))
+        .await;
+    let of_key = json!({"code": "erasable_key", "at": [{"code": "field", "name": "m"}]});
+    refused_like("migrating a key", planned, &of_key)?;
+    let after = store.head().await.must("the head")?;
+    ensure!(after == head, "a refused declaration appends nothing");
+    // The same types as they stand, and one keyed beside `raw`.
+    for t in stand {
+        l.declare(t).await?;
+    }
+    let beside = [("k", by("lower(plain)")), ("mid", by("lower(raw)"))];
+    l.declare(keyed("beside", &["k"], raw, &beside)?).await?;
+    Ok(())
+}
+
+async fn a_key_computed_from_an_erasable_field_is_left_only_where_it_says_the_value(
+    store: Store,
+    given: Given,
+) -> Held {
+    let by = |e: &str| json!({ "derived": e });
+    let grp = |of: &str| ("grp", by(&format!("lower({of})")));
+    let sent = || ("grp", json!("source"));
+    let before = |name: &str, key: &[&str], grp| {
+        let mut t = keyed(name, key, &["raw"], &[("id", json!("source")), grp])?;
+        // Neither is required, so a record can lose its value.
+        for f in t.fields.iter_mut() {
+            f.required = !["raw", "grp"].contains(&f.name.as_str());
+        }
+        Ok::<_, Failure>(t)
+    };
+    let g = || ("g", json!("source"));
+    let (whole, parts) = (&["grp"][..], &["plain", "grp"][..]);
+    let seal = Some("erasable_dropped");
+    // The key it has, whether its records are retired, what `grp` becomes,
+    // the key it moves to (none: declared again with the one it has), and
+    // how that is refused where a record's value is not its key's.
+    type Row<'a> = (
+        &'a [&'a str],
+        bool,
+        Option<(&'a str, Value)>,
+        Option<&'a str>,
+        Option<&'a str>,
+    );
+    let rows: Vec<Row> = vec![
+        (whole, false, Some(sent()), Some("id"), seal),
+        (whole, true, Some(grp("plain")), Some("id"), seal),
+        (whole, false, Some(grp("plain")), Some("id"), None),
+        (parts, false, Some(sent()), Some("id"), seal),
+        (whole, false, Some(g()), Some("id"), seal),
+        (whole, false, Some(sent()), None, seal),
+        (whole, true, Some(grp("plain")), None, seal),
+        (whole, false, Some(grp("raw")), Some("id"), None),
+        (whole, false, None, Some("id"), None),
+    ];
+    // What the first record's `raw` becomes: nothing new, no value, the
+    // key's other part, and another value.
+    let news = [
+        None,
+        Some(Value::Null),
+        Some(json!("bob")),
+        Some(json!("ZSecret")),
+    ];
+    let name = |i: usize, n: usize| format!("t{i}x{n}");
+    let keys = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
+    // `:` is escaped in a key; the last is an occurrence.
+    let held = [("Ad:a", "ad%3Aa"), ("Eve", "eve"), ("Eve", "eve:#2")];
+    let at = |key: &[&str], k: &str| match key.len() {
+        1 => k.to_owned(),
+        _ => format!("bob:{k}"),
+    };
+    let mut older = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        for n in 0..news.len() {
+            let (l, ty) = (Lake::of(store.as_ref()), name(i, n));
+            l.declare(before(&ty, row.0, sent())?).await?;
+            for (id, (raw, k)) in held.iter().enumerate() {
+                let fields = json!({"id": id.to_string(), "raw": raw, "plain": "bob"});
+                l.ingest("crm", vec![source_record(&ty, &at(row.0, k), fields)])
+                    .await
+                    .must("a record under its key")?;
+            }
+            older.push(Declaration::Type(before(&ty, row.0, grp("raw"))?));
+        }
+    }
+    let store = crate::fixture::declared_below(store, &given, older).await?;
+    let store = again(&given.reopen, store, with(&keys), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    let mut wrong = Vec::new();
+    for (i, (key, retired, field, moved, refused)) in rows.iter().enumerate() {
+        for (n, new) in news.iter().enumerate() {
+            let ty = name(i, n);
+            if let Some(raw) = new {
+                let fields = json!({"id": "0", "raw": raw, "plain": "bob"});
+                l.ingest("crm", vec![source_record(&ty, &at(key, held[0].1), fields)])
+                    .await
+                    .must("an update under the same key")?;
+            }
+            if *retired {
+                for (_, k) in &held {
+                    l.retire(&ty, &at(key, k)).await?;
+                }
+            }
+            let fields: Vec<_> = [("id", json!("source"))]
+                .into_iter()
+                .chain(field.clone())
+                .collect();
+            let to = |key: &[&str]| lax(keyed(&ty, key, &["raw"], &fields)?);
+            let what = format!("{ty}: {key:?} to {moved:?} with {field:?}, `raw` then {new:?}");
+            let head = store.head().await.must("the head")?;
+            let t = to(moved.as_ref().map_or(*key, std::slice::from_ref))?;
+            let answer = changed(&l, t, moved.is_some()).await;
+            if let (Some(code), 2..) = (refused, n) {
+                wrong.extend(refused_like(&what, answer, &json!({ "code": code })).err());
+                if store.head().await.must("the head")? != head {
+                    wrong.push(Failure::new(format!("{what} appends")));
+                }
+                continue;
+            }
+            if let Err(e) = answer {
+                wrong.push(Failure::new(format!("{what}: {e}")));
+                continue;
+            }
+            // Cured, and `grp` computed from `raw` still makes no key.
+            if field.as_ref() == Some(&grp("raw")) {
+                let m = crate::fixture::migration(to(&["grp"])?);
+                let said = json!({"code": "erasable_key"});
+                wrong.extend(refused_like(&what, l.cat.migrate(&l.own, m).await, &said).err());
+            }
+        }
+    }
+    ensure!(
+        wrong.is_empty(),
+        "each answers as it must; not so: {wrong:#?}"
+    );
+    store.rebuild().await.must("a rebuild")?;
+    for e in log_events(store.as_ref()).await? {
+        let open = plain_outside_box(&e, &["ZSecret", "zsecret"]);
+        ensure!(open, "the event at {} holds the later value", e.position);
+    }
+    Ok(())
+}
+
+/// `t` with no field required but `id` and `plain`, so a record can lose
+/// its value.
+fn lax(mut t: lakelands_api::ontology::TypeDecl) -> Result<TypeDecl, Failure> {
+    for f in t.fields.iter_mut() {
+        f.required = ["id", "plain"].contains(&f.name.as_str());
+    }
+    Ok(t)
+}
+
+/// Changes a type to `t`, by a migration that is applied where `moved`,
+/// `grp` renamed to `g` where `t` has one, or else by a declaration.
+async fn changed(l: &Lake, t: TypeDecl, moved: bool) -> Result<(), Error> {
+    if !moved {
+        return l.try_declare(t).await.map(drop);
+    }
+    let mut m = crate::fixture::migration(t);
+    if m.to.fields.iter().any(|f| f.name.as_str() == "g") {
+        m.renames = vec![("grp".into(), "g".into())];
+    }
+    let report = l.cat.migrate(&l.own, m.clone()).await?;
+    let id = report.data.report_id;
+    l.cat.migrate_apply(&l.own, m, &id).await.map(drop)
+}
+
+async fn a_key_whose_value_cannot_be_read_is_not_left(store: Store, given: Given) -> Held {
+    let by = |e: &str| ("grp", json!({ "derived": e }));
+    let low = || by("lower(raw)");
+    let or = || by("if(raw is null, 'eve', lower(raw))");
+    let sent = || ("grp", json!("source"));
+    let g = || ("g", json!("source"));
+    // How `grp`, the key, is computed, whether the record is retired, what
+    // `grp` becomes, whether the key moves to `id`, whose value `raw` is,
+    // and whether the change is refused while `crm`'s keys are left behind.
+    let rows = [
+        (low(), false, Some(sent()), true, "crm", true),
+        (low(), true, Some(by("lower(plain)")), true, "crm", true),
+        (low(), false, Some(sent()), false, "crm", true),
+        (low(), true, Some(by("lower(plain)")), false, "crm", true),
+        (low(), false, Some(g()), true, "crm", true),
+        (or(), false, Some(sent()), true, "crm", true),
+        (low(), false, Some(low()), true, "crm", false),
+        (low(), false, None, true, "crm", false),
+        (low(), false, Some(sent()), true, "erp", false),
+    ];
+    // Each with and without provenance, `raw` its key's value or a later.
+    let each =
+        || (0..rows.len() * 4).map(|n| (format!("t{n}"), &rows[n / 4], n & 1 > 0, n & 2 > 0));
+    let typed = |ty: &str, key: &str, erp: bool, bare: bool, grp: Option<(&'static str, Value)>| {
+        // Beside an erased `raw`, `plain` is what was left behind.
+        let erasable = if erp { &["raw", "plain"][..] } else { &["raw"] };
+        let fields: Vec<_> = [("id", json!("source"))].into_iter().chain(grp).collect();
+        let mut t = lax(keyed(ty, &[key], erasable, &fields)?)?;
+        t.field_meta = !bare;
+        Ok::<_, Failure>(t)
+    };
+    let was = Arc::new(Keys::default());
+    let store = again(&given.reopen, store, with(&was), "with a key store").await?;
+    let mut older = Vec::new();
+    for (ty, (grp, _, _, _, from, _), bare, _) in each() {
+        let (l, erp) = (Lake::of(store.as_ref()), *from == "erp");
+        l.declare(typed(&ty, "grp", erp, bare, Some(sent()))?)
+            .await?;
+        let first = source_record(&ty, "eve", json!({"id": "0", "plain": "bob"}));
+        l.ingest("crm", vec![first]).await.must("a record")?;
+        older.push(Declaration::Type(typed(
+            &ty,
+            "grp",
+            erp,
+            bare,
+            Some(grp.clone()),
+        )?));
+    }
+    let store = crate::fixture::declared_below(store, &given, older).await?;
+    let store = again(&given.reopen, store, with(&was), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    for (ty, (_, retired, _, _, from, _), _, later) in each() {
+        for raw in ["Eve", "ZSecret"].iter().take(1 + usize::from(later)) {
+            let value = source_record(&ty, "eve", json!({ "raw": raw }));
+            l.ingest(from, vec![value]).await.must("a value")?;
+        }
+        if *retired {
+            l.retire(&ty, "eve").await?;
+        }
+    }
+    let erp = SourceId::from("erp");
+    let report = store.forget_preflight(&erp).await.must("a preflight")?;
+    let forgot = store.forget_source(&erp, Some(&report.report_id)).await;
+    forgot.must("forgetting `erp`")?;
+    let Some(location) = given.location.clone() else {
+        return Err(Failure::new("the harness names no location of the lake"));
+    };
+    let human = PrincipalKind::Human;
+    let ask = crate::Leaving {
+        source: None,
+        by: principal(store.as_ref(), human, "ops", Grants::default()),
+        preflight: false,
+    };
+    store.close().await.must("closing the lake")?;
+    let now = Arc::new(Keys::default());
+    match (given.leave)(location.clone(), with(&now), ask).await {
+        Err(Error::Unbound { .. }) => return Ok(()),
+        left => left.must("the act")?,
+    };
+    let store = again(&given.reopen, store, with(&now), "after the act").await?;
+    let l = Lake::of(store.as_ref());
+    let mut wrong = Vec::new();
+    for back in [false, true] {
+        if back {
+            now.restore(&was, (store.lake(), &"crm".into()));
+            store.rebuild().await.must("a rebuild")?;
+        }
+        for (ty, (_, _, grp, moved, from, left), bare, later) in each() {
+            if back && !left {
+                continue;
+            }
+            let what = format!("{ty}: {grp:?}, moved {moved}, bare {bare}, later {later}, {back}");
+            let key = if *moved { "id" } else { "grp" };
+            let t = typed(&ty, key, *from == "erp", bare, grp.clone())?;
+            let answer = changed(&l, t, *moved).await;
+            if *left && (later || !back) {
+                let said = json!({"code": "erasable_dropped"});
+                wrong.extend(refused_like(&what, answer, &said).err());
+            } else if let Err(e) = answer {
+                wrong.push(Failure::new(format!("{what}: {e}")));
+            }
+            if back && later && *moved {
+                let mut t = typed(&ty, "grp", false, bare, Some(sent()))?;
+                t.fields
+                    .iter_mut()
+                    .for_each(|f| f.required |= f.name.as_str() == "grp");
+                if changed(&l, t, true).await.is_ok() {
+                    wrong.push(Failure::new(format!("{what}: the later value makes a key")));
+                }
+            }
+        }
+    }
+    for e in log_events(store.as_ref()).await? {
+        if !plain_outside_box(&e, &["ZSecret", "zsecret"]) {
+            wrong.push(Failure::new(format!(
+                "{} holds the later value",
+                e.position
+            )));
+        }
+    }
+    ensure!(
+        wrong.is_empty(),
+        "each answers as it must; not so: {wrong:#?}"
     );
     Ok(())
 }
@@ -1036,5 +1637,186 @@ async fn a_sources_first_sealed_write_is_planned_as_the_fold_computes_it(
         "`c2`'s first sealed write calls `yell` once ({called}), fills `loud` ({:?}) by its output (at {filled:?}), and joins `loud_ada` after it (at {joined:?})",
         r.fields.get("loud")
     );
+    Ok(())
+}
+
+async fn a_set_or_a_trigger_reads_no_kept_view_keyed_by_an_erasable_field(
+    store: Store,
+    reopen: Reopen,
+) -> Held {
+    let keys = Arc::new(Keys::default());
+    let store = again(&reopen, store, with(&keys), "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    let read = |v: Value| {
+        serde_json::from_value::<Declaration>(v)
+            .map_err(|e| Failure::new(format!("a declaration does not read: {e}")))
+    };
+    let small = |of: &str| {
+        json!({"declare": "function", "name": "small", "backing": "expr",
+               "expr": format!("lower({of})"), "inputs": [{"name": of, "type": {"kind": "text"}}]})
+    };
+    l.declare_json(small("plain")).await?;
+    // `grp` computed from `of` through `mid`, `called` by the function; of
+    // the source's own, `sealed` are erasable.
+    let source = |name: &str, of: &str, sealed: &[&str]| {
+        let by = |e: &str| json!({ "derived": e });
+        let fields = [
+            ("id", json!("source")),
+            ("mid", by(&format!("lower({of})"))),
+            ("grp", by("upper(mid)")),
+            ("called", json!({"function": "small"})),
+            (
+                "day",
+                json!({"authority": "source", "erasable": sealed.contains(&"day")}),
+            ),
+        ];
+        let mut t = keyed(name, &["id"], sealed, &fields)?;
+        for f in t.fields.iter_mut().filter(|f| f.name.as_str() == "day") {
+            f.ty.kind = StorageKind::Date;
+        }
+        Ok::<_, Failure>(t)
+    };
+    // The view `name` of `of` by `group`, merging `merged` in by its field.
+    let view = |name: &str, of: &str, group: Value, merged: Option<(&str, &str)>| {
+        let named = group.get("name").unwrap_or(&group).clone();
+        // Of a term, `top` is the group again, read inside a call.
+        let (kind, top) = match group.as_str() {
+            Some(_) => ("text", "max(day)".to_owned()),
+            None => ("date", "coalesce(week, week)".to_owned()),
+        };
+        let merge = merged.map(|(of, by)| json!({"source": of, "group_by": [by], "measures": []}));
+        json!({"declare": "type", "name": name, "key": [named],
+            "fields": [{"name": named, "type": {"kind": kind}}, {"name": "top", "type": {"kind": "date"}},
+                       {"name": "n", "type": {"kind": "number"}}],
+            "view": {"source": of, "group_by": [group], "merge": Vec::from_iter(merge),
+                "measures": [{"name": "top", "expr": top}, {"name": "n", "expr": "count()"}]}})
+    };
+    let over = |name: &str, of: &str| {
+        json!({"declare": "type", "name": name, "key": ["top"],
+            "fields": [{"name": "top", "type": {"kind": "date"}}, {"name": "n", "type": {"kind": "number"}}],
+            "view": {"source": of, "group_by": ["top"], "measures": [{"name": "n", "expr": "count()"}]}})
+    };
+    let set = |of: &str| json!({"declare": "object_set", "name": format!("in_{of}"), "of": of, "where": "n >= 1"});
+    let trigger = |of: &str| json!({"declare": "trigger", "name": format!("on_{of}"), "on": of, "when": "n >= 1"});
+    let term = || json!({"name": "week", "expr": "date_bucket(day, 'week')"});
+    l.declare(source("shut", "raw", &["raw", "day"])?).await?;
+    l.declare(source("open", "plain", &["raw"])?).await?;
+    l.declare(source("bare", "raw", &[])?).await?;
+    for ty in ["shut", "open", "bare"] {
+        let fields = json!({"id": "1", "raw": "Ada", "plain": "Bob", "day": "2026-01-05"});
+        l.ingest("crm", vec![source_record(ty, "1", fields)])
+            .await
+            .must("a record")?;
+    }
+    let mut taken = Vec::new();
+    let said = json!({"code": "erasable_key"});
+    // Declared new: each view is kept, and read by neither where `shut`.
+    let mut views = Vec::new();
+    for (shut, group, of, merged) in [
+        (true, json!("raw"), "shut", None),
+        (true, json!("grp"), "shut", None),
+        (true, term(), "shut", None),
+        (true, json!("plain"), "open", Some(("shut", "grp"))),
+        (false, json!("plain"), "shut", None),
+        (false, json!("grp"), "open", None),
+        (false, term(), "open", None),
+        (false, json!("plain"), "open", Some(("bare", "raw"))),
+    ] {
+        let name = format!("v{}", views.len());
+        l.declare_json(view(&name, of, group, merged)).await?;
+        views.push((name, shut));
+    }
+    for (of, shut) in [("v2", true), ("v4", true), ("bare_v", false)] {
+        if !shut {
+            l.declare_json(view(of, "bare", json!("plain"), None))
+                .await?;
+        }
+        let name = format!("over_{of}");
+        l.declare_json(over(&name, of)).await?;
+        l.set(&format!("view_kept.{of}"), json!(true)).await?;
+        views.push((name, shut));
+    }
+    for (name, shut) in &views {
+        l.set(&format!("view_kept.{name}"), json!(true)).await?;
+        for reader in [set(name), trigger(name)] {
+            let head = store.head().await.must("the head")?;
+            let what = format!("declaring {reader}");
+            let answer = l.cat.declare(&l.own, read(reader)?).await;
+            if !shut {
+                answer.must(&what)?;
+                continue;
+            }
+            taken.extend(refused_like(&what, answer, &said).err());
+            if store.head().await.must("the head")? != head {
+                taken.push(Failure::new(format!("{what} appends")));
+            }
+        }
+    }
+    // The view between, declared by an author not shown the readers.
+    let blind = json!({"default": "write", "schema": true, "restricted": true,
+                       "types": {"over_bare_v": {"default": "none"}}});
+    let blind = holder(store.as_ref(), "blind", blind);
+    let way = view("bare_v", "shut", json!("plain"), None);
+    let answer = l.cat.declare(&blind, read(way)?).await;
+    let gone = json!({"code": "no_longer_declarable", "type": "bare_v"});
+    taken.extend(refused_like("the view between", answer, &gone).err());
+    // Standing over fields that are not erasable, and one of them made so.
+    let ways = |ty: &str, v: &str| {
+        let made = |of, sealed: &[&str]| {
+            Ok::<_, Failure>(json!(Declaration::Type(source(ty, of, sealed)?)))
+        };
+        Ok::<_, Failure>([
+            ("raw", made("raw", &["raw"])?),
+            ("grp", made("raw", &["raw"])?),
+            ("called", small("raw")),
+            ("plain", view(v, ty, json!("raw"), None)),
+            ("plain", view(v, ty, json!("grp"), None)),
+        ])
+    };
+    for i in 0..5 {
+        for (r, reader) in [set, trigger].into_iter().enumerate() {
+            let (ty, v) = (format!("s{i}{r}"), format!("w{i}{r}"));
+            let (group, way) = ways(&ty, &v)?[i].clone();
+            // `raw` is erasable from the start where the way moves another.
+            let sealed: &[&str] = if i < 2 { &[] } else { &["raw"] };
+            let from = if i == 1 || i == 4 { "raw" } else { "plain" };
+            l.declare(source(&ty, from, sealed)?).await?;
+            l.declare_json(view(&v, &ty, json!(group), None)).await?;
+            l.set(&format!("view_kept.{v}"), json!(true)).await?;
+            l.declare_json(reader(&v)).await?;
+            let head = store.head().await.must("the head")?;
+            let what = format!("{way} under {}", reader(&v));
+            let gone = json!({"code": "no_longer_declarable", "type": ty});
+            let blind = json!({"default": "write", "schema": true, "restricted": true,
+                               "types": {&v: {"default": "none"}}});
+            let blind = holder(store.as_ref(), &format!("blind{i}{r}"), blind);
+            for (who, said) in [(&l.own, &said), (&blind, &gone)] {
+                // An author of the view is shown it, and a function is no type.
+                if i > 1 && who.id == blind.id {
+                    continue;
+                }
+                let answer = l.cat.declare(who, read(way.clone())?).await;
+                let what = format!("{what}, by `{}`", who.id);
+                taken.extend(refused_like(&what, answer, said).err());
+            }
+            // A migration that declares the view again.
+            if i > 2 {
+                let mut again = way;
+                again.as_object_mut().map(|o| o.remove("declare"));
+                let m = lakelands_api::write::Migration {
+                    views: vec![serde_json::from_value(again).doing("a view")?],
+                    ..crate::fixture::migration(source(&ty, from, sealed)?)
+                };
+                let what = format!("migrating to {}", json!(m));
+                taken.extend(refused_like(&what, l.cat.migrate(&l.own, m).await, &said).err());
+            }
+            if store.head().await.must("the head")? != head {
+                taken.push(Failure::new(format!("{what} appends")));
+            }
+            // The same again is accepted.
+            l.declare_json(reader(&v)).await?;
+        }
+    }
+    ensure!(taken.is_empty(), "each is refused; not so: {taken:#?}");
     Ok(())
 }

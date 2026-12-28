@@ -3,6 +3,7 @@
 //! `docs/decisions/001-the-log-is-the-truth.md`).
 
 use lakelands_api::SetOff;
+use lakelands_api::event::{Digest, Event};
 use lakelands_api::ontology::StorageKind::{Number, Text};
 
 use crate::fixture::{source_record, type_of, upsert};
@@ -56,6 +57,7 @@ async fn a_filtered_poll_answers_the_log_unmasked(store: Store) -> Held {
 }
 
 check! { AS_ITS_READER = a_poll_answers_what_its_reader_may_read, "004 and 119, extended (lakelands#1914): a poll is asked as a reader and judged as `MAY_READ_AS_GET` pins its reads, row by row: a filter naming a type it may not read is refused as `may_read` refuses it — a type closed to it by name, one declared `secret`, one the lake does not hold and one not yet declared as not there, a whole-sets view of a type its `only` narrows as needing every record, and an `only` that cannot be applied as the host's to fix; of a type an `only`, `only_any`, `key_or_listing_only` or `whole_sets_only` grant narrows, only the events of the records it admits pass, and of an open type all of them; a record is judged as the head holds it, so its owner hears of its retirement; a filter that names no type answers exactly the events of the log about types the reader may read and records it may get, and none about no type; the events it passes over still count toward what one poll examines, so `next` moves past them as it does for one who reads everything, to whom a type the lake does not hold answers an empty batch; and a reaction an act overruled is named overruled only to a reader told the reaction itself; and a wait is asked as a reader too (lakelands#1963): one confined to one type, waiting past a write of a type it may not read, gets a head no further than the head its own poll then reads, and a principal of another lake is refused the wait as it is refused the poll" }
+check! { HELD_FIELDS = a_poll_tells_no_change_that_carries_a_field_its_reader_is_not_shown, "004 and 037, extended: a poll tells a reader a change only if it is shown, on every record of the type, each field the change carries; else the event is withheld whole, whatever the filter, and `next` moves past it. A field at `none`, at `masked`, or that a `hide_where` of the grant can lower is held, whatever the condition says of the record now: a write made while it held is withheld after the record left it, was retired and came back, or was given a new key and its old one was used again. Withheld are a write that sets, clears or seals such a field, a link and a fed record that carry it, a write under a name since renamed, declared again or not, or since dropped, a type declared or migrated with an `initial` for it, a migration that fills it, one that gives a new key to a record the reader may not get, a value type's values renamed under it, and a setting that names it to a reader not told the setting; a change of readable fields alone, a retirement and a release are told; the reason a record was restricted for is told only to a reader with `restricted`; and one who reads everything is told them all. Every event told to a reader that does not read everything has `prev` and `hash` zero, since each covers the event before, which may be withheld, and a guess of its value could be checked by it; one who reads everything gets both as the log holds them" }
 check! { WAIT_ENDS_AT_THE_NEXT_APPEND = a_wait_ends_at_the_next_append, "004, extended (lakelands#1061): a wait on the feed past the head ends at the next append, while another caller writes, and answers the head a poll then reads up to, never past it: a poll from where the wait began answers that append; a wait past a head that nothing moves ends once its bound has passed and answers that head; a wait behind the head answers at once" }
 
 async fn a_wait_ends_at_the_next_append(store: Store) -> Held {
@@ -1248,5 +1250,288 @@ async fn one_append_carrying_two_deliveries_is_one_append(store: Store) -> Held 
              groups them {groups:?}"
         );
     }
+    Ok(())
+}
+
+/// What every reader but the store is withheld (`-`) or is told (`+`), or
+/// is told where its grant hides values and no field's name (`~`).
+async fn a_poll_tells_no_change_that_carries_a_field_its_reader_is_not_shown(store: Store) -> Held {
+    use super::migrate::migrated;
+    use super::only::{de, holder};
+    let l = Lake::of(store.as_ref());
+    let s = store.as_ref();
+    let shape = |name: &str, fields: &[&str], authority: &str| {
+        let field = |n: &&str| json!({"name": n, "type": {"kind": "text"}, "authority": authority});
+        json!({"name": name, "key": ["id"],
+            "fields": fields.iter().map(field).collect::<Vec<_>>()})
+    };
+    let all = ["id", "flag", "open", "held"];
+    let mut page = shape("page", &all, "authored");
+    let link = shape("about", &all[1..], "authored")["fields"].take();
+    let relation = |name: &str| json!({"name": name, "target": "page", "cardinality": "many_to_many", "fields": link});
+    page["relations"] = json!([relation("about"), relation("was")]);
+    let mut now = page.clone();
+    now["relations"][1]["name"] = json!("now");
+    let now = Migration {
+        relation_renames: vec![("was".into(), "now".into())],
+        ..Migration::to(de(now))
+    };
+    let mut was = page.clone();
+    was["relations"] = json!([relation("about"), relation("now"), relation("was")]);
+    let moved = |fields: &[&str], renames: &[(&str, &str)]| Migration {
+        renames: (renames.iter())
+            .map(|(a, b)| ((*a).into(), (*b).into()))
+            .collect(),
+        ..Migration::to(de(shape("moved", fields, "authored")))
+    };
+    let mut filled = shape("filled", &["id", "flag", "held"], "authored");
+    filled["fields"][2]["initial"] = json!("MARK");
+    let mut given = shape("given", &all, "authored");
+    given["fields"][3]["initial"] = json!("MARK");
+    let mut regiven = given.clone();
+    regiven["fields"][3]["initial"] = json!("MARK2");
+    let mut keyed = shape("keyed", &["id", "id2", "flag", "held"], "authored");
+    keyed["fields"][1]["required"] = json!(true);
+    keyed["fields"][3]["type"]["value_type"] = json!("tint");
+    let mut rekeyed = keyed.clone();
+    rekeyed["key"] = json!(["id2"]);
+    let tint = |to: &str| json!({"name": "tint", "kind": "text", "one_of": [to, "clean"]});
+    let first = Declaration::ValueType(de(tint("MARK")));
+    l.cat
+        .declare(&l.own, first)
+        .await
+        .must("declaring `tint`")?;
+    let filled = Migration {
+        fill: vec!["held".into()],
+        ..Migration::to(de(filled))
+    };
+    for d in [
+        page,
+        keyed,
+        shape("fed", &all, "source"),
+        shape("moved", &["id", "flag", "open", "old"], "authored"),
+        shape("filled", &["id", "flag"], "authored"),
+    ] {
+        l.declare(de(d)).await?;
+    }
+    let red = |more: Value| {
+        let mut fields = json!({"flag": "red"});
+        let more = more.as_object().expect("fields").clone();
+        fields.as_object_mut().expect("fields").extend(more);
+        fields
+    };
+    let mut acts: Vec<(&str, char, Position)> = Vec::new();
+    macro_rules! act {
+        ($what:expr, $told:expr, $act:expr) => {
+            $act.await
+                .map_err(|e| Failure::new(format!("{}: {e:?}", $what)))?;
+            acts.push(($what, $told, s.head().await.must("reading the head")?));
+        };
+    }
+    let start = s.head().await.must("reading the head")?;
+    let held = json!({"open": "1", "held": "MARK"});
+    act!(
+        "a write that sets it",
+        '-',
+        l.upsert("page", "p1", red(held.clone()))
+    );
+    act!(
+        "a write of a readable field",
+        '+',
+        l.upsert("page", "p1", json!({"open": "2"}))
+    );
+    act!(
+        "a write that clears it",
+        '-',
+        l.upsert("page", "p1", json!({"held": null}))
+    );
+    let blue = json!({"flag": "blue", "held": "MARK"});
+    act!(
+        "a write no `hide_where` lowers",
+        '-',
+        l.upsert("page", "p3", blue)
+    );
+    act!(
+        "a write while red",
+        '-',
+        l.upsert("page", "p4", red(held.clone()))
+    );
+    act!("its retirement", '+', l.retire("page", "p4"));
+    act!(
+        "its return as blue, cleared",
+        '-',
+        l.upsert("page", "p4", json!({"flag": "blue", "held": null}))
+    );
+    let keyed = |k: &str, flag: &str| json!({"id": k, "id2": format!("n{k}"), "flag": flag});
+    let mut k1 = keyed("k1", "red");
+    k1["held"] = json!("MARK");
+    act!(
+        "a write before the re-keying",
+        '-',
+        l.upsert("keyed", "k1", k1)
+    );
+    act!(
+        "one out of `only`",
+        '-',
+        l.upsert("keyed", "k2", keyed("k2", "red"))
+    );
+    let to = Migration::to(de(rekeyed));
+    act!("a re-keying that names it", '-', migrated(&l, to));
+    let again = json!({"id2": "k1", "flag": "blue"});
+    act!(
+        "its old key used again",
+        '+',
+        l.upsert("keyed", "k1", again)
+    );
+    let set = l.set("sort_index.page", json!(["held"]));
+    act!("a setting that names it", '~', set);
+    act!("a type that gives it a value", '-', l.declare(de(given)));
+    let regiven = Migration::to(de(regiven));
+    act!("a shape that gives it another", '-', migrated(&l, regiven));
+    let bare = shape("bare", &all, "authored");
+    act!("a type that gives it none", '+', l.declare(de(bare)));
+    act!(
+        "a record without it",
+        '+',
+        l.upsert("page", "p2", red(json!({"open": "1"})))
+    );
+    for (what, told, to, fields) in [
+        ("a link that carries it", '-', "p2", held.clone()),
+        ("a link without it", '+', "p3", json!({"open": "1"})),
+    ] {
+        let (ty, rel, from, to) = (&"page".into(), &"about".into(), &"p1".into(), &to.into());
+        let (fields, opts) = (patch(red(fields)), WriteOpts::default());
+        act!(
+            what,
+            told,
+            l.cat.link(&l.own, ty, from, rel, to, fields, opts)
+        );
+    }
+    let (ty, was_rel, from, to) = (&"page".into(), &"was".into(), &"p1".into(), &"p2".into());
+    let open = || (patch(json!({"open": "1"})), WriteOpts::default());
+    let (fields, opts) = open();
+    let write = l.cat.link(&l.own, ty, from, was_rel, to, fields, opts);
+    act!("a link under a name since moved", '-', write);
+    act!("the relation renamed", '+', migrated(&l, now));
+    act!("its name declared again", '+', l.declare(de(was)));
+    let (fields, opts) = open();
+    let write = l.cat.link(&l.own, ty, from, was_rel, to, fields, opts);
+    act!("a link under the new `was`", '+', write);
+    let feed = |fields| l.ingest("s1", vec![source_record("fed", "f1", fields)]);
+    act!("a fed record that carries it", '-', feed(red(held)));
+    act!("a fed readable field", '+', feed(json!({"open": "2"})));
+    act!(
+        "a restriction",
+        '-',
+        s.restrict(&"page".into(), &"p2".into(), "MARK".into())
+    );
+    act!("a release", '+', s.unrestrict(&"page".into(), &"p2".into()));
+    act!("a retirement", '+', l.retire("page", "p2"));
+    act!(
+        "a write of its old name",
+        '-',
+        l.upsert("moved", "m1", red(json!({"old": "MARK"})))
+    );
+    let renamed = moved(&all, &[("old", "held")]);
+    act!("the renaming", '+', migrated(&l, renamed));
+    act!(
+        "a write after the renaming",
+        '+',
+        l.upsert("moved", "m1", json!({"open": "2"}))
+    );
+    let again = moved(&["id", "flag", "open", "held", "old", "gone"], &[]);
+    act!("the old name declared again", '+', migrated(&l, again));
+    act!(
+        "a write of the new `old`",
+        '+',
+        l.upsert("moved", "m1", json!({"old": "2"}))
+    );
+    let write = l.upsert("moved", "m1", json!({"gone": "2"}));
+    act!("a write of a field since dropped", '-', write);
+    let without = moved(&["id", "flag", "open", "held", "old"], &[]);
+    act!("the field dropped", '+', migrated(&l, without));
+    act!(
+        "a record to fill",
+        '+',
+        l.upsert("filled", "x1", red(json!({})))
+    );
+    act!("a migration that fills it", '-', migrated(&l, filled));
+    let m = lakelands_api::write::ValueTypeMigration {
+        to: de(tint("MARKED")),
+        renames: vec![("MARK".into(), "MARKED".into())],
+    };
+    act!("its value type's values renamed", '-', async {
+        let report = l.cat.migrate_value_type(&l.own, m.clone()).await?;
+        let applied = l
+            .cat
+            .migrate_value_type_apply(&l.own, m, &report.data.report_id);
+        applied.await
+    });
+
+    let lowered = json!({"hide_where": [
+        {"field": "flag", "values": ["red"], "fields": {"held": "none"}}]});
+    let readers = [
+        ("none", json!({"fields": {"held": "none"}})),
+        ("masked", json!({"fields": {"held": "masked"}})),
+        ("hide_where", lowered),
+        ("everything", json!({})),
+    ];
+    let types = [
+        "page",
+        "sys.link.page.about",
+        "sys.link.page.was",
+        "sys.link.page.now",
+        "fed",
+        "moved",
+        "filled",
+        "given",
+        "bare",
+        "keyed",
+        "sys.setting",
+    ];
+    let mut wrong = Vec::new();
+    for (name, grant) in readers {
+        let who = match name {
+            "everything" => Principal::store(s.lake()),
+            _ => {
+                let mut types: serde_json::Map<_, _> = (types[..10].iter())
+                    .map(|t| ((*t).into(), grant.clone()))
+                    .collect();
+                types["keyed"]["only"] = json!({"flag": "blue"});
+                holder(s, name, json!({"default": "read", "types": types}))
+            }
+        };
+        for filter in [filter(&[], &[], &[]), filter(&[], &types, &[])] {
+            let batch = s.feed().poll(&who, start.next(), &filter, u32::MAX).await;
+            let batch = batch.must(&format!("polling as {name}"))?;
+            let zero = Digest::zero();
+            let linked = |e: &Event| e.prev != zero && e.hash != zero;
+            let bare = |e: &Event| e.prev == zero && e.hash == zero;
+            if !(batch.events.iter()).all(|e| {
+                if name == "everything" {
+                    linked(e)
+                } else {
+                    bare(e)
+                }
+            }) {
+                wrong.push(format!(
+                    "{name}, {filter:?}: `prev` or `hash` is not as due"
+                ));
+            }
+            if batch.next <= batch.head {
+                wrong.push(format!("{name}: `next` stopped at {}", batch.next));
+            }
+            let mut from = start;
+            for (what, told, to) in &acts {
+                let got = (batch.events.iter()).any(|e| e.position > from && e.position <= *to);
+                let due = *told == '+' || (*told == '~' && name == "hide_where");
+                if got != (due || name == "everything") {
+                    wrong.push(format!("{name}, {filter:?}: {what} was told: {got}"));
+                }
+                from = *to;
+            }
+        }
+    }
+    ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
 }

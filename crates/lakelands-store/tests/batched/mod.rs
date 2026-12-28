@@ -106,6 +106,7 @@ pub struct Faults {
     pub panic_after: AtomicUsize,
     pub tip: AtomicUsize,
     pub proposals: AtomicUsize,
+    pub scans: AtomicUsize,
     pub appends: AtomicUsize,
 }
 
@@ -793,7 +794,8 @@ pub async fn a_failed_append_answers_every_job_and_a_rerun_is_serial(place: &Pla
     batch::fix_clock(None);
 }
 
-/// A view of a faulty engine: it fails the reads of proposals it is told to.
+/// A view of a faulty engine: it fails the reads of proposals and
+/// the scans it is told to.
 struct FaultyView<'v>(Box<dyn ProjectionView + 'v>, &'v Faults);
 
 impl ProjectionView for FaultyView<'_> {
@@ -824,6 +826,9 @@ impl ProjectionView for FaultyView<'_> {
         self.0.order_page(name, after, n)
     }
     fn scan(&self, ty: &TypeName, scan: &Scan) -> Result<Vec<StoredRecord>> {
+        if due(&self.1.scans) {
+            return Err(planted("a scan failed"));
+        }
         self.0.scan(ty, scan)
     }
     fn count(&self, ty: &TypeName, scan: &Scan) -> Result<u64> {

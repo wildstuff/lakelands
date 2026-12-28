@@ -178,13 +178,14 @@ terrain Lakelands is built for, and where it is not the right tool.
   map first. An agent can draw it over MCP (`declare_type`, `add_field`),
   but there is always a map.
 
-> **Status: `0.44.0`.** Lakelands `0.44.0` is the `lakelands` CLI, its
+> **Status: `0.44.1`.** Lakelands `0.44.1` is the `lakelands` CLI, its
 > MCP server (stdio and streamable HTTP) and its REST door over the
 > SQLite, in-memory and PostgreSQL engines, all three passing the whole
-> conformance suite (1475 checks through the doors and 112 through the
+> conformance suite (1483 checks through the doors and 112 through the
 > engine seam), with 135 decision records and the event log at format
 > version 32, installable from the release. Its budgets: see
 > `docs/budgets.md` for the ceilings and the ratchet bases.
+> `0.44.1` is `0.44.0` with security fixes.
 > Beside what `0.43.0` held (the numbers are issues), an embedding that
 > failed is asked again with no further write, also after an outage and for
 > a declaration whose backend is not there yet (lakelands#2344,
@@ -321,7 +322,8 @@ The walk's page lists every call and the answer it must give.
 format, per-field provenance, positions on every answer, the engine
 contract and the seams. Each later release built on them; what it adds
 is in its notes on the releases page, and what comes next is on the
-milestones. `0.44.0` built what the status block above lists. `0.43.0` built
+milestones. `0.44.1` holds security fixes. `0.44.0` built what the status
+block above lists. `0.43.0` built
 a fold that tells where it begins and a refusal for a text field compared as
 something else. `0.42.0` built
 fields that may be unique, an ingest window held across calls, relations by

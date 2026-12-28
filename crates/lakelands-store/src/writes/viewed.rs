@@ -417,6 +417,7 @@ impl Call<'_> {
             .collect();
         let sees = Sight::held(self.who, after);
         let shown = |s: &ObjectSetDecl| sees.shows(&Declaration::ObjectSet(s.clone()));
+        clear_keys((&w.ontology, after), declared, self.who)?;
         // A field such a view reads that the set of declarations computes
         // again changes records the write path does not hold: refused
         // naming the first reader of it the author is shown.
@@ -425,18 +426,8 @@ impl Call<'_> {
             let mut moved = reads.filter(|(s, f)| again.get(s).is_some_and(|a| !a.is_disjoint(f)));
             moved.next().map(|(source, _)| (*r, source))
         });
-        let stepped: Vec<(Reader, TypeName)> = stepped.collect();
-        if let Some((r, source)) = stepped.iter().find(|(r, _)| sees.shows(&r.declaration())) {
-            let ty = r.view().clone();
-            let source = source.clone();
-            return Err(r.refusal(Case::ViewSourceStepped { ty, source }));
-        }
-        if let Some((_, source)) = stepped.into_iter().next() {
-            return Err(match declared.contains(&source) {
-                true => Error::invalid(Case::NoLongerDeclarable { ty: source }),
-                false => Error::not_granted(),
-            });
-        }
+        let hidden = |source: TypeName| declared.contains(&source).then_some(source);
+        refused(stepped.collect(), &sees, hidden, stepped_case)?;
         // A view whose setting, or a setting its expressions name, the set
         // stamps again is made again like one it declares.
         let stamped = |k: &String| w.settings.get(k) != settings.get(k);
@@ -596,16 +587,126 @@ pub(crate) fn stepped_under(
             .find(|(t, f)| moves(t, f))
             .map(|(source, _)| (r, source))
     });
-    let stepped: Vec<(Reader, TypeName)> = stepped.collect();
-    let sees = Sight::held(who, o);
-    if let Some((r, source)) = stepped.iter().find(|(r, _)| sees.shows(&r.declaration())) {
-        let (ty, source) = (r.view().clone(), source.clone());
-        return Err(r.refusal(Case::ViewSourceStepped { ty, source }));
+    let hidden = |_| changed.cloned();
+    refused(
+        stepped.collect(),
+        &Sight::held(who, o),
+        hidden,
+        stepped_case,
+    )
+}
+
+fn stepped_case(r: &Reader<'_>, source: TypeName) -> Case {
+    let ty = r.view().clone();
+    Case::ViewSourceStepped { ty, source }
+}
+
+/// Refuses a change by the first of `readers` its author is shown, as
+/// `case` says of it and its source; where it is shown none, as no longer
+/// declarable the type `hidden` tells, and as not granted without one.
+fn refused(
+    readers: Vec<(Reader<'_>, TypeName)>,
+    sees: &Sight<'_>,
+    hidden: impl Fn(TypeName) -> Option<TypeName>,
+    case: impl Fn(&Reader<'_>, TypeName) -> Case,
+) -> Result<()> {
+    let shown = readers.iter().find(|(r, _)| sees.shows(&r.declaration()));
+    if let Some((r, source)) = shown {
+        return Err(r.refusal(case(r, source.clone())));
     }
-    match (stepped.is_empty(), changed) {
-        (true, _) => Ok(()),
-        (false, Some(ty)) => Err(Error::invalid(Case::NoLongerDeclarable { ty: ty.clone() })),
-        (false, None) => Err(Error::not_granted()),
+    let Some((_, source)) = readers.into_iter().next() else {
+        return Ok(());
+    };
+    Err(hidden(source).map_or_else(Error::not_granted, |ty| {
+        Error::invalid(Case::NoLongerDeclarable { ty })
+    }))
+}
+
+/// Refuses `erasable_key` a set or a trigger on a view whose key `after`
+/// computes from an erasable field: its events name each group by the key,
+/// which stays plaintext in the log. One that stands in `before` is kept
+/// while its view's key comes from no other erasable field than there.
+/// `declared` is what the author declares.
+pub(crate) fn clear_keys(
+    (before, after): (&Ontology, &Ontology),
+    declared: &BTreeSet<TypeName>,
+    who: &Principal,
+) -> Result<()> {
+    let stands = |r: &Reader<'_>| match r {
+        Reader::Set(s) => before.set(&s.name) == Some(*s),
+        Reader::Trigger(t) => (before.triggers.get(t.name.as_str())).is_some_and(|e| e.decl == **t),
+    };
+    let clear = readers(after).filter_map(|r| {
+        let mut from = key_origins(after, r.view());
+        if !from.is_empty() && stands(&r) {
+            let was = key_origins(before, r.view());
+            from.retain(|f| !was.contains(f));
+        }
+        let (source, _) = from.pop_first()?;
+        let mut read = sources_read(after, r.view()).into_iter().map(|(t, _)| t);
+        let own = read.find(|t| declared.contains(t));
+        Some((r, own.unwrap_or(source)))
+    });
+    let hidden = |ty: TypeName| declared.contains(&ty).then_some(ty);
+    let sees = Sight::held(who, after);
+    refused(clear.collect(), &sees, hidden, |_, _| Case::ErasableKey)
+}
+
+/// The erasable fields the key of the view `view` holds or is computed
+/// from, by type: through the fields of its sources and through the groups
+/// and measures of a view it reads. A measure that does not parse counts
+/// as one.
+fn key_origins(o: &Ontology, view: &TypeName) -> BTreeSet<(TypeName, FieldName)> {
+    let (mut out, mut seen) = (BTreeSet::new(), BTreeSet::new());
+    let key = viewed(o, view).map(|t| t.key.clone()).unwrap_or_default();
+    let mut next: Vec<_> = key.into_iter().map(|k| (view.clone(), k)).collect();
+    while let Some(at) = next.pop() {
+        let Some(t) = o.ty(&at.0).ok().filter(|_| seen.insert(at.clone())) else {
+            continue;
+        };
+        let (ty, field) = at;
+        let sealed =
+            |f: &FieldDecl| f.erasable && declare::reads(t, &field, std::slice::from_ref(&f.name));
+        out.extend(
+            declare::those(t, sealed)
+                .into_iter()
+                .map(|f| (ty.clone(), f)),
+        );
+        let Some(v) = t.view.as_deref() else {
+            continue;
+        };
+        let group = v.group_names().iter().position(|n| *n == field);
+        let own = (&v.source, v.group_sources(), &v.measures);
+        let merged = v
+            .merge
+            .iter()
+            .map(|m| (&m.source, m.group_by.clone(), &m.measures));
+        for (source, by, measures) in std::iter::once(own).chain(merged) {
+            let mut reads: BTreeSet<_> =
+                group.and_then(|i| by.get(i)).cloned().into_iter().collect();
+            for m in measures.iter().filter(|m| m.name == field) {
+                match m.expr.typed() {
+                    Ok(e) => {
+                        reads.extend(describe::measure_reads(&e));
+                        grouped(&e, &mut |f| next.push((ty.clone(), f.clone())));
+                    }
+                    Err(_) => _ = out.insert((ty.clone(), field.clone())),
+                }
+            }
+            next.extend(reads.into_iter().map(|f| (source.clone(), f)));
+        }
+    }
+    out
+}
+
+/// Tells `read` each name `e`, a measure, reads outside an aggregate: a
+/// group's or an earlier measure's.
+fn grouped(e: &lakelands_api::expr::Expr, read: &mut impl FnMut(&FieldName)) {
+    use lakelands_api::expr::Expr;
+    match e {
+        Expr::Path { path } => path.first().into_iter().for_each(read),
+        Expr::Call { func, .. } if func.is_aggregate() => {}
+        _ => lakelands_api::expr::children(e).for_each(|a| grouped(a, read)),
     }
 }
 

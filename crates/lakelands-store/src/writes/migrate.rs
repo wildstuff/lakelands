@@ -217,6 +217,34 @@ pub(super) fn stored(view: &dyn ProjectionView, ty: &TypeName) -> Result<u64> {
     Ok(n)
 }
 
+/// Whether `ty` holds a record, a `retired` one where that is asked; of a
+/// field `f` of its key, one whose value is not its key's own part there,
+/// or cannot be read now, as `f` or a field it is computed from was left
+/// behind.
+pub(super) fn held(
+    view: &dyn ProjectionView,
+    ty: &TypeDecl,
+    (f, retired): (&FieldName, bool),
+) -> Result<bool> {
+    let at = ty.key.iter().position(|k| k == f);
+    let said = |r: &StoredRecord, at| {
+        let left = |(g, m): (&FieldName, &lakelands_api::record::FieldMeta)| {
+            m.left_behind && crate::declare::reads(ty, f, std::slice::from_ref(g))
+        };
+        // Asked first: an expression may answer a value without its input.
+        !r.meta.iter().any(left)
+            && match r.fields.get(f) {
+                None | Some(Value::Null) => true,
+                Some(v) => lakelands_api::key::key_component(v)
+                    .is_some_and(|p| r.key.as_str().split(':').nth(at) == Some(&p)),
+            }
+    };
+    let mut walk = crate::lake::Walk::new(view, &ty.name, true);
+    let any = walk.any(|r| (!retired || r.retired) && !at.is_some_and(|at| said(&r, at)));
+    walk.failed()?;
+    Ok(any)
+}
+
 impl Call<'_> {
     /// The preflight, the record keys the migration moves and, given the
     /// time it is applied at, the set memberships it changes: each record
@@ -316,7 +344,7 @@ impl Call<'_> {
         let seen = declare::carried_by_via(&w.ontology, &before, &m.to, &m.renames);
         probe.put(Declaration::Type(seen), 0, None);
         let to = Declaration::Type(m.to.clone());
-        if let Err(e) = declare::check_declaration(&probe, &to, false) {
+        if let Err(e) = declare::check_over(&w.ontology, &probe, &to, false) {
             // A reshape is answered before the tools' names are read, and a
             // migration leaves no problem among them either (027, extended).
             declare::unless_a_migration(e)?;
@@ -330,6 +358,8 @@ impl Call<'_> {
         // view against it, or the view would refuse every read after.
         let mut after = probe.clone();
         after.put(Declaration::Type(m.to.clone()), 0, None);
+        let held = |f: &_, retired| held(view, &before, (f, retired));
+        declare::seal_kept(&before, after.ty(&m.to.name)?, Some(&m.renames), held)?;
         // The views it declares again, each judged by [`views_over`] (again
         // at an accept) and as its author's declaration, stand in place of
         // those in force, so each is checked among the readers below
@@ -338,6 +368,9 @@ impl Call<'_> {
         for v in &m.views {
             after.put(Declaration::Type(v.clone()), 0, None);
         }
+        let named = m.views.iter().chain([&m.to]).map(|t| t.name.clone());
+        let who = judged.unwrap_or(self.who);
+        viewed::clear_keys((&w.ontology, &after), &named.collect(), who)?;
         for v in &m.views {
             declare::text_compared(&w.ontology, &after, &Declaration::Type(v.clone()))?;
         }

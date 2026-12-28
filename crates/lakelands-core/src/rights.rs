@@ -339,6 +339,11 @@ impl Sight<'_> {
             cut: held.and_then(Value::as_str).map(str::to_owned),
         })
     }
+
+    /// Whether its principal is shown `f` of `decl` on every record.
+    pub fn shows_everywhere(&self, decl: &TypeDecl, f: &FieldDecl) -> bool {
+        field_access(self.who(), decl, f).reads() && !self.lowers_somewhere(decl, &f.name)
+    }
 }
 
 /// The pairs `who`'s grant on `ty` admits records by: its `only`, and a

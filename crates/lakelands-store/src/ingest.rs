@@ -996,7 +996,9 @@ fn quarantining(
     let by = r.by.clone().or_else(|| target.and_then(|q| q.by.clone()));
     let sealed = sealing((lake, w, view, now), apart, pair, (decl, &r.fields));
     let sealed = sealed.map_err(|e| ingested(e, index, first, r))?;
-    let body = |version: u32| EventBody::RecordQuarantined {
+    // The caller is answered `e`; the log keeps no value the box holds.
+    let kept = crate::sealing::refusal::withheld(&e, decl, &r.key);
+    let body = |version: u32, refusal: &Error| EventBody::RecordQuarantined {
         ty: r.ty.clone(),
         key: r.key.clone(),
         id: id.clone(),
@@ -1006,19 +1008,30 @@ fn quarantining(
         seen_at: r.seen_at,
         upstream: r.upstream.clone(),
         by: by.clone(),
-        refusal: e.clone(),
+        refusal: refusal.clone(),
     };
-    let written = serde_json::to_value(body(1)).expect("an event body serialises to JSON");
+    let written = serde_json::to_value(body(1, &e)).expect("an event body serialises to JSON");
     if canonical::integer_too_large(&written).is_some() {
         return Err(ingested(e, index, first, r));
     }
     let mut same = |q: &Quarantined| -> Result<bool> {
         Ok(match &q.closed {
-            None => q.cells == r.fields && q.refusal == e,
+            None => {
+                let held = || crate::sealing::refusal::withheld(&q.refusal, decl, &r.key);
+                q.cells == r.fields && (q.refusal == kept || held() == kept)
+            }
             Some(c) if c.why == ClosedWhy::Removed => false,
+            // Closed, its id says what it held: a log of an older build
+            // holds the refusal whole.
             Some(_) => {
-                let at = version_id((lake, ciphers), source, body(q.version), sealed.as_ref());
-                view.applied(&at.map_err(|e| ingested(e, index, first, r))?)? == Some(q.position)
+                let mut held = false;
+                for refusal in [&kept, &e] {
+                    let body = body(q.version, refusal);
+                    let at = version_id((lake, ciphers), source, body, sealed.as_ref());
+                    let at = at.map_err(|e| ingested(e, index, first, r))?;
+                    held = held || view.applied(&at)? == Some(q.position);
+                }
+                held
             }
         })
     };
@@ -1044,7 +1057,12 @@ fn quarantining(
         open.1 += 1;
     }
     let version = last.as_ref().map_or(0, |q| q.version) + 1;
-    let at = version_id((lake, ciphers), source, body(version), sealed.as_ref());
+    let at = version_id(
+        (lake, ciphers),
+        source,
+        body(version, &kept),
+        sealed.as_ref(),
+    );
     let draft = Draft {
         id: Some(at.map_err(|e| ingested(e, index, first, r))?),
         source: Some(source.clone()),
@@ -1053,7 +1071,7 @@ fn quarantining(
         seen_at: None,
         upstream: None,
         origin: Origin::Source,
-        ..d.draft(body(version))
+        ..d.draft(body(version, &kept))
     };
     let row = Quarantined {
         id: id.clone(),
@@ -1068,7 +1086,7 @@ fn quarantining(
         seen_at: r.seen_at,
         upstream: r.upstream.clone(),
         by,
-        refusal: e,
+        refusal: kept,
         more: false,
         cause: None,
         closed: None,

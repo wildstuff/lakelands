@@ -5,10 +5,11 @@
 //! answer always comes from the log (`docs/seams.md` §`ChangeFeed`).
 
 use lakelands_api::engine::About;
-use lakelands_api::event::EventBody;
-use lakelands_api::id::{RecordKey, TypeName};
+use lakelands_api::event::{Event, EventBody};
+use lakelands_api::id::{FieldName, RecordKey, TypeName, ValueTypeName};
+use lakelands_api::ontology::TypeDecl;
 use lakelands_api::seam::FeedFilter;
-use lakelands_api::write::Declaration;
+use lakelands_api::write::{Declaration, Rekey};
 
 /// The most positions an engine's index decides in one
 /// [`matching`](lakelands_api::engine::ProjectionView::matching) whose
@@ -70,6 +71,109 @@ pub fn about(body: &EventBody) -> Vec<About> {
         }];
     }
     about
+}
+
+/// What an event tells beside its kind and what it is [`about`], which a
+/// poll's reader has to be shown to be told the event
+/// (`docs/decisions/004-the-change-feed-is-the-log.md` §A poll is judged
+/// as its reader).
+#[derive(Debug, PartialEq)]
+pub enum Carries<'e> {
+    /// No field's value.
+    Nothing,
+    /// Why a record was restricted, which no read answers.
+    Reason,
+    /// Values of fields of `ty`: those a write set, cleared or sealed, a
+    /// migration filled, or a shape gives an `initial`; and the records a
+    /// migration gave another key.
+    Fields {
+        /// The type.
+        ty: &'e TypeName,
+        /// The fields.
+        fields: Vec<&'e FieldName>,
+        /// Each record's old and new key.
+        rekeyed: &'e [Rekey],
+    },
+    /// Values of the fields of `types` whose value type is `value_type`.
+    ValuesOf {
+        /// The value type.
+        value_type: &'e ValueTypeName,
+        /// The types whose records hold them.
+        types: &'e [TypeName],
+    },
+}
+
+/// What `event` [carries](Carries). Every kind is named, so a new one says
+/// what it carries before it is told to anyone.
+pub fn carries(event: &Event) -> Carries<'_> {
+    match &event.body {
+        EventBody::RecordUpserted { ty, patch, .. }
+        | EventBody::RecordIngested { ty, patch, .. } => {
+            let sealed = event.sealed.iter().flat_map(|s| &s.fields);
+            Carries::Fields {
+                ty,
+                fields: patch.keys().chain(sealed).collect(),
+                rekeyed: &[],
+            }
+        }
+        EventBody::RecordRestricted { .. } => Carries::Reason,
+        EventBody::Migrated {
+            migration, rekeyed, ..
+        } => Carries::Fields {
+            ty: &migration.to.name,
+            fields: migration
+                .fill
+                .iter()
+                .chain(initial(&migration.to))
+                .collect(),
+            rekeyed,
+        },
+        EventBody::Declared {
+            declaration: Declaration::Type(decl),
+            ..
+        } => Carries::Fields {
+            ty: &decl.name,
+            fields: initial(decl).collect(),
+            rekeyed: &[],
+        },
+        EventBody::ValueTypeMigrated {
+            declaration, types, ..
+        } => Carries::ValuesOf {
+            value_type: &declaration.name,
+            types,
+        },
+        // Any other declaration, or a record's key and what became of it.
+        EventBody::Declared { .. }
+        | EventBody::RecordRetired { .. }
+        | EventBody::RecordUnrestricted { .. }
+        | EventBody::TriggerFired { .. }
+        | EventBody::TriggerDropped { .. }
+        | EventBody::ObjectSetChanged { .. } => Carries::Nothing,
+        // About no type: told to one who reads everything, unjudged.
+        EventBody::LakeCreated { .. }
+        | EventBody::LeaseTaken { .. }
+        | EventBody::SourceForgotten { .. }
+        | EventBody::ValuesRemoved { .. }
+        | EventBody::ValuesThinned { .. }
+        | EventBody::VerbCalled { .. }
+        | EventBody::WriteProposed { .. }
+        | EventBody::WriteAccepted { .. }
+        | EventBody::WriteRejected { .. }
+        | EventBody::OutputRecorded { .. }
+        | EventBody::Checkpoint { .. }
+        | EventBody::RecordQuarantined { .. }
+        | EventBody::QuarantineClosed { .. }
+        | EventBody::SourcePurged { .. }
+        | EventBody::ActWhole { .. }
+        | EventBody::ValuesErased { .. }
+        | EventBody::KeysLeftBehind { .. } => Carries::Nothing,
+    }
+}
+
+/// The fields of `decl` its shape gives an `initial` value.
+fn initial(decl: &TypeDecl) -> impl Iterator<Item = &FieldName> {
+    let given = decl.fields.iter().filter(|f| f.initial.is_some());
+    given.map(|f| &f.name)
 }
 
 /// Whether `filter` admits an event of `kind` about `about`: its kind is

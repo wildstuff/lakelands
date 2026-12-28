@@ -636,6 +636,96 @@ fn erasable(o: &Ontology, owner: &[Place], f: &FieldDecl, of: Option<&TypeDecl>)
     Err(Error::invalid_at(&f.name, at(&on, why)))
 }
 
+/// Whether `t`'s field `name` is among `of` or computed from one of them,
+/// directly or through other computed fields; `t` is completed, so an
+/// expression whose reads cannot be told reads every field.
+pub(crate) fn reads(t: &TypeDecl, name: &FieldName, of: &[FieldName]) -> bool {
+    let made = |f| crate::writes::computed_from(t, f, of, &mut Vec::new());
+    of.contains(name) || t.field(name).is_some_and(made)
+}
+
+/// The names of `t`'s fields that are `which`.
+pub(crate) fn those(t: &TypeDecl, which: impl Fn(&FieldDecl) -> bool) -> Vec<FieldName> {
+    let fields = t.fields.iter().filter(|f| which(f));
+    fields.map(|f| f.name.clone()).collect()
+}
+
+/// The part of `t`'s key that [`reads`] an erasable field, and where `by`
+/// names a function, through it.
+fn key_from_erasable<'t>(t: &'t TypeDecl, by: Option<&str>) -> Option<&'t FieldName> {
+    let mut of = those(t, |f| f.erasable);
+    if by.is_some() {
+        of = those(t, |f| f.function.as_deref() == by && reads(t, &f.name, &of));
+    }
+    t.key.iter().find(|k| reads(t, k, &of))
+}
+
+/// What `was` keeps of an erasable field stays out of plaintext in `to`,
+/// each completed (058, extended). No erasable field is renamed to one that
+/// is not; a migration, which alone brings `renames`, builds no key from one
+/// or from a field computed from one, for it reads the stored values; and
+/// none computed from one comes to read none while a record `held` keeps a
+/// value of it that its key does not say or that cannot be read: any may
+/// where it is written, a retired one where it is computed.
+pub(crate) fn seal_kept(
+    was: &TypeDecl,
+    to: &TypeDecl,
+    renames: Option<&[(FieldName, FieldName)]>,
+    held: impl Fn(&FieldName, bool) -> Result<bool>,
+) -> Result<()> {
+    let sealed = those(was, |f| f.erasable);
+    if sealed.is_empty() {
+        return Ok(());
+    }
+    let from = |f: &FieldDecl| {
+        let renamed = renames.unwrap_or_default().iter().find(|r| r.1 == f.name);
+        renamed.map_or(&f.name, |r| &r.0).clone()
+    };
+    let refuse = |name: &FieldName, case| {
+        let on = [of_type(&to.name), of_field(name)];
+        Err(Error::invalid_at(name, at(&on, case)))
+    };
+    if let Some(f) = (to.fields.iter()).find(|f| !f.erasable && sealed.contains(&from(f))) {
+        return refuse(&f.name, Case::ErasableDropped);
+    }
+    let of = those(to, |f| reads(was, &from(f), &sealed));
+    let key = to.key.iter().find(|k| reads(to, k, &of));
+    if let (Some(k), true) = (key, renames.is_some()) {
+        return refuse(k, Case::ErasableKey);
+    }
+    // An older lake may have computed a part of its key so, and is cured
+    // where each record's key says the value. Where one record holds a value
+    // its key does not have, the change is refused as for any other field.
+    let erasable = those(to, |f| f.erasable);
+    for f in &to.fields {
+        let left = of.contains(&f.name) && !reads(to, &f.name, &erasable);
+        let computed = f.derived.is_some() || f.function.is_some();
+        if left && held(&from(f), computed)? {
+            return refuse(&f.name, Case::ErasableDropped);
+        }
+    }
+    Ok(())
+}
+
+/// No part of `t`'s key is computed from an erasable field: the key stands
+/// in plaintext in every event (058, extended). A lake that declared such a
+/// type before this was refused keeps it, and `t` as `stored` holds it is
+/// taken again. Said of the key, which its author names, for the erasable
+/// field may not be its author's to know.
+fn key_not_erasable(stored: &Ontology, o: &Ontology, t: &TypeDecl) -> Result<()> {
+    let whole = o.completed(t);
+    let Some(k) = key_from_erasable(&whole, None) else {
+        return Ok(());
+    };
+    let mut again = t.clone();
+    crate::writes::initials(o, &mut again);
+    if stored.in_force(&Declaration::Type(again)) {
+        return Ok(());
+    }
+    let on = [of_type(&t.name), of_field(k)];
+    Err(Error::invalid_at(k, at(&on, Case::ErasableKey)))
+}
+
 /// `state_move` stands on a type's own field, no key, that its authors, its
 /// verbs or (`shared`) a source and its verbs write, and no step derives
 /// (`docs/decisions/114-a-field-may-belong-to-a-state-move.md`).
@@ -2625,6 +2715,7 @@ pub(crate) fn check_over(
                 return Err(Error::refused(None, Refusal::Reserved));
             }
             type_decl(o, t)?;
+            key_not_erasable(stored, o, t)?;
             in_force(o, t)?;
             kept_names(o, t)?;
             read_as_stored(o, t)?;
@@ -2972,7 +3063,13 @@ pub(crate) fn check_over(
             // the type says. Said of the function: the type may not be
             // its author's to know.
             let called = |n: &str| probe.functions.get(n).map(|e| &e.decl);
+            let changed = !stored.in_force(d);
             for t in callers() {
+                // Nor compute a key from an erasable field (058, extended).
+                let whole = probe.types.get(&t.decl.name).filter(|_| changed);
+                if whole.is_some_and(|t| key_from_erasable(&t.decl, Some(&f.name)).is_some()) {
+                    return Err(Error::invalid(at(&on, Case::ErasableKey)));
+                }
                 let links = t.decl.relations.iter().map(|r| &r.fields);
                 for fields in std::iter::once(&t.decl.fields).chain(links) {
                     for x in fields {

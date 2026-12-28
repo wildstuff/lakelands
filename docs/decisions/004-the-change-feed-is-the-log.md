@@ -522,8 +522,47 @@ A poll is asked as a principal and judged as its other reads are
 (119). A filter naming a type it may not read is refused as `may_read`
 refuses it, and one closed to it by name or declared `secret` is not
 there. Of the events the filter admits, it is told those about types it
-may read and records it may get, and none about no type, which are the
-lake's.
+may read and records it may get that carry nothing it is not shown, and
+none about no type, which are the lake's.
+
+- **An event is told only if its reader is shown every value it
+  carries.** Each field a change sets or clears is one the reader is
+  shown on every record of the type. One field at `none`, at `masked`,
+  or that a `hide_where` of its grant can lower, and the event is
+  withheld whole (037): the fields beside it are read through `get`,
+  which leaves out the held one. A change that touches readable fields
+  alone is told. A link's record and an ingested one are judged alike.
+- **A `hide_where` holds its fields back on every record.** Its
+  condition, asked of the record at the head, says nothing of what it
+  said when the value was written: a record that has since left the
+  condition, was retired and written again, or gave its key to another
+  would tell the value no read ever showed. So the feed withholds a
+  change of such a field whatever the condition says now, and the reader
+  finds the field through `get` where it may see it.
+- **What cannot be placed is held.** A field the type no longer
+  declares, and a name a later migration took from its field or its
+  type, are not shown, even where a new field bears the name: what the
+  event wrote is another field's value now. A reader that may read the
+  field under its new name is not told those older changes either; it
+  reads the record.
+- **What each kind carries.** Each is told to a reader of its type who
+  may get its record, and:
+
+  | Event | Carries | Told a judged reader |
+  | --- | --- | --- |
+  | `record_upserted`, `record_ingested`, a link's too | the fields written | if it is shown each |
+  | `record_restricted` | the reason, which no read answers | if it holds `restricted` |
+  | `migrated` | the fields it filled or its shape gives an `initial`, and each record's old and new key | if it is shown each of those fields, and may get every record given a new key |
+  | `declared` of a type | the `initial` of its fields, which is the value a record without one of its own holds | if it is shown each field given one |
+  | `value_type_migrated` | old and new values | if it is shown every field of that value type in each type named |
+  | any other `declared`, `record_retired`, `record_unrestricted`, `trigger_fired`, `trigger_dropped`, `object_set_changed` | what is declared, or a key and what became of it | as before |
+
+  The match over the kinds has no default, so a new kind says what it
+  carries before anyone is told it.
+- **A key is told with its record.** A reader who may get a record
+  knows its key, and a masked field that is part of the key, or is what
+  a computed key is made of, shows through it as it does in every read
+  (104).
 
 - **What it passes over still counts.** An event it is not told is
   counted among those a poll examines, and `next` moves past it as it
@@ -533,7 +572,8 @@ lake's.
   may get a record hears of its retirement, and of the writes before it.
   Every event is judged at the head, not at its own position: who may
   read a record is a question of now, and a record its reader may no
-  longer get tells it nothing of its past.
+  longer get tells it nothing of its past. Its fields are judged for
+  every record alike.
 - **`overruled` names only what the batch tells.** The mark of a
   reaction the reader is not told would say that it happened.
 - **One who reads everything is not judged.** Its poll is the log
@@ -649,3 +689,7 @@ own pace, and adding one changes nothing in the lake.
   nothing could not hand it to a narrower one (lakelands#1914).
 - A wait takes its reader as a poll does; the trait's own `wait` had
   made up an owner to poll as (lakelands#1963).
+- A judged poll withholds an event that carries a value its reader is
+  not shown. It had judged the type and the record and not the fields,
+  so a reader of a record was told the values of fields its grant holds
+  back.
