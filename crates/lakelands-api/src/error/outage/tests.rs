@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use super::*;
@@ -282,4 +284,357 @@ fn a_lake_closed_for_now_is_not_one_not_served() {
     let other = serde_json::to_value(&not_served).unwrap();
     assert_ne!(other["situation"]["code"], "closed");
     assert_eq!(serde_json::from_value::<Error>(wire).unwrap(), closed);
+}
+
+use SendAgain as S;
+use Written as W;
+
+fn detail() -> Detail {
+    Detail::scrubbed("why")
+}
+
+fn down(situation: Situation) -> Error {
+    Error::unavailable(situation)
+}
+
+fn cause() -> Box<Error> {
+    Box::new(down(Situation::Stopped { detail: detail() }))
+}
+
+fn behind() -> Box<Error> {
+    Box::new(down(Situation::DecidedBehind))
+}
+
+/// Every situation of the catalog, with what it answers.
+fn situations() -> Vec<(Situation, SendAgain, Written)> {
+    use Situation as T;
+    let lake = || "l".to_string();
+    let ty = || "t".into();
+    let source = || "s".into();
+    let key = || "k".into();
+    let at = Position(2);
+    let stale = |undone| T::LeaseStale {
+        fence: 1,
+        holder: None,
+        current: None,
+        undone,
+    };
+    let not_held = |undone| T::LeaseNotHeld {
+        fence: None,
+        undone,
+    };
+    let failed = |left, cut| T::AppendFailed {
+        detail: detail(),
+        left,
+        cut,
+    };
+    let run = |retry, cause| T::Executor { retry, cause };
+    let held = |retry| T::AnswerHeld {
+        answered: json!(1),
+        retry,
+        cause: cause(),
+    };
+    vec![
+        (
+            T::LeaseHeld {
+                holder: lake(),
+                fence: 1,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (
+            T::LeaseLocked {
+                holder: None,
+                fence: 1,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (stale(None), S::AfterChange, W::Nothing),
+        (stale(Some(Act::Appended)), S::AfterChange, W::Nothing),
+        (not_held(Some(Act::Appended)), S::AfterChange, W::Nothing),
+        (not_held(None), S::UnderKey, W::Unknown),
+        (
+            T::ReadOnly {
+                lake: None,
+                leased_elsewhere: false,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (
+            T::NoLake {
+                lake: lake(),
+                schema: None,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (T::NotServed { lake: lake() }, S::AfterChange, W::Nothing),
+        (T::Closed { lake: lake() }, S::AfterChange, W::Nothing),
+        (
+            T::LenderUnreachable {
+                lake: lake(),
+                ty: ty(),
+            },
+            S::AsIs,
+            W::Nothing,
+        ),
+        (
+            T::RateBound {
+                per: Per::Principal,
+                most: Requests(1),
+                retry_after: 1,
+            },
+            S::AsIs,
+            W::Nothing,
+        ),
+        (T::InFlightBound { most: Requests(1) }, S::AsIs, W::Nothing),
+        (T::Unmade { part: Part::Log }, S::AfterChange, W::Nothing),
+        (T::NoProjection { lake: lake() }, S::AfterChange, W::Nothing),
+        (
+            T::ProjectionLayout {
+                lake: lake(),
+                found: None,
+                wanted: 1,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (
+            T::LogFormat {
+                lake: lake(),
+                found: 2,
+                reads: 1,
+                oldest: None,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (
+            T::VocabularyUpgradeOwed {
+                lake: lake(),
+                ty: ty(),
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (T::Busy { lake: lake() }, S::AsIs, W::Nothing),
+        (T::Behind { cause: None }, S::Unknown, W::Nothing),
+        (
+            T::KeyMissing {
+                source: source(),
+                key: key(),
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (T::Unsealable { position: at }, S::AfterChange, W::Nothing),
+        (
+            T::KeyOther {
+                source: source(),
+                key: key(),
+                position: at,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (T::DecidedBehind, S::AsIs, W::Nothing),
+        (
+            T::NotFolded {
+                from: at,
+                cause: cause(),
+            },
+            S::UnderKey,
+            W::All,
+        ),
+        (T::ActUnfinished { at, cause: cause() }, S::AsIs, W::All),
+        (T::Moved, S::AsIs, W::Nothing),
+        (T::TypesMoved, S::AsIs, W::Nothing),
+        (T::TailOverran { tries: 2, bound: 1 }, S::AsIs, W::Unknown),
+        (run(Retry::Call, cause()), S::AsIs, W::All),
+        (run(Retry::OtherKey, cause()), S::OtherKey, W::All),
+        (run(Retry::Propose, cause()), S::Propose, W::All),
+        (
+            run(Retry::Unknown("later".into()), cause()),
+            S::Unknown,
+            W::All,
+        ),
+        (run(Retry::Call, behind()), S::AsIs, W::Nothing),
+        (held(Some(Resent::OtherKey)), S::OtherKey, W::All),
+        (held(Some(Resent::Propose)), S::Propose, W::All),
+        (
+            held(Some(Resent::Unknown("later".into()))),
+            S::Unknown,
+            W::All,
+        ),
+        (held(None), S::Unknown, W::All),
+        (
+            T::AnswerLost {
+                answered: json!(1),
+                cause: cause(),
+            },
+            S::Unknown,
+            W::Part,
+        ),
+        (T::Stopped { detail: detail() }, S::Unknown, W::Unknown),
+        (
+            T::Damaged {
+                part: Part::Log,
+                position: None,
+                flaw: Flaw::NotCanonical,
+            },
+            S::AfterChange,
+            W::Unknown,
+        ),
+        (
+            T::Storage {
+                doing: Doing::Write,
+                part: Part::Log,
+                detail: detail(),
+            },
+            S::Unknown,
+            W::Unknown,
+        ),
+        (
+            T::NoRoom {
+                part: None,
+                detail: detail(),
+            },
+            S::AfterChange,
+            W::Unknown,
+        ),
+        (failed(Left::Nothing, None), S::AsIs, W::Nothing),
+        (failed(Left::Uncut, None), S::AsIs, W::Nothing),
+        (failed(Left::Unsure, None), S::UnderKey, W::Unknown),
+        (
+            failed(Left::Unknown("later".into()), None),
+            S::Unknown,
+            W::Unknown,
+        ),
+        (
+            failed(Left::Uncut, Some(Box::new(down(T::Unsynced)))),
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (T::Unsynced, S::AfterChange, W::Nothing),
+        (T::SealUnsure { detail: detail() }, S::Unknown, W::Unknown),
+        (
+            T::SealedNotRead {
+                last: at,
+                cause: cause(),
+            },
+            S::Unknown,
+            W::All,
+        ),
+        (
+            T::CompactFailed {
+                lake: lake(),
+                detail: detail(),
+            },
+            S::Unknown,
+            W::Nothing,
+        ),
+        (T::Rebuilding { lake: lake() }, S::AsIs, W::Nothing),
+        (T::NoScratch { lake: lake() }, S::AfterChange, W::Nothing),
+        (
+            T::ScratchBehind {
+                lake: lake(),
+                marked: None,
+                tip: None,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (T::SwapBusy { lake: lake() }, S::AfterChange, W::Nothing),
+        (
+            T::ImportNotFolded { cause: cause() },
+            S::AfterChange,
+            W::All,
+        ),
+        (
+            T::ImportStopped {
+                reached: at,
+                lake: lake(),
+                cause: cause(),
+            },
+            S::AfterChange,
+            W::Part,
+        ),
+        (
+            T::ServerTooOld { major: 1, minor: 0 },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (T::Pooler, S::AfterChange, W::Nothing),
+        (
+            T::Tls {
+                problem: Tls::NoBundle,
+                detail: None,
+            },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (
+            T::ToolNames { problems: vec![] },
+            S::AfterChange,
+            W::Nothing,
+        ),
+        (
+            T::NotForwarded {
+                lake: lake(),
+                doors: 1,
+                last: None,
+            },
+            S::Unknown,
+            W::Nothing,
+        ),
+        (
+            T::ForwardLost {
+                lake: lake(),
+                exchange: Exchange::NoBundle,
+            },
+            S::UnderKey,
+            W::Unknown,
+        ),
+        (
+            T::NotFoldedYet {
+                at,
+                folded: Position(1),
+            },
+            S::AsIs,
+            W::Nothing,
+        ),
+        (
+            T::Remote {
+                remote: Remote::Door { lake: lake() },
+                exchange: Exchange::NoBundle,
+            },
+            S::Unknown,
+            W::Unknown,
+        ),
+    ]
+}
+
+/// Every situation answers whether to send again and what was written,
+/// the same after the wire.
+#[test]
+fn every_situation_answers_both_questions() {
+    let mut seen = BTreeSet::new();
+    for (situation, send, written) in situations() {
+        let e = down(situation);
+        let wire = serde_json::to_value(&e).unwrap();
+        seen.insert(wire["situation"]["code"].as_str().unwrap().to_string());
+        let back: Error = serde_json::from_value(wire).unwrap();
+        for e in [&e, &back] {
+            assert_eq!((e.send_again(), e.written()), (send, written), "{e:?}");
+        }
+        assert_eq!(e.needs_migration(), vec![]);
+    }
+    let known: BTreeSet<String> = codes::<Situation>("code")
+        .iter()
+        .map(|c| c.to_string())
+        .collect();
+    assert_eq!(seen, known, "the table holds every situation");
 }

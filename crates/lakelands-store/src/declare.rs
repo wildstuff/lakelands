@@ -34,7 +34,7 @@
 
 use std::collections::BTreeSet;
 
-use lakelands_api::error::{Beyond, Case, Names, Naming, Place, Said};
+use lakelands_api::error::{Beyond, Case, Names, Naming, NeededMigration, Place, Said};
 use lakelands_api::expr::kind::{self, Kind};
 use lakelands_api::expr::{Condition, Expr, Func};
 use lakelands_api::ontology::{
@@ -2315,13 +2315,8 @@ fn paired_by(o: &Ontology, t: &TypeDecl) -> BTreeSet<FieldName> {
 
 /// Passes the refusal of a reshaping declaration, which a migration is.
 pub(crate) fn unless_a_migration(e: Error) -> Result<()> {
-    let said = e.case().map(|s| &s.case);
-    match said {
-        Some(
-            Case::Reshapes { .. }
-            | Case::ReshapesLinks { .. }
-            | Case::ConstraintNeedsMigrate { .. },
-        ) => Ok(()),
+    match e.case().and_then(|said| said.case.migration()) {
+        Some(NeededMigration::Type(_)) => Ok(()),
         _ => Err(e),
     }
 }
