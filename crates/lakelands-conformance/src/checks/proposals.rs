@@ -126,15 +126,15 @@ async fn a_proposal_records_only_the_options_the_log_names(store: Store, given: 
     })?;
     let lake = store.lake().clone();
     let imported = (given.import)(dir, lake, None, import_seams()).await;
-    let older = imported
-        .doing("importing a proposal that holds the option")?
-        .store;
+    let imported = imported.doing("importing a proposal that holds the option")?;
+    let head = imported.store.head().await.must("reading the head")?;
+    let writer = (imported.writer)(imported.store, import_seams()).await;
+    let older = writer.doing("opening the imported lake for writing")?;
     older.rebuild().await.must("rebuilding the imported lake")?;
-    let head = older.head().await.must("reading the head")?;
     let logged = kinds_from(older.as_ref(), head).await?;
-    let [EventBody::WriteProposed { proposal, .. }] = logged.as_slice() else {
+    let [EventBody::WriteProposed { proposal, .. }, ..] = logged.as_slice() else {
         return Err(Failure::new(format!(
-            "the head is the proposal: {logged:?}"
+            "the export ends with the proposal: {logged:?}"
         )));
     };
     let (cat, who) = (doors(older.as_ref()), reviewer(older.as_ref(), false));
