@@ -123,10 +123,15 @@ today. Without the switch, nothing changes.
 Amended on lakelands#2377, for records of `insert_only` types, with
 `whole_records` or without it.
 
-Two values of a field are equal as a uniqueness compares them: a decimal
-by its canonical notation, so `1.50` equals `1.5`, and every other kind
-by its canonical bytes. Inside a JSON value nothing is taken for a
-decimal. An equal record is already held, and the notation held stays.
+Two values of a field are equal as a uniqueness compares them, absent and
+`null` alike: a `decimal` by its canonical notation, so `1.50` equals
+`1.5`; a `number` by its normalised value, so `7` equals `7.0`; and every
+other kind by its canonical bytes. A `number` that does not read as a
+decimal, such as `1e30` or `1e-30`, makes no claim for a uniqueness, and
+is compared here by its canonical bytes: it equals only the same value,
+and another one, or `null`, differs. Inside a JSON value nothing is taken
+for a decimal. An equal record is already held, and the notation held
+stays.
 On every other type the comparison is as it was: a source that sends
 `1.50` where `1.5` stands writes a new version, since the record holds
 the notation the source stated. Only an insert-only record had no way to
