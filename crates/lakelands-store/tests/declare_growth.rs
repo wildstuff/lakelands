@@ -70,17 +70,42 @@
 //! only for a relation the type does not hold. A CI run without it, under
 //! load, took 556 ms to apply again, over the ceiling; the ceiling stays.
 
+//!
+//! What a write that fires a trigger costs over one that does not, as
+//! the declarations in force grow (lakelands#2290): a firing only looks
+//! at the description of the lake the writer keeps, to leave out what its
+//! reader may not be told of. One type and one trigger, alone and then
+//! after `set_of(100, 80)` (204 declarations more, the types wide so that
+//! a copy of their description shows); each time the least of 200 writes.
+//! The firing write's extra time, debug build on an Apple M4:
+//!
+//! The last column is the second lake with a count view of the type that
+//! it is asked to keep, whose state at a read tells whether it is kept.
+//!
+//! | build                      |   alone | after 204 | kept view |
+//! |----------------------------|---------|-----------|-----------|
+//! | description copied         | 0.18 ms |   1.57 ms |         - |
+//! | shared, not with a view    | 0.18 ms |   0.18 ms |   22.6 ms |
+//! | shared, with a view too    | 0.18 ms |   0.18 ms |   0.17 ms |
+//!
+//! The ceiling, 0.7 ms, is on what the declarations add to the lake alone:
+//! a loaded CI runner took 0.57 ms alone, 0.55 after 204 and 0.82 kept.
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lakelands_api::LakeStore;
 use lakelands_api::Location;
+use lakelands_api::describe::{Kept, NotKept};
 use lakelands_api::engine::OpenMode;
 use lakelands_api::ontology::{FieldDecl, StorageKind};
-use lakelands_api::seam::Seams;
-use lakelands_api::write::Declaration;
-use lakelands_conformance::fixture::{Lake, type_decl, value_type, write_verb};
+use lakelands_api::seam::{Seams, VIEW_KEPT_SETTING};
+use lakelands_api::write::{Declaration, Outcome};
+use lakelands_conformance::fixture::{
+    Lake, count_view, trigger_on, type_decl, value_type, view_of, write_verb,
+};
 use lakelands_engine_mem::MemoryOpener;
+use serde_json::json;
 
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
@@ -88,10 +113,18 @@ const FIRST: Duration = Duration::from_secs(6);
 const AGAIN: Duration = Duration::from_millis(500);
 /// The ceiling of the 400/100 ratio of the first applies.
 const GROWTH: f64 = 6.5;
+/// The ceiling of what about 200 declarations add to a firing write's
+/// extra time.
+const FIRING: Duration = Duration::from_micros(700);
 
 /// Four value types, then `k` types of 20 fields, five of each value
 /// type, then a verb on each type.
 fn set(k: usize) -> Vec<Declaration> {
+    set_of(k, 20)
+}
+
+/// [`set`] with `width` fields to a type.
+fn set_of(k: usize, width: usize) -> Vec<Declaration> {
     let kinds = [
         StorageKind::Text,
         StorageKind::Number,
@@ -103,7 +136,7 @@ fn set(k: usize) -> Vec<Declaration> {
         .map(|i| Declaration::ValueType(value_type(&named(i), kinds[i])))
         .collect();
     for t in 0..k {
-        let fields = (0..20).map(|f| {
+        let fields = (0..width).map(|f| {
             let mut fd = FieldDecl::of(format!("f{f}").as_str(), kinds[f % kinds.len()]);
             fd.ty.value_type = Some(named(f % kinds.len()).into());
             fd
@@ -175,4 +208,92 @@ async fn a_set_four_times_larger_costs_less_than_six_and_a_half_times_as_much() 
         again < AGAIN,
         "400 types in force took {again:?}, over {AGAIN:?}"
     );
+}
+
+/// The least time of 200 writes that fire the trigger, over that of 200
+/// that do not, on a lake holding `before`, the type and the trigger, and
+/// with `kept` a count view of the type that the lake is asked to keep.
+async fn firing(name: &str, mut before: Vec<Declaration>, kept: bool) -> Duration {
+    let (_store, l) = fresh(name).await;
+    let text = FieldDecl::of("text", StorageKind::Text);
+    before.push(Declaration::Type(type_decl("note", vec![text])));
+    before.push(trigger_on("filled", "note", Some("text = 'fill'")));
+    timed(&l, &before).await;
+    if kept {
+        let view = count_view("by_text", "note", "text");
+        timed(&l, &[Declaration::Type(view)]).await;
+        let key = format!("{VIEW_KEPT_SETTING}by_text");
+        l.set(&key, json!(true)).await.expect("the view is asked");
+    }
+    let (mut quiet, mut fired) = (Duration::MAX, Duration::MAX);
+    for i in 0..400 {
+        let fires = i % 2 == 1;
+        let fields = json!({"text": if fires { "fill" } else { "none" }});
+        let at = Instant::now();
+        let wrote = l.upsert("note", &format!("n{i}"), fields).await;
+        let took = at.elapsed();
+        let Ok(Outcome::Applied { set_off, .. }) = wrote else {
+            panic!("the note is written");
+        };
+        assert_eq!(set_off.fired.len(), usize::from(fires));
+        let least = if fires { &mut fired } else { &mut quiet };
+        *least = (*least).min(took);
+    }
+    fired.saturating_sub(quiet)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_firing_costs_little_more_however_much_is_declared() {
+    let alone = firing("firing-alone", Vec::new(), false).await;
+    let after = firing("firing-after", set_of(100, 80), false).await;
+    let kept = firing("firing-kept", set_of(100, 80), true).await;
+    eprintln!("a firing's extra: alone {alone:?}, after 204 {after:?}, with a kept view {kept:?}");
+    for more in [after, kept].map(|took| took.saturating_sub(alone)) {
+        assert!(
+            more < FIRING,
+            "the declarations added {more:?} to a firing, over {FIRING:?}"
+        );
+    }
+}
+
+/// The description a firing looks at is kept though a view's state told of
+/// it, and a describe still answers the state at its own read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_describe_after_a_write_tells_the_view_state_of_now() {
+    let (_store, l) = fresh("described-state").await;
+    let field = |name: &str, kind| FieldDecl::of(name, kind);
+    let fields = vec![
+        field("text", StorageKind::Text),
+        field("amount", StorageKind::Decimal),
+    ];
+    timed(&l, &[Declaration::Type(type_decl("note", fields))]).await;
+    let total = view_of(
+        "total",
+        "note",
+        &["text"],
+        vec![
+            field("text", StorageKind::Text),
+            field("sum", StorageKind::Decimal),
+        ],
+        &[("sum", "sum(amount)")],
+    );
+    timed(&l, &[Declaration::Type(total)]).await;
+    let key = format!("{VIEW_KEPT_SETTING}total");
+    l.set(&key, json!(true)).await.expect("the view is asked");
+    let kept = async || {
+        let lake = l.describe().await.expect("described");
+        let view = lake.types.into_iter().find(|t| t.name.as_str() == "total");
+        view.expect("the view").lifecycle.kept
+    };
+    assert_eq!(kept().await, Some(Kept::Kept));
+    // A sum the fold cannot keep exactly.
+    for (key, amount) in [
+        ("a", "70000000000000000000000000000"),
+        ("b", "-69999999999999999999999999890"),
+    ] {
+        let fields = json!({"text": "big", "amount": amount});
+        l.upsert("note", key, fields).await.expect("a write");
+    }
+    let why = NotKept::NotWhole { not_exact: 1 };
+    assert_eq!(kept().await, Some(Kept::Computed { why }));
 }

@@ -737,20 +737,22 @@ impl Doors {
                 .map_err(|e| writes::not_handed(e, true, by))?,
             None => crate::backed::settle_after(&self.lake, &own).await?,
         };
-        let named = matches!(&outcome, Outcome::Applied { set_off, .. } if set_off.names_any());
-        let lake = if named {
-            Some(self.describe(who, ReadAt::default()).await?.data)
-        } else {
-            None
-        };
         if let Outcome::Applied {
             position, set_off, ..
         } = &mut outcome
         {
             *position = (*position).max(last.unwrap_or(*position));
             set_off.through = set_off.through.filter(|t| t > position);
-            if let Some(lake) = lake {
-                lakelands_core::describe::named_reactions(&lake, set_off);
+            if set_off.names_any() {
+                use lakelands_core::describe::named_reactions;
+                // Only looked at: a copy costs with all that is declared.
+                match self.lake.kept_description(who) {
+                    Some(kept) => named_reactions(&kept.0, set_off),
+                    None => {
+                        let told = self.describe(who, ReadAt::default()).await?;
+                        named_reactions(&told.data, set_off);
+                    }
+                }
             }
         }
         match external {
