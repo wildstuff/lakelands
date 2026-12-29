@@ -1,13 +1,15 @@
-//! A type, a trigger, a verb, an object set or a function withdrawn: out
-//! of force from the withdrawal on, still there to a read as of before it
+//! A type, a trigger, a verb, an object set, a function or a shared field
+//! withdrawn: out of force from the withdrawal on, still there to a read as of before it
 //! (`docs/decisions/027-shape-changes-are-declared-or-migrated.md`,
 //! extended). A withdrawal is one `declared` event; what something in
 //! force reads is not withdrawn, and a name not in force is not either.
 
-use lakelands_api::ontology::{FunctionInput, TriggerDecl};
-use lakelands_api::write::{DeclarationKind, FunctionDecl, InForce, Withdrawal, WriteOpts};
+use lakelands_api::ontology::{FieldType, FunctionInput, TriggerDecl};
+use lakelands_api::write::{
+    DeclarationKind, FunctionDecl, InForce, SettingDecl, Withdrawal, WriteOpts,
+};
 
-use crate::fixture::{reference, reviewer};
+use crate::fixture::{reference, reviewer, value_type, write_verb};
 use crate::prelude::*;
 
 check!(
@@ -19,6 +21,12 @@ check!(
 check!(
     WITHDRAWN_FUNCTION = a_function_is_withdrawn_once_no_field_names_it,
     "027, extended (lakelands#1219): a function a field computes is refused `withdrawn_in_use`, naming the function and that field, appending nothing; so is one a relation's link field computes, named at the relation, and, the relation gone and its link type left standing, named at the link type; one no field names is withdrawn by `apply`, its plan moving no record, gone from `describe` and there as of before, and declared again its version continues; withdrawn by `propose` and its accept; a setting is refused `withdrawn_kind`, naming the kind"
+);
+
+check!(
+    WITHDRAWN_SHARED = a_shared_field_is_withdrawn_once_nothing_names_it,
+    "027, extended (lakelands#2332): a shared field a field of a type or of a relation's link, a verb's payload, a function's input or a setting is of, a host vocabulary's type's field among them, is refused `withdrawn_in_use`, naming the shared field and that reader; so is a function such a type computes a field by, appending nothing, at the link type too once the relation is gone, and as a proposal is made; one nothing reads is withdrawn, gone from `describe` and there as of before; withdrawn again, or never declared, it is refused `withdrawn_undeclared`; declared again, of another kind and scale, its version continues and a field of it takes a value by the new ones",
+    reopens
 );
 
 check!(
@@ -114,6 +122,7 @@ async fn described(
         DeclarationKind::Trigger => d.triggers.iter().map(|t| t.name.to_string()).collect(),
         DeclarationKind::Verb => d.verbs.iter().map(|v| v.name.to_string()).collect(),
         DeclarationKind::ObjectSet => d.object_sets.iter().map(|s| s.name.clone()).collect(),
+        DeclarationKind::ValueType => d.value_types.iter().map(|v| v.name.to_string()).collect(),
         _ => d.functions.iter().map(|f| f.name.clone()).collect(),
     })
 }
@@ -1194,5 +1203,131 @@ async fn the_last_verb_that_retires_a_type_is_not_withdrawn(store: Store) -> Hel
     refused_each(&l, s, vec![last]).await?;
     l.declare_json(order("authors")).await?;
     withdrawn_at(&l, s, DeclarationKind::Verb, "void", 2).await?;
+    Ok(())
+}
+
+fn shared(name: &str, of: &str) -> FieldDecl {
+    let mut f = field(name, StorageKind::Number);
+    f.ty.value_type = Some(of.into());
+    f
+}
+
+async fn a_shared_field_is_withdrawn_once_nothing_names_it(store: Store, reopen: Reopen) -> Held {
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    let names = ["money", "toll", "tip", "rate", "cap", "duty", "spare"];
+    for name in names {
+        let vt = value_type(name, StorageKind::Number);
+        cat.declare(own, Declaration::ValueType(vt))
+            .await
+            .must("declaring the shared fields")?;
+    }
+    cat.declare(own, Declaration::Function(function("double")))
+        .await
+        .must("declaring `double`")?;
+    let worth = computed_by("worth", StorageKind::Number, "double", &["n"]);
+    let bill = type_decl("sys.host_bill", vec![shared("n", "duty"), worth]);
+    let store = reopen(store, super::vocabulary::hosting(vec![bill]))
+        .await
+        .doing("opening with the vocabulary's `sys.host_bill`")?;
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
+    l.declare(type_decl("sheet", vec![shared("total", "money")]))
+        .await?;
+    let mut trip = type_decl("trip", vec![field("n", StorageKind::Number)]);
+    trip.relations.push(RelationDecl {
+        name: "leg".into(),
+        target: "trip".into(),
+        fields: vec![shared("cost", "toll")],
+        ..RelationDecl::default()
+    });
+    l.declare(trip).await?;
+    let mut pay = write_verb("pay", "sheet", "total", "payload.amount");
+    if let Declaration::Verb(v) = &mut pay {
+        v.payload = vec![shared("amount", "tip")];
+    }
+    cat.declare(own, pay).await.must("declaring `pay`")?;
+    let mut scaled = function("scaled");
+    scaled.inputs = vec![FunctionInput::typed(shared("n", "rate"))];
+    cat.declare(own, Declaration::Function(scaled))
+        .await
+        .must("declaring `scaled`")?;
+    let mut ty = FieldType::kind(StorageKind::Number);
+    ty.value_type = Some("cap".into());
+    let setting = SettingDecl {
+        key: "app.cap".into(),
+        ty,
+        unit: None,
+        description: None,
+        group: None,
+    };
+    cat.declare(own, Declaration::Setting(setting))
+        .await
+        .must("declaring `app.cap`")?;
+    let kind = DeclarationKind::ValueType;
+    let in_use = |name: &str, by: &str| {
+        (
+            withdraw(kind, name),
+            json!({"code": "withdrawn_in_use", "kind": "value_type", "name": name, "by": by}),
+        )
+    };
+    let undeclared = |name: &str| {
+        (
+            withdraw(kind, name),
+            json!({"code": "withdrawn_undeclared", "kind": "value_type", "name": name}),
+        )
+    };
+    let refusals = vec![
+        in_use("money", "the field `total` of `sheet`"),
+        in_use("toll", "the field `cost` of `trip`'s relation `leg`"),
+        in_use("tip", "the payload field `amount` of the verb `pay`"),
+        in_use("rate", "the input `n` of the function `scaled`"),
+        in_use("cap", "the setting `app.cap`"),
+        in_use("duty", "the field `n` of `sys.host_bill`"),
+        (
+            withdraw(DeclarationKind::Function, "double"),
+            json!({"code": "withdrawn_in_use", "kind": "function", "name": "double",
+                   "by": "the field `worth` of `sys.host_bill`"}),
+        ),
+        undeclared("never"),
+    ];
+    refused_each(&l, store.as_ref(), refusals).await?;
+    let write = ProposedWrite::Declare {
+        declarations: vec![withdraw(kind, "money")],
+        plan: None,
+    };
+    let before = store.head().await.must("reading the head")?;
+    let what = "proposing the withdrawal of a shared field that is read";
+    let proposed = cat.propose(own, write, "unused".into()).await;
+    refused_unmoved(store.as_ref(), before, what, proposed).await?;
+    // The relation gone, its link type stands and reads `toll` still.
+    l.migrate(type_decl("trip", vec![field("n", StorageKind::Number)]))
+        .await?;
+    let alone = in_use("toll", "the field `cost` of `sys.link.trip.leg`");
+    refused_each(&l, store.as_ref(), vec![alone]).await?;
+    let before = store.head().await.must("reading the head")?;
+    let gone = cat.declare(own, withdraw(kind, "spare")).await;
+    let (at, d, _) = withdrawn(store.as_ref(), before, gone, "withdrawing `spare`").await?;
+    ensure!(d.version == 2, "the withdrawal must take version 2: {d:?}");
+    gone_since(&l, kind, "spare", at).await?;
+    refused_each(&l, store.as_ref(), vec![undeclared("spare")]).await?;
+    let mut decimal = value_type("spare", StorageKind::Decimal);
+    decimal.scale = Some(1);
+    let again = cat.declare(own, Declaration::ValueType(decimal)).await;
+    let again = again.must("declaring `spare` again")?;
+    ensure!(
+        matches!(&again, Outcome::Applied { declared, .. } if declared.first().is_some_and(|d| d.version == 3)),
+        "`spare` declared again must take version 3: {again:?}"
+    );
+    let mut of = shared("x", "spare");
+    of.ty.kind = StorageKind::Decimal;
+    l.declare(type_decl("meter", vec![of])).await?;
+    l.upsert("meter", "m0", json!({"x": "1.25"})).await?;
+    let held = super::removed::at(&l, "meter", "m0", None).await?;
+    let x = held.and_then(|r| r.fields.get("x").cloned());
+    ensure!(
+        x == Some(json!("1.3")),
+        "a field of `spare` declared again must be kept at its new scale: {x:?}"
+    );
     Ok(())
 }

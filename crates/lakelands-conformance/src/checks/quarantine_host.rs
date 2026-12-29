@@ -4,17 +4,22 @@
 //! refused, with no ingest of it, and a caller's `(run, line)` keys
 //! either kind, so a re-send is the same quarantined record.
 
-use lakelands_api::IngestOpts;
+use std::path::Path;
+
 use lakelands_api::error::Case;
 use lakelands_api::quarantine::{
     ClosedWhy, HostRefused, QuarantineFilter, QuarantineId, Quarantined, Resubmits,
 };
+use lakelands_api::{IngestOpts, engine::OpenMode};
 
+use super::erasable::{Keys, person, plain_outside_box, with};
 use super::only::holder;
 use super::quarantine::{
     closed_as, contact, fed, indexes, inv, invoice, kept, kind, listed, of, qid, row_of, told,
 };
-use crate::fixture::{committed, get_at, source_record};
+use super::quarantine_sealed::inflated;
+use super::vocabulary::hosting;
+use crate::fixture::{committed, get_at, refused_like, source_record};
 use crate::prelude::*;
 
 check!(
@@ -71,6 +76,23 @@ check!(
 check!(
     QUARANTINED_BY_HOST_CAUSE_SHOWN = a_host_cause_is_listed_to_every_reader,
     "085, extended: the cause code of a record the host refused is listed as `cause` to the owner and to a reader shown its refusal's kind alone, with `more`, though not the host's sentence; a record the lake refused lists no `cause`"
+);
+
+check!(
+    QUARANTINED_HOST_TYPE_CAUSES = a_host_type_that_names_other_causes_is_declared_again,
+    "085, extended (lakelands#2404): a host vocabulary that adds a cause to a type the lake holds opens for a reader, before any writer, and for a writer, after which a refusal keeps the cause; one that withdraws a cause, a field added beside it, opens, the row already kept lists its cause and a new refusal under it lists none; one whose cause is not of a cause's form is refused the writer's open",
+    given
+);
+
+check!(
+    QUARANTINED_BY_HOST_CAUSE_DECLARED = a_declared_cause_is_kept_beside_an_erasable_field,
+    "085, extended: of a record its host refused that holds an erasable cell, a cause the type names in `refusal_causes` is listed and the host's sentence is not kept; one it does not name reaches neither log, export nor backup, though the type's description says it; two refusals under one id that differ in a named cause are two versions, in unnamed ones one; a cause named later is one new version, once; a cause taken off stays on the rows kept under it and is kept of no new refusal",
+    given
+);
+
+check!(
+    REFUSAL_CAUSES_DECLARED = a_type_names_each_refusal_cause_once_and_of_its_form,
+    "085, extended: a type naming a cause not of a refusal's form in `refusal_causes`, or one cause twice, is refused `invalid` (`refusal_cause_form`, `declared_twice`) and declares nothing"
 );
 
 /// The host's refusal of `record`, at `line` where given.
@@ -687,5 +709,224 @@ async fn a_host_cause_is_listed_to_every_reader(store: Store) -> Held {
             "a record the lake refused must list no cause; it lists {x1:?}"
         );
     }
+    Ok(())
+}
+
+/// `person`, naming `causes`, its description saying [`UNNAMED`].
+fn caused(causes: &[&str]) -> TypeDecl {
+    TypeDecl {
+        refusal_causes: causes.iter().map(|c| (*c).to_owned()).collect(),
+        description: Some(UNNAMED.into()),
+        ..person()
+    }
+}
+
+async fn a_host_type_that_names_other_causes_is_declared_again(store: Store, given: Given) -> Held {
+    const PERSON: &str = "sys.host_person";
+    let keys = Arc::new(Keys::default());
+    let seams = |causes: &[&str], more: Option<FieldDecl>| {
+        let mut ty = TypeDecl {
+            name: PERSON.into(),
+            ..caused(causes)
+        };
+        ty.fields.extend(more);
+        Seams {
+            vocabulary: hosting(vec![ty]).vocabulary,
+            ..with(&keys)
+        }
+    };
+    let send = async |store: &Store, line: u64, cause: &str| {
+        let l = Lake::of(store.as_ref());
+        let record = source_record(PERSON, "p", json!({"id": "p", "name": "Ada"}));
+        let (cause, refused) = (cause.into(), refused(record, Some(line)));
+        let sent = host(&l, &l.own, run("r"), HostRefused { cause, ..refused }).await;
+        sent.must("quarantining")
+    };
+    let store = (given.reopen)(store, seams(&["mapping"], None))
+        .await
+        .doing("opening with the vocabulary's `sys.host_person`")?;
+    send(&store, 1, "mapping").await?;
+    let lake = store.lake().clone();
+    let none: crate::Lines = Box::new(|_, _| (Vec::new(), 0));
+    let added = seams(&["mapping", "range"], None);
+    let read = (given.continued)(Some(store), lake, none, OpenMode::Read, added.clone()).await;
+    let read = read.doing("opening the lake read-only")?.opened;
+    let read = read.doing("a reader's open before the writer's, one cause more")?;
+    let store = (given.reopen)(read, added).await;
+    let store = store.doing("a writer's open whose vocabulary adds `range`")?;
+    send(&store, 2, "range").await?;
+    let mood = Some(field("mood", StorageKind::Text));
+    let store = (given.reopen)(store, seams(&["range"], mood.clone()))
+        .await
+        .doing("a writer's open that withdraws `mapping` and adds `mood`")?;
+    send(&store, 3, "mapping").await?;
+    let l = Lake::of(store.as_ref());
+    let rows = listed(&l, &l.own, QuarantineFilter::default()).await?;
+    let got: Vec<_> = rows.iter().map(|q| q.cause.as_deref()).collect();
+    ensure!(got == [Some("mapping"), Some("range"), None], "{got:?}");
+    let bad = (given.reopen)(store, seams(&["Range"], mood)).await;
+    let want = json!({"code": "refusal_cause_form"});
+    refused_like("a cause `Range`", bad.map(drop), &want)
+}
+
+/// A cause no type names, which the description of [`caused`] says.
+const UNNAMED: &str = "unknown_klaus_4711";
+
+/// How often [`UNNAMED`] stands in the files under `dir`, at any depth.
+fn occurrences(dir: &Path) -> Result<usize, Failure> {
+    let mut found = 0;
+    for entry in std::fs::read_dir(dir).doing("listing a directory")? {
+        let path = entry.doing("listing a directory")?.path();
+        found += if path.is_dir() {
+            occurrences(&path)?
+        } else {
+            let bytes = inflated(std::fs::read(&path).doing("reading a file")?);
+            let word = UNNAMED.as_bytes();
+            bytes.windows(word.len()).filter(|w| *w == word).count()
+        };
+    }
+    Ok(found)
+}
+
+/// How often [`UNNAMED`] stands in an export and in a backup of `store`.
+async fn said_in_copies(store: &Store, scratch: &Path, when: &str) -> Result<[usize; 2], Failure> {
+    let mut said = [0; 2];
+    for (at, what) in ["export", "backup"].into_iter().enumerate() {
+        let dir = scratch.join(format!("causes-{when}-{what}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        if what == "export" {
+            let wrote = lakelands_core::export::write(store.as_ref(), &dir).await;
+            wrote.must("exporting")?;
+        } else {
+            let feed = store.feed();
+            let wrote = lakelands_core::export::backup(store.as_ref(), &*feed, &dir).await;
+            wrote.must("backing up")?;
+        }
+        said[at] = occurrences(&dir)?;
+    }
+    Ok(said)
+}
+
+async fn a_declared_cause_is_kept_beside_an_erasable_field(store: Store, given: Given) -> Held {
+    let (_keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare(caused(&["mapping", "range"])).await?;
+    let described = l.describe().await?;
+    let shown = described.types.iter().map(|t| &t.lineage.refusal_causes);
+    ensure!(
+        shown.flatten().eq(["mapping", "range"]),
+        "`describe` does not show the causes `person` names"
+    );
+    let head = store.head().await.must("reading the head")?;
+    let before = said_in_copies(&store, &given.scratch, "before").await?;
+    let send = async |line: u64, cause: &str| {
+        let record = source_record(
+            "person",
+            &format!("p{line}"),
+            json!({"id": "p", "name": "Ada"}),
+        );
+        let mut refused = refused(record, Some(line));
+        refused.cause = cause.into();
+        host(&l, &l.own, run("r"), refused)
+            .await
+            .must(&format!("quarantining `p{line}` under {cause}"))
+    };
+    // The cause listed, the version, and whether the sentence is shown.
+    let row = async |line: u64| {
+        let q = row_of(&l, &l.own, qid("erp", "r", line)).await?;
+        let q = q.ok_or_else(|| Failure::new(format!("line {line} is not listed")))?;
+        let sentence = json!(q.refusal).to_string().contains("column 3");
+        Ok::<_, Failure>((q.cause, q.version, sentence))
+    };
+    let named = |cause: &str, version| (Some(cause.to_owned()), version, false);
+
+    ensure!(
+        !send(1, "mapping").await?.duplicate,
+        "the first was a duplicate"
+    );
+    let first = row(1).await?;
+    ensure!(
+        first == named("mapping", 1),
+        "a named cause lists {first:?}"
+    );
+    ensure!(
+        send(1, "mapping").await?.duplicate,
+        "sent again it appended"
+    );
+    ensure!(!send(1, "range").await?.duplicate, "another named cause");
+    let second = row(1).await?;
+    ensure!(
+        second == named("range", 2),
+        "another named cause lists {second:?}"
+    );
+
+    send(2, UNNAMED).await?;
+    let other = send(2, "unknown_other").await?;
+    let unnamed = row(2).await?;
+    ensure!(
+        other.duplicate && unnamed == (None, 1, false),
+        "two causes no type names are one version with no cause: {other:?}, {unnamed:?}"
+    );
+    for e in events_after(store.as_ref(), head).await? {
+        ensure!(
+            plain_outside_box(&e, &[UNNAMED, "unknown_other", "column 3"]),
+            "the log holds a cause not named or the sentence: {e:?}"
+        );
+    }
+    let after = said_in_copies(&store, &given.scratch, "after").await?;
+    ensure!(
+        after == before && before.iter().all(|n| *n > 0),
+        "the export and backup said the unnamed cause {before:?} times, then {after:?}"
+    );
+
+    l.declare(caused(&["mapping", UNNAMED])).await?;
+    let once = send(2, UNNAMED).await?;
+    let again = send(2, UNNAMED).await?;
+    let learned = row(2).await?;
+    ensure!(
+        !once.duplicate && again.duplicate && learned == named(UNNAMED, 2),
+        "a cause named later is one new version: {once:?}, {again:?}, {learned:?}"
+    );
+
+    let kept = row(1).await?;
+    ensure!(
+        kept == named("range", 2),
+        "a cause taken off stays on its row; it lists {kept:?}"
+    );
+    send(3, "range").await?;
+    let new = row(3).await?;
+    ensure!(
+        new == (None, 1, false),
+        "a cause taken off is kept of {new:?}"
+    );
+    Ok(())
+}
+
+async fn a_type_names_each_refusal_cause_once_and_of_its_form(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let head = store.head().await.must("reading the head")?;
+    let long = "a".repeat(65);
+    for (causes, code) in [
+        (vec!["Mapping"], "refusal_cause_form"),
+        (vec!["a b"], "refusal_cause_form"),
+        (vec![""], "refusal_cause_form"),
+        (vec![long.as_str()], "refusal_cause_form"),
+        (vec!["range", "range"], "declared_twice"),
+    ] {
+        let got = l.try_declare(caused(&causes)).await;
+        ensure!(
+            got.as_ref().is_err_and(|e| {
+                let said = json!(e).to_string();
+                kind(e) == "invalid" && said.contains(code) && said.contains("refusal_cause")
+            }),
+            "naming {causes:?} must be refused `invalid` ({code}); it answered {got:?}"
+        );
+    }
+    let after = events_after(store.as_ref(), head).await?;
+    ensure!(
+        after.is_empty(),
+        "the refused declarations appended {after:?}"
+    );
+    l.declare(caused(&[&long[1..], "a_1"])).await?;
     Ok(())
 }

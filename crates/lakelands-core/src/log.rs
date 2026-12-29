@@ -242,6 +242,12 @@ pub(crate) const ASKED_THROUGH_SINCE: u32 = 26;
 /// The log format that brought the `borrow` declaration.
 pub(crate) const BORROW_SINCE: u32 = 27;
 
+/// The log format that brought the withdrawal of a `value_type`.
+pub(crate) const SHARED_WITHDRAWN_SINCE: u32 = 33;
+
+/// The first log format with a type's `refusal_causes` (085, extended).
+pub(crate) const REFUSAL_CAUSES_SINCE: u32 = 33;
+
 /// The log format that brought a constraint's `over`: a set rule
 /// (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
 pub(crate) const SET_RULE_SINCE: u32 = 28;
@@ -384,6 +390,26 @@ fn base64_vector(body: &EventBody) -> bool {
         if seam.starts_with("embed:") && vector_read(output).is_some())
 }
 
+/// The declarations `body` makes, or a `write_proposed` asks for.
+fn declarations_in(body: &EventBody) -> &[lakelands_api::write::Declaration] {
+    use lakelands_api::write::ProposedWrite;
+    match body {
+        EventBody::Declared { declaration, .. } => std::slice::from_ref(declaration),
+        EventBody::WriteProposed {
+            write: ProposedWrite::Declare { declarations, .. },
+            ..
+        } => declarations,
+        _ => &[],
+    }
+}
+
+/// Whether `body` withdraws a shared field, or proposes to.
+fn withdraws_shared_field(body: &EventBody) -> bool {
+    use lakelands_api::write::{Declaration, DeclarationKind::ValueType};
+    let is = |d: &Declaration| matches!(d, Declaration::Withdraw(w) if w.kind == ValueType);
+    declarations_in(body).iter().any(is)
+}
+
 /// The types `body` declares, or migrates one to.
 fn types_in(body: &EventBody) -> Vec<&lakelands_api::ontology::TypeDecl> {
     use lakelands_api::write::Declaration;
@@ -397,6 +423,19 @@ fn types_in(body: &EventBody) -> Vec<&lakelands_api::ontology::TypeDecl> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// Whether `body` declares or migrates to a type with `refusal_causes`, or
+/// proposes to.
+fn names_causes(body: &EventBody) -> bool {
+    use lakelands_api::write::{Declaration, ProposedWrite};
+    let named = |t: &lakelands_api::ontology::TypeDecl| !t.refusal_causes.is_empty();
+    let declared =
+        (declarations_in(body).iter()).any(|d| matches!(d, Declaration::Type(t) if named(t)));
+    let proposed = matches!(body, EventBody::WriteProposed {
+        write: ProposedWrite::Migrate { migration, .. }, ..
+    } if std::iter::once(&migration.to).chain(&migration.views).any(named));
+    declared || proposed || types_in(body).into_iter().any(named)
 }
 
 /// Whether `body` declares a type, or migrates one to a shape, with a
@@ -575,6 +614,20 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             kind: "declared borrow".to_owned(),
             v: event.v,
             since: BORROW_SINCE,
+        });
+    }
+    if event.v < SHARED_WITHDRAWN_SINCE && withdraws_shared_field(&event.body) {
+        return Some(Flaw::KindSince {
+            kind: "withdrawn value_type".to_owned(),
+            v: event.v,
+            since: SHARED_WITHDRAWN_SINCE,
+        });
+    }
+    if event.v < REFUSAL_CAUSES_SINCE && names_causes(&event.body) {
+        return Some(Flaw::MemberSince {
+            member: "refusal_causes".to_owned(),
+            v: event.v,
+            since: REFUSAL_CAUSES_SINCE,
         });
     }
     if event.v < SET_RULE_SINCE && set_rule_in(&event.body, |c| c.over.is_some()) {

@@ -142,6 +142,7 @@ fn projected(t: &TypeDescription) -> TypeDecl {
         constraints: Default::default(),
         annotations: t.annotations.clone(),
         insert_only: false,
+        refusal_causes: Vec::new(),
         head_only: false,
         secret: false,
         retired_by: t.lineage.retired_by,

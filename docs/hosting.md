@@ -631,7 +631,10 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     A `HostRefused`'s debug form names the record's type, key, cell
     names, line and cause, never a cell's value or the sentence; where a
     key is itself protected (an IBAN, say), keep that form out of logs
-    as you would the key;
+    as you would the key. Of a type with an `erasable` field neither
+    the sentence nor the cause is kept, but for a cause the type names
+    in `refusal_causes`, with a fixed sentence: name there the codes the
+    queue is to be read by, and never a cell's value;
   - **resubmit** by ingesting the mended record under the same source
     with `SourceRecord::resubmits` naming the id's delivery and index:
     the key may be what was mended;
@@ -1128,12 +1131,16 @@ are made anew, and `lakelands upgrade` is gone.
   the new fields, and the next write may give them. A reader's open is
   refused until then, naming the lake and the type
   (`vocabulary_upgrade_owed`). A host may also change the type's
-  descriptions, labels and annotations and the order of its fields: a
+  descriptions, labels and annotations, the order of its fields and the
+  refusal causes it names (`refusal_causes`, added or withdrawn): a
   writer's open declares that again too, with a field added or alone,
-  and a reader reads the type as held meanwhile. Annotations are judged
-  as a door judges them (a key `namespace.name` outside `sys.` and
-  `lakelands.`, no `null`, their size), and a writer's open refuses
-  what a door would. Any other change to a held type is refused at
+  and a reader reads the type as held meanwhile. A row already
+  quarantined keeps the cause it was kept with, and a refusal is judged
+  by the causes the lake holds when it is kept. Annotations and causes
+  are judged as a door judges them (of an annotation, a key
+  `namespace.name` outside `sys.` and `lakelands.`, no `null`, its size;
+  of a cause, its form and that it is named once), and a writer's open
+  refuses what a door would. Any other change to a held type is refused at
   every open, alone or beside a field added, naming the type and each
   difference (`vocabulary_changed`): a field removed, retyped or
   renamed, a field added as required or made optional, any other member

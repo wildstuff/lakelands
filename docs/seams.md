@@ -2031,14 +2031,16 @@ and the lake does not hold yet, as system declarations in one append
 reaches an existing lake the next time a writer opens it.
 
 A type the lake holds is declared again where the host's form only adds
-optional fields to it, anywhere among its fields, or rewords it (its
-descriptions, labels, annotations, the order of its fields), in the
-same append: neither reshapes a record, so the records written before
-read as they did. Annotations are judged as a door judges them. A
+optional fields to it, anywhere among its fields, rewords it (its
+descriptions, labels, annotations, the order of its fields) or names
+other refusal causes (`refusal_causes`), in the same append: none
+reshapes a record, so the records written before read as they did, and
+a row already quarantined keeps its cause. Annotations and causes are
+judged as a door judges them. A
 reader's open of a lake that holds a type without fields its
 vocabulary adds is refused as `unavailable`, `vocabulary_upgrade_owed`,
 naming the lake and the type, until a writer has opened it; one
-reworded only is read as held. A vocabulary that changes a held type
+reworded, or naming other causes, is read as held. A vocabulary that changes a held type
 in any other way, alone or beside a field added (a field removed,
 retyped or added as required, any other member of a field, the key, a
 relation, a constraint, the type's other members), is refused at every

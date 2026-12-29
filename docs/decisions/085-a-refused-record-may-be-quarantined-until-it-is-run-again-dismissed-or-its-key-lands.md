@@ -79,7 +79,8 @@ no more.
 **The refusal** goes into the quarantined record and not into the
 stream: the one the writer would have been answered, kind, reason and
 names. Of a type with an `erasable` field it is kept without the
-values it names (below, **What the refusal repeats**).
+values it names (below, **What the refusal repeats**, and **The causes
+a type names**).
 
 ### A quarantined record is keyed by its source, its first delivery and its place in that delivery
 
@@ -139,8 +140,9 @@ have sent it, its type and key, its cells, and the host's refusal, a
 stable cause code of 1 to 64 bytes of `a`–`z`, `0`–`9` and `_` and a
 sentence for the operator, which names no cell's value. The record is
 not ingested and no rule of its type judges it; its refusal is
-`declined`, case `refused_by_host`, with the cause and the sentence,
-kept only where the type has no `erasable` field (below). A
+`declined`, case `refused_by_host`, with the cause and the sentence.
+Where the type has an `erasable` field, neither is kept, but for a cause
+the type names (below). A
 cause or sentence not of that form is `invalid`, `host_refusal_form`.
 A call of the door holds one record, at place 0 always, so under a
 named run or delivery its place would make every row of the run one
@@ -224,8 +226,9 @@ directly or through another computed field, and the record's own key
 where the same holds of each of its key fields. Any other key is of
 unknown origin and left out. A host's words may be made of any cell, so
 neither its reason nor its cause is kept, whatever they say: only that
-the host refused. Two refusals of one record under one id that differ
-only in those words are then one, and the second is a duplicate: a
+the host refused, and the cause where the type names it (below). Two
+refusals of one record under one id that differ only in words not kept
+are then one, and the second is a duplicate: a
 refusal that was dismissed and comes again under its id for a new
 reason of the host's leaves the row closed. The writer is answered the
 record's index in its call, as for any quarantined record; a caller that
@@ -235,6 +238,27 @@ the box was weighed: it would keep the sentence, and change the event's
 form for every reader of the log. A log written before this rule holds
 such refusals whole, and is read, verified and matched for duplicates as
 it stands.
+
+**The causes a type names** (extended, lakelands#2384). A type may
+declare `refusal_causes`: cause codes of the host's, each of the form a
+host's cause has and named once, else `invalid`. Where a host refuses a
+record of a type with an `erasable` field under one of them, the refusal
+keeps that code, with a fixed sentence in place of the host's; under any
+other code it is kept as above. A declared code is a word of the
+declaration, chosen before any record was seen, so it says which of the
+type's causes applied and holds nothing of a cell but that choice; a
+host that names a cell's values as its causes keeps them, so it names
+causes only. The member alone is asked, not every string of the
+declaration, so a word of a description is no cause. The declaration in
+force when the refusal is kept decides: naming or withdrawing a code
+rewrites no row. Two refusals under one id that differ in a named cause
+are two versions of the row, and a row kept without its cause, sent
+again once the type names it, gets one new version. It is kept out of
+the schema hash, as `insert_only` is. Keeping any code of the right form
+was weighed and not taken: the lake cannot tell a code from a value.
+Sealing the cause under the record's key was weighed: the queue would
+then list nothing to a reader without it, and nothing to anyone once the
+source is forgotten.
 
 **Sealing every cell**, as if every field were erasable, was weighed
 and not taken. It would need a key store for any quarantined record,
@@ -452,9 +476,8 @@ frees its place at once, in its own window: a refusal after it in the
 same window is judged against the bound as if the window had been cut
 between them, so where the store cuts does not change the answer.
 
-**A redeclared type** keeps its quarantined records, and no declaration
-withdraws a type (027 withdraws triggers, verbs, sets and functions), so
-no change of shape closes one. Its cells are read
+**A redeclared type** keeps its quarantined records: no change of shape
+closes one. Its cells are read
 under the shape at the head, through the type's and its fields' renames,
 as above, and a resubmission is judged under it.
 

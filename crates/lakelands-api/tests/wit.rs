@@ -358,6 +358,7 @@ fn type_decl() -> TypeDecl {
         constraints: vec![constraint_decl()],
         annotations: [("acme.icon".to_owned(), serde_json::json!("x"))].into(),
         insert_only: true,
+        refusal_causes: vec!["mapping".into()],
         head_only: true,
         secret: true,
         retired_by: RetiredBy::Verbs,
@@ -813,6 +814,7 @@ fn type_description() -> TypeDescription {
         lineage: TypeLineage {
             sourced: true,
             insert_only: true,
+            refusal_causes: vec!["mapping".into()],
             head_only: true,
             retired_by: RetiredBy::Verbs,
             view_of: Some("t".into()),

@@ -601,11 +601,11 @@ force, or `recompute` (022), as the fold decides it from the `declared`
 event. The rule changes nothing of the log format, and a log that holds
 identical declarations folds as it did.
 
-### A trigger, a verb, an object set or a function is withdrawn by a declaration
+### A trigger, a verb, an object set, a function or a shared field is withdrawn by a declaration
 
 `{"declare": "withdraw", "kind": ..., "name": ...}` takes the
-trigger, the verb, the object set or the function of that name out of
-force from its position on. It is
+trigger, the verb, the object set, the function or the shared field (a
+`value_type`) of that name out of force from its position on. It is
 one `declared` event, through `declare`, `apply` and `propose` alike,
 and its version is the next one of the name it withdraws, so a later
 declaration of that name continues the count. `describe` no longer
@@ -656,11 +656,12 @@ withdrawal, a declaration of the name since the proposal refuses it
 pending or decided, is listed only to a reader shown both what it
 withdrew, as the lake held that when it was proposed, and what stands
 under its name now, and a filter by type finds it by the type it
-withdrew from, whatever stands under the name since. The version a name
+withdrew from, whatever stands under the name since. A shared field leaves once no field in force is
+of it (lakelands#2332). The version a name
 declared again continues tells a reader that the name has a history,
 never what that history was: so does a trigger moved from a type the
-reader is not shown to one it is. A setting leaves by its record; it
-and a value type are refused `withdrawn_kind`.
+reader is not shown to one it is. A setting leaves by its record; it is
+refused `withdrawn_kind`.
 
 Without it, the only way to end a rule was to declare it again with a
 guard that never holds: a dead declaration in every description and
@@ -1027,6 +1028,7 @@ to `docs/decisions/006-grants-not-roles.md` at lakelands#817.
 - Marking a field `authority: verb` is a change of meaning, taken by `declare` (lakelands#1130).
 - A trigger, a verb, an object set or a function is withdrawn by a declaration (lakelands#1219).
 - Extended: a type is withdrawn once it holds no live record and nothing in force names it, its link types with it; it was refused `withdrawn_kind` (lakelands#1292).
+- Extended (lakelands#2332): a shared field (a value type) is withdrawn once no field in force is of it; it was refused `withdrawn_kind`.
 - Marking a type `retired_by: verbs` is a change of meaning, taken by `declare` (lakelands#1148).
 - **As built (2026-11-04), lakelands#1726: a migration declares its views again.**
   `Migration` gains `views`, re-declarations of views in force over the type it

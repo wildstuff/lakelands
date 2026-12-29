@@ -1524,6 +1524,13 @@ pub fn run(
     Box::pin(Receiver(rx))
 }
 
+/// Whether `cause` is of the form of a host's cause code, in a refusal and in
+/// a type's `refusal_causes` alike.
+pub(crate) fn cause_formed(cause: &str) -> bool {
+    (1..=64).contains(&cause.len())
+        && (cause.bytes()).all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+}
+
 /// Quarantine the record the host refused, as a call of it alone that
 /// quarantines and ingests nothing: what keeps a refusal from quarantine
 /// refuses it, as the record's (085, extended).
@@ -1540,8 +1547,7 @@ pub async fn host(
         reason,
     } = refused;
     let max = HOST_REASON_MAX;
-    let cause_formed = (1..=64).contains(&cause.len())
-        && (cause.bytes()).all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'));
+    let cause_formed = cause_formed(&cause);
     let reason_formed =
         !reason.is_empty() && reason.len() <= max && !reason.chars().any(char::is_control);
     if !cause_formed || !reason_formed {
@@ -1585,7 +1591,7 @@ pub async fn host(
 }
 
 /// The most bytes of the host's reason for a refusal.
-const HOST_REASON_MAX: usize = 1024;
+pub(crate) const HOST_REASON_MAX: usize = 1024;
 
 /// The answers of an ingest, as a stream.
 struct Receiver(tokio::sync::mpsc::Receiver<Result<Committed>>);

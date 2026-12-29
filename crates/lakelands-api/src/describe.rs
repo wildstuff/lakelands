@@ -398,6 +398,10 @@ pub struct TypeLineage {
     /// Whether a source writes each of its records once (lakelands#1044).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// The cause codes a host's refusal keeps although a field is erasable
+    /// (085).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refusal_causes: Vec<String>,
     /// Whether the projection keeps each record's current state alone
     /// (137).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

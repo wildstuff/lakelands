@@ -476,9 +476,10 @@ impl Turn<'_> {
         // Every vocabulary type is checked before anything is appended,
         // held already or not: a process whose vocabulary collides with
         // the store's own names must not write, nor one that changes a
-        // type the lake holds beyond adding optional fields to it and
-        // rewording it. One the lake holds without those fields, or
-        // reworded, is declared again, as the store's own are below.
+        // type the lake holds beyond adding optional fields to it,
+        // rewording it and naming other causes. One the lake holds
+        // otherwise in those is declared again, as the store's own are
+        // below.
         let mut again = BTreeSet::new();
         for t in &held {
             crate::declare::check_vocabulary_type(t)?;

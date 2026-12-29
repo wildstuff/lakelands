@@ -1680,6 +1680,12 @@ pub struct TypeDecl {
     /// the schema hash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub insert_only: bool,
+    /// The cause codes of a host's refusal that the log keeps although a
+    /// field of the type is erasable, each of the form of a refusal's cause
+    /// and named once (085, extended). The host's sentence is kept of none.
+    /// Not part of the schema hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refusal_causes: Vec<String>,
     /// Whether the projection keeps each record's current state alone: a
     /// superseded state is deleted, not closed, and a read before the head
     /// of a changed type is refused (137). The log keeps every state. Not

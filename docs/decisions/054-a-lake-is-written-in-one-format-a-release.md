@@ -442,3 +442,8 @@ them.
   `add_months` and `end_of`, which a reader refuses as damage on an
   event of 31 or earlier. Lakes of 23 to 31 are read and carried up to
   it by a writer's open.
+- Amended by lakelands#2332 and lakelands#2384: format 33; a shared
+  field may be withdrawn and a type declaration may carry
+  `refusal_causes`, either of which a reader refuses as damage on an
+  event of 32 or earlier. Lakes of 23 to 32 are read and carried up to
+  it by a writer's open.

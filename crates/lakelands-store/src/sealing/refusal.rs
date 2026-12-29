@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use lakelands_api::error::{Case, Named, Place, Said, Shape};
+use lakelands_api::error::{Case, Named, Place, Refusal, Said, Shape};
 use lakelands_api::ontology::{FieldDecl, StorageKind, TypeDecl};
 use lakelands_api::{Error, FieldName, RecordKey, Value};
 
@@ -11,16 +11,30 @@ use crate::writes::computed_from;
 #[cfg(test)]
 mod tests;
 
+/// The sentence a kept host's refusal says where the host's is not kept.
+const SENTENCE_NOT_KEPT: &str = "the host's sentence is not kept beside an erasable field";
+
 /// The refusal `e` of the record `key` of `decl`, as the log keeps it (085):
 /// whole where the type has no erasable field, or where all it says is a name
 /// of the declaration, or the key [`safe_key`] answers. A case that says
 /// anything else, as one no rule here knows, or a host's words, of any origin,
 /// keeps its code, field and places alone; another refusal keeps its kind.
+/// A host's refusal under a cause the type declares (`refusal_causes`) keeps
+/// that code, with [`SENTENCE_NOT_KEPT`] for the host's sentence.
 pub(crate) fn withheld(e: &Error, decl: &TypeDecl, key: &RecordKey) -> Error {
     let sealed = |f: &FieldDecl| f.erasable.then(|| f.name.clone());
     let sealed: Vec<_> = decl.fields.iter().filter_map(sealed).collect();
     if sealed.is_empty() {
         return e.clone();
+    }
+    // Asked of the member alone, never of `names`, which holds every string
+    // of the declaration, its descriptions too.
+    if let Some(Case::RefusedByHost { cause, .. }) = e.case().map(|s| &s.case)
+        && decl.refusal_causes.contains(cause)
+    {
+        let (cause, reason) = (cause.clone(), SENTENCE_NOT_KEPT.to_owned());
+        let said = Said::from(Case::RefusedByHost { cause, reason });
+        return Error::refused(None, Refusal::Declined(Box::new(said)));
     }
     let mut names = BTreeSet::new();
     leaves(&serde_json::to_value(decl).unwrap_or_default(), &mut |v| {

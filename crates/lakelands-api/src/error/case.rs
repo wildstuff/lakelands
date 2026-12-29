@@ -643,6 +643,8 @@ named! {
         Measure = "measure" => "measure",
         /// A view's parameter.
         Parameter = "parameter" => "parameter",
+        /// A cause code of a type's `refusal_causes`.
+        RefusalCause = "refusal_cause" => "cause code",
         /// A verb.
         Verb = "verb" => "verb",
         /// A verb's executor.
@@ -1171,7 +1173,7 @@ catalog! {
         /// A type declared again where the lake keeps records of the one withdrawn.
         WithdrawnNameHeld { #[serde(rename = "type")] ty: TypeName } => "the lake keeps the records of the withdrawn type `{ty}`; take another name",
         /// A withdrawal of a kind that leaves force another way.
-        WithdrawnKind { kind: Naming } => "a {kind} is not withdrawn: a type, a trigger, a verb, an object set or a function is, and a setting leaves by its record",
+        WithdrawnKind { kind: Naming } => "a {kind} is not withdrawn: a type, a borrowed type, a trigger, a verb, an object set, a function or a shared field is, and a setting leaves by its record",
         /// A view's group term that is not one `date_bucket` over a field
         /// of instants or dates, or is its second term.
         GroupTerm { name: FieldName, second: bool } => "its group term `{name}` [{?second}is its second, and a view groups by one term at most|is no `date_bucket` over one field of its source that holds an instant or a date, its other arguments written out]",
@@ -1367,8 +1369,8 @@ catalog! {
         ViewValueNoField { field: FieldName } => "its view computes `{field}`, which has no declared field to land in; a view declares a field for each value it computes, of the kind it holds",
         /// A host vocabulary's type under a name the store keeps.
         VocabularyReserved { #[serde(rename = "type")] ty: TypeName, link: bool } => "the host vocabulary's type `{ty}` is reserved: [{?link}the store derives the link types under `sys.link.` from relations itself|the store keeps it for its own reader]; nothing was appended, and the lake is not opened for writing until the vocabulary names it otherwise",
-        /// A host vocabulary's type the lake holds in a form the vocabulary changes beyond adding optional fields and rewording it.
-        VocabularyChanged { #[serde(rename = "type")] ty: TypeName, #[serde(with = "closed::list")] reasons: Vec<Revision> } => "the host vocabulary declares `{ty}` otherwise than the lake holds it ({reasons}); between releases a vocabulary only adds optional fields to a type it declared, so the lake is not opened until the vocabulary declares `{ty}` as the lake holds it, or with optional fields added and nothing else changed but its descriptions, labels, annotations or the order of its fields",
+        /// A host vocabulary's type the lake holds in a form the vocabulary changes beyond adding optional fields, rewording it and naming other refusal causes.
+        VocabularyChanged { #[serde(rename = "type")] ty: TypeName, #[serde(with = "closed::list")] reasons: Vec<Revision> } => "the host vocabulary declares `{ty}` otherwise than the lake holds it ({reasons}); between releases a vocabulary only adds optional fields to a type it declared, rewords it and changes the causes it names, so the lake is not opened until the vocabulary declares `{ty}` as the lake holds it, or with optional fields added and nothing else changed but its descriptions, labels, annotations, refusal causes or the order of its fields",
         /// A trigger on a link type of a relation carried by a field (a reference, or JSON holding keys).
         WatchesViaLinks { #[serde(rename = "type")] ty: TypeName, relation: RelationName, via: FieldName, owner: Box<TypeName> } => "it watches `{ty}`, but `{relation}` is carried by the field `{via}`, not by link records; watch `{owner}` with `changed({via})`",
         /// A trigger on a view the lake does not keep.
@@ -1890,6 +1892,8 @@ catalog! {
         RefusedByHost { cause: String, reason: String } => "the host refused the record as `{cause}`: {reason}",
         /// A host's refusal whose cause or reason is not of its form.
         HostRefusalForm { max: usize } => "a host's refusal names a cause of 1 to 64 bytes of `a` to `z`, `0` to `9` and `_`, and a reason that is not empty, is at most {max} bytes and holds no control character",
+        /// A cause a type names that is not of a cause's form.
+        RefusalCauseForm => "a refusal cause a type names is 1 to 64 bytes of `a` to `z`, `0` to `9` and `_`",
         /// A record the host refused under a named run or delivery that
         /// names no line, so its place would not tell it from the run's
         /// other rows.
