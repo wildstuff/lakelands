@@ -1144,7 +1144,7 @@ are made anew, and `lakelands upgrade` is gone.
   `searchable`, `erasable`, `embed`), the key, a relation added,
   removed or changed, a constraint added, changed or removed, the
   type's `language`, `valid_from` or `valid_to`, `field_meta`,
-  `insert_only` or `retired_by`. Nothing of it is applied, and the lake
+  `insert_only`, `refusal_causes` or `retired_by`. Nothing of it is applied, and the lake
   opens with the vocabulary of the release that wrote it. A type the
   host adds reaches the lake at the next writer's open, and one it
   leaves out stays in the lake as it was.

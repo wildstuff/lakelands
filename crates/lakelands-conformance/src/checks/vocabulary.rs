@@ -368,6 +368,10 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
         name: "once".into(),
         fields: vec!["text".into()],
     }];
+    let causes: fn(&Revision) -> bool =
+        |r| matches!(r, Revision::Otherwise { part } if part == "`refusal_causes`");
+    let mut caused = note(vec![text(StorageKind::Text), tone()]);
+    caused.refusal_causes = vec!["mapping".into()];
     for (changed, decl, reason, names) in [
         (
             "removes `text`",
@@ -401,6 +405,7 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
             constrains,
         ),
         ("adds a uniqueness", claimed, "otherwise", claims),
+        ("names a refusal cause", caused, "otherwise", causes),
     ] {
         let before = store.head().await.must("reading the head")?;
         let answer = reopen(store.clone(), hosting(vec![decl])).await;
