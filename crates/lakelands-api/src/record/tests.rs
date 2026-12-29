@@ -38,3 +38,11 @@ fn a_source_record_carries_the_version_it_expects_only_when_set() {
     assert_eq!(r.expected_version, None);
     assert_eq!(serde_json::to_value(&r).unwrap(), without);
 }
+
+#[test]
+fn a_new_source_record_is_the_one_the_smallest_json_reads_as() {
+    let read: SourceRecord =
+        serde_json::from_value(json!({"type": "person", "key": "p1", "fields": {}})).unwrap();
+    let made = SourceRecord::new("person".into(), "p1".into(), Patch::new());
+    assert_eq!(made, read);
+}

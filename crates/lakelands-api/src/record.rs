@@ -227,6 +227,26 @@ pub struct SourceRecord {
     pub by: Option<crate::id::ConstraintName>,
 }
 
+impl SourceRecord {
+    /// The record at `key` of `ty` carrying `fields`, every other member
+    /// as the JSON that leaves it out; a host sets the ones it has.
+    pub fn new(ty: TypeName, key: RecordKey, fields: Patch) -> SourceRecord {
+        SourceRecord {
+            ty,
+            key,
+            fields,
+            seen_at: None,
+            upstream: None,
+            source: None,
+            delivery: None,
+            resubmits: None,
+            line: None,
+            expected_version: None,
+            by: None,
+        }
+    }
+}
+
 /// Where values read from another lake's log came from: that lake, and
 /// the position of the event there whose state they are.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

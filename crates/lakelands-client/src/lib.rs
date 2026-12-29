@@ -20,10 +20,17 @@
 //!   a failure below it (connecting, TLS, no answer in time, a reply that
 //!   is not the contract's) is `Unavailable`, naming the lake's REST door
 //!   and what failed, never its address.
-//! - **Host operations** — `verify`, `rebuild`, `restrict`, `unrestrict`,
-//!   `checkpoint`, `age`, `purge_source` — belong to the host that holds
-//!   the store, and no network door offers them: each is `Unbound`,
-//!   naming the operation.
+//! - **Unbound operations.** The host's own [`LakeStore`] operations are
+//!   no network door's: `verify`, `rebuild`, `restrict`, `unrestrict`,
+//!   `checkpoint`, `age`, `zone`, `purge_source`, `purge_preflight`,
+//!   `upsert_preflight`, `forget_source`, `forget_preflight`,
+//!   `forget_sources`, `forget_sources_preflight`, `remove_values`,
+//!   `remove_values_preflight`, `erase_values`, `thin_values`,
+//!   `position_at`, `vector_coverage`, `compact`, `bind_embed`,
+//!   `bind_rerank` and `lay_own_marks_again`. Of [`Catalog`], this client
+//!   does not carry `thin`, `judge` or `may_read`. Each is `Unbound`,
+//!   naming the operation. The preflights and coverage a principal asks
+//!   are [`Catalog`]'s, which the client does carry.
 //! - **The feed** is read as its reader, with that principal's key, and
 //!   judged by the server; a reader that reads everything and has no key
 //!   of its own reads with the configured `feed_key`
@@ -265,7 +272,8 @@ impl RemoteLake {
     /// The records `keys` of the borrowed type `ty`, as `who`, resolved in
     /// its lender at `as_of`, a position of the lender's
     /// (`POST …/borrowed/<ty>/resolve`): one entry per key, in order, each
-    /// the record or why it is not there.
+    /// the record or why it is not there. A type the lender does not show
+    /// `who` is answered so for every key, not refused.
     pub async fn borrowed_resolve(
         &self,
         who: &Principal,
@@ -324,8 +332,9 @@ impl LakeStore for RemoteLake {
         &self.wire.lake
     }
 
-    /// The server's process holds the lease, and every write goes
-    /// through it.
+    /// Always `true`, without asking the server: one that holds the lake
+    /// without the writer's lease refuses the writes, which this does not
+    /// tell.
     fn is_writer(&self) -> bool {
         true
     }
