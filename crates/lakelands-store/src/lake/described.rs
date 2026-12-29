@@ -123,7 +123,8 @@ impl Answered {
 impl Lake {
     /// The description of `ty`, or of the lake where none, told to `who`
     /// at the head and kept since; else how often the kept ones were
-    /// dropped, for [`Self::keep_described`].
+    /// dropped, for [`Self::keep_described`]. A copy of what is kept, with
+    /// its answer's parts told.
     pub(crate) fn described<D: Described>(
         &self,
         who: &Principal,
