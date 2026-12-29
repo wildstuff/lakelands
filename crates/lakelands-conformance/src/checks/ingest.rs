@@ -872,9 +872,21 @@ async fn notation_and_the_named_field(store: &dyn LakeStore) -> Held {
         json!({"default": "write", "ingest": true, "types": {"slip": {"hide_where": [
             {"field": "amount", "values": ["1.5"], "fields": {"memo": "none"}}]}}}),
     );
+    // `memo` outside the type's own default; and a holder of `only`, on a
+    // record it admits.
+    let scoped = holder(
+        "scoped",
+        json!({"default": "write", "ingest": true, "types": {"slip": {
+               "default": "none", "fields": {"amount": "write", "meta": "write"}}}}),
+    );
+    let own = holder(
+        "own",
+        json!({"default": "write", "ingest": true,
+               "types": {"slip": {"only": {"memo": "a"}}}}),
+    );
     // Without `memo`, compared whole, `memo` differs from the held record.
     let without = |amount: &str| json!({"amount": amount, "meta": {"v": "1.5"}});
-    let cases: [(&str, &Principal, Value, Option<&str>); 7] = [
+    let cases: [(&str, &Principal, Value, Option<&str>); 10] = [
         ("another amount", &l.own, sent("1.6", "1.5"), Some("amount")),
         (
             "a notation inside JSON",
@@ -906,6 +918,24 @@ async fn notation_and_the_named_field(store: &dyn LakeStore) -> Held {
             &hidden,
             without("1.5"),
             None,
+        ),
+        (
+            "a field the type's default withholds",
+            &scoped,
+            without("1.6"),
+            Some("amount"),
+        ),
+        (
+            "only a field the type's default withholds",
+            &scoped,
+            without("1.5"),
+            None,
+        ),
+        (
+            "a holder of `only` on its record",
+            &own,
+            sent("1.6", "1.5"),
+            Some("amount"),
         ),
     ];
     for (what, who, fields, named) in cases {

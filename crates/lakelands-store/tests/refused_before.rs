@@ -90,20 +90,16 @@ async fn listed(cat: &dyn Catalog) -> Vec<Quarantined> {
     rows.await.expect("the rows are listed").data
 }
 
-/// `stored` with each quarantined member's refusal whole, its id, `prev`
-/// and hash made again as the log format defines them.
-fn whole(stored: &[CanonicalEvent]) -> Vec<CanonicalEvent> {
+/// `stored` with each quarantined record's refusal whole, as `of` says it
+/// of the record's place, its id, `prev` and hash made again as the log
+/// format defines them.
+fn whole(stored: &[CanonicalEvent], of: impl Fn(usize) -> Error) -> Vec<CanonicalEvent> {
     let (mut prev, mut out) = (None, Vec::new());
     for e in stored {
         let (mut event, _) = log::restore(e).expect("an event restores");
         if event["body"]["kind"] == "record_quarantined" {
             let index = event["body"]["id"]["index"].as_u64().expect("an index");
-            let value = VALUES[index as usize].to_owned();
-            let case = lakelands_api::error::Case::NotDate { value };
-            let refusal = Error::refused(
-                Some("born".into()),
-                lakelands_api::Refusal::Constraint(Box::new(case.into())),
-            );
+            let refusal = of(index as usize);
             event["body"]["refusal"] = serde_json::to_value(refusal).expect("a refusal");
             let id = log::derived_id(&event).expect("a version's id");
             event["id"] = json!(id.0);
@@ -153,7 +149,7 @@ async fn a_refusal_an_older_log_keeps_whole_is_read_as_before() {
     let location = Location::memory(LAKE);
     let engine = now.open(&location, OpenMode::Read).expect("its engine");
     let stored = engine.read(Position(0), 100).expect("its events");
-    let older = whole(&stored);
+    let older = whole(&stored, no_date);
     let says = |events: &[CanonicalEvent], value: &str| {
         let holds = |e: &&CanonicalEvent| {
             let (event, _) = log::restore(e).expect("an event restores");
@@ -191,6 +187,98 @@ async fn a_refusal_an_older_log_keeps_whole_is_read_as_before() {
 
     store.rebuild().await.expect("it rebuilds");
     assert_eq!(listed(cat.as_ref()).await, rows);
+}
+
+/// The refusal 0.44.0 and 0.44.1 made of a member whose date is none.
+fn no_date(index: usize) -> Error {
+    let value = VALUES[index].to_owned();
+    let case = lakelands_api::error::Case::NotDate { value };
+    let refusal = lakelands_api::Refusal::Constraint(Box::new(case.into()));
+    Error::refused(Some("born".into()), refusal)
+}
+
+/// Records refused as `written_once` on a type with an erasable field, the
+/// log keeping the refusal whole, as 0.44.0 wrote it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_written_once_refusal_0_44_0_kept_whole_holds_its_record() {
+    let (now, before) = (MemoryOpener::new(), MemoryOpener::new());
+    let keys = Arc::new(Keys::default());
+    let owner = owner_of(LAKE);
+    let records = |born: &str| {
+        let member = |i: usize| {
+            let key = format!("m{i}");
+            let mut r = source_record("member", &key, json!({"id": key, "born": born}));
+            r.line = Some(i as u64);
+            r
+        };
+        vec![member(0), member(1)]
+    };
+    let kept = IngestOpts {
+        delivery: Some("tue".into()),
+        quarantine_refused: true,
+        ..IngestOpts::default()
+    };
+    let send = async |cat: &dyn Catalog, born: &str, opts: IngestOpts| {
+        lakelands_api::ingest_all_with(cat, &owner, &"crm".into(), opts, records(born)).await
+    };
+    let mut refusals = Vec::new();
+    {
+        let store = opened(&now, &keys, OpenMode::Create).await;
+        let cat = store.catalog(WriteContext::default());
+        let member = json!({"declare": "type", "name": "member", "key": ["id"], "insert_only": true,
+            "fields": [{"name": "id", "type": {"kind": "text"}, "authority": "source"},
+            {"name": "born", "type": {"kind": "text"}, "authority": "source", "erasable": true}]});
+        let member = serde_json::from_value(member).expect("a type");
+        cat.declare(&owner, member).await.expect("it is declared");
+        let first = send(cat.as_ref(), "May", IngestOpts::default()).await;
+        first.expect("the members land");
+        // As the caller is told it, less the field, which 0.44.0 had not.
+        for r in records("June") {
+            let one = lakelands_api::ingest_all(cat.as_ref(), &owner, &"crm".into(), vec![r]).await;
+            let Err(Error::Ingested { error, .. }) = one else {
+                panic!("it is refused: {one:?}");
+            };
+            let mut error = *error;
+            if let Error::Refused {
+                reason: lakelands_api::Refusal::Constraint(said),
+                ..
+            } = &mut error
+                && let lakelands_api::error::Case::WrittenOnce { field, .. } = &mut said.case
+            {
+                *field = None;
+            }
+            refusals.push(error);
+        }
+        let quarantined = send(cat.as_ref(), "June", kept.clone()).await;
+        quarantined.expect("the others are quarantined");
+        let id = QuarantineId {
+            source: "crm".into(),
+            delivery: "tue".into(),
+            index: 1,
+        };
+        let gone = cat.dismiss_quarantined(&owner, &id).await;
+        gone.expect("the second is dismissed");
+    }
+    let location = Location::memory(LAKE);
+    let engine = now.open(&location, OpenMode::Read).expect("its engine");
+    let stored = engine.read(Position(0), 100).expect("its events");
+    let older = whole(&stored, |i| refusals[i].clone());
+    assert!(older.iter().zip(&stored).any(|(a, b)| a.bytes != b.bytes));
+    {
+        let engine = before.open(&location, OpenMode::Create).expect("an engine");
+        let lease = engine.take_lease("an older writer").expect("the lease");
+        engine.append(&lease, &older).expect("the older log");
+        engine.release_lease(&lease).expect("it lets go");
+    }
+    let store = opened(&before, &keys, OpenMode::Write).await;
+    store.verify(None, None).await.expect("its chain verifies");
+    let cat = store.catalog(WriteContext::default());
+    let head = store.head().await.expect("a head");
+    let again = send(cat.as_ref(), "June", kept.clone()).await;
+    let again = again.expect("they are taken");
+    let held: u32 = again.iter().map(|w| w.duplicates).sum();
+    assert_eq!(held, 2, "open and dismissed, each is a duplicate");
+    assert_eq!(store.head().await.expect("a head"), head);
 }
 
 /// A time in the one form a write stores.

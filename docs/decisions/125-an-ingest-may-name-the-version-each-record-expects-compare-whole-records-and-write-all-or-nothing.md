@@ -3,12 +3,10 @@
 ## What is decided
 
 **Accepted** on lakelands#1948 and lakelands#1968 (2026-12-10, by the
-operator), under lakelands#1977. None of it is built yet; until it is
-built, `docs/decisions/016-two-write-doors-by-origin.md` holds as it
-stands and an ingest takes neither of the members nor the two switches
-named below. The reserve was answered on lakelands#1977 the same day:
-cuts alone, so the build lands after lakelands#1958 and lakelands#1961
-and raises no ceiling.
+operator), under lakelands#1977. It has been built since: an ingest
+takes the members and the two switches named below. The reserve was
+answered on lakelands#1977 the same day: cuts alone, so the build was to
+land after lakelands#1958 and lakelands#1961 and raise no ceiling.
 
 `upsert` can be told "write this only if the record is still at the
 version I saw": `WriteOpts::expected_version`, compared under the write
