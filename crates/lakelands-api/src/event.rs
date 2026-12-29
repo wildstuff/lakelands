@@ -33,12 +33,12 @@ pub const LOG_FORMAT_VERSION: u32 = 33;
 /// without a constraint's `over`, without its `each` and without
 /// `keys_left_behind`, without a failure's `refused`, without a type's
 /// `unique`, with a recorded `vector` as an array of numbers and without the
-/// functions `add_months` and `end_of` and without a withdrawal of a
-/// `value_type` (format 24 adds the first two, 25 the third, 26 the fourth,
-/// 27 the fifth, 28 the sixth, 29 the next three, 30 `refused`, 31 `unique`
-/// and the vector as base64, 32 the two functions, 33 the withdrawal), so
-/// each reads as it was written. A writer's open of a lake of an older format than
-/// this release writes carries it up: its `lease_taken` is the lake's
+/// functions `add_months` and `end_of`, without a withdrawal of a
+/// `value_type` and without a type's `refusal_causes` (format 24 adds the
+/// first two, 25 the third, 26 the fourth, 27 the fifth, 28 the sixth, 29
+/// the next three, 30 `refused`, 31 `unique` and the vector as base64, 32
+/// the two functions, 33 the last two), so each reads as it was written. A
+/// writer's open of a lake of an older format than this release writes carries it up: its `lease_taken` is the lake's
 /// first event of this format (lakelands#1824).
 pub const OLDEST_LOG_FORMAT: u32 = 23;
 

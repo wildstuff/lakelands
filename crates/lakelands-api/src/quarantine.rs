@@ -126,7 +126,8 @@ pub struct Quarantined {
     /// Whether the refusal holds more than its reader is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
-    /// The host's cause code, listed to every reader; none where a field is erasable (085).
+    /// The host's cause code, listed to every reader; where a field is erasable,
+    /// only one the type names in `refusal_causes` (085).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
     /// Its close, for a closed one.
@@ -199,6 +200,8 @@ pub struct HostRefused {
     pub record: crate::SourceRecord,
     /// The stable cause code, 1 to 64 bytes of `a`–`z`, `0`–`9` and `_`. It is
     /// listed to every reader of the row: it holds no cell value and no field name.
+    /// Of a type with an erasable field it is kept only where the type names it in
+    /// `refusal_causes` (085).
     pub cause: String,
     /// The sentence for the operator, which names no cell's value.
     pub reason: String,

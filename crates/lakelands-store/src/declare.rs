@@ -54,6 +54,7 @@ use lakelands_core::expr::{Place as Eval, parse};
 use lakelands_core::shape::{self, Change};
 use lakelands_core::{derive, is_system, links, names, value};
 
+use crate::ingest::HOST_REASON_MAX;
 use crate::ontology::Ontology;
 
 mod compared;
@@ -1123,6 +1124,22 @@ fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
     let owner = [of_type(&t.name)];
     let has = |f: &FieldName| t.has_field(f);
     let mut seen = BTreeSet::new();
+    let mut causes = BTreeSet::new();
+    for cause in &t.refusal_causes {
+        if !crate::ingest::cause_formed(cause) {
+            let path = "refusal_causes".to_owned();
+            let on = [of_type(&t.name), Place::Member { path }];
+            let max = HOST_REASON_MAX;
+            return Err(Error::invalid(at(&on, Case::HostRefusalForm { max })));
+        }
+        if !causes.insert(cause) {
+            let (what, name) = (Naming::RefusalCause, cause.clone());
+            return Err(Error::invalid(at(
+                &owner,
+                Case::DeclaredTwice { what, name },
+            )));
+        }
+    }
     // A view is not searched: its records are computed on read, and the
     // indexes a search reads hold stored records only (018).
     if t.view.is_some()
@@ -1679,6 +1696,7 @@ fn otherwise(
         ("`language`", a.language != b.language),
         ("`field_meta`", a.field_meta != b.field_meta),
         ("`insert_only`", a.insert_only != b.insert_only),
+        ("`refusal_causes`", a.refusal_causes != b.refusal_causes),
         ("`head_only`", a.head_only != b.head_only),
         ("`secret`", a.secret != b.secret),
         ("`retired_by`", a.retired_by != b.retired_by),

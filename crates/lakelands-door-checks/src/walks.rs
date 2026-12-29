@@ -83,6 +83,7 @@ fn plain() -> TypeDecl {
         constraints: Default::default(),
         annotations: Default::default(),
         insert_only: false,
+        refusal_causes: Vec::new(),
         head_only: false,
         secret: false,
         retired_by: Default::default(),

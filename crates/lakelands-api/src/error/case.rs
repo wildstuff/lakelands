@@ -643,6 +643,8 @@ named! {
         Measure = "measure" => "measure",
         /// A view's parameter.
         Parameter = "parameter" => "parameter",
+        /// A cause code of a type's `refusal_causes`.
+        RefusalCause = "refusal_cause" => "cause code",
         /// A verb.
         Verb = "verb" => "verb",
         /// A verb's executor.

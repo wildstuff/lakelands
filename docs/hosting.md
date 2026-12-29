@@ -631,7 +631,10 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
     A `HostRefused`'s debug form names the record's type, key, cell
     names, line and cause, never a cell's value or the sentence; where a
     key is itself protected (an IBAN, say), keep that form out of logs
-    as you would the key;
+    as you would the key. Of a type with an `erasable` field neither
+    the sentence nor the cause is kept, but for a cause the type names
+    in `refusal_causes`, with a fixed sentence: name there the codes the
+    queue is to be read by, and never a cell's value;
   - **resubmit** by ingesting the mended record under the same source
     with `SourceRecord::resubmits` naming the id's delivery and index:
     the key may be what was mended;

@@ -182,6 +182,29 @@ fn a_shared_field_withdrawn_is_refused_before_format_33() {
 }
 
 #[test]
+fn a_types_refusal_causes_are_refused_before_format_33() {
+    let ty = json!({"name": "contact", "key": ["id"], "fields": [], "refusal_causes": ["mapping"]});
+    let declare = json!({"declare": "type", "name": "contact", "key": ["id"], "fields": [],
+                         "refusal_causes": ["mapping"]});
+    let declared = json!({"kind": "declared", "version": 1, "declaration": declare});
+    let proposed = |write: serde_json::Value| json!({"kind": "write_proposed", "proposal": "p1", "why": "approval", "write": write});
+    let bodies = [
+        declared,
+        proposed(json!({"write": "declare", "declarations": [declare]})),
+        proposed(json!({"write": "migrate", "migration": {"to": ty}})),
+    ];
+    for body in bodies {
+        match misplaced(&in_format(32, body.clone())) {
+            Some(Flaw::MemberSince { member, v, since }) => {
+                assert_eq!((member.as_str(), v, since), ("refusal_causes", 32, 33));
+            }
+            other => panic!("the member in format 32 is refused; it answered {other:?}"),
+        }
+        assert_eq!(misplaced(&in_format(33, body)), None);
+    }
+}
+
+#[test]
 fn a_box_belongs_to_a_record_ingested() {
     let line = |body: serde_json::Value| -> Event {
         serde_json::from_value(json!({

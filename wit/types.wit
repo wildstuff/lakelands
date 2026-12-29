@@ -374,6 +374,9 @@ interface types {
         field-meta: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// The cause codes of a host's refusal kept although a field is
+        /// erasable.
+        refusal-causes: list<string>,
         /// Whether the projection keeps each record's current state alone.
         head-only: bool,
         /// Whether the type's existence is kept from a principal who may
@@ -1429,6 +1432,8 @@ interface types {
         sourced: bool,
         /// Whether a source writes each of its records once.
         insert-only: bool,
+        /// The cause codes kept although a field is erasable.
+        refusal-causes: list<string>,
         /// Whether the projection keeps each record's current state alone.
         head-only: bool,
         /// Who retires its records: only its verbs, or its authors too.

@@ -115,7 +115,7 @@ fn member(field: &str, value: &str) -> SourceRecord {
 
 /// `bytes`, then what each zlib stream in them inflates to: an append of
 /// two or more events is a compressed block (`docs/log-format.md` §1.5).
-fn inflated(mut bytes: Vec<u8>) -> Vec<u8> {
+pub(super) fn inflated(mut bytes: Vec<u8>) -> Vec<u8> {
     let starts = |w: &[u8]| w == [0x78, 0x9c];
     let mut lines = Vec::new();
     for at in (0..bytes.len()).filter(|&at| bytes.get(at..at + 2).is_some_and(starts)) {

@@ -1388,11 +1388,13 @@ of an earlier format as damage (`member_since`, naming `add_months` or
 writer's open.
 
 **Format 33** adds the withdrawal of a `value_type`, a shared field
-(§2.2). Nothing else changes, so an event of format 23 to 32 reads as
-format 33 reads it, and none may carry one, declared or proposed in a
-`write_proposed`: a reader refuses it on an event of an earlier format as
-damage (`kind_since`, naming `withdrawn value_type`). Lakes of formats 23
-to 32 are read, and carried up to 33 by a writer's open.
+(§2.2), and the `type` member `refusal_causes` (Appendix A). Nothing else
+changes, so an event of format 23 to 32 reads as format 33 reads it, and
+none may carry either, declared or proposed in a `write_proposed`: a
+reader refuses it on an event of an earlier format as damage
+(`kind_since`, naming `withdrawn value_type`; `member_since`, naming
+`refusal_causes`). Lakes of formats 23 to 32 are read, and carried up to
+33 by a writer's open.
 
 **There is no downgrade.** A lake a release wrote is not opened by a
 release before it: an older release refuses it by the format on its
@@ -1428,7 +1430,7 @@ with that declaration's members beside it. Every member not marked
 
 | Declaration | Members (default when absent) |
 |---|---|
-| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash), `each` (none; format 29: a stored field of the type, of a kind with a string form, beside `over`, which divides the set into the groups the `holds` is read over, and kept out of the schema hash)), `unique` (`[]`; format 31: each `{ "name", "fields" }` required, a name of the constraints' name space and the fields whose values together no two live records of the type may hold) |
+| `type` | `name` (required), `key` (`[]`), `fields` (`[]`), `relations` (`[]`), `view` (none), `valid_from`, `valid_to`, `language` (none), `field_meta` (`true`), `insert_only` (`false`), `refusal_causes` (`[]`, left out where empty; format 33: the host's cause codes a quarantined record keeps where the type has an erasable field, each of 1 to 64 bytes of `a`–`z`, `0`–`9` and `_` and named once, kept out of the schema hash), `retired_by` (`authors`), `description`, `label` (none), `annotations` (`{}`), `constraints` (`[]`: each `{ "name", "holds" }` required, `description` (none), `at_ingest` (`refuse`), `over` (none; format 28: a reference field of the type, which makes the constraint a set rule, its `holds` read once per record that field names over the live records naming it, and kept out of the schema hash), `each` (none; format 29: a stored field of the type, of a kind with a string form, beside `over`, which divides the set into the groups the `holds` is read over, and kept out of the schema hash)), `unique` (`[]`; format 31: each `{ "name", "fields" }` required, a name of the constraints' name space and the fields whose values together no two live records of the type may hold) |
 | a field (in `fields`, a relation's `fields`, a verb's `payload`, a function's `inputs`; an input may leave `type` out, and is bound by a field of any kind) | `name` and `type` (required, but for such an input), `required` (`false`), `authority` (`authored`), `admits` (`[]`: the source ids an `ingest` may write the field under, on a type's own `authored` field alone), `derived` (none), `computed_at` (none), `depends_on` (`[]`), `on_input_change` (`keep`), `initial` (none; on a type's own field alone), `erasable` (`false`; on a type's own field alone), `state_move` (`false`; on a type's own field alone), `stamp` (`false`; on a type's own field alone), `sensitive` (`false`), `searchable` (`false`), `description`, `label` (none), `annotations` (`{}`) |
 | a field's `type` | `kind` (required), `value_type`, `target`, `dimensions` (none) |
 | a relation | `name` and `target` (required), `cardinality` (`many_to_one`), `authority` (`authored`; who writes its links, when link records carry it), `inverse`, `via` (none), `fields` (`[]`), `description` (none), `annotations` (`{}`), `derived` (none: `{ "match": [ { "from", "to" } ], "where" }`, a field of the owner and one of the target per pair, and `where` (none) a condition over `from.<field>` and `to.<field>`) |
