@@ -73,6 +73,14 @@ with an added field or alone, and refuses annotations that check would
 refuse, as a door does; a reader reads a reworded type as the lake
 holds it.
 
+A host may also add and withdraw the causes a type names,
+`refusal_causes` (extended, lakelands#2404). A cause decides what a
+quarantined row keeps of a later refusal
+(`085-a-refused-record-may-be-quarantined-until-it-is-run-again-dismissed-or-its-key-lands.md`),
+and no record held: a writer's open declares the type again, refusing a
+cause a door would refuse; a reader reads the type as held, its own
+causes not yet in force; and a row already kept keeps its cause.
+
 Any other change to a type the lake holds is refused at the open,
 writer's or reader's, naming the type and each difference, before
 anything is appended, whether a field is added beside it or not: a
@@ -81,8 +89,8 @@ optional, any other member of a field or a relation changed, the key,
 a relation added or removed, a constraint, the type's language, its
 valid time, `insert_only`, `retired_by` or `field_meta`. The open
 compares the host's type with the one the lake holds whole, the added
-optional fields and the rewording taken out, and declares it again
-only where nothing else differs. Each other change reshapes stored
+optional fields, the rewording and the causes taken out, and declares
+it again only where nothing else differs. Each other change reshapes stored
 records, or asks what a door would judge against them, a constraint
 the records held may break among them; the open makes no migration and
 judges no change as a door does, so it applies none of them, and none
@@ -152,10 +160,11 @@ An upgrade of a host must not leave its lakes behind. Without the
 second declaration a lake written by the host's earlier release keeps
 the older form of its type and refuses the new field, and the host
 migrates the lake by hand or starts a new one. A field added, wherever
-it stands, and a rewording are the changes the open can make alone,
-since nothing stored moves and no door's check asks anything of the
-records; refusing a rewording would strand a host for a word. Every
-other change would reshape what the lake holds, or ask what a door
+it stands, a rewording and a change of causes are the changes the open
+can make alone, since
+nothing stored moves and no door's check asks anything of the records;
+refusing a rewording would strand a host for a word, and refusing a
+cause would leave its queue without one for good. Every other change would reshape what the lake holds, or ask what a door
 judges, and a lake opened with it would not answer as its vocabulary
 says. So the open refuses it whole rather than applying what it can.
 

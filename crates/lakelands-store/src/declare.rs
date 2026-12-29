@@ -54,7 +54,6 @@ use lakelands_core::expr::{Place as Eval, parse};
 use lakelands_core::shape::{self, Change};
 use lakelands_core::{derive, is_system, links, names, value};
 
-use crate::ingest::HOST_REASON_MAX;
 use crate::ontology::Ontology;
 
 mod compared;
@@ -1119,27 +1118,33 @@ fn borrow_decl(o: &Ontology, b: &BorrowDecl) -> Result<()> {
     Ok(())
 }
 
-fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
-    name(Naming::Type, t.name.as_str())?;
-    let owner = [of_type(&t.name)];
-    let has = |f: &FieldName| t.has_field(f);
-    let mut seen = BTreeSet::new();
+/// The causes `t` names are each of a cause's form, and named once.
+fn refusal_causes(t: &TypeDecl) -> Result<()> {
     let mut causes = BTreeSet::new();
     for cause in &t.refusal_causes {
         if !crate::ingest::cause_formed(cause) {
             let path = "refusal_causes".to_owned();
             let on = [of_type(&t.name), Place::Member { path }];
-            let max = HOST_REASON_MAX;
-            return Err(Error::invalid(at(&on, Case::HostRefusalForm { max })));
+            return Err(Error::invalid(at(&on, Case::RefusalCauseForm)));
         }
         if !causes.insert(cause) {
             let (what, name) = (Naming::RefusalCause, cause.clone());
+            let owner = [of_type(&t.name)];
             return Err(Error::invalid(at(
                 &owner,
                 Case::DeclaredTwice { what, name },
             )));
         }
     }
+    Ok(())
+}
+
+fn type_decl(o: &Ontology, t: &TypeDecl) -> Result<()> {
+    name(Naming::Type, t.name.as_str())?;
+    let owner = [of_type(&t.name)];
+    let has = |f: &FieldName| t.has_field(f);
+    let mut seen = BTreeSet::new();
+    refusal_causes(t)?;
     // A view is not searched: its records are computed on read, and the
     // indexes a search reads hold stored records only (018).
     if t.view.is_some()
@@ -1563,9 +1568,10 @@ pub fn check_vocabulary_type(t: &TypeDecl) -> Result<()> {
 pub(crate) enum Held {
     /// Not at all, or as the vocabulary declares it.
     Same,
-    /// Otherwise only in what no record and no door's check reads: its
-    /// descriptions, labels, annotations and the order of its fields. A
-    /// writer's open declares it again; a reader reads it as held.
+    /// Otherwise only in its descriptions, labels, annotations, the order
+    /// of its fields and the refusal causes it names, none of which changes
+    /// a record held. A writer's open declares it again; a reader reads it
+    /// as held.
     Reworded,
     /// Without optional fields the vocabulary has since added, and
     /// otherwise only as `Reworded`. A writer's open declares it again,
@@ -1579,7 +1585,8 @@ pub(crate) enum Held {
 /// held. A type the vocabulary changes in any other way, beside a field
 /// added or without one, is refused, naming the type and each difference:
 /// an open makes no migration and judges no change as a door does, so it
-/// applies none. Annotations changed are judged as a door judges them.
+/// applies none. Annotations and causes changed are judged as a door judges
+/// them.
 pub(crate) fn vocabulary_held(o: &Ontology, t: &TypeDecl) -> Result<Held> {
     use lakelands_api::error::Revision;
     let Some(held) = o.types.get(&t.name) else {
@@ -1617,6 +1624,9 @@ pub(crate) fn vocabulary_held(o: &Ontology, t: &TypeDecl) -> Result<Held> {
         && let Some(fault) = Declaration::Type(t.clone()).annotation_fault()
     {
         return Err(fault.into());
+    }
+    if held.refusal_causes != t.refusal_causes {
+        refusal_causes(t)?;
     }
     Ok(match (added, held == t) {
         (true, _) => Held::Older,
@@ -1696,7 +1706,6 @@ fn otherwise(
         ("`language`", a.language != b.language),
         ("`field_meta`", a.field_meta != b.field_meta),
         ("`insert_only`", a.insert_only != b.insert_only),
-        ("`refusal_causes`", a.refusal_causes != b.refusal_causes),
         ("`head_only`", a.head_only != b.head_only),
         ("`secret`", a.secret != b.secret),
         ("`retired_by`", a.retired_by != b.retired_by),
@@ -3371,7 +3380,11 @@ fn field_reader(o: &Ontology, calls: impl Fn(&FieldDecl) -> bool) -> Option<Stri
             alone.then(|| format!("the field `{}` of `{}`", f.name, t.name))
         })
     };
-    let mut types = o.types.values().filter(|t| !is_system(&t.decl.name));
+    // A host vocabulary's `sys.` type reads a field as any other does.
+    let mut types = o
+        .types
+        .values()
+        .filter(|t| !links::is_link_type(&t.decl.name));
     let found = types.find_map(|t| {
         let t = &t.decl;
         let own = t.fields.iter().find(|f| calls(f));

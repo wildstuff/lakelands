@@ -1502,6 +1502,7 @@ pub const ALL: &[Check] = &[
     vocabulary::HOST_EXTERNAL_VERB,
     vocabulary::HOST_TYPE_GAINS_A_FIELD,
     vocabulary::HOST_TYPE_RESHAPED_REFUSES_OPEN,
+    quarantine_host::QUARANTINED_HOST_TYPE_CAUSES,
     vocabulary::OWN_TYPE_MARKED,
     vocabulary::OWN_FIELD_MARKED,
     vocabulary::OWN_FIELD_UNDECLARED,

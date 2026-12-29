@@ -1131,12 +1131,16 @@ are made anew, and `lakelands upgrade` is gone.
   the new fields, and the next write may give them. A reader's open is
   refused until then, naming the lake and the type
   (`vocabulary_upgrade_owed`). A host may also change the type's
-  descriptions, labels and annotations and the order of its fields: a
+  descriptions, labels and annotations, the order of its fields and the
+  refusal causes it names (`refusal_causes`, added or withdrawn): a
   writer's open declares that again too, with a field added or alone,
-  and a reader reads the type as held meanwhile. Annotations are judged
-  as a door judges them (a key `namespace.name` outside `sys.` and
-  `lakelands.`, no `null`, their size), and a writer's open refuses
-  what a door would. Any other change to a held type is refused at
+  and a reader reads the type as held meanwhile. A row already
+  quarantined keeps the cause it was kept with, and a refusal is judged
+  by the causes the lake holds when it is kept. Annotations and causes
+  are judged as a door judges them (of an annotation, a key
+  `namespace.name` outside `sys.` and `lakelands.`, no `null`, its size;
+  of a cause, its form and that it is named once), and a writer's open
+  refuses what a door would. Any other change to a held type is refused at
   every open, alone or beside a field added, naming the type and each
   difference (`vocabulary_changed`): a field removed, retyped or
   renamed, a field added as required or made optional, any other member
@@ -1144,7 +1148,7 @@ are made anew, and `lakelands upgrade` is gone.
   `searchable`, `erasable`, `embed`), the key, a relation added,
   removed or changed, a constraint added, changed or removed, the
   type's `language`, `valid_from` or `valid_to`, `field_meta`,
-  `insert_only`, `refusal_causes` or `retired_by`. Nothing of it is applied, and the lake
+  `insert_only` or `retired_by`. Nothing of it is applied, and the lake
   opens with the vocabulary of the release that wrote it. A type the
   host adds reaches the lake at the next writer's open, and one it
   leaves out stays in the lake as it was.

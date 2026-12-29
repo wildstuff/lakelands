@@ -168,7 +168,7 @@ async fn a_host_type_is_declared_when_a_writer_opens_the_lake(
 }
 
 /// The seams of a host whose vocabulary is `types`.
-fn hosting(types: Vec<lakelands_api::ontology::TypeDecl>) -> Seams {
+pub(super) fn hosting(types: Vec<lakelands_api::ontology::TypeDecl>) -> Seams {
     Seams {
         backings: backing::backings(),
         vocabulary: Some(backing::vocabulary(types, &[])),
@@ -368,10 +368,10 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
         name: "once".into(),
         fields: vec!["text".into()],
     }];
-    let causes: fn(&Revision) -> bool =
-        |r| matches!(r, Revision::Otherwise { part } if part == "`refusal_causes`");
-    let mut caused = note(vec![text(StorageKind::Text), tone()]);
-    caused.refusal_causes = vec!["mapping".into()];
+    let seals: fn(&Revision) -> bool =
+        |r| matches!(r, Revision::Otherwise { part } if part == "`insert_only`");
+    let mut sealed = note(vec![text(StorageKind::Text), tone()]);
+    sealed.insert_only = true;
     for (changed, decl, reason, names) in [
         (
             "removes `text`",
@@ -405,7 +405,7 @@ async fn a_vocabulary_that_reshapes_a_held_type_refuses_the_writers_open(
             constrains,
         ),
         ("adds a uniqueness", claimed, "otherwise", claims),
-        ("names a refusal cause", caused, "otherwise", causes),
+        ("turns insert-only", sealed, "otherwise", seals),
     ] {
         let before = store.head().await.must("reading the head")?;
         let answer = reopen(store.clone(), hosting(vec![decl])).await;

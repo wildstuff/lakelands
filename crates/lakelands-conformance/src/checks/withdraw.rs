@@ -25,7 +25,8 @@ check!(
 
 check!(
     WITHDRAWN_SHARED = a_shared_field_is_withdrawn_once_nothing_names_it,
-    "027, extended (lakelands#2332): a shared field a field of a type or of a relation's link, a verb's payload, a function's input or a setting is of is refused `withdrawn_in_use`, naming the shared field and that reader, appending nothing, at the link type too once the relation is gone, and as a proposal is made; one nothing reads is withdrawn, gone from `describe` and there as of before; withdrawn again, or never declared, it is refused `withdrawn_undeclared`; declared again, of another kind and scale, its version continues and a field of it takes a value by the new ones"
+    "027, extended (lakelands#2332): a shared field a field of a type or of a relation's link, a verb's payload, a function's input or a setting is of, a host vocabulary's type's field among them, is refused `withdrawn_in_use`, naming the shared field and that reader; so is a function such a type computes a field by, appending nothing, at the link type too once the relation is gone, and as a proposal is made; one nothing reads is withdrawn, gone from `describe` and there as of before; withdrawn again, or never declared, it is refused `withdrawn_undeclared`; declared again, of another kind and scale, its version continues and a field of it takes a value by the new ones",
+    reopens
 );
 
 check!(
@@ -1211,16 +1212,26 @@ fn shared(name: &str, of: &str) -> FieldDecl {
     f
 }
 
-async fn a_shared_field_is_withdrawn_once_nothing_names_it(store: Store) -> Held {
+async fn a_shared_field_is_withdrawn_once_nothing_names_it(store: Store, reopen: Reopen) -> Held {
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
-    let names = ["money", "toll", "tip", "rate", "cap", "spare"];
+    let names = ["money", "toll", "tip", "rate", "cap", "duty", "spare"];
     for name in names {
         let vt = value_type(name, StorageKind::Number);
         cat.declare(own, Declaration::ValueType(vt))
             .await
             .must("declaring the shared fields")?;
     }
+    cat.declare(own, Declaration::Function(function("double")))
+        .await
+        .must("declaring `double`")?;
+    let worth = computed_by("worth", StorageKind::Number, "double", &["n"]);
+    let bill = type_decl("sys.host_bill", vec![shared("n", "duty"), worth]);
+    let store = reopen(store, super::vocabulary::hosting(vec![bill]))
+        .await
+        .doing("opening with the vocabulary's `sys.host_bill`")?;
+    let l = Lake::of(store.as_ref());
+    let Lake { cat, own } = &l;
     l.declare(type_decl("sheet", vec![shared("total", "money")]))
         .await?;
     let mut trip = type_decl("trip", vec![field("n", StorageKind::Number)]);
@@ -1272,6 +1283,12 @@ async fn a_shared_field_is_withdrawn_once_nothing_names_it(store: Store) -> Held
         in_use("tip", "the payload field `amount` of the verb `pay`"),
         in_use("rate", "the input `n` of the function `scaled`"),
         in_use("cap", "the setting `app.cap`"),
+        in_use("duty", "the field `n` of `sys.host_bill`"),
+        (
+            withdraw(DeclarationKind::Function, "double"),
+            json!({"code": "withdrawn_in_use", "kind": "function", "name": "double",
+                   "by": "the field `worth` of `sys.host_bill`"}),
+        ),
         undeclared("never"),
     ];
     refused_each(&l, store.as_ref(), refusals).await?;
