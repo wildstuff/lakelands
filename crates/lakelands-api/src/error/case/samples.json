@@ -1974,6 +1974,9 @@
    "code": "by_on_unaddressed"
   },
   {
+   "code": "admit_breaches_proposed"
+  },
+  {
    "code": "set_rule_needs_whole_call",
    "constraint": "c"
   },

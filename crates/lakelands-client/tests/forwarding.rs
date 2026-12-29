@@ -258,6 +258,7 @@ fn opts(key: Option<&str>) -> WriteOpts {
         expected_version: None,
         idempotency_key: key.map(Into::into),
         defer_computed_fields: false,
+        admit_breaches: false,
         by: None,
     }
 }

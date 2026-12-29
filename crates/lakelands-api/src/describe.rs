@@ -106,6 +106,10 @@ pub struct LakeRights {
     pub schema: bool,
     /// Feed the lake through `ingest`.
     pub ingest: bool,
+    /// Ask a write to admit the constraints it breaks
+    /// (`WriteOpts::admit_breaches`). Left out where false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admit_breaches: bool,
 }
 
 /// One type, on six axes.

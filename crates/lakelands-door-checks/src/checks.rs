@@ -912,6 +912,7 @@ pub async fn a_stale_expected_version_is_a_conflict(store: Arc<dyn LakeStore>) {
         expected_version: Some(Version(v)),
         idempotency_key: None,
         defer_computed_fields: false,
+        admit_breaches: false,
         by: None,
     };
     let p = || patch(&[("status", json!("open"))]);
@@ -952,6 +953,7 @@ pub async fn a_retried_idempotency_key_answers_the_first_outcome(store: Arc<dyn 
         expected_version: None,
         idempotency_key: Some("retry-1".into()),
         defer_computed_fields: false,
+        admit_breaches: false,
         by: None,
     };
     let (invoice, k) = (ty(INVOICE), key("INV-1"));
@@ -11984,6 +11986,7 @@ pub async fn a_retry_is_answered_before_its_writer_is_asked_what_it_is_shown(
         expected_version: None,
         idempotency_key: Some(k.into()),
         defer_computed_fields: false,
+        admit_breaches: false,
         by: None,
     };
     let (vault, r1, seal) = (ty("vault"), key("r1"), "seal".into());

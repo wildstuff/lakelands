@@ -25,6 +25,7 @@ mod backings;
 mod batched;
 mod before_declared;
 mod borrowed;
+mod breaches;
 mod builds;
 mod bundles;
 mod change;
@@ -382,6 +383,9 @@ pub const ALL: &[Check] = &[
     quarantine_host::QUARANTINED_BY_HOST_CAUSE_DECLARED,
     quarantine_host::REFUSAL_CAUSES_DECLARED,
     constraints::CONSTRAINT_HELD_AT_EVERY_DOOR,
+    breaches::ADMITTED,
+    breaches::ADMITTED_ON_THREE,
+    breaches::NEVER_ADMITTED,
     constraints::CONSTRAINT_JUDGED_THROUGH_WHAT_MOVES,
     constraints::CONSTRAINT_TOLD_AT_ACCEPT,
     constraints::CONSTRAINT_HELD_ON_EVERY_WALK,

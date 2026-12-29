@@ -94,6 +94,7 @@ impl Sight<'_> {
                 review: who.grants.review,
                 schema: who.grants.schema,
                 ingest: who.grants.ingest,
+                admit_breaches: who.grants.admit_breaches,
             },
         }
     }

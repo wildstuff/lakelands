@@ -369,6 +369,13 @@ or without its quotes) makes a write a compare-and-set; a weak validator
 that the record not exist yet; it is `PUT`'s alone, and `DELETE` or a
 verb that sends it is refused. `Idempotency-Key`
 makes a retry of the same write a no-op that answers the first outcome.
+`Admit-Breaches: true` asks that the write land even where it breaks a
+constraint declared `at_ingest: admit`. The answer then names each one
+left broken in `breaches`, which is left out when there is none and on a
+`replayed` answer. A caller whose grants lack `admit_breaches` is refused
+`not_granted`, whether or not a rule breaks; a write that would be a
+proposal is refused `admit_breaches_proposed`
+(`docs/decisions/059-a-type-declares-its-constraints.md`).
 A retry of a call of a verb that reaches outside the lake answers its
 executor's recorded answer (`"output": null` when it answered `null`);
 while none is recorded it is `409` `unanswered`, and runs nothing

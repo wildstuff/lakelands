@@ -47,6 +47,15 @@ pub struct WriteOpts {
     /// (`docs/decisions/022-functions-are-declarations.md`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub defer_computed_fields: bool,
+    /// Write the record even where it breaks a constraint declared
+    /// `at_ingest: admit`, and name each one broken in
+    /// [`Outcome::Applied::breaches`]. Off by default, and
+    /// [`Grants::admit_breaches`](crate::principal::Grants::admit_breaches)
+    /// is needed to ask: without it the call is refused as `not_granted`
+    /// whether or not a rule breaks. A call that would be a proposal is
+    /// refused (`059 § A verb or an upsert admits a breach`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admit_breaches: bool,
     /// Address the record by this uniqueness's values in the patch: a
     /// record in force that holds them is written; if none does, the
     /// record is created under the key given (133).
@@ -191,9 +200,16 @@ pub enum Outcome {
         key: Option<RecordKey>,
         /// The answer is that of an earlier write, and this call appended
         /// nothing: the idempotency key was spent, or the accepted proposal
-        /// was accepted before. Left out where false.
+        /// was accepted before. Left out where false. Such an answer
+        /// leaves `breaches` empty, whatever the first one named.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         replayed: bool,
+        /// For a write that asked to admit breaches
+        /// ([`WriteOpts::admit_breaches`]): each constraint it left broken,
+        /// once, in the type's order of declaration. Left out where empty,
+        /// and where `replayed`: the log does not hold it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        breaches: Vec<ConstraintName>,
     },
     /// The write was recorded as a proposal and waits for review.
     Proposed {
@@ -246,6 +262,8 @@ impl<'de> Deserialize<'de> for Outcome {
                     key: Option<RecordKey>,
                     #[serde(default)]
                     replayed: bool,
+                    #[serde(default)]
+                    breaches: Vec<ConstraintName>,
                 }
                 // A member there, `null` included: an executor's answer of
                 // `null` is an answer, and only an absent `output` is none.
@@ -268,6 +286,7 @@ impl<'de> Deserialize<'de> for Outcome {
                     plan: wire.plan,
                     key: wire.key,
                     replayed: wire.replayed,
+                    breaches: wire.breaches,
                 })
             }
             "proposed" => {

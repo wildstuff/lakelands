@@ -183,6 +183,56 @@ than the source says. A record admitted while it breaks a constraint
 takes every write that leaves what the constraint reads as it was. Of
 what it reads, it takes only a write that makes it hold.
 
+### A verb or an upsert admits a breach
+
+A host's automation may have to record what has happened, as a source
+does: a payment that arrived is a fact, whatever the rule says of the
+sum. So a verb or an `upsert` may write a record that breaks a
+constraint, where three conditions meet (lakelands#2355):
+- the constraint is declared `at_ingest: admit`;
+- the call asks, with the write option `admit_breaches`;
+- the principal's grants hold the right `admit_breaches`.
+
+The right is on the lake, beside `ingest`, and is off unless granted; an
+owner's grants hold it, and an owner's call still has to ask. A person's
+write that does not ask is refused as before, on the same rule and the
+same record.
+
+The answer names in `breaches` each admitted constraint the write left
+broken, once, in the order the type declares them, and never a value. An
+answer that is `replayed` names none: the log does not hold them. Nothing
+of the admission is in the log. The record says what it holds, and the
+rule says whether that is a breach, so a rebuild and an import give the
+same records and the same breaches.
+
+A call that asks without the right is refused `not_granted`, whether or
+not a rule breaks. With the right, a call that would be a proposal (a
+verb above `low` risk, a proposed verb or `upsert`) is refused
+`admit_breaches_proposed`: a reviewer would accept a breach the proposal
+does not show. Neither appends anything.
+
+Only a rule over the record's own fields, as the record stands, is
+admitted. Refused as before, asked or not:
+- a constraint that is `at_ingest: refuse`;
+- one over a transition (`previous`, `changed`, `preceding`, `highest`,
+  `lowest`), and one that reads the clock: whether the record breaks it
+  cannot be read from the record afterwards;
+- one that reads through a reference, and one of a record that refers to
+  the record written (128);
+- a set rule (124).
+
+A write that breaks an admitted rule and a refused one is refused.
+Preconditions, uniqueness, an expected version and the checks of a value
+refuse as before, and so does the section below: a writer kept from a
+field the rule reads is `not_granted`. The admitted record then stands as
+one a source wrote: it takes every write that leaves what the rule reads
+as it was, and otherwise one that makes the rule hold, or one that asks
+again.
+
+The lake keeps no list of breaches. A host declares an object set over
+`not(<the rule>)`, and a repaired record leaves it. The set also holds a
+record on which the rule is not true because a value is absent.
+
 ### One who does not read every field a constraint reads is not granted a write it judges
 
 A writer that does not read every field a constraint reads is refused
@@ -340,6 +390,9 @@ back, a constraint that reads the time, or a field's `known_at` or
 
 ## How it came to be
 
+- lakelands#2355: a verb or an `upsert` admits a breach of a constraint
+  that is `at_ingest: admit`, where the call asks and the principal is
+  granted it.
 - Built on lakelands#2033 (record 128): a constraint may
   read one step through a reference onto a stored field of an
   `insert_only` type, its source's or one a host keeps by `upsert`

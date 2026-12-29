@@ -133,6 +133,8 @@ interface types {
         review: bool,
         schema: bool,
         ingest: bool,
+        /// May ask a write to admit the constraints it breaks.
+        admit-breaches: bool,
         restricted: bool,
     }
 
@@ -952,6 +954,10 @@ interface types {
         /// Answer once the write is folded; its computed fields are
         /// made after, by the lake.
         defer-computed-fields: bool,
+        /// Write a record that breaks a constraint declared to admit at
+        /// ingest, and name it in `breaches`. The grant `admit-breaches`
+        /// is needed to ask.
+        admit-breaches: bool,
     }
 
     /// Options an `ingest` takes.
@@ -998,6 +1004,9 @@ interface types {
         /// The answer is that of an earlier write; this call appended
         /// nothing.
         replayed: bool,
+        /// The constraints the write left broken and was admitted with.
+        /// Empty where `replayed`: the log does not hold it.
+        breaches: list<constraint-name>,
     }
 
     /// A declaration's kind. A later kind is an addition.
@@ -1396,6 +1405,8 @@ interface types {
         review: bool,
         schema: bool,
         ingest: bool,
+        /// Ask a write to admit the constraints it breaks.
+        admit-breaches: bool,
     }
 
     record type-rights {
