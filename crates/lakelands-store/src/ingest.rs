@@ -1138,6 +1138,9 @@ fn ingested(
     first: u64,
     r: &SourceRecord,
 ) -> lakelands_api::Error {
+    // INTERIM: lakelands#2395 — an outage in a window after the first does
+    // not say that the windows before it were written. Goes when it is
+    // wrapped so that `written` answers `Part`.
     if matches!(e, lakelands_api::Error::Unavailable { .. }) {
         return e;
     }

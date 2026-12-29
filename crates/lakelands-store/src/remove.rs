@@ -1727,6 +1727,9 @@ impl Remove {
             self.restating(t)?;
             return self.restate_turn(t, w, through);
         }
+        // INTERIM: lakelands#2395 — an outage in a later turn does not say
+        // that the parts before it were written. Goes when it is wrapped so
+        // that `written` answers `Part`.
         let next = match self.act {
             None => self.begin(lake, w, view.as_ref())?,
             Some(_) => self.part_turn(lake, w, view.as_ref())?,

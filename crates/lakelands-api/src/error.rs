@@ -17,8 +17,11 @@ use serde_json::Value;
 use crate::id::{FieldName, Position, ProposalId, RecordKey, TypeName, VerbName, Version};
 use crate::write::MigrationReport;
 
+mod again;
 mod case;
 mod outage;
+
+pub use again::{NeededMigration, SendAgain, Written};
 
 pub use case::{
     Beyond, Case, Construct, Form, Group, JsonFault, Named, Names, Naming, Operand, Place, Printed,

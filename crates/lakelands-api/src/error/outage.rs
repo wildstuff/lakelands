@@ -18,7 +18,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-use super::{Error, Param, catalog, render};
+use super::{Error, Param, SendAgain, Written, catalog, render};
 use crate::id::{KeyId, Position, ProposalId, RecordKey, SourceId, TypeName};
 use crate::time::Timestamp;
 use crate::tools::NameProblem;
@@ -1172,6 +1172,120 @@ catalog! {
             #[serde(with = "closed")]
             exchange: Exchange,
         } => "calling {remote}: {exchange}",
+    }
+}
+
+impl Situation {
+    /// Whether the same call may be sent again, and what the failed call
+    /// left in the lake, as this situation's sentence and the places that
+    /// raise it decide; `Unknown` where they do not. Every situation is
+    /// named and no arm catches the rest: a new one gives both answers, or
+    /// does not compile.
+    pub(super) fn answers(&self) -> (SendAgain, Written) {
+        use SendAgain as S;
+        use Situation as T;
+        use Written as W;
+        match self {
+            // Another writer, or how the lake is opened, stands in the way.
+            T::LeaseHeld { .. }
+            | T::LeaseLocked { .. }
+            | T::LeaseStale { .. }
+            | T::LeaseNotHeld {
+                undone: Some(_), ..
+            }
+            | T::ReadOnly { .. }
+            | T::NoLake { .. }
+            | T::NotServed { .. }
+            | T::Closed { .. } => (S::AfterChange, W::Nothing),
+            // The lease went with a commit on its way: it may have landed.
+            T::LeaseNotHeld { undone: None, .. } => (S::UnderKey, W::Unknown),
+            // What the lake, its files or its server must first be given.
+            T::Unmade { .. }
+            | T::NoProjection { .. }
+            | T::ProjectionLayout { .. }
+            | T::LogFormat { .. }
+            | T::VocabularyUpgradeOwed { .. }
+            | T::Unsealable { .. }
+            | T::Unsynced
+            | T::NoScratch { .. }
+            | T::ScratchBehind { .. }
+            | T::SwapBusy { .. }
+            | T::ServerTooOld { .. }
+            | T::Pooler
+            | T::Tls { .. }
+            | T::ToolNames { .. } => (S::AfterChange, W::Nothing),
+            // A key refused: raised before a write, and after one whose
+            // recording asks for the key again.
+            T::KeyMissing { .. } | T::KeyOther { .. } => (S::AfterChange, W::Unknown),
+            // What passes by itself, before anything was written.
+            T::LenderUnreachable { .. }
+            | T::RateBound { .. }
+            | T::InFlightBound { .. }
+            | T::Busy { .. }
+            | T::DecidedBehind
+            | T::Moved
+            | T::TypesMoved
+            | T::Rebuilding { .. }
+            | T::NotFoldedYet { .. } => (S::AsIs, W::Nothing),
+            // Nothing was written, and no word on sending again.
+            T::Behind { .. } | T::CompactFailed { .. } | T::NotForwarded { .. } => {
+                (S::Unknown, W::Nothing)
+            }
+            T::NotFolded { .. } => (S::UnderKey, W::All),
+            T::ActUnfinished { .. } => (S::AsIs, W::All),
+            // Raised in a later turn of an act too, after earlier turns
+            // appended.
+            T::TailOverran { .. } => (S::AsIs, W::Unknown),
+            T::Executor { retry, cause } => {
+                let send = match retry {
+                    Retry::Call => S::AsIs,
+                    Retry::OtherKey => S::OtherKey,
+                    Retry::Propose => S::Propose,
+                    Retry::Unknown(_) => S::Unknown,
+                };
+                // The call's event is in the log, unless the append itself
+                // was refused as decided behind.
+                let written = match cause.situation() {
+                    Some(T::DecidedBehind) => W::Nothing,
+                    _ => W::All,
+                };
+                (send, written)
+            }
+            T::AnswerHeld { retry, .. } => {
+                let send = match retry {
+                    Some(Resent::OtherKey) => S::UnderKey,
+                    Some(Resent::Propose) => S::Propose,
+                    Some(Resent::Unknown(_)) | None => S::Unknown,
+                };
+                (send, W::All)
+            }
+            T::AnswerLost { .. } => (S::Unknown, W::Part),
+            T::SealedNotRead { .. } => (S::Unknown, W::All),
+            T::ImportNotFolded { .. } => (S::AfterChange, W::All),
+            T::ImportStopped { .. } => (S::AfterChange, W::Part),
+            T::Damaged { .. } | T::NoRoom { .. } => (S::AfterChange, W::Unknown),
+            T::AppendFailed { left, cut, .. } => {
+                let unsynced = cut
+                    .as_ref()
+                    .is_some_and(|c| matches!(c.situation(), Some(T::Unsynced)));
+                match left {
+                    Left::Nothing if unsynced => (S::AfterChange, W::Nothing),
+                    Left::Nothing => (S::AsIs, W::Nothing),
+                    // A whole group may still lie in the log, which a later
+                    // open keeps; a handle left unsynced writes no more.
+                    Left::Uncut if unsynced => (S::AfterChange, W::Unknown),
+                    Left::Uncut => (S::UnderKey, W::Unknown),
+                    Left::Unsure => (S::UnderKey, W::Unknown),
+                    Left::Unknown(_) => (S::Unknown, W::Unknown),
+                }
+            }
+            T::ForwardLost { .. } => (S::UnderKey, W::Unknown),
+            T::Stopped { .. }
+            | T::Storage { .. }
+            | T::SealUnsure { .. }
+            | T::Remote { .. }
+            | T::Unknown(_) => (S::Unknown, W::Unknown),
+        }
     }
 }
 
