@@ -37,6 +37,7 @@ What a declared name names.
 | `relation` | — | relation | A relation. |
 | `measure` | — | measure | A view's measure. |
 | `parameter` | — | parameter | A view's parameter. |
+| `refusal_cause` | — | cause code | A cause code of a type's `refusal_causes`. |
 | `verb` | — | verb | A verb. |
 | `executor` | — | executor | A verb's executor. |
 | `trigger` | — | trigger | A trigger. |
