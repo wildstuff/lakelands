@@ -70,6 +70,23 @@
 //! only for a relation the type does not hold. A CI run without it, under
 //! load, took 556 ms to apply again, over the ceiling; the ceiling stays.
 
+//!
+//! What a write that fires a trigger costs over one that does not, as
+//! the declarations in force grow (lakelands#2290): a firing only looks
+//! at the description of the lake the writer keeps, to leave out what its
+//! reader may not be told of. One type and one trigger, alone and then
+//! after `set_of(100, 80)` (204 declarations more, the types wide so that
+//! a copy of their description shows); each time the least of 200 writes.
+//! The firing write's extra time, debug build on an Apple M4:
+//!
+//! | build              |   alone | after 204 |
+//! |--------------------|---------|-----------|
+//! | description copied | 0.18 ms |   1.57 ms |
+//! | description shared | 0.18 ms |   0.18 ms |
+//!
+//! The lake alone is at the level of the noise, so the ceiling is an
+//! absolute one, 0.7 ms after 204 declarations, and no ratio.
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -78,9 +95,10 @@ use lakelands_api::Location;
 use lakelands_api::engine::OpenMode;
 use lakelands_api::ontology::{FieldDecl, StorageKind};
 use lakelands_api::seam::Seams;
-use lakelands_api::write::Declaration;
-use lakelands_conformance::fixture::{Lake, type_decl, value_type, write_verb};
+use lakelands_api::write::{Declaration, Outcome};
+use lakelands_conformance::fixture::{Lake, trigger_on, type_decl, value_type, write_verb};
 use lakelands_engine_mem::MemoryOpener;
+use serde_json::json;
 
 /// The ceiling of the first apply of the K = 400 set.
 const FIRST: Duration = Duration::from_secs(6);
@@ -88,10 +106,18 @@ const FIRST: Duration = Duration::from_secs(6);
 const AGAIN: Duration = Duration::from_millis(500);
 /// The ceiling of the 400/100 ratio of the first applies.
 const GROWTH: f64 = 6.5;
+/// The ceiling of a firing write's extra time after about 200
+/// declarations.
+const FIRING: Duration = Duration::from_micros(700);
 
 /// Four value types, then `k` types of 20 fields, five of each value
 /// type, then a verb on each type.
 fn set(k: usize) -> Vec<Declaration> {
+    set_of(k, 20)
+}
+
+/// [`set`] with `width` fields to a type.
+fn set_of(k: usize, width: usize) -> Vec<Declaration> {
     let kinds = [
         StorageKind::Text,
         StorageKind::Number,
@@ -103,7 +129,7 @@ fn set(k: usize) -> Vec<Declaration> {
         .map(|i| Declaration::ValueType(value_type(&named(i), kinds[i])))
         .collect();
     for t in 0..k {
-        let fields = (0..20).map(|f| {
+        let fields = (0..width).map(|f| {
             let mut fd = FieldDecl::of(format!("f{f}").as_str(), kinds[f % kinds.len()]);
             fd.ty.value_type = Some(named(f % kinds.len()).into());
             fd
@@ -174,5 +200,41 @@ async fn a_set_four_times_larger_costs_less_than_six_and_a_half_times_as_much() 
     assert!(
         again < AGAIN,
         "400 types in force took {again:?}, over {AGAIN:?}"
+    );
+}
+
+/// The least time of 200 writes that fire the trigger, over that of 200
+/// that do not, on a lake holding `before`, the type and the trigger.
+async fn firing(name: &str, mut before: Vec<Declaration>) -> Duration {
+    let (_store, l) = fresh(name).await;
+    let text = FieldDecl::of("text", StorageKind::Text);
+    before.push(Declaration::Type(type_decl("note", vec![text])));
+    before.push(trigger_on("filled", "note", Some("text = 'fill'")));
+    timed(&l, &before).await;
+    let (mut quiet, mut fired) = (Duration::MAX, Duration::MAX);
+    for i in 0..400 {
+        let fires = i % 2 == 1;
+        let fields = json!({"text": if fires { "fill" } else { "none" }});
+        let at = Instant::now();
+        let wrote = l.upsert("note", &format!("n{i}"), fields).await;
+        let took = at.elapsed();
+        let Ok(Outcome::Applied { set_off, .. }) = wrote else {
+            panic!("the note is written");
+        };
+        assert_eq!(set_off.fired.len(), usize::from(fires));
+        let least = if fires { &mut fired } else { &mut quiet };
+        *least = (*least).min(took);
+    }
+    fired.saturating_sub(quiet)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_firing_costs_little_more_however_much_is_declared() {
+    let alone = firing("firing-alone", Vec::new()).await;
+    let after = firing("firing-after", set_of(100, 80)).await;
+    eprintln!("a firing's extra: alone {alone:?}, after 204 declarations {after:?}");
+    assert!(
+        after < FIRING,
+        "a firing took {after:?} more than a quiet write, over {FIRING:?}"
     );
 }

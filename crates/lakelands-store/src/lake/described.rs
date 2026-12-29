@@ -124,18 +124,43 @@ impl Lake {
     /// The description of `ty`, or of the lake where none, told to `who`
     /// at the head and kept since; else how often the kept ones were
     /// dropped, for [`Self::keep_described`].
-    ///
-    /// It is told only at a head inside the range it holds for. An append
-    /// publishes the head last, so from its fold's commit on a read of the
-    /// engine can keep a description of a position the head has not reached:
-    /// told at that head, the description would be of a later position
-    /// than the one it names (lakelands#1632). Such a read goes to the
-    /// engine, whose view gives the position and the shape at once.
     pub(crate) fn described<D: Described>(
         &self,
         who: &Principal,
         ty: Option<&TypeName>,
     ) -> Result<Reply<D>, u64> {
+        let (position, told) = self.shared::<D>(who, ty)?;
+        let (mut data, answered) = (told.0.clone(), &told.1);
+        answered.tell(self, &mut data, super::wall_clock());
+        Ok(Reply { position, data })
+    }
+
+    /// The lake's description as kept for `who`, shared, for a reader that
+    /// only looks at it; none where nothing is kept. The pages sorted whole
+    /// and a host setting's value in force are not current in it: those are
+    /// told at an answer ([`Answered::tell`]).
+    pub(crate) fn kept_description(
+        &self,
+        who: &Principal,
+    ) -> Option<Arc<(LakeDescription, Answered)>> {
+        let kept = self.shared(who, None).ok();
+        kept.map(|(_, told)| told)
+    }
+
+    /// What is kept for `who` of `ty` and still holds, with the head it
+    /// holds at; else the drops so far.
+    ///
+    /// One is told only at a head inside the range it holds for. An append
+    /// publishes the head last, so from its fold's commit on a read of the
+    /// engine can keep a description of a position the head has not reached:
+    /// told at that head, the description would be of a later position
+    /// than the one it names (lakelands#1632). Such a read goes to the
+    /// engine, whose view gives the position and the shape at once.
+    fn shared<D: Described>(
+        &self,
+        who: &Principal,
+        ty: Option<&TypeName>,
+    ) -> Result<(Position, Arc<(D, Answered)>), u64> {
         let head = self.head();
         let held = lock(&self.shapes);
         // INTERIM: lakelands#1610 — a lease lost unnoticed still serves.
@@ -147,18 +172,8 @@ impl Lake {
             .map(|(.., told)| told.clone());
         let drops = held.described.drops;
         drop(held);
-        let told = kept
-            .as_ref()
-            .and_then(|t| t.downcast_ref::<(D, Answered)>());
-        let Some((data, answered)) = told else {
-            return Err(drops);
-        };
-        let mut data = data.clone();
-        answered.tell(self, &mut data, super::wall_clock());
-        Ok(Reply {
-            position: head,
-            data,
-        })
+        let told = kept.and_then(|t| t.downcast::<(D, Answered)>().ok());
+        told.map(|told| (head, told)).ok_or(drops)
     }
 
     /// Keep `data`, told to `who` of `ty` at the head at `at`, unless a
