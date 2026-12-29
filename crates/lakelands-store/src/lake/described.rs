@@ -22,8 +22,10 @@
 //!
 //! What moves without an event is told at each answer: the pages sorted
 //! whole, as this handle tallies them, and a host setting's value in
-//! force on the answer's clock. A description where a view's state told
-//! whether the view is kept is not kept at all. The key is the whole
+//! force on the answer's clock. A description of the lake where a view's
+//! state told whether the view is kept is kept too, for a reader that only
+//! looks at what is declared, and is never answered: that state moves with
+//! the records. One of a type is not kept then. The key is the whole
 //! principal: what it may create is told by its writer, not its grants
 //! alone.
 
@@ -84,7 +86,7 @@ impl Described for TypeDescription {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Answered {
     /// Whether a view's state at the read told whether the view is kept:
-    /// such a description is not kept.
+    /// such a description is never answered again.
     pub(crate) read_state: bool,
     /// By type, in the description's order, the fields its reader is told
     /// the pages sorted whole by.
@@ -120,22 +122,56 @@ impl Answered {
     }
 }
 
+/// The head a kept description holds at, it, and the drops so far.
+type Shared<D> = (Position, Arc<(D, Answered)>, u64);
+
 impl Lake {
     /// The description of `ty`, or of the lake where none, told to `who`
     /// at the head and kept since; else how often the kept ones were
-    /// dropped, for [`Self::keep_described`].
-    ///
-    /// It is told only at a head inside the range it holds for. An append
-    /// publishes the head last, so from its fold's commit on a read of the
-    /// engine can keep a description of a position the head has not reached:
-    /// told at that head, the description would be of a later position
-    /// than the one it names (lakelands#1632). Such a read goes to the
-    /// engine, whose view gives the position and the shape at once.
+    /// dropped, for [`Self::keep_described`]. A copy of what is kept, with
+    /// its answer's parts told; one a view's state told is not answered.
     pub(crate) fn described<D: Described>(
         &self,
         who: &Principal,
         ty: Option<&TypeName>,
     ) -> Result<Reply<D>, u64> {
+        let (position, told, drops) = self.shared::<D>(who, ty)?;
+        if told.1.read_state {
+            return Err(drops);
+        }
+        let (mut data, answered) = (told.0.clone(), &told.1);
+        answered.tell(self, &mut data, super::wall_clock());
+        Ok(Reply { position, data })
+    }
+
+    /// The lake's description as kept for `who`, shared, for a reader that
+    /// only looks at what is declared; none where nothing is kept. The pages
+    /// sorted whole and a host setting's value in force are not current in
+    /// it, those told at an answer ([`Answered::tell`]), and neither is a
+    /// view state in it (kept, stranded, cut), which moves with the records:
+    /// its reader takes the types, fields, object sets and triggers alone.
+    pub(crate) fn kept_description(
+        &self,
+        who: &Principal,
+    ) -> Option<Arc<(LakeDescription, Answered)>> {
+        let kept = self.shared(who, None).ok();
+        kept.map(|(_, told, _)| told)
+    }
+
+    /// What is kept for `who` of `ty` and still holds, with the head it
+    /// holds at and the drops so far; else the drops alone.
+    ///
+    /// One is told only at a head inside the range it holds for. An append
+    /// publishes the head last, so from its fold's commit on a read of the
+    /// engine can keep a description of a position the head has not reached:
+    /// told at that head, the description would be of a later position
+    /// than the one it names (lakelands#1632). Such a read goes to the
+    /// engine, whose view gives the position and the shape at once.
+    fn shared<D: Described>(
+        &self,
+        who: &Principal,
+        ty: Option<&TypeName>,
+    ) -> Result<Shared<D>, u64> {
         let head = self.head();
         let held = lock(&self.shapes);
         // INTERIM: lakelands#1610 — a lease lost unnoticed still serves.
@@ -147,23 +183,15 @@ impl Lake {
             .map(|(.., told)| told.clone());
         let drops = held.described.drops;
         drop(held);
-        let told = kept
-            .as_ref()
-            .and_then(|t| t.downcast_ref::<(D, Answered)>());
-        let Some((data, answered)) = told else {
-            return Err(drops);
-        };
-        let mut data = data.clone();
-        answered.tell(self, &mut data, super::wall_clock());
-        Ok(Reply {
-            position: head,
-            data,
-        })
+        let told = kept.and_then(|t| t.downcast::<(D, Answered)>().ok());
+        told.map(|told| (head, told, drops)).ok_or(drops)
     }
 
     /// Keep `data`, told to `who` of `ty` at the head at `at`, unless a
-    /// drop came since the read began (`drops`), the head's shape is not
-    /// known to hold for `at`, or a view's state told it.
+    /// drop came since the read began (`drops`) or the head's shape is not
+    /// known to hold for `at`. One a view's state told is kept of the lake
+    /// only, and not again while it holds: what a looker reads of it has
+    /// not moved, so it is not copied at each answer.
     pub(crate) fn keep_described<D: Described>(
         &self,
         (who, ty): (&Principal, Option<&TypeName>),
@@ -171,11 +199,14 @@ impl Lake {
         data: &D,
         answered: Answered,
     ) {
+        if answered.read_state && (ty.is_some() || self.shared::<D>(who, ty).is_ok()) {
+            return;
+        }
         let mut held = lock(&self.shapes);
         let ended = held
             .ended
             .is_some_and(|(from, to)| (from..=to).contains(&at.0));
-        if answered.read_state || !self.is_writer() || !ended || held.described.drops != drops {
+        if !self.is_writer() || !ended || held.described.drops != drops {
             return;
         }
         let memo = &mut held.described;
@@ -194,3 +225,6 @@ impl Lake {
         lock(&self.shapes).described.drop_all();
     }
 }
+
+#[cfg(test)]
+mod tests;
