@@ -367,8 +367,9 @@ impl Drop for Store {
 pub struct Doors {
     lake: Arc<Lake>,
     context: WriteContext,
-    /// Whether these are the caller's handle. A task's are not
-    /// ([`Doors::beside`]), and drop without giving the lease up.
+    /// Whether these count as a handle. A task's do not ([`Doors::beside`]),
+    /// save while [`Doors::detached`] owes an executor's answer, and drop
+    /// without giving the lease up.
     owns: bool,
 }
 
@@ -441,8 +442,10 @@ impl Doors {
     /// These doors for a task that a caller awaits and may leave: they hold
     /// the lake, not its lease, as a job beside the writer does. The lease
     /// lives by the handle of the caller who waits; once the last is gone
-    /// the task's next turn at the writer is refused, and what it left
-    /// stays owed in the log.
+    /// the task's next turn at the writer is refused, and the embeddings,
+    /// backings and builds it left stay owed for the next open. An
+    /// executor's answer is owed to no open, so [`Self::detached`] keeps the
+    /// lease for it.
     fn beside(&self) -> Doors {
         Doors {
             lake: self.lake.clone(),
@@ -760,14 +763,21 @@ impl Doors {
     /// hand-out and recorded answer of an external verb it made due, run in
     /// a task of its own that the caller awaits: a caller who goes away, as a
     /// request whose client closed its connection does, does not stop it
-    /// between the append and what the append owes.
+    /// between the append and what the append owes. The task holds the lease
+    /// from before the write, and lets it go after a write that hands no
+    /// verb out ([`Self::beside`]); one that does keeps it until the answer,
+    /// which no open can make again, is recorded.
     async fn detached<F>(&self, who: &Principal, by: (MadeDue, bool), f: F) -> Result<Outcome>
     where
         F: FnOnce(&Call<'_>) -> Result<(Outcome, Option<External>)> + Send + 'static,
     {
-        let (doors, who) = (self.beside(), who.clone());
+        let (mut doors, who) = (Doors::new(&self.lake, self.context.clone()), who.clone());
         let task = tokio::spawn(async move {
             let ((outcome, external), own) = doors.write(&who, |c| owing(|| f(c))).await?;
+            if external.is_none() {
+                // Assigned, not shadowed: the counted doors are dropped here.
+                doors = doors.beside();
+            }
             doors.handed(&who, ((outcome, external), own), by).await
         });
         task.await.unwrap_or_else(|e| Err(exec::stopped(&e)))

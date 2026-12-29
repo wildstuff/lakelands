@@ -704,7 +704,6 @@ async fn a_failed_build_still_hands_over_what_the_write_made_due() {
         let stored = log.iter().any(
             |e| matches!(&e.body, EventBody::RecordUpserted { key: k, .. } if k.as_str() == key),
         );
-        println!("view {nth}: stored {stored}, {:?}", answers[0]);
         if stored && answers[0].is_err() {
             failed += 1;
             if !embedded(store.as_ref(), 1).await {
