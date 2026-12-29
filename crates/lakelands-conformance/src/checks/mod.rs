@@ -361,6 +361,7 @@ pub const ALL: &[Check] = &[
     quarantine::QUARANTINED_BY_DELIVERY,
     quarantine::QUARANTINED_WHICH,
     quarantine::QUARANTINED_TABLE,
+    quarantine::QUARANTINED_ONCE,
     quarantine::QUARANTINED_ENDS,
     quarantine::QUARANTINED_SIGHT,
     quarantine::QUARANTINED_ACTS,

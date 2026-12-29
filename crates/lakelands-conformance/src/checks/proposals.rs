@@ -233,7 +233,7 @@ async fn a_low_verb_runs_and_a_higher_one_is_proposed(store: Store) -> Held {
                 if matches!(&said.case, Case::PayloadUndeclared { verb, member }
                     if verb == "approve" && member == "status")
         ) && matches!(record, Err(Error::NotFound { .. }))
-            && retry.as_ref().ok() == Some(&first),
+            && retry.as_ref().ok() == Some(&replay_of(&first)),
         "a payload member `approve` does not declare, on a key never written, answered \
          {payload:?}; a call there at a version answered {record:?}; a retry without \
          grants answered {retry:?} where the first was {first:?}"
@@ -1250,7 +1250,7 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
     let again = dispatch(json!({}), once);
     let again = again.await.must("retrying `dispatch`")?;
     ensure!(
-        again == first && executed(key) == 1,
+        again == replay_of(&first) && executed(key) == 1,
         "a retry with the same idempotency key answers the first outcome, {first:?}, and \
          runs nothing again: it answered {again:?}, and the executor ran {} times",
         executed(key)
@@ -1265,7 +1265,7 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
     let again = dispatch(json!({"null": true}), null).await;
     ensure!(
         matches!(&first, Ok(Outcome::Applied { output: Some(o), .. }) if o.is_null())
-            && again == first
+            && again == first.as_ref().map(replay_of).map_err(Clone::clone)
             && executed(key) == 2,
         "an executor that answered `null` is answered: the call and its retry answer \
          `applied` with that output, run once; they answered {first:?} and {again:?}"
@@ -1424,7 +1424,7 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
             .await
             .must("retrying `judge` so that its executor errs")?;
         ensure!(
-            again == first && executed(key) == ran,
+            again == replay_of(&first) && executed(key) == ran,
             "a retry under the key answers the same, {first:?}, and runs nothing: it answered \
              {again:?}, and the executor ran {} times, {ran} before",
             executed(key)
@@ -1453,7 +1453,7 @@ async fn an_executors_error_is_recorded_in_its_wire_form_and_a_declined_call_say
     let again = call("vast_error", "judge-vast-error").await;
     let again = again.must("retrying `judge` whose executor erred with a vast number")?;
     ensure!(
-        again == first && executed(key) == ran,
+        again == replay_of(&first) && executed(key) == ran,
         "a retry answers the recorded sentence, {first:?}, and runs nothing: it answered \
          {again:?}"
     );
@@ -1561,7 +1561,7 @@ async fn a_retried_external_verb_answers_its_call_though_a_host_write_names_it(
         let again = call_once(&l, verb, key, &once);
         let again = again.await.must("retrying the external verb")?;
         ensure!(
-            again == first,
+            again == replay_of(&first),
             "a retry of `{verb}` answers the first outcome, {first:?}, though a host write names \
              the call as its cause; it answered {again:?}"
         );
@@ -1594,7 +1594,7 @@ async fn a_retried_write_verb_answers_its_own_write_though_a_host_write_names_it
     let again = call_once(&l, "close", Some("retry-write"), "close-once");
     let again = again.await.must("retrying `close`")?;
     ensure!(
-        again == first,
+        again == replay_of(&first),
         "a retry of `close` answers its own write, {first:?}, though a later host write names \
          its `verb_called` at {called} as cause; it answered {again:?}"
     );
@@ -1619,7 +1619,7 @@ async fn a_retried_proposed_call_answers_its_proposal_after_it_is_accepted(store
     let again = call_once(&l, "ship_medium", Some("retry-prop"), "ship-medium-once");
     let again = again.await.must("retrying `ship_medium`")?;
     ensure!(
-        again == first,
+        again == replay_of(&first),
         "a retry of a proposed call answers the proposal, {first:?}, after its acceptance and a \
          host write naming the accepted call; it answered {again:?}"
     );
@@ -1657,7 +1657,7 @@ async fn an_accept_sent_again_answers_by_the_verb_as_it_was_accepted(store: Stor
         let ok = match &first {
             Outcome::Applied {
                 output: Some(_), ..
-            } => again.as_ref() == Ok(&first),
+            } => !marked(&first) && again.as_ref() == Ok(&replay_of(&first)),
             _ => matches!(reason(&again), Some(Refusal::Decided)),
         };
         ensure!(
@@ -1817,7 +1817,7 @@ async fn a_call_sent_again_while_its_executor_runs_is_unanswered(store: Store) -
             _ => cat.accept(&review, &id).await,
         };
         ensure!(
-            again.as_ref() == Ok(first),
+            again.as_ref() == Ok(&replay_of(first)),
             "once the executor answered, {what} sent again answers its first outcome {first:?}; \
              it answered {again:?}"
         );
@@ -2214,7 +2214,9 @@ async fn an_external_verbs_output_is_kept_through_a_compact(store: Store) -> Hel
             dispatch(json!({"fail": true}), "kept-failed").await,
         );
         ensure!(
-            done_again == done && failed_again == failed && executed(key) == runs,
+            done_again == done.as_ref().map(replay_of).map_err(Clone::clone)
+                && failed_again == failed.as_ref().map(replay_of).map_err(Clone::clone)
+                && executed(key) == runs,
             "after {after} a retry of each call answers its first outcome and runs nothing \
              again; they answered {done_again:?} and {failed_again:?}, the executor ran {} \
              times more",

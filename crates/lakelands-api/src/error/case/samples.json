@@ -2150,6 +2150,7 @@
   },
   {
    "code": "written_once",
+   "field": "f",
    "key": "k",
    "type": "t"
   },

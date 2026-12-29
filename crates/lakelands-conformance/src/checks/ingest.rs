@@ -788,7 +788,223 @@ async fn a_delivery_may_ask_its_own_commit_window_up_to_the_lakes_ceiling(
     Ok(())
 }
 
-check! { INSERT_ONLY = an_insert_only_type_is_written_once_by_its_source, "016 and 027, extended (lakelands#1044): a type marked `insert_only` takes a record from its source once: the same record again is a duplicate, other values for a key that holds a record, live or retired, or that the window wrote already, are refused as `written_once`, naming the record and appending nothing, and the pair cut after its first record on a signal is refused alike at its second, the first written and `from` 1 (lakelands#886), while an author still writes its authored fields; a key held from its writer answers as on an unmarked type; `describe_type` says the mark; declared on a type that holds records it is taken with no migration, its version moving and its schema hash not, and taken off, a key moves its version again" }
+check! { INSERT_ONLY = an_insert_only_type_is_written_once_by_its_source, "016 and 027, extended (lakelands#1044): a type marked `insert_only` takes a record from its source once: the same record again is a duplicate, other values for a key that holds a record, live or retired, or that the window wrote already, are refused as `written_once`, naming the record and appending nothing, an equal decimal in another notation being the same value, held as it was stated first, though inside a JSON value and on an unmarked type a notation is a difference, a `number` equal in any notation, and one that does not read as a decimal equal only to the same bytes, and the refusal naming the first field, as declared, that differs and the caller may read on that record, or none, as of a retired record or a key the window wrote (lakelands#2377), and the pair cut after its first record on a signal is refused alike at its second, the first written and `from` 1 (lakelands#886), while an author still writes its authored fields; a key held from its writer answers as on an unmarked type; `describe_type` says the mark; declared on a type that holds records it is taken with no migration, its version moving and its schema hash not, and taken off, a key moves its version again" }
+
+/// The field a `written_once` refusal names; `None` for another error.
+pub(super) fn differs(e: &Error) -> Option<Option<&str>> {
+    match e.case().map(|s| &s.case) {
+        Some(Case::WrittenOnce { field, .. }) => Some(field.as_ref().map(|f| f.as_str())),
+        _ => None,
+    }
+}
+
+/// Equal values in another notation, and the field a refusal names
+/// (lakelands#2377).
+async fn notation_and_the_named_field(store: &dyn LakeStore) -> Held {
+    use crate::fixture::{principal, refused_unmoved};
+    use lakelands_api::{IngestOpts, ingest_all_with};
+    let l = Lake::of(store);
+    for (name, once) in [("slip", true), ("jot", false)] {
+        let field =
+            |f: &str, kind: &str| json!({"name": f, "type": {"kind": kind}, "authority": "source"});
+        l.declare_json(
+            json!({"declare": "type", "name": name, "insert_only": once, "fields": [
+            field("memo", "text"), field("amount", "decimal"), field("meta", "json"),
+            field("count", "number")]}),
+        )
+        .await?;
+    }
+    let row = |ty: &str, key: &str, fields: Value| vec![source_record(ty, key, fields)];
+    let sent =
+        |amount: &str, meta: &str| json!({"memo": "a", "amount": amount, "meta": {"v": meta}});
+    for ty in ["slip", "jot"] {
+        l.ingest("wire", row(ty, "s1", sent("1.5", "1.5")))
+            .await
+            .must("the first")?;
+    }
+    let whole = || IngestOpts {
+        whole_records: true,
+        ..IngestOpts::default()
+    };
+    for opts in [IngestOpts::default(), whole()] {
+        let head = store.head().await.must("reading the head")?;
+        let records = row("slip", "s1", sent("1.50", "1.5"));
+        let w = ingest_all_with(l.cat.as_ref(), &l.own, &"wire".into(), opts, records).await;
+        ensure!(
+            w.as_ref()
+                .is_ok_and(|w| committed(w) == (0, 1) && w[0].held == [0])
+                && store.head().await.must("reading the head")? == head,
+            "`1.50` where `1.5` stands is held: {w:?}"
+        );
+    }
+    let read = l.read("slip", "s1").await?;
+    ensure!(
+        read.fields.get("amount") == Some(&json!("1.5")),
+        "the notation held stays: {:?}",
+        read.fields
+    );
+    let w = l
+        .ingest("wire", row("jot", "s1", sent("1.50", "1.5")))
+        .await;
+    let read = l.read("jot", "s1").await?;
+    ensure!(
+        w.as_ref().is_ok_and(|w| committed(w) == (1, 0))
+            && read.fields.get("amount") == Some(&json!("1.50")),
+        "on an unmarked type a notation is a new version: {w:?} {:?}",
+        read.fields
+    );
+    // Whom the refusal tells which field: the owner; one granted nothing
+    // of `memo`; one from whom the record hides `memo`.
+    let holder = |name: &str, grants: Value| {
+        principal(
+            store,
+            lakelands_api::PrincipalKind::Agent,
+            name,
+            serde_json::from_value(grants).unwrap(),
+        )
+    };
+    let blind = holder(
+        "blind",
+        json!({"default": "write", "ingest": true,
+               "types": {"slip": {"fields": {"memo": "none"}}}}),
+    );
+    let hidden = holder(
+        "hidden",
+        json!({"default": "write", "ingest": true, "types": {"slip": {"hide_where": [
+            {"field": "amount", "values": ["1.5"], "fields": {"memo": "none"}}]}}}),
+    );
+    // `memo` outside the type's own default; and a holder of `only`, on a
+    // record it admits.
+    let scoped = holder(
+        "scoped",
+        json!({"default": "write", "ingest": true, "types": {"slip": {
+               "default": "none", "fields": {"amount": "write", "meta": "write"}}}}),
+    );
+    let own = holder(
+        "own",
+        json!({"default": "write", "ingest": true,
+               "types": {"slip": {"only": {"memo": "a"}}}}),
+    );
+    // Without `memo`, compared whole, `memo` differs from the held record.
+    let without = |amount: &str| json!({"amount": amount, "meta": {"v": "1.5"}});
+    let cases: [(&str, &Principal, Value, Option<&str>); 10] = [
+        ("another amount", &l.own, sent("1.6", "1.5"), Some("amount")),
+        (
+            "a notation inside JSON",
+            &l.own,
+            sent("1.5", "1.50"),
+            Some("meta"),
+        ),
+        (
+            "the first as declared",
+            &l.own,
+            without("1.6"),
+            Some("memo"),
+        ),
+        (
+            "a field not granted",
+            &blind,
+            without("1.6"),
+            Some("amount"),
+        ),
+        ("only a field not granted", &blind, without("1.5"), None),
+        (
+            "a field the record hides",
+            &hidden,
+            without("1.6"),
+            Some("amount"),
+        ),
+        (
+            "only a field the record hides",
+            &hidden,
+            without("1.5"),
+            None,
+        ),
+        (
+            "a field the type's default withholds",
+            &scoped,
+            without("1.6"),
+            Some("amount"),
+        ),
+        (
+            "only a field the type's default withholds",
+            &scoped,
+            without("1.5"),
+            None,
+        ),
+        (
+            "a holder of `only` on its record",
+            &own,
+            sent("1.6", "1.5"),
+            Some("amount"),
+        ),
+    ];
+    for (what, who, fields, named) in cases {
+        let head = store.head().await.must("reading the head")?;
+        let records = row("slip", "s1", fields);
+        let said = ingest_all_with(l.cat.as_ref(), who, &"wire".into(), whole(), records).await;
+        let e = refused_unmoved(store, head, what, said).await?;
+        ensure!(
+            differs(&e) == Some(named),
+            "{what} must be `written_once` naming {named:?}: {e:?}"
+        );
+    }
+    // A `number` is one value in any notation; one that does not read as
+    // a decimal is one value only with the same bytes.
+    let count = |n: Value| json!({"count": n});
+    for (key, held, same, others) in [
+        ("n1", json!(7), json!(7.0), vec![json!(8)]),
+        (
+            "n2",
+            json!(1e30),
+            json!(1e30),
+            vec![json!(2e30), Value::Null],
+        ),
+        ("n3", json!(1e-30), json!(1e-30), vec![json!(5e-40)]),
+    ] {
+        l.ingest("wire", row("slip", key, count(held.clone())))
+            .await
+            .must("the first")?;
+        for opts in [IngestOpts::default, whole] {
+            let head = store.head().await.must("reading the head")?;
+            let records = row("slip", key, count(same.clone()));
+            let w = ingest_all_with(l.cat.as_ref(), &l.own, &"wire".into(), opts(), records).await;
+            ensure!(
+                w.as_ref().is_ok_and(|w| committed(w) == (0, 1))
+                    && store.head().await.must("reading the head")? == head,
+                "{same} where {held} stands is held: {w:?}"
+            );
+            for other in &others {
+                let records = row("slip", key, count(other.clone()));
+                let said =
+                    ingest_all_with(l.cat.as_ref(), &l.own, &"wire".into(), opts(), records).await;
+                let what = format!("{other} where {held} stands");
+                let e = refused_unmoved(store, head, &what, said).await?;
+                ensure!(
+                    differs(&e) == Some(Some("count")),
+                    "{what} must be `written_once` naming `count`: {e:?}"
+                );
+            }
+        }
+    }
+    let head = store.head().await.must("reading the head")?;
+    let twice = [
+        row("slip", "s2", sent("1", "1")),
+        row("slip", "s2", sent("2", "1")),
+    ]
+    .concat();
+    let said = l.ingest("wire", twice).await;
+    let e = refused_unmoved(store, head, "a key the window wrote", said).await?;
+    ensure!(differs(&e) == Some(None), "nothing was compared: {e:?}");
+    l.retire("slip", "s1").await?;
+    let head = store.head().await.must("reading the head")?;
+    let said = l
+        .ingest("wire", row("slip", "s1", sent("1.6", "1.5")))
+        .await;
+    let e = refused_unmoved(store, head, "a retired record", said).await?;
+    ensure!(differs(&e) == Some(None), "nothing was compared: {e:?}");
+    Ok(())
+}
 
 async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held {
     use crate::fixture::{alike_renamed, principal, restrict};
@@ -867,6 +1083,7 @@ async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held
     let once = Case::WrittenOnce {
         ty: "feed".into(),
         key: "c1".into(),
+        field: Some("body".into()),
     };
     ensure!(
         cut == Some(((1, 0), 1, 1, Some(once))),
@@ -912,7 +1129,8 @@ async fn an_insert_only_type_is_written_once_by_its_source(store: Store) -> Held
     );
     step("plain", &[("p1", "b")], 'x').await?;
     l.declare(marked("plain", false)).await?;
-    step("plain", &[("p1", "b")], 'w').await
+    step("plain", &[("p1", "b")], 'w').await?;
+    notation_and_the_named_field(store.as_ref()).await
 }
 
 async fn an_ingests_delivery_is_the_callers_or_the_stores_own(store: Store) -> Held {

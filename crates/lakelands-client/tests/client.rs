@@ -1226,7 +1226,11 @@ async fn an_answer_of_null_comes_back_and_a_call_still_running_is_409() {
         matches!(&first, lakelands_api::Outcome::Applied { output: Some(o), .. } if o.is_null()),
         "{first:?}"
     );
-    assert_eq!(call().await.unwrap(), first, "the retry answers the first");
+    let mut replay = first.clone();
+    if let lakelands_api::Outcome::Applied { replayed, .. } = &mut replay {
+        *replayed = true;
+    }
+    assert_eq!(call().await.unwrap(), replay, "the retry answers the first");
     assert_eq!(null.ran.load(Ordering::SeqCst), 1, "run once");
 }
 

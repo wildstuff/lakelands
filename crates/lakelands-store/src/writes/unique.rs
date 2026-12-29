@@ -43,6 +43,17 @@ fn claim(kind: StorageKind, v: &Value) -> Option<String> {
     }
 }
 
+/// Whether two values of a field of `kind` are one value, as a
+/// uniqueness compares them: absent and `null` alike. A value that does
+/// not read as its kind makes no claim there, and is compared here by its
+/// canonical bytes.
+pub(crate) fn equal(kind: StorageKind, a: Option<&Value>, b: Option<&Value>) -> bool {
+    let form = |v: &Value| {
+        (!v.is_null()).then(|| claim(kind, v).ok_or_else(|| lakelands_api::canonical::to_vec(v)))
+    };
+    a.and_then(form) == b.and_then(form)
+}
+
 /// The claim `r` holds under `fields`, `None` where one is without a value.
 pub(super) fn claims(
     decl: &TypeDecl,

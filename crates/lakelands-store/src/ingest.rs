@@ -39,7 +39,7 @@ use std::time::Duration;
 use futures_core::Stream;
 use lakelands_api::catalog::{CommitStream, SourceStream};
 use lakelands_api::engine::ProjectionView;
-use lakelands_api::error::{Act, Case, Place, Said, Situation, lock};
+use lakelands_api::error::{Act, Case, Place, Refusal, Said, Situation, lock};
 use lakelands_api::event::{EventBody, EventId, Sealed};
 use lakelands_api::id::KeyId;
 use lakelands_api::principal::WriteContext;
@@ -54,7 +54,7 @@ use lakelands_api::{
     ConstraintName, DeliveryId, Error, Missing, Position, Principal, RecordKey, Result, SourceId,
     SourceRecord, Timestamp, TypeName,
 };
-use lakelands_core::sight::Door;
+use lakelands_core::sight::{Door, Sight};
 
 use crate::exec::{self, Turn};
 use crate::lake::{Lake, Reads, Writer};
@@ -683,18 +683,14 @@ fn stale(d: &Decide<'_>, r: &SourceRecord, by: Option<&ConstraintName>) -> Optio
     crate::writes::cas(r.expected_version, t.own()).err()
 }
 
-/// Whether the record an `insert_only` patch would make on a free key —
-/// the patch, its key fields and its `initial` values — is the one held,
-/// compared whole: every `source` and `shared` field holds the same value
-/// in both, absent and `null` alike, and an authored field it names holds
-/// what it names (125).
-fn held_whole(
+/// The record an `insert_only` patch would make on a free key: the
+/// patch, its key fields and its `initial` values.
+fn made_of(
     d: &Decide<'_>,
     o: &crate::ontology::Ontology,
     (decl, key): (&lakelands_api::ontology::TypeDecl, &RecordKey),
     patch: &lakelands_api::Patch,
-    held: &lakelands_api::record::StoredRecord,
-) -> Result<bool> {
+) -> Result<lakelands_api::Patch> {
     let mut made = patch.clone();
     let door = (d.door, d.envelope.source.as_ref());
     crate::writes::fill_key_fields(o, decl, key, &mut made, door, &d.at.sight)?;
@@ -703,17 +699,78 @@ fn held_whole(
             made.insert(f.name.clone(), v);
         }
     }
-    let null = serde_json::Value::Null;
-    let same = |f, v: Option<&serde_json::Value>| {
-        v.unwrap_or(&null) == held.fields.get(f).unwrap_or(&null)
-    };
+    Ok(made)
+}
+
+/// The fields in which `held` differs from what a record states, absent
+/// and `null` alike: those `patch` names and, compared whole with the
+/// record it would make, every `source` and `shared` field. A record of
+/// an `insert_only` type compares each value as a uniqueness does, since
+/// it could not take another notation of the one it holds (125).
+fn differing<'a>(
+    decl: &'a lakelands_api::ontology::TypeDecl,
+    patch: &'a lakelands_api::Patch,
+    made: Option<&'a lakelands_api::Patch>,
+    held: &StoredRecord,
+) -> BTreeSet<&'a lakelands_api::FieldName> {
     use lakelands_api::ontology::Authority::{Shared, Source};
-    let facts = decl
-        .fields
-        .iter()
-        .filter(|f| matches!(f.authority, Source | Shared));
-    Ok(facts.into_iter().all(|f| same(&f.name, made.get(&f.name)))
-        && patch.iter().all(|(f, v)| same(f, Some(v))))
+    let null = serde_json::Value::Null;
+    let facts = made.into_iter().flat_map(|made| {
+        let facts = decl
+            .fields
+            .iter()
+            .filter(|f| matches!(f.authority, Source | Shared));
+        facts.map(|f| (&f.name, made.get(&f.name)))
+    });
+    facts
+        .chain(patch.iter().map(|(f, v)| (f, Some(v))))
+        .filter(|(f, v)| {
+            let stored = held.fields.get(*f);
+            match decl.field(f) {
+                Some(d) if decl.insert_only => !crate::writes::equal(d.ty.kind, *v, stored),
+                _ => v.unwrap_or(&null) != stored.unwrap_or(&null),
+            }
+        })
+        .map(|(f, _)| f)
+        .collect()
+}
+
+/// The first of `differs`, in the order `decl` declares its fields, that
+/// the caller reads on `held` as a read of it judges: none where it is
+/// not answered the record.
+fn named(
+    d: &Decide<'_>,
+    o: &crate::ontology::Ontology,
+    decl: &lakelands_api::ontology::TypeDecl,
+    held: &StoredRecord,
+    differs: &BTreeSet<&lakelands_api::FieldName>,
+) -> Result<Option<lakelands_api::FieldName>> {
+    let sees = Sight::reading(d.at.sight.who().clone(), &[], None, o);
+    if !crate::reads::answered_rows(d.at.view(), &sees, decl, &[held])?[0] {
+        return Ok(None);
+    }
+    let lowered = sees.lowered(&decl.name, &held.fields);
+    let mut fields = decl.fields.iter().map(|f| &f.name);
+    let read = |f: &&lakelands_api::FieldName| {
+        differs.contains(*f) && sees.reads(&decl.name, f) && !lowered.contains_key(*f)
+    };
+    Ok(fields.find(read).cloned())
+}
+
+/// A refusal as the log keeps it and a record sent again is compared
+/// with it: the field a `written_once` names is told to its caller and
+/// not stored, since what a caller reads is its own.
+fn unnamed(e: &Error) -> Error {
+    let mut stored = e.clone();
+    if let Error::Refused {
+        reason: Refusal::Constraint(said),
+        ..
+    } = &mut stored
+        && let Case::WrittenOnce { field, .. } = &mut said.case
+    {
+        *field = None;
+    }
+    stored
 }
 
 /// What only a window keeps of the records it writes: its clock, the
@@ -787,15 +844,12 @@ fn step(
         _ => None,
     };
     let whole = decl.insert_only && ledger.as_ref().is_some_and(|l| l.whole);
-    let unchanged = match t.live() {
-        Some(b) if whole => held_whole(d, &w.ontology, (decl, &r.key), &patch, b)?,
-        live => live.is_some_and(|b| {
-            patch.iter().all(|(f, v)| match b.fields.get(f) {
-                Some(stored) => stored == v,
-                None => v.is_null(),
-            })
-        }),
+    let made = match whole && t.live().is_some() {
+        true => Some(made_of(d, &w.ontology, (decl, &r.key), &patch)?),
+        false => None,
     };
+    let differs = t.live().map(|b| differing(decl, &patch, made.as_ref(), b));
+    let unchanged = differs.as_ref().is_some_and(BTreeSet::is_empty);
     let (id, met) = match (ledger, source) {
         (Some(l), Some(source)) => {
             let id = match &sealed {
@@ -849,7 +903,17 @@ fn step(
     let stands = t.before.is_some() && !other;
     if decl.insert_only && (stands || once.contains(&(r.ty.clone(), r.key.clone()))) {
         let (ty, key) = (r.ty.clone(), r.key.clone());
-        return Err(Error::constraint(None, Case::WrittenOnce { ty, key }));
+        // A key this window wrote was compared with nothing held.
+        let field = match (t.live(), &differs) {
+            (Some(held), Some(differs)) if !once.contains(&(ty.clone(), key.clone())) => {
+                named(d, &w.ontology, decl, held, differs)?
+            }
+            _ => None,
+        };
+        return Err(Error::constraint(
+            None,
+            Case::WrittenOnce { ty, key, field },
+        ));
     }
     // The record is applied as the source states it, so a guard reads
     // the `seen_at` the fold keeps.
@@ -996,8 +1060,10 @@ fn quarantining(
     let by = r.by.clone().or_else(|| target.and_then(|q| q.by.clone()));
     let sealed = sealing((lake, w, view, now), apart, pair, (decl, &r.fields));
     let sealed = sealed.map_err(|e| ingested(e, index, first, r))?;
-    // The caller is answered `e`; the log keeps no value the box holds.
-    let kept = crate::sealing::refusal::withheld(&e, decl, &r.key);
+    // The caller is answered `e`; the log keeps no value the box holds,
+    // and no field named for this caller.
+    let logged = unnamed(&e);
+    let kept = crate::sealing::refusal::withheld(&logged, decl, &r.key);
     let body = |version: u32, refusal: &Error| EventBody::RecordQuarantined {
         ty: r.ty.clone(),
         key: r.key.clone(),
@@ -1010,7 +1076,7 @@ fn quarantining(
         by: by.clone(),
         refusal: refusal.clone(),
     };
-    let written = serde_json::to_value(body(1, &e)).expect("an event body serialises to JSON");
+    let written = serde_json::to_value(body(1, &logged)).expect("an event body serialises to JSON");
     if canonical::integer_too_large(&written).is_some() {
         return Err(ingested(e, index, first, r));
     }
@@ -1025,7 +1091,7 @@ fn quarantining(
             // holds the refusal whole.
             Some(_) => {
                 let mut held = false;
-                for refusal in [&kept, &e] {
+                for refusal in [&kept, &logged] {
                     let body = body(q.version, refusal);
                     let at = version_id((lake, ciphers), source, body, sealed.as_ref());
                     let at = at.map_err(|e| ingested(e, index, first, r))?;

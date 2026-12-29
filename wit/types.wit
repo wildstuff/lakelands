@@ -990,6 +990,9 @@ interface types {
         declared: list<in-force>,
         /// For a change to the ontology: the plan that applied.
         plan: option<plan>,
+        /// The answer is that of an earlier write; this call appended
+        /// nothing.
+        replayed: bool,
     }
 
     /// A declaration's kind. A later kind is an addition.
@@ -1012,6 +1015,8 @@ interface types {
         why: string,
         /// For a proposed change to the ontology: its plan.
         plan: option<plan>,
+        /// As on `applied`: an earlier write's answer, nothing appended.
+        replayed: bool,
     }
 
     /// What every write answers (`docs/decisions/015-errors-are-a-closed-set-writes-answer-an-outcome.md`).

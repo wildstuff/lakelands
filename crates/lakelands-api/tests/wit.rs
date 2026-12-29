@@ -1461,6 +1461,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 declared: vec![in_force()],
                 plan: Some(Box::new(plan())),
                 key: None,
+                replayed: true,
             });
             m.remove("outcome");
             m
@@ -1471,6 +1472,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 proposal: "p".into(),
                 why: "w".into(),
                 plan: Some(Box::new(plan())),
+                replayed: true,
             });
             m.remove("outcome");
             m
@@ -2227,12 +2229,14 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     declared: Vec::new(),
                     plan: None,
                     key: None,
+                    replayed: false,
                 },
                 Outcome::Proposed {
                     position: Position(1),
                     proposal: "p".into(),
                     why: "w".into(),
                     plan: None,
+                    replayed: false,
                 },
             ],
             Some("outcome"),

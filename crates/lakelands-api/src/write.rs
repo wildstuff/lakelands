@@ -189,6 +189,11 @@ pub enum Outcome {
         /// holder's or the candidate (133). `None` for every other write.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<RecordKey>,
+        /// The answer is that of an earlier write, and this call appended
+        /// nothing: the idempotency key was spent, or the accepted proposal
+        /// was accepted before. Left out where false.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replayed: bool,
     },
     /// The write was recorded as a proposal and waits for review.
     Proposed {
@@ -203,6 +208,9 @@ pub enum Outcome {
         /// answered may know of it (062).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         plan: Option<Box<Plan>>,
+        /// As on `Applied`: an earlier write's answer, nothing appended.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        replayed: bool,
     },
 }
 
@@ -236,6 +244,8 @@ impl<'de> Deserialize<'de> for Outcome {
                     plan: Option<Box<Plan>>,
                     #[serde(default)]
                     key: Option<RecordKey>,
+                    #[serde(default)]
+                    replayed: bool,
                 }
                 // A member there, `null` included: an executor's answer of
                 // `null` is an answer, and only an absent `output` is none.
@@ -257,6 +267,7 @@ impl<'de> Deserialize<'de> for Outcome {
                     declared: wire.declared,
                     plan: wire.plan,
                     key: wire.key,
+                    replayed: wire.replayed,
                 })
             }
             "proposed" => {
@@ -267,6 +278,8 @@ impl<'de> Deserialize<'de> for Outcome {
                     why: String,
                     #[serde(default)]
                     plan: Option<Box<Plan>>,
+                    #[serde(default)]
+                    replayed: bool,
                 }
                 let wire: Wire = crate::strict::at(map)?;
                 Ok(Outcome::Proposed {
@@ -274,6 +287,7 @@ impl<'de> Deserialize<'de> for Outcome {
                     proposal: wire.proposal,
                     why: wire.why,
                     plan: wire.plan,
+                    replayed: wire.replayed,
                 })
             }
             other => Err(D::Error::unknown_variant(other, &["applied", "proposed"])),

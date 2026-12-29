@@ -703,7 +703,7 @@ async fn a_holder_of_only_writes_its_own_records_alone(store: Store) -> Held {
     let again = cat.upsert(&alice, &ty, &c1, mine(), keyed).await;
     let again = again.must("alice's retry under the same key")?;
     ensure!(
-        again == first,
+        again == replay_of(&first),
         "a retry must answer as its first call did, {first:?}; it answered {again:?}"
     );
     // An aging rule stays refused to her.

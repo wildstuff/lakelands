@@ -2117,7 +2117,7 @@ catalog! {
         /// A verb's assignment computing what its field does not take.
         VerbValueUnfit { verb: VerbName, field: FieldName } => "verb `{verb}` computes a value that does not fit `{field}`",
         /// An ingest of a record an insert-only type holds already, or that differs from it as a whole under `whole_records`.
-        WrittenOnce { #[serde(rename = "type")] ty: TypeName, key: RecordKey } => "`{ty}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired",
+        WrittenOnce { #[serde(rename = "type")] ty: TypeName, key: RecordKey, #[serde(default, skip_serializing_if = "Option::is_none")] field: Option<FieldName> } => "`{ty}` `{key}` is written once: its type is insert-only, and a record stands at the key, live or retired[, and `{field}` differs]",
         /// A pinned proposal's accept after its record or type changed.
         WriteChangedSinceProposed { #[serde(rename = "type")] ty: TypeName, #[serde(default, skip_serializing_if = "Option::is_none")] key: Option<RecordKey> } => "`{ty}`[ `{key}`] changed since this write was proposed; propose it again",
         /// A principal whose id holds a NUL.

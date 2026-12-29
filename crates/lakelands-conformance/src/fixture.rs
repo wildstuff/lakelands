@@ -58,6 +58,22 @@ impl<A: Answer + ?Sized> Answer for &A {
     }
 }
 
+/// Whether an outcome says it is a replay (lakelands#2377).
+pub fn marked(o: &Outcome) -> bool {
+    matches!(
+        o,
+        Outcome::Applied { replayed: true, .. } | Outcome::Proposed { replayed: true, .. }
+    )
+}
+
+/// `o` as a replay of it answers: the same outcome, marked.
+pub fn replay_of(o: &Outcome) -> Outcome {
+    let mut o = o.clone();
+    let (Outcome::Applied { replayed, .. } | Outcome::Proposed { replayed, .. }) = &mut o;
+    *replayed = true;
+    o
+}
+
 /// Why an answer is a refusal, if it is one.
 pub fn reason(a: &impl Answer) -> Option<&Refusal> {
     match a.error() {

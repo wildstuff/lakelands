@@ -8,11 +8,11 @@ pub use super::fixture::{
     bm25f, computed_by, count_view, covered, dec, decimal, declare, describe_type, embedding,
     events_after, events_from, field, field_access, field_writer, filled, find_at, find_where,
     followed, followed_as, head_unmoved, invalid_case, invalid_like, invalid_said, is_invalid,
-    join_all, limits, log_events, migration, no_such_field, object_set_on, outputs_from, patch,
-    pattern, pause, principal, reactive, read_at, reads_all, reason, refused_alike, refused_like,
-    refused_on, refused_unmoved, reopen_with_keys, requires_unmet, restrict, searchable, searched,
-    settles, sourced, swept, trigger_on, try_upsert, type_decl, value, value_type, vector, view_of,
-    windows_reach_head, write_verb,
+    join_all, limits, log_events, marked, migration, no_such_field, object_set_on, outputs_from,
+    patch, pattern, pause, principal, reactive, read_at, reads_all, reason, refused_alike,
+    refused_like, refused_on, refused_unmoved, reopen_with_keys, replay_of, requires_unmet,
+    restrict, searchable, searched, settles, sourced, swept, trigger_on, try_upsert, type_decl,
+    value, value_type, vector, view_of, windows_reach_head, write_verb,
 };
 pub use super::{Failure, Given, Held, Reopen, Store, backing};
 pub use lakelands_api::error::{Case, Place, Printed, Said, Seam, Shape, Situation};

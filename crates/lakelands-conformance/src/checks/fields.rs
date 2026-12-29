@@ -468,7 +468,7 @@ async fn a_write_breaking_two_record_checks_is_refused_by_the_earlier(store: Sto
     let retried = cat
         .upsert(&bare, &"o".into(), &"k4".into(), Default::default(), once)
         .await;
-    if applied.is_err() || retried != applied {
+    if applied.is_err() || retried != applied.as_ref().map(replay_of).map_err(Clone::clone) {
         red.push(format!(
             "a retry under `once` answered {retried:?}; the first write {applied:?}"
         ));

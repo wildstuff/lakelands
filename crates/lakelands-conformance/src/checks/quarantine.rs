@@ -11,8 +11,9 @@ use lakelands_api::quarantine::{
 };
 use lakelands_api::write::Committed;
 
+use super::erasable::person;
 use super::only::holder;
-use crate::fixture::{get_at, restrict, source_record};
+use crate::fixture::{committed, get_at, restrict, source_record};
 use crate::prelude::*;
 
 check!(
@@ -668,11 +669,82 @@ async fn each_refusal_of_a_rule_of_the_record_is_quarantined_as_it_is_refused(
         let delivery = format!("t{i}");
         let with = fed(&l, who, "erp", kept(&delivery), vec![record]).await;
         let q = row_of(&l, &l.own, qid("erp", &delivery, 0)).await?;
+        // The field a `written_once` names is told and never stored
+        // (lakelands#2377), so a row of an older build is this one.
+        let mut stored = (**error).clone();
+        if let Error::Refused {
+            reason: Refusal::Constraint(said),
+            ..
+        } = &mut stored
+            && let Case::WrittenOnce { field, .. } = &mut said.case
+        {
+            *field = None;
+        }
         ensure!(
             with.as_ref().is_ok_and(|w| indexes(w) == [0])
-                && q.as_ref().is_some_and(|q| q.refusal == **error),
+                && q.as_ref().is_some_and(|q| q.refusal == stored),
             "{what} must be quarantined with {error:?}; it answered {with:?} and lists {q:?}"
         );
+    }
+    Ok(())
+}
+
+check!(
+    QUARANTINED_ONCE = a_record_quarantined_as_written_once_is_a_duplicate_when_sent_again,
+    "085, extended (lakelands#2377): a record quarantined as `written_once`, its refusal naming the field that differs, is a duplicate when sent again unchanged, open and dismissed, appending nothing, on a type with an erasable field and one without",
+    given
+);
+
+async fn a_record_quarantined_as_written_once_is_a_duplicate_when_sent_again(
+    store: Store,
+    given: Given,
+) -> Held {
+    let (_, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
+    let l = Lake::of(store.as_ref());
+    l.declare_json(
+        json!({"declare": "type", "name": "tick", "insert_only": true,
+        "fields": [{"name": "n", "type": {"kind": "number"}, "authority": "source"}]}),
+    )
+    .await?;
+    let mut sealed = person();
+    sealed.insert_only = true;
+    l.declare(sealed).await?;
+    let rows = [
+        ("tick", json!({"n": 1}), json!({"n": 2}), "n"),
+        (
+            "person",
+            json!({"id": "k", "name": "Ada", "city": "Ulm"}),
+            json!({"id": "k", "name": "Bea", "city": "Ulm"}),
+            "name",
+        ),
+    ];
+    for (ty, first, other, differing) in rows {
+        let delivery = format!("d-{ty}");
+        let send = |fields: &Value| vec![source_record(ty, "k", fields.clone())];
+        l.ingest("erp", send(&first)).await.must("the first")?;
+        let again = || fed(&l, &l.own, "erp", kept(&delivery), send(&other));
+        let w = again().await;
+        ensure!(
+            w.as_ref().is_ok_and(|w| indexes(w) == [0]),
+            "{ty}: another value is quarantined: {w:?}"
+        );
+        let id = qid("erp", &delivery, 0);
+        for closed in [false, true] {
+            if closed {
+                let gone = l.cat.dismiss_quarantined(&l.own, &id).await;
+                gone.must("dismissing it")?;
+            }
+            let row = row_of(&l, &l.own, id.clone()).await?;
+            let head = store.head().await.must("reading the head")?;
+            let w = again().await;
+            ensure!(
+                w.as_ref().is_ok_and(|w| committed(w) == (0, 1))
+                    && store.head().await.must("reading the head")? == head
+                    && row_of(&l, &l.own, id.clone()).await? == row,
+                "{ty}, `{differing}` refused, closed {closed}: sent again it is a duplicate: \
+                 {w:?}"
+            );
+        }
     }
     Ok(())
 }

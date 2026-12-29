@@ -1412,7 +1412,9 @@ write to the writer over the writer's REST door, the link between hosts.
 - **A lost writer.** A write that was sent and then not answered is
   `unavailable` as `forward_lost`, and is never sent again, so it
   lands once at most. Whether it landed is learnt by retrying it with
-  its idempotency key, which answers the first outcome if it did.
+  its idempotency key, which answers the first outcome if it did,
+  marked `replayed: true` (an `applied` or a `proposed` answer that
+  appended nothing).
 - **A copy is not a standby.** Following the REST feed
   (`docs/decisions/037-the-feed-over-a-network-door.md`) from another
   machine gives a copy of the lake, not a standby: it holds no lease and

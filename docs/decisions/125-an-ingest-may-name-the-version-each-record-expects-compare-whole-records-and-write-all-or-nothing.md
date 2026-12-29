@@ -3,12 +3,10 @@
 ## What is decided
 
 **Accepted** on lakelands#1948 and lakelands#1968 (2026-12-10, by the
-operator), under lakelands#1977. None of it is built yet; until it is
-built, `docs/decisions/016-two-write-doors-by-origin.md` holds as it
-stands and an ingest takes neither of the members nor the two switches
-named below. The reserve was answered on lakelands#1977 the same day:
-cuts alone, so the build lands after lakelands#1958 and lakelands#1961
-and raises no ceiling.
+operator), under lakelands#1977. It has been built since: an ingest
+takes the members and the two switches named below. The reserve was
+answered on lakelands#1977 the same day: cuts alone, so the build was to
+land after lakelands#1958 and lakelands#1961 and raise no ceiling.
 
 `upsert` can be told "write this only if the record is still at the
 version I saw": `WriteOpts::expected_version`, compared under the write
@@ -112,14 +110,42 @@ whole:
   compared only where the patch names it, as today. A record's authors
   may write it beside the source, and their value is not the source's
   fact.
-- A field the caller may not read is compared too. The answer names the
-  record and nothing of the field (`written_once` carries `type` and
-  `key`), which is what it discloses today for a named field.
+- A field the caller may not read is compared too, and is never named
+  (below, "What is compared equal, and when the field is named").
 
 Equal whole is already held: nothing is written, and the record is
 counted in `duplicates` and listed in `held`. Any difference, fewer
 fields included, is refused `written_once`, as a differing named field is
 today. Without the switch, nothing changes.
+
+### What is compared equal, and when the field is named
+
+Amended on lakelands#2377, for records of `insert_only` types, with
+`whole_records` or without it.
+
+Two values of a field are equal as a uniqueness compares them, absent and
+`null` alike: a `decimal` by its canonical notation, so `1.50` equals
+`1.5`; a `number` by its normalised value, so `7` equals `7.0`; and every
+other kind by its canonical bytes. A `number` that does not read as a
+decimal, such as `1e30` or `1e-30`, makes no claim for a uniqueness, and
+is compared here by its canonical bytes: it equals only the same value,
+and another one, or `null`, differs. Inside a JSON value nothing is taken
+for a decimal. An equal record is already held, and the notation held
+stays.
+On every other type the comparison is as it was: a source that sends
+`1.50` where `1.5` stands writes a new version, since the record holds
+the notation the source stated. Only an insert-only record had no way to
+take it, and was refused.
+
+`written_once` may carry `field`: the first field, in the order the type
+declares them, that differs and that the caller may read on this record,
+by the judgement a read of the record makes (type and field grants,
+`only`, `hide_where`). It is absent where only fields the caller may not
+read differ, and where nothing was compared (a retired record, a key
+this window wrote); the answer does not say which. The field is told and
+not stored: a quarantined record's refusal is kept without it, and a
+record sent again is compared without it, because what a caller reads is
+its own.
 
 ### Each window's answer names the records it found already held
 
@@ -180,7 +206,7 @@ Without the switch, an ingest writes window by window, as today.
 | code | kind | parameters | When |
 |---|---|---|---|
 | `conflict` | (existing) | `expected`, `actual` | a record's expected version does not hold; wrapped with `index`, `from`, `record` |
-| `written_once` | constraint (existing) | `type`, `key` | an `insert_only` record differs from the held one, whole under `whole_records` |
+| `written_once` | constraint (existing) | `type`, `key`, `field` where one may be named | an `insert_only` record differs from the held one, whole under `whole_records` |
 | `all_or_nothing_over` | invalid (new) | `max` (u32) | an all-or-nothing call reaches one record past its bound; nothing is written |
 | `all_or_nothing_quarantine` | invalid (new) | — | a call asks both `all_or_nothing` and `quarantine_refused` |
 

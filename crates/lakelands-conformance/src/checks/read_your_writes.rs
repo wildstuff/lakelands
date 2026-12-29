@@ -201,7 +201,7 @@ async fn a_retry_after_the_writer_went_away_answers_the_first_outcome(
         .await
         .must("retrying with the same key after the reopen")?;
     ensure!(
-        retry == first,
+        !marked(&first) && retry == replay_of(&first),
         "a retry with the key of a write the last writer made must answer that write's \
          outcome {first:?}; it answered {retry:?}"
     );

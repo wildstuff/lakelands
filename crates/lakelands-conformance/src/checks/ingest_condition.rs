@@ -18,7 +18,7 @@ check! { EARLIER_IN_WINDOW = an_earlier_record_of_the_window_sets_the_version, "
 check! { UNADMITTED_IS_NONE = an_unadmitted_record_is_compared_as_none, "125 and 051: a record its caller is not admitted to is a free key to it and is compared as `Version(0)`, so the refusal is the one a key that does not exist gets" }
 check! { HELD_WHATEVER_VERSION = a_held_record_is_held_whatever_its_version, "125: a record already held is answered as held before its version is compared, whatever version it names; one that is not unchanged, at a version it does not hold, is refused `conflict`" }
 check! { WHOLE_EQUAL_IS_HELD = whole_records_equal_is_held_and_indexed, "125: under `whole_records` a record of an `insert_only` type equal to the held one is already held: nothing is written, it is counted in `duplicates` and its stream index is in `held`, which holds as many entries as `duplicates`, across windows alike" }
-check! { WHOLE_DIFFERS = whole_records_differing_either_way_is_written_once, "125: under `whole_records` a record with a field fewer or a field more than the held one is refused `written_once` and appends nothing, while without the switch a record with fewer fields is a duplicate as before" }
+check! { WHOLE_DIFFERS = whole_records_differing_either_way_is_written_once, "125: under `whole_records` a record with a field fewer or a field more than the held one is refused `written_once`, naming the field that differs, and appends nothing, while without the switch a record with fewer fields is a duplicate as before" }
 check! { ABSENT_EQUALS_NULL = an_absent_field_equals_a_null_one, "125: under `whole_records` two values are equal where neither holds one, a field absent and a field `null` alike, on either side" }
 check! { AUTHORED_ONLY_NAMED = authored_fields_compared_only_when_named, "125 and 069: under `whole_records` an authored field that admits the source is compared only where the record names it, so an author's value does not make a whole record differ" }
 check! { INSERT_ONLY_ORDER = insert_only_order_duplicate_then_version_then_standing, "125 and 016: on an `insert_only` type a record is judged as a duplicate first, then by its expected version, then by the record that stands: `Version(0)` on a standing key is `conflict`, the right version is `written_once`" }
@@ -372,19 +372,15 @@ async fn whole_records_differing_either_way_is_written_once(store: Store) -> Hel
         committed(&w) == (0, 1),
         "without the switch fewer fields is a duplicate: {w:?}"
     );
-    for (what, rec) in [
-        ("a field fewer", fewer),
-        (
-            "a field more",
-            fact("f2", json!({"a": "1", "b": "2"}), None),
-        ),
-    ] {
+    let more = fact("f2", json!({"a": "1", "b": "2"}), None);
+    for (what, rec) in [("a field fewer", fewer), ("a field more", more)] {
         let before = store.head().await.must("reading the head")?;
         let said = fed(&l, &l.own, whole(), vec![rec.clone()]).await;
         let e = refused_unmoved(store.as_ref(), before, what, said).await?;
         ensure!(
-            written_once(&e, (0, 0, rec.key.as_str())),
-            "{what} is `written_once`: {e:?}"
+            written_once(&e, (0, 0, rec.key.as_str()))
+                && super::ingest::differs(&e) == Some(Some("b")),
+            "{what} is `written_once`, naming `b`: {e:?}"
         );
     }
     Ok(())

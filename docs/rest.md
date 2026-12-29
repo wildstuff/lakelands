@@ -484,8 +484,11 @@ already committed is answered as a duplicate and not written twice.
 - `?whole_records` compares each record of an `insert_only` type whole,
   over its `source` and `shared` fields, absent and `null` alike. Equal
   is held; any difference, fewer fields included, is refused
-  `written_once` (`type`, `key`). Records of other types are compared as
-  without it.
+  `written_once` (`type`, `key`, and `field` for the first differing
+  field the caller may read, absent where there is none to name). Records
+  of other types are compared as without it. With the switch or without,
+  an `insert_only` record's decimal in another notation (`1.50` for
+  `1.5`) is equal, and the record is held.
 - `?all_or_nothing` makes the call one commit window, closed when the
   body ends and appended once. A refusal of any record refuses the call
   with `from` 0: nothing of it is written. The window holds at most the
