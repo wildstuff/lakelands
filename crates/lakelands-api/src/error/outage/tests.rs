@@ -506,6 +506,11 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
             W::Unknown,
         ),
         (failed(Left::Nothing, None), S::AsIs, W::Nothing),
+        (
+            failed(Left::Nothing, Some(Box::new(down(T::Unsynced)))),
+            S::AfterChange,
+            W::Nothing,
+        ),
         (failed(Left::Uncut, None), S::UnderKey, W::Unknown),
         (failed(Left::Unsure, None), S::UnderKey, W::Unknown),
         (

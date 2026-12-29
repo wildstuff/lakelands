@@ -64,7 +64,9 @@ impl Error {
     /// more than one window or an erasure of more than one turn, an outage
     /// in a later one may answer `Nothing` after earlier ones were written,
     /// or `All` while what was to follow is not. An outage met after the
-    /// append, while the answer is made, may answer `Nothing` too.
+    /// append, while the answer is made, may answer `Nothing` too. For a
+    /// `Refusal::Unanswered`, `Nothing` speaks of this retry only: the first
+    /// call is in the log.
     pub fn written(&self) -> Written {
         self.answers().1
     }
