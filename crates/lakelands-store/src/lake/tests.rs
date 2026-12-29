@@ -187,7 +187,7 @@ fn a_walk_reads_page_by_page_and_passes_over_ended_keys() {
     }
 }
 
-fn declaration(d: serde_json::Value) -> Declaration {
+pub(super) fn declaration(d: serde_json::Value) -> Declaration {
     serde_json::from_value(d).unwrap()
 }
 
@@ -480,7 +480,7 @@ fn a_value_step_renames_every_field_but_a_backed_one_and_nothing_else() {
 }
 
 /// A lake, its catalog and its owner.
-type Owned = (Arc<Lake>, Arc<dyn lakelands_api::Catalog>, Principal);
+pub(super) type Owned = (Arc<Lake>, Arc<dyn lakelands_api::Catalog>, Principal);
 
 /// The seams of a memory lake.
 fn memory() -> Seams {
@@ -491,7 +491,7 @@ fn memory() -> Seams {
 }
 
 /// A memory lake.
-fn owned(name: &str) -> Owned {
+pub(super) fn owned(name: &str) -> Owned {
     opened(name, &Location::memory(name), memory())
 }
 
@@ -515,7 +515,7 @@ fn opened(name: &str, location: &Location, seams: Seams) -> Owned {
 }
 
 /// A type of text fields.
-fn text_type(name: &str, fields: &[&str]) -> serde_json::Value {
+pub(super) fn text_type(name: &str, fields: &[&str]) -> serde_json::Value {
     let fields: Vec<_> = (fields.iter())
         .map(|f| json!({"name": f, "type": {"kind": "text"}}))
         .collect();

@@ -225,3 +225,6 @@ impl Lake {
         lock(&self.shapes).described.drop_all();
     }
 }
+
+#[cfg(test)]
+mod tests;
