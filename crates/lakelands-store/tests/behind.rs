@@ -1005,6 +1005,85 @@ async fn the_answer_of_a_call_whose_caller_went_away_is_recorded() {
     assert_eq!(counting.handed.load(Ordering::SeqCst), 1, "handed once");
 }
 
+/// The lake `name` opened again for writing, with `counting` bound as it was.
+async fn again(
+    name: &str,
+    opener: &MemoryOpener,
+    counting: &Arc<Counting>,
+) -> lakelands_api::Result<Arc<dyn LakeStore>> {
+    let seams = Seams {
+        engines: vec![Arc::new(opener.clone())],
+        embed: Some(counting.clone()),
+        executors: vec![counting.clone()],
+        ..Seams::default()
+    };
+    lakelands_store::open(Location::memory(name), seams, OpenMode::Write).await
+}
+
+/// The caller of `pay` leaves while the first of `hands` is held at the gate,
+/// and the host lets the lake go: the lake opens again once the call has
+/// ended, its executor handed it once, last of `hands`, and its answer
+/// recorded, which the call sent again under its key is answered.
+async fn let_go_during_a_call(
+    name: &str,
+    (store, opener): (Arc<dyn LakeStore>, MemoryOpener),
+    counting: Arc<Counting>,
+    hands: usize,
+) {
+    let gone = Lake::of(store.as_ref());
+    let gone = tokio::spawn(async move { pay(&gone).await });
+    counting.held().await;
+    gone.abort();
+    assert!(gone.await.is_err(), "the caller left before the answer");
+    drop(store);
+    let early = again(name, &opener, &counting).await.is_ok();
+    counting.gate.as_ref().unwrap().notify_one();
+    let mut opened = again(name, &opener, &counting).await;
+    for _ in 0..5_000 {
+        if opened.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        opened = again(name, &opener, &counting).await;
+    }
+    let store = opened.expect("the lake opens once the call has ended");
+    let l = Lake::of(store.as_ref());
+    assert_eq!(ran(pay(&l).await).1, Some(json!({"ran": hands})));
+    assert_eq!(outputs(&store).await.len(), hands, "each answer once");
+    let handed = counting.handed.load(Ordering::SeqCst);
+    assert_eq!(handed, hands, "handed once");
+    assert!(!early, "the lake opened again before the call had ended");
+}
+
+/// Row 21, the lake let go too: an executor's answer exists nowhere but in
+/// the task that waits for it, so that task keeps the lease until the answer
+/// is recorded (lakelands#2367).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_answer_of_a_call_is_recorded_where_the_lake_was_let_go() {
+    let (name, counting) = ("behind-let-go", Counting::gated());
+    let (store, _, opener) = bound(name, counting.clone()).await;
+    payable(&Lake::of(store.as_ref()), Risk::Low).await;
+    let_go_during_a_call(name, (store, opener), counting, 1).await;
+}
+
+/// The same before the hand-out: the call waits for an embedding its turn
+/// made due, and is handed to its executor after it all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_is_handed_out_where_the_lake_was_let_go_before() {
+    let (name, counting) = ("behind-let-go-before", Counting::gated());
+    let (store, probe, opener) = bound(name, counting.clone()).await;
+    let l = Lake::of(store.as_ref());
+    payable(&l, Risk::Low).await;
+    l.declare(note(false)).await.unwrap();
+    // Its fold refused, the note's embedding is made due by the next turn at
+    // the writer: the call's.
+    *probe.refuse_commit.lock().unwrap() = Some(1);
+    unavailable(noted(&l, "b", None).await);
+    drop(l);
+    let_go_during_a_call(name, (store, opener), counting.clone(), 2).await;
+    assert_eq!(*counting.texts.lock().unwrap(), [["b"]], "embedded once");
+}
+
 /// `note` with `text`, which either door writes, and `vec`, its embedding
 /// by the model `m`; `more` adds the field `m`.
 fn note(more: bool) -> TypeDecl {

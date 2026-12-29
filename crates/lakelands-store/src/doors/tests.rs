@@ -358,6 +358,7 @@ async fn the_executor_reads_the_record_as_its_call_was_judged() {
     let doors = Doors {
         lake,
         context: WriteContext::default(),
+        owns: false,
     };
     let _ = doors.execute(ext, MadeDue::Call { keyed: false }).await;
     let kept = kept.0.lock().expect("the executor's records");

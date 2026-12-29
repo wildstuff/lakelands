@@ -367,21 +367,17 @@ impl Drop for Store {
 pub struct Doors {
     lake: Arc<Lake>,
     context: WriteContext,
-}
-
-impl Clone for Doors {
-    fn clone(&self) -> Doors {
-        self.lake.hold();
-        Doors {
-            lake: self.lake.clone(),
-            context: self.context.clone(),
-        }
-    }
+    /// Whether these count as a handle. A task's do not ([`Doors::beside`]),
+    /// save while [`Doors::detached`] owes an executor's answer, and drop
+    /// without giving the lease up.
+    owns: bool,
 }
 
 impl Drop for Doors {
     fn drop(&mut self) {
-        self.lake.release();
+        if self.owns {
+            self.lake.release();
+        }
     }
 }
 
@@ -439,10 +435,27 @@ impl Doors {
         Doors {
             lake: lake.clone(),
             context,
+            owns: true,
         }
     }
 
-    /// One record write decided and appended alone ([`crate::batch`]).
+    /// These doors for a task that a caller awaits and may leave: they hold
+    /// the lake, not its lease, as a job beside the writer does. The lease
+    /// lives by the handle of the caller who waits; once the last is gone
+    /// the task's next turn at the writer is refused, and the embeddings,
+    /// backings and builds it left stay owed for the next open. An
+    /// executor's answer is owed to no open, so [`Self::detached`] keeps the
+    /// lease for it.
+    fn beside(&self) -> Doors {
+        Doors {
+            lake: self.lake.clone(),
+            context: self.context.clone(),
+            owns: false,
+        }
+    }
+
+    /// One record write decided and appended alone ([`crate::batch`]), in a
+    /// task of its own, as [`Self::detached`] runs.
     pub async fn alone(
         &self,
         who: &Principal,
@@ -450,20 +463,21 @@ impl Doors {
         opts: WriteOpts,
     ) -> Result<Outcome> {
         let asked = crate::build::asked(&write);
-        let defer = opts.defer_computed_fields;
-        let (outcome, own) = self
-            .write(who, move |c| owing(|| c.record(&write, opts)))
-            .await?;
-        let by = MadeDue::Call { keyed: false };
-        let answered = self
-            .handed(who, ((outcome, None), own), (by, defer))
-            .await?;
-        // The setting asked for an index: build it beside the writer and
-        // answer when it is whole, as an act's door answers.
-        if let Some((ty, kind)) = asked {
-            crate::build::finish(&self.lake, &ty, kind).await?;
-        }
-        Ok(answered)
+        let by = (MadeDue::Call { keyed: false }, opts.defer_computed_fields);
+        let (doors, who) = (self.beside(), who.clone());
+        let task = tokio::spawn(async move {
+            let (outcome, own) = doors
+                .write(&who, move |c| owing(|| c.record(&write, opts)))
+                .await?;
+            let answered = doors.handed(&who, ((outcome, None), own), by).await?;
+            // The setting asked for an index: build it beside the writer and
+            // answer when it is whole, as an act's door answers.
+            if let Some((ty, kind)) = asked {
+                crate::build::finish(&doors.lake, &ty, kind).await?;
+            }
+            Ok(answered)
+        });
+        task.await.unwrap_or_else(|e| Err(exec::stopped(&e)))
     }
 
     /// What the bound reranker scores a window at, by key. A read: nothing
@@ -619,7 +633,9 @@ impl Doors {
     }
 
     /// Record writes, queued as one entry ([`writes::write_many`]), each
-    /// answered as [`Self::handed`] answers.
+    /// answered as [`Self::handed`] answers. They are queued at the first
+    /// poll; what they owe is made in one task the caller awaits, as in
+    /// [`Self::detached`], and by the lake where a setting's build fails.
     pub(crate) async fn records(&self, writes: Vec<Asked>) -> Vec<Result<Outcome>> {
         let (mut jobs, mut asked) = (Vec::new(), Vec::new());
         for (context, who, write, opts) in writes {
@@ -643,25 +659,42 @@ impl Doors {
         if !jobs.is_empty() {
             exec::records(&self.lake, jobs);
         }
-        let mut answers = Vec::new();
-        for (who, defer, build, rx) in asked {
-            let answer = match rx {
-                Ok(rx) => rx.await.unwrap_or_else(|_| Err(exec::halted(true))),
-                Err(e) => Err(e),
-            };
-            let by = MadeDue::Call { keyed: false };
-            answers.push(match answer {
-                Ok((outcome, own)) => match build {
-                    Some((ty, kind)) => match crate::build::finish(&self.lake, &ty, kind).await {
-                        Ok(()) => self.handed(&who, ((outcome, None), own), (by, defer)).await,
-                        Err(e) => Err(e),
-                    },
-                    None => self.handed(&who, ((outcome, None), own), (by, defer)).await,
-                },
-                Err(e) => Err(e),
-            });
+        let (doors, count) = (self.beside(), asked.len());
+        let task = tokio::spawn(async move {
+            let mut answers = Vec::new();
+            for (who, defer, build, rx) in asked {
+                let answer = match rx {
+                    Ok(rx) => rx.await.unwrap_or_else(|_| Err(exec::halted(true))),
+                    Err(e) => Err(e),
+                };
+                answers.push(match answer {
+                    Ok((outcome, own)) => doors.built(&who, (outcome, own), (build, defer)).await,
+                    Err(e) => Err(e),
+                });
+            }
+            answers
+        });
+        let stopped = |e| (0..count).map(|_| Err(exec::stopped(&e))).collect();
+        task.await.unwrap_or_else(stopped)
+    }
+
+    /// A queued write's answer: the index its setting asked for is whole,
+    /// then what it made due is handed over ([`Self::handed`]). A build that
+    /// fails is the answer; the lake then makes what the write owes.
+    async fn built(
+        &self,
+        who: &Principal,
+        (outcome, own): (Outcome, BTreeSet<Position>),
+        (build, defer): (Option<(TypeName, crate::build::Kind)>, bool),
+    ) -> Result<Outcome> {
+        if let Some((ty, kind)) = build
+            && let Err(e) = crate::build::finish(&self.lake, &ty, kind).await
+        {
+            crate::backed::apart(&self.lake, own);
+            return Err(e);
         }
-        answers
+        let by = MadeDue::Call { keyed: false };
+        self.handed(who, ((outcome, None), own), (by, defer)).await
     }
 
     /// One record write, as [`Self::records`] answers it.
@@ -730,14 +763,21 @@ impl Doors {
     /// hand-out and recorded answer of an external verb it made due, run in
     /// a task of its own that the caller awaits: a caller who goes away, as a
     /// request whose client closed its connection does, does not stop it
-    /// between the append and what the append owes.
+    /// between the append and what the append owes. The task holds the lease
+    /// from before the write, and lets it go after a write that hands no
+    /// verb out ([`Self::beside`]); one that does keeps it until the answer,
+    /// which no open can make again, is recorded.
     async fn detached<F>(&self, who: &Principal, by: (MadeDue, bool), f: F) -> Result<Outcome>
     where
         F: FnOnce(&Call<'_>) -> Result<(Outcome, Option<External>)> + Send + 'static,
     {
-        let (doors, who) = (self.clone(), who.clone());
+        let (mut doors, who) = (Doors::new(&self.lake, self.context.clone()), who.clone());
         let task = tokio::spawn(async move {
             let ((outcome, external), own) = doors.write(&who, |c| owing(|| f(c))).await?;
+            if external.is_none() {
+                // Assigned, not shadowed: the counted doors are dropped here.
+                doors = doors.beside();
+            }
             doors.handed(&who, ((outcome, external), own), by).await
         });
         task.await.unwrap_or_else(|e| Err(exec::stopped(&e)))
@@ -1275,7 +1315,7 @@ impl Catalog for Doors {
     }
 
     async fn accept_many(&self, who: &Principal, proposals: &[ProposalId]) -> Result<Vec<Outcome>> {
-        let (doors, who, list) = (self.clone(), who.clone(), proposals.to_vec());
+        let (doors, who, list) = (self.beside(), who.clone(), proposals.to_vec());
         // In a task of its own, as an accept alone is: a caller who goes
         // away does not stop it between its append and its answer.
         let task = tokio::spawn(async move {

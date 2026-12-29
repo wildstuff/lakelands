@@ -1057,8 +1057,9 @@ check! { FORGET_SET_OWED = a_set_beside_a_forgotten_source_forgets_what_it_owes,
 /// gives the lease up first (126); and how many output rows of a seam
 /// outside `sys:` the projection was asked to put (lakelands#2105); and
 /// how many of the next swaps find another reader; and the write below
-/// the store, a clear, a commit, a scratch's mark or a swap, from which on
-/// all fail, as a process that dies there makes none (0: none).
+/// the store, a clear, a commit, a build's step, a scratch's mark or a
+/// swap, from which on all fail, as a process that dies there makes none
+/// (0: none).
 pub type Fails = Arc<[AtomicU32; 22]>;
 
 /// The harness's engine with a projection whose next reclaims and
@@ -1355,6 +1356,7 @@ impl ProjectionStore for Reclaims {
         if fails(&self.fails, 11) {
             return Err(crashed());
         }
+        alive(&self.fails)?;
         self.inner.projection().choose_order(ty, step)
     }
     fn drop_states(&self, of: lakelands_api::engine::StatesOf<'_>) -> lakelands_api::Result<()> {

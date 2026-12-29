@@ -990,6 +990,8 @@ async fn an_embedded_vector_recomputes_the_derived_fields_that_read_it(store: St
 check! { EMBED_BESIDE_BACKLOG = a_write_beside_a_backlog_waits_for_the_batch_in_flight_and_its_own, "022, extended, and 008: while the embeddings a declaration made due over a type are being made, a write that owes nothing answers at once, and one that owes a call answers after the batch in flight and its own, its field visible from its answer, while the rest is still being made; the declaration answers once in force (136), and the lake makes the rest, each text once", embedding }
 check! { EMBED_ORPHAN_SWEEP = a_sweep_whose_caller_went_away_is_finished_by_the_lake, "022, extended, and 136: the embeddings a declaration whose caller went away made due wait for no one; the lake makes every one of them by itself, each text once, and a later write that owes a call answers at its own output, no batch of theirs after it", embedding }
 check! { EMBED_CALLER_LEFT = a_declaration_in_force_is_swept_wherever_its_caller_left, "136 (lakelands#2351): a declaration whose caller goes away at any of its waits, declared, added as a field or migrated to, is swept by the lake once it is in force, with no later write", embedding }
+check! { RECORD_CALLER_LEFT = a_stored_record_is_embedded_wherever_its_caller_left, "136 (lakelands#2367): a caller of a record write who goes away at any of its waits leaves no work undone: a record that is stored gets its embedding with no further write", embedding }
+check! { SETTING_CALLER_LEFT = a_stored_setting_has_its_index_built_wherever_its_caller_left, "136 (lakelands#2367): a caller who sets `sort_index.<type>` and goes away at any of its waits leaves no build undone: once the setting is stored the index is built, and `describe` names no field of the type `building`, with no further write" }
 check! { DECLARED_IN_FORCE = a_declaration_answers_in_force_before_the_embeddings_it_made_due, "136 (lakelands#2265): a declaration that makes embeddings due answers once it is in force, before they are made: as of its answer `vector_coverage` counts its records due and the record whose text the backend holds holds no vector; the lake then makes every one by itself, each text once", embedding }
 check! { EMBED_SWEEP_REKEYED = a_rekey_while_a_type_is_embedded_leaves_every_record_embedded_once, "022, extended, and 027: a re-key that lands while the embeddings a declaration made due over its type are being made answers at once, and every record is then embedded under its new key, each text once", embedding }
 
@@ -1168,7 +1170,7 @@ async fn a_declaration_in_force_is_swept_wherever_its_caller_left(store: Store) 
             let m = lakelands_api::write::Migration::to(to.clone());
             let report = l.cat.migrate(&l.own, m.clone()).await;
             let report = report.must("the preflight")?.data.report_id;
-            let mut declared: Caller<'_, Held> = match door {
+            let declared: Caller<'_, Held> = match door {
                 "declare" => Box::pin(async { l.declare(to).await.map(drop) }),
                 "migrate" => Box::pin(async {
                     let applied = l.cat.migrate_apply(&l.own, m, &report).await;
@@ -1180,19 +1182,7 @@ async fn a_declaration_in_force_is_swept_wherever_its_caller_left(store: Store) 
                     added.must("adding `vec`").map(drop)
                 }),
             };
-            // The caller goes away at its wait number `left`, or is answered.
-            let mut waits = 0;
-            answered = std::future::poll_fn(|cx| {
-                let polled = declared.as_mut().poll(cx);
-                waits += 1;
-                match polled {
-                    Poll::Ready(held) => Poll::Ready(held.map(|()| true)),
-                    Poll::Pending if waits == left => Poll::Ready(Ok(false)),
-                    Poll::Pending => Poll::Pending,
-                }
-            })
-            .await?;
-            drop(declared);
+            answered = left_at(left, declared).await?;
             let of_ty = ty.as_str().into();
             let covers = || store.vector_coverage(&of_ty);
             let stands = || async { covers().await.is_ok_and(|c| !c.is_empty()) };
@@ -1212,6 +1202,78 @@ async fn a_declaration_in_force_is_swept_wherever_its_caller_left(store: Store) 
         }
         ensure!(in_force > 0, "`{door}` came in force after its caller left");
     }
+    Ok(())
+}
+
+/// Poll `call` until its caller goes away at its wait number `left`, or is
+/// answered: whether it was.
+async fn left_at(left: u32, mut call: Caller<'_, Held>) -> Result<bool, Failure> {
+    let mut waits = 0;
+    std::future::poll_fn(|cx| {
+        let polled = call.as_mut().poll(cx);
+        waits += 1;
+        match polled {
+            Poll::Ready(held) => Poll::Ready(held.map(|()| true)),
+            Poll::Pending if waits == left => Poll::Ready(Ok(false)),
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await
+}
+
+async fn a_stored_record_is_embedded_wherever_its_caller_left(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    l.declare(titled("noted", 2)).await?;
+    let (mut left, mut stored, mut answered) = (0, 0, false);
+    while !answered {
+        left += 1;
+        let key = format!("n{left}");
+        let title = json!({"title": format!("left at wait {left}")});
+        let wrote = Box::pin(async { l.upsert("noted", &key, title).await.map(drop) });
+        answered = left_at(left, wrote).await?;
+        // One that was never stored owes no vector.
+        if !came(|| async { l.read("noted", &key).await.is_ok() }).await {
+            continue;
+        }
+        stored += u32::from(!answered);
+        let vec = settled_of(store.as_ref(), "noted").await?;
+        ensure!(
+            vec.due == 0,
+            "a record stored, its caller gone at wait {left}, is embedded with no later \
+             write; vector_coverage answered {vec:?}"
+        );
+    }
+    ensure!(stored > 0, "a record was stored after its caller left");
+    Ok(())
+}
+
+async fn a_stored_setting_has_its_index_built_wherever_its_caller_left(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let (mut left, mut stored, mut answered) = (0, 0, false);
+    while !answered {
+        left += 1;
+        let ty = format!("row_{left}");
+        l.declare(crate::fixture::type_of(&ty, &[("n", StorageKind::Number)]))
+            .await?;
+        l.upsert(&ty, "r", json!({"n": 1})).await?;
+        let key = format!("sort_index.{ty}");
+        let set = Box::pin(async { l.set(&key, json!(["n"])).await.map(drop) });
+        answered = left_at(left, set).await?;
+        if !came(|| async { l.read("sys.setting", &key).await.is_ok() }).await {
+            continue;
+        }
+        stored += u32::from(!answered);
+        let whole = || async {
+            let d = l.describe_type(&ty).await;
+            d.is_ok_and(|d| d.lifecycle.building.is_empty())
+        };
+        ensure!(
+            came(whole).await,
+            "a setting stored, its caller gone at wait {left}, has its index built with no \
+             later write; `describe` still names a field `building`"
+        );
+    }
+    ensure!(stored > 0, "a setting was stored after its caller left");
     Ok(())
 }
 
