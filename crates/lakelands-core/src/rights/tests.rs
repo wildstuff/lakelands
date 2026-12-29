@@ -628,10 +628,10 @@ fn a_quarantined_cell_is_read_as_its_field_and_lowered_by_a_hiding_on_either_rec
         |v: serde_json::Value| -> BTreeMap<FieldName, Value> { serde_json::from_value(v).unwrap() };
     let sent = cells(json!({"amount": "x", "iban": "DE00", "verdict": "ok", "ghost": 1}));
     let came = [FieldName::from("verdict"), FieldName::from("ghost")];
-    let (shown, masked) = held(&who).quarantined_cells(&invoice(), &sent, &came, None);
+    let (shown, masked) = held(&who).quarantined_cells(&invoice(), &sent, &came, None, &[]);
     assert_eq!(shown.keys().collect::<Vec<_>>(), ["amount"]);
     assert_eq!(masked, ["ghost", "iban", "verdict"].map(FieldName::from));
-    let (_, masked) = held(&who).quarantined_cells(&invoice(), &sent, &[], None);
+    let (_, masked) = held(&who).quarantined_cells(&invoice(), &sent, &[], None, &[]);
     assert_eq!(
         masked,
         [FieldName::from("iban")],
@@ -651,7 +651,7 @@ fn a_quarantined_cell_is_read_as_its_field_and_lowered_by_a_hiding_on_either_rec
     let sight = held(&who);
     let amount = |cells: &BTreeMap<FieldName, Value>, live: Option<&BTreeMap<FieldName, Value>>| {
         sight
-            .quarantined_cells(&invoice(), cells, &[], live)
+            .quarantined_cells(&invoice(), cells, &[], live, &[])
             .0
             .contains_key("amount")
     };

@@ -174,7 +174,7 @@ impl<'a> Reader<'a> {
                     at: self.position.next(),
                     ty: m.to.name.clone(),
                     renames: m.renames.clone(),
-                    to: None,
+                    ..Renamed::default()
                 });
                 let left = Sight::reading(asked.clone(), &renames, None, o);
                 if self.sight.holds_only() || !left.would_show(&m.to) {
@@ -280,7 +280,11 @@ impl<'a> Reader<'a> {
         // A call of a verb withdrawn since is judged by the lake at its
         // proposal, as a withdrawal is.
         let gone = matches!(&logged, ProposedWrite::Call { verb, .. } if o.verb(verb).is_err());
-        let was = match moved && kept || gone {
+        // A hiding selects also by the values it stood for there.
+        let renamed = |ty| self.shape.renames.iter().any(|r| r.at > at && &r.ty == ty);
+        let hid = matches!(&logged, ProposedWrite::Upsert { ty, .. }
+            if self.sight.hides(ty) && renamed(ty));
+        let was = match moved && kept || gone || hid {
             true => match self.ontology_at(at) {
                 Some(was) => Some(was),
                 None => return Ok(None),
@@ -579,8 +583,10 @@ impl<'a> Reader<'a> {
                     .unwrap_or_default();
                 let mut made = before.clone();
                 made.extend(patch.clone());
+                // Its values are as proposed: as the hidings stood there too.
+                let was = then.map(|(s, _)| s.lowered(ty, &made));
                 let low = [&before, &made].map(|f| self.sight.lowered(ty, f));
-                let told = |f: &FieldName| low.iter().all(|l| !l.contains_key(f));
+                let told = |f: &FieldName| low.iter().chain(&was).all(|l| !l.contains_key(f));
                 // A period's date is told where the periods are (090).
                 let setting = ty.as_str() == lakelands_api::seam::SETTING_TYPE;
                 let field = |f: &FieldName| match ["from", "period"].contains(&f.as_str()) {

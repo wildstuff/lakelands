@@ -7,9 +7,10 @@
 //! is built from it, is absent or masked, at every door.
 
 use lakelands_api::ontology::StorageKind::{Number, Text};
-use lakelands_api::write::{Change, ChangeTo, Outcome, ProposedWrite};
+use lakelands_api::write::{Change, ChangeTo, Outcome, ProposedWrite, ValueTypeMigration};
 
 use super::only::{de, finds, get, hit_keys, holder};
+use super::quarantine::{fed, kept};
 use crate::fixture::{derived, reference, source_record, sourced, step};
 use crate::prelude::*;
 
@@ -22,6 +23,7 @@ check! { HIDDEN_NOT_WRITTEN = a_field_hidden_where_a_condition_holds_is_not_writ
 check! { HIDING_UNAPPLIED = a_hiding_on_a_field_its_holder_may_not_read_is_not_applied, "006: a hiding whose condition field its holder may not read, or that lowers its own condition field, a key field or one its `only` names, or that is held on a view, refuses `get`, `find` and `search` of the type as invalid, naming the type and never the field; a view that reads such a type is computed with every field the hiding names hidden on every record" }
 check! { HIDDEN_DESCRIBED = describe_tells_the_holder_where_a_field_is_hidden, "006: `describe_type` tells the holder of a hiding each field it lowers, and what is built from it, with the condition field and its values, the field's access kept as the type gives it, and a schema hash of its own; a reader without the hiding is told none" }
 check! { HIDDEN_AS_OF = a_read_as_of_a_position_judges_a_hiding_by_the_condition_then, "006: a read as of a position selects a record by its condition field then, so a record selected since is answered its field as of before and not at the head; the hiding follows a rename of its condition field" }
+check! { HIDDEN_VALUE_RENAMED = a_hiding_follows_its_values_through_a_value_types_renames, "006, 085 and 109: a hiding that names a value of its condition field selects the records that hold it under the name a value type's migration gave it, before the rename and after, whichever of the two names it gives, a record written since included: `get`, `find`, a pattern query and a lexical search as of before the rename and at the head, and the listing of a write proposed before it, answer its holder no hidden field there, and every other record whole; a quarantined row and a proposed new record, whose values stay as they were sent, are selected by the values the hiding stands for where they were sent and at the head, a field renamed before or after included" }
 check! { HIDDEN_SEARCH_AS_OF = a_search_as_of_a_position_matches_no_field_hidden_on_a_record_selected_then, "006 and 025: a search as of a position, lexical or by vector, reaches no field on a record its condition field selects there or at the head: it is neither matched nor ranked by one, named in its matches or answered it, before the record was selected and after, its fields and its link type renamed since; every other record is found and answered as at any position" }
 check! { HIDDEN_RERANKED = a_reranked_window_neither_ranks_nor_reranks_by_a_field_hidden_where_a_condition_holds, "006 and 067: a hybrid search with `rerank` ranks a selected record in its first stage and its second by its fields as told: it scores as a twin that holds no hidden field, is answered and named in its matches without it, and is handed the reranker without its text; its other fields still rank it" }
 check! { HIDDEN_NO_EDGE = an_edge_built_from_a_field_hidden_where_a_condition_holds_is_not_walked_there, "006 and 044: a walk over a relation derived from a field hidden on the selected records, or carried by a reference field hidden there, crosses no edge of a selected record, out or in; on any other record the edge stands" }
@@ -614,6 +616,119 @@ async fn noted(l: &Lake, who: &Principal, asked: Value) -> Result<Vec<(String, f
 fn told_hits(said: &[(String, f64)]) -> String {
     let told: Vec<&str> = said.iter().map(|h| h.0.as_str()).collect();
     told.join(" ")
+}
+
+/// The keys of the chunks whose `body` `who` is told as of `at`: by `get`,
+/// `find`, a pattern query and a lexical search, and in the proposals listed.
+async fn bodies(l: &Lake, who: &Principal, at: Option<Position>) -> Result<String, Failure> {
+    let keys = ["k1", "k2", "k3"];
+    let told = |v: Value| {
+        let mut held = Vec::from(keys);
+        held.retain(|k| v.to_string().contains(&format!("taxi {k}")));
+        held.concat()
+    };
+    let mut got = Vec::new();
+    for key in keys {
+        // k3 is written after the rename.
+        got.push(get(l, who, "chunk", key, at).await.ok().map(|r| r.data));
+    }
+    let ty = TypeName::from("chunk");
+    let found = l.cat.find(who, &ty, de(json!({"as_of": at}))).await;
+    let found = found.must("a find")?.data;
+    let p = json!({"start": {"type": "chunk"}, "as_of": at,
+                   "project": {"as": "rows", "fields": ["chunk.body"]}});
+    let queried = l.cat.query(who, de(p)).await.must("a query")?.data;
+    let asked = json!({"mode": "lexical", "text": "taxi", "as_of": at});
+    let hits = hit_keys(&search(l, who, asked).await?).replace('k', "taxi k");
+    let listed = l.cat.proposals(who, Default::default()).await;
+    let listed = json!(listed.must("a listing")?.data);
+    let all = [
+        json!(got),
+        json!(found),
+        json!(queried),
+        json!(hits),
+        listed,
+    ];
+    Ok(all.map(told).join(" "))
+}
+
+const KEPT: [&str; 3] = ["chunk", "early", "late"];
+
+async fn a_hiding_follows_its_values_through_a_value_types_renames(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let mut level = json!({"name": "level", "kind": "text", "one_of": ["closed", "open"]});
+    let m: ValueTypeMigration = de(json!({"to": level, "renames": [["secret", "closed"]]}));
+    level["declare"] = json!("value_type");
+    level["one_of"] = json!(["secret", "open"]);
+    l.declare_json(level).await?;
+    let decl = |ty: &str, doc: &str| {
+        let mut doc = field(doc, Text);
+        doc.ty.value_type = Some("level".into());
+        type_decl(ty, vec![doc, searchable("body")])
+    };
+    // Kept as sent, no record at their keys: `early` renames `doc` before
+    // the value's rename, `late` after it.
+    for ty in KEPT {
+        l.declare(decl(ty, "doc")).await?;
+        for (key, doc) in [("1", "secret"), ("2", "open")] {
+            let sent = json!({"doc": doc, "body": format!("{ty} q{key}"), "zz": 1});
+            let sent = vec![source_record(ty, &format!("q{key}"), sent)];
+            let id = format!("{ty}{key}");
+            let row = fed(&l, &l.own, "feed", kept(&id), sent).await;
+            row.must("a row")?;
+            let patch = json!({"doc": doc, "body": format!("{ty} p{key}")});
+            let key = format!("p{key}");
+            let write = json!({"write": "upsert", "type": ty, "key": key, "patch": patch});
+            let proposed = l.cat.propose(&l.own, de(write), "ours".into()).await;
+            proposed.must("the proposal of a new record")?;
+        }
+    }
+    for (key, doc) in [("k1", "secret"), ("k2", "open")] {
+        let fields = json!({"doc": doc, "body": format!("taxi {key}")});
+        l.upsert("chunk", key, fields).await?;
+        let patch = json!({"body": format!("taxi {key} again")});
+        let write = de(json!({"write": "upsert", "type": "chunk", "key": key, "patch": patch}));
+        let proposed = l.cat.propose(&l.own, write, "ours".into()).await;
+        proposed.must("the proposal")?;
+    }
+    let tag = [("doc", "tag")];
+    l.migrate_renaming(decl("early", "tag"), &tag).await?;
+    let before = store.head().await.must("the head")?;
+    let report = l.cat.migrate_value_type(&l.own, m.clone()).await;
+    let id = report.must("the rename's preflight")?.data.report_id;
+    let applied = l.cat.migrate_value_type_apply(&l.own, m, &id).await;
+    applied.must("the rename")?;
+    l.migrate_renaming(decl("late", "tag"), &tag).await?;
+    let since = json!({"doc": "closed", "body": "taxi k3"});
+    l.upsert("chunk", "k3", since).await?;
+    let mut said = Vec::new();
+    for value in ["closed", "secret"] {
+        let hide = json!([{"field": "doc", "values": [value], "fields": {"body": "none"}}]);
+        let hides = json!({"default": "write", "hide_where": hide});
+        let types = json!({"chunk": hides, "early": hides, "late": hides});
+        let grants = json!({"default": "read", "review": true, "ingest": true, "types": types});
+        let who = holder(store.as_ref(), value, grants);
+        let then = bodies(&l, &who, Some(before)).await?;
+        let told = [then, bodies(&l, &who, None).await?];
+        if told != ["k2 k2 k2 k2 k2"; 2] {
+            said.push(format!("`{value}`: {told:?}"));
+        }
+        let rows = l.cat.quarantined(&who, Default::default()).await;
+        let listed = l.cat.proposals(&who, Default::default()).await;
+        let all = json!([rows.must("the rows")?.data, listed.must("a listing")?.data]).to_string();
+        for ty in KEPT {
+            for kept in ["q1", "q2", "p1", "p2"] {
+                if all.contains(&format!("{ty} {kept}")) != kept.ends_with('2') {
+                    said.push(format!("`{value}`: {ty} {kept}"));
+                }
+            }
+        }
+    }
+    ensure!(
+        said.is_empty(),
+        "`body` must be told of the open alone: {said:?}"
+    );
+    Ok(())
 }
 
 async fn a_search_as_of_a_position_matches_no_field_hidden_on_a_record_selected_then(

@@ -843,6 +843,7 @@ fn renamed() -> Renamed {
         ty: "invoice".into(),
         renames: vec![("a".into(), "b".into())],
         to: Some("bill".into()),
+        ..Renamed::default()
     }
 }
 

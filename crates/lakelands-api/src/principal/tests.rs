@@ -111,6 +111,7 @@ fn only_follows_renames_and_two_names_that_differ_admit_nothing() {
             .map(|(a, b)| ((*a).into(), (*b).into()))
             .collect(),
         to: to.map(Into::into),
+        ..Renamed::default()
     };
     let only = |pairs: &[(&str, &str)]| TypeGrants {
         only: pairs
@@ -164,8 +165,8 @@ fn a_verb_grant_stays_with_the_type_name_it_is_given_under() {
     let renamed = Renamed {
         at: Position(4),
         ty: "invoice".into(),
-        renames: Vec::new(),
         to: Some("bill".into()),
+        ..Renamed::default()
     };
     let verbs = |names: &[&str]| TypeGrants {
         verbs: names.iter().map(|n| (*n).into()).collect(),
@@ -196,13 +197,13 @@ fn a_set_follows_renames_and_two_names_admit_only_what_both_sets_hold() {
             at: Position(3),
             ty: "claim".into(),
             renames: vec![("owner".into(), "holder".into())],
-            to: None,
+            ..Renamed::default()
         },
         Renamed {
             at: Position(5),
             ty: "expense".into(),
-            renames: Vec::new(),
             to: Some("claim".into()),
+            ..Renamed::default()
         },
     ];
     let set = |f: &str, values: &[&str], whole| TypeGrants {
@@ -255,8 +256,8 @@ fn dating_by_a_hidden_valid_time_holds_only_where_every_name_of_the_type_says_it
     let renamed = [Renamed {
         at,
         ty: "quote".into(),
-        renames: Vec::new(),
         to,
+        ..Renamed::default()
     }];
     let at = |quote: Option<bool>, offer: bool| {
         let mut g = Grants::default();
@@ -279,8 +280,8 @@ fn key_or_listing_only_holds_where_any_name_of_the_type_says_it() {
     let renamed = [Renamed {
         at: Position(4),
         ty: "quote".into(),
-        renames: Vec::new(),
         to: Some("offer".into()),
+        ..Renamed::default()
     }];
     let at = |quote: bool, offer: bool| {
         let held = |yes| TypeGrants {
@@ -322,4 +323,79 @@ fn a_grant_refuses_a_key_it_does_not_know_at_every_level() {
         "key_or_listing_only": true}}});
     let read: Grants = serde_json::from_value(whole.clone()).unwrap();
     assert_eq!(serde_json::to_value(&read).unwrap(), whole);
+}
+
+/// A type's values renamed at `at`, in field `f`.
+fn values(at: u64, ty: &str, f: &str, pairs: &[(&str, &str)]) -> Renamed {
+    let pairs = pairs.iter().map(|(a, b)| ((*a).into(), (*b).into()));
+    Renamed {
+        at: Position(at),
+        ty: ty.into(),
+        values: [(f.into(), pairs.collect())].into(),
+        ..Renamed::default()
+    }
+}
+
+/// What a hiding of `ty` on `field`, naming `given`, selects at `at`.
+fn hides(list: &[Renamed], ty: &str, (field, given): (&str, &str), at: Option<u64>) -> String {
+    let hide = serde_json::json!({"field": field, "values": [given], "fields": {"body": "none"}});
+    let g = serde_json::json!({"types": {ty: {"hide_where": [hide]}}});
+    let mut g: Grants = serde_json::from_value(g).unwrap();
+    g.follow(list, at.map(Position));
+    let held = g.types.values().flat_map(|t| &t.hide_where);
+    let said =
+        held.map(|h| format!("{} {:?}", h.field, h.values).replace(['"', '{', '}', ','], ""));
+    Vec::from_iter(said).join(", ")
+}
+
+#[test]
+fn a_hiding_follows_its_values_through_their_renames() {
+    let step = |at, pairs: &[_]| values(at, "note", "doc", pairs);
+    let doc = |list: &[Renamed], given, at| hides(list, "note", ("doc", given), at);
+    let chain = [step(3, &[("a", "b")]), step(5, &[("b", "c")])];
+    assert_eq!(doc(&chain, "c", Some(2)), "doc a b c");
+    assert_eq!(doc(&chain, "a", Some(4)), "doc a b");
+    assert_eq!(doc(&chain, "a", None), "doc a c");
+    // Every pair of a step at once: a swap ends where it began.
+    let swap = [step(3, &[("a", "b"), ("b", "a")]), step(5, &[("b", "z")])];
+    assert_eq!(doc(&swap[..1], "a", None), "doc a b");
+    assert_eq!(doc(&swap, "z", Some(2)), "doc a z");
+    // Merged onto a value in use, it stands for both before the step.
+    let merge = [step(3, &[("a", "c")])];
+    assert_eq!(doc(&merge, "c", Some(2)), "doc a c");
+    assert_eq!(doc(&merge, "c", None), "doc c");
+    // A value used again after its rename away is another value.
+    assert_eq!(doc(&chain[..1], "b", None), "doc b");
+    // Another field's, and another type's, are not its own.
+    assert_eq!(hides(&chain, "note", ("tag", "a"), None), "tag a");
+    assert_eq!(hides(&chain, "memo", ("doc", "a"), None), "doc a");
+}
+
+#[test]
+fn a_hiding_follows_its_values_under_the_names_its_field_and_type_bore() {
+    let step = |at, ty, f, a, b| values(at, ty, f, &[(a, b)]);
+    let first = step(3, "x", "doc", "a", "b");
+    let then = step(5, "x", "level", "b", "c");
+    let mut list = [first.clone(), values(4, "x", "doc", &[]), then];
+    list[1].renames = vec![("doc".into(), "level".into())];
+    assert_eq!(hides(&list, "x", ("doc", "a"), None), "level a c");
+    assert_eq!(hides(&list, "x", ("level", "c"), Some(2)), "doc a b c");
+    let (then, other) = (step(5, "y", "doc", "b", "c"), step(6, "x", "doc", "c", "n"));
+    let mut list = [first, values(4, "x", "doc", &[]), then, other];
+    list[1].to = Some("y".into());
+    // Under the type's name then; a later type of its old name is another.
+    assert_eq!(hides(&list, "x", ("doc", "a"), None), "doc a, doc a c");
+    assert_eq!(hides(&list, "y", ("doc", "c"), Some(2)), "doc a b c, doc c");
+}
+
+#[test]
+fn what_admits_records_keeps_the_values_it_is_given() {
+    let held = serde_json::json!({"types": {"note": {
+        "only": {"doc": "a"}, "only_any": {"doc": ["a"]}, "writes_only": {"doc": "a"}}}});
+    let g: Grants = serde_json::from_value(held).unwrap();
+    for at in [None, Some(Position(2))] {
+        let mut followed = g.clone();
+        followed.follow(&[values(3, "note", "doc", &[("a", "b"), ("c", "a")])], at);
+        assert_eq!(followed, g);
+    }
 }

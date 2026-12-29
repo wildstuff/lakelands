@@ -259,7 +259,9 @@ sealed: `erasable` is never taken off a field (058).
 where it would lower it on either record the row touches, as a write is
 refused a field hidden on its record before or after it:
 - where the `G` cell as sent holds one of the hiding's values, the
-  record the row would leave;
+  record the row would leave: one of those the hiding stands for at the
+  position the row was sent at, or at the head, since a value type's
+  renames never touch a cell (109);
 - where the live record at its type and key, at the head, is selected;
 - and where the `G` cell is there but is not a text or reference value,
   since a value that does not fit `G` cannot be told not to select.

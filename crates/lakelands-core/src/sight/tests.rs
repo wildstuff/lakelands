@@ -87,9 +87,9 @@ fn a_sight_is_made_with_its_grants_followed_and_its_references_hidden() {
     let declared = declared();
     let renamed = Renamed {
         ty: "invoice".into(),
-        to: None,
         renames: vec![("was".into(), "n".into())],
         at: Position(3),
+        ..Renamed::default()
     };
     let sight = Sight::new(who(), &[renamed], None, &declared);
     let invoice = sight.ty(&"invoice".into()).expect("shown");

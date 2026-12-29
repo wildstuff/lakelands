@@ -425,7 +425,17 @@ it is in force from 0.20.0 (lakelands#1354).
   on a field its holder may not read would, applied, tell it which
   records hold which values of that field.
 - **A hiding follows its fields' renames,** `G` and every `F`, as every
-  grant does (104).
+  grant does (104), and the renames of `G`'s values. Where a value type's
+  migration renames values, a value the hiding names stands for what the
+  migrations up to a position made of it, and for every value a later one
+  makes into one of those, under the names `G` and its type bore at each.
+  So it selects the same records as of before a rename and after,
+  whichever name it gives. A value the lake keeps as it was sent, in a
+  quarantined row (085) or a proposed write, is under no migration: it is
+  selected by the values the hiding stands for where it was sent and by
+  those at the head, either being enough. `only`, `only_any` and
+  `writes_only` permit, and keep the values they are given: a rename that
+  merges two values could widen them.
 - **One rule: every read is evaluated over the record as its reader is
   told it.** On a selected record `F` and everything built from it, a
   derived or computed field and a vector embedded from it (104), are
@@ -439,7 +449,7 @@ it is in force from 0.20.0 (lakelands#1354).
 | a probe | probing `F` is allowed, since the holder reads it on other records; it reads null on a selected one, so it tells nothing of it. |
 | a view | a view that reads `F` is computed for this reader from the records as told, never read kept; a set over such a view is this reader's only where nothing it reads is held from it (066). |
 | a derived relation, a walk | an edge derived from `F` does not exist on a selected record (044). |
-| a proposal | listed as told; a reviewer not told a proposal whole is refused its accept, as above. A record's proposed call is judged over the record and by the declarations as they stood when the call was proposed as well as by those now (064). |
+| a proposal | listed as told; a reviewer not told a proposal whole is refused its accept, as above. What it proposes is judged under the hiding where it was proposed and at the head. A record's proposed call is judged over the record and by the declarations as they stood when the call was proposed as well as by those now (064). |
 | a subscription | the names of the fields a change moved are told per record, not per type. |
 | the change feed | judged event by event, as told: a principal with a hiding does not read everything. |
 | an export, a backup | unchanged: they take no principal and are the host's. |
@@ -458,6 +468,9 @@ What it costs and what it tells, accepted with it:
    grant gives.
 5. The condition is equality to a fixed set of values, and nothing
    richer.
+6. A value that is swapped with another, or used again after its rename,
+   may select more records than the hiding's author meant, never fewer.
+   Its holder is told the values followed in its description.
 
 **Why.** A host keeps the text of documents of many kinds in one type,
 one record a chunk, each naming the record its document was filed

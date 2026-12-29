@@ -910,11 +910,7 @@ impl Lake {
                 let act = match met {
                     Some(met) => met,
                     None => {
-                        let key = (RENAMES.to_owned(), Digest::zero());
-                        let renames = match staged.outputs.get(&key).and_then(|l| l.last()) {
-                            Some((_, list)) => renames_in(Some(list.clone()))?,
-                            None => renames_in(view.output(RENAMES, &key.1)?.map(|(_, l)| l))?,
-                        };
+                        let renames = renames_met(view, staged)?;
                         let fixed = crate::remove::Fixed::of(&w.ontology, &renames, act.at);
                         let chain = crate::remove::chain(self, view, &act)?;
                         let mut act = crate::remove::Removal {
@@ -1050,19 +1046,7 @@ impl Lake {
                 // The lake's list of renames takes the fields this migration
                 // renames, and each link type a renamed relation moves.
                 let renamed = lakelands_core::links::renamed(migration, e.position);
-                if !renamed.is_empty() {
-                    let key = (RENAMES.to_owned(), Digest::zero());
-                    let mut list = match staged.outputs.get(&key).and_then(|l| l.last()) {
-                        Some((_, list)) => renames_in(Some(list.clone()))?,
-                        None => renames_in(view.output(RENAMES, &key.1)?.map(|(_, l)| l))?,
-                    };
-                    list.extend(renamed);
-                    let list = serde_json::json!(list);
-                    projection.put_output(RENAMES, &key.1, &list, e.position)?;
-                    // No step reads the renames: the last list is all that
-                    // is kept of them.
-                    staged.outputs.insert(key, vec![(e.position, list)]);
-                }
+                list_renames(view, projection, staged, renamed, e.position)?;
                 let step = Migrated::new(&w.ontology, e.position, before, migration, rekeyed)
                     .filling(&w.ontology, e);
                 // A quarantined record's cells and type are named as the
@@ -1103,6 +1087,8 @@ impl Lake {
                 declared_by(&mut w.ontology, e);
                 projection.put_declaration(&decl, *version, None, e.position)?;
                 let step = Values::new(&w.ontology, e.position, &declaration.name, renames);
+                // A hiding follows the values each type's fields are renamed.
+                list_renames(view, projection, staged, step.listed(), e.position)?;
                 // What reads a renamed value is computed again, as of this
                 // event, at the flush: a derived field, one computed by a
                 // function, an embedding, whose calls are owed with this
@@ -2089,6 +2075,35 @@ fn put_list(
     Ok(())
 }
 
+/// The lake's list of renames as this fold has met it.
+fn renames_met(view: &dyn ProjectionView, staged: &Staged) -> Result<Vec<Renamed>> {
+    let key = (RENAMES.to_owned(), Digest::zero());
+    renames_in(match staged.outputs.get(&key).and_then(|l| l.last()) {
+        Some((_, list)) => Some(list.clone()),
+        None => view.output(RENAMES, &key.1)?.map(|(_, l)| l),
+    })
+}
+
+/// Adds `renamed`, the renames of the event at `p`, to the lake's list. No
+/// step reads them: the last list is all that is kept.
+fn list_renames(
+    view: &dyn ProjectionView,
+    projection: &dyn lakelands_api::engine::ProjectionStore,
+    staged: &mut Staged,
+    renamed: Vec<Renamed>,
+    p: Position,
+) -> Result<()> {
+    if renamed.is_empty() {
+        return Ok(());
+    }
+    let mut list = renames_met(view, staged)?;
+    list.extend(renamed);
+    let (key, list) = (Digest::zero(), serde_json::json!(list));
+    projection.put_output(RENAMES, &key, &list, p)?;
+    (staged.outputs).insert((RENAMES.to_owned(), key), vec![(p, list)]);
+    Ok(())
+}
+
 /// The types whose records `declaration`, over `o`, computes again: whose
 /// fields name a function declared again, and a type in force declared
 /// again with other computed fields (saying `write` where nothing was said
@@ -2251,6 +2266,20 @@ impl Values {
             fields,
             renames: renames.iter().cloned().collect(),
         }
+    }
+
+    /// What the lake's list of renames takes of the step, an entry a type;
+    /// none where it renames nothing.
+    fn listed(&self) -> Vec<Renamed> {
+        let pairs = Vec::from_iter(self.renames.clone());
+        let types = self.fields.iter().filter(|_| !pairs.is_empty());
+        let listed = types.map(|(ty, fields)| Renamed {
+            at: self.at,
+            ty: ty.clone(),
+            values: fields.iter().map(|f| (f.clone(), pairs.clone())).collect(),
+            ..Renamed::default()
+        });
+        listed.collect()
     }
 
     /// A record after the step: each field it renames in that holds an
