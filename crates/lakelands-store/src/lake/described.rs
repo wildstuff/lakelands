@@ -22,8 +22,10 @@
 //!
 //! What moves without an event is told at each answer: the pages sorted
 //! whole, as this handle tallies them, and a host setting's value in
-//! force on the answer's clock. A description where a view's state told
-//! whether the view is kept is not kept at all. The key is the whole
+//! force on the answer's clock. A description of the lake where a view's
+//! state told whether the view is kept is kept too, for a reader that only
+//! looks at what is declared, and is never answered: that state moves with
+//! the records. One of a type is not kept then. The key is the whole
 //! principal: what it may create is told by its writer, not its grants
 //! alone.
 
@@ -84,7 +86,7 @@ impl Described for TypeDescription {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Answered {
     /// Whether a view's state at the read told whether the view is kept:
-    /// such a description is not kept.
+    /// such a description is never answered again.
     pub(crate) read_state: bool,
     /// By type, in the description's order, the fields its reader is told
     /// the pages sorted whole by.
@@ -143,9 +145,11 @@ impl Lake {
     }
 
     /// The lake's description as kept for `who`, shared, for a reader that
-    /// only looks at it; none where nothing is kept. The pages sorted whole
-    /// and a host setting's value in force are not current in it: those are
-    /// told at an answer ([`Answered::tell`]).
+    /// only looks at what is declared; none where nothing is kept. The pages
+    /// sorted whole and a host setting's value in force are not current in
+    /// it, those told at an answer ([`Answered::tell`]), and neither is a
+    /// view state in it (kept, stranded, cut), which moves with the records:
+    /// its reader takes the types, fields, object sets and triggers alone.
     pub(crate) fn kept_description(
         &self,
         who: &Principal,
@@ -184,8 +188,10 @@ impl Lake {
     }
 
     /// Keep `data`, told to `who` of `ty` at the head at `at`, unless a
-    /// drop came since the read began (`drops`), the head's shape is not
-    /// known to hold for `at`, or a view's state told it.
+    /// drop came since the read began (`drops`) or the head's shape is not
+    /// known to hold for `at`. One a view's state told is kept of the lake
+    /// only, and not again while it holds: what a looker reads of it has
+    /// not moved, so it is not copied at each answer.
     pub(crate) fn keep_described<D: Described>(
         &self,
         (who, ty): (&Principal, Option<&TypeName>),
@@ -193,11 +199,14 @@ impl Lake {
         data: &D,
         answered: Answered,
     ) {
+        if answered.read_state && (ty.is_some() || self.shared::<D>(who, ty).is_ok()) {
+            return;
+        }
         let mut held = lock(&self.shapes);
         let ended = held
             .ended
             .is_some_and(|(from, to)| (from..=to).contains(&at.0));
-        if answered.read_state || !self.is_writer() || !ended || held.described.drops != drops {
+        if !self.is_writer() || !ended || held.described.drops != drops {
             return;
         }
         let memo = &mut held.described;
