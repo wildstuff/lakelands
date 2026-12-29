@@ -554,10 +554,12 @@ interface types {
         withdraw(withdrawal),
     }
 
-    /// A type, a trigger, a verb, an object set or a function taken out of
-    /// force from the withdrawal's position on; a read as of before still
-    /// sees it. A type leaves once it holds no live record and nothing in
-    /// force names it, the link types of its relations with it.
+    /// A type, a borrowed type (a `borrow`), a trigger, a verb, an object
+    /// set, a function or a shared field (a `value-type`) taken out of force
+    /// from the withdrawal's position on; a read as of before still sees it.
+    /// A type leaves once it holds no live record and nothing in force names
+    /// it, the link types of its relations with it. A shared field leaves
+    /// once no field in force is of it.
     record withdrawal {
         kind: declaration-kind,
         name: string,

@@ -476,9 +476,8 @@ frees its place at once, in its own window: a refusal after it in the
 same window is judged against the bound as if the window had been cut
 between them, so where the store cuts does not change the answer.
 
-**A redeclared type** keeps its quarantined records, and no declaration
-withdraws a type (027 withdraws triggers, verbs, sets and functions), so
-no change of shape closes one. Its cells are read
+**A redeclared type** keeps its quarantined records: no change of shape
+closes one. Its cells are read
 under the shape at the head, through the type's and its fields' renames,
 as above, and a resubmission is judged under it.
 
