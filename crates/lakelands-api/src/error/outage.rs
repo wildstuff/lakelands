@@ -1252,7 +1252,7 @@ impl Situation {
             }
             T::AnswerHeld { retry, .. } => {
                 let send = match retry {
-                    Some(Resent::OtherKey) => S::OtherKey,
+                    Some(Resent::OtherKey) => S::UnderKey,
                     Some(Resent::Propose) => S::Propose,
                     Some(Resent::Unknown(_)) | None => S::Unknown,
                 };

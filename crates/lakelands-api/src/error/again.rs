@@ -58,10 +58,10 @@ impl Error {
     }
 
     /// What the failed call left in the lake. It speaks of the step that
-    /// raised the error: a call made of several writes, an ingest's later
-    /// window or an erasure's later turn, may answer `Nothing` of a
-    /// refusal or a situation after earlier ones were written, unless the
-    /// error says so.
+    /// raised the error. Of a call made of several writes, an ingest of
+    /// more than one window or an erasure of more than one turn, an outage
+    /// in a later one may answer `Nothing` after earlier ones were written,
+    /// or `All` while what was to follow is not.
     pub fn written(&self) -> Written {
         self.answers().1
     }

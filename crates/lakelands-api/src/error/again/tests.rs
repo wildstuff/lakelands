@@ -159,7 +159,6 @@ fn a_refusal_says_which_migration_it_asks_for() {
         asks(&accepting(e), &[needed]);
     }
     asks(&Error::not_granted(), &[]);
-    asks(&Error::not_granted(), &[]);
 }
 
 /// A refused set asks for the migrations of the problems it holds, each

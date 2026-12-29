@@ -462,7 +462,7 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
             W::All,
         ),
         (run(Retry::Call, behind()), S::AsIs, W::Nothing),
-        (held(Some(Resent::OtherKey)), S::OtherKey, W::All),
+        (held(Some(Resent::OtherKey)), S::UnderKey, W::All),
         (held(Some(Resent::Propose)), S::Propose, W::All),
         (
             held(Some(Resent::Unknown("later".into()))),
