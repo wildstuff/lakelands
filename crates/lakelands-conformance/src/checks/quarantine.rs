@@ -668,9 +668,20 @@ async fn each_refusal_of_a_rule_of_the_record_is_quarantined_as_it_is_refused(
         let delivery = format!("t{i}");
         let with = fed(&l, who, "erp", kept(&delivery), vec![record]).await;
         let q = row_of(&l, &l.own, qid("erp", &delivery, 0)).await?;
+        // The field a `written_once` names is told and never stored
+        // (lakelands#2377), so a row of an older build is this one.
+        let mut stored = (**error).clone();
+        if let Error::Refused {
+            reason: Refusal::Constraint(said),
+            ..
+        } = &mut stored
+            && let Case::WrittenOnce { field, .. } = &mut said.case
+        {
+            *field = None;
+        }
         ensure!(
             with.as_ref().is_ok_and(|w| indexes(w) == [0])
-                && q.as_ref().is_some_and(|q| q.refusal == **error),
+                && q.as_ref().is_some_and(|q| q.refusal == stored),
             "{what} must be quarantined with {error:?}; it answered {with:?} and lists {q:?}"
         );
     }

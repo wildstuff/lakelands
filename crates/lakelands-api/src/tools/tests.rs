@@ -592,12 +592,14 @@ fn the_outcome_schema_names_every_member_an_outcome_answers() {
         }],
         plan: None,
         key: None,
+        replayed: true,
     };
     let proposed = Outcome::Proposed {
         position: crate::Position(4),
         proposal: "p".into(),
         why: "w".into(),
         plan: None,
+        replayed: true,
     };
     let schema = outcome_schema();
     let described = schema["properties"].as_object().expect("properties");

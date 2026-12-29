@@ -426,6 +426,7 @@ async fn a_low_verb_runs_a_high_one_waits_for_acceptance_and_an_unbound_one_is_r
             declared: Vec::new(),
             plan: None,
             key: None,
+            replayed: false,
         },
         "accepting a verb answers the write it made, not the verb's call"
     );
@@ -1848,6 +1849,14 @@ impl lakelands_api::seam::VerbExecutor for Counter {
     }
 }
 
+/// `first` as a replay of it answers: the same, marked.
+fn replay_of(first: &Outcome) -> Outcome {
+    let mut o = first.clone();
+    let (Outcome::Applied { replayed, .. } | Outcome::Proposed { replayed, .. }) = &mut o;
+    *replayed = true;
+    o
+}
+
 /// A retry with the same idempotency key answers the first outcome
 /// (`WriteOpts::idempotency_key`): for an external verb, the verb's own
 /// position and the output recorded for it, even after other writes, and
@@ -1927,12 +1936,16 @@ async fn a_retried_external_verb_answers_its_first_position_and_output() {
         "the first call answers the verb's own position"
     );
     let head = store.head().await.unwrap();
-    assert_eq!(pay().await, first, "a retry answers the first outcome");
+    assert_eq!(
+        pay().await,
+        replay_of(&first),
+        "a retry answers the first outcome"
+    );
     assert_eq!(store.head().await.unwrap(), head, "a retry appends nothing");
     // Other writes after the output was recorded: still the first outcome.
     open("i2").await;
     open("i3").await;
-    assert_eq!(pay().await, first);
+    assert_eq!(pay().await, replay_of(&first));
     assert_eq!(
         counter.0.load(std::sync::atomic::Ordering::SeqCst),
         1,
@@ -3028,7 +3041,8 @@ async fn retry_far_behind() {
         .await
         .unwrap();
     assert_eq!(
-        again, first,
+        again,
+        replay_of(&first),
         "a retry answers the call's position {position} and its output"
     );
     assert_eq!(

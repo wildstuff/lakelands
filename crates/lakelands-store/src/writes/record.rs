@@ -1383,7 +1383,7 @@ impl Call<'_> {
         let drafts =
             match self.decided((&w, view.as_ref(), now), &mut pending, (op, &opts), None)? {
                 Decided::Drafts(drafts) => drafts,
-                Decided::Replayed(first) => return Ok(first),
+                Decided::Replayed(first) => return Ok(*first),
                 Decided::Again(..) => unreachable!("a write alone has no batch"),
             };
         drop(view);
@@ -1419,9 +1419,8 @@ impl Call<'_> {
         let key = &opts.idempotency_key;
         let first = match again {
             Some(job) => Ok(Some(Decided::Again(job, head(w)))),
-            None => {
-                (self.replay(w, (key, opts.by.is_some()), view)).map(|f| f.map(Decided::Replayed))
-            }
+            None => (self.replay(w, (key, opts.by.is_some()), view))
+                .map(|f| f.map(|f| Decided::Replayed(Box::new(f)))),
         };
         let mut d = Lent(self.decide(w, view, now, 0), pending);
         std::mem::swap(&mut d.0.pending, d.1);
@@ -1658,7 +1657,7 @@ enum Decided {
     /// Its drafts.
     Drafts(Vec<Draft>),
     /// A retry, answered the first write's outcome.
-    Replayed(Outcome),
+    Replayed(Box<Outcome>),
     /// A retry of the write of an earlier job of its batch, by its index,
     /// told at the batch's tip as it was decided.
     Again(usize, Position),
@@ -1837,7 +1836,7 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
                     (Told::Events(0..0), Some(stamped?))
                 }
                 Decided::Again(j, tip) => (Told::Again(j, tip), None),
-                Decided::Replayed(first) => (Told::Replayed(Box::new(first)), None),
+                Decided::Replayed(first) => (Told::Replayed(first), None),
             };
             Ok((told, judged))
         }));
@@ -1906,7 +1905,10 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
                 Ok((tell(r, &d.who, to, d.by)?, own))
             }
             Told::Again(j, tip) => match &decisions[*j].told {
-                Ok(Told::Events(r)) => Ok((tell(r, &d.who, *tip, d.by)?, BTreeSet::new())),
+                Ok(Told::Events(r)) => {
+                    let first = tell(r, &d.who, *tip, d.by)?;
+                    Ok((super::replayed(first), BTreeSet::new()))
+                }
                 _ => unreachable!("a key is kept for a job that appended"),
             },
             Told::Replayed(first) => Ok(((**first).clone(), BTreeSet::new())),

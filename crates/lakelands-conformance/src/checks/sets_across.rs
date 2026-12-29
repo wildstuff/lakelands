@@ -274,7 +274,7 @@ async fn a_sets_where_reads_a_field_across_an_edge(store: Store, given: Given) -
     let once = matches!(&first, Outcome::Applied { set_off, .. }
         if set_off.fired == ["hot"] && set_off.joined == ["graded"] && set_off.through.is_some());
     ensure!(
-        once && first == again,
+        once && again == replay_of(&first),
         "`c9` graded `x` sets off 20 reactions and names `hot` and `graded` once, and its \
          retry answers the same; they answered {first:?} and {again:?}"
     );
@@ -300,7 +300,7 @@ async fn a_sets_where_reads_a_field_across_an_edge(store: Store, given: Given) -
             .must("`c9` graded `x` again after later writes")?;
         held.push(meter.zip(before).map(|(m, b)| m.peak().saturating_sub(b)));
         ensure!(
-            late == first,
+            late == replay_of(&first),
             "after {to} later writes the retry answers {first:?}; it answered {late:?}"
         );
     }

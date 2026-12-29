@@ -108,6 +108,7 @@ pub(crate) use record::{Job, write_many};
 pub(crate) use sets::{Left, breach_told, left_breaking, steps_left};
 pub(crate) use stands::overruled;
 pub(crate) use touched::{Folding, Zone};
+pub(crate) use unique::equal;
 
 /// A set membership that changes: the set, the record's type and its key
 /// (after the migration, when one changes it), and whether it joined.
@@ -1022,7 +1023,7 @@ impl Call<'_> {
             return Ok(None);
         }
         let outcome = self.told_of(&w.ontology, &events, outcome_of(&events), None)?;
-        let outcome = record::keyed_of(outcome, &events, by);
+        let outcome = replayed(record::keyed_of(outcome, &events, by));
         // An external verb is answered its executor's answer, recorded in
         // a later append that other writes may precede.
         match called_out(&events, &outcome) {
@@ -1122,10 +1123,18 @@ impl Call<'_> {
         let events = self.appended(w, at)?;
         let outcome = self.told_of(&w.ontology, &events, outcome_of(&events), None)?;
         match called_out(&events, &outcome) {
-            Some(_) => self.recorded(view, outcome, at, true),
+            Some(_) => self.recorded(view, replayed(outcome), at, true),
             None => Err(decided()),
         }
     }
+}
+
+/// An earlier write's outcome, marked as the answer to a call that
+/// appended nothing.
+fn replayed(mut outcome: Outcome) -> Outcome {
+    let (Outcome::Applied { replayed, .. } | Outcome::Proposed { replayed, .. }) = &mut outcome;
+    *replayed = true;
+    outcome
 }
 
 /// The position of the call an outcome answers, where it is the call of a
@@ -1356,6 +1365,7 @@ fn own_outcome(events: &[Event]) -> Outcome {
             proposal: proposal.clone(),
             why: why.clone(),
             plan: None,
+            replayed: false,
         },
         EventBody::VerbCalled { .. } | EventBody::WriteAccepted { .. } if wrote => {
             own_outcome(&events[1..])
@@ -1375,6 +1385,7 @@ fn applied(position: Position, version: Option<Version>) -> Outcome {
         declared: Vec::new(),
         plan: None,
         key: None,
+        replayed: false,
     }
 }
 

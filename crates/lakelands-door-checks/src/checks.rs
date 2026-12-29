@@ -936,6 +936,13 @@ pub async fn a_stale_expected_version_is_a_conflict(store: Arc<dyn LakeStore>) {
     assert_eq!(applied(&o.unwrap()).1, Some(Version(2)));
 }
 
+/// `outcome` as a replay of it answers: the same, marked.
+fn replay_of(mut outcome: Outcome) -> Outcome {
+    let (Outcome::Applied { replayed, .. } | Outcome::Proposed { replayed, .. }) = &mut outcome;
+    *replayed = true;
+    outcome
+}
+
 /// A retry with the same idempotency key from the same principal answers
 /// the first outcome and appends nothing.
 pub async fn a_retried_idempotency_key_answers_the_first_outcome(store: Arc<dyn LakeStore>) {
@@ -959,7 +966,7 @@ pub async fn a_retried_idempotency_key_answers_the_first_outcome(store: Arc<dyn 
     let first = write().await.unwrap();
     let head = f.head().await;
     let second = write().await.unwrap();
-    assert_eq!(first, second);
+    assert_eq!(replay_of(first), second);
     assert_eq!(f.head().await, head, "the retry appended nothing");
     assert_eq!(f.read(&f.cast.clerk, "INV-1").await.version, Version(1));
 }
@@ -11993,7 +12000,7 @@ pub async fn a_retry_is_answered_before_its_writer_is_asked_what_it_is_shown(
         ];
         let answers = answers.map(|a| a.expect("the write, and its retry, are answered"));
         if first.is_empty() {
-            first.extend(answers);
+            first.extend(answers.map(replay_of));
         } else {
             assert_eq!(first, answers, "each retry is answered its first write");
         }

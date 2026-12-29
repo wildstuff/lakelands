@@ -390,7 +390,7 @@ async fn a_trigger_fires_on_every_write_whose_guard_holds(store: Store) -> Held 
     let again = cat.upsert(own, &ty, &j, paid.clone(), once).await;
     let again = again.must("paying `j` again under the same key")?;
     ensure!(
-        again == first && set_off(&first).fired.len() == 1,
+        again == replay_of(&first) && set_off(&first).fired.len() == 1,
         "a retry answers the first write's outcome and what it set off, {first:?}; it \
          answered {again:?}"
     );

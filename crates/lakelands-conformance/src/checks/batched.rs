@@ -141,8 +141,11 @@ async fn callers_sending_one_idempotency_key_at_once_make_one_write(store: Store
         })
         .collect();
     let answers = join_all(callers).await;
+    // One wrote; the others are told theirs is a replay (lakelands#2377).
+    let fresh = answers.iter().flatten().filter(|a| !marked(a)).count();
+    let told: Vec<_> = answers.iter().flatten().map(replay_of).collect();
     ensure!(
-        answers[0].is_ok() && answers.iter().all(|a| *a == answers[0]),
+        fresh == 1 && told.len() == answers.len() && told.iter().all(|a| *a == told[0]),
         "{N} callers sent one idempotency key at once; they are answered alike with the one write's outcome, and answered {answers:?}"
     );
     let log = log_events(store.as_ref()).await?;
@@ -293,6 +296,16 @@ async fn concurrent_writes_of_different_inputs_each_read_their_own_fill(store: S
     Ok(())
 }
 
+/// Whether callers of one key were answered one outcome, one of them as
+/// the write and the rest as replays of it.
+fn alike_but_the_mark(answers: &[Result<Outcome, Error>]) -> bool {
+    let told = answers.iter().flatten().map(replay_of);
+    let fresh = answers.iter().flatten().filter(|a| !marked(a));
+    answers.iter().all(Result::is_ok)
+        && fresh.count() == 1
+        && told.collect::<Vec<_>>().windows(2).all(|w| w[0] == w[1])
+}
+
 async fn one_idempotency_key_from_different_principals_makes_a_write_for_each(
     store: Store,
 ) -> Held {
@@ -326,12 +339,8 @@ async fn one_idempotency_key_from_different_principals_makes_a_write_for_each(
         .filter_map(|a| a[0].as_ref().ok().map(Outcome::position))
         .collect();
     ensure!(
-        by.len() == 4
-            && firsts.len() == 4
-            && by
-                .values()
-                .all(|a| a[0].is_ok() && a.iter().all(|x| *x == a[0])),
-        "four principals sent one idempotency key, each from two callers at once; each is one write of its own and its callers are answered alike: {by:?}"
+        by.len() == 4 && firsts.len() == 4 && by.values().all(|a| alike_but_the_mark(a)),
+        "four principals sent one idempotency key, each from two callers at once; each is one write of its own and its callers are answered alike, one of them fresh: {by:?}"
     );
     let log = log_events(store.as_ref()).await?;
     ensure!(

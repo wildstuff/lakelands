@@ -587,7 +587,7 @@ async fn link_records_are_made_through_the_link_doors_and_ingest_only(store: Sto
         .upsert(own, &LT.into(), &i2_p1, patch(json!({"to": "p1"})), once)
         .await;
     ensure!(
-        retry.as_ref().ok() == Some(&first)
+        retry.as_ref().ok() == Some(&replay_of(&first))
             && matches!(refused_on(&named), Some(("from", Refusal::Invalid(..))))
             && matches!(reason(&upsert), Some(Refusal::WrongDoor)),
         "a retry of a link without grants answers {retry:?} (the first was {first:?}); one \

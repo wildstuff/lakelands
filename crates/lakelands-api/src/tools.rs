@@ -691,6 +691,8 @@ fn outcome_schema() -> Value {
                          "description": "For `declare`, `apply`, a `propose` of declarations all in force and the `accept` of proposed declarations: each declaration sent, as it stands in force after the call, and whether this call appended it."},
             "proposal": {"type": "string"},
             "why": {"type": "string"},
+            "replayed": {"type": "boolean",
+                         "description": "True where this is an earlier write's answer and this call appended nothing; left out otherwise."},
         },
         "required": ["outcome", "position"],
     })

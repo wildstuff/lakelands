@@ -20,7 +20,7 @@ check!(
 check!(
     IDEMPOTENT_RETRY =
         a_retry_with_the_same_idempotency_key_answers_the_first_outcome_and_appends_nothing,
-    "016 and the log format: one idempotency key from one principal is one write in the whole lake; a proposal made with a key carries it, and its retry answers the proposal and appends nothing"
+    "016 and the log format: one idempotency key from one principal is one write in the whole lake; a proposal made with a key carries it, and its retry answers the proposal and appends nothing; either retry is told it is a replay, `replayed` (lakelands#2377)"
 );
 
 check!(
@@ -155,8 +155,9 @@ async fn a_retry_with_the_same_idempotency_key_answers_the_first_outcome_and_app
     let retry = put(cat.as_ref(), own, "k", 1, keyed())
         .await
         .must("retrying the same write with the same key")?;
+    // lakelands#2377: a replay says it is one, a fresh write does not.
     ensure!(
-        retry == first,
+        !marked(&first) && retry == replay_of(&first),
         "a retry with the same idempotency key must answer the first write's outcome \
          {first:?}; it answered {retry:?}"
     );
@@ -164,7 +165,7 @@ async fn a_retry_with_the_same_idempotency_key_answers_the_first_outcome_and_app
         .await
         .must("writing another record with the same key")?;
     ensure!(
-        other == first,
+        other == replay_of(&first),
         "one idempotency key from one principal is one write in the whole lake, whatever \
          it writes: reusing it for `other` must answer {first:?}; it answered {other:?}"
     );
@@ -190,7 +191,7 @@ async fn a_retry_with_the_same_idempotency_key_answers_the_first_outcome_and_app
         .await
         .must("another principal writing with the same key")?;
     ensure!(
-        theirs != first && theirs.position() > after,
+        !marked(&theirs) && theirs != first && theirs.position() > after,
         "the key is scoped to its principal: another principal's write with the same \
          key is a write of its own and must append; it answered {theirs:?}"
     );
@@ -223,7 +224,7 @@ async fn a_retry_with_the_same_idempotency_key_answers_the_first_outcome_and_app
     let again = propose().await.must("retrying the proposal")?;
     let after = store.head().await.must("reading the head")?;
     ensure!(
-        again == proposed && after == head,
+        !marked(&proposed) && again == replay_of(&proposed) && after == head,
         "a retried proposal with the same idempotency key must answer the first one, \
          {proposed:?}, and append nothing; it answered {again:?} and the head went from {head} \
          to {after}"

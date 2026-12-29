@@ -43,6 +43,12 @@ fn claim(kind: StorageKind, v: &Value) -> Option<String> {
     }
 }
 
+/// Whether two values of a field of `kind` are one value, as a
+/// uniqueness compares them: absent and `null` alike.
+pub(crate) fn equal(kind: StorageKind, a: Option<&Value>, b: Option<&Value>) -> bool {
+    a.and_then(|v| claim(kind, v)) == b.and_then(|v| claim(kind, v))
+}
+
 /// The claim `r` holds under `fields`, `None` where one is without a value.
 pub(super) fn claims(
     decl: &TypeDecl,

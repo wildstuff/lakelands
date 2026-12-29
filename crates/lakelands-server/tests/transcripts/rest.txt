@@ -162,7 +162,7 @@
 < content-type: application/json
 < etag: "2"
 < lakelands-position: 10
-< {"outcome":"applied","position":10,"version":2}
+< {"outcome":"applied","position":10,"replayed":true,"version":2}
 
 # A stale version; a weak one, which names no version.
 > PUT /lakes/finance/types/invoice/records/INV-1
@@ -407,7 +407,7 @@
 < content-type: application/json
 < etag: "3"
 < lakelands-position: 20
-< {"outcome":"applied","position":20,"version":3}
+< {"outcome":"applied","position":20,"replayed":true,"version":3}
 
 # Schema: the clerk holds no schema grant; the owner declares a type,
 # adds a field, and migrates it away again through its preflight.
