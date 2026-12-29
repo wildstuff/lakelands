@@ -428,7 +428,7 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
                 key: key(),
             },
             S::AfterChange,
-            W::Nothing,
+            W::Unknown,
         ),
         (T::Unsealable { position: at }, S::AfterChange, W::Nothing),
         (
@@ -438,7 +438,7 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
                 position: at,
             },
             S::AfterChange,
-            W::Nothing,
+            W::Unknown,
         ),
         (T::DecidedBehind, S::AsIs, W::Nothing),
         (
@@ -506,7 +506,7 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
             W::Unknown,
         ),
         (failed(Left::Nothing, None), S::AsIs, W::Nothing),
-        (failed(Left::Uncut, None), S::AsIs, W::Nothing),
+        (failed(Left::Uncut, None), S::UnderKey, W::Unknown),
         (failed(Left::Unsure, None), S::UnderKey, W::Unknown),
         (
             failed(Left::Unknown("later".into()), None),
@@ -516,7 +516,7 @@ fn situations() -> Vec<(Situation, SendAgain, Written)> {
         (
             failed(Left::Uncut, Some(Box::new(down(T::Unsynced)))),
             S::AfterChange,
-            W::Nothing,
+            W::Unknown,
         ),
         (T::Unsynced, S::AfterChange, W::Nothing),
         (T::SealUnsure { detail: detail() }, S::Unknown, W::Unknown),

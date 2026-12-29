@@ -380,4 +380,15 @@ fn only_a_refusal_that_asks_for_a_types_migration_is_passed_by() {
     let reshapes = Error::invalid(Case::Reshapes { ty, reasons });
     assert!(unless_a_migration(reshapes).is_ok());
     assert!(unless_a_migration(Error::not_granted()).is_err());
+    let value_type = || "v".into();
+    for case in [
+        Case::ValueTypeReshapes {
+            value_type: value_type(),
+        },
+        Case::ValueTypeTightens {
+            value_type: value_type(),
+        },
+    ] {
+        assert!(unless_a_migration(Error::invalid(case)).is_err());
+    }
 }

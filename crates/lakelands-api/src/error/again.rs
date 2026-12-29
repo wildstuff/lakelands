@@ -19,6 +19,8 @@ pub enum SendAgain {
     /// Propose the call again.
     Propose,
     /// Not before the caller, the host or the operator changed something.
+    /// Where [`Error::written`] is not `Nothing`, the call may have landed:
+    /// send it under its idempotency key after the change.
     AfterChange,
     /// This build does not know the error, or the error does not say.
     Unknown,
@@ -61,7 +63,8 @@ impl Error {
     /// raised the error. Of a call made of several writes, an ingest of
     /// more than one window or an erasure of more than one turn, an outage
     /// in a later one may answer `Nothing` after earlier ones were written,
-    /// or `All` while what was to follow is not.
+    /// or `All` while what was to follow is not. An outage met after the
+    /// append, while the answer is made, may answer `Nothing` too.
     pub fn written(&self) -> Written {
         self.answers().1
     }

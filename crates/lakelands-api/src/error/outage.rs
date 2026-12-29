@@ -1205,9 +1205,7 @@ impl Situation {
             | T::ProjectionLayout { .. }
             | T::LogFormat { .. }
             | T::VocabularyUpgradeOwed { .. }
-            | T::KeyMissing { .. }
             | T::Unsealable { .. }
-            | T::KeyOther { .. }
             | T::Unsynced
             | T::NoScratch { .. }
             | T::ScratchBehind { .. }
@@ -1216,6 +1214,9 @@ impl Situation {
             | T::Pooler
             | T::Tls { .. }
             | T::ToolNames { .. } => (S::AfterChange, W::Nothing),
+            // A key refused: raised before a write, and after one whose
+            // recording asks for the key again.
+            T::KeyMissing { .. } | T::KeyOther { .. } => (S::AfterChange, W::Unknown),
             // What passes by itself, before anything was written.
             T::LenderUnreachable { .. }
             | T::RateBound { .. }
@@ -1268,8 +1269,12 @@ impl Situation {
                     .as_ref()
                     .is_some_and(|c| matches!(c.situation(), Some(T::Unsynced)));
                 match left {
-                    Left::Nothing | Left::Uncut if unsynced => (S::AfterChange, W::Nothing),
-                    Left::Nothing | Left::Uncut => (S::AsIs, W::Nothing),
+                    Left::Nothing if unsynced => (S::AfterChange, W::Nothing),
+                    Left::Nothing => (S::AsIs, W::Nothing),
+                    // A whole group may still lie in the log, which a later
+                    // open keeps; a handle left unsynced writes no more.
+                    Left::Uncut if unsynced => (S::AfterChange, W::Unknown),
+                    Left::Uncut => (S::UnderKey, W::Unknown),
                     Left::Unsure => (S::UnderKey, W::Unknown),
                     Left::Unknown(_) => (S::Unknown, W::Unknown),
                 }
