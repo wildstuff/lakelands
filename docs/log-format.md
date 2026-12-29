@@ -1,6 +1,6 @@
 # The log format
 
-**Format version 32.** Reviewed so that a verifier can be written from
+**Format version 33.** Reviewed so that a verifier can be written from
 this document alone (lakelands#14). A release writes one format version,
 this one, and reads the formats from 23 to it: a new lake carries this
 one from position 0, a lake of an older of them is carried up by a
@@ -388,7 +388,7 @@ is taken as given. So a wrong key store fails at the open or the write,
 not at a later rebuild. A key apart is not proven yet: other bytes under
 one fail only the value it opens (lakelands#1883). A verifier without the
 keys checks every hash and id over the bytes as stored, and the form of
-each sealed member, or of its box. `docs/log-format/vectors/32/` holds
+each sealed member, or of its box. `docs/log-format/vectors/33/` holds
 ingests whose members are sealed in a box (`boxed.json`), a quarantined
 record whose cell is sealed in one, and a sealed output, under a key
 its README names.
@@ -1114,7 +1114,7 @@ commit line that does not parse, that names an offset where no line or
 block of its group begins, or that holds anything else is refused at
 its group's first position. Bytes hidden in a commit line are therefore
 refused, not skipped. An export and a backup write none. `committed/`
-in the format-32 vectors is the blocks lake with a commit line closing
+in the format-33 vectors is the blocks lake with a commit line closing
 each append, and `negative/commit-line-tampered/` is the same with one
 commit line naming the hash of the event before its own. The
 independent verifier (`verify.py`) checks both. Core's `export::verify`
@@ -1719,7 +1719,7 @@ lakelands#1676,
   `m` 60 s, `s` 1 s) in microseconds, which must come out whole: `1.5h`
   is `5400000000`, and `30d` is `2592000000000`.
 
-`docs/log-format/vectors/32/schema-hash.json` shows a view whose conditions
+`docs/log-format/vectors/33/schema-hash.json` shows a view whose conditions
 are written as text, its shape object with those conditions in typed
 form, and the resulting hash. A shape's `key` is the key the type's
 records carry, so a grouped view hashes alike whether its declaration

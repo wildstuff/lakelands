@@ -1,0 +1,87 @@
+{
+  "events": [
+    {
+      "hash": "21583bd83fb5e07c509c58844a04b996b078a9447fc13df2a5c27ed44d0d9c74",
+      "id": "a0f4c1d27b3e4f5a8c9d0e1f2a3b4c5d",
+      "id_from": "random",
+      "kind": "lake_created",
+      "position": 0
+    },
+    {
+      "hash": "33e529a532f7ea091d3f55815ea73a09b45ee66ccb8a894ec2e0e1b47cd20077",
+      "id": "b1e5d2c38a4f4e6b9dae1f203b4c5d6e",
+      "id_from": "random",
+      "kind": "lease_taken",
+      "position": 1
+    },
+    {
+      "hash": "3efe0f9726c936e43e12901f55f3dce7e26ed6096f88041e94f638abde35210c",
+      "id": "c2f6e3d49b5a4f7cae0f2a314c5d6e7f",
+      "id_from": "random",
+      "kind": "declared",
+      "position": 2
+    },
+    {
+      "hash": "59b398abac532b0d431306ed3e4a58966f9118c98aba516c0fc15d428286913f",
+      "id": "e4b8a5f61d7c4b9eac2b4c536e7f8091",
+      "id_from": "random",
+      "kind": "declared",
+      "position": 3
+    },
+    {
+      "hash": "fc13ff1e6ee74c3f4378a9ab61a9b419f525f61b0b7047909ab8a14adb94dab2",
+      "id": "872839ae03575fd5e9b9aaf56e3e4e75",
+      "id_from": "ingest",
+      "kind": "record_ingested",
+      "position": 4
+    },
+    {
+      "hash": "dcdf824f04d6771ce09ae0dfdee0a45e59b953b0704da48a378c2b8e8ef5bac6",
+      "id": "1b41a168bf7f1ef34676c12c97ad3051",
+      "id_from": "authored",
+      "kind": "record_upserted",
+      "position": 5
+    },
+    {
+      "hash": "2316633edaba433abc539c207821cfa624dd471984fc26310aa00865bb085d1e",
+      "id": "f5c9b6072e8d4caf8d3c5d647f809102",
+      "id_from": "random",
+      "kind": "record_upserted",
+      "position": 6
+    },
+    {
+      "hash": "60dfa62d3dbf2f92d96468e8db496f2fad0516b38d6ad3a690f3e69f75c19e83",
+      "id": "d3a7f4e50c6b4a8dbf1a3b425d6e7f80",
+      "id_from": "random",
+      "kind": "checkpoint",
+      "position": 7
+    }
+  ],
+  "lake": "vectors",
+  "schema_hashes": [
+    {
+      "position": 2,
+      "schema_hash": "7be095ba2fef82be084f0fe20d57d5bc4262673eb19a90f1c1efdd0052b36f20",
+      "type": "invoice"
+    },
+    {
+      "position": 3,
+      "schema_hash": "8e201925406a3a653beeb93c0f4375d194edb6bbef83a0e1f25378c1fa2a0eb9",
+      "type": "ledger_entry"
+    }
+  ],
+  "segments": [
+    {
+      "digest": "642e8c70ae69cfc6d4d3f49df7fb983890e284c4d9f10b06132413f850d75ec2",
+      "file": "log/00000000000000000000.jsonl",
+      "first": 0,
+      "last": 6
+    },
+    {
+      "digest": "772044e07f7677ad4ed33ab8ef3ac0bf3843ea9fb8ec80c7daf1bd0662fb4655",
+      "file": "log/00000000000000000007.jsonl",
+      "first": 7,
+      "last": 7
+    }
+  ]
+}
