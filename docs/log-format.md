@@ -1458,7 +1458,11 @@ declaration, the members of a `type` declaration without `declare`;
 `upsert` carries `type`, `key`, `patch`; `retire` carries `type`, `key`;
 `call` carries `verb`, `key`, `payload`, and leaves
 `key` out for a verb called on its type. Each also carries `opts`
-(default `{}`), with `expected_version` and `idempotency_key` when given.
+(default `{}`), with `expected_version` and `idempotency_key` when given,
+and on an `upsert` `by`, the unique constraint that addressed it. A reader
+also takes `defer_computed_fields` (a boolean) there: it says how the
+caller waits, not what is written, and a proposal no longer records it,
+but a log may hold it.
 `declare` carries `declarations`, a list of
 declarations as `declared` carries one each; `migrate` carries
 `migration`, as `migrated` carries it, and `report`, the preflight's

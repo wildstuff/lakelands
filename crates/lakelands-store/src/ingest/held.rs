@@ -87,25 +87,50 @@ fn mismatch(option: &str) -> Error {
 /// than the window's opening did.
 fn fits(opening: Option<&Staged>, source: &SourceId, o: &IngestOpts) -> Result<()> {
     let (from, w) = opening.map_or((source, o), |w| (&w.source, &w.opts));
+    // Every member is named, so a new one is compared or left out here.
+    let IngestOpts {
+        delivery,
+        sealed_apart,
+        commit_window,
+        quarantine_refused,
+        run,
+        whole_records,
+        all_or_nothing,
+        conflicts_refuse_whole,
+        window: _,
+        defer_computed_fields,
+    } = o;
+    let IngestOpts {
+        delivery: opened_delivery,
+        sealed_apart: opened_apart,
+        commit_window: _,
+        quarantine_refused: opened_quarantine,
+        run: _,
+        whole_records: opened_whole,
+        all_or_nothing: opened_all,
+        conflicts_refuse_whole: opened_refuse,
+        window: _,
+        defer_computed_fields: opened_defer,
+    } = w;
     let differs = [
-        ("commit_window", o.commit_window.is_some()),
-        ("run", o.run.is_some()),
+        ("commit_window", commit_window.is_some()),
+        ("run", run.is_some()),
         ("source", from != source),
-        ("delivery", w.delivery != o.delivery),
-        ("sealed_apart", w.sealed_apart != o.sealed_apart),
+        ("delivery", opened_delivery != delivery),
+        ("sealed_apart", opened_apart != sealed_apart),
         (
             "quarantine_refused",
-            w.quarantine_refused != o.quarantine_refused,
+            opened_quarantine != quarantine_refused,
         ),
-        ("whole_records", w.whole_records != o.whole_records),
-        ("all_or_nothing", w.all_or_nothing != o.all_or_nothing),
+        ("whole_records", opened_whole != whole_records),
+        ("all_or_nothing", opened_all != all_or_nothing),
         (
             "conflicts_refuse_whole",
-            w.conflicts_refuse_whole != o.conflicts_refuse_whole,
+            opened_refuse != conflicts_refuse_whole,
         ),
         (
             "defer_computed_fields",
-            w.defer_computed_fields != o.defer_computed_fields,
+            opened_defer != defer_computed_fields,
         ),
     ];
     match differs.into_iter().find(|(_, d)| *d) {
