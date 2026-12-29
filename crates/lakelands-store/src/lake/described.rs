@@ -120,17 +120,23 @@ impl Answered {
     }
 }
 
+/// The head a kept description holds at, it, and the drops so far.
+type Shared<D> = (Position, Arc<(D, Answered)>, u64);
+
 impl Lake {
     /// The description of `ty`, or of the lake where none, told to `who`
     /// at the head and kept since; else how often the kept ones were
     /// dropped, for [`Self::keep_described`]. A copy of what is kept, with
-    /// its answer's parts told.
+    /// its answer's parts told; one a view's state told is not answered.
     pub(crate) fn described<D: Described>(
         &self,
         who: &Principal,
         ty: Option<&TypeName>,
     ) -> Result<Reply<D>, u64> {
-        let (position, told) = self.shared::<D>(who, ty)?;
+        let (position, told, drops) = self.shared::<D>(who, ty)?;
+        if told.1.read_state {
+            return Err(drops);
+        }
         let (mut data, answered) = (told.0.clone(), &told.1);
         answered.tell(self, &mut data, super::wall_clock());
         Ok(Reply { position, data })
@@ -145,11 +151,11 @@ impl Lake {
         who: &Principal,
     ) -> Option<Arc<(LakeDescription, Answered)>> {
         let kept = self.shared(who, None).ok();
-        kept.map(|(_, told)| told)
+        kept.map(|(_, told, _)| told)
     }
 
     /// What is kept for `who` of `ty` and still holds, with the head it
-    /// holds at; else the drops so far.
+    /// holds at and the drops so far; else the drops alone.
     ///
     /// One is told only at a head inside the range it holds for. An append
     /// publishes the head last, so from its fold's commit on a read of the
@@ -161,7 +167,7 @@ impl Lake {
         &self,
         who: &Principal,
         ty: Option<&TypeName>,
-    ) -> Result<(Position, Arc<(D, Answered)>), u64> {
+    ) -> Result<Shared<D>, u64> {
         let head = self.head();
         let held = lock(&self.shapes);
         // INTERIM: lakelands#1610 — a lease lost unnoticed still serves.
@@ -174,7 +180,7 @@ impl Lake {
         let drops = held.described.drops;
         drop(held);
         let told = kept.and_then(|t| t.downcast::<(D, Answered)>().ok());
-        told.map(|told| (head, told)).ok_or(drops)
+        told.map(|told| (head, told, drops)).ok_or(drops)
     }
 
     /// Keep `data`, told to `who` of `ty` at the head at `at`, unless a
