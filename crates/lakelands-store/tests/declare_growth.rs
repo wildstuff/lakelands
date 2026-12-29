@@ -88,8 +88,8 @@
 //! | shared, not with a view    | 0.18 ms |   0.18 ms |   22.6 ms |
 //! | shared, with a view too    | 0.18 ms |   0.18 ms |   0.17 ms |
 //!
-//! The lake alone is at the level of the noise, so the ceiling is an
-//! absolute one, 0.7 ms after 204 declarations, and no ratio.
+//! The ceiling, 0.7 ms, is on what the declarations add to the lake alone:
+//! a loaded CI runner took 0.57 ms alone, 0.55 after 204 and 0.82 kept.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -113,8 +113,8 @@ const FIRST: Duration = Duration::from_secs(6);
 const AGAIN: Duration = Duration::from_millis(500);
 /// The ceiling of the 400/100 ratio of the first applies.
 const GROWTH: f64 = 6.5;
-/// The ceiling of a firing write's extra time after about 200
-/// declarations.
+/// The ceiling of what about 200 declarations add to a firing write's
+/// extra time.
 const FIRING: Duration = Duration::from_micros(700);
 
 /// Four value types, then `k` types of 20 fields, five of each value
@@ -248,10 +248,10 @@ async fn a_firing_costs_little_more_however_much_is_declared() {
     let after = firing("firing-after", set_of(100, 80), false).await;
     let kept = firing("firing-kept", set_of(100, 80), true).await;
     eprintln!("a firing's extra: alone {alone:?}, after 204 {after:?}, with a kept view {kept:?}");
-    for took in [after, kept] {
+    for more in [after, kept].map(|took| took.saturating_sub(alone)) {
         assert!(
-            took < FIRING,
-            "a firing took {took:?} more than a quiet write, over {FIRING:?}"
+            more < FIRING,
+            "the declarations added {more:?} to a firing, over {FIRING:?}"
         );
     }
 }
