@@ -32,8 +32,9 @@ pub struct Reply<T> {
     pub data: T,
 }
 
-/// The two time axes of a read. Absent means the head of the log and
-/// now; the two combine and neither stands in for the other. They also
+/// The two time axes of a read. An absent `as_of` is the head of the log;
+/// an absent `valid_at` leaves no record out by business time, and is not
+/// "now". The two combine and neither stands in for the other. They also
 /// give the read's clock, the one `now()` and `today()` read: the clock a
 /// cursor carries where a read continues one, else the instant `valid_at`
 /// names, else the host's `clock`, else the `known_at` of the event at

@@ -124,7 +124,10 @@ impl<'a> Lender<'a> {
     }
 
     /// The records of the borrowed type at `keys`, read from the lender
-    /// at `as_of`, or at its head.
+    /// at `as_of`, or at its head. A lender that does not show the caller
+    /// the type is no refusal here, as it is of a `get`: every key's entry
+    /// is `borrowed_not_shown`. No `valid_at` is taken, so business time
+    /// leaves no record out.
     pub async fn resolve(
         &self,
         keys: &[RecordKey],

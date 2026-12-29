@@ -11,9 +11,9 @@ A host builds on these items:
 - the engines' openers: `MemoryOpener`, `SqliteOpener` and `PgOpener`,
   `SqliteHolding` (an opener that lets a test hold a lake's readers
   checked out) with its `ReaderHeld`, and `lakelands_engine_pg::MIN_SERVER_VERSION`;
-- seven items of `lakelands-core`: `value::check`, `derive::reads`,
-  `expr::{check, parse, Place}`, `log::record_key` and
-  `names::is_identifier`.
+- eight items of `lakelands-core`: `value::check`, `derive::reads`,
+  `expr::{check, parse, Place}`, `log::record_key`,
+  `names::is_identifier` and `borrow::Lender`.
 
 Every other public item of these crates is either private or
 `#[doc(hidden)]`. A hidden item is shared by the workspace's crates, its
