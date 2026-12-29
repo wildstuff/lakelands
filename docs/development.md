@@ -322,7 +322,9 @@ the same crates, which pass over an item under `#[doc(hidden)]`: a
 required trait method added; a trait method, function or inherent
 method whose signature changed with its parameter count unchanged; and
 a public field, named or positional, whose type changed; one plain line
-per change, and a line saying so when there is none). The `host-changes` job of `ci.yml`
+per change; when there is none, a line that says the public surface asks
+no change of a host and that changed behaviour is not compared, which is
+read by hand: [changed behaviour](#changed-behaviour)). The `host-changes` job of `ci.yml`
 reports the same list on every pull request, and never fails; a release
 pull request copies its report into its body. The `host-surface` job
 blocks: `scripts/release/surface-held.sh` refuses a change of the host
@@ -357,6 +359,26 @@ since touched the surface crates' sources or manifests, the list or
 rebased, before it merges; a run still going cannot tell yet (exit 2). A
 pre-release `vX.Y.Z-<suffix>` may be tagged on any branch to rehearse
 one. Nothing is published to crates.io yet.
+
+### Changed behaviour
+
+Before the tag of a minor or a patch release, read every commit and every
+decision record changed since the previous tag:
+
+```bash
+git log --no-merges <previous tag>..HEAD
+git diff <previous tag>..HEAD -- docs/decisions
+```
+
+List each changed behaviour a host can observe: a field now empty, an
+answer, a refusal, what counts as a duplicate. No script finds these:
+"Changes a host must make" compares the public surface only. Each stands
+in the release notes with what a host does about it, or the release pull
+request says there is none. The release pull request holds the list. A
+patch release's notes take it from the tag's message, in the part under
+its `What` line. A minor release's notes take nothing of it from the
+tree or the tag: it is added to the published notes by hand
+(`gh release edit v0.X.0 --notes-file <file>`).
 
 ### Milestones
 
@@ -430,7 +452,9 @@ tag.
    test, red first. It does not take `develop`'s other changes with it.
 4. **The release commit** comes next, as on `develop`: the version in the
    workspace, the lock file, the server transcripts' `serverInfo`, the
-   WIT package and the README status.
+   WIT package and the README status. Before the tag, the
+   [changed behaviour](#changed-behaviour) since the previous tag is read
+   and listed, also for a patch released from `develop`.
 5. **A pull request from `release/X.Y.1` to `main`.** CI runs on pull
    requests to `main` as it does on those to `develop`. The gates read
    the range from the pull request's base, so the DCO gate checks only

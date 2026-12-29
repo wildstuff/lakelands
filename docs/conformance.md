@@ -851,6 +851,7 @@ belongs in the suite, not beside one engine:
 
 **proposals**
 
+- `a_proposal_records_only_the_options_the_log_names` — lakelands#2380 and the log format: a proposed call, upsert and retirement made with `defer_computed_fields` record in `opts` only the members the log format names; a log already holding the option in a proposal is imported, rebuilt and its proposal accepted
 - `a_low_verb_runs_and_a_higher_one_is_proposed` — 013: a `low` verb that writes authored fields runs at once; any other risk is recorded as a proposal and runs only when accepted; a call is refused for its payload before its record, for its record before its version, and a retry answers before the grants (013, extended); a payload member the verb does not declare, even a field of its type, is refused naming the verb and the member, not as a field the type lacks (lakelands#656)
 - `an_external_verb_without_an_executor_is_unbound` — 013 and 015: a verb whose effect reaches outside the lake runs only through a bound executor; `describe` names the executor and says beforehand that it is not bound; without one, calling it at any risk or proposing a call of it answers `unbound` naming the executor, after the grant and before the payload (013, extended), and nothing is appended
 - `a_riskier_call_that_could_not_run_now_is_not_proposed` — 013, extended, and 024, extended: a call that would become a proposal is checked as if it ran now: at a stale version it is a conflict, and where its `requires` does not hold it is refused as a precondition, the version first; nothing is appended

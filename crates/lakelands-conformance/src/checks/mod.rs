@@ -648,6 +648,7 @@ pub const ALL: &[Check] = &[
     search_fields::FIELDS_LIFT_THE_PROBE,
     search_fields::FIELDS_REFUSED,
     search_fields::FIELDS_KEEP_THE_EMBED_PROBE,
+    proposals::PROPOSAL_OPTIONS,
     proposals::VERB_BY_RISK,
     proposals::EXTERNAL_UNBOUND,
     proposals::NOT_PROPOSED_IF_IT_COULD_NOT_RUN,
