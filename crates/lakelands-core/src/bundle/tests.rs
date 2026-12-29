@@ -496,6 +496,13 @@ fn an_aging_rule_is_checked_as_a_bundle_file() {
 }
 
 #[test]
+fn the_refusal_causes_a_type_names_arrive() {
+    let file = "name: memo\nrefusal_causes: [mapping, range]\n";
+    let bundle = load(&[("types/memo.yaml", file)]).expect("loads");
+    assert_eq!(ty(&bundle, "memo").refusal_causes, ["mapping", "range"]);
+}
+
+#[test]
 fn every_authored_key_of_a_field_arrives() {
     let bundle = load(&[(
         "types/memo.yaml",

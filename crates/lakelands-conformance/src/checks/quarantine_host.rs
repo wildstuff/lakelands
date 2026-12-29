@@ -756,6 +756,12 @@ async fn a_declared_cause_is_kept_beside_an_erasable_field(store: Store, given: 
     let (_keys, store) = reopen_with_keys(&given.reopen, store, "with a key store").await?;
     let l = Lake::of(store.as_ref());
     l.declare(caused(&["mapping", "range"])).await?;
+    let described = l.describe().await?;
+    let shown = described.types.iter().map(|t| &t.lineage.refusal_causes);
+    ensure!(
+        shown.flatten().eq(["mapping", "range"]),
+        "`describe` does not show the causes `person` names"
+    );
     let head = store.head().await.must("reading the head")?;
     let before = said_in_copies(&store, &given.scratch, "before").await?;
     let send = async |line: u64, cause: &str| {
