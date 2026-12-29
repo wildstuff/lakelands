@@ -242,6 +242,9 @@ pub(crate) const ASKED_THROUGH_SINCE: u32 = 26;
 /// The log format that brought the `borrow` declaration.
 pub(crate) const BORROW_SINCE: u32 = 27;
 
+/// The log format that brought the withdrawal of a `value_type`.
+pub(crate) const SHARED_WITHDRAWN_SINCE: u32 = 33;
+
 /// The log format that brought a constraint's `over`: a set rule
 /// (`docs/decisions/124-a-type-may-declare-a-rule-over-the-records-that-share-a-reference.md`).
 pub(crate) const SET_RULE_SINCE: u32 = 28;
@@ -382,6 +385,26 @@ pub fn vector_blob_value(bytes: &[u8]) -> Value {
 fn base64_vector(body: &EventBody) -> bool {
     matches!(body, EventBody::OutputRecorded { seam, output: Some(output), .. }
         if seam.starts_with("embed:") && vector_read(output).is_some())
+}
+
+/// The declarations `body` makes, or a `write_proposed` asks for.
+fn declarations_in(body: &EventBody) -> &[lakelands_api::write::Declaration] {
+    use lakelands_api::write::ProposedWrite;
+    match body {
+        EventBody::Declared { declaration, .. } => std::slice::from_ref(declaration),
+        EventBody::WriteProposed {
+            write: ProposedWrite::Declare { declarations, .. },
+            ..
+        } => declarations,
+        _ => &[],
+    }
+}
+
+/// Whether `body` withdraws a shared field, or proposes to.
+fn withdraws_shared_field(body: &EventBody) -> bool {
+    use lakelands_api::write::{Declaration, DeclarationKind::ValueType};
+    let is = |d: &Declaration| matches!(d, Declaration::Withdraw(w) if w.kind == ValueType);
+    declarations_in(body).iter().any(is)
 }
 
 /// The types `body` declares, or migrates one to.
@@ -575,6 +598,13 @@ pub fn misplaced(event: &Event) -> Option<Flaw> {
             kind: "declared borrow".to_owned(),
             v: event.v,
             since: BORROW_SINCE,
+        });
+    }
+    if event.v < SHARED_WITHDRAWN_SINCE && withdraws_shared_field(&event.body) {
+        return Some(Flaw::KindSince {
+            kind: "withdrawn value_type".to_owned(),
+            v: event.v,
+            since: SHARED_WITHDRAWN_SINCE,
         });
     }
     if event.v < SET_RULE_SINCE && set_rule_in(&event.body, |c| c.over.is_some()) {

@@ -1666,6 +1666,7 @@ pub const ALL: &[Check] = &[
     withdraw::WITHDRAWN_TRIGGER,
     withdraw::WITHDRAWN_FUNCTION,
     withdraw::WITHDRAWN_TYPE,
+    withdraw::WITHDRAWN_SHARED,
     withdraw::WITHDRAWN_VERB,
     withdraw::WITHDRAWN_SET,
     withdraw::WITHDRAWAL_TWIN,

@@ -157,6 +157,30 @@ fn a_keys_left_behind_is_refused_before_format_29() {
     assert_eq!(misplaced(&in_format(LOG_FORMAT_VERSION, body)), None);
 }
 
+/// The withdrawal of a shared field belongs to format 33, declared or only
+/// proposed: an event of format 32 that carries one is refused. A function's
+/// is as old as the format reads (lakelands#2332).
+#[test]
+fn a_shared_field_withdrawn_is_refused_before_format_33() {
+    let declared = |kind: &str| {
+        json!({"kind": "declared", "version": 2,
+               "declaration": {"declare": "withdraw", "kind": kind, "name": "money"}})
+    };
+    let proposed = json!({"kind": "write_proposed", "proposal": "p1", "why": "approval",
+    "write": {"write": "declare", "declarations": [{"declare": "withdraw", "kind": "value_type", "name": "money"}],
+              }});
+    for body in [declared("value_type"), proposed] {
+        match misplaced(&in_format(32, body.clone())) {
+            Some(Flaw::KindSince { kind, v, since }) => {
+                assert_eq!((kind.as_str(), v, since), ("withdrawn value_type", 32, 33));
+            }
+            other => panic!("the withdrawal in format 32 is refused; it answered {other:?}"),
+        }
+        assert_eq!(misplaced(&in_format(33, body)), None);
+    }
+    assert_eq!(misplaced(&in_format(32, declared("function"))), None);
+}
+
 #[test]
 fn a_box_belongs_to_a_record_ingested() {
     let line = |body: serde_json::Value| -> Event {

@@ -503,8 +503,8 @@ impl Ontology {
         }
     }
 
-    /// The type, trigger, verb, object set or function `name` out of
-    /// force, a type or a verb with the tool names it made. What reads it
+    /// The type, trigger, verb, object set, function, shared field or
+    /// borrowed type `name` out of force, a type or a verb with the tool names it made. What reads it
     /// refuses its withdrawal, so no type is completed again.
     pub fn take_out(&mut self, kind: DeclarationKind, name: &str) {
         match kind {
@@ -529,6 +529,7 @@ impl Ontology {
             DeclarationKind::ObjectSet => drop(self.object_sets.remove(name)),
             DeclarationKind::Function => drop(self.functions.remove(name)),
             DeclarationKind::Borrow => drop(self.borrowed.remove(name)),
+            DeclarationKind::ValueType => drop(self.value_types.remove(name)),
             _ => {}
         }
     }

@@ -1171,7 +1171,7 @@ catalog! {
         /// A type declared again where the lake keeps records of the one withdrawn.
         WithdrawnNameHeld { #[serde(rename = "type")] ty: TypeName } => "the lake keeps the records of the withdrawn type `{ty}`; take another name",
         /// A withdrawal of a kind that leaves force another way.
-        WithdrawnKind { kind: Naming } => "a {kind} is not withdrawn: a type, a trigger, a verb, an object set or a function is, and a setting leaves by its record",
+        WithdrawnKind { kind: Naming } => "a {kind} is not withdrawn: a type, a borrowed type, a trigger, a verb, an object set, a function or a shared field is, and a setting leaves by its record",
         /// A view's group term that is not one `date_bucket` over a field
         /// of instants or dates, or is its second term.
         GroupTerm { name: FieldName, second: bool } => "its group term `{name}` [{?second}is its second, and a view groups by one term at most|is no `date_bucket` over one field of its source that holds an instant or a date, its other arguments written out]",

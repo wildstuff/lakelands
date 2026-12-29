@@ -38,9 +38,9 @@ use lakelands_api::error::{Beyond, Case, Names, Naming, NeededMigration, Place, 
 use lakelands_api::expr::kind::{self, Kind};
 use lakelands_api::expr::{Condition, Expr, Func};
 use lakelands_api::ontology::{
-    Authority, Cardinality, ConstraintDecl, Derived, FieldDecl, FunctionInput, OnInputChange,
-    RelationDecl, StorageKind, TypeDecl, ValueTypeDecl, VerbEffect, VerbScope, ViewDecl,
-    lands_in_the_fold,
+    Authority, Cardinality, ConstraintDecl, Derived, FieldDecl, FieldType, FunctionInput,
+    OnInputChange, RelationDecl, StorageKind, TypeDecl, ValueTypeDecl, VerbEffect, VerbScope,
+    ViewDecl, lands_in_the_fold,
 };
 use lakelands_api::read::GroupKey;
 use lakelands_api::tools::{NameProblem, name_problems};
@@ -3127,15 +3127,15 @@ pub(crate) fn input_kind_broken(o: &Ontology, f: &FunctionDecl) -> Option<Case> 
         })
 }
 
-/// A withdrawal: of a borrow, a type, a trigger, a verb, an object set or a
-/// function in force, which nothing in force reads ([`reader`]). A type's
-/// records are judged where it is appended.
+/// A withdrawal: of a borrow, a type, a trigger, a verb, an object set, a
+/// function or a shared field in force, which nothing in force reads
+/// ([`reader`]). A type's records are judged where it is appended.
 fn withdrawal(o: &Ontology, w: &Withdrawal) -> Result<()> {
-    use DeclarationKind::{Borrow, Function, ObjectSet, Trigger, Type, Verb};
+    use DeclarationKind::{Borrow, Function, ObjectSet, Trigger, Type, ValueType, Verb};
     let (kind, name) = (w.kind.naming(), w.name.clone());
     if !matches!(
         w.kind,
-        Type | Trigger | Verb | ObjectSet | Function | Borrow
+        Type | Trigger | Verb | ObjectSet | Function | ValueType | Borrow
     ) {
         return Err(Error::invalid(Case::WithdrawnKind { kind }));
     }
@@ -3154,7 +3154,8 @@ fn withdrawal(o: &Ontology, w: &Withdrawal) -> Result<()> {
 /// other verb of the type sets (lakelands#1130), and the last that retires
 /// a type only its verbs retire by that type (lakelands#1239); an object
 /// set by each set and each trigger whose condition names it, itself or
-/// through the sets it names; a type by what names it ([`type_reader`]).
+/// through the sets it names; a type by what names it ([`type_reader`]); a
+/// shared field by each place a field is of it ([`value_type_reader`]).
 pub(crate) fn reader(o: &Ontology, w: &Withdrawal) -> Option<String> {
     match w.kind {
         DeclarationKind::Type => type_reader(o, &TypeName::from(w.name.as_str())),
@@ -3162,6 +3163,7 @@ pub(crate) fn reader(o: &Ontology, w: &Withdrawal) -> Option<String> {
         DeclarationKind::Verb => verb_reader(o, &VerbName::from(w.name.as_str())),
         DeclarationKind::ObjectSet => set_reader(o, &w.name),
         DeclarationKind::Borrow => borrow_reader(o, &TypeName::from(w.name.as_str())),
+        DeclarationKind::ValueType => value_type_reader(o, &w.name),
         _ => None,
     }
 }
@@ -3293,7 +3295,48 @@ fn set_reader(o: &Ontology, set: &str) -> Option<String> {
 /// The first field in force that a function computes, as a refusal names
 /// it: the field `total` of `invoice`.
 fn function_reader(o: &Ontology, function: &str) -> Option<String> {
-    let calls = |f: &FieldDecl| f.function.as_deref() == Some(function);
+    field_reader(o, |f| f.function.as_deref() == Some(function))
+}
+
+/// The first declaration in force with a field of the shared field
+/// `name`: a field of a type or of a relation, then the payload of a verb,
+/// an input of a function and a setting.
+fn value_type_reader(o: &Ontology, name: &str) -> Option<String> {
+    let of = |ty: &FieldType| ty.value_type.as_ref().is_some_and(|v| v.as_str() == name);
+    let verb = || {
+        o.verbs.values().find_map(|e| {
+            let v = &e.decl;
+            let f = v.payload.iter().find(|f| of(&f.ty))?;
+            Some(format!(
+                "the payload field `{}` of the verb `{}`",
+                f.name, v.name
+            ))
+        })
+    };
+    let input = || {
+        o.functions.values().find_map(|e| {
+            let f = &e.decl;
+            let i = f.inputs.iter().find(|i| of(&i.field.ty))?;
+            Some(format!(
+                "the input `{}` of the function `{}`",
+                i.field.name, f.name
+            ))
+        })
+    };
+    let setting = || {
+        let mut settings = o.settings.values().map(|e| &e.decl);
+        let s = settings.find(|s| of(&s.ty))?;
+        Some(format!("the setting `{}`", s.key))
+    };
+    field_reader(o, |f| of(&f.ty))
+        .or_else(verb)
+        .or_else(input)
+        .or_else(setting)
+}
+
+/// The first field of a type in force, or of a relation, that `calls`
+/// takes, as a refusal names it.
+fn field_reader(o: &Ontology, calls: impl Fn(&FieldDecl) -> bool) -> Option<String> {
     // A link type's fields are its relation's, named at the relation; one
     // no relation in force carries is named itself, as it stands alone.
     let carried = |t: &TypeDecl| {

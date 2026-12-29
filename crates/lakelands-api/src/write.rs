@@ -759,12 +759,16 @@ pub enum Declaration {
     Withdraw(Withdrawal),
 }
 
-/// A type, a trigger, a verb, an object set or a function taken out of
-/// force from the withdrawal's position on: `describe` no longer shows it,
-/// and a read as of before still does. Declaring the same name again later
-/// is a new declaration, whose version continues the withdrawn one's. A
-/// type is withdrawn once it holds no live record and nothing in force
-/// names it; the link types its relations carry leave with it.
+/// A type, a borrowed type, a trigger, a verb, an object set, a function or
+/// a shared field (a value type) taken out of force from the withdrawal's
+/// position on: `describe` no longer shows it, and a read as of before
+/// still does. Declaring the same name again later is a new declaration,
+/// whose version continues the withdrawn one's; a shared field may then
+/// have another kind or scale. A type is withdrawn once it holds no live
+/// record and nothing in force names it; the link types its relations
+/// carry leave with it. A shared field is withdrawn once no field in force
+/// is of it: a field of a type or of a relation, a verb's payload, a
+/// function's input, a setting.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Withdrawal {
