@@ -48,9 +48,12 @@ pub type CommitStream = Pin<Box<dyn Stream<Item = Result<Committed>> + Send>>;
 /// The doors of one lake, for any caller.
 ///
 /// Every call names the [`Principal`] it is made as; its grants decide
-/// what it sees and what it may write, on every call. Every read answers
-/// a [`Reply`] carrying its position; every write answers an [`Outcome`]
-/// carrying its position.
+/// what it sees and what it may write, on every call. A read answers a
+/// [`Reply`] carrying its position, but for [`Catalog::purge_preflight`]
+/// and [`Catalog::remove_values_preflight`], which answer their report
+/// alone. A write of records answers an [`Outcome`] carrying its position,
+/// one for each ([`Catalog::accept_many`]) or one [`Committed`] per window
+/// (`ingest`).
 ///
 /// The per-type doors are `find`, `get`, `upsert` and `retire`; each
 /// declared verb is reached through `call`. `describe`, `query`,

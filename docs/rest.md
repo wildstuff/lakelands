@@ -473,8 +473,6 @@ already committed is answered as a duplicate and not written twice.
 
 **Versions, whole records, and all or nothing**
 (`docs/decisions/125-an-ingest-may-name-the-version-each-record-expects-compare-whole-records-and-write-all-or-nothing.md`).
-These are decided; they bind a lake once the build of lakelands#1977
-lands, and a lake before it refuses each of them (below).
 
 - A line may carry `"expected_version"`, a number, absent where the
   record names none. The record is written only if the record at its key
@@ -667,9 +665,8 @@ named, and nothing from the environment.
   is sent: an empty key, type or other name, which as an empty path
   segment would name another route, and an idempotency key holding a
   line break.
-- The host's own operations (`verify`, `rebuild`, `restrict`,
-  `unrestrict`, `checkpoint`, `age`, `purge_source`, `compact`,
-  `position_at`) are no door's, and are `unbound`.
+- The host's own operations are no door's, and are `unbound`; the crate
+  documentation of `lakelands-client` names them.
 - Its `limits()` are the ones it was configured with, not the server's:
   the server keeps its own, and its refusals win.
 - It reads the declarations of its own version or older. A declaration
