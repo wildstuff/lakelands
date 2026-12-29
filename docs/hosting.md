@@ -1607,10 +1607,15 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   a permission stays with its name, so a host that wants a renamed field
   read or written names the new name and drops the restriction on the
   old. Two fields that have borne one name are restricted together by
-  it; grant by a name only one of them has borne. A hiding
-  (`hide_where`) follows the renames of its condition's values too, and
-  selects a quarantined row or a proposed write by the values as they
-  stood when it was sent as well as by those now. See
+  it; grant by a name only one of them has borne. A name a hiding
+  (`hide_where`) gives, for its condition or for a field it lowers, holds
+  every field that has borne it and the one declared under it at the
+  position read. If that one is a key, a valid time or not of a kind a
+  hiding takes, the hiding cannot be applied and the type's records are
+  refused, as for a grant written today. A hiding follows the renames of
+  its condition's values too, and selects a quarantined row or a proposed
+  write by the values as they stood when it was sent as well as by those
+  now. See
   `docs/decisions/006-grants-not-roles.md`, "A grant holds a field through its
   renames".
 - **A grant may admit only some records.** `only` on a type, pairs of a

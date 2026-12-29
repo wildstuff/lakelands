@@ -83,6 +83,27 @@ fn a_type_not_shown_is_refused_by_name_unless_secret() {
 }
 
 #[test]
+fn a_hiding_fails_closed_where_the_field_that_bears_its_name_again_cannot_be_held() {
+    let hide = r#"{"hide_where":[{"field":"a","values":["s"],"fields":{"x":"none"}}]}"#;
+    let list = r#"[{"at":3,"type":"note","renames":[["a","b"],["x","y"]]}]"#;
+    let list: Vec<Renamed> = serde_json::from_str(list).expect("renames");
+    let field = |n, kind| format!(r#"{{"name":"{n}","type":{{"kind":"{kind}"}}}}"#);
+    let (key, valid) = (r#""key":["x"],"#, r#""valid_from":"x","#);
+    let shapes = [("text", ""), ("number", ""), ("text", key), ("text", valid)];
+    let [b, y, x] = ["b", "y", "x"].map(|n| field(n, "text"));
+    for (n, (a, held)) in shapes.into_iter().enumerate() {
+        let a = field("a", a);
+        let note = format!(r#"{{"name":"note",{held}"fields":[{b},{y},{a},{x}]}}"#);
+        let note: TypeDecl = serde_json::from_str(&note).expect("a type");
+        let (mut declared, mut who) = (declared(), who());
+        declared[2].declaration = Declaration::Type(note.clone());
+        (who.grants.types).insert("note".into(), serde_json::from_str(hide).expect("a grant"));
+        let sight = Sight::new(who, &list, None, &declared);
+        assert_eq!(sight.check_hidings(&note).is_ok(), n == 0);
+    }
+}
+
+#[test]
 fn a_sight_is_made_with_its_grants_followed_and_its_references_hidden() {
     let declared = declared();
     let renamed = Renamed {

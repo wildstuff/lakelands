@@ -775,6 +775,7 @@ pub const ALL: &[Check] = &[
     hidden_where::HIDDEN_QUERY_ORDER,
     hidden_where::HIDDEN_NOT_REACTED,
     hidden_where::HIDDEN_VALUE_RENAMED,
+    hidden_where::HIDDEN_NAME_REUSED,
     only_proposals::ONLY_PROPOSES,
     only_proposals::ONLY_DECIDES,
     only_proposals::ONLY_CALL_THEN,

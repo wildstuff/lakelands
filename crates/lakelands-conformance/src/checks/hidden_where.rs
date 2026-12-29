@@ -24,6 +24,7 @@ check! { HIDING_UNAPPLIED = a_hiding_on_a_field_its_holder_may_not_read_is_not_a
 check! { HIDDEN_DESCRIBED = describe_tells_the_holder_where_a_field_is_hidden, "006: `describe_type` tells the holder of a hiding each field it lowers, and what is built from it, with the condition field and its values, the field's access kept as the type gives it, and a schema hash of its own; a reader without the hiding is told none" }
 check! { HIDDEN_AS_OF = a_read_as_of_a_position_judges_a_hiding_by_the_condition_then, "006: a read as of a position selects a record by its condition field then, so a record selected since is answered its field as of before and not at the head; the hiding follows a rename of its condition field" }
 check! { HIDDEN_VALUE_RENAMED = a_hiding_follows_its_values_through_a_value_types_renames, "006, 085 and 109: a hiding that names a value of its condition field selects the records that hold it under the name a value type's migration gave it, before the rename and after, whichever of the two names it gives, a record written since included: `get`, `find`, a pattern query and a lexical search as of before the rename and at the head, and the listing of a write proposed before it, answer its holder no hidden field there, and every other record whole; a quarantined row and a proposed new record, whose values stay as they were sent, are selected by the values the hiding stands for where they were sent and at the head, a field renamed before or after included" }
+check! { HIDDEN_NAME_REUSED = a_hiding_holds_the_field_that_bears_a_name_it_gives_again, "006: a hiding by a name that a field has borne and another bears now, as its condition field or as one it lowers, holds both, at the head and in `describe_type`; as of a position before the second is declared it holds the first alone; a record neither selects is answered whole" }
 check! { HIDDEN_SEARCH_AS_OF = a_search_as_of_a_position_matches_no_field_hidden_on_a_record_selected_then, "006 and 025: a search as of a position, lexical or by vector, reaches no field on a record its condition field selects there or at the head: it is neither matched nor ranked by one, named in its matches or answered it, before the record was selected and after, its fields and its link type renamed since; every other record is found and answered as at any position" }
 check! { HIDDEN_RERANKED = a_reranked_window_neither_ranks_nor_reranks_by_a_field_hidden_where_a_condition_holds, "006 and 067: a hybrid search with `rerank` ranks a selected record in its first stage and its second by its fields as told: it scores as a twin that holds no hidden field, is answered and named in its matches without it, and is handed the reranker without its text; its other fields still rank it" }
 check! { HIDDEN_NO_EDGE = an_edge_built_from_a_field_hidden_where_a_condition_holds_is_not_walked_there, "006 and 044: a walk over a relation derived from a field hidden on the selected records, or carried by a reference field hidden there, crosses no edge of a selected record, out or in; on any other record the edge stands" }
@@ -728,6 +729,43 @@ async fn a_hiding_follows_its_values_through_a_value_types_renames(store: Store)
         said.is_empty(),
         "`body` must be told of the open alone: {said:?}"
     );
+    Ok(())
+}
+
+async fn a_hiding_holds_the_field_that_bears_a_name_it_gives_again(store: Store) -> Held {
+    let l = Lake::of(store.as_ref());
+    let memo = |names: &[&str]| type_decl("memo", names.iter().map(|n| field(n, Text)).collect());
+    l.declare(memo(&["a", "x"])).await?;
+    l.migrate_renaming(memo(&["b", "y"]), &[("a", "b"), ("x", "y")])
+        .await?;
+    let mut between = Position::GENESIS;
+    for (key, b) in [("k1", "open"), ("k2", "secret"), ("k3", "open")] {
+        let made = l.upsert("memo", key, json!({"b": b, "y": "old"})).await?;
+        between = made.position();
+    }
+    l.declare(memo(&["b", "y", "a", "x"])).await?;
+    for (key, a) in [("k1", "secret"), ("k2", "open"), ("k3", "open")] {
+        l.upsert("memo", key, json!({"a": a, "x": "new"})).await?;
+    }
+    let hide = json!([{"field": "a", "values": ["secret"], "fields": {"x": "none"}}]);
+    let grants = json!({"default": "read", "types": {"memo": {"hide_where": hide}}});
+    let (ann, mut got) = (holder(store.as_ref(), "ann", grants), Vec::new());
+    for at in [None, Some(between)] {
+        for key in ["k1", "k2", "k3"] {
+            let r = get(&l, &ann, "memo", key, at).await;
+            got.push(told(&r.must("a `get`")?.data));
+        }
+    }
+    let want = ["a b", "a b", "a b x y", "b y", "b", "b y"].map(|w| format!("{w} masked="));
+    ensure!(got == want, "at the head, then before: {got:?}");
+    let ty = "memo".into();
+    let d = l.cat.describe_type(&ann, &ty, Default::default()).await;
+    for f in d.must("`describe_type`")?.data.fields {
+        let on: Vec<_> = f.hidden_where.iter().map(|h| h.0.as_str()).collect();
+        let lowered = ["x", "y"].contains(&f.name.as_str());
+        let want: &[&str] = if lowered { &["b", "a"] } else { &[] };
+        ensure!(on == want, "`{}` described hidden on {on:?}", f.name);
+    }
     Ok(())
 }
 

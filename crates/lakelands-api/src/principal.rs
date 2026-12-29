@@ -377,6 +377,19 @@ impl Grants {
     /// field's values too ([`values_at`]), which only widens it; `only`,
     /// `only_any` and `writes_only` permit, so they keep the values given.
     pub fn follow(&mut self, list: &[Renamed], at: Option<Position>) {
+        self.follow_declared(list, at, at, &|_, _| false);
+    }
+
+    /// [`Self::follow`], where a name a hiding gives holds also the field
+    /// that bears it at `of` by `declared`, if no chain resolves to it there:
+    /// one more hiding on its condition field, one more field it lowers.
+    pub fn follow_declared(
+        &mut self,
+        list: &[Renamed],
+        at: Option<Position>,
+        of: Option<Position>,
+        declared: &dyn Fn(&TypeName, &FieldName) -> bool,
+    ) {
         self.follow_names(list, at);
         let lake = self.default;
         let named = |t: &(&TypeName, &mut TypeGrants)| {
@@ -437,11 +450,14 @@ impl Grants {
                     unite_any(&mut held.only_any, to, &values);
                 }
             }
+            let reused = |name: &FieldName| {
+                declared(ty, name) && !chains.iter().any(|c| &borne_at(c, of) == name)
+            };
             for h in std::mem::take(&mut held.hide_where) {
-                let lowered = h
-                    .fields
-                    .iter()
-                    .flat_map(|(f, a)| borne(f).into_iter().map(|f| (f, *a)));
+                let lowered = h.fields.iter().flat_map(|(f, a)| {
+                    let again = reused(f).then(|| f.clone());
+                    borne(f).into_iter().chain(again).map(|f| (f, *a))
+                });
                 // Two names borne as one keep the lower access.
                 let mut fields: BTreeMap<FieldName, Access> = BTreeMap::new();
                 for (f, a) in lowered {
@@ -449,13 +465,13 @@ impl Grants {
                     *was = was.lowest(a);
                 }
                 let own = vec![(&h.field, Position::GENESIS)];
-                let mut of: Vec<_> = (chains.iter())
+                let mut held_by: Vec<_> = (chains.iter())
                     .filter(|c| c.iter().any(|n| n.0 == &h.field))
                     .collect();
-                if of.is_empty() {
-                    of.push(&own);
+                if held_by.is_empty() || reused(&h.field) {
+                    held_by.push(&own);
                 }
-                held.hide_where.extend(of.into_iter().map(|c| {
+                held.hide_where.extend(held_by.into_iter().map(|c| {
                     let pairs = steps.each_ref().map(|s| {
                         let pairs = s.iter();
                         let pairs = pairs.map(|r| r.values.get(&borne_at(c, Some(r.at))));

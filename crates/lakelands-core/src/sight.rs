@@ -112,7 +112,7 @@ pub struct Sight<'o> {
 
 impl<'o> Sight<'o> {
     /// The sight of `who` over `force`: its grants held through `renames`
-    /// (`Grants::follow`), for a read at `at` or at the head, each
+    /// (`Grants::follow_declared`), for a read at `at` or at the head, each
     /// reference to a type it is not shown held at `none` (024 and 051,
     /// extended), and each field paired at the read held by what it pairs
     /// by (052, extended).
@@ -122,7 +122,9 @@ impl<'o> Sight<'o> {
         at: Option<Position>,
         force: &'o dyn InForce,
     ) -> Sight<'o> {
-        who.grants.follow(renames, at);
+        let declared =
+            |t: &TypeName, f: &FieldName| force.ty(t).is_some_and(|t| t.field(f).is_some());
+        (who.grants).follow_declared(renames, at, at, &declared);
         let hidden = rights::hide_unshown_references(&mut who, force);
         rights::hold_paired(&mut who, force);
         Sight {

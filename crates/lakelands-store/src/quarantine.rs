@@ -420,7 +420,11 @@ impl Reader<'_> {
                 let live = self.view.get(&q.ty, &q.key)?;
                 if there(self.sight, live.as_ref(), &q) {
                     let (mut then, renames) = (asked.grants.clone(), &self.shape.renames);
-                    then.follow(renames, Some(q.position));
+                    // By the declarations at the head, whose hidings these pair with.
+                    let decl = self.sight.ty(&q.ty).ok();
+                    let declared =
+                        |_: &TypeName, f: &FieldName| decl.is_some_and(|d| d.field(f).is_some());
+                    then.follow_declared(renames, Some(q.position), None, &declared);
                     let now = |t: &TypeName| named_now(renames, q.position, t, &"".into()).0;
                     let then = then.types.into_iter().find(|(t, _)| now(t) == q.ty);
                     let then = then.unwrap_or_default().1.hide_where;

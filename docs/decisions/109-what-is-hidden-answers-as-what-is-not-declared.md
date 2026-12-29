@@ -436,6 +436,18 @@ it is in force from 0.20.0 (lakelands#1354).
   those at the head, either being enough. `only`, `only_any` and
   `writes_only` permit, and keep the values they are given: a rename that
   merges two values could widen them.
+- **A name a hiding gives holds the field that bears it now, too.** `G`
+  and every `F` stand for each field that has borne the name and for the
+  one the type in force at the position read declares under it, where that
+  is another field: one more hiding on that field, lowering the same
+  fields, or one more field lowered. A record either condition selects
+  has all of them hidden, and `describe_type` names both conditions. The
+  name is added only where the type declares it, so as of a position
+  before that the hiding is the first field's alone. A name borne again by
+  a key, a valid time or a field of a kind a hiding does not take makes
+  the hiding one that cannot be applied, and it fails closed as a grant
+  written today would. The pairs that permit stay with the field that
+  took the name along.
 - **One rule: every read is evaluated over the record as its reader is
   told it.** On a selected record `F` and everything built from it, a
   derived or computed field and a vector embedded from it (104), are
