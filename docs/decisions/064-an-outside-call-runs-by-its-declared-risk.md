@@ -102,7 +102,24 @@ answered. It is listed with no inputs, which are another record's. A
 call is listed whole to a reviewer who reads every input the function
 takes and every field it computes on the type; to a reviewer who does
 not it is there in part, showing nothing: it may reject it and may not
-accept it.
+accept it. To a reviewer not told every field of every type, a record's call
+is judged by the function and the type as they were declared when the
+call was proposed as well as by today's: it is whole where every input
+and every computed field of both is told. With a hiding or an `only` on
+the type, it is judged over the record as it stood then too, and is not
+there to a holder of `only` not answered the record then. Where the
+function, the type or the record changed between the read a call was made
+of and its proposal, the record found is the call's only if the call is
+made of it. If it is not, the call is not there to a holder of `only` and
+in part to one with a hiding on the type; to any other such reviewer it is
+in part too where any type or function of the lake was declared in between,
+since whether a reference is told rests on the type it names. A
+`head_only` type keeps no past, so any call whose record was written since
+it was proposed is in part to a reviewer with a hiding on the type (137).
+The digest of a call over erasable values is keyed and is not made again
+here, so such a call whose event names no `cause` is in part to every
+reviewer not told every field of every type, and not there to a holder of
+`only`.
 
 ### A backing is told the write that set its call off
 

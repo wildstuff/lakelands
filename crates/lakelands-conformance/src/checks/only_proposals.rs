@@ -20,6 +20,11 @@ check!(
     "051: a reviewer holding `only` accepts and rejects a proposal its listing shows it whole; one on another's record, a retirement too and by one who holds `restricted` as well, is not there to it, its accept and reject answered as an id never made, decided or not, to the byte (lakelands#1016), appending nothing, so a guessed id tells it nothing; one listed to it in part, its own record handed to another or a free key made another's, it neither accepts nor rejects, each refused as not granted, appending nothing; a key whose record another retired, and which is not held, is free to it: a proposal that makes it the holder's is listed whole and accepted; and one whose record the write would leave outside its pairs, as the accept plans it (its derived values computed, a call's assignments made, by a constant, from the payload or from the record, on a link too), is listed to it in part and neither accepted nor rejected, while a call that leaves the record its own is listed whole and accepted, and one that would make another's record its own is not there to it (lakelands#914)"
 );
 
+check!(
+    ONLY_CALL_THEN = a_call_proposed_while_its_record_was_outside_only_is_not_there,
+    "051 and 064: a call proposed while its record was outside a reviewer's `only` is not there to it, pending or decided, though the record is its own since; one proposed since is listed it whole"
+);
+
 /// The call of `verb` on the record `key` with `payload`.
 fn call(verb: &str, key: &str, payload: Value) -> Value {
     json!({"write": "call", "verb": verb, "key": key, "payload": payload})
@@ -571,4 +576,11 @@ async fn a_holder_of_only_decides_what_it_is_shown_whole(store: Store) -> Held {
         &rows,
         "a holder of `only` decides only what it is shown whole",
     )
+}
+
+async fn a_call_proposed_while_its_record_was_outside_only_is_not_there(store: Store) -> Held {
+    let grant = json!({"default": "read", "only": {"doc": "open"}});
+    let told = super::hidden_where::listed_calls(&store, ("ticket", false), grant).await?;
+    ensure!(told == [["not there", "whole"]; 2], "listed {told:?}");
+    Ok(())
 }

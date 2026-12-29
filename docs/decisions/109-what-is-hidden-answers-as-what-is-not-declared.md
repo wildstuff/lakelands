@@ -439,9 +439,9 @@ it is in force from 0.20.0 (lakelands#1354).
 | a probe | probing `F` is allowed, since the holder reads it on other records; it reads null on a selected one, so it tells nothing of it. |
 | a view | a view that reads `F` is computed for this reader from the records as told, never read kept; a set over such a view is this reader's only where nothing it reads is held from it (066). |
 | a derived relation, a walk | an edge derived from `F` does not exist on a selected record (044). |
-| a proposal | listed as told; a reviewer not told a proposal whole is refused its accept, as above. |
+| a proposal | listed as told; a reviewer not told a proposal whole is refused its accept, as above. A record's proposed call is judged over the record and by the declarations as they stood when the call was proposed as well as by those now (064). |
 | a subscription | the names of the fields a change moved are told per record, not per type. |
-| the change feed | refused: a principal with a hiding does not read everything. |
+| the change feed | judged event by event, as told: a principal with a hiding does not read everything. |
 | an export, a backup | unchanged: they take no principal and are the host's. |
 | a write | `F` on a record selected before or after the write is not writable: the write is refused whole, not granted, naming `F` (012), also to a writer that may write `F` on every other record. Its answer names no trigger and no object set whose condition reads a field a hiding of the writer lowers (024); `through` still covers what it does not name (015). A verb that reads `F` is refused not granted on a selected record, its own or one it reads across a reference, whether its `requires` holds or not (lakelands#1463). |
 | a read as of a position | a record is selected by its `G` at that position; a search ranks by the head's indexes, and a ranking reaches `F` on a record only where its reader is shown `F` there both at that position and at the head: a record selected at either, by its key and names there, is neither matched nor ranked by `F` (025). |
@@ -453,7 +453,7 @@ What it costs and what it tells, accepted with it:
    `F`, by a scan in the store: no engine pushdown and no vector index.
 2. Its holder learns which records hide `F`: it reads `G`, and
    `describe` tells it the values.
-3. The change feed is refused to it.
+3. The change feed is judged for it event by event.
 4. `F` is not writable on a selected record, whatever the type-wide
    grant gives.
 5. The condition is equality to a fixed set of values, and nothing
