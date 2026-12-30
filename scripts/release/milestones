@@ -7,8 +7,9 @@
 # scripts/release/notes.sh reads it, and refuses a minor release whose
 # milestones are missing, misshapen or another release's
 # (docs/development.md, Releasing). A patch release has none.
-release 0.44.0
-- 📅 **Due dates a month ahead.** A lake can now work out a date a number of months from another, or the last day of its month, quarter or year, so 31 January plus one month is the last day of February.
-- 🔁 **Search vectors catch up by themselves.** When the embedding service fails or is not there yet, Lakelands asks it again without waiting for another write.
-- 📊 **See how complete search is for a set of records.** Vector coverage can be asked for only the records a condition selects, in process, over REST and through WIT.
-- 🔒 **This upgrade is one way.** A lake that 0.44.0 has written to is not opened by 0.43.0 again, so take a backup before you upgrade.
+release 0.45.0
+- 🧾 **A fact that breaks a rule can still be recorded.** An automation that holds the right, and asks for it, writes the record although it breaks a rule that permits this, and the answer names the rule.
+- 🔄 **A repeated write says that it was one.** The answer to a write sent again is marked as a replay, and an insert-only type counts the same number in another notation as already held.
+- 🧭 **An error says what to do next.** An application in Rust can ask it whether to send the write again, whether something may have been written, and whether a migration is needed.
+- 🧹 **A shared field nothing uses can be withdrawn.** Its name is then free to be declared again.
+- 🔒 **This upgrade is one way.** A lake that 0.45.0 has written to is not opened by 0.44 again, so take a backup before you upgrade.

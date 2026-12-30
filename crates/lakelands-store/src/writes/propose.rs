@@ -454,7 +454,13 @@ impl Call<'_> {
         };
         let view = self.lake.engine.view(at)?;
         let shape = self.lake.shape(view.as_ref())?;
-        let (sight, read_at) = (Sight::held(self.who, shape.as_ref()), Default::default());
+        // As of a position, the grants are followed through every rename.
+        let force = shape.as_ref();
+        let sight = match at {
+            Some(_) => Sight::reading(asked.clone(), &self.lake.renames(None)?, at, force),
+            None => Sight::held(self.who, force),
+        };
+        let read_at = Default::default();
         let read = crate::reads::Reader::open(
             self.lake,
             &sight,

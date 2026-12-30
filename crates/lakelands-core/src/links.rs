@@ -65,7 +65,7 @@ pub fn renamed(m: &lakelands_api::write::Migration, at: Position) -> Vec<Renamed
         at,
         ty: m.to.name.clone(),
         renames: m.renames.clone(),
-        to: None,
+        ..Renamed::default()
     };
     let types = moved(m).into_iter().map(|(ty, to)| Renamed {
         at,

@@ -519,13 +519,19 @@ impl Decide<'_> {
         (live, after, sent): (Option<&StoredRecord>, &StoredRecord, &[FieldName]),
     ) -> Result<(Vec<&'c Constraint>, expr::Preceding)> {
         use std::collections::btree_map::Entry;
-        // A field a hiding lowers on the record, before or after, is read
-        // as one its grant does not let it read (006).
-        let low = [live.map(|b| &b.fields), Some(&after.fields)]
-            .map(|f| f.map(|f| self.at.sight.lowered(&decl.name, f)));
+        // A field a hiding of the writer or, at an accept, the reviewer lowers on
+        // the record, before or after, is one the grant does not let read (006).
+        let low = [live.map(|b| &b.fields), Some(&after.fields)].map(|f| {
+            f.map(|f| {
+                self.at
+                    .sights()
+                    .map(|s| s.lowered(&decl.name, f))
+                    .collect::<Vec<_>>()
+            })
+        });
         let reads = |f: &FieldName| {
             let mut fields = decl.fields.iter().filter(|d| &d.name == f);
-            let told = low.iter().flatten().all(|l| !l.contains_key(f));
+            let told = low.iter().flatten().flatten().all(|l| !l.contains_key(f));
             told && fields.any(|d| self.at.sight.field_access(decl, d).reads())
         };
         let (mut judged, mut preceding) = (Vec::new(), expr::Preceding::new());
@@ -1233,22 +1239,28 @@ impl Decide<'_> {
         let reads = verb.reads_across(on, &|n| o.ty(n).ok()).unwrap_or_default();
         let far = |ty: &TypeName, k: &RecordKey| {
             let found = live_for(view, pending, ty, k, sees)?;
-            let low = (found.as_ref())
-                .map(|r| sees.lowered(ty, &r.fields))
-                .unwrap_or_default();
-            let read =
-                |(t, f): &(&TypeDecl, &FieldDecl)| t.name == *ty && low.contains_key(&f.name);
-            granted(!reads.iter().any(read)).map(|()| found)
+            for s in self.at.sights() {
+                let low = (found.as_ref())
+                    .map(|r| s.lowered(ty, &r.fields))
+                    .unwrap_or_default();
+                let read =
+                    |(t, f): &(&TypeDecl, &FieldDecl)| t.name == *ty && low.contains_key(&f.name);
+                granted(!reads.iter().any(read))?;
+            }
+            Ok(found)
         };
         let link = |r: &RelationName| link_from(view, &verb.on, r, key);
         let limits = (self.at.depth, (self.at.settings, now));
         let stored = |ty: &TypeName, k: &RecordKey| pending.record(view, ty, k);
         let across = Across::new(o, on, (&far, &link, &stored), limits);
-        // A field a hiding lowers on the record is one its caller does not
-        // read there: a verb that reads it would say what it holds (006).
-        let low = self.at.sight.lowered(&verb.on, &record.fields);
-        let clear = |r: BTreeSet<FieldName>| r.iter().all(|f| !low.contains_key(f));
-        granted(low.is_empty() || verb.fields_read().is_some_and(clear))?;
+        // A field a hiding lowers on the record is one its caller, or at an
+        // accept its reviewer, does not read there: a verb that reads it
+        // would say what it holds (006).
+        for s in self.at.sights() {
+            let low = s.lowered(&verb.on, &record.fields);
+            let clear = |r: BTreeSet<FieldName>| r.iter().all(|f| !low.contains_key(f));
+            granted(low.is_empty() || verb.fields_read().is_some_and(clear))?;
+        }
         // A part is named as the caller is shown what it reads: at an
         // accept, the reviewer.
         let told = |k: &str| {

@@ -425,7 +425,32 @@ it is in force from 0.20.0 (lakelands#1354).
   on a field its holder may not read would, applied, tell it which
   records hold which values of that field.
 - **A hiding follows its fields' renames,** `G` and every `F`, as every
-  grant does (104).
+  grant does (104), and the renames of `G`'s values. Where a value type's
+  migration renames values, a value the hiding names stands for what the
+  migrations up to a position made of it, and for every value a later one
+  makes into one of those, under the names `G` and its type bore at each.
+  So it selects the same records as of before a rename and after,
+  whichever name it gives. A value the lake keeps as it was sent, in a
+  quarantined row (085) or a proposed write, is under no migration: it is
+  selected by the values the hiding stands for where it was sent and by
+  those at the position read, the renames taken after it followed as
+  well, either being enough. `only`, `only_any` and
+  `writes_only` permit, and keep the values they are given: a rename that
+  merges two values could widen them.
+- **A name a hiding gives holds the field that bears it now, too.** `G`
+  and every `F` stand for each field that has borne the name and for the
+  one the type in force at the position read declares under it, where that
+  is another field: one more hiding on that field, lowering the same
+  fields, or one more field lowered. A record either condition selects
+  has all of them hidden, and `describe_type` names both conditions. The
+  name is added only where the type declares it, so as of a position
+  before that the hiding is the first field's alone, unless the name borne
+  again is itself renamed later: then a read as of a position between the
+  first rename and the new declaration is refused, since the hiding cannot
+  be applied there. A name borne again by a key, a valid time or a field of
+  a kind a hiding does not take makes the hiding one that cannot be applied,
+  and it fails closed as a grant written today would. The pairs that permit
+  stay with the field that took the name along.
 - **One rule: every read is evaluated over the record as its reader is
   told it.** On a selected record `F` and everything built from it, a
   derived or computed field and a vector embedded from it (104), are
@@ -439,11 +464,11 @@ it is in force from 0.20.0 (lakelands#1354).
 | a probe | probing `F` is allowed, since the holder reads it on other records; it reads null on a selected one, so it tells nothing of it. |
 | a view | a view that reads `F` is computed for this reader from the records as told, never read kept; a set over such a view is this reader's only where nothing it reads is held from it (066). |
 | a derived relation, a walk | an edge derived from `F` does not exist on a selected record (044). |
-| a proposal | listed as told; a reviewer not told a proposal whole is refused its accept, as above. |
+| a proposal | listed as told; a reviewer not told a proposal whole is refused its accept, as above. What it proposes is judged under the hiding where it was proposed and at the head. A record's proposed call is judged over the record and by the declarations as they stood when the call was proposed as well as by those now (064). |
 | a subscription | the names of the fields a change moved are told per record, not per type. |
-| the change feed | refused: a principal with a hiding does not read everything. |
+| the change feed | judged event by event, as told: a principal with a hiding does not read everything. |
 | an export, a backup | unchanged: they take no principal and are the host's. |
-| a write | `F` on a record selected before or after the write is not writable: the write is refused whole, not granted, naming `F` (012), also to a writer that may write `F` on every other record. Its answer names no trigger and no object set whose condition reads a field a hiding of the writer lowers (024); `through` still covers what it does not name (015). A verb that reads `F` is refused not granted on a selected record, its own or one it reads across a reference, whether its `requires` holds or not (lakelands#1463). |
+| a write | `F` on a record selected before or after the write is not writable: the write is refused whole, not granted, naming `F` (012), also to a writer that may write `F` on every other record. Its answer names no trigger and no object set whose condition reads a field a hiding of the writer lowers (024); `through` still covers what it does not name (015). A verb that reads `F` is refused not granted on a selected record, its own or one it reads across a reference, whether its `requires` holds or not (lakelands#1463). At an accept, the reviewer's hidings are asked as well as the proposer's. |
 | a read as of a position | a record is selected by its `G` at that position; a search ranks by the head's indexes, and a ranking reaches `F` on a record only where its reader is shown `F` there both at that position and at the head: a record selected at either, by its key and names there, is neither matched nor ranked by `F` (025). |
 | `describe` | `F` keeps its type-wide access, and its description tells the holder where it is lowered, `G` and the values, as `may.only` tells a holder its pairs; the schema hash follows what is described. |
 
@@ -453,11 +478,14 @@ What it costs and what it tells, accepted with it:
    `F`, by a scan in the store: no engine pushdown and no vector index.
 2. Its holder learns which records hide `F`: it reads `G`, and
    `describe` tells it the values.
-3. The change feed is refused to it.
+3. The change feed is judged for it event by event.
 4. `F` is not writable on a selected record, whatever the type-wide
    grant gives.
 5. The condition is equality to a fixed set of values, and nothing
    richer.
+6. A value that is swapped with another, or used again after its rename,
+   may select more records than the hiding's author meant, never fewer.
+   Its holder is told the values followed in its description.
 
 **Why.** A host keeps the text of documents of many kinds in one type,
 one record a chunk, each naming the record its document was filed

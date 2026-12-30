@@ -2783,8 +2783,9 @@ impl Call<'_> {
     /// The writer, held by this call. Its grants were followed through the
     /// lake's renames at its turn; where a migration caught up with here
     /// (another handle's, or one whose fold the lake had not yet made)
-    /// renamed a field or a relation since, they may no longer hold it, and the call is refused to be sent again, in words
-    /// that name no migration (006, extended).
+    /// renamed a field, a relation or a value since, they may no longer
+    /// hold it, and the call is refused to be sent again, in words that
+    /// name no migration (006, extended).
     pub(crate) fn writer(&self) -> Result<std::sync::MutexGuard<'_, crate::lake::Writer>> {
         let w = self.lake.for_write()?;
         self.moved(&w)?;

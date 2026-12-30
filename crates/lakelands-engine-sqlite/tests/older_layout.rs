@@ -4,7 +4,7 @@
 //! their rows' type, key and position and their false flags, a rowid
 //! beside every row of the tables whose primary key is the whole row, and
 //! a search row for every record (lakelands#1318), no table `bases`
-//! (lakelands#1432), and its mark one layout back. A reader's open is refused naming the layouts; the
+//! (lakelands#1432), no renamed value in its list of renames, and its mark one layout back. A reader's open is refused naming the layouts; the
 //! writer's open rebuilds it from the log under its lease, saying why,
 //! and the next writer's open rebuilds nothing. A lake 0.20.0 left, its
 //! edges table without the edges of an array of keys, answers them after
@@ -20,6 +20,7 @@ use lakelands_api::event::LOG_FORMAT_VERSION;
 use lakelands_api::ontology::FieldDecl;
 use lakelands_api::ontology::StorageKind::{Decimal, Text};
 use lakelands_api::seam::Seams;
+use lakelands_api::write::ValueTypeMigration;
 use lakelands_api::{LakeStore, Location};
 use lakelands_backings::keyring::FileKeyring;
 use lakelands_conformance::fixture::{
@@ -48,7 +49,13 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out() {
         "inputs": [{"name": "n", "type": {"kind": "decimal"}}], "expr": "n * 2"});
     let twice = serde_json::from_value(twice).unwrap();
     l.declare_as(twice, "declaring `twice`").await.unwrap();
+    let level = json!({"declare": "value_type", "name": "level", "kind": "text",
+        "one_of": ["secret"]});
+    l.declare_json(level).await.unwrap();
+    let mut doc = sourced("doc", Text);
+    doc.ty.value_type = Some("level".into());
     let fields = vec![
+        doc,
         FieldDecl {
             searchable: true,
             ..sourced("text", Text)
@@ -57,9 +64,16 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out() {
         computed_by("double", Decimal, "twice", &["n"]),
     ];
     l.declare(type_decl("note", fields)).await.unwrap();
-    let a = source_record("note", "a", json!({"text": "kept", "n": "2"}));
+    let a = json!({"text": "kept", "n": "2", "doc": "secret"});
+    let a = source_record("note", "a", a);
     let b = source_record("note", "b", json!({"n": "3"}));
     l.ingest("crm", vec![a, b]).await.unwrap();
+    let m = json!({"renames": [["secret", "closed"]],
+        "to": {"name": "level", "kind": "text", "one_of": ["closed"]}});
+    let m: ValueTypeMigration = serde_json::from_value(m).unwrap();
+    let report = l.cat.migrate_value_type(&l.own, m.clone()).await.unwrap();
+    let applied = (l.cat).migrate_value_type_apply(&l.own, m, &report.data.report_id);
+    applied.await.unwrap();
     store.close().await.unwrap();
     // The upgrade's swap waits for every handle onto the projection (071).
     drop((l, store));
@@ -102,6 +116,7 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out() {
     assert_eq!(rowid_free(), 0, "the older tables keep a rowid");
     db().execute_batch(&format!(
         "DROP TABLE routes; DROP TABLE names; DROP TABLE bases;
+         DELETE FROM outputs WHERE seam = 'sys:renames';
          CREATE TABLE routes (at INTEGER NOT NULL, kind TEXT NOT NULL, ty TEXT, key TEXT, source TEXT);
          CREATE INDEX routes_source ON routes (source, at);
          INSERT INTO routes VALUES (1, 'lake_created', NULL, NULL, 'crm');
@@ -121,8 +136,15 @@ async fn a_writers_open_rebuilds_a_projection_an_older_build_laid_out() {
             .is_some_and(|w| w.contains(&format!("layout {}", wanted - 1))),
         "the writer's open says why it rebuilt: {why:?}"
     );
-    let note = Lake::of(store.as_ref()).read("note", "a").await.unwrap();
+    let mut l = Lake::of(store.as_ref());
+    let note = l.read("note", "a").await.unwrap();
     assert_eq!(note.fields["text"], "kept");
+    let hide = json!([{"field": "doc", "values": ["secret"], "fields": {"text": "none"}}]);
+    let grants = json!({"types": {"note": {"default": "read", "hide_where": hide}}});
+    l.own.grants = serde_json::from_value(grants).unwrap();
+    let told = l.read("note", "a").await.unwrap().fields;
+    assert!(!told.contains_key("text"), "{told:?}");
+    drop(l);
     let tables = "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'bases'";
     let bases: i64 = db().query_row(tables, [], |r| r.get(0)).unwrap();
     assert_eq!(bases, 1, "the rebuild lays out `bases`");

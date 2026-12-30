@@ -1155,18 +1155,22 @@ impl Sight<'_> {
     /// type's default. A hiding lowers it where it selects the record the
     /// cells would leave, or `live`, the record at the key: a `G` cell
     /// that is there and holds no text selects, as no value can be told
-    /// not to.
+    /// not to. Values stay as sent, so each hiding selects also by its
+    /// values in `then`, the same hidings in order as of where they were sent.
     pub fn quarantined_cells(
         &self,
         decl: &TypeDecl,
         cells: &BTreeMap<FieldName, Value>,
         sensitive: &[FieldName],
         live: Option<&BTreeMap<FieldName, Value>>,
+        then: &[HiddenWhere],
     ) -> (BTreeMap<FieldName, Value>, Vec<FieldName>) {
         let (who, hidings) = (self.who(), self.hidings(&decl.name));
         let applies = hidings.is_empty() || self.lowering(decl, None).0;
-        let selects = |h: &HiddenWhere| match cells.get(&h.field) {
-            Some(Value::String(v)) => h.values.contains(v),
+        let selects = |i: usize, h: &HiddenWhere| match cells.get(&h.field) {
+            Some(Value::String(v)) => {
+                h.values.contains(v) || then.get(i).is_some_and(|t| t.values.contains(v))
+            }
             Some(Value::Null) | None => false,
             Some(_) => true,
         };
@@ -1174,8 +1178,8 @@ impl Sight<'_> {
             Some(Value::String(v)) => h.values.contains(v),
             _ => false,
         };
-        let picked: Vec<bool> = (hidings.iter())
-            .map(|h| !applies || selects(h) || on_live(h))
+        let picked: Vec<bool> = (hidings.iter().enumerate())
+            .map(|(i, h)| !applies || selects(i, h) || on_live(h))
             .collect();
         let lowered = match picked.contains(&true) {
             true => self.lowering(decl, Some(picked)).1,

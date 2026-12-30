@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use lakelands_api::engine::ProjectionView;
 use lakelands_api::error::Case;
 use lakelands_api::event::{Event, EventBody};
+use lakelands_api::principal::{HiddenWhere, Principal};
 use lakelands_api::quarantine::{
     ClosedWhy, QuarantineClose, QuarantineFilter, QuarantineId, QuarantineState, Quarantined,
     TypeQuarantined,
@@ -27,6 +28,7 @@ use lakelands_api::{
 };
 use lakelands_core::sight::Sight;
 
+use crate::forget::named_now;
 use crate::lake::{Lake, Staged, Writer};
 use crate::log::Draft;
 use crate::ontology::Ontology;
@@ -179,10 +181,12 @@ pub(crate) fn there(sight: &Sight<'_>, live: Option<&StoredRecord>, q: &Quaranti
 /// `q` as its reader is shown it: its cells by their fields' sight, those
 /// masked named, and its refusal whole only where every name it holds is
 /// shown, its kind alone otherwise, with `more`; the host's `cause` always (085).
+/// `then` is its type's hidings as they stood where it was sent.
 pub(crate) fn shown(
     sight: &Sight<'_>,
     live: Option<&StoredRecord>,
     mut q: Quarantined,
+    then: &[HiddenWhere],
 ) -> Quarantined {
     if let Some(Case::RefusedByHost { cause, .. }) = q.refusal.case().map(|s| &s.case) {
         q.cause = Some(cause.clone());
@@ -191,7 +195,7 @@ pub(crate) fn shown(
         return q;
     };
     let fields = live.filter(|r| !r.retired).map(|r| &r.fields);
-    (q.cells, q.masked) = sight.quarantined_cells(decl, &q.cells, &q.sensitive, fields);
+    (q.cells, q.masked) = sight.quarantined_cells(decl, &q.cells, &q.sensitive, fields, then);
     q.sensitive.clear();
     if sight.holds_all() {
         return q;
@@ -389,8 +393,12 @@ impl Lake {
 
 impl Reader<'_> {
     /// `quarantined`: the quarantined records there to a holder of
-    /// `ingest`, each as it is shown them, in id order (085).
-    pub fn quarantined(&self, filter: &QuarantineFilter) -> Result<Vec<Quarantined>> {
+    /// `ingest`, each as it is shown them, in id order (085); `asked` holds its grants as given.
+    pub fn quarantined(
+        &self,
+        filter: &QuarantineFilter,
+        asked: &Principal,
+    ) -> Result<Vec<Quarantined>> {
         granted(self.sight.who().grants.ingest)?;
         let limit = self.limit(filter.limit, false)?;
         let one = filter.source.is_some() && filter.delivery.is_some() && filter.index.is_some();
@@ -411,7 +419,16 @@ impl Reader<'_> {
                 after = Some(q.id.clone());
                 let live = self.view.get(&q.ty, &q.key)?;
                 if there(self.sight, live.as_ref(), &q) {
-                    out.push(shown(self.sight, live.as_ref(), q));
+                    let (mut then, renames) = (asked.grants.clone(), &self.shape.renames);
+                    // By the declarations at the head, whose hidings these pair with.
+                    let decl = self.sight.ty(&q.ty).ok();
+                    let declared =
+                        |_: &TypeName, f: &FieldName| decl.is_some_and(|d| d.field(f).is_some());
+                    then.follow_declared(renames, Some(q.position), None, &declared);
+                    let now = |t: &TypeName| named_now(renames, q.position, t, &"".into()).0;
+                    let then = then.types.into_iter().find(|(t, _)| now(t) == q.ty);
+                    let then = then.unwrap_or_default().1.hide_where;
+                    out.push(shown(self.sight, live.as_ref(), q, &then));
                 }
                 if out.len() >= limit {
                     return Ok(out);

@@ -1377,8 +1377,9 @@ impl Catalog for Doors {
         who: &Principal,
         filter: QuarantineFilter,
     ) -> Result<Reply<Vec<Quarantined>>> {
+        let asked = who.clone();
         self.read(who, (ReadAt::default(), None), move |r| {
-            r.quarantined(&filter)
+            r.quarantined(&filter, &asked)
         })
         .await
     }
