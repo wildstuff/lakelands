@@ -165,11 +165,22 @@ impl Reader<'_> {
             }
             SearchMode::Vector { .. } => None,
         };
+        // A vector that did not rank adds no source.
+        let ranked = match first.unranked {
+            None => s.mode.vectors(),
+            Some(_) => Vec::new(),
+        };
+        let vectors: Vec<&FieldName> = ranked.iter().map(|v| v.0).collect();
         // Only a field its reader reads, and the masked record holds no
         // value of any other.
-        let readable: Vec<&FieldName> = (self.sight.searched_fields(decl))
-            .filter(|f| named.is_none_or(|n| n.contains(f)))
-            .collect();
+        let readable = self.sight.reranked_fields(decl, named, &vectors);
+        if readable.is_empty() {
+            let ty = decl.name.clone();
+            return Err(Error::invalid_at(
+                &"rerank".into(),
+                Case::RerankNoField { ty },
+            ));
+        }
         let text = |h: &Hit| {
             let texts = readable
                 .iter()

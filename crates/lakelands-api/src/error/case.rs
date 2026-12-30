@@ -1657,6 +1657,9 @@ catalog! {
         /// A `rerank` with no text to rank against, or a blank one: its own
         /// `text`, else the search's, which a vector search has none of.
         RerankNeedsText => "the second stage has no text to rank against: give `rerank.text`, which a vector search needs, and give it, or the search's own text, not blank",
+        /// A `rerank` whose ranking and reader leave the stage no field to
+        /// read; it names no field, so tells a reader of none it may not.
+        RerankNoField { #[serde(rename = "type")] ty: TypeName } => "the second stage has no field of `{ty}` to read: ask without `rerank`, or make a text field searchable",
         /// A start's `rerank` beside no `search`.
         RerankWithoutSearch => "`rerank` is the second stage of a search, and the start has no `search`",
         /// A step over a relation no type declares, where the start names

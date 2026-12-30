@@ -1442,6 +1442,8 @@ pub const ALL: &[Check] = &[
     rerank::RERANK_RANKS_AGAINST,
     rerank::RERANK_PAGES_WITHOUT_EMBEDDING,
     rerank::RERANK_SEES_ONLY_WHAT_ITS_READER_READS,
+    rerank::RERANK_HANDS_THE_EMBEDDED,
+    rerank::RERANK_NEEDS_A_FIELD,
     rerank::RERANK_STARTS_A_PATTERN,
     rerank::RERANK_UNBOUND_OR_FAILING,
     search_axes::AXES_SAID,
