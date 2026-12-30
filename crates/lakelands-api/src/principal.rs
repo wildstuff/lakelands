@@ -174,12 +174,13 @@ pub struct Grants {
 }
 
 /// An entry of the lake's list of renames, in the log's order, of one of
-/// two kinds: one migration's renames of a type's fields, or a type's own
-/// new name (a link type's, when its relation is renamed), with the
-/// position it took effect at.
+/// three kinds: one migration's renames of a type's fields, a type's own
+/// new name (a link type's, when its relation is renamed), or the values a
+/// value type's migration renamed in a type's fields, with the position it
+/// took effect at.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Renamed {
-    /// The position of the `migrated` event.
+    /// The position of the `migrated` or `value_type_migrated` event.
     pub at: Position,
     /// The type migrated; for a type's new name, the name it had.
     #[serde(rename = "type")]
@@ -190,6 +191,9 @@ pub struct Renamed {
     /// The type's new name, in an entry of the second kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<TypeName>,
+    /// Per field, each old and new value, in an entry of the third kind.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub values: BTreeMap<FieldName, Vec<(String, String)>>,
 }
 
 /// The grants of one principal on one type.
@@ -270,7 +274,7 @@ pub struct TypeGrants {
 /// A hiding: on a record whose `field` holds one of `values`, compared as
 /// a pair of `only` is, each of `fields` has the lower of its access and
 /// the one given here, `none` or `masked`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HiddenWhere {
     /// The field that selects: of kind `text` or `reference`, read by the
@@ -280,6 +284,55 @@ pub struct HiddenWhere {
     pub values: BTreeSet<String>,
     /// Each field lowered on a selected record, and to what.
     pub fields: BTreeMap<FieldName, Access>,
+}
+
+/// The entries of `list` that name the type `ty` is at `at`, each under the
+/// name the type bore there: those at or before `at`, the last first, and
+/// those after it, the first first. Another type bore a name until it gave
+/// it up, or bears it since.
+fn steps_of<'l>(list: &'l [Renamed], ty: &TypeName, at: Option<Position>) -> [Vec<&'l Renamed>; 2] {
+    let (until, after) = list.split_at(list.partition_point(|r| at.is_none_or(|p| r.at <= p)));
+    let (mut was, mut is, mut steps) = (ty, ty, [Vec::new(), Vec::new()]);
+    for r in until.iter().rev() {
+        match &r.to {
+            Some(to) if to == was => was = &r.ty,
+            Some(_) if &r.ty == was => break,
+            None if &r.ty == was => steps[0].push(r),
+            _ => {}
+        }
+    }
+    for r in after {
+        match &r.to {
+            Some(to) if to == is => break,
+            Some(to) if &r.ty == is => is = to,
+            None if &r.ty == is => steps[1].push(r),
+            _ => {}
+        }
+    }
+    steps
+}
+
+/// The values a hiding given `given` selects at a position: what the steps
+/// up to it, `until`, the last first, make of `given`, and what the steps
+/// after it, `after`, the first first, make into `given`. A step renames
+/// every pair at once, and `given` is named again after each, so a hiding
+/// selects by its own values at every position.
+fn values_at(
+    given: &BTreeSet<String>,
+    [until, after]: [Vec<&Vec<(String, String)>>; 2],
+) -> BTreeSet<String> {
+    let (mut then, mut was) = (given.clone(), given.clone());
+    for pairs in until.iter().rev() {
+        let new = |v| pairs.iter().find(|p| &p.0 == v).map_or(v, |p| &p.1);
+        then = then.iter().map(new).chain(given).cloned().collect();
+    }
+    for pairs in after.iter().rev() {
+        let kept = (was.iter()).filter(|v| pairs.iter().all(|p| &p.0 != *v));
+        let olds = pairs.iter().filter(|p| was.contains(&p.1)).map(|p| &p.0);
+        was = kept.chain(olds).chain(given).cloned().collect();
+    }
+    then.append(&mut was);
+    then
 }
 
 impl Grants {
@@ -326,8 +379,23 @@ impl Grants {
     /// chain of names that ends in its old name, the newest where several
     /// do, or starts one. A field `only` names is followed the same way:
     /// its pair holds on the name borne at `at` by every chain that has
-    /// borne it; and so is each field a hiding names.
+    /// borne it; and so is each field a hiding names. A hiding follows its
+    /// field's values too ([`values_at`]), which only widens it; `only`,
+    /// `only_any` and `writes_only` permit, so they keep the values given.
     pub fn follow(&mut self, list: &[Renamed], at: Option<Position>) {
+        self.follow_declared(list, at, at, &|_, _| false);
+    }
+
+    /// [`Self::follow`], where a name a hiding gives holds also the field
+    /// that bears it at `of` by `declared`, if no chain resolves to it there:
+    /// one more hiding on its condition field, one more field it lowers.
+    pub fn follow_declared(
+        &mut self,
+        list: &[Renamed],
+        at: Option<Position>,
+        of: Option<Position>,
+        declared: &dyn Fn(&TypeName, &FieldName) -> bool,
+    ) {
         self.follow_names(list, at);
         let lake = self.default;
         let named = |t: &(&TypeName, &mut TypeGrants)| {
@@ -338,6 +406,7 @@ impl Grants {
                 || !t.1.hide_where.is_empty()
         };
         for (ty, held) in self.types.iter_mut().filter(named) {
+            let steps = steps_of(list, ty, at);
             let mut chains: Vec<Vec<(&FieldName, Position)>> = Vec::new();
             for r in list.iter().filter(|r| &r.ty == ty) {
                 // Of the chains that end in the old name, the one whose last
@@ -359,12 +428,13 @@ impl Grants {
                 }
             }
             let given = held.fields.clone();
-            let borne_of = |c: &[(&FieldName, Position)]| {
+            let borne_at = |c: &[(&FieldName, Position)], at: Option<Position>| {
                 c.iter()
                     .rfind(|c| at.is_none_or(|p| c.1 <= p))
                     .map_or(c[0].0, |c| c.0)
                     .clone()
             };
+            let borne_of = |c: &[(&FieldName, Position)]| borne_at(c, at);
             let borne = |name: &FieldName| {
                 let borne = chains.iter().filter(|c| c.iter().any(|n| n.0 == name));
                 let borne: Vec<FieldName> = borne.map(|c| borne_of(c)).collect();
@@ -386,23 +456,38 @@ impl Grants {
                     unite_any(&mut held.only_any, to, &values);
                 }
             }
+            let reused = |name: &FieldName| {
+                declared(ty, name) && !chains.iter().any(|c| &borne_at(c, of) == name)
+            };
             for h in std::mem::take(&mut held.hide_where) {
-                let lowered = h
-                    .fields
-                    .iter()
-                    .flat_map(|(f, a)| borne(f).into_iter().map(|f| (f, *a)));
+                let lowered = h.fields.iter().flat_map(|(f, a)| {
+                    let again = reused(f).then(|| f.clone());
+                    borne(f).into_iter().chain(again).map(|f| (f, *a))
+                });
                 // Two names borne as one keep the lower access.
                 let mut fields: BTreeMap<FieldName, Access> = BTreeMap::new();
                 for (f, a) in lowered {
                     let was = fields.entry(f).or_insert(a);
                     *was = was.lowest(a);
                 }
-                let values = h.values;
-                let each = borne(&h.field).into_iter();
-                (held.hide_where).extend(each.map(|field| HiddenWhere {
-                    field,
-                    values: values.clone(),
-                    fields: fields.clone(),
+                let own = vec![(&h.field, Position::GENESIS)];
+                let mut held_by: Vec<_> = (chains.iter())
+                    .filter(|c| c.iter().any(|n| n.0 == &h.field))
+                    .collect();
+                if held_by.is_empty() || reused(&h.field) {
+                    held_by.push(&own);
+                }
+                held.hide_where.extend(held_by.into_iter().map(|c| {
+                    let pairs = steps.each_ref().map(|s| {
+                        let pairs = s.iter();
+                        let pairs = pairs.map(|r| r.values.get(&borne_at(c, Some(r.at))));
+                        pairs.flatten().collect()
+                    });
+                    HiddenWhere {
+                        field: borne_of(c),
+                        values: values_at(&h.values, pairs),
+                        fields: fields.clone(),
+                    }
                 }));
             }
             for chain in &chains {
@@ -479,6 +564,8 @@ impl Grants {
             own.whole_sets_only |= others.iter().any(|t| t.whole_sets_only);
             own.key_or_listing_only |= others.iter().any(|t| t.key_or_listing_only);
             (own.hide_where).extend(others.iter().flat_map(|t| t.hide_where.iter().cloned()));
+            // In one order at every position.
+            own.hide_where.sort();
             own.dates_by_hidden_valid_time &= others.iter().all(|t| t.dates_by_hidden_valid_time);
             own
         };

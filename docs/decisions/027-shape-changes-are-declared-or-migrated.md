@@ -470,7 +470,10 @@ the records, so it is made where shape changes are made.
   than reads the field: it says what may name one. Grants' `only` pairs
   and filters a host or a source holds are not in the lake's
   declarations and cannot be listed. Changing them is the author's, as
-  the rule above says of a value no longer admitted.
+  the rule above says of a value no longer admitted: `only`, `only_any`
+  and `writes_only` keep the values they are given. A grant's hiding
+  follows the rename by itself
+  (`109 § A field may be hidden on only the records a condition selects`).
 - **Renames write every field that uses the value type,** so a caller
   not shown one of them is not granted the preflight, the apply or the
   proposal, and nothing is named to it

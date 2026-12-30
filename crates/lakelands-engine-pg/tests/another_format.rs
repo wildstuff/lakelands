@@ -208,8 +208,8 @@ fn a_lake_of_another_release_is_refused_for_its_format_and_not_touched() {
 
 /// A schema 0.23.0 left, opened in place by a writer (lakelands#1824).
 /// 0.23.0 laid a lake's schema out under layout mark 13, which it wrote;
-/// this build reads 15, whose projection also holds the embedding outputs as blobs, and lists the sources that
-/// sealed (lakelands#1881), so the writer's open of a schema 0.23.0 left
+/// this build reads 16, whose projection also holds the embedding outputs as blobs, and lists the sources that
+/// sealed (lakelands#1881) and the values renamed, so the writer's open of a schema 0.23.0 left
 /// rebuilds its projection. Its log is the lake
 /// 0.23.0 made (`docs/log-format/lakes/23/`), every event in format 23,
 /// held as 0.23.0 held it. The writer's open keeps every table, carries the
@@ -226,7 +226,7 @@ async fn a_schema_0_23_0_left_is_carried_up_in_place_by_a_writers_open() {
         return;
     };
     let kept = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/log-format/lakes/23");
-    for marked in [15_i64, 14, 13] {
+    for marked in [16_i64, 15, 14, 13] {
         let schema = common::fresh_schema();
         let location = common::location(&url, "kept23", &schema);
         // The file keyring the lake shipped with, copied: a keyring writes.
@@ -259,8 +259,8 @@ async fn a_schema_0_23_0_left_is_carried_up_in_place_by_a_writers_open() {
                 db.query_one(&mark, &[]).unwrap().get(0)
             })
         };
-        assert_eq!(layout(&url), Some(15), "the import marks layout 15");
-        if marked != 15 {
+        assert_eq!(layout(&url), Some(16), "the import marks layout 16");
+        if marked != 16 {
             let older = format!("UPDATE \"{schema}\".meta SET n = {marked} WHERE k = 'layout'");
             sync(|| {
                 let mut db = postgres::Client::connect(&url, postgres::NoTls).unwrap();
@@ -272,7 +272,7 @@ async fn a_schema_0_23_0_left_is_carried_up_in_place_by_a_writers_open() {
         assert_eq!(store.upgraded_at_open(), Some(23), "marked: {marked}");
         assert_eq!(
             store.rebuilt_at_open().is_some(),
-            marked != 15,
+            marked != 16,
             "marked: {marked}"
         );
         // While the open's rebuild folds, the feed leaves a reaction it
@@ -303,7 +303,7 @@ async fn a_schema_0_23_0_left_is_carried_up_in_place_by_a_writers_open() {
         store.close().await.unwrap();
         drop(store);
         assert_eq!(tables(&url), before, "the open changed the schema's tables");
-        assert_eq!(layout(&url), Some(15), "marked: {marked}");
+        assert_eq!(layout(&url), Some(16), "marked: {marked}");
         let again = lakelands_store::open(location.clone(), seams, OpenMode::Write);
         let again = again.await.unwrap();
         assert_eq!(again.upgraded_at_open(), None, "carried up twice");

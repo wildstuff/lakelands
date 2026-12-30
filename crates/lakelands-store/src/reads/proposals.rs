@@ -2,6 +2,7 @@
 //! proposed write is shown as.
 
 use super::*;
+use crate::backed::{call_of, digest, on_record};
 
 impl<'a> Reader<'a> {
     /// `proposals`: for a reviewer every proposal there to it, each as
@@ -146,7 +147,7 @@ impl<'a> Reader<'a> {
             logged,
             ProposedWrite::Compute { .. } | ProposedWrite::ComputeSweep { .. }
         ) {
-            return self.computed_entry(logged, at);
+            return self.computed_entry(asked, logged, at);
         }
         let (o, mut logged) = (&self.shape.ontology, logged.clone());
         // A shape not in force is completed as one in force is.
@@ -173,7 +174,7 @@ impl<'a> Reader<'a> {
                     at: self.position.next(),
                     ty: m.to.name.clone(),
                     renames: m.renames.clone(),
-                    to: None,
+                    ..Renamed::default()
                 });
                 let left = Sight::reading(asked.clone(), &renames, None, o);
                 if self.sight.holds_only() || !left.would_show(&m.to) {
@@ -279,7 +280,11 @@ impl<'a> Reader<'a> {
         // A call of a verb withdrawn since is judged by the lake at its
         // proposal, as a withdrawal is.
         let gone = matches!(&logged, ProposedWrite::Call { verb, .. } if o.verb(verb).is_err());
-        let was = match moved && kept || gone {
+        // A hiding selects also by the values it stood for there.
+        let renamed = |ty| self.shape.renames.iter().any(|r| r.at > at && &r.ty == ty);
+        let hid = matches!(&logged, ProposedWrite::Upsert { ty, .. }
+            if self.sight.hides(ty) && renamed(ty));
+        let was = match moved && kept || gone || hid {
             true => match self.ontology_at(at) {
                 Some(was) => Some(was),
                 None => return Ok(None),
@@ -578,8 +583,10 @@ impl<'a> Reader<'a> {
                     .unwrap_or_default();
                 let mut made = before.clone();
                 made.extend(patch.clone());
+                // Its values are as proposed: as the hidings stood there too.
+                let was = then.map(|(s, _)| s.lowered(ty, &made));
                 let low = [&before, &made].map(|f| self.sight.lowered(ty, f));
-                let told = |f: &FieldName| low.iter().all(|l| !l.contains_key(f));
+                let told = |f: &FieldName| low.iter().chain(&was).all(|l| !l.contains_key(f));
                 // A period's date is told where the periods are (090).
                 let setting = ty.as_str() == lakelands_api::seam::SETTING_TYPE;
                 let field = |f: &FieldName| match ["from", "period"].contains(&f.as_str()) {
@@ -773,21 +780,25 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// A proposed call as its reader is shown it (064). It is not there to
-    /// one not shown its type, nor, of one record's call, to one not
-    /// answered the record. A sweep is there to a reviewer who holds
-    /// `restricted` and no `only` alone, since that it is owed tells of a
-    /// record held. Of those it is whole to one who reads every input the
-    /// function takes and every field it computes on the type; to any other
-    /// it is there in part with nothing of it shown, so it may be rejected
-    /// and not accepted. A record's call proposed at `at` by a record other
-    /// than the one at its key now (retired there since, or moved away by a
-    /// re-key, its `made` another) is there to a reviewer who holds
-    /// `restricted` and no `only` alone, as a sweep is, with no inputs:
-    /// that it was proposed and decided tells of a record the key's
-    /// present reader may not have been answered.
+    /// A proposed call as its reader is shown it (064). It is not there to one
+    /// not shown its type, nor, of one record's call, to one not answered the
+    /// record. A sweep is there to a reviewer who holds `restricted` and no
+    /// `only` alone, since that it is owed tells of a record held. Of those it
+    /// is whole to one who reads every input the function takes and every
+    /// field it computes on the type; to any other it is there in part with
+    /// nothing of it shown, so it may be rejected and not accepted. A record's
+    /// call proposed at `at` by a record other than the one at its key now
+    /// (retired there since, or moved away by a re-key, its `made` another) is
+    /// there to a reviewer who holds `restricted` and no `only` alone, as a
+    /// sweep is, with no inputs: that it was proposed and decided tells of a
+    /// record the key's present reader may not have been answered. To a
+    /// reviewer not told every field of every type, a record's call is judged
+    /// at `at` too, by the record and the declarations of then: in part where
+    /// the store cannot tell what it was made of, and not there to a holder of
+    /// `only`. A hold is judged as it is now alone (006).
     fn computed_entry(
         &self,
+        asked: &Principal,
         logged: &ProposedWrite,
         at: Position,
     ) -> Result<Option<(Option<ProposedWrite>, bool)>> {
@@ -833,13 +844,52 @@ impl<'a> Reader<'a> {
                 return Ok(None);
             }
         }
-        let computes = (decl.fields.iter())
-            .filter(|f| f.function.as_deref() == Some(function.as_str()))
-            .map(|f| f.name.clone());
-        let inputs = (o.functions.get(function).into_iter())
-            .flat_map(|f| f.decl.inputs.iter().map(|i| i.name().clone()));
-        let mut read: Vec<FieldName> = computes.chain(inputs).collect();
-        read.dedup();
+        // A field a hiding lowers on the record is read as one it may not.
+        let whole = |o: &Ontology, sees: &Sight, row: Option<&StoredRecord>| {
+            let low = row.map(|r| sees.lowered(ty, &r.fields)).unwrap_or_default();
+            let told = |f: &FieldName| sees.reads(ty, f) && !low.contains_key(f);
+            let mut fields = o.ty(ty).into_iter().flat_map(|d| &d.fields);
+            let mut inputs = (o.functions.get(function).into_iter()).flat_map(|f| &f.decl.inputs);
+            fields.all(|f| f.function.as_ref() != Some(function) || told(&f.name))
+                && inputs.all(|i| told(i.name()))
+        };
+        let narrow = self.sight.holds_only() || self.sight.narrows(ty);
+        let judged = narrow || !self.sight.reads_all_fields();
+        if let (true, ProposedWrite::Compute { key, input, .. }) = (judged, logged) {
+            let was = self.ontology_at(at).unwrap_or_default();
+            let past = self.lake.engine.view(Some(at))?;
+            let view = if decl.head_only { view } else { past.as_ref() };
+            // The drain read the row and the declarations after its cause and
+            // before `at`. Where one of them came between, the row is the one
+            // read, by these declarations, if the logged call is made of it.
+            let cause = self.lake.read_these(&[at])?.first().and_then(|e| e.cause);
+            let by = was.functions.get(function).map(|f| f.since);
+            let since = by.max(was.types.get(ty).map(|t| t.since));
+            let steady = by.is_some() && cause >= since;
+            let read = |r: &StoredRecord| {
+                let call = digest(&call_of(&was.functions.get(function)?.decl, &r.fields));
+                let known = steady && cause >= Some(r.position);
+                Some(known || on_record(&call, ty, (key, r.made)) == *input)
+            };
+            let row = view.get(ty, key)?;
+            let mut row = row.filter(|r| r.position <= at && read(r) == Some(true));
+            row.iter_mut().for_each(|r| r.restricted = false);
+            let then = Sight::reading(asked.clone(), &self.shape.renames, Some(at), &was);
+            // Whether a reference is told rests on the type it names too: with
+            // no row, no declaration of the lake may have come between.
+            let newest = was.types.values().map(|t| t.since);
+            let newest = newest.chain(was.functions.values().map(|f| f.since)).max();
+            let settled = by.is_some() && cause >= newest;
+            let told = match &row {
+                Some(r) if narrow && !answered_rows(view, &then, decl, &[r])?[0] => None,
+                Some(r) => Some(whole(&was, &then, Some(r))),
+                None if self.sight.holds_only() => None,
+                None => Some(!narrow && settled && whole(&was, &then, None)),
+            };
+            if told != Some(true) {
+                return Ok(told.map(|_| (None, true)));
+            }
+        }
         // A sweep counts every record of the type, a held one among them:
         // that it is owed at all tells a reader kept from the hold of one.
         // So it is there to a reviewer who holds `restricted` and no
@@ -847,15 +897,11 @@ impl<'a> Reader<'a> {
         if key.is_none() && !whole_sight {
             return Ok(None);
         }
-        // A field a hiding lowers on the record is read as one it may not.
         let rows = match key {
             Some(key) => view.get_many(ty, std::slice::from_ref(key))?,
             None => Vec::new(),
         };
-        let low = (rows.first()).map(|r| self.sight.lowered(ty, &r.fields));
-        let told = |f: &FieldName| low.as_ref().is_none_or(|l| !l.contains_key(f));
-        let whole = read.iter().all(|f| self.sight.reads(ty, f) && told(f));
-        if !whole {
+        if !whole(o, self.sight, rows.first()) {
             return Ok(Some((None, true)));
         }
         let mut shown = logged.clone();
@@ -866,7 +912,7 @@ impl<'a> Reader<'a> {
             // never the log's: a source forgotten leaves none behind (058).
             // A retired record's are none, whatever was made at its key since.
             *inputs = (rows.first().filter(|_| !earlier))
-                .map(|r| crate::backed::call_of(&f.decl, &r.fields)["inputs"].clone());
+                .map(|r| call_of(&f.decl, &r.fields)["inputs"].clone());
         }
         Ok(Some((Some(shown), false)))
     }
