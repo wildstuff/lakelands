@@ -1835,3 +1835,31 @@ async fn each_refusal_of_an_address_crosses_the_wire() {
     assert!(there.contains("by_on_unaddressed"), "{there}");
     assert_eq!(there, said(here.unwrap_err()));
 }
+
+/// The ask to admit breaches crosses the wire, and so do the names (059).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admitted_breach_is_asked_and_named_over_the_wire() {
+    let store = common::memory_lake("breaches", Limits::default()).await;
+    let lake = store.lake().clone();
+    let (addr, keys) = common::serve(store.clone()).await;
+    let remote = common::remote(addr, &lake, keys);
+    let cat = remote.catalog(WriteContext::default());
+    let (ty, who) = (TypeName::from("bill"), owner(&lake));
+    let declared = json!({"declare": "type", "name": "bill",
+        "fields": [{"name": "paid", "type": {"kind": "number"}}],
+        "constraints": [{"name": "small", "holds": "paid <= 10", "at_ingest": "admit"}]});
+    let declared = serde_json::from_value(declared).unwrap();
+    cat.declare(&who, declared).await.unwrap();
+    let paid = || patch(&[("paid", json!(11))]);
+    let plain = WriteOpts::default();
+    let refused = cat.upsert(&who, &ty, &"b1".into(), paid(), plain).await;
+    let refused = serde_json::to_value(refused.unwrap_err()).unwrap();
+    assert!(refused.to_string().contains("constraint_broken"));
+    let ask = WriteOpts {
+        admit_breaches: true,
+        ..WriteOpts::default()
+    };
+    let landed = cat.upsert(&who, &ty, &"b1".into(), paid(), ask).await;
+    let landed = serde_json::to_value(landed.unwrap()).unwrap();
+    assert_eq!(landed["breaches"], json!(["small"]), "{landed}");
+}

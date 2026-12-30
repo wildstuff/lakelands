@@ -52,6 +52,18 @@ pub async fn rest(
     route: &str,
     body: Option<&Value>,
 ) -> (u16, Value) {
+    rest_saying(addr, key, method, route, "", body).await
+}
+
+/// [`rest`] with more headers, each ended by its line break.
+pub async fn rest_saying(
+    addr: SocketAddr,
+    key: &str,
+    method: &str,
+    route: &str,
+    headers: &str,
+    body: Option<&Value>,
+) -> (u16, Value) {
     let body = body.map(Value::to_string).unwrap_or_default();
     let typed = if body.is_empty() {
         String::new()
@@ -63,7 +75,7 @@ pub async fn rest(
     };
     let request = format!(
         "{method} /lakes/finance/{route} HTTP/1.1\r\nhost: {addr}\r\nconnection: close\r\n\
-         authorization: Bearer {key}\r\n{typed}\r\n{body}"
+         authorization: Bearer {key}\r\n{headers}{typed}\r\n{body}"
     );
     let mut stream = TcpStream::connect(addr).await.unwrap();
     stream.write_all(request.as_bytes()).await.unwrap();

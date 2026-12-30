@@ -15,6 +15,7 @@ fn an_outcome_carries_what_it_set_off_flat_and_only_when_there_is_some() {
         plan: None,
         key: None,
         replayed: false,
+        breaches: Vec::new(),
     };
     let today = r#"{"outcome":"applied","position":21,"version":3}"#;
     assert_eq!(serde_json::to_string(&plain).unwrap(), today);
@@ -40,6 +41,7 @@ fn an_outcome_carries_what_it_set_off_flat_and_only_when_there_is_some() {
         plan: None,
         key: None,
         replayed: false,
+        breaches: Vec::new(),
     };
     let wire = json!({"outcome": "applied", "position": 21, "version": 3, "through": 23,
                       "fired": ["order_settled"], "joined": ["paid"], "left": ["open"],

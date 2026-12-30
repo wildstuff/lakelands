@@ -590,6 +590,7 @@ fn write_opts() -> WriteOpts {
         expected_version: Some(Version(1)),
         idempotency_key: Some("i".into()),
         defer_computed_fields: true,
+        admit_breaches: true,
         by: None,
     }
 }
@@ -1180,6 +1181,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 review: true,
                 schema: true,
                 ingest: true,
+                admit_breaches: true,
                 restricted: true,
             }),
         ),
@@ -1464,6 +1466,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 plan: Some(Box::new(plan())),
                 key: None,
                 replayed: true,
+                breaches: vec!["bounded".into()],
             });
             m.remove("outcome");
             m
@@ -1704,6 +1707,7 @@ fn every_mirrored_record_has_the_fields_of_its_struct() {
                 review: true,
                 schema: true,
                 ingest: true,
+                admit_breaches: true,
             }),
         ),
         (
@@ -2232,6 +2236,7 @@ fn every_mirrored_enum_has_the_cases_of_its_type() {
                     plan: None,
                     key: None,
                     replayed: false,
+                    breaches: vec!["bounded".into()],
                 },
                 Outcome::Proposed {
                     position: Position(1),

@@ -1498,6 +1498,7 @@ impl Worker {
                     idempotency_key: idem.map(|i| i.to_owned().into()),
                     expected_version: expected.map(lakelands_api::id::Version),
                     defer_computed_fields: false,
+                    admit_breaches: false,
                     by: None,
                 };
                 outcome(
@@ -1550,6 +1551,7 @@ impl Worker {
                     idempotency_key: None,
                     expected_version: Some(lakelands_api::id::Version(expected)),
                     defer_computed_fields: false,
+                    admit_breaches: false,
                     by: None,
                 };
                 match self

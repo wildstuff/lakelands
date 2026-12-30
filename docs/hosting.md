@@ -1845,6 +1845,20 @@ key exists. `docs/rest.md`, "Editing a record", has the steps.
   admits is named in the value type's or the migration's report, in
   `breaches`, with its type. See
   `docs/decisions/059-a-type-declares-its-constraints.md`.
+- **Automation may record a breach the host's people may not
+  (lakelands#2355).** A host whose automation writes facts through a verb
+  or an `upsert` declares the rules those facts may break
+  `at_ingest: admit`, and grants `admit_breaches` to that automation's
+  principal alone. The automation asks at each call, with
+  `WriteOpts::admit_breaches` or the REST header `Admit-Breaches: true`;
+  MCP does not offer it. The answer's `breaches` names the rules left
+  broken; a `replayed` answer names none, so a host that acts on them
+  acts on the first answer or reads the list. For the list, declare an
+  object set over `not(<the rule>)`: a repaired record leaves it, and a
+  record whose value is absent is in it too. A call that asks and would
+  be a proposal is refused `admit_breaches_proposed`, so the automation's
+  verb is of `low` risk. Declaring a rule `at_ingest: admit` also admits
+  an ingest that breaks it, with no right beyond `ingest`.
 - **A rule over several records is a set rule the store holds
   (lakelands#1977).** A constraint that names `over`, a reference field
   of its type, is a set rule: its `holds` is read once per parent over

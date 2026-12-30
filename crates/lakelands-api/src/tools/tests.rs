@@ -400,6 +400,7 @@ const OWNER: LakeRights = LakeRights {
     review: true,
     schema: true,
     ingest: true,
+    admit_breaches: false,
 };
 
 #[test]
@@ -593,6 +594,7 @@ fn the_outcome_schema_names_every_member_an_outcome_answers() {
         plan: None,
         key: None,
         replayed: true,
+        breaches: Vec::new(),
     };
     let proposed = Outcome::Proposed {
         position: crate::Position(4),

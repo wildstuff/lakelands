@@ -134,12 +134,12 @@ key may hold any character.
 | `GET …/types/<type>/records` | find | query: `where`, `order_by`, `limit`, `cursor`, `offset`, `total`, `retired`, `after`, `aggregate`, `with_meta`, `params`, `as_of`, `valid_at` |
 | `GET …/types/<type>/records/<key>` | get | query: `with_meta`, `params`, `as_of`, `valid_at` |
 | `GET …/types/<type>/coverage` | vector coverage of one type, as the caller is answered it: the embedding fields it reads and, for each, how many are embedded, due, failed (of due) and refused | query: `where`; with it the counts are over the records it selects. It takes no `valid_at`: on a valid-timed type, records are counted whatever their validity, filtered or not |
-| `PUT …/types/<type>/records/<key>` | upsert | body: the fields to change; `If-Match`, `If-None-Match`, `Idempotency-Key` |
+| `PUT …/types/<type>/records/<key>` | upsert | body: the fields to change; `If-Match`, `If-None-Match`, `Idempotency-Key`, `Admit-Breaches` |
 | `DELETE …/types/<type>/records/<key>` | retire | `If-Match`, `Idempotency-Key` |
-| `PUT …/types/<type>/records/<key>/links/<relation>/<to>` | link | body: the link's own fields (none is `{}` or no body); `If-Match`, `If-None-Match`, `Idempotency-Key` |
+| `PUT …/types/<type>/records/<key>/links/<relation>/<to>` | link | body: the link's own fields (none is `{}` or no body); `If-Match`, `If-None-Match`, `Idempotency-Key`, `Admit-Breaches` |
 | `DELETE …/types/<type>/records/<key>/links/<relation>/<to>` | unlink | `If-Match`, `Idempotency-Key` |
-| `POST …/verbs/<verb>/<key>` | a verb declared on a record | body: its payload (none is `{}`); `If-Match`, `Idempotency-Key` |
-| `POST …/verbs/<verb>` | a verb declared on its type | body: its payload (none is `{}`); `Idempotency-Key` |
+| `POST …/verbs/<verb>/<key>` | a verb declared on a record | body: its payload (none is `{}`); `If-Match`, `Idempotency-Key`, `Admit-Breaches` |
+| `POST …/verbs/<verb>` | a verb declared on its type | body: its payload (none is `{}`); `Idempotency-Key`, `Admit-Breaches` |
 | `POST …/query` | the pattern query | body: the query tool's arguments |
 | `POST …/cypher` | an openCypher statement, run as the pattern or the one write door call it translates to | body: `statement`, `params`, `cursor`, `as_of`, `valid_at`, `plan_id` |
 | `POST …/search` | search | body: the search tool's arguments; `text_as_of: true` with `as_of` and `where` ranks the text the records held at `as_of` |
@@ -369,6 +369,13 @@ or without its quotes) makes a write a compare-and-set; a weak validator
 that the record not exist yet; it is `PUT`'s alone, and `DELETE` or a
 verb that sends it is refused. `Idempotency-Key`
 makes a retry of the same write a no-op that answers the first outcome.
+`Admit-Breaches: true` asks that the write land even where it breaks a
+constraint declared `at_ingest: admit`. The answer then names each one
+left broken in `breaches`, which is left out when there is none and on a
+`replayed` answer. A caller whose grants lack `admit_breaches` is refused
+`not_granted`, whether or not a rule breaks; a write that would be a
+proposal is refused `admit_breaches_proposed`
+(`docs/decisions/059-a-type-declares-its-constraints.md`).
 A retry of a call of a verb that reaches outside the lake answers its
 executor's recorded answer (`"output": null` when it answered `null`);
 while none is recorded it is `409` `unanswered`, and runs nothing

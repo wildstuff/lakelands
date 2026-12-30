@@ -295,6 +295,8 @@ pub(crate) fn members<T: serde::Serialize>(v: &T, less: &[&str]) -> Value {
 /// refused before anything is sent: sent without it, a retry could apply
 /// twice. `defer_computed_fields` has no header and is not sent: the
 /// write waits for its computed fields, as the option allows.
+/// `admit_breaches` is sent: dropped, a write that asked would be refused
+/// for a rule it asked to pass.
 fn write_headers(mut call: Call, opts: &WriteOpts, put: bool) -> Result<Call> {
     match opts.expected_version {
         Some(v) if v.0 == 0 && put => call = call.header("if-none-match", "*".into()),
@@ -309,6 +311,9 @@ fn write_headers(mut call: Call, opts: &WriteOpts, put: bool) -> Result<Call> {
             return Err(Error::invalid(Case::IdempotencyKeyHeader));
         }
         call = call.header("idempotency-key", k.as_str().to_owned());
+    }
+    if opts.admit_breaches {
+        call = call.header("admit-breaches", "true".into());
     }
     Ok(call)
 }

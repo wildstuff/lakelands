@@ -76,6 +76,7 @@ impl Call<'_> {
         opts: WriteOpts,
     ) -> Result<(Outcome, Option<External>)> {
         check_context(self.lake, &self.context, self.who)?;
+        let admits = record::admitting(self.who, &opts)?;
         unaddressed(&opts)?;
         let mut w = self.writer()?;
         let view = self.lake.engine.view(None)?;
@@ -90,7 +91,11 @@ impl Call<'_> {
         // it would make, as the caller, as when it runs; accepting it
         // judges the record again (013).
         let low = decl.risk == Risk::Low;
+        if admits && !low {
+            return Err(Error::invalid(Case::AdmitBreachesProposed));
+        }
         let mut d = self.decide(&w, view.as_ref(), now, usize::from(!low));
+        d.admits = admits;
         let mut drafts = d.plan(Op::Call(&decl, key, &payload), expected)?.drafts;
         if low {
             // A call that runs is one unit, its sets judged at its end;
@@ -111,6 +116,7 @@ impl Call<'_> {
             let proposed = (write, why, pinned);
             drafts = vec![self.proposal(&w, now, proposed, &opts.idempotency_key)];
         }
+        let breaches = d.breaches.take();
         drop(view);
         let due = low && matches!(decl.effect, VerbEffect::External { .. });
         let appended = self.lake.append(&mut w, drafts);
@@ -118,6 +124,7 @@ impl Call<'_> {
         let by = MadeDue::Call { keyed };
         let events = appended.map_err(|e| not_handed(e, due && w.behind, by))?;
         let outcome = self.told_of(&w.ontology, &events, outcome_of(&events), None)?;
+        let outcome = record::breached(outcome, &breaches);
         let external = match &decl.effect {
             VerbEffect::External { executor } if low => Some(External {
                 executor: executor.clone(),
@@ -141,14 +148,20 @@ impl Call<'_> {
     /// would.
     pub(crate) fn propose(&self, mut write: ProposedWrite, why: String) -> Result<Outcome> {
         check_context(self.lake, &self.context, self.who)?;
-        let mut w = self.writer()?;
-        let view = self.lake.engine.view(None)?;
-        let key_opt = match &write {
+        let opts = match &write {
             ProposedWrite::Upsert { opts, .. }
             | ProposedWrite::Retire { opts, .. }
-            | ProposedWrite::Call { opts, .. } => opts.idempotency_key.clone(),
+            | ProposedWrite::Call { opts, .. } => Some(opts),
             _ => None,
         };
+        if let Some(opts) = opts
+            && record::admitting(self.who, opts)?
+        {
+            return Err(Error::invalid(Case::AdmitBreachesProposed));
+        }
+        let key_opt = opts.and_then(|o| o.idempotency_key.clone());
+        let mut w = self.writer()?;
+        let view = self.lake.engine.view(None)?;
         if let Some(o) = self.replay(&w, (&key_opt, false), view.as_ref())? {
             return Ok(o);
         }
@@ -1488,12 +1501,14 @@ fn recorded(opts: WriteOpts) -> WriteOpts {
         expected_version,
         idempotency_key,
         defer_computed_fields: _,
+        admit_breaches: _,
         by,
     } = opts;
     WriteOpts {
         expected_version,
         idempotency_key,
         defer_computed_fields: false,
+        admit_breaches: false,
         by,
     }
 }

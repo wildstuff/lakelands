@@ -127,6 +127,11 @@ pub(crate) struct Decide<'a> {
     /// Whether the view holds a thinning act of a type, asked once of the
     /// view per type: a type none ever thinned has no key a thinning took.
     thinned: std::cell::RefCell<BTreeMap<TypeName, bool>>,
+    /// Whether its call asks to admit breaches and its caller is granted
+    /// it: a door asks both ([`admitting`]), the judge alone admits.
+    pub(super) admits: bool,
+    /// The constraints it left broken and admitted, once each, in order.
+    pub(super) breaches: std::cell::RefCell<Vec<ConstraintName>>,
 }
 
 /// What judges the constraints over the record a write makes, given it
@@ -461,8 +466,10 @@ impl Decide<'_> {
     }
 
     /// Each constraint of `decl` that the write moves holds on `after`
-    /// (lakelands#1119), refused as broken at the first that does not. A
-    /// source's window does not judge a constraint that admits at ingest.
+    /// (lakelands#1119), refused as broken at the first that does not and
+    /// is not admitted. A source's window does not judge a constraint that
+    /// admits at ingest; a call that asks, its caller granted it, has one
+    /// over the record's own fields admitted and named (059).
     pub(crate) fn constraints_hold(
         &self,
         decl: &TypeDecl,
@@ -478,22 +485,24 @@ impl Decide<'_> {
         let steps = self.stepped(decl, &judged, after)?;
         let inner = self.scope(live, after, &preceding);
         let scope = across::Stepped(inner, &steps, (self.ontology, decl));
-        match judged
-            .iter()
-            .find(|c| !expr::holds(&c.holds, &scope).unwrap_or(false))
-        {
-            Some(c) => {
-                let (constraint, ty) = (c.decl.name.clone(), decl.name.clone());
-                let key = after.key.clone();
+        let broken = |c: &&&Constraint| !expr::holds(&c.holds, &scope).unwrap_or(false);
+        for c in judged.iter().filter(broken) {
+            let constraint = c.decl.name.clone();
+            if !(self.admits && c.admissible()) {
+                let (ty, key) = (decl.name.clone(), after.key.clone());
                 let case = Case::ConstraintBroken {
                     constraint,
                     ty,
                     key,
                 };
-                Err(Error::constraint(None, case))
+                return Err(Error::constraint(None, case));
             }
-            None => Ok(()),
+            let mut breaches = self.breaches.borrow_mut();
+            if !breaches.contains(&constraint) {
+                breaches.push(constraint);
+            }
         }
+        Ok(())
     }
 
     /// The constraints of `all` this write judges, with the record before
@@ -1334,6 +1343,8 @@ impl<'a> Asked<'a> {
             bound: true,
             retiring_as: ChangeKind::Retired,
             thinned: Default::default(),
+            admits: false,
+            breaches: Default::default(),
         }
     }
 
@@ -1375,27 +1386,30 @@ impl Call<'_> {
     /// writer: the plan and its append.
     pub(crate) fn record(&self, write: &Write, opts: WriteOpts) -> Result<Outcome> {
         let op = write.op();
-        self.checked(op)?;
+        self.checked(op, &opts)?;
         let mut w = self.writer()?;
         let view = self.lake.engine.view(None)?;
         let now = self.lake.clock(&mut w);
         let mut pending = Pending::default();
-        let drafts =
+        let (drafts, breaches) =
             match self.decided((&w, view.as_ref(), now), &mut pending, (op, &opts), None)? {
-                Decided::Drafts(drafts) => drafts,
+                Decided::Drafts(drafts, breaches) => (drafts, breaches),
                 Decided::Replayed(first) => return Ok(*first),
                 Decided::Again(..) => unreachable!("a write alone has no batch"),
             };
         drop(view);
         let events = self.lake.append(&mut w, drafts)?;
         let told = self.told_of(&w.ontology, &events, outcome_of(&events), None)?;
-        Ok(keyed_of(told, &events, opts.by.is_some()))
+        let told = keyed_of(told, &events, opts.by.is_some());
+        Ok(breached(told, &breaches))
     }
 
-    /// A record door's own questions of its context: its depth, and for
-    /// `upsert` and `retire` a type written through no other door.
-    fn checked(&self, op: Op<'_>) -> Result<()> {
+    /// A record door's own questions of its context: its depth, the right
+    /// to an option it asks for, and for `upsert` and `retire` a type
+    /// written through no other door.
+    fn checked(&self, op: Op<'_>, opts: &WriteOpts) -> Result<()> {
         check_context(self.lake, &self.context, self.who)?;
+        admitting(self.who, opts)?;
         match op {
             Op::Upsert(ty, ..) | Op::Retire(ty, _) => ordinary_door(ty),
             _ => Ok(()),
@@ -1424,6 +1438,7 @@ impl Call<'_> {
         };
         let mut d = Lent(self.decide(w, view, now, 0), pending);
         std::mem::swap(&mut d.0.pending, d.1);
+        d.0.admits = opts.admit_breaches;
         if let Err(gone) = d.0.sight(op) {
             return first?.ok_or(gone);
         }
@@ -1447,7 +1462,7 @@ impl Call<'_> {
         let mut drafts = d.0.plan(op, opts.expected_version)?.drafts;
         d.0.sets_hold()?;
         self.keyed(&mut drafts[0], key);
-        Ok(Decided::Drafts(drafts))
+        Ok(Decided::Drafts(drafts, d.0.breaches.take()))
     }
 
     /// `outcome` as its caller is told it: a set joined or left, or a
@@ -1654,8 +1669,8 @@ pub(crate) type Answer = tokio::sync::oneshot::Sender<Result<(Outcome, BTreeSet<
 
 /// A record write decided ([`Call::decided`]).
 enum Decided {
-    /// Its drafts.
-    Drafts(Vec<Draft>),
+    /// Its drafts, and the constraints it breaks and is admitted with.
+    Drafts(Vec<Draft>, Vec<ConstraintName>),
     /// A retry, answered the first write's outcome.
     Replayed(Box<Outcome>),
     /// A retry of the write of an earlier job of its batch, by its index,
@@ -1690,6 +1705,21 @@ pub(super) fn unaddressed(opts: &WriteOpts) -> Result<()> {
     }
 }
 
+/// Whether the call asks to admit breaches, refused where its caller is
+/// not granted it, whether or not a constraint breaks (059).
+pub(super) fn admitting(who: &Principal, opts: &WriteOpts) -> Result<bool> {
+    granted(!opts.admit_breaches || who.grants.admit_breaches)?;
+    Ok(opts.admit_breaches)
+}
+
+/// `outcome` naming the constraints its write was admitted with.
+pub(super) fn breached(mut outcome: Outcome, names: &[ConstraintName]) -> Outcome {
+    if let Outcome::Applied { breaches, .. } = &mut outcome {
+        *breaches = names.to_vec();
+    }
+    outcome
+}
+
 /// `outcome` with the key its write went under, where the write was addressed.
 pub(super) fn keyed_of(mut outcome: Outcome, events: &[Event], by: bool) -> Outcome {
     if let Outcome::Applied { position, key, .. } = &mut outcome {
@@ -1705,7 +1735,7 @@ pub(super) fn keyed_of(mut outcome: Outcome, events: &[Event], by: bool) -> Outc
 }
 
 enum Told {
-    Events(std::ops::Range<usize>),
+    Events(std::ops::Range<usize>, Vec<ConstraintName>),
     Again(usize, Position),
     Replayed(Box<Outcome>),
 }
@@ -1788,7 +1818,8 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
             for job in jobs {
                 let checked = catch_unwind(AssertUnwindSafe(|| {
                     let (who, followed, shown) = crate::doors::seen(turn, job.who)?;
-                    call(turn, &who, (job.context, followed, shown)).checked(job.write.op())
+                    let call = call(turn, &who, (job.context, followed, shown));
+                    call.checked(job.write.op(), &job.opts)
                 }));
                 let refused = match checked {
                     Ok(Ok(())) => e.clone(),
@@ -1823,17 +1854,17 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
             let (judged, followed, shown) = crate::doors::seen(turn, who.clone())?;
             let call = call(turn, &judged, (context, followed, shown));
             let op = write.op();
-            call.checked(op)?;
+            call.checked(op, &opts)?;
             call.moved(&w)?;
             let at = (&*w, view.as_ref(), now);
             let told = match call.decided(at, &mut pending, (op, &opts), again)? {
-                Decided::Drafts(drafts) => {
+                Decided::Drafts(drafts, breaches) => {
                     // Its door refused what the seal would, and the batch
                     // opened on a writer that may append.
                     let drafts = turn.closing(&mut w, drafts)?;
                     let stamped = turn.stamp(&w, drafts);
                     debug_assert!(stamped.is_ok(), "a batched stamp refused");
-                    (Told::Events(0..0), Some(stamped?))
+                    (Told::Events(0..0, breaches), Some(stamped?))
                 }
                 Decided::Again(j, tip) => (Told::Again(j, tip), None),
                 Decided::Replayed(first) => (Told::Replayed(first), None),
@@ -1847,7 +1878,7 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
             })
         });
         let told = match decided {
-            Ok(Ok((_, Some((l, mut e, mut s))))) => {
+            Ok(Ok((Told::Events(_, breaches), Some((l, mut e, mut s))))) => {
                 if let Some(last) = e.last() {
                     w.staged = Some((last.position, last.hash.clone()));
                 }
@@ -1858,7 +1889,7 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
                 if let Some(id) = id {
                     keys.insert(id, decisions.len());
                 }
-                Ok(Told::Events(range))
+                Ok(Told::Events(range, breaches))
             }
             Ok(told) => told.map(|(t, _)| t),
             Err(p) => {
@@ -1899,13 +1930,13 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
             Ok::<_, Error>(keyed_of(told, e, by))
         };
         let told = |d: &Decision| match d.told.as_ref().map_err(Clone::clone)? {
-            Told::Events(r) => {
+            Told::Events(r, breaches) => {
                 let (from, to) = (events[r.start].position, events[r.end - 1].position);
                 let own = causes.range(from..=to).copied().collect();
-                Ok((tell(r, &d.who, to, d.by)?, own))
+                Ok((breached(tell(r, &d.who, to, d.by)?, breaches), own))
             }
             Told::Again(j, tip) => match &decisions[*j].told {
-                Ok(Told::Events(r)) => {
+                Ok(Told::Events(r, _)) => {
                     let first = tell(r, &d.who, *tip, d.by)?;
                     Ok((super::replayed(first), BTreeSet::new()))
                 }
@@ -1942,7 +1973,7 @@ fn batched(turn: &Turn<'_>, jobs: Vec<Job>, replies: &mut Vec<Reply>) -> Vec<Job
 fn failed(d: &Decision, e: &Error, first: Option<Position>) -> Error {
     match (&d.told, e.situation(), first) {
         (Err(refused), Some(Situation::NotFolded { .. }), _) => refused.clone(),
-        (Ok(Told::Events(r)), Some(Situation::NotFolded { cause, .. }), Some(first)) => {
+        (Ok(Told::Events(r, _)), Some(Situation::NotFolded { cause, .. }), Some(first)) => {
             let (from, cause) = (Position(first.0 + r.start as u64), cause.clone());
             Error::unavailable(Situation::NotFolded { from, cause })
         }
