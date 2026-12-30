@@ -1402,8 +1402,14 @@ bound.
 
 `model()`, `rerank(call) -> scores`. A call holds the lake, the searched
 type, the query text and the candidates in the first stage's order, each
-a key and a text: its searchable fields the reader reads, in declared
-order, joined by a blank line. A reranker answers one score per
+a key and a text. The text is the searchable fields the reader reads
+(those a search's `fields` names) and, in a `vector` or `hybrid` search,
+the `embed.from` fields of every vector field ranked by, `also` included,
+that the reader reads: each once, in declared order, joined by a blank
+line. A vector the host wrote adds no field, and a hybrid search whose
+vector did not rank hands over what the lexical one would. Where that
+leaves no field, the search is refused as `invalid` at `rerank` and the
+reranker is not asked. A reranker answers one score per
 candidate, in order, and higher ranks first. A failure, a count of scores
 other than the candidates' and a score that is no number are all
 `Unavailable` to the caller of the search, whatever error the reranker

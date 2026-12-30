@@ -190,8 +190,9 @@ pub trait EmbedBackend: Send + Sync {
 pub struct RerankCandidate {
     /// The record's key: the host's own, and the reader is answered it anyway.
     pub key: RecordKey,
-    /// Its searchable fields the reader reads, in declared order, joined
-    /// by a blank line. Nothing the reader may not read is in it.
+    /// Its searchable fields and, where vectors ranked, the fields they
+    /// are embedded from, in declared order, joined by a blank line.
+    /// Nothing the reader may not read is in it.
     pub text: String,
 }
 

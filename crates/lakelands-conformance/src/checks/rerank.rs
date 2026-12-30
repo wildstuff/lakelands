@@ -47,7 +47,7 @@ check!(
 check!(
     RERANK_SEES_ONLY_WHAT_ITS_READER_READS =
         the_reranker_is_handed_only_the_text_and_the_records_its_reader_reads,
-    "067 and 024 (lakelands#993): the text a reranker is handed for a record is its searchable fields its reader reads, in declared order, and nothing else: a field masked or hidden from the reader never reaches it, and a held record is no candidate for a reader without `restricted` and one for a reader with it; a reader's reranked answer is the same, to the score, in a lake that holds the hidden field's text and the held record and in a twin that never had them",
+    "067 and 024 (lakelands#993): the text a reranker is handed for a record of a lexical search is its searchable fields its reader reads, in declared order, and nothing else: a field masked or hidden from the reader never reaches it, and a held record is no candidate for a reader without `restricted` and one for a reader with it; a reader's reranked answer is the same, to the score, in a lake that holds the hidden field's text and the held record and in a twin that never had them",
     given
 );
 
@@ -963,34 +963,22 @@ async fn the_reranker_is_handed_the_text_the_ranked_vectors_are_embedded_from(
         ("p", "open body\n\ninvoice\n\nnote"),
         ("s", "secret body\n\ninvoice\n\nnote"),
     ];
-    let along = json!([1.0, 0.0]);
-    let hybrid = json!({"mode": "hybrid", "text": "invoice", "field": "v", "vector": along, "fields": ["title"]});
+    let v = json!({"mode": "vector", "field": "v", "vector": [1.0, 0.0]});
+    let also = json!({"mode": "vector", "field": "v", "vector": [1.0, 0.0], "also": [{"field": "w", "vector": [1.0, 0.0]}]});
+    let h = json!({"mode": "vector", "field": "h", "vector": [1.0, 0.0]});
+    let hybrid = json!({"mode": "hybrid", "text": "invoice", "field": "v", "vector": [1.0, 0.0], "fields": ["title"]});
+    let lexical = json!({"mode": "lexical", "text": "invoice"});
     let unranked = "invoice unplugged";
+    let alone = json!({"mode": "hybrid", "text": unranked, "field": "v"});
     backing::unplug_text(unranked);
     let mut wrong = Vec::new();
     for (who, search, want) in [
-        (
-            &l.own,
-            json!({"mode": "vector", "field": "v", "vector": along}),
-            both,
-        ),
+        (&l.own, v, both),
         (&l.own, hybrid.clone(), both),
-        (
-            &l.own,
-            json!({"mode": "vector", "field": "v", "vector": along, "also": [{"field": "w", "vector": along}]}),
-            all,
-        ),
-        (
-            &l.own,
-            json!({"mode": "vector", "field": "h", "vector": along}),
-            title,
-        ),
-        (&l.own, json!({"mode": "lexical", "text": "invoice"}), title),
-        (
-            &l.own,
-            json!({"mode": "hybrid", "text": unranked, "field": "v"}),
-            title,
-        ),
+        (&l.own, also, all),
+        (&l.own, h.clone(), title),
+        (&l.own, lexical, title),
+        (&l.own, alone, title),
         (&holder, hybrid, [both[0], title[1]]),
     ] {
         let got = handed(&l, who, search.clone()).await?;
@@ -1013,29 +1001,19 @@ async fn a_second_stage_with_no_field_to_read_is_refused(store: Store) -> Held {
     let h = json!({"mode": "vector", "field": "h", "vector": [1.0, 0.0], "rerank": {"top": 3, "text": "invoice"}});
     let before = (backing::rerank_calls().len(), backing::embed_calls());
     let refused = Case::RerankNoField { ty: "doc".into() };
-    let err = l.cat.search(&mute, read(h)?).await;
-    let err = err.must_fail("a search with no field to hand the reranker")?;
-    ensure!(
-        invalid_case(&err) == Some(&refused),
-        "a search with no field to hand the reranker must be refused; it failed with {err:?}"
-    );
-    let mut started = pattern(
-        "doc",
-        None,
-        vec![],
-        lakelands_api::query::Projection::default(),
-    );
+    let mut started = pattern("doc", None, vec![], Default::default());
     started.start.search = Some(SearchMode::vector("h", vec![1.0, 0.0]));
-    started.start.rerank = Some(lakelands_api::query::Rerank {
-        top: 3,
-        text: Some("invoice".into()),
-    });
-    let err = l.cat.query(&mute, started).await;
-    let err = err.must_fail("a pattern whose start leaves the reranker no field")?;
-    ensure!(
-        invalid_case(&err) == Some(&refused),
-        "a pattern whose start leaves the reranker no field must be refused; it failed with {err:?}"
-    );
+    let text = Some("invoice".into());
+    started.start.rerank = Some(lakelands_api::query::Rerank { top: 3, text });
+    let searched = l.cat.search(&mute, read(h)?).await.map(drop);
+    let patterned = l.cat.query(&mute, started).await.map(drop);
+    for answer in [searched, patterned] {
+        let err = answer.must_fail("a stage with no field to hand the reranker")?;
+        ensure!(
+            invalid_case(&err) == Some(&refused),
+            "a stage with no field to hand the reranker must be refused; it failed with {err:?}"
+        );
+    }
     let after = (backing::rerank_calls().len(), backing::embed_calls());
     ensure!(
         before == after,
