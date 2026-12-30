@@ -729,6 +729,48 @@ async fn a_hiding_follows_its_values_through_a_value_types_renames(store: Store)
         said.is_empty(),
         "`body` must be told of the open alone: {said:?}"
     );
+    // Names taken later still, asked of listings as of a position: `body` is
+    // told as sent while a field bears that name.
+    let between = store.head().await.must("the head")?;
+    let level = json!({"name": "level", "kind": "text", "one_of": ["shut", "open"]});
+    let m: ValueTypeMigration = de(json!({"to": level, "renames": [["closed", "shut"]]}));
+    let report = l.cat.migrate_value_type(&l.own, m.clone()).await;
+    let id = report.must("the later preflight")?.data.report_id;
+    let applied = l.cat.migrate_value_type_apply(&l.own, m, &id).await;
+    applied.must("the later rename")?;
+    let since = store.head().await.must("the head")?;
+    let as_of = async |value: &str, body: &str| {
+        let hide = json!([{"field": "doc", "values": [value], "fields": {body: "none"}}]);
+        let hides = json!({"default": "write", "hide_where": hide});
+        let types = json!({"chunk": hides, "early": hides, "late": hides});
+        let grants = json!({"default": "read", "review": true, "types": types});
+        let who = holder(store.as_ref(), &format!("{value} {body}"), grants);
+        let mut said = Vec::new();
+        for at in [before, between, since, store.head().await.must("the head")?] {
+            let listed = l.cat.proposals(&who, de(json!({"as_of": at}))).await;
+            let listed = json!(listed.must("a listing")?.data).to_string();
+            for ty in KEPT {
+                let told = ["p1", "p2"].map(|p| listed.contains(&format!("{ty} {p}")));
+                if told != [false, at <= since] {
+                    said.push(format!("`{value}`, `{body}` as of {at:?}: {ty} {told:?}"));
+                }
+            }
+        }
+        Ok::<_, Failure>(said)
+    };
+    let mut said = as_of("shut", "body").await?;
+    for (ty, doc) in [("chunk", "doc"), ("early", "tag"), ("late", "tag")] {
+        let mut to = decl(ty, doc);
+        to.fields[1].name = "text".into();
+        l.migrate_renaming(to, &[("body", "text")]).await?;
+    }
+    for (value, body) in [("closed", "text"), ("shut", "text"), ("secret", "body")] {
+        said.extend(as_of(value, body).await?);
+    }
+    ensure!(
+        said.is_empty(),
+        "a listing as of a position must tell the open alone: {said:#?}"
+    );
     Ok(())
 }
 

@@ -169,14 +169,22 @@ impl<'a> Reader<'a> {
                 }
                 o.complete(&mut m.to);
                 named.extend(names(&m.to));
-                let mut renames = self.shape.renames.clone();
-                renames.push(Renamed {
-                    at: self.position.next(),
+                // It stands last at the read's position, in place of its own
+                // entry where it was accepted later.
+                let mut renames = self.renames()?.to_vec();
+                let put = renames.partition_point(|r| r.at <= self.position);
+                let own = |r: &Renamed| r.ty == m.to.name && r.renames == m.renames;
+                if let Some(i) = renames[put..].iter().position(own) {
+                    renames.remove(put + i);
+                }
+                let entry = Renamed {
+                    at: self.position,
                     ty: m.to.name.clone(),
                     renames: m.renames.clone(),
                     ..Renamed::default()
-                });
-                let left = Sight::reading(asked.clone(), &renames, None, o);
+                };
+                renames.insert(put, entry);
+                let left = Sight::reading(asked.clone(), &renames, Some(self.position), o);
                 if self.sight.holds_only() || !left.would_show(&m.to) {
                     return Ok(None);
                 }
@@ -203,7 +211,7 @@ impl<'a> Reader<'a> {
                     false => None,
                 };
                 if let Some(was) = &was {
-                    let then = Sight::reading(asked.clone(), &self.shape.renames, Some(at), was);
+                    let then = Sight::reading(asked.clone(), self.renames()?, Some(at), was);
                     let listed = then.declared();
                     for held in declarations
                         .iter()
@@ -281,7 +289,8 @@ impl<'a> Reader<'a> {
         // proposal, as a withdrawal is.
         let gone = matches!(&logged, ProposedWrite::Call { verb, .. } if o.verb(verb).is_err());
         // A hiding selects also by the values it stood for there.
-        let renamed = |ty| self.shape.renames.iter().any(|r| r.at > at && &r.ty == ty);
+        let renames = self.renames()?;
+        let renamed = |ty| renames.iter().any(|r| r.at > at && &r.ty == ty);
         let hid = matches!(&logged, ProposedWrite::Upsert { ty, .. }
             if self.sight.hides(ty) && renamed(ty));
         let was = match moved && kept || gone || hid {
@@ -291,11 +300,15 @@ impl<'a> Reader<'a> {
             },
             false => None,
         };
-        let renames = &self.shape.renames;
         let then = was.as_ref();
         let then = then.map(|was| (Sight::reading(asked.clone(), renames, Some(at), was), was));
         let left = after.as_ref();
-        let left = left.map(|(all, put)| (Sight::reading(asked.clone(), renames, None, all), put));
+        let left = left.map(|(all, put)| {
+            (
+                Sight::reading(asked.clone(), renames, Some(self.position), all),
+                put,
+            )
+        });
         let then: Under<'_> = then.as_ref().map(|(s, o)| (s, *o));
         let left: Under<'_> = left.as_ref().map(|(s, o)| (s, *o));
         let force: Under<'_> = Some((self.sight, o));
@@ -874,7 +887,7 @@ impl<'a> Reader<'a> {
             let row = view.get(ty, key)?;
             let mut row = row.filter(|r| r.position <= at && read(r) == Some(true));
             row.iter_mut().for_each(|r| r.restricted = false);
-            let then = Sight::reading(asked.clone(), &self.shape.renames, Some(at), &was);
+            let then = Sight::reading(asked.clone(), self.renames()?, Some(at), &was);
             // Whether a reference is told rests on the type it names too: with
             // no row, no declaration of the lake may have come between.
             let newest = was.types.values().map(|t| t.since);
@@ -952,7 +965,7 @@ impl<'a> Reader<'a> {
             // Its references held as that lake shows them (024, extended).
             let judged = view.and_then(|v| {
                 let o = Ontology::at(v.as_ref())?;
-                let then = Sight::reading(asked.clone(), &self.shape.renames, Some(at), &o);
+                let then = Sight::reading(asked.clone(), self.renames()?, Some(at), &o);
                 crate::writes::conditions(&o, v.as_ref(), then.who(), report, &old)
             });
             if judged.is_err() {

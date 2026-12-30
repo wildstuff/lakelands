@@ -160,6 +160,9 @@ pub struct Reader<'a> {
     /// The settings as its reader is told them, where that is not whole
     /// ([`Self::told`]).
     told: OnceCell<Option<BTreeMap<String, Value>>>,
+    /// The lake's whole list of renames, where the shape's may be cut at
+    /// the read's position ([`Self::renames`]).
+    renames: OnceCell<Vec<Renamed>>,
 }
 
 /// What a read holds of the declarations' past (lakelands#1064): those in
@@ -756,6 +759,7 @@ impl<'a> Reader<'a> {
             unmade: RefCell::default(),
             settings: OnceCell::new(),
             told: OnceCell::new(),
+            renames: OnceCell::new(),
         })
     }
 
@@ -1064,6 +1068,19 @@ impl<'a> Reader<'a> {
                 std::borrow::Cow::Owned(s) => Some(s),
             });
         told.as_ref().unwrap_or(&self.shape.settings)
+    }
+
+    /// The lake's whole list of renames, by which grants as given are
+    /// followed to any position: the shape's holds none taken later.
+    fn renames(&self) -> Result<&[Renamed]> {
+        if self.kept_head {
+            return Ok(&self.shape.renames);
+        }
+        if let Some(list) = self.renames.get() {
+            return Ok(list);
+        }
+        let list = self.lake.renames(None)?;
+        Ok(self.renames.get_or_init(|| list))
     }
 
     /// The settings at the read's position, read once a read.

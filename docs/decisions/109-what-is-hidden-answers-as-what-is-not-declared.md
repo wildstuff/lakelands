@@ -433,7 +433,8 @@ it is in force from 0.20.0 (lakelands#1354).
   whichever name it gives. A value the lake keeps as it was sent, in a
   quarantined row (085) or a proposed write, is under no migration: it is
   selected by the values the hiding stands for where it was sent and by
-  those at the head, either being enough. `only`, `only_any` and
+  those at the position read, the renames taken after it followed as
+  well, either being enough. `only`, `only_any` and
   `writes_only` permit, and keep the values they are given: a rename that
   merges two values could widen them.
 - **A name a hiding gives holds the field that bears it now, too.** `G`
