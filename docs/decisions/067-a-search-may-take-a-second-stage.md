@@ -40,9 +40,23 @@ because the ranking is an answer and not a fact of the lake (002).
 
 ### The reranker is handed what its reader reads
 
-A candidate is its key and its text: the searchable fields the reader
-reads (or the ones the search names), in declared order, joined by a
-blank line. The window is taken from the hits the read may be answered,
+A candidate is its key and its text. In a `vector` or `hybrid` search the
+text is built from two sets of fields, so that the stage reads what the
+ranking read:
+
+- the searchable fields the reader reads (for a hybrid search that names
+  `fields`, those named);
+- the `embed.from` fields of every vector field the search ranks by,
+  `also` included, that the reader reads.
+
+Each field is there once, in the type's declared order, joined by a blank
+line. `fields` narrows the text half only: the vector half is not narrowed
+(024), and the stage ranks what both halves found. A vector the host wrote
+itself has no source the lake knows and adds no field. A `lexical` search
+hands over the first set alone, and so does a hybrid search whose vector
+did not rank, which answers as `lexical + rerank`.
+
+The window is taken from the hits the read may be answered,
 so a held record is no candidate for a reader without `restricted`, and a
 masked or hidden field is never in a text, as it is never in
 `searched_fields` (024). The key goes with the text: it is the host's own
@@ -121,6 +135,16 @@ is cached. The store never
 falls back to the first stage's order for a caller that asked for the
 stage: a host that wants the first stage alone asks without `rerank`.
 
+Nor is a stage with nothing to read asked. Where the two sets leave no
+field, judged by the declaration and the reader's grants and never by the
+records' values, a search that asks for the stage is refused as `invalid`
+at `rerank`, before anything is embedded and before the reranker is asked.
+Every vector the search names counts here, whether or not it ranked, so an
+embedder that is down does not change which search is refused.
+The refusal names the type and no field, so it tells a reader of no field
+it may not know. A window whose records merely hold no value in those
+fields is ranked.
+
 ## Why
 
 A cross-encoder judges a query against a text, which the first stage's
@@ -149,3 +173,6 @@ only what its reader reads and the paging stays one sequence.
 - The second stage, its seam, its window and its cursor, the cursor of
   keys and scores in place of the design's indexes and window digest
   (lakelands#993).
+- The text a vector and a hybrid search hand over takes the fields the
+  vectors are embedded from, and a stage with no field to read is refused
+  (lakelands#2407).

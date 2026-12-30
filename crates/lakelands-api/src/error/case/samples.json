@@ -1394,6 +1394,10 @@
    "code": "rerank_needs_text"
   },
   {
+   "code": "rerank_no_field",
+   "type": "t"
+  },
+  {
    "code": "rerank_without_search"
   },
   {

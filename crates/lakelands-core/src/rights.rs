@@ -1364,6 +1364,27 @@ impl Sight<'_> {
             .map(|f| &f.name)
     }
 
+    /// The fields of `decl` a second stage hands the reranker, in declared
+    /// order: the searchable ones (those `named`, where given) and the
+    /// `embed.from` of each of `vectors`, as far as its principal reads them.
+    pub fn reranked_fields<'d>(
+        &self,
+        decl: &'d TypeDecl,
+        named: Option<&[FieldName]>,
+        vectors: &[&FieldName],
+    ) -> Vec<&'d FieldName> {
+        let who = self.who();
+        let embeds = vectors.iter().filter_map(|v| decl.field(v)?.embed.as_ref());
+        let sources: BTreeSet<&FieldName> = embeds.flat_map(|e| &e.from).collect();
+        (decl.fields.iter())
+            .filter(|f| {
+                let asked = f.searchable && named.is_none_or(|n| n.contains(&f.name));
+                (asked || sources.contains(&f.name)) && field_access(who, decl, f).reads()
+            })
+            .map(|f| &f.name)
+            .collect()
+    }
+
     /// Refuse its principal's write of `patch` to `decl`, whole, unless
     /// every field it carries exists, is written through `door`, from
     /// `source` where it is `ingest`, and is granted to it. Fields are

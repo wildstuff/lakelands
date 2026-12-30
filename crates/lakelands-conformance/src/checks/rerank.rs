@@ -47,8 +47,19 @@ check!(
 check!(
     RERANK_SEES_ONLY_WHAT_ITS_READER_READS =
         the_reranker_is_handed_only_the_text_and_the_records_its_reader_reads,
-    "067 and 024 (lakelands#993): the text a reranker is handed for a record is its searchable fields its reader reads, in declared order, and nothing else: a field masked or hidden from the reader never reaches it, and a held record is no candidate for a reader without `restricted` and one for a reader with it; a reader's reranked answer is the same, to the score, in a lake that holds the hidden field's text and the held record and in a twin that never had them",
+    "067 and 024 (lakelands#993): the text a reranker is handed for a record of a lexical search is its searchable fields its reader reads, in declared order, and nothing else: a field masked or hidden from the reader never reaches it, and a held record is no candidate for a reader without `restricted` and one for a reader with it; a reader's reranked answer is the same, to the score, in a lake that holds the hidden field's text and the held record and in a twin that never had them",
     given
+);
+
+check!(
+    RERANK_HANDS_THE_EMBEDDED =
+        the_reranker_is_handed_the_text_the_ranked_vectors_are_embedded_from,
+    "067 and 024 (lakelands#2407): in a vector or hybrid search the reranker is handed the searchable fields (those named) and the `embed.from` fields of each vector field ranked by, as far as the reader reads them, each once, in declared order; a hybrid search whose vector did not rank hands over what the lexical search would"
+);
+
+check!(
+    RERANK_NEEDS_A_FIELD = a_second_stage_with_no_field_to_read_is_refused,
+    "067 (lakelands#2407): a search or a pattern's start that asks for the stage where its ranking and its reader's grants leave no field to hand over is refused as invalid, and neither the embedder nor the reranker is asked; a vector that did not rank refuses nothing"
 );
 
 check!(
@@ -890,6 +901,133 @@ async fn a_reranked_hybrid_search_embeds_its_text_on_the_first_page_alone(store:
         "a reranked hybrid search over three pages must embed its text once and answer \
          every scored key though the backend fails after the first page; it embedded it \
          {calls} times, answered {keys} keys, and a later page answered {later:?}"
+    );
+    Ok(())
+}
+
+/// `doc`: `title` is searchable; `body` and `aside` are not. `v` embeds
+/// `title` and `body`, `w` embeds `aside`, the host writes `h`; `kind` is
+/// plain. Two records, `p` and `s`, the second's `kind` secret.
+async fn papers(store: &Store) -> Result<Lake, Failure> {
+    store
+        .bind_embed(backing::embedder())
+        .must("binding the suite's embedding backend")?;
+    bound(store.as_ref())?;
+    let l = Lake::of(store.as_ref());
+    let embeds = |name, from| crate::fixture::embedding(name, 2, from, backing::EMBED_MODEL);
+    l.declare(type_decl(
+        "doc",
+        vec![
+            field("body", StorageKind::Text),
+            searchable("title"),
+            field("aside", StorageKind::Text),
+            field("kind", StorageKind::Text),
+            embeds("v", &["title", "body"]),
+            embeds("w", &["aside"]),
+            vector("h", 2),
+        ],
+    ))
+    .await?;
+    for (key, kind) in [("p", "open"), ("s", "secret")] {
+        let body = format!("{kind} body");
+        let fields = json!({"title": "invoice", "body": body, "aside": "note", "kind": kind, "h": [1.0, 0.0]});
+        l.upsert("doc", key, fields).await?;
+    }
+    Ok(l)
+}
+
+/// What the reranker was handed for each key in `who`'s `search`.
+async fn handed(l: &Lake, who: &Principal, mut search: Value) -> Result<String, Failure> {
+    search["rerank"] = json!({"top": 5, "text": "invoice"});
+    let since = backing::rerank_calls().len();
+    ask(l, who, search).await?;
+    let calls = calls_since(since);
+    let mut handed: Vec<_> = calls.iter().flat_map(texts).collect();
+    handed.sort_unstable();
+    Ok(format!("{handed:?}"))
+}
+
+async fn the_reranker_is_handed_the_text_the_ranked_vectors_are_embedded_from(
+    store: Store,
+) -> Held {
+    let l = papers(&store).await?;
+    let hide = json!({"field": "kind", "values": ["secret"], "fields": {"body": "none"}});
+    let grants = json!({"default": "read", "types": {"doc": {"hide_where": [hide]}}});
+    let holder = super::only::holder(store.as_ref(), "ann", grants);
+    let both = [
+        ("p", "open body\n\ninvoice"),
+        ("s", "secret body\n\ninvoice"),
+    ];
+    let title = [("p", "invoice"), ("s", "invoice")];
+    let all = [
+        ("p", "open body\n\ninvoice\n\nnote"),
+        ("s", "secret body\n\ninvoice\n\nnote"),
+    ];
+    let v = json!({"mode": "vector", "field": "v", "vector": [1.0, 0.0]});
+    let also = json!({"mode": "vector", "field": "v", "vector": [1.0, 0.0], "also": [{"field": "w", "vector": [1.0, 0.0]}]});
+    let h = json!({"mode": "vector", "field": "h", "vector": [1.0, 0.0]});
+    let hybrid = json!({"mode": "hybrid", "text": "invoice", "field": "v", "vector": [1.0, 0.0], "fields": ["title"]});
+    let lexical = json!({"mode": "lexical", "text": "invoice"});
+    let unranked = "invoice unplugged";
+    let alone = json!({"mode": "hybrid", "text": unranked, "field": "v"});
+    backing::unplug_text(unranked);
+    let mut wrong = Vec::new();
+    for (who, search, want) in [
+        (&l.own, v, both),
+        (&l.own, hybrid.clone(), both),
+        (&l.own, also, all),
+        (&l.own, h.clone(), title),
+        (&l.own, lexical, title),
+        (&l.own, alone, title),
+        (&holder, hybrid, [both[0], title[1]]),
+    ] {
+        let got = handed(&l, who, search.clone()).await?;
+        if got != format!("{want:?}") {
+            wrong.push(format!("{search}: handed {got}, not {want:?}"));
+        }
+    }
+    backing::plug_text(unranked);
+    ensure!(
+        wrong.is_empty(),
+        "the texts handed to the reranker: {wrong:#?}"
+    );
+    Ok(())
+}
+
+async fn a_second_stage_with_no_field_to_read_is_refused(store: Store) -> Held {
+    let l = papers(&store).await?;
+    // `mute` reads no searchable field, and `h` is embedded from nothing.
+    let mute = field_access(store.as_ref(), "mute", "doc", &[("title", Access::None)]);
+    let h = json!({"mode": "vector", "field": "h", "vector": [1.0, 0.0], "rerank": {"top": 3, "text": "invoice"}});
+    let before = (backing::rerank_calls().len(), backing::embed_calls());
+    let refused = Case::RerankNoField { ty: "doc".into() };
+    let mut started = pattern("doc", None, vec![], Default::default());
+    started.start.search = Some(SearchMode::vector("h", vec![1.0, 0.0]));
+    let text = Some("invoice".into());
+    started.start.rerank = Some(lakelands_api::query::Rerank { top: 3, text });
+    let searched = l.cat.search(&mute, read(h)?).await.map(drop);
+    let patterned = l.cat.query(&mute, started).await.map(drop);
+    for answer in [searched, patterned] {
+        let err = answer.must_fail("a stage with no field to hand the reranker")?;
+        ensure!(
+            invalid_case(&err) == Some(&refused),
+            "a stage with no field to hand the reranker must be refused; it failed with {err:?}"
+        );
+    }
+    let after = (backing::rerank_calls().len(), backing::embed_calls());
+    ensure!(
+        before == after,
+        "a refused stage asks the reranker and the embedder nothing: {before:?}, then {after:?}"
+    );
+    // `mute` reads `aside`, which `w` is embedded from: an embedder that is down refuses nothing.
+    backing::unplug_text("invoice outage");
+    let down =
+        json!({"mode": "hybrid", "text": "invoice outage", "field": "w", "rerank": {"top": 3}});
+    let answered = ask(&l, &mute, down).await;
+    backing::plug_text("invoice outage");
+    ensure!(
+        answered?.unranked.is_some() && backing::rerank_calls().len() == after.0,
+        "a vector that did not rank must answer, unranked, and ask the reranker nothing"
     );
     Ok(())
 }
