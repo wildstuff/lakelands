@@ -9,6 +9,7 @@ use lakelands_api::write::{
     DeclarationKind, FunctionDecl, InForce, SettingDecl, Withdrawal, WriteOpts,
 };
 
+use crate::checks::only::de;
 use crate::fixture::{reference, reviewer, value_type, write_verb};
 use crate::prelude::*;
 
@@ -41,7 +42,7 @@ check!(
 
 check!(
     WITHDRAWN_VERB = a_withdrawn_verb_takes_no_call_and_frees_its_tool_name,
-    "027, extended (lakelands#1219): a verb that alone of its type's verbs sets a field only verbs write is refused `withdrawn_in_use`, naming that field, appending nothing; one beside another that sets it is withdrawn by `declare`, one `declared` at the next version, gone from `describe` and there as of before; a direct call of it and the accept of a call of it proposed before, by the owner and by a reviewer shown it then, are refused as a verb not declared, judged by the verb as it stood at the proposal, while a reviewer not shown its type is answered as for a proposal id that does not exist, as it was before the withdrawal, and is listed none of its calls, as before it, whole and by its type; the call stays pending until it is rejected, and an earlier call of it, once it is declared again otherwise, is refused `verb_redeclared`; from there the other verb is the field's last and is refused; a verb's tool name is free once it is withdrawn, a type making that name taken; declared again its version continues"
+    "027, extended (lakelands#1219): a verb that alone of its type's verbs sets a field only verbs write is refused `withdrawn_in_use`, naming that field, appending nothing; one beside another that sets it is withdrawn by `declare`, one `declared` at the next version, gone from `describe` and there as of before; a direct call of it and the accept of a call of it proposed before, by the owner and by a reviewer shown it then, are refused as a verb not declared, judged by the verb as it stood at the proposal, while a reviewer not shown its type is answered as for a proposal id that does not exist, as it was before the withdrawal, and is listed none of its calls, as before it, whole and by its type; the call stays pending until it is rejected, and an earlier call of it, once it is declared again otherwise, is refused `verb_redeclared`; from there the other verb is the field's last and is refused; a verb's tool name is free once it is withdrawn, a type making that name taken; declared again its version continues; once a field a withdrawn verb reads is renamed, the accept of its call by a reviewer denied that field by its new name or by its old one is answered as for an id that does not exist"
 );
 
 check!(
@@ -488,11 +489,11 @@ async fn withdrawn_at(
 
 async fn a_withdrawn_verb_takes_no_call_and_frees_its_tool_name(store: Store) -> Held {
     let (s, l) = (store.as_ref(), Lake::of(store.as_ref()));
-    l.declare_json(json!({"declare": "type", "name": "order", "fields": [
+    let mut order = json!({"name": "order", "fields": [
         {"name": "status", "type": {"kind": "text"}, "authority": "verb", "initial": "open"},
         {"name": "rank", "type": {"kind": "number"}, "authority": "verb", "initial": 1},
-        {"name": "memo", "type": {"kind": "text"}}]}))
-        .await?;
+        {"name": "memo", "type": {"kind": "text"}}]});
+    l.declare(de(order.clone())).await?;
     // The name the generator gives the `find` door of a type `note`, read
     // off the lake's own tools as if `note` stood in it.
     let mut lake = l.describe().await?;
@@ -510,7 +511,7 @@ async fn a_withdrawn_verb_takes_no_call_and_frees_its_tool_name(store: Store) ->
     let clash = clash.ok_or_else(|| Failure::new("a type `note` must have a `find` tool"))?;
     for (name, risk, field, value) in [
         ("ship", "low", "status", "'shipped'"),
-        ("hold", "medium", "status", "'held'"),
+        ("hold", "medium", "status", "memo"),
         ("bump", "low", "rank", "rank + 1"),
         (clash.as_str(), "low", "memo", "'noted'"),
     ] {
@@ -671,6 +672,26 @@ async fn a_withdrawn_verb_takes_no_call_and_frees_its_tool_name(store: Store) ->
     ensure!(
         invalid_like(&e, &case),
         "the accept of the earlier call of `hold`, declared again, must be refused as {case}: {e:?}"
+    );
+    // Withdrawn again, and the `memo` the earlier call reads renamed: a
+    // reviewer denied that field by either name is not there to the call.
+    withdrawn_at(&l, s, DeclarationKind::Verb, "hold", 4).await?;
+    order["fields"][2]["name"] = "body".into();
+    l.migrate_renaming(de(order), &[("memo", "body")]).await?;
+    for by in ["body", "memo"] {
+        let denied = json!({"default": "write", "review": true,
+            "types": {"order": {"fields": {by: "none"}}}});
+        let denied = principal(s, PrincipalKind::Human, by, de(denied));
+        let what = format!("accepting the call of the withdrawn `hold`, `{by}` denied");
+        let accepted = l.cat.accept(&denied, &later).await;
+        let absent = l.cat.accept(&denied, &ghost).await;
+        refused_alike(&what, &accepted, absent, (ghost.as_str(), later.as_str()))?;
+    }
+    let accepted = l.cat.accept(&l.own, &later).await;
+    ensure!(
+        not_declared(&accepted),
+        "the accept of the earlier call by a reviewer denied nothing must be refused as a verb \
+         not declared: {accepted:?}"
     );
     Ok(())
 }
