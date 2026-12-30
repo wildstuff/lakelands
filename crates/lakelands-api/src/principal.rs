@@ -389,6 +389,7 @@ impl Grants {
     /// [`Self::follow`], where a name a hiding gives holds also the field
     /// that bears it at `of` by `declared`, if no chain resolves to it there:
     /// one more hiding on its condition field, one more field it lowers.
+    /// Names and values are followed to `at`; `declared` is asked at `of`.
     pub fn follow_declared(
         &mut self,
         list: &[Renamed],
