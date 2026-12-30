@@ -124,8 +124,8 @@ way: the doors hold the `PrincipalResolver`, and the store provides the
   backend. The reranker is handed the key and the
   text its reader reads of the searchable fields and, in a vector or
   hybrid search, of the fields the ranked vectors are embedded from, and
-  nothing it may not; a search that would leave it no field is refused as
-  `invalid`. Its call is a
+  nothing it may not; a search that would leave it no field, ranked or not, is
+  refused as `invalid`. Its call is a
   read and records nothing. Without one such a search is refused as
   `Unbound`, and a reranker that fails makes it `Unavailable`; neither
   falls back to the first stage. `limits.max_rerank_top` (100) bounds

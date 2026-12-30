@@ -1408,7 +1408,7 @@ the `embed.from` fields of every vector field ranked by, `also` included,
 that the reader reads: each once, in declared order, joined by a blank
 line. A vector the host wrote adds no field, and a hybrid search whose
 vector did not rank hands over what the lexical one would. Where that
-leaves no field, the search is refused as `invalid` at `rerank` and the
+leaves no field, counting every vector named, the search is refused as `invalid` at `rerank` and the
 reranker is not asked. A reranker answers one score per
 candidate, in order, and higher ranks first. A failure, a count of scores
 other than the candidates' and a score that is no number are all

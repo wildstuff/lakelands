@@ -139,6 +139,8 @@ Nor is a stage with nothing to read asked. Where the two sets leave no
 field, judged by the declaration and the reader's grants and never by the
 records' values, a search that asks for the stage is refused as `invalid`
 at `rerank`, before anything is embedded and before the reranker is asked.
+Every vector the search names counts here, whether or not it ranked, so an
+embedder that is down does not change which search is refused.
 The refusal names the type and no field, so it tells a reader of no field
 it may not know. A window whose records merely hold no value in those
 fields is ranked.

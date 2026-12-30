@@ -59,7 +59,7 @@ check!(
 
 check!(
     RERANK_NEEDS_A_FIELD = a_second_stage_with_no_field_to_read_is_refused,
-    "067 (lakelands#2407): a search or a pattern's start that asks for the stage where its ranking and its reader's grants leave no field to hand over is refused as invalid, and neither the embedder nor the reranker is asked"
+    "067 (lakelands#2407): a search or a pattern's start that asks for the stage where its ranking and its reader's grants leave no field to hand over is refused as invalid, and neither the embedder nor the reranker is asked; a vector that did not rank refuses nothing"
 );
 
 check!(
@@ -1018,6 +1018,16 @@ async fn a_second_stage_with_no_field_to_read_is_refused(store: Store) -> Held {
     ensure!(
         before == after,
         "a refused stage asks the reranker and the embedder nothing: {before:?}, then {after:?}"
+    );
+    // `mute` reads `aside`, which `w` is embedded from: an embedder that is down refuses nothing.
+    backing::unplug_text("invoice outage");
+    let down =
+        json!({"mode": "hybrid", "text": "invoice outage", "field": "w", "rerank": {"top": 3}});
+    let answered = ask(&l, &mute, down).await;
+    backing::plug_text("invoice outage");
+    ensure!(
+        answered?.unranked.is_some() && backing::rerank_calls().len() == after.0,
+        "a vector that did not rank must answer, unranked, and ask the reranker nothing"
     );
     Ok(())
 }
