@@ -519,13 +519,19 @@ impl Decide<'_> {
         (live, after, sent): (Option<&StoredRecord>, &StoredRecord, &[FieldName]),
     ) -> Result<(Vec<&'c Constraint>, expr::Preceding)> {
         use std::collections::btree_map::Entry;
-        // A field a hiding lowers on the record, before or after, is read
-        // as one its grant does not let it read (006).
-        let low = [live.map(|b| &b.fields), Some(&after.fields)]
-            .map(|f| f.map(|f| self.at.sight.lowered(&decl.name, f)));
+        // A field a hiding of the writer or, at an accept, the reviewer lowers on
+        // the record, before or after, is one the grant does not let read (006).
+        let low = [live.map(|b| &b.fields), Some(&after.fields)].map(|f| {
+            f.map(|f| {
+                self.at
+                    .sights()
+                    .map(|s| s.lowered(&decl.name, f))
+                    .collect::<Vec<_>>()
+            })
+        });
         let reads = |f: &FieldName| {
             let mut fields = decl.fields.iter().filter(|d| &d.name == f);
-            let told = low.iter().flatten().all(|l| !l.contains_key(f));
+            let told = low.iter().flatten().flatten().all(|l| !l.contains_key(f));
             told && fields.any(|d| self.at.sight.field_access(decl, d).reads())
         };
         let (mut judged, mut preceding) = (Vec::new(), expr::Preceding::new());

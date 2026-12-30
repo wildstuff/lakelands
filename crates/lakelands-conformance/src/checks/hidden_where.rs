@@ -34,7 +34,7 @@ check! { CALL_AS_DECLARED = a_call_is_judged_by_its_declarations_when_it_was_pro
 check! { CALL_UNRELATED = a_call_is_whole_to_a_reviewer_not_told_a_field_it_does_not_read, "064: a reviewer not told a field of the type that a call neither reads nor computes is listed the call whole and may accept it, one over erasable values too", reopens }
 check! { HIDDEN_CHANGED = a_change_to_records_over_a_field_hidden_where_a_condition_holds_tells_nothing_of_it, "006 and 081: a change to records whose condition reads a field hidden on the selected records reads it there as null, so their value of it neither selects them nor moves the plan's id; one that sets a field hidden on a record it selects is told refused not granted for that record and refuses its `enact` whole, appending nothing" }
 check! { HIDDEN_QUERY_ORDER = a_query_orders_records_by_a_field_hidden_where_a_condition_holds_as_told, "006: a pattern query ordered by a field hidden or masked on the selected records orders them by it as told, as `find` orders them, and never by the value they hold" }
-check! { HIDDEN_NOT_REACTED = a_write_or_call_on_a_selected_record_tells_nothing_of_a_field_hidden_there, "006 and 024: a write's answer to the holder of a hiding names no trigger fired, nor object set joined or left, whose condition reads a field the hiding lowers; and a verb that reads such a field is refused not granted where it reads it on a selected record, its own or one across a reference, its `requires` holding or not, appending nothing, and at an accept the reviewer's hidings are asked too" }
+check! { HIDDEN_NOT_REACTED = a_write_or_call_on_a_selected_record_tells_nothing_of_a_field_hidden_there, "006 and 024: a write's answer to the holder of a hiding names no trigger fired, nor object set joined or left, whose condition reads a field the hiding lowers; and a verb that reads such a field is refused not granted where it reads it on a selected record, its own or one across a reference, its `requires` holding or not, appending nothing, and at an accept the reviewer's hidings are asked too, also of the fields a constraint judging the write reads" }
 
 /// `chunk` with the condition field `doc`, the text `body`, the derived
 /// `echo` of it, a number `n` and a vector `v`: k1 (open, taxi rome, 1),
@@ -1619,10 +1619,21 @@ async fn a_write_or_call_on_a_selected_record_tells_nothing_of_a_field_hidden_th
     }
     l.declare_as(write_verb("copy", "chunk", "doc", "body"), "copy")
         .await?;
+    l.declare_json(json!({"declare": "type", "name": "paper", "fields": [
+        {"name": "doc", "type": {"kind": "text"}},
+        {"name": "body", "type": {"kind": "text"}},
+        {"name": "tag", "type": {"kind": "text"}}],
+        "constraints": [{"name": "fits", "holds": "not (tag = 'x') or body = 'paris'"}]}))
+        .await?;
+    l.declare_as(write_verb("tag", "paper", "tag", "'x'"), "tag")
+        .await?;
+    l.upsert("paper", "p1", json!({"doc": "secret", "body": "paris"}))
+        .await?;
     let may = json!({"default": "write", "review": true, "restricted": true});
     let other = holder(store.as_ref(), "other", may.clone());
     let mut grants = may;
-    grants["types"] = json!({"chunk": {"default": "write", "hide_where": [hide]}});
+    let hides = json!({"default": "write", "hide_where": [hide]});
+    grants["types"] = json!({"chunk": hides, "paper": hides});
     let rita = holder(store.as_ref(), "rita", grants);
     let proposed = async |verb: &str, key: &str| {
         let call = json!({"write": "call", "verb": verb, "key": key, "payload": {}});
@@ -1634,10 +1645,12 @@ async fn a_write_or_call_on_a_selected_record_tells_nothing_of_a_field_hidden_th
     let seal = proposed("seal", "k4").await?;
     let copy = proposed("copy", "k4").await?;
     let mark = proposed("mark", "n4").await?;
+    let fits = proposed("tag", "p1").await?;
     for (what, id, body) in [
         ("`seal`, held", &seal, None),
         ("`copy`", &copy, None),
         ("`mark`, across", &mark, None),
+        ("`tag`, its constraint reading `body`", &fits, None),
         ("`seal`, unmet", &seal, Some("hotel")),
     ] {
         if let Some(body) = body {
