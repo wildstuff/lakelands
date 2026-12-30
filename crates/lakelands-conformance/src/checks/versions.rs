@@ -83,6 +83,7 @@ fn expecting(v: u64) -> WriteOpts {
         expected_version: Some(Version(v)),
         idempotency_key: None,
         defer_computed_fields: false,
+        admit_breaches: false,
         by: None,
     }
 }
@@ -144,6 +145,7 @@ async fn a_retry_with_the_same_idempotency_key_answers_the_first_outcome_and_app
         expected_version: None,
         idempotency_key: Some(IdempotencyKey::from("retry-1")),
         defer_computed_fields: false,
+        admit_breaches: false,
         by: None,
     };
 

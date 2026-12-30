@@ -428,6 +428,7 @@ async fn a_low_verb_runs_a_high_one_waits_for_acceptance_and_an_unbound_one_is_r
             plan: None,
             key: None,
             replayed: false,
+            breaches: Vec::new(),
         },
         "accepting a verb answers the write it made, not the verb's call"
     );
@@ -2376,6 +2377,7 @@ async fn a_version_from_before_a_retirement_never_applies_after_it() {
         expected_version: Some(lakelands_api::Version(v)),
         idempotency_key: None,
         defer_computed_fields: false,
+        admit_breaches: false,
         by: None,
     };
     cat.upsert(

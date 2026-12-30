@@ -162,6 +162,11 @@ pub struct Grants {
     /// May the principal feed the lake through `ingest`.
     #[serde(default)]
     pub ingest: bool,
+    /// May the principal ask a verb or an `upsert` to write a record that
+    /// breaks a constraint declared `at_ingest: admit`
+    /// (`WriteOpts::admit_breaches`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admit_breaches: bool,
     /// May the principal see records withheld from ordinary reads, and,
     /// with `schema`, make or accept a change of the lake's types.
     #[serde(default)]
@@ -286,6 +291,7 @@ impl Grants {
             review: true,
             schema: true,
             ingest: true,
+            admit_breaches: true,
             restricted: true,
         }
     }

@@ -19,7 +19,8 @@
 //! - A write takes `If-Match: <version>` and `Idempotency-Key`; `PUT` also
 //!   takes `If-None-Match: *` for a record that must not exist yet. A read
 //!   of one record answers its version as `ETag`, and so does a write that
-//!   made a version.
+//!   made a version. `Admit-Breaches: true` asks that a breach of a rule
+//!   declared `at_ingest: admit` be written and named (059).
 //! - `POST …/ingest/<source>` takes NDJSON and answers NDJSON, one line
 //!   per commit window as it becomes durable.
 //! - `GET …/feed` is the change feed as server-sent events, each event's
@@ -40,7 +41,7 @@ use http_body_util::combinators::BoxBody;
 use hyper::body::{Body, Frame, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
-use lakelands_api::error::{Case, Error, Form, Names, Refusal, Said, Situation};
+use lakelands_api::error::{Case, Error, Form, Names, Place, Refusal, Said, Situation};
 use lakelands_api::id::{LakeId, Position, SourceId};
 use lakelands_api::quarantine::QuarantineId;
 use lakelands_api::read::POSITION_HEADER;
@@ -890,6 +891,27 @@ async fn json_body(req: Request<Incoming>, most: Limit) -> Result<Option<Value>,
     read_json(&parts, body, most).await.map_err(turned)
 }
 
+/// The headers every write takes, as the arguments they stand for:
+/// `Idempotency-Key`, and `Admit-Breaches`, which is `true` or `false`.
+fn said_headers(h: &HeaderMap, a: &mut Map<String, Value>) -> Result<(), Stop> {
+    if let Some(k) = header(h, "idempotency-key") {
+        a.insert("idempotency_key".into(), json!(k));
+    }
+    if let Some(v) = header(h, "admit-breaches") {
+        let asked: bool = v.parse().map_err(|_| {
+            let case = Case::NotOneOf {
+                value: json!(v),
+                allowed: ["true", "false"].iter().collect(),
+            };
+            let path = "Admit-Breaches".into();
+            let said = Said::from(case).within(Place::Member { path });
+            invalid(StatusCode::BAD_REQUEST, said)
+        })?;
+        a.insert("admit_breaches".into(), json!(asked));
+    }
+    Ok(())
+}
+
 /// The compare-and-set and idempotency headers, as the arguments they
 /// stand for.
 fn write_headers(h: &HeaderMap, new: bool, a: &mut Map<String, Value>) -> Result<(), Stop> {
@@ -927,10 +949,7 @@ fn write_headers(h: &HeaderMap, new: bool, a: &mut Map<String, Value>) -> Result
     if let Some(v) = expected {
         a.insert("expected_version".into(), json!(v));
     }
-    if let Some(k) = header(h, "idempotency-key") {
-        a.insert("idempotency_key".into(), json!(k));
-    }
-    Ok(())
+    said_headers(h, a)
 }
 
 /// The idempotency header of a call with no record version to compare,
@@ -950,10 +969,7 @@ fn once_headers(h: &HeaderMap, door: &Door, a: &mut Map<String, Value>) -> Resul
             return Err(invalid(StatusCode::BAD_REQUEST, case));
         }
     }
-    if let Some(k) = header(h, "idempotency-key") {
-        a.insert("idempotency_key".into(), json!(k));
-    }
-    Ok(())
+    said_headers(h, a)
 }
 
 /// One door's route, answered by the lake; a borrowed read's by its

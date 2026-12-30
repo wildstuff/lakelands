@@ -1386,6 +1386,7 @@ fn applied(position: Position, version: Option<Version>) -> Outcome {
         plan: None,
         key: None,
         replayed: false,
+        breaches: Vec::new(),
     }
 }
 

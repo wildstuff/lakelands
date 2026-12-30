@@ -48,7 +48,7 @@ use std::sync::{Arc, Mutex};
 
 use lakelands_api::error::{Case, Flaw, Part, Said, damaged};
 use lakelands_api::event::{Event, EventBody, Procedure};
-use lakelands_api::expr::Expr;
+use lakelands_api::expr::{self, Expr};
 use lakelands_api::ontology::{Authority, ConstraintDecl, OnInputChange, TypeDecl, ValueTypeDecl};
 use lakelands_api::record::{FieldMeta, Origin, StoredRecord};
 use lakelands_api::{Error, FieldName, Position, Result, TypeName, Value};
@@ -111,6 +111,17 @@ pub(crate) struct Constraint {
     pub(crate) walked: Option<Walk>,
     pub(crate) reads: BTreeSet<FieldName>,
     pub(crate) fed: BTreeSet<FieldName>,
+}
+
+impl Constraint {
+    /// Whether a write that asks may leave it broken (059): it admits at
+    /// ingest, and is a rule over the record's own fields as they stand,
+    /// with no transition, no clock and no reference.
+    pub(crate) fn admissible(&self) -> bool {
+        let at_the_write = self.holds.calls(&crate::reads::THE_WRITE_ALONE)
+            || self.holds.calls(&[expr::Func::Now, expr::Func::Today]);
+        !self.decl.at_ingest.refuses() && !at_the_write && self.holds.steps().is_empty()
+    }
 }
 
 /// The part of a constraint a walk judges, with the fields that part

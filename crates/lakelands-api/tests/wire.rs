@@ -60,6 +60,7 @@ fn a_write_answers_applied_or_proposed_and_both_carry_a_position() {
         plan: None,
         key: None,
         replayed: false,
+        breaches: Vec::new(),
     };
     assert_eq!(
         serde_json::to_value(&applied).unwrap(),
