@@ -899,10 +899,11 @@ pub async fn ingest_text(
 pub async fn feed(
     out: Out<'_>,
     store: &Arc<dyn LakeStore>,
+    who: &Principal,
     from: Position,
     kinds: Vec<String>,
 ) -> Result<(), Failure> {
-    let (feed, who) = (store.feed(), Principal::store(store.lake()));
+    let feed = store.feed();
     let filter = FeedFilter {
         kinds,
         types: Vec::new(),
@@ -910,7 +911,7 @@ pub async fn feed(
     };
     let mut at = from;
     loop {
-        let batch = feed.poll(&who, at, &filter, 256).await?;
+        let batch = feed.poll(who, at, &filter, 256).await?;
         for e in &batch.events {
             let bytes = canonical::of(e);
             put(out, String::from_utf8_lossy(&bytes))?;

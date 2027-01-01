@@ -41,6 +41,7 @@ use lakelands_api::engine::OpenMode;
 use lakelands_api::error::{Error, Result};
 use lakelands_api::id::{LakeId, Position};
 use lakelands_api::location::{EngineConfig, Location};
+use lakelands_api::principal::Principal;
 use lakelands_api::seam::{Seams, ZONE_SETTING};
 use lakelands_api::{LakeStore, WriteContext};
 
@@ -1019,7 +1020,12 @@ async fn dispatch(
                 .get_many::<String>("kind")
                 .map(|k| k.cloned().collect())
                 .unwrap_or_default();
-            commands::feed(out, &store, from, kinds).await
+            // Without `--as` the feed is the store's own: the whole log.
+            let reader = match text(sub, "as") {
+                Some(_) => who.clone(),
+                None => Principal::store(store.lake()),
+            };
+            commands::feed(out, &store, &reader, from, kinds).await
         }
         "age" => commands::age(out, &store, &text(sub, "today").unwrap_or_default()).await,
         "purge" => {
