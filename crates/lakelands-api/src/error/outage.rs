@@ -1037,13 +1037,13 @@ catalog! {
         Unmade { part: Part } => "this engine did not create what is there: {part} is missing",
         /// The lake has no projection yet.
         NoProjection { lake: String } => "lake `{lake}` has no projection yet; open it for writing first",
-        /// The lake's projection was laid out by another build: nothing reads it, and a rebuild makes it anew from the log.
+        /// The lake's projection was laid out by another build: nothing reads it; a writer's open carries an older one up, and a rebuild makes any anew.
         ProjectionLayout {
             lake: String,
             #[serde(default, skip_serializing_if = "Option::is_none")]
             found: Option<u64>,
             wanted: u64,
-        } => "lake `{lake}`'s projection [has layout {found}|has no layout number], and this build reads layout {wanted}; nothing was read from it: rebuild it from the log with `lakelands rebuild`",
+        } => "lake `{lake}`'s projection [has layout {found}|has no layout number], and this build reads layout {wanted}; nothing was read from it: a writer's open carries an older layout up, and any other is rebuilt from the log with `lakelands rebuild`",
         /// The lake's log is written in the format of another release: nothing reads it and nothing is appended.
         LogFormat { lake: String, found: u64, reads: u64, oldest: Option<u64> } => "lake `{lake}` is written in log format {found}, and this release reads log format[s {oldest} to] {reads} and writes {reads}; nothing was read from it and nothing appended",
         /// The lake holds a type of the host's vocabulary in an older form, one without fields the vocabulary has since added, and only a writer's open declares it again.

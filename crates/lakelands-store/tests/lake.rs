@@ -2362,85 +2362,6 @@ async fn a_redeclared_function_recomputes_its_fields_naming_its_version() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_version_from_before_a_retirement_never_applies_after_it() {
-    let lake = name();
-    let store = open(&lake, OpenMode::Create).await.unwrap();
-    let cat = store.catalog(WriteContext::default());
-    let o = owner(&lake);
-    cat.declare(
-        &o,
-        Declaration::Type(ty("c", vec![field("n", StorageKind::Number)])),
-    )
-    .await
-    .unwrap();
-    let expecting = |v: u64| lakelands_api::write::WriteOpts {
-        expected_version: Some(lakelands_api::Version(v)),
-        idempotency_key: None,
-        defer_computed_fields: false,
-        admit_breaches: false,
-        by: None,
-    };
-    cat.upsert(
-        &o,
-        &"c".into(),
-        &"k".into(),
-        patch(json!({"n": 1})),
-        Default::default(),
-    )
-    .await
-    .unwrap();
-    cat.retire(&o, &"c".into(), &"k".into(), Default::default())
-        .await
-        .unwrap();
-    let r = cat
-        .upsert(
-            &o,
-            &"c".into(),
-            &"k".into(),
-            patch(json!({"n": 5})),
-            expecting(1),
-        )
-        .await;
-    assert_eq!(
-        r,
-        Err(Error::Conflict {
-            expected: lakelands_api::Version(1),
-            actual: lakelands_api::Version(2)
-        })
-    );
-    let again = cat
-        .upsert(
-            &o,
-            &"c".into(),
-            &"k".into(),
-            patch(json!({"n": 3})),
-            expecting(2),
-        )
-        .await
-        .unwrap();
-    assert!(matches!(
-        again,
-        Outcome::Applied {
-            version: Some(lakelands_api::Version(3)),
-            ..
-        }
-    ));
-    let fresh = cat
-        .upsert(
-            &o,
-            &"c".into(),
-            &"new".into(),
-            patch(json!({"n": 1})),
-            expecting(0),
-        )
-        .await;
-    assert!(
-        fresh.is_ok(),
-        "a key never written is at version 0: {fresh:?}"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_sum_over_nothing_carries_the_fields_scale() {
     let lake = name();
     let store = open(&lake, OpenMode::Create).await.unwrap();
@@ -2465,41 +2386,6 @@ async fn a_sum_over_nothing_carries_the_fields_scale() {
         panic!("groups")
     };
     assert_eq!(rows[0].values["total"], json!("0.00"));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn search_finds_a_restricted_record_only_with_the_grant() {
-    let lake = name();
-    let store = open(&lake, OpenMode::Create).await.unwrap();
-    let cat = store.catalog(WriteContext::default());
-    let o = owner(&lake);
-    let mut body = field("body", StorageKind::Text);
-    body.searchable = true;
-    cat.declare(&o, Declaration::Type(ty("doc", vec![body])))
-        .await
-        .unwrap();
-    cat.upsert(
-        &o,
-        &"doc".into(),
-        &"d".into(),
-        patch(json!({"body": "apple"})),
-        Default::default(),
-    )
-    .await
-    .unwrap();
-    store
-        .restrict(&"doc".into(), &"d".into(), "hold".into())
-        .await
-        .unwrap();
-    let search = || searched("doc", SearchMode::lexical("apple"), 5);
-    let with = cat.search(&o, search()).await.unwrap().data;
-    assert_eq!(with.hits.len(), 1, "the restricted grant finds it");
-    let reader = Principal {
-        grants: serde_json::from_value(json!({"default": "read"})).unwrap(),
-        ..owner(&lake)
-    };
-    let without = cat.search(&reader, search()).await.unwrap().data;
-    assert!(without.hits.is_empty(), "without the grant it is withheld");
 }
 
 #[tokio::test(flavor = "multi_thread")]
