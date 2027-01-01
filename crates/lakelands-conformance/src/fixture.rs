@@ -29,6 +29,7 @@ use lakelands_api::{
     Params, Patch, Position, Principal, PrincipalKind, ReadAt, Record, RecordKey, Refusal,
     SourceId, SourceRecord, SourceStream, TypeName, Value, Version, WriteContext, WriteOpts,
 };
+use peak_alloc::PeakAlloc;
 use rust_decimal::Decimal;
 
 use super::checks::erasable::{Keys, again, with};
@@ -1662,6 +1663,227 @@ pub async fn redescribed(l: &Lake, n: u64) -> Result<std::time::Duration, Failur
     }
     times.sort();
     Ok(times[2])
+}
+
+/// A recomputation measured: the engine its printed line names and the
+/// live records its lake loads. The test binary that runs one installs
+/// [`PeakAlloc`] as its global allocator, which the peak memory is read
+/// from.
+#[derive(Clone, Copy)]
+pub struct Recompute {
+    /// The engine's name, as the line prints it.
+    pub engine: &'static str,
+    /// How many records a lake loads.
+    pub records: u64,
+}
+
+/// A recomputation every engine measures: one declaration, or several at
+/// once.
+#[derive(Clone, Copy)]
+pub enum Recomputation {
+    /// `(by_function, unchanged, plain)`: one declaration again.
+    One((bool, bool, bool)),
+    /// One bundle that declares this many functions of one type again,
+    /// each with a change.
+    Functions(usize),
+    /// One bundle that declares a function and the type that uses it
+    /// again, both with a change.
+    FunctionAndType,
+    /// Ten appends, each the function declared again with a change, and
+    /// then a rebuild, which is what is measured.
+    Rebuilt,
+}
+
+/// Every [`Recomputation`], in the order an engine's test numbers them.
+pub const RECOMPUTATIONS: [Recomputation; 8] = [
+    Recomputation::One((true, false, false)),
+    Recomputation::One((false, false, false)),
+    Recomputation::One((false, true, false)),
+    Recomputation::One((false, true, true)),
+    Recomputation::Functions(50),
+    Recomputation::Functions(2),
+    Recomputation::FunctionAndType,
+    Recomputation::Rebuilt,
+];
+
+/// The function `name`, computing `expr` from `net`.
+fn computing(name: &str, expr: &str) -> Declaration {
+    serde_json::from_value(serde_json::json!({
+        "declare": "function", "name": name, "backing": "expr",
+        "inputs": [{"name": "net", "type": {"kind": "decimal"}}],
+        "expr": expr
+    }))
+    .unwrap()
+}
+
+/// `k` functions `f0` and so on, each computing `expr` from `net`.
+fn functions(k: usize, expr: &str) -> Vec<Declaration> {
+    (0..k).map(|i| computing(&format!("f{i}"), expr)).collect()
+}
+
+/// The sourced fields of `bill`.
+fn billed() -> [FieldDecl; 3] {
+    [
+        sourced("n", StorageKind::Number),
+        sourced("net", StorageKind::Decimal),
+        sourced("memo", StorageKind::Text),
+    ]
+}
+
+/// `bill` with a field for each of `k` functions, `d0` by `f0` and so on,
+/// and `e`, derived by the type's own expression.
+fn billed_by(k: usize, e: &str) -> TypeDecl {
+    let by = (0..k).map(|i| {
+        let (d, f) = (format!("d{i}"), format!("f{i}"));
+        computed_by(&d, StorageKind::Decimal, &f, &["net"])
+    });
+    let e = derived("e", StorageKind::Decimal, e, &["net"]);
+    type_decl("bill", billed().into_iter().chain(by).chain([e]).collect())
+}
+
+/// Asserts what `b000007` of `bill` reads as `d{k-1}` and `e`.
+pub async fn read_billed(l: &Lake, k: usize, (d, e): (&str, &str)) {
+    let read = l.read("bill", "b000007").await.unwrap();
+    let last = format!("d{}", k - 1);
+    assert_eq!(
+        (read.fields.get(last.as_str()), read.fields.get("e")),
+        (Some(&serde_json::json!(d)), Some(&serde_json::json!(e)))
+    );
+}
+
+impl Recompute {
+    /// Runs `call` and prints how long it held and its peak memory.
+    pub async fn measured<T>(self, what: &str, call: impl Future<Output = T>) -> T {
+        let live = PeakAlloc.current_usage();
+        PeakAlloc.reset_peak_usage();
+        let t = std::time::Instant::now();
+        let answer = call.await;
+        let held = t.elapsed();
+        let peak = PeakAlloc.peak_usage().saturating_sub(live);
+        println!(
+            "{}: {} records, {what}: writer held {held:?}, peak memory {} MB",
+            self.engine,
+            self.records,
+            peak / 1_000_000
+        );
+        answer
+    }
+
+    /// Loads the records of `bill`.
+    async fn load(self, l: &Lake) {
+        let records = (0..self.records).map(|i| {
+            let fields = serde_json::json!({"n": i, "net": "3", "memo": "a memo of some length"});
+            source_record("bill", &format!("b{i:06}"), fields)
+        });
+        l.ingest("load", records.collect()).await.unwrap();
+    }
+
+    /// Declares `k` functions and the `bill` that uses them, all at
+    /// `net * 2`, loads its records and answers the declaration.
+    pub async fn loaded(self, l: &Lake, k: usize) -> TypeDecl {
+        for f in functions(k, "net * 2") {
+            l.declare_as(f, "a function").await.unwrap();
+        }
+        let bill = billed_by(k, "net * 2");
+        l.declare(bill.clone()).await.unwrap();
+        self.load(l).await;
+        bill
+    }
+
+    /// Runs `which` on a fresh lake and prints the cost of it.
+    pub async fn run(self, store: &dyn LakeStore, which: Recomputation) {
+        let l = Lake::of(store);
+        let k = match which {
+            Recomputation::One(one) => return self.one(&l, one).await,
+            Recomputation::Functions(k) => k,
+            _ => 1,
+        };
+        self.loaded(&l, k).await;
+        let expected = match which {
+            Recomputation::One(_) => unreachable!(),
+            Recomputation::Functions(_) => {
+                let bundle = l.cat.apply(&l.own, functions(k, "net * 3"));
+                let what = format!("a bundle of {k} changed functions of one type");
+                self.measured(&what, bundle).await.unwrap();
+                ("9", "6")
+            }
+            Recomputation::FunctionAndType => {
+                let mut both = functions(k, "net * 3");
+                both.push(Declaration::Type(billed_by(k, "net * 3")));
+                let bundle = l.cat.apply(&l.own, both);
+                self.measured("a bundle of a function and its type, both changed", bundle)
+                    .await
+                    .unwrap();
+                ("9", "9")
+            }
+            Recomputation::Rebuilt => {
+                for by in 3..=12 {
+                    let again = computing("f0", &format!("net * {by}"));
+                    l.declare_as(again, "the function again").await.unwrap();
+                }
+                let rebuilt = store.rebuild();
+                self.measured("a rebuild of ten appends, each a changed function", rebuilt)
+                    .await
+                    .unwrap();
+                ("36", "6")
+            }
+        };
+        read_billed(&l, k, expected).await;
+    }
+
+    /// One cell, on a fresh lake: loads the records of a type with one derived
+    /// field, then declares again what computes it, a function the field reads
+    /// (`by_function`) or the type's own expression, or (`unchanged`) the type
+    /// with an expression that computes every record again and changes none;
+    /// `plain` leaves the derived field out and declares the type again with a
+    /// description only, so that the store computes nothing and the cost is
+    /// the engine's alone. Prints the cost of that declaration.
+    async fn one(self, l: &Lake, (by_function, unchanged, plain): (bool, bool, bool)) {
+        let bill = |expr: &str, more: bool| {
+            let d = match by_function {
+                true => computed_by("d", StorageKind::Decimal, "scaled", &["net"]),
+                false => derived("d", StorageKind::Decimal, expr, &["net"]),
+            };
+            // A description alone, on a type with no derived field, computes
+            // nothing.
+            let rest = (!plain).then_some(d).into_iter().collect();
+            let mut ty = type_decl("bill", [billed().to_vec(), rest].concat());
+            ty.description = (more && plain).then(|| "declared again".into());
+            ty
+        };
+        l.declare_as(computing("scaled", "net * 2"), "the function")
+            .await
+            .unwrap();
+        l.declare(bill("net * 2", false)).await.unwrap();
+        self.load(l).await;
+        if unchanged {
+            // Another expression of the same value: every record is computed
+            // again and none is put.
+            let again = l.declare(bill("net + net", true));
+            let what = match plain {
+                true => "a type with no derived field declared again",
+                false => "the type declared again, no record changes",
+            };
+            self.measured(what, again).await.unwrap();
+        } else if by_function {
+            let again = l.declare_as(computing("scaled", "net * 3"), "the function again");
+            self.measured("a function declared again", again)
+                .await
+                .unwrap();
+        } else {
+            let again = l.declare(bill("net * 3", false));
+            self.measured("a derived expression declared again", again)
+                .await
+                .unwrap();
+        }
+        let read = l.read("bill", "b000007").await.unwrap();
+        let d = match (plain, unchanged) {
+            (true, _) => None,
+            (false, true) => Some(serde_json::json!("6")),
+            (false, false) => Some(serde_json::json!("9")),
+        };
+        assert_eq!(read.fields.get("d"), d.as_ref());
+    }
 }
 
 /// Asks `look` until it answers `Some`, every 50 ms for half a minute at
