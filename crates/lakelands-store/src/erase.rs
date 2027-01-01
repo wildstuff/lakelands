@@ -98,6 +98,13 @@ pub(crate) fn erase(
     }
     let erased = report.fields.iter().any(|f| f.redacted > 0);
     if preflight || (!erased && report.quarantined.is_none()) {
+        if !preflight {
+            // An act whose key was not destroyed is finished by its repeat.
+            for act in earlier.iter().filter(|a| a.selection == *selection) {
+                let act = crate::remove::owned(lake, view.as_ref(), act.clone(), &earlier, None)?;
+                lake.destroy_apart_of(&act.apart_keys(), act.at)?;
+            }
+        }
         report.report_id = token;
         if !erased {
             report.quarantined = None;
@@ -127,9 +134,7 @@ pub(crate) fn erase(
         lake.keys.doom(source, std::slice::from_ref(k));
     }
     let appended = lake.append(w, drafts)?;
-    for (source, k) in &apart {
-        lake.keys.destroy_apart(source, std::slice::from_ref(k))?;
-    }
+    lake.destroy_apart_of(&apart, appended.last().map_or(at, |e| e.position))?;
     let view = lake.engine.view(None)?;
     let mut restate = lake.restate_for_act(view.as_ref(), &act)?;
     drop(view);

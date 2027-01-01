@@ -48,18 +48,32 @@ impl Lake {
                     selection: lakelands_api::write::Selection::Quarantined(id),
                     apart,
                     ..
-                } => Some((id.source.clone(), apart.clone())),
+                } => Some(apart.iter().map(|k| (id.source.clone(), k.clone()))),
                 _ => None,
             })
+            .flatten()
             .collect();
         let landed = self.landed(w, events, reads);
-        for (source, apart) in &doomed {
-            if let Err(cause) = self.keys.destroy_apart(source, apart) {
-                let (at, cause) = (at.expect("an erasing event"), Box::new(cause));
+        if let (false, Some(at)) = (doomed.is_empty(), at) {
+            self.destroy_apart_of(&doomed, at)?;
+        }
+        landed
+    }
+
+    /// Destroy `apart`, the keys apart of an act in the log through `at`: a
+    /// failure leaves the act unfinished.
+    pub(crate) fn destroy_apart_of(
+        &self,
+        apart: &[(SourceId, lakelands_api::id::KeyId)],
+        at: Position,
+    ) -> Result<()> {
+        for (source, k) in apart {
+            if let Err(cause) = self.keys.destroy_apart(source, std::slice::from_ref(k)) {
+                let cause = Box::new(cause);
                 return Err(Error::unavailable(Situation::ActUnfinished { at, cause }));
             }
         }
-        landed
+        Ok(())
     }
 
     /// The engine's append of `stored` under `lease`, timed, a refusal

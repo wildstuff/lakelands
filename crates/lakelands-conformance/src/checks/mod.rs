@@ -1263,6 +1263,7 @@ pub const ALL: &[Check] = &[
     outages::OUTAGE_WRITE_DESCRIBED,
     outages::OUTAGE_SETTING_BUILD,
     sealed_apart::OUTAGE_APART_KEY,
+    sealed_apart::OUTAGE_APART_ERASE,
     ingest::REFERENCE_WITH_NUL,
     aging::MOVES_WHAT_HOLDS_FROM,
     aging::TWICE_IS_ONCE,
