@@ -45,7 +45,7 @@ async fn a_write_referencing_a_record_that_does_not_exist_is_refused(store: Stor
         .must_fail("writing an invoice whose `partner` names no partner")?;
     head_unmoved(store.as_ref(), before, "writing a dangling reference").await?;
     ensure!(
-        matches!(refused_on(&err), Some(("partner", _))) || matches!(err, Error::NotFound { .. }),
+        matches!(refused_on(&err), Some(("partner", _))),
         "a reference to a partner that does not exist must be refused on `partner`; \
          it failed with {err:?}"
     );
@@ -57,6 +57,8 @@ async fn a_write_referencing_a_record_that_does_not_exist_is_refused(store: Stor
         "a reference to the existing `acme` must be written; `partner` reads {:?}",
         value(&r, "partner")
     );
+    // A reference does not hold its target: it may still be retired.
+    l.retire("partner", "acme").await?;
     Ok(())
 }
 
