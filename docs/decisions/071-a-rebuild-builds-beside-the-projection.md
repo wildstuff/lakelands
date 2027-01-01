@@ -109,8 +109,8 @@ and one that finds no projection. An open to rebuild that can read the
 lists of acts in a projection of its own layout tells its fold those
 acts, and folds once. After such an open returns, no read answers a
 value an act erased, and none waits for the job that finishes the act.
-Before it returns, a reader open on a projection folded in place can
-answer one, until the second fold ends.
+Before it returns, a reader open on a projection folded in place is
+refused (below).
 
 A crash between the two folds does not lose this. A scratch is marked
 built last, after it was judged, so one a crash left before that is
@@ -120,17 +120,14 @@ of a fold that met no act untold. Whoever takes the lease and finds the
 row, a writer's open, a standby taking over or a writer that lost its
 lease, goes on with the fold and, where it met an act untold, folds the
 whole log again, told, before it answers as the lease's holder. Until
-one has, a reader or a standby that has not taken over can answer an
-erased value from the fold the crash left in place, and so can a writer
-that lost its lease, in its own reads, until its next write has taken
-the lease again.
+one has, every handle's reads are refused (below).
 
 The writer's open that goes on from a build ahead folds only the events
 after its mark. An act erasing values among those events does not cost
 the build: the open folds them and swaps, and the job beside the writer
-finishes the act (099); until it has, a read can answer the old value.
-A build ahead run again after the act and before the upgrade leaves the
-job nothing to finish.
+finishes the act (099); until it has, reads are refused (below). A build
+ahead run again after the act and before the upgrade leaves the job
+nothing to finish, and no read refused.
 
 A swap refused `swap_busy`, because another handle has the projection
 open, is not the open's failure. A reader left running must not keep a
@@ -160,6 +157,35 @@ The server lets a session's locks go only when it sees the connection
 close, which can be after the next statement of the process that dropped
 it. So a dropped builder gives the lock up itself, and a swap that
 follows the drop is not refused `rebuilding`.
+
+### A read that meets an unfinished rebuild is refused
+
+Where the projection may hold what an act has taken, the store writes a
+row of its own output, `sys:untold`, and every read that tells records
+is refused `rebuilding`, on every handle, until the row is cleared. It
+is written with the first page of every whole fold in place, whether or
+not the log holds an act, since a fold does not know what it was not told
+before it meets it; cleared with the last page of a fold that met none, and
+written by an upgrade going on from a build ahead that an act has
+outrun, before the swap, where the act still waits for its job; the job
+clears it once no act waits. The writer's fold, the write path and the
+jobs do not ask it, nor do health, the raw feed, `describe` and
+`describe_type`, which answer no record from the projection. A read asks
+it once, of the view it opened; on PostgreSQL the view reads it in the
+statement that reads its position, so the question costs no round trip.
+
+The refusal is taken over an answer: a forgotten value answered cannot
+be taken back, a read refused can be made again. It covers the whole
+lake, since a fold that was not told an act does not know which records
+the act touches. An ordinary forget refuses no read: it folds no log
+over.
+
+Three cases it does not cover. Between the emptying of a projection and
+the commit of the fold's first page there is no row, and a read can miss
+records; it answers none that was erased. A fold an older release left
+half done wrote no row. And a view holds a position, not a snapshot: a
+read that asked before the row was written, and reads its records after
+the projection was folded over, can answer an erased value.
 
 ### On PostgreSQL a graph is built beside too
 

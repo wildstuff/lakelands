@@ -51,6 +51,8 @@ use crate::projection::{
 pub(crate) struct PgView<'a> {
     pub(crate) lake: &'a PgLake,
     pub(crate) at: Option<Position>,
+    /// Read with the position it was opened at ([`folded_and_untold`]).
+    pub(crate) untold: Option<Value>,
 }
 
 /// One read: a connection in a read transaction, the head in the state it
@@ -226,6 +228,24 @@ fn unvectored_sql(records: &str, vectors: &str, head: bool) -> String {
          WHERE NOT EXISTS (SELECT 1 FROM {vectors} v WHERE v.ty = h.ty AND v.key = h.key \
          AND v.field = f.name AND {held})) ORDER BY h.key LIMIT $3",
     )
+}
+
+/// The position reflected and `UNTOLD`'s flag in one statement, its values
+/// constants, so its plan (the primary key's, even on empty tables) is kept.
+pub(crate) fn folded_and_untold(
+    db: &mut Db,
+    names: &Names,
+) -> Result<(Option<Position>, Option<Value>)> {
+    let (meta, outputs) = (names.t("meta"), names.t("outputs"));
+    let (seam, zero, at) = (engines::UNTOLD, Digest::zero().0, Position::GENESIS.0);
+    let sql = format!(
+        "SELECT m.n, o.state FROM {meta} m LEFT JOIN {outputs} o ON o.seam = '{seam}' AND o.input = '{zero}' AND o.since = {at} WHERE m.k = 'folded'"
+    );
+    let row = db.query_opt(&sql, &[])?;
+    let folded = row.as_ref().and_then(|r| r.get::<_, Option<i64>>(0));
+    let text = row.and_then(|r| r.get::<_, Option<String>>(1));
+    let untold = text.map(|s| decode(&s, "an output")).transpose()?;
+    Ok((folded.map(|v| Position(v as u64)), untold))
 }
 
 /// The statement of a recorded output's read from the table `outputs`:
@@ -2384,6 +2404,9 @@ impl ProjectionView for PgView<'_> {
     }
 
     fn output(&self, seam: &str, input: &Digest) -> Result<Option<(Position, Value)>> {
+        if seam == engines::UNTOLD && *input == Digest::zero() {
+            return Ok(self.untold.clone().map(|v| (Position::GENESIS, v)));
+        }
         self.single(None, |r| {
             r.db.query_opt(
                 &output_sql(&r.names.t("outputs")),

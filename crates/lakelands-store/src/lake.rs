@@ -48,6 +48,7 @@ use lakelands_api::{
     Error, FieldName, LakeId, Position, Principal, ProposalId, RecordKey, Refusal, Result,
     SourceId, Timestamp, TypeName, Value, ValueTypeName, Version, WriteContext,
 };
+use lakelands_core::engines;
 use lakelands_core::log::Restorer;
 use lakelands_core::shape;
 use lakelands_core::sight::{InForce, Sight};
@@ -1639,6 +1640,9 @@ impl Lake {
             if !acts.is_empty() {
                 let (at, acts) = (crate::remove::removed_at(), crate::remove::list_value(acts));
                 projection.put_output(crate::remove::REMOVED, &at, &acts, head)?;
+            }
+            if !list.values().chain(acts.values()).any(|s| s == "owed") {
+                self.put_untold(false)?;
             }
             projection.commit(head)
         })();

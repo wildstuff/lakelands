@@ -111,7 +111,8 @@ impl Lake {
             let in_place = of_log && !scoped && w.lease.is_some();
             let whole = in_place && events[0].position == Position::GENESIS;
             let unjudged = |stands: bool, at| {
-                projection.put_output(UNJUDGED, &Digest::zero(), &Value::from(stands), at)
+                projection.put_output(UNJUDGED, &Digest::zero(), &Value::from(stands), at)?;
+                self.put_untold(stands)
             };
             if whole {
                 unjudged(true, Position::GENESIS)?;
@@ -1712,11 +1713,20 @@ impl Lake {
     /// unfit, and removed by whoever opens it next.
     pub(super) fn build_told(&self, w: &mut Writer, whole: bool, tail: bool) -> Result<Built> {
         let mut built = self.build(w, whole)?;
-        if !(tail && built.ahead.is_some()) && self.met_untold()? {
-            w.removals = crate::remove::told(self, self.engine.view(None)?.as_ref())?;
-            w.rebuilding = true;
-            built.events += self.build(w, true)?.events;
-            built.ahead = None;
+        if self.met_untold()? {
+            if tail && built.ahead.is_some() {
+                // The acts stay owed to the jobs: no read tells a record until then.
+                let projection = self.engine.projection();
+                let head = built.through.unwrap_or(Position::GENESIS);
+                projection.begin()?;
+                let written = self.put_untold(true).and_then(|()| projection.commit(head));
+                written.inspect_err(|_| projection.rollback())?;
+            } else {
+                w.removals = crate::remove::told(self, self.engine.view(None)?.as_ref())?;
+                w.rebuilding = true;
+                built.events += self.build(w, true)?.events;
+                built.ahead = None;
+            }
         }
         built.through = self.engine.mark_built()?;
         Ok(built)
@@ -1727,6 +1737,13 @@ impl Lake {
     pub(super) fn unjudged(&self) -> Result<bool> {
         let kept = self.engine.view(None)?.output(UNJUDGED, &Digest::zero())?;
         Ok(kept.is_some_and(|(_, v)| v == true))
+    }
+
+    /// Say in the open transaction whether reads are to be refused
+    /// ([`engines::UNTOLD`]).
+    pub(crate) fn put_untold(&self, stands: bool) -> Result<()> {
+        let (projection, value) = (self.engine.projection(), Value::from(stands));
+        projection.put_output(engines::UNTOLD, &Digest::zero(), &value, Position::GENESIS)
     }
 
     /// Whether the projection lists an act its fold met untold.
