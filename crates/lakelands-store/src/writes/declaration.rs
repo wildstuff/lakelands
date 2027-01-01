@@ -2,7 +2,8 @@
 //! judged as their author's view and appended.
 
 use super::*;
-use crate::record;
+use crate::{quarantine, record};
+use lakelands_api::quarantine::{QuarantineFilter, QuarantineState};
 
 /// Whether the set as it will be applied was already judged whole,
 /// against the lake itself, as `check_bundle` judges it.
@@ -884,10 +885,43 @@ impl Call<'_> {
         Ok(Bundled { drafts, types })
     }
 
+    /// `None` where `ty` has no open quarantined record; else whether the
+    /// writer holds `ingest` and one is there to it, as it would be listed (085).
+    fn waiting(
+        &self,
+        view: &dyn ProjectionView,
+        sees: &Sight<'_>,
+        ty: &TypeName,
+    ) -> Result<Option<bool>> {
+        let (mut after, mut limit) = (None, 1u32);
+        loop {
+            let ask = QuarantineFilter {
+                ty: Some(ty.clone()),
+                state: Some(QuarantineState::Open),
+                limit: Some(limit),
+                after: after.clone(),
+                ..QuarantineFilter::default()
+            };
+            let rows = view.quarantined(&ask)?;
+            for q in &rows {
+                let live = view.get(&q.ty, &q.key)?;
+                if self.who.grants.ingest && quarantine::there(sees, live.as_ref(), q) {
+                    return Ok(Some(true));
+                }
+                after = Some(q.id.clone());
+            }
+            if rows.len() < limit as usize || !self.who.grants.ingest {
+                return Ok(after.map(|_| false));
+            }
+            limit = limit.saturating_mul(2);
+        }
+    }
+
     /// The withdrawals of the link types the type `name` takes out of force
     /// with it, its relations' (lakelands#1292). Refused while it or one of
-    /// them holds a live record, restricted or not: naming them to one
-    /// answered one of them, not granted to another (024).
+    /// them holds a live record, restricted or not, or an open quarantined
+    /// one: naming them to one answered one of them, not granted to
+    /// another (024, 085).
     fn type_withdrawn(
         &self,
         w: &Writer,
@@ -903,20 +937,24 @@ impl Call<'_> {
         let view = self.lake.engine.view(None)?;
         let sees = Sight::held(self.who, o);
         for t in std::iter::once(&ty).chain(&links) {
-            if view.count(t, &every(false))? == 0 {
+            let (told, what) = if view.count(t, &every(false))? != 0 {
+                let mut told = sees.holds_all();
+                if !told {
+                    live(view.as_ref(), t, |r| {
+                        told |= sees.answers(t, r);
+                        Ok(())
+                    })?;
+                }
+                (told, "")
+            } else if let Some(told) = self.waiting(view.as_ref(), &sees, t)? {
+                (told, "open quarantined ")
+            } else {
                 continue;
-            }
-            let mut told = sees.holds_all();
-            if !told {
-                live(view.as_ref(), t, |r| {
-                    told |= sees.answers(t, r);
-                    Ok(())
-                })?;
-            }
+            };
             granted(told)?;
             let by = match links::link_type_parts(t) {
-                Some((_, r)) if t != &ty => format!("the links of its relation `{r}`"),
-                _ => "its records".to_owned(),
+                Some((_, r)) if t != &ty => format!("the {what}links of its relation `{r}`"),
+                _ => format!("its {what}records"),
             };
             let (kind, name) = (Naming::Type, name.to_owned());
             return Err(Error::invalid(Case::WithdrawnInUse { kind, name, by }));
