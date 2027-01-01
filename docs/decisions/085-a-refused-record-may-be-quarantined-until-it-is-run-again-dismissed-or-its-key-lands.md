@@ -493,7 +493,10 @@ lists them by type and state, and dismisses them or mends the cause.
 A type an earlier release withdrew with one open stays withdrawn: the
 listing does not answer the record, a run of its source is refused
 `not_found` for the type, and so is its dismissal, for the record.
-Declared again, the type has it listed and dismissible once more.
+Declared again, a type that kept no record, nor did a link type of
+that declaration, has it listed and dismissible once more. One that
+kept a record, a retired one too, is refused `withdrawn_name_held`, and
+its open quarantined records are never listed or dismissed.
 
 ### Quarantining is asked per ingest, not set per source
 
