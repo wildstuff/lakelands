@@ -1697,6 +1697,7 @@ pub const ALL: &[Check] = &[
     withdraw::WITHDRAWAL_TWIN,
     withdraw::WITHDRAWN_UNSEEN,
     withdraw::WITHDRAWN_RETIRE,
+    withdraw::WITHDRAWN_QUARANTINE,
     after::AFTER_RESUMES,
     describe::DESCRIBE_IS_THE_DECLARATION,
     describe::DESCRIBED_AS_SHOWN,

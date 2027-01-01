@@ -59,7 +59,7 @@ check!(
 
 check!(
     RERANK_NEEDS_A_FIELD = a_second_stage_with_no_field_to_read_is_refused,
-    "067 (lakelands#2407): a search or a pattern's start that asks for the stage where its ranking and its reader's grants leave no field to hand over is refused as invalid, and neither the embedder nor the reranker is asked; a vector that did not rank refuses nothing"
+    "067 (lakelands#2407): a search or a pattern's start that asks for the stage where its ranking and its reader's grants leave no field to hand over is refused as invalid, and neither the embedder nor the reranker is asked; a vector that did not rank refuses nothing; with neither an embedder nor a reranker bound the search is refused the same way"
 );
 
 check!(
@@ -995,10 +995,24 @@ async fn the_reranker_is_handed_the_text_the_ranked_vectors_are_embedded_from(
 }
 
 async fn a_second_stage_with_no_field_to_read_is_refused(store: Store) -> Held {
+    // Neither seam bound yet: the search is refused for its fields first.
+    let bare = Lake::of(store.as_ref());
+    bare.declare(type_decl("bare", vec![searchable("title"), vector("h", 2)]))
+        .await?;
+    let blank = field_access(store.as_ref(), "mute", "bare", &[("title", Access::None)]);
+    let h = json!({"mode": "vector", "field": "h", "vector": [1.0, 0.0], "rerank": {"top": 3, "text": "invoice"}});
+    let mut on_bare = h.clone();
+    on_bare["type"] = json!("bare");
+    let search = serde_json::from_value(on_bare).doing("the check's search does not read")?;
+    let answer = bare.cat.search(&blank, search).await;
+    let err = answer.must_fail("a stage with no field, no seam bound")?;
+    ensure!(
+        invalid_case(&err) == Some(&Case::RerankNoField { ty: "bare".into() }),
+        "with no embedder and no reranker bound the stage must be refused for its fields; it failed with {err:?}"
+    );
     let l = papers(&store).await?;
     // `mute` reads no searchable field, and `h` is embedded from nothing.
     let mute = field_access(store.as_ref(), "mute", "doc", &[("title", Access::None)]);
-    let h = json!({"mode": "vector", "field": "h", "vector": [1.0, 0.0], "rerank": {"top": 3, "text": "invoice"}});
     let before = (backing::rerank_calls().len(), backing::embed_calls());
     let refused = Case::RerankNoField { ty: "doc".into() };
     let mut started = pattern("doc", None, vec![], Default::default());

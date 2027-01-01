@@ -483,6 +483,21 @@ closes one. Its cells are read
 under the shape at the head, through the type's and its fields' renames,
 as above, and a resubmission is judged under it.
 
+**An open quarantined record holds its type** (lakelands#2405): the
+type is not withdrawn while one is open, nor while a link type that
+would leave with it has one, refused `withdrawn_in_use`, `its open
+quarantined records` (027). A closed one does not hold it. It is told
+to a caller holding `ingest` to whom one of them is there, as the
+listing judges it; another is refused `not_granted` (024). The host
+lists them by type and state, and dismisses them or mends the cause.
+A type an earlier release withdrew with one open stays withdrawn: the
+listing does not answer the record, a run of its source is refused
+`not_found` for the type, and so is its dismissal, for the record.
+Declared again, a type that kept no record, nor did a link type of
+that declaration, has it listed and dismissible once more. One that
+kept a record, a retired one too, is refused `withdrawn_name_held`, and
+its open quarantined records are never listed or dismissed.
+
 ### Quarantining is asked per ingest, not set per source
 
 The option is the delivery's, as `commit_window` is (016): only the
@@ -667,3 +682,5 @@ of a format step.
 - The host's cause listed to every reader as `cause` (lakelands#1807),
   read at the listing; nothing stored changes.
 - Record 135 (lakelands#2201), 2026-12-16: a version conflict may refuse a quarantining ingest whole, while its other refusals stay quarantined.
+- A type holding an open quarantined record is not withdrawn
+  (lakelands#2405); before, it was, and the record was listed to nobody.
