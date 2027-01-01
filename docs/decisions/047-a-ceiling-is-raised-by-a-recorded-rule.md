@@ -14,7 +14,7 @@ A budget goes down by itself: a count, a ratchet base or a ceiling may fall in a
 
 ### The ratchet runs at the release
 
-The release pull request lowers each ratchet base to its count, rounded up to the next 500, with a row in `docs/budgets.md` wherever the lowered base then differs from its ceiling. Between releases a base stays where it is; a pull request may lower one by its own cut, and the gate does not ask it to.
+The release pull request lowers each ratchet base to its measured count, with a row in `docs/budgets.md` wherever the lowered base then differs from its ceiling. Between releases a base stays where it is; a pull request may lower one by its own cut, and the gate does not ask it to.
 
 ### A ceiling is raised, and a ratchet base raised with it, only when all of this holds
 
@@ -73,3 +73,4 @@ The budgets keep the core small enough for one reader to hold. They have done th
 - The list of raises left for the table in `docs/budgets.md`, which holds every raise as a row; what a row does not say of its raise stayed (lakelands#817).
 - Corrected at the rewrite (lakelands#817): the thirtieth raise's own numbers ("444 lines as measured after 15 were cut, on a develop that stood 173 under the ceiling, 271 over it") contradicted its itemised row in `docs/budgets.md`, written in the same change: 509 lines after 51 were cut, on a develop that stood 17 under the ceiling, 492 over it. The row decides, so the record says "Its measure is its row's".
 - The count made honest, and the ratchet moved to the release (lakelands#1317): every base had been raised to its ceiling, and the count had left out the `tests/` directories beside `src/`, the memory engine and two engine traits. The bases followed no cut down, so the room under a ceiling could be spent with no row; the release now lowers them.
+- The release lowers each base to its measured count, no longer rounded up to the next 500: the practice since lakelands#2337, written here later (lakelands#2414).
