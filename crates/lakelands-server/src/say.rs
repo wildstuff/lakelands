@@ -289,7 +289,19 @@ impl From<Error> for Failure {
                  `lakelands rebuild` makes it anew from the log"
                     .to_owned()
             }
-            // Nor does it change a layout.
+            // A writer's open carries up an older layout, and an older
+            // form of the host's vocabulary.
+            Error::Unavailable { situation }
+                if matches!(
+                    **situation,
+                    Situation::ProjectionLayout { found: Some(found), wanted, .. } if found < wanted
+                ) || matches!(**situation, Situation::VocabularyUpgradeOwed { .. }) =>
+            {
+                "open it once for writing, e.g. `lakelands query --cypher <STATEMENT>`, while no \
+                 other process holds the lease, then run this again"
+                    .to_owned()
+            }
+            // Nor does waiting change any other layout.
             Error::Unavailable { situation }
                 if matches!(**situation, Situation::ProjectionLayout { .. }) =>
             {
@@ -527,16 +539,28 @@ mod tests {
             todo.contains("reads log format 21") && !todo.contains("retry"),
             "{todo}"
         );
-        let layout = Situation::ProjectionLayout {
+        for (found, advised) in [
+            (Some(12), "`lakelands query --cypher <STATEMENT>`"),
+            (Some(14), "`lakelands rebuild`"),
+            (None, "`lakelands rebuild`"),
+        ] {
+            let layout = Situation::ProjectionLayout {
+                lake: "x".into(),
+                found,
+                wanted: 13,
+            };
+            let todo = Failure::from(Error::unavailable(layout)).todo;
+            assert!(
+                todo.contains(advised) && !todo.contains("retry"),
+                "{found:?}: {todo}"
+            );
+        }
+        let owed = Situation::VocabularyUpgradeOwed {
             lake: "x".into(),
-            found: Some(12),
-            wanted: 13,
+            ty: "t".into(),
         };
-        let todo = Failure::from(Error::unavailable(layout)).todo;
-        assert!(
-            todo.contains("`lakelands rebuild`") && !todo.contains("retry"),
-            "{todo}"
-        );
+        let todo = Failure::from(Error::unavailable(owed)).todo;
+        assert!(todo.starts_with("open it once for writing"), "{todo}");
         let old = Situation::ServerTooOld {
             major: 16,
             minor: 15,

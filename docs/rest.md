@@ -381,6 +381,15 @@ executor's recorded answer (`"output": null` when it answered `null`);
 while none is recorded it is `409` `unanswered`, and runs nothing
 (`docs/seams.md` §`VerbExecutor`).
 
+`POST …/proposals` takes `Idempotency-Key` and `Admit-Breaches` for the
+write it proposes. `Admit-Breaches: true` is refused
+`admit_breaches_proposed` and appends nothing, and `false` is as if unsent.
+The key becomes the proposed write's `opts.idempotency_key`, so a retry
+answers the first proposal, `replayed`; `upsert`, `retire` and `call` carry
+one. `declare`, `migrate` and `records` have no options and refuse the
+header as `no_argument`. A key said in both the header and the body is
+`path_names`. Each of these two refusals is `invalid` (400).
+
 A `PUT` of a declared setting, `…/types/sys.setting/records/<key>`,
 carries `from: "<date>"` beside `value` to add a value that holds from
 that date, or `period: "start"` or `period: "<date>"` to correct one,

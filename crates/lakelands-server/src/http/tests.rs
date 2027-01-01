@@ -227,3 +227,14 @@ fn a_server_runs_on_the_threads_its_configuration_names() {
             .is_none()
     );
 }
+
+/// An answer that goes out in two writes would otherwise wait for the
+/// client's delayed acknowledgement between them.
+#[tokio::test]
+async fn an_accepted_connection_has_nodelay_set() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _client = TcpStream::connect(addr).await.unwrap();
+    let (stream, _) = super::accept(&listener).await.unwrap();
+    assert!(stream.nodelay().unwrap(), "TCP_NODELAY is not set");
+}
