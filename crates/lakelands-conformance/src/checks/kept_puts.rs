@@ -3,10 +3,11 @@
 use std::sync::atomic::Ordering;
 
 use lakelands_api::error::lock;
+use lakelands_api::read::{Direction, OrderBy};
 use lakelands_api::record::StoredRecord;
 
 use super::forgotten::{Fails, Puts, telling};
-use crate::fixture::source_record;
+use crate::fixture::{order, source_record};
 use crate::prelude::*;
 
 check!(
@@ -15,12 +16,10 @@ check!(
     given
 );
 
-/// Customer, invoice, amount and status (`o`pen): `c1` passes 100 and returns,
-/// its maximum is lowered, `c2` ends and comes back, and `c3` comes and goes.
+/// Customer, invoice, amount, status: `c1` crosses 100 and back and loses its max; `c2` returns.
 const FED: &str = "c1 i1 60 o,c1 i2 70 o,c1 i2 70 x,c2 i3 10 o,c2 i3 10 x,c2 i3 20 o,c1 i4 90 o,c1 i4 5 o,\
      c3 i5 1 o,c3 i5 1 x";
 
-/// `spent`, the open invoices by customer, and `book` over it, both kept.
 async fn lake(l: &Lake) -> Held {
     let of = |name, kind| json!({"name": name, "type": {"kind": kind}, "authority": "source"});
     let number = |name| json!({"name": name, "type": {"kind": "decimal"}});
@@ -52,7 +51,6 @@ fn records(run: &str) -> Vec<SourceRecord> {
     FED.split(',').map(record).collect()
 }
 
-/// Every group's row as last put.
 fn rows(puts: &Puts) -> BTreeMap<(String, String), StoredRecord> {
     let seen = lock(&puts.0);
     let kept = seen.iter().filter(|r| r.ty.as_str() != "invoice");
@@ -60,8 +58,7 @@ fn rows(puts: &Puts) -> BTreeMap<(String, String), StoredRecord> {
         .collect()
 }
 
-/// The run's firings and groups from `from`, each position told as the place
-/// of its write among the run's.
+/// The run's firings and groups from `from`, positions told as places among its writes.
 async fn left(
     s: &dyn LakeStore,
     puts: &Puts,
@@ -79,9 +76,9 @@ async fn left(
         }
     }
     for ((ty, key), r) in rows(puts) {
-        if ty.ends_with(".spent") && key.starts_with(run) {
+        if ty.ends_with(".book") || key.starts_with(run) {
             let since = writes.iter().position(|p| *p == r.position);
-            out.push(format!("{key}: {:?} since {since:?}", r.fields));
+            out.push(format!("{ty} {key}: {:?} since {since:?}", r.fields));
         }
     }
     Ok(out.into_iter().map(|line| line.replace(run, "")).collect())
@@ -107,6 +104,9 @@ async fn a_kept_group_is_put_once_a_transaction_and_reads_as_if_put_at_every_eve
     ensure!(told.len() == 3, "one append put {told:?}");
     let together = left(s, &puts, from, "qa").await?;
 
+    let mut closed = records("qa");
+    (closed.iter_mut()).for_each(|r| drop(r.fields.insert("status".into(), json!("x"))));
+    l.ingest("crm", closed).await.must("closing qa")?;
     let from = s.head().await.must("the head")?.next();
     for record in records("qb") {
         l.ingest("crm", vec![record]).await.must("one record")?;
@@ -116,16 +116,16 @@ async fn a_kept_group_is_put_once_a_transaction_and_reads_as_if_put_at_every_eve
     ensure!(together == apart && fired, "{together:?} against {apart:?}");
 
     l.set("sort_index.spent", json!(["total"])).await?;
-    l.ingest("crm", records("qc")).await.must("qc")?;
     puts.1.store(true, Ordering::SeqCst);
     // The log holds the append whether or not the call answers its fold.
     let _ = l.ingest("crm", records("qd")).await;
     l.ingest("crm", records("qe")).await.must("qe")?;
-    let (live, listed) = (rows(&puts), l.all_found("spent", find_at(None)).await?);
+    let mut by_total = find_at(None);
+    (by_total.order_by).push(order("total", OrderBy::Value, Direction::Asc));
+    let live = (rows(&puts), l.all_found("spent", by_total.clone()).await?);
     lock(&puts.0).clear();
     s.rebuild().await.must("rebuilding the projection")?;
-    let again = (rows(&puts), l.all_found("spent", find_at(None)).await?);
-    let live = (live, listed);
+    let again = (rows(&puts), l.all_found("spent", by_total).await?);
     ensure!(again == live, "rebuilt {again:?}; live {live:?}");
     Ok(())
 }

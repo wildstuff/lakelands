@@ -144,9 +144,6 @@ impl Lake {
                     };
                     view = self.scoped.view(self.engine.view(None)?);
                 }
-                if ends_a_range(&e.body) {
-                    staged.put_kept(projection)?;
-                }
                 let owes = owed.is_some_and(|p| e.position >= p);
                 self.fold(
                     w,

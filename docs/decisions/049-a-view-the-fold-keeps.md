@@ -198,9 +198,9 @@ one.
   reader inside a transaction reads the fold's own copy of a group, so
   the engine's record of it is put once, at the transaction's end, as its
   last event left it, its `since` the position of that event. The order
-  entries stay put per event. The groups still to put are put before an
-  event that puts a declaration or a `sys.` setting, where the engine may
-  index from its own rows (lakelands#2417).
+  entries stay put per event. A declaration or a `sys.` setting between
+  the writes needs no put of its own: what an engine indexes from its rows
+  at that event, the group's later put replaces (lakelands#2417).
 - **An append pays for the views that read what it wrote.** The state
   of a kept view is read in when a record it reads is written, and all
   of them at a setting's write or a declaration; a lake with no
