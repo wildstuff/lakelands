@@ -345,7 +345,17 @@ async fn an_ingested_record_carrying_a_field_the_source_does_not_write_is_refuse
     let same = vec![source_record("feed", "k2", fields)];
     let what = "ingesting the authored `verdict` as `k2` already holds it";
     let answer = l.ingest("bank", same).await;
-    refused_unmoved(store.as_ref(), before, what, answer).await?;
+    let err = refused_unmoved(store.as_ref(), before, what, answer).await?;
+    ensure!(
+        matches!(
+            &err,
+            Error::Refused {
+                reason: Refusal::WrongDoor,
+                ..
+            }
+        ),
+        "{what} must be refused as the wrong door; it failed with {err:?}"
+    );
     // A key or a type holding NUL is refused as `upsert` refuses it, alone
     // or among good records, never sent to the engine (lakelands#1030).
     let good = || source_record("feed", "k3", json!({"body": "text"}));

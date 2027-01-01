@@ -1180,7 +1180,7 @@ check! { EXECUTOR_KEPT = an_external_verbs_output_is_kept_through_a_compact, "13
 async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_position(
     store: Store,
 ) -> Held {
-    use crate::backing::executed;
+    use crate::backing::{executed, outage};
     use lakelands_api::IdempotencyKey;
     let l = Lake::of(store.as_ref());
     let Lake { cat, own } = &l;
@@ -1291,8 +1291,7 @@ async fn an_external_verbs_output_or_failure_is_recorded_and_it_runs_once_per_po
     ensure!(
         matches!(&failed, Outcome::Applied { position, output: Some(o), .. }
             if *position <= head
-                && o["error"] == "unavailable"
-                && o["message"].as_str().is_some_and(|m| m.contains("`dispatch`"))),
+                && serde_json::from_value::<Error>(o.clone()).is_ok_and(|e| e == outage())),
         "an executor that fails does not undo the verb: the outcome is `applied` at a real \
          position with the error's wire form as its output; it answered {failed:?}"
     );
