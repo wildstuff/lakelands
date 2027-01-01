@@ -4,46 +4,17 @@
 //! refold leaves no row that no state names, and no state names a row that
 //! is gone.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
+use lakelands_api::Location;
 use lakelands_api::engine::OpenMode;
-use lakelands_api::id::KeyId;
 use lakelands_api::ontology::{FieldDecl, StorageKind::Text};
-use lakelands_api::seam::{DataKey, KeyStore, Seams};
-use lakelands_api::{LakeId, Location, Result, SourceId};
+use lakelands_api::seam::Seams;
+use lakelands_conformance::backing::OneKey;
 use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_core::engines::SHARED;
 use lakelands_engine_sqlite::SqliteOpener;
 use serde_json::json;
-
-/// Keys kept in memory, one version a source.
-#[derive(Default)]
-struct Keys(Mutex<BTreeMap<String, Option<[u8; 32]>>>);
-
-impl KeyStore for Keys {
-    fn create(&self, _: &LakeId, source: &SourceId) -> Result<KeyId> {
-        let key = [source.as_str().len() as u8; 32];
-        self.0.lock().unwrap().insert(source.to_string(), Some(key));
-        Ok(KeyId::from("k1".to_owned()))
-    }
-    fn key(&self, _: &LakeId, source: &SourceId, _: &KeyId) -> Result<Option<DataKey>> {
-        let keys = self.0.lock().unwrap();
-        Ok(keys.get(source.as_str()).copied().flatten().map(DataKey))
-    }
-    fn destroy(&self, _: &LakeId, source: &SourceId) -> Result<()> {
-        self.0.lock().unwrap().insert(source.to_string(), None);
-        Ok(())
-    }
-    fn ids(&self, _: &LakeId, source: &SourceId) -> Result<Vec<KeyId>> {
-        let keys = self.0.lock().unwrap();
-        let held = keys.get(source.as_str()).is_some_and(Option::is_some);
-        Ok(held
-            .then(|| KeyId::from("k1".to_owned()))
-            .into_iter()
-            .collect())
-    }
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shared_base_is_one_row_a_lone_one_inline_and_a_forgetting_leaves_none_unnamed() {
@@ -52,7 +23,7 @@ async fn a_shared_base_is_one_row_a_lone_one_inline_and_a_forgetting_leaves_none
     let _ = std::fs::remove_dir_all(&dir);
     let seams = Seams {
         engines: vec![Arc::new(SqliteOpener)],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         ..Seams::default()
     };
     let location = Location::sqlite("bases", &dir);

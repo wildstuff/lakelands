@@ -8,46 +8,18 @@
 mod probed;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
 
 use lakelands_api::engine::OpenMode;
-use lakelands_api::id::KeyId;
 use lakelands_api::ontology::{FieldDecl, StorageKind::Text, TypeDecl};
-use lakelands_api::seam::{DataKey, KeyStore, Seams};
-use lakelands_api::{LakeId, Location, Position, Result, SourceId};
+use lakelands_api::seam::Seams;
+use lakelands_api::{Location, Position, SourceId};
+use lakelands_conformance::backing::OneKey;
 use lakelands_conformance::fixture::{Lake, source_record, sourced, type_decl};
 use lakelands_engine_mem::MemoryOpener;
 use probed::{Probe, ProbedOpener};
 use serde_json::json;
-
-/// Keys kept in memory, one version a source.
-#[derive(Default)]
-struct Keys(Mutex<BTreeMap<String, Option<[u8; 32]>>>);
-
-impl KeyStore for Keys {
-    fn create(&self, _: &LakeId, source: &SourceId) -> Result<KeyId> {
-        let key = [source.as_str().len() as u8; 32];
-        self.0.lock().unwrap().insert(source.to_string(), Some(key));
-        Ok(KeyId::from("k1".to_owned()))
-    }
-    fn key(&self, _: &LakeId, source: &SourceId, _: &KeyId) -> Result<Option<DataKey>> {
-        let keys = self.0.lock().unwrap();
-        Ok(keys.get(source.as_str()).copied().flatten().map(DataKey))
-    }
-    fn destroy(&self, _: &LakeId, source: &SourceId) -> Result<()> {
-        self.0.lock().unwrap().insert(source.to_string(), None);
-        Ok(())
-    }
-    fn ids(&self, _: &LakeId, source: &SourceId) -> Result<Vec<KeyId>> {
-        let keys = self.0.lock().unwrap();
-        let held = keys.get(source.as_str()).is_some_and(Option::is_some);
-        Ok(held
-            .then(|| KeyId::from("k1".to_owned()))
-            .into_iter()
-            .collect())
-    }
-}
 
 /// A report without its expected time, which counts the preflight's own
 /// walk and so differs between two preflights alike (lakelands#1152), and
@@ -82,7 +54,7 @@ async fn a_preflight_reads_the_sources_events_as_a_walk_does() {
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         ..Seams::default()
     };
     let store = lakelands_store::open(Location::memory("forget"), seams, OpenMode::Create)
@@ -133,7 +105,7 @@ async fn after_the_act_the_index_counts_the_sources_outputs_as_a_walk_does() {
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         backings: backing::backings(),
         ..Seams::default()
     };
@@ -195,7 +167,7 @@ async fn a_sets_walk_gives_each_source_its_events_from_where_its_index_stops() {
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         backings: backing::backings(),
         ..Seams::default()
     };
@@ -284,7 +256,7 @@ async fn a_source_past_one_page_of_the_index_is_read_page_by_page() {
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         ..Seams::default()
     };
     let store = lakelands_store::open(Location::memory("paged"), seams, OpenMode::Create)
@@ -335,7 +307,7 @@ async fn a_forgotten_sources_values_are_folded_without_reading_ahead_for_each() 
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         ..Seams::default()
     };
     let store = lakelands_store::open(Location::memory("ahead"), seams, OpenMode::Create)
@@ -371,7 +343,7 @@ async fn a_set_decided_again_scans_once_a_far_write() {
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         ..Seams::default()
     };
     let store = lakelands_store::open(Location::memory("decided"), seams, OpenMode::Create)
@@ -435,7 +407,7 @@ async fn a_poll_decides_a_reaction_again_by_point_reads_only_after_an_act() {
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         ..Seams::default()
     };
     let store = lakelands_store::open(Location::memory("overruled"), seams, OpenMode::Create)
@@ -548,7 +520,7 @@ async fn a_tail_past_the_walk_is_sought_by_type_where_the_keys_outnumber_it() {
     let probe = Arc::new(Probe::default());
     let seams = Seams {
         engines: vec![Arc::new(ProbedOpener(MemoryOpener::new(), probe.clone()))],
-        keys: Some(Arc::new(Keys::default())),
+        keys: Some(Arc::new(OneKey::default())),
         ..Seams::default()
     };
     let store = lakelands_store::open(Location::memory("sought"), seams, OpenMode::Create)
