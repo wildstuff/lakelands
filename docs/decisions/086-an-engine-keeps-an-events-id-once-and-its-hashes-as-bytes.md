@@ -151,7 +151,9 @@ writer's open of 0.21.0 on PostgreSQL takes as long as the rewrite, which
   3. Unchanged and green: the redelivery and retry rows `docs/seams.md`
      names, and `upgrade::LAKE_20_READ` on every kept lake.
 - **Checks, per engine:**
-  - SQLite, `read_by_0_20_0.rs` beside `read_by_0_19_0.rs`: 0.20.0's
+  - SQLite, `read_by_0_20_0.rs` beside `read_by_0_19_0.rs` (both removed
+    in 0.46.0: 0.22.x is the last release before the format cut of
+    record 098): 0.20.0's
     `parse_line`, `whole` and ends, copied and fixed, judge a lake
     0.21.0 made, and one it upgraded, by format 21 and call neither
     damaged. Every line this build writes names `id` empty, and a

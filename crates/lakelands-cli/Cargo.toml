@@ -15,7 +15,6 @@ path = "src/main.rs"
 [dependencies]
 async-trait.workspace = true
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context"] }
-fs4.workspace = true
 futures-core.workspace = true
 lakelands-api.workspace = true
 lakelands-backings.workspace = true
