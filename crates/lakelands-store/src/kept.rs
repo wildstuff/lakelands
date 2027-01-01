@@ -11,12 +11,14 @@ use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::rc::Rc;
 
 use lakelands_api::canonical::hex;
-use lakelands_api::engine::{Declared, ProjectionStore, ProjectionView};
+use lakelands_api::engine::{After, Declared, ProjectionStore, ProjectionView, Scan};
 use lakelands_api::event::{Event, EventBody};
 use lakelands_api::expr::{Condition, Expr, zone};
 use lakelands_api::ontology::{Measure, TypeDecl, ViewDecl};
 use lakelands_api::record::{StoredRecord, Value};
-use lakelands_api::seam::{SETTING_TYPE, VIEW_KEPT_SETTING as SETTING, kept_name, order_name};
+use lakelands_api::seam::{
+    SETTING_TYPE, VIEW_KEPT_SETTING as SETTING, kept_name, order_name, view_kept,
+};
 use lakelands_api::write::{Declaration, ObjectSetDecl};
 use lakelands_api::{FieldName, Position, RecordKey, Result, Timestamp, TypeName};
 use lakelands_core::engines::declaration_key;
@@ -348,8 +350,7 @@ pub(crate) fn reading_undated(
     settings: &BTreeMap<String, Value>,
     key: &str,
 ) -> Option<String> {
-    let kept = asking(settings)
-        .filter(|v| lakelands_api::seam::view_kept(settings.get(&format!("{SETTING}{v}"))));
+    let kept = asking(settings).filter(|v| view_kept(settings.get(&format!("{SETTING}{v}"))));
     let mut views = kept.filter_map(|v| o.ty(&TypeName::from(v)).ok());
     if let Some(v) = views.find(|d| undated(o, d).contains(key)) {
         return Some(v.name.to_string());
@@ -1180,7 +1181,7 @@ impl Views {
                     }
                 };
                 if let Some(put) = put {
-                    at.put(&put)?;
+                    staged.unput.insert((put.ty.clone(), put.key.clone()));
                     staged.put(put);
                     if let Some(moved) = &mut self.moved {
                         moved.insert((view.clone(), key.clone()));
@@ -1334,7 +1335,7 @@ impl Views {
     /// holds, it can be kept, every view it reads is kept, and no source
     /// of it waits to be computed again ([`Staged::recomputes`]).
     fn wanted(&self, at: &At<'_>, staged: &Staged, ty: &TypeName) -> Option<Kept> {
-        let asked = lakelands_api::seam::view_kept(at.settings.get(&format!("{SETTING}{ty}")));
+        let asked = view_kept(at.settings.get(&format!("{SETTING}{ty}")));
         let kept = at.ontology.ty(ty).ok().filter(|_| asked);
         let kept = kept.and_then(|d| Kept::of(at.ontology, d))?;
         let read = |s: &Src| match s.view {
@@ -1445,7 +1446,7 @@ impl Views {
 fn started(setting: Option<&str>, settings: &BTreeMap<String, Value>) -> Option<TypeName> {
     let key = setting?;
     let view = key.strip_prefix(SETTING)?;
-    let asked = lakelands_api::seam::view_kept(settings.get(key));
+    let asked = view_kept(settings.get(key));
     asked.then(|| TypeName::from(view))
 }
 
@@ -1632,7 +1633,7 @@ impl Past {
                     let fields = s.filter(|s| !s.retired).map(|s| &s.fields);
                     lakelands_api::settings::hold(&mut settings, n, fields);
                 }
-                if !lakelands_api::seam::view_kept(settings.get(&named)) {
+                if !view_kept(settings.get(&named)) {
                     continue;
                 }
                 let then = At {
@@ -1688,7 +1689,7 @@ pub(crate) fn settle(at: &At<'_>, staged: &mut Staged, e: &Event, whole: bool) -
         | EventBody::RecordRetired { ty, key, .. }
         | EventBody::RecordRestricted { ty, key, .. }
         | EventBody::RecordUnrestricted { ty, key, .. }
-            if ty.as_str() == lakelands_api::seam::SETTING_TYPE =>
+            if ty.as_str() == SETTING_TYPE =>
         {
             setting = Some(key.to_string());
         }
@@ -1727,9 +1728,9 @@ pub(crate) fn settle(at: &At<'_>, staged: &mut Staged, e: &Event, whole: bool) -
     // take-back: the view's records go in parts, as a field's rows do. A
     // fold from the log ends them at the event.
     let take_back = !whole
-        && setting.as_deref().is_some_and(|k| {
-            k.strip_prefix(SETTING).is_some() && !lakelands_api::seam::view_kept(at.settings.get(k))
-        });
+        && setting
+            .as_deref()
+            .is_some_and(|k| k.strip_prefix(SETTING).is_some() && !view_kept(at.settings.get(k)));
     let mut views = std::mem::take(&mut staged.kept);
     let moves = Moves {
         any,
@@ -1852,11 +1853,11 @@ pub(crate) fn fill(
             }
         };
         let cursor = building.cursors.get(i).cloned().flatten();
-        let after = cursor.map(|key| lakelands_api::engine::After {
+        let after = cursor.map(|key| After {
             values: Vec::new(),
             key,
         });
-        let scan = lakelands_api::engine::Scan {
+        let scan = Scan {
             limit,
             retired: true,
             restricted: true,
@@ -1885,9 +1886,9 @@ pub(crate) fn fill(
     // after it, so that the next part goes on from where this one ended
     // and a runner that stopped goes on there.
     views.flush(at, staged, position)?;
-    let state = views.views.get(view).map(|w| w.state.clone());
-    if let Some(state) = state {
-        at.put_state(staged, view, &state, position)?;
+    at.projection.map_or(Ok(()), |p| staged.put_kept(p))?;
+    if let Some(work) = views.views.get(view) {
+        at.put_state(staged, view, &work.state, position)?;
     }
     Ok(filled)
 }
@@ -1910,10 +1911,10 @@ pub(crate) fn drop_chunk(
     if !state.dropping {
         return Ok(None);
     }
-    let scan = lakelands_api::engine::Scan {
+    let scan = Scan {
         limit,
         restricted: true,
-        after: after.map(|key| lakelands_api::engine::After {
+        after: after.map(|key| After {
             values: Vec::new(),
             key,
         }),
@@ -2005,9 +2006,9 @@ pub(crate) fn keep(
     // The `Keep` is the state's own, put with the last part's groups: a
     // read takes the records from the position the state names.
     views.flush(at, staged, position)?;
-    let state = views.views.get(view).map(|w| w.state.clone());
-    if let Some(state) = state {
-        at.put_state(staged, view, &state, position)?;
+    at.projection.map_or(Ok(()), |p| staged.put_kept(p))?;
+    if let Some(work) = views.views.get(view) {
+        at.put_state(staged, view, &work.state, position)?;
     }
     Ok(true)
 }
@@ -2028,15 +2029,15 @@ pub(crate) fn step(
     if let Some((before, after)) = write {
         note(at, staged, before, after)?;
         staged.put(after.clone());
-        let named = after.ty.as_str() == lakelands_api::seam::SETTING_TYPE;
+        let named = after.ty.as_str() == SETTING_TYPE;
         setting = named.then(|| after.key.to_string());
     }
     let mut views = std::mem::take(&mut staged.kept);
     views.moved = Some(Moved::new());
     let any = write.is_none() || setting.is_some();
-    let take_back = setting.as_deref().is_some_and(|k| {
-        k.strip_prefix(SETTING).is_some() && !lakelands_api::seam::view_kept(at.settings.get(k))
-    });
+    let take_back = setting
+        .as_deref()
+        .is_some_and(|k| k.strip_prefix(SETTING).is_some() && !view_kept(at.settings.get(k)));
     let moves = Moves {
         any,
         declared,

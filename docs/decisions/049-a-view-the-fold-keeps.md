@@ -194,6 +194,13 @@ one.
   position than the live appends did, with the same records; as of an
   earlier position a kept view is computed in either (lakelands#631, and
   098, where the fold keeps a group's latest record alone).
+- **The state is each event's, the put is the transaction's.** Every
+  reader inside a transaction reads the fold's own copy of a group, so
+  the engine's record of it is put once, at the transaction's end, as its
+  last event left it, its `since` the position of that event. The order
+  entries stay put per event. A declaration or a `sys.` setting between
+  the writes needs no put of its own: what an engine indexes from its rows
+  at that event, the group's later put replaces (lakelands#2417).
 - **An append pays for the views that read what it wrote.** The state
   of a kept view is read in when a record it reads is written, and all
   of them at a setting's write or a declaration; a lake with no

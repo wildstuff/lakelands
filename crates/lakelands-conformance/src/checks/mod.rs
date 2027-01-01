@@ -89,6 +89,7 @@ mod judged;
 mod kept_builds;
 mod kept_heads;
 mod kept_lake;
+mod kept_puts;
 mod kept_sets;
 mod kept_triggers;
 mod key_proven;
@@ -721,6 +722,7 @@ pub const ALL: &[Check] = &[
     kept_heads::ORDER_ENTRIES_APART,
     kept_heads::PROVENANCE_ONCE,
     kept_heads::ZONED_REFOLDED,
+    kept_puts::KEPT_PUT_ONCE,
     view_kept::KEPT_SHAPES,
     view_kept::KEPT_VALUES,
     view_kept::KEPT_POSITIONS,

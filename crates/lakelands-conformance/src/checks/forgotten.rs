@@ -1067,6 +1067,7 @@ pub type Fails = Arc<[AtomicU32; 23]>;
 struct Reclaims {
     inner: Box<dyn lakelands_api::engine::LakeEngine>,
     fails: Fails,
+    puts: Arc<Puts>,
     /// Whether the open transaction dropped a key's states.
     dropped: AtomicBool,
     /// How another writer opens the lake, and the engine it took the
@@ -1078,15 +1079,15 @@ struct Reclaims {
 impl Reclaims {
     fn new(
         inner: Box<dyn lakelands_api::engine::LakeEngine>,
-        fails: &Fails,
-        opener: &Arc<dyn EngineOpener>,
+        of: &ReclaimsOpener,
         location: &Location,
     ) -> Box<Self> {
         Box::new(Reclaims {
             inner,
-            fails: fails.clone(),
+            fails: of.fails.clone(),
+            puts: of.puts.clone(),
             dropped: AtomicBool::new(false),
-            other: (opener.clone(), location.clone()),
+            other: (of.inner.clone(), location.clone()),
             taker: Default::default(),
         })
     }
@@ -1114,15 +1115,27 @@ impl Reclaims {
 struct ReclaimsOpener {
     inner: Arc<dyn EngineOpener>,
     fails: Fails,
+    puts: Arc<Puts>,
 }
 
 /// What makes of the harness's engine one whose reclaims and clears fail
 /// as `fails` says, for a [`Given::fault`].
 pub fn failing(fails: &Fails) -> crate::Wrap {
-    let fails = fails.clone();
+    telling(fails, &Arc::default())
+}
+
+/// The records a [`telling`] engine put, and whether it refuses the next.
+pub type Puts = (
+    std::sync::Mutex<Vec<lakelands_api::record::StoredRecord>>,
+    AtomicBool,
+);
+
+/// [`failing`], telling `puts` of every record put.
+pub fn telling(fails: &Fails, puts: &Arc<Puts>) -> crate::Wrap {
+    let (fails, puts) = (fails.clone(), puts.clone());
     Arc::new(move |inner| {
-        let fails = fails.clone();
-        Arc::new(ReclaimsOpener { inner, fails }) as Arc<dyn EngineOpener>
+        let (fails, puts) = (fails.clone(), puts.clone());
+        Arc::new(ReclaimsOpener { inner, fails, puts }) as Arc<dyn EngineOpener>
     })
 }
 
@@ -1166,7 +1179,7 @@ impl EngineOpener for ReclaimsOpener {
         // With no scratch it folds in place, as after a swap refused.
         let inner = self.inner.open_scratch(location);
         let inner = inner.inspect_err(|_| self.fails[20].store(0, Ordering::SeqCst))?;
-        Ok(Reclaims::new(inner, &self.fails, &self.inner, location))
+        Ok(Reclaims::new(inner, self, location))
     }
     fn open(
         &self,
@@ -1177,7 +1190,7 @@ impl EngineOpener for ReclaimsOpener {
             lakelands_core::engines::layout(&location.lake, Some(1), 2)?;
         }
         let inner = self.inner.open(location, mode)?;
-        Ok(Reclaims::new(inner, &self.fails, &self.inner, location))
+        Ok(Reclaims::new(inner, self, location))
     }
 }
 
@@ -1345,6 +1358,10 @@ impl ProjectionStore for Reclaims {
         &self,
         record: &lakelands_api::record::StoredRecord,
     ) -> lakelands_api::Result<()> {
+        if self.puts.1.swap(false, Ordering::SeqCst) {
+            return Err(crashed());
+        }
+        lock(&self.puts.0).push(record.clone());
         self.inner.projection().put_record(record)
     }
     fn put_record_for(
