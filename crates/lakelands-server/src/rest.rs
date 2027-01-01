@@ -21,6 +21,8 @@
 //!   of one record answers its version as `ETag`, and so does a write that
 //!   made a version. `Admit-Breaches: true` asks that a breach of a rule
 //!   declared `at_ingest: admit` be written and named (059).
+//!   `POST …/proposals` refuses that ask, and puts the `Idempotency-Key`
+//!   into the proposed write.
 //! - `POST …/ingest/<source>` takes NDJSON and answers NDJSON, one line
 //!   per commit window as it becomes durable.
 //! - `GET …/feed` is the change feed as server-sent events, each event's
@@ -42,12 +44,13 @@ use hyper::body::{Body, Frame, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderValue};
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use lakelands_api::error::{Case, Error, Form, Names, Place, Refusal, Said, Situation};
-use lakelands_api::id::{LakeId, Position, SourceId};
+use lakelands_api::id::{IdempotencyKey, LakeId, Position, SourceId};
 use lakelands_api::quarantine::QuarantineId;
 use lakelands_api::read::POSITION_HEADER;
 use lakelands_api::record::SourceRecord;
 use lakelands_api::seam::FeedFilter;
 use lakelands_api::tools::{Door, tools};
+use lakelands_api::write::ProposedWrite;
 use lakelands_api::{Catalog, LakeStore, Principal, WriteContext};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
@@ -414,6 +417,9 @@ enum Writes {
     Cas,
     /// Those, and `If-None-Match: *` for a record that must not exist.
     CasOrNew,
+    /// `Idempotency-Key` for the proposed write, and `Admit-Breaches`,
+    /// which a proposal refuses when `true`.
+    Proposed,
 }
 
 /// Whether a route's body carries a migration's `report_id`.
@@ -696,7 +702,7 @@ fn matched(method: &Method, rest: &[String]) -> Option<Target> {
             none,
             &[],
             BodyAs::Args,
-            Writes::No,
+            Writes::Proposed,
         ),
         (["proposals", "accept_many"], Method::POST) => r(
             Door::AcceptMany,
@@ -972,6 +978,52 @@ fn once_headers(h: &HeaderMap, door: &Door, a: &mut Map<String, Value>) -> Resul
     said_headers(h, a)
 }
 
+/// The headers of a proposal: `Admit-Breaches: true` is refused, since no
+/// proposal applies at once (059), and the `Idempotency-Key` is answered
+/// for the proposed write to carry.
+fn proposed_headers(h: &HeaderMap) -> Result<Option<IdempotencyKey>, Stop> {
+    let mut said = Map::new();
+    said_headers(h, &mut said)?;
+    if said.get("admit_breaches") == Some(&json!(true)) {
+        return Err(contract(Error::invalid(Case::AdmitBreachesProposed)));
+    }
+    let key = said.get("idempotency_key").and_then(Value::as_str);
+    Ok(key.map(IdempotencyKey::from))
+}
+
+/// Puts the header's key into the options of the proposed write, where the
+/// store reads it. A change of the ontology or to records has no options
+/// and refuses the header by name, and a key the body says too is refused
+/// as any argument said twice. A `write` that does not read is left for
+/// the door to refuse.
+fn keyed_proposal(
+    a: &mut Map<String, Value>,
+    key: IdempotencyKey,
+    route: &str,
+) -> Result<(), Stop> {
+    let read = |w: &Value| lakelands_api::strict::read::<ProposedWrite>(w.clone());
+    let Some(Ok(mut write)) = a.get("write").map(read) else {
+        return Ok(());
+    };
+    let (ProposedWrite::Upsert { opts, .. }
+    | ProposedWrite::Retire { opts, .. }
+    | ProposedWrite::Call { opts, .. }) = &mut write
+    else {
+        let case = Case::NoArgument {
+            tool: route.into(),
+            argument: "Idempotency-Key".into(),
+        };
+        return Err(invalid(StatusCode::BAD_REQUEST, case));
+    };
+    if opts.idempotency_key.replace(key).is_some() {
+        let argument = "write.opts.idempotency_key".into();
+        let case = Case::PathNames { argument };
+        return Err(invalid(StatusCode::BAD_REQUEST, case));
+    }
+    a.insert("write".into(), to_json(&write));
+    Ok(())
+}
+
 /// One door's route, answered by the lake; a borrowed read's by its
 /// lender through `lending`.
 async fn door(
@@ -985,12 +1037,14 @@ async fn door(
 ) -> Result<Answer, Stop> {
     let mut a = r.path;
     a.extend(query_args(req.uri().query(), r.query, r.label)?);
+    let mut key = None;
     match r.writes {
         Writes::No => {}
         Writes::Once => once_headers(req.headers(), &r.door, &mut a)?,
         Writes::Cas | Writes::CasOrNew => {
             write_headers(req.headers(), r.writes == Writes::CasOrNew, &mut a)?
         }
+        Writes::Proposed => key = proposed_headers(req.headers())?,
     }
     let catalog = store.catalog(cx);
     match r.body {
@@ -1044,6 +1098,9 @@ async fn door(
                 return Err(invalid(StatusCode::BAD_REQUEST, case));
             }
             a.extend(body);
+            if let Some(key) = key {
+                keyed_proposal(&mut a, key, r.label)?;
+            }
             // Refuse what the door does not take before anything runs, as
             // MCP does. The door's own schema is the one its tool has; a
             // principal without the tool is refused by the catalog.
