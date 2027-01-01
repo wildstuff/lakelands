@@ -225,6 +225,43 @@ pub(super) async fn late(l: &Lake, size: u64) -> Held {
     Ok(())
 }
 
+/// Writes the setting `key`, as one of the futures a check runs side by
+/// side.
+pub(super) async fn setting(l: &Lake, key: &str, value: Value) -> Held {
+    l.set(key, value).await?;
+    Ok(())
+}
+
+/// Reads on, keeping every answer in `seen`, until the setting `key` has
+/// been taken back and three reads are taken after it.
+pub(super) async fn read_past_the_take_back<T, F>(
+    l: &Lake,
+    key: &str,
+    seen: &std::sync::Mutex<Vec<T>>,
+    read: impl Fn() -> F,
+) -> Held
+where
+    F: Future<Output = Result<T, Failure>>,
+{
+    let mut after_the_take_back = 0;
+    for _ in 0..4_000 {
+        let got = read().await?;
+        seen.lock().expect("the answers").push(got);
+        if l.read(SETTING_TYPE, key).await.is_err() {
+            after_the_take_back += 1;
+            if after_the_take_back == 3 {
+                break;
+            }
+        }
+        pause(Duration::from_millis(1)).await;
+    }
+    ensure!(
+        after_the_take_back > 0,
+        "no read was taken after the take-back landed: the reads did not span it"
+    );
+    Ok(())
+}
+
 /// Wait, up to a while, for a read to see a setting's record: the fold
 /// has applied it and the build is owed.
 pub(super) async fn until_appended(l: &Lake, key: &str) -> Held {
@@ -363,13 +400,7 @@ async fn a_page_beside_the_build_is_whole_and_never_a_part_built_index(
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set("sort_index.row", json!(["n"])).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, "sort_index.row", json!(["n"]));
     let out = join_all(vec![Box::pin(setter), Box::pin(reader)]).await;
     out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
@@ -441,13 +472,7 @@ async fn a_record_written_beside_the_build_is_in_the_index_once_it_is_whole(
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set("sort_index.row", json!(["n"])).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, "sort_index.row", json!(["n"]));
     let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
     out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
@@ -479,13 +504,7 @@ async fn a_record_retired_beside_the_build_is_not_in_the_index(store: Store, giv
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set("sort_index.row", json!(["n"])).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, "sort_index.row", json!(["n"]));
     let out = join_all(vec![Box::pin(writer), Box::pin(setter)]).await;
     out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
@@ -565,32 +584,11 @@ async fn a_setting_taken_back_between_two_parts_of_its_build_ends_clean(
             // Reads go on until the take-back has landed and a read is
             // taken after it: the setting's record goes at its fold, and
             // the drop runs its chunks behind it.
-            let mut after_the_take_back = 0;
-            for _ in 0..4_000 {
-                let got = answers(l, size).await?;
-                seen.lock().expect("the answers").push(got);
-                if l.read(SETTING_TYPE, "sort_index.row").await.is_err() {
-                    after_the_take_back += 1;
-                    if after_the_take_back == 3 {
-                        break;
-                    }
-                }
-                pause(Duration::from_millis(1)).await;
-            }
-            ensure!(
-                after_the_take_back > 0,
-                "no read was taken after the take-back landed: the reads did not span it"
-            );
+            read_past_the_take_back(l, "sort_index.row", &seen, || answers(l, size)).await?;
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set("sort_index.row", json!(["n"])).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, "sort_index.row", json!(["n"]));
     let taker = {
         let beside = beside.clone();
         let l = &l;
@@ -665,13 +663,7 @@ async fn a_setting_set_again_between_two_chunks_of_its_take_back_is_whole(
     let before = answers(&l, size).await?;
     let whole = 1_000;
     let ordered = page(&l, "n", whole, 0).await?;
-    let setter = {
-        let l = &l;
-        async move {
-            l.set("sort_index.row", json!(["n"])).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, "sort_index.row", json!(["n"]));
     // Set once the take-back is sent, with the setting in force: until
     // then its record is absent too, and a set would race the first one.
     let retiring = Arc::new(AtomicBool::new(false));
@@ -790,13 +782,7 @@ async fn a_type_declared_again_beside_the_build_is_whole_once_it_is(
             Ok::<_, Failure>(())
         }
     };
-    let setter = {
-        let l = &l;
-        async move {
-            l.set("sort_index.row", json!(["n"])).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, "sort_index.row", json!(["n"]));
     let out = join_all(vec![Box::pin(setter), Box::pin(declarer), Box::pin(reader)]).await;
     out[0].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
     out[1].as_ref().map_err(|e| Failure::new(format!("{e}")))?;
@@ -920,13 +906,7 @@ async fn a_copy_taken_beside_the_build_imports_whole(store: Store, given: Given)
     let s = store.as_ref();
     // The setting's door appends its record, then builds; the copy is
     // taken while the build runs, so the log holds the setting alone.
-    let setter = {
-        let l = &l;
-        async move {
-            l.set("sort_index.row", json!(["n"])).await?;
-            Ok::<_, Failure>(())
-        }
-    };
+    let setter = setting(&l, "sort_index.row", json!(["n"]));
     let exporter = {
         let l = &l;
         let dir = dir.clone();

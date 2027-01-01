@@ -41,10 +41,39 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use async_trait::async_trait;
 use lakelands_api::error::{Case, Detail, Doing, Exchange, Part, Remote, Situation};
+use lakelands_api::id::KeyId;
 use lakelands_api::seam::{
-    CallCause, EmbedBackend, FunctionBacking, FunctionCall, RerankCall, Reranker,
+    CallCause, DataKey, EmbedBackend, FunctionBacking, FunctionCall, KeyStore, RerankCall, Reranker,
 };
-use lakelands_api::{Error, Result, Value};
+use lakelands_api::{Error, LakeId, Result, SourceId, Value};
+
+/// Keys kept in memory, one version a source: `k1`, its bytes the length
+/// of the source's name, and none once destroyed. A test may bend the held
+/// bytes.
+#[derive(Default)]
+pub struct OneKey(pub Mutex<BTreeMap<String, Option<[u8; 32]>>>);
+
+impl KeyStore for OneKey {
+    fn create(&self, _: &LakeId, source: &SourceId) -> Result<KeyId> {
+        let key = [source.as_str().len() as u8; 32];
+        lock(&self.0).insert(source.to_string(), Some(key));
+        Ok(KeyId::from("k1".to_owned()))
+    }
+    fn key(&self, _: &LakeId, source: &SourceId, _: &KeyId) -> Result<Option<DataKey>> {
+        let keys = lock(&self.0);
+        Ok(keys.get(source.as_str()).copied().flatten().map(DataKey))
+    }
+    fn destroy(&self, _: &LakeId, source: &SourceId) -> Result<()> {
+        lock(&self.0).insert(source.to_string(), None);
+        Ok(())
+    }
+    fn ids(&self, _: &LakeId, source: &SourceId) -> Result<Vec<KeyId>> {
+        let keys = lock(&self.0);
+        let held = keys.get(source.as_str()).is_some_and(Option::is_some);
+        let id = KeyId::from("k1".to_owned());
+        Ok(held.then_some(id).into_iter().collect())
+    }
+}
 
 /// The backing kind the suite's functions name.
 pub const KIND: &str = "conformance";

@@ -1160,6 +1160,7 @@ dependencies = [
  "futures-core",
  "lakelands-api",
  "lakelands-core",
+ "peak_alloc",
  "rust_decimal",
  "serde",
  "serde_json",
