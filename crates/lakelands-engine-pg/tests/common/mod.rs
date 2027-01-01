@@ -14,17 +14,14 @@
 
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use lakelands_api::id::KeyId;
 use lakelands_api::location::{EngineConfig, Location, PgTls, PgTlsMode, PgTuning};
-use lakelands_api::seam::{DataKey, KeyStore, Seams};
-use lakelands_api::{LakeId, Result, SourceId};
+use lakelands_api::seam::Seams;
 
 /// The pg engine, as the tests open a lake with it.
 pub fn seams() -> Seams {
@@ -34,33 +31,9 @@ pub fn seams() -> Seams {
     }
 }
 
-/// Keys kept in memory, one version a source.
-#[derive(Default)]
-pub struct Keys(Mutex<BTreeMap<String, Option<[u8; 32]>>>);
-
-impl KeyStore for Keys {
-    fn create(&self, _: &LakeId, source: &SourceId) -> Result<KeyId> {
-        let key = [source.as_str().len() as u8; 32];
-        self.0.lock().unwrap().insert(source.to_string(), Some(key));
-        Ok(KeyId::from("k1".to_owned()))
-    }
-    fn key(&self, _: &LakeId, source: &SourceId, _: &KeyId) -> Result<Option<DataKey>> {
-        let keys = self.0.lock().unwrap();
-        Ok(keys.get(source.as_str()).copied().flatten().map(DataKey))
-    }
-    fn destroy(&self, _: &LakeId, source: &SourceId) -> Result<()> {
-        self.0.lock().unwrap().insert(source.to_string(), None);
-        Ok(())
-    }
-    fn ids(&self, _: &LakeId, source: &SourceId) -> Result<Vec<KeyId>> {
-        let keys = self.0.lock().unwrap();
-        let held = keys.get(source.as_str()).is_some_and(Option::is_some);
-        Ok(held
-            .then(|| KeyId::from("k1".to_owned()))
-            .into_iter()
-            .collect())
-    }
-}
+// Not every test binary that takes this module takes the keys.
+#[allow(unused_imports)]
+pub use lakelands_conformance::backing::OneKey as Keys;
 
 /// The test server's URL, if one is configured.
 pub fn url() -> Option<String> {
